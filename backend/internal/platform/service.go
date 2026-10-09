@@ -18,6 +18,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -298,5 +299,43 @@ func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID
 	if tenantID != nil {
 		p.TenantID = pgtype.UUID{Bytes: *tenantID, Valid: true}
 	}
-	return q.InsertPlatformAudit(ctx, p)
+	if err := q.InsertPlatformAudit(ctx, p); err != nil {
+		return err
+	}
+	if tenantID == nil || action == "tenant.create" {
+		return nil // a new municipality has no one to show it to yet
+	}
+	// The change goes in that municipality's feed too, in the same transaction. A platform
+	// transaction has no tenant, so set it here (transaction-local) for the feed's RLS.
+	if err := q.SetFeedTenant(ctx, tenantID.String()); err != nil {
+		return err
+	}
+	return feed.RecordActing(ctx, q, *tenantID, feed.Event{
+		Kind: "setup.municipality", Link: "/admin/harbor", Detail: map[string]any{"action": action, "detail": detail},
+	}, func(actor string) string {
+		if actor == feed.SystemName {
+			actor = feed.Or(a.Email, "A platform admin")
+		}
+		return actor + " " + municipalitySentence(action, detail)
+	})
+}
+
+// municipalitySentence is the rest of the sentence of a platform change to a municipality. Pure.
+func municipalitySentence(action string, d map[string]any) string {
+	switch action {
+	case "tenant.update":
+		return "changed the name or branding of the municipality"
+	case "tenant.location":
+		return "moved the start view of the harbor map"
+	case "tenant.domain.add":
+		if h, ok := d["hostname"].(string); ok {
+			return "added the web address " + h
+		}
+		return "added a web address"
+	case "tenant.domain.remove":
+		return "removed a web address"
+	case "tenant.domain.primary":
+		return "changed the main web address"
+	}
+	return strings.ReplaceAll(action, ".", " ")
 }

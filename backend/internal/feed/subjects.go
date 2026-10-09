@@ -208,7 +208,7 @@ func RecordPermit(ctx context.Context, q *gen.Queries, tid, permitID uuid.UUID, 
 	actorName := SystemName
 	switch actorKind {
 	case ActorStaff:
-		if actorName, err = Name(ctx, q, actorID, "Staff"); err != nil {
+		if actorName, err = Name(ctx, q, actorID, CtxName(ctx, "Staff")); err != nil {
 			return err
 		}
 	case ActorResident:

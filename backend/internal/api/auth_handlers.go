@@ -87,6 +87,7 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 	if id == nil {
 		return Login401Response{}, nil
 	}
+	s.recordSignIn(ctx, id, "")
 	return Login200JSONResponse(meFrom(id)), nil
 }
 
@@ -142,11 +143,17 @@ func (s *Server) SetPassword(ctx context.Context, req SetPasswordRequestObject) 
 	if req.Body == nil {
 		return SetPassword400Response{}, nil
 	}
-	if err := s.auth.SetPassword(ctx, req.Body.Token, req.Body.Password); err != nil {
+	identityID, claimed, err := s.auth.SetPasswordFor(ctx, req.Body.Token, req.Body.Password)
+	if err != nil {
 		if errors.Is(err, auth.ErrInvalidToken) {
 			return SetPassword400Response{}, nil
 		}
 		return nil, err
+	}
+	// The page signs the person in next (POST /auth/login), which records person.signed_in;
+	// here only the first password is news.
+	if claimed {
+		s.recordClaimed(ctx, identityID)
 	}
 	return SetPassword204Response{}, nil
 }

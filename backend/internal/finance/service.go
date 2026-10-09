@@ -20,6 +20,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
@@ -198,6 +199,10 @@ func (s *Service) UpsertGLCode(ctx context.Context, tid uuid.UUID, code, descrip
 		if e != nil {
 			return e
 		}
+		if e := recordSetup(ctx, q, tid, "setup.gl_code", "/admin/finances", map[string]any{"code": r.Code, "action": "save"},
+			func(actor string) string { return actor + " added the GL code " + r.Code }); e != nil {
+			return e
+		}
 		out, e = withUsage(ctx, q, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
 		return e
 	})
@@ -232,6 +237,10 @@ func (s *Service) UpdateGLCode(ctx context.Context, tid, id uuid.UUID, code, des
 			return ErrNotFound
 		}
 		if e != nil {
+			return e
+		}
+		if e := recordSetup(ctx, q, tid, "setup.gl_code", "/admin/finances", map[string]any{"code": r.Code, "action": "update", "active": r.Active},
+			func(actor string) string { return actor + " changed the GL code " + r.Code }); e != nil {
 			return e
 		}
 		out, e = withUsage(ctx, q, GLCode{ID: r.ID, Code: r.Code, Description: r.Description, Active: r.Active})
@@ -383,9 +392,15 @@ func (s *Service) DeleteGLCode(ctx context.Context, tid, id uuid.UUID, actorUser
 		if actorUserID != nil {
 			actor = pgtype.UUID{Bytes: *actorUserID, Valid: true}
 		}
-		return q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+		if e := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
 			TenantID: tid, ActorUserID: actor, ActorEmail: actorEmail, Action: "gl_code.delete", Detail: detail,
-		})
+		}); e != nil {
+			return e
+		}
+		// The audited action's feed row (feed.AuditKind: gl_code.delete → setup.gl_code).
+		kind, _ := feed.AuditKind("gl_code.delete")
+		return recordSetup(ctx, q, tid, kind, "/admin/finances", map[string]any{"code": g.Code, "action": "gl_code.delete"},
+			func(name string) string { return name + " deleted the GL code " + g.Code })
 	})
 	if pgerr.IsForeignKeyViolation(err) {
 		return &GLCodeInUseError{Message: "Something started to use this GL code. Reload the page and try again."}

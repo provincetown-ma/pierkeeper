@@ -69,6 +69,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.Use(sessions.LoadAndSave)
 	r.Use(tenancy.Middleware(resolver))
 	r.Use(auth.LoadIdentity(store, sessions))
+	r.Use(feedActor) // the live feed's actor: the signed-in person
 	r.Use(auth.CSRF(sessions))
 
 	r.Route("/api/v1", func(r chi.Router) {

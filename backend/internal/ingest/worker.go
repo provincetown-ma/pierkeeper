@@ -14,6 +14,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/raster"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
@@ -128,7 +129,10 @@ func (w *Worker) processOne(ctx context.Context, tid uuid.UUID) bool {
 	if err := w.run(ctx, tid, job); err != nil {
 		log.Printf("ingest job %s failed: %v", job.ID, err)
 		_ = w.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-			return q.FailIngestJob(ctx, gen.FailIngestJobParams{ID: job.ID, ErrorMessage: truncErr(err)})
+			if e := q.FailIngestJob(ctx, gen.FailIngestJobParams{ID: job.ID, ErrorMessage: truncErr(err)}); e != nil {
+				return e
+			}
+			return recordIngest(ctx, q, tid, job, "The sonar imagery "+job.OriginalName+" could not be processed: "+truncErr(err), false)
 		})
 	}
 	// The staged upload is consumed either way.
@@ -180,9 +184,12 @@ func (w *Worker) run(ctx context.Context, tid uuid.UUID, job gen.ClaimNextIngest
 	}
 
 	if err := w.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.CompleteIngestJob(ctx, gen.CompleteIngestJobParams{
+		if e := q.CompleteIngestJob(ctx, gen.CompleteIngestJobParams{
 			ID: job.ID, SurveyID: pgtype.UUID{Bytes: surveyID, Valid: true},
-		})
+		}); e != nil {
+			return e
+		}
+		return recordIngest(ctx, q, tid, job, "The sonar imagery "+job.OriginalName+" is ready on the map", true)
 	}); err != nil {
 		return err
 	}
@@ -198,4 +205,12 @@ func truncErr(err error) string {
 		return s[:500]
 	}
 	return s
+}
+
+// recordIngest writes system.survey_ingest (the system, minor) in the job's tenant tx.
+func recordIngest(ctx context.Context, q *gen.Queries, tid uuid.UUID, job gen.ClaimNextIngestJobRow, summary string, ok bool) error {
+	return feed.Record(ctx, q, tid, feed.Event{
+		Kind: "system.survey_ingest", ActorKind: feed.ActorSystem, Summary: summary, Link: "/admin/harbor",
+		Detail: map[string]any{"jobId": job.ID, "kind": job.Kind, "succeeded": ok},
+	})
 }

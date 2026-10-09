@@ -81,6 +81,12 @@ func TestActivityFeedReadE2E(t *testing.T) {
 	at := func(d time.Duration) *time.Time { v := time.Now().UTC().Add(d); return &v }
 	rec(other, feed.Event{Kind: "sale.recorded", ActorKind: feed.ActorStaff, ActorName: "Glouc Admin", Summary: "Gloucester secret sale"})
 
+	// The sign-in and the sign-up above wrote their own rows. Start from an empty feed, so the
+	// checks below see only the rows this test writes.
+	if _, err := e.superPool.Exec(ctx, `DELETE FROM activity_feed WHERE tenant_id=$1`, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+
 	// Five rows in Provincetown, in id order.
 	rec(e.tenantID, feed.Event{Kind: "application.submitted", ActorKind: feed.ActorResident, ActorUserID: &res, SubjectUserID: &res,
 		Summary: "feed-res@x.test applied for a Kayak rack permit", Link: "/admin/permits/x", OccurredAt: at(-3 * time.Hour)})

@@ -2,13 +2,11 @@ package auth
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
@@ -77,14 +75,6 @@ func (s *Service) SetMemberRole(ctx context.Context, tid uuid.UUID, actor *Ident
 		if e := q.SetMemberRole(ctx, gen.SetMemberRoleParams{Role: role, ID: memberID}); e != nil {
 			return e
 		}
-		detail, _ := json.Marshal(map[string]string{"from": m.Role, "to": role})
-		var actorID pgtype.UUID
-		if actor.MembershipID != uuid.Nil {
-			actorID = pgtype.UUID{Bytes: actor.MembershipID, Valid: true}
-		}
-		return q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-			TenantID: tid, ActorUserID: actorID, ActorEmail: actor.Email, Action: "member.role",
-			TargetUserID: pgtype.UUID{Bytes: memberID, Valid: true}, Detail: detail,
-		})
+		return auditMember(ctx, q, tid, actor, "member.role", memberID, map[string]any{"from": m.Role, "to": role})
 	})
 }

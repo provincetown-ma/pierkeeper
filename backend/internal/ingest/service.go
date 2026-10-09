@@ -13,6 +13,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
@@ -61,7 +62,10 @@ func (s *Service) EnqueueSonar(ctx context.Context, tenantID uuid.UUID, name str
 			return e
 		}
 		jobID = row.ID
-		return nil
+		return feed.RecordActing(ctx, q, tenantID, feed.Event{
+			Kind: "setup.survey", Link: "/admin/harbor",
+			Detail: map[string]any{"survey": "sonar", "jobId": row.ID, "file": name},
+		}, func(actor string) string { return actor + " uploaded the sonar imagery " + name })
 	}); err != nil {
 		_ = s.blob.Delete(ctx, key) // don't leak the staged object on enqueue failure
 		return uuid.Nil, err

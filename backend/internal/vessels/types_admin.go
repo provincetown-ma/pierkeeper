@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/slug"
@@ -172,7 +173,10 @@ func (s *Service) CreateType(ctx context.Context, tid uuid.UUID, in TypeCreateIn
 			return err
 		}
 		id = newID
-		return writeTypeFields(ctx, q, tid, newID, prepared)
+		if err := writeTypeFields(ctx, q, tid, newID, prepared); err != nil {
+			return err
+		}
+		return recordVesselType(ctx, q, tid, "created", strings.TrimSpace(in.Name), sl)
 	})
 	if pgerr.IsUniqueViolation(e) {
 		return uuid.Nil, ErrDuplicateSlug
@@ -235,7 +239,11 @@ func (s *Service) UpdateType(ctx context.Context, tid, id uuid.UUID, in TypeUpda
 				return err
 			}
 		}
-		return nil
+		name := cur.Name
+		if in.Name != nil {
+			name = *in.Name
+		}
+		return recordVesselType(ctx, q, tid, "changed", name, cur.Slug)
 	})
 	if pgerr.IsUniqueViolation(e) {
 		return ErrDuplicateSlug
@@ -262,7 +270,10 @@ func (s *Service) DeleteType(ctx context.Context, tid, id uuid.UUID) error {
 		if cnt > 0 {
 			return ErrTypeInUse
 		}
-		return q.DeleteVesselType(ctx, id) // fields cascade (FK ON DELETE CASCADE)
+		if err := q.DeleteVesselType(ctx, id); err != nil { // fields cascade (FK ON DELETE CASCADE)
+			return err
+		}
+		return recordVesselType(ctx, q, tid, "deleted", cur.Name, "")
 	})
 }
 
@@ -388,4 +399,15 @@ func deref(p *string, d string) string {
 		return *p
 	}
 	return d
+}
+
+// recordVesselType writes setup.vessel_type with the request's actor (the live feed).
+func recordVesselType(ctx context.Context, q *gen.Queries, tid uuid.UUID, verb, name, sl string) error {
+	link := "/admin/vessel-types"
+	if sl != "" {
+		link += "/" + sl
+	}
+	return feed.RecordActing(ctx, q, tid, feed.Event{Kind: "setup.vessel_type", Link: link,
+		Detail: map[string]any{"action": verb, "name": name}},
+		func(actor string) string { return actor + " " + verb + " the vessel type " + name })
 }

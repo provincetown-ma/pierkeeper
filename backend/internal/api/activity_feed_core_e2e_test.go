@@ -204,8 +204,20 @@ func TestActivityFeedCoreE2E(t *testing.T) {
 		t.Fatalf("one sale.recorded row: %d, %+v", n, sale)
 	}
 
+	// notEmail counts the rows that are not email delivery rows (the invoice emails go out in
+	// the background after the commit, so their email.sent rows arrive at any time).
+	notEmail := func() int {
+		n := 0
+		for _, it := range all() {
+			if it.Category != "email" {
+				n++
+			}
+		}
+		return n
+	}
+
 	// --- 8. Bill the accounts: sale.accounts_billed + the invoice it created. ---
-	before := len(all())
+	before := notEmail()
 	if r := admin.post("/api/v1/admin/sales/bill-accounts", obj()); r.StatusCode != 200 {
 		t.Fatalf("bill accounts: %d", r.StatusCode)
 	}
@@ -215,7 +227,7 @@ func TestActivityFeedCoreE2E(t *testing.T) {
 	if accInv.ActorKind != "staff" || accInv.SubjectName != "Jane Doe" || !strings.Contains(accInv.Summary, "Boss Admin created invoice") {
 		t.Fatalf("account invoice row: %+v", accInv)
 	}
-	if got := len(all()) - before; got != 2 {
+	if got := notEmail() - before; got != 2 {
 		t.Fatalf("billing writes 2 rows (no audit double), got %d", got)
 	}
 

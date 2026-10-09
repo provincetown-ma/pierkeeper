@@ -18,6 +18,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/inventory"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
@@ -534,7 +535,10 @@ func (s *Service) Create(ctx context.Context, tid uuid.UUID, in CreateInput) (uu
 		if e := writeFields(ctx, q, tid, newID, in.Fields); e != nil {
 			return e
 		}
-		return writeInventoryLinks(ctx, q, tid, newID, in.SpatialMode, in.InventoryNodeIDs)
+		if e := writeInventoryLinks(ctx, q, tid, newID, in.SpatialMode, in.InventoryNodeIDs); e != nil {
+			return e
+		}
+		return recordPermitType(ctx, q, tid, newID, in.Name, "created", map[string]any{"slug": sl, "active": in.Active})
 	})
 	if pgerr.IsUniqueViolation(err) {
 		return uuid.Nil, ErrDuplicateSlug
@@ -597,82 +601,94 @@ func (s *Service) Update(ctx context.Context, tid, id uuid.UUID, in UpdateInput)
 		glID = pgtype.UUID{Bytes: *in.GLCodeID, Valid: true}
 	}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		if in.GLCodeID != nil {
-			if _, e := q.GetGLCode(ctx, *in.GLCodeID); e != nil {
-				if errors.Is(e, pgx.ErrNoRows) {
-					return ErrGLCodeUnknown
+		if e := func() error {
+			if in.GLCodeID != nil {
+				if _, e := q.GetGLCode(ctx, *in.GLCodeID); e != nil {
+					if errors.Is(e, pgx.ErrNoRows) {
+						return ErrGLCodeUnknown
+					}
+					return e
 				}
+			}
+			// Was the type active before this write? It decides which refusal the admin reads.
+			wasActive := false
+			if before, e := q.GetPermitTypeGLState(ctx, id); e == nil {
+				wasActive = before.Active
+			} else if !errors.Is(e, pgx.ErrNoRows) {
 				return e
 			}
-		}
-		// Was the type active before this write? It decides which refusal the admin reads.
-		wasActive := false
-		if before, e := q.GetPermitTypeGLState(ctx, id); e == nil {
-			wasActive = before.Active
-		} else if !errors.Is(e, pgx.ErrNoRows) {
+			mode := ""
+			if in.SpatialMode != nil {
+				mode = *in.SpatialMode
+			}
+			if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
+				ID: id, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: price, GlCodeID: glID,
+				Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
+				WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
+				Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
+				ExpirationMode: in.ExpirationMode, ExpirationIntervalMonths: expInterval,
+				Renewable: in.Renewable, RenewalGraceDays: graceDays,
+				RequiresVessel: in.RequiresVessel, PricingMode: pricingMode,
+				MinimumChargeCents: minimumCharge,
+				AreaGeom:           areaArg(mode, in.AreaGeomJSON),
+			}); e != nil {
+				return e
+			}
+			// Check the RESULTING state: a partial update can activate a type whose stored GL
+			// code is inactive. An unknown id has no row; the caller's read reports it.
+			if e := requireUsableGLCode(ctx, q, id); errors.Is(e, ErrGLCodeNotUsable) && wasActive {
+				return ErrActiveTypeNeedsGLCode
+			} else if e != nil && !errors.Is(e, pgx.ErrNoRows) {
+				return e
+			}
+			// When the mode is explicitly not 'area', drop any stored area geometry.
+			if in.SpatialMode != nil && *in.SpatialMode != "area" {
+				if e := q.ClearPermitTypeArea(ctx, id); e != nil {
+					return e
+				}
+			}
+			if in.Fields != nil {
+				if e := q.DeletePermitTypeFields(ctx, id); e != nil {
+					return e
+				}
+				if e := writeFields(ctx, q, tid, id, *in.Fields); e != nil {
+					return e
+				}
+			}
+			// Resolve the mode after the update, then keep the links in step with it.
+			info, e := q.GetPermitTypeGrantInfo(ctx, id)
+			if errors.Is(e, pgx.ErrNoRows) {
+				return nil // unknown id: nothing to link (the caller's read reports it)
+			}
+			if e != nil {
+				return e
+			}
+			if in.InventoryNodeIDs != nil {
+				return writeInventoryLinks(ctx, q, tid, id, info.SpatialMode, *in.InventoryNodeIDs)
+			}
+			if info.SpatialMode != SpatialModeInventory {
+				return q.DeletePermitTypeInventoryLinks(ctx, id)
+			}
+			// An inventory type with no new ids keeps its links, but it must have at least one.
+			has, e := q.PermitTypeHasInventoryLinks(ctx, id)
+			if e != nil {
+				return e
+			}
+			if !has {
+				return ErrInventoryRequired
+			}
+			return nil
+		}(); e != nil {
 			return e
 		}
-		mode := ""
-		if in.SpatialMode != nil {
-			mode = *in.SpatialMode
-		}
-		if e := q.UpdatePermitType(ctx, gen.UpdatePermitTypeParams{
-			ID: id, Name: in.Name, Slug: sl, Description: in.Description, PriceCents: price, GlCodeID: glID,
-			Active: in.Active, BillingPeriod: in.BillingPeriod, SpatialMode: in.SpatialMode,
-			WaitlistFeeCents: waitlistFee, WaitlistMode: in.WaitlistMode, CapacityMode: in.CapacityMode,
-			Capacity: capacity, WaitlistAutoOffer: in.WaitlistAutoOffer,
-			ExpirationMode: in.ExpirationMode, ExpirationIntervalMonths: expInterval,
-			Renewable: in.Renewable, RenewalGraceDays: graceDays,
-			RequiresVessel: in.RequiresVessel, PricingMode: pricingMode,
-			MinimumChargeCents: minimumCharge,
-			AreaGeom:           areaArg(mode, in.AreaGeomJSON),
-		}); e != nil {
-			return e
-		}
-		// Check the RESULTING state: a partial update can activate a type whose stored GL
-		// code is inactive. An unknown id has no row; the caller's read reports it.
-		if e := requireUsableGLCode(ctx, q, id); errors.Is(e, ErrGLCodeNotUsable) && wasActive {
-			return ErrActiveTypeNeedsGLCode
-		} else if e != nil && !errors.Is(e, pgx.ErrNoRows) {
-			return e
-		}
-		// When the mode is explicitly not 'area', drop any stored area geometry.
-		if in.SpatialMode != nil && *in.SpatialMode != "area" {
-			if e := q.ClearPermitTypeArea(ctx, id); e != nil {
-				return e
-			}
-		}
-		if in.Fields != nil {
-			if e := q.DeletePermitTypeFields(ctx, id); e != nil {
-				return e
-			}
-			if e := writeFields(ctx, q, tid, id, *in.Fields); e != nil {
-				return e
-			}
-		}
-		// Resolve the mode after the update, then keep the links in step with it.
-		info, e := q.GetPermitTypeGrantInfo(ctx, id)
+		name, e := q.FeedPermitTypeName(ctx, id)
 		if errors.Is(e, pgx.ErrNoRows) {
-			return nil // unknown id: nothing to link (the caller's read reports it)
+			return nil // unknown id: the caller's read reports it
 		}
 		if e != nil {
 			return e
 		}
-		if in.InventoryNodeIDs != nil {
-			return writeInventoryLinks(ctx, q, tid, id, info.SpatialMode, *in.InventoryNodeIDs)
-		}
-		if info.SpatialMode != SpatialModeInventory {
-			return q.DeletePermitTypeInventoryLinks(ctx, id)
-		}
-		// An inventory type with no new ids keeps its links, but it must have at least one.
-		has, e := q.PermitTypeHasInventoryLinks(ctx, id)
-		if e != nil {
-			return e
-		}
-		if !has {
-			return ErrInventoryRequired
-		}
-		return nil
+		return recordPermitType(ctx, q, tid, id, name, "changed", map[string]any{"active": in.Active})
 	})
 	if pgerr.IsUniqueViolation(err) {
 		return ErrDuplicateSlug
@@ -719,7 +735,17 @@ func (s *Service) Delete(ctx context.Context, tid, id uuid.UUID) error {
 		if np > 0 || na > 0 {
 			return ErrTypeInUse
 		}
-		return q.DeletePermitType(ctx, id) // fields + inventory links cascade
+		name, err := q.FeedPermitTypeName(ctx, id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return q.DeletePermitType(ctx, id) // nothing to delete
+		}
+		if err != nil {
+			return err
+		}
+		if err := q.DeletePermitType(ctx, id); err != nil { // fields + inventory links cascade
+			return err
+		}
+		return recordPermitType(ctx, q, tid, uuid.Nil, name, "deleted", nil)
 	})
 }
 
@@ -936,4 +962,21 @@ func decodeConfig(b []byte) map[string]any {
 		_ = json.Unmarshal(b, &out)
 	}
 	return out
+}
+
+// recordPermitType writes setup.permit_type with the request's actor (the live feed). id is
+// uuid.Nil for a deleted type (the link then opens the list).
+func recordPermitType(ctx context.Context, q *gen.Queries, tid, id uuid.UUID, name, verb string, detail map[string]any) error {
+	link := "/admin/permit-types"
+	if id != uuid.Nil {
+		if sl, e := q.FeedPermitTypeSlug(ctx, id); e == nil && sl != "" {
+			link += "/" + sl
+		}
+	}
+	d := map[string]any{"action": verb, "name": name}
+	for k, v := range detail {
+		d[k] = v
+	}
+	return feed.RecordActing(ctx, q, tid, feed.Event{Kind: "setup.permit_type", Link: link, Detail: d},
+		func(actor string) string { return actor + " " + verb + " the permit type " + name })
 }

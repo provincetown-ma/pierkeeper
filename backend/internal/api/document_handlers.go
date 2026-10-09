@@ -13,6 +13,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
@@ -90,6 +91,8 @@ func (s *Server) handleDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upload failed", http.StatusInternalServerError)
 		return
 	}
+	s.recordPersonal(r.Context(), "document.uploaded", nil, "", "uploaded the document "+feed.Or(filename, "(no name)"),
+		map[string]any{"documentId": doc.ID, "contentType": contentType})
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(doc)
 }
@@ -182,6 +185,10 @@ func (s *Server) handleDocumentDelete(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not found", http.StatusNotFound)
 		return
 	}
+	name := ""
+	if meta, e := s.documents.Meta(r.Context(), docID); e == nil {
+		name = meta.OriginalFilename
+	}
 	switch err := s.documents.Delete(r.Context(), docID, id.IdentityID); {
 	case errors.Is(err, documents.ErrNotFound):
 		http.Error(w, "not found", http.StatusNotFound)
@@ -192,6 +199,8 @@ func (s *Server) handleDocumentDelete(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		http.Error(w, "error", http.StatusInternalServerError)
 	default:
+		s.recordPersonal(r.Context(), "document.removed", nil, "", "removed the document "+feed.Or(name, "(no name)"),
+			map[string]any{"documentId": docID})
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

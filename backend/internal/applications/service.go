@@ -213,6 +213,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		//       (a logged-in person applying at a new municipality joins it — never a new account);
 		//   (c) anonymous (email)         → seamless: find/mint the identity, then the membership.
 		var userID, identityID uuid.UUID
+		joined := false
 		switch {
 		case in.AuthedUserID != nil:
 			userID = *in.AuthedUserID
@@ -246,7 +247,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			if ce != nil {
 				return ce
 			}
-			userID = cm.ID // joined an existing person to this municipality; NOT a new account
+			userID, joined = cm.ID, true // joined an existing person to this municipality; NOT a new account
 		default:
 			if in.ApplicantEmail == "" {
 				return ErrBadRequest
@@ -309,6 +310,11 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		}
 		if nm := profileNameValue(mergedProfile); nm != "" {
 			if e := q.SetIdentityDisplayName(ctx, gen.SetIdentityDisplayNameParams{ID: identityID, DisplayName: &nm}); e != nil {
+				return e
+			}
+		}
+		if created || joined {
+			if e := recordAccountCreated(ctx, q, tenantID, userID, in.IssuedBy, joined); e != nil {
 				return e
 			}
 		}

@@ -68,7 +68,7 @@ func recordAppEvent(ctx context.Context, q *gen.Queries, tid uuid.UUID, p gen.In
 func eventActor(ctx context.Context, q *gen.Queries, actorKind string, id *uuid.UUID) (string, string, error) {
 	switch actorKind {
 	case "admin":
-		n, err := feed.Name(ctx, q, id, "Staff")
+		n, err := feed.Name(ctx, q, id, feed.CtxName(ctx, "Staff"))
 		return feed.ActorStaff, n, err
 	case "applicant":
 		n, err := feed.Name(ctx, q, id, "A resident")
@@ -172,7 +172,7 @@ func recordMessageFeed(ctx context.Context, q *gen.Queries, tid, appID uuid.UUID
 		Link: app.Link(), Detail: map[string]any{"excerpt": feed.Excerpt(body, 120)},
 	}
 	if authorRole == authorHM {
-		name, err := feed.Name(ctx, q, &authorID, "Staff")
+		name, err := feed.Name(ctx, q, &authorID, feed.CtxName(ctx, "Staff"))
 		if err != nil {
 			return err
 		}
@@ -210,7 +210,7 @@ func (s *Service) RecordInvoiceEmailed(ctx context.Context, tid, invoiceID, by u
 		if err != nil {
 			return err
 		}
-		name, err := feed.Name(ctx, q, id, "Staff")
+		name, err := feed.Name(ctx, q, id, feed.CtxName(ctx, "Staff"))
 		if err != nil {
 			return err
 		}
@@ -225,4 +225,36 @@ func (s *Service) RecordInvoiceEmailed(ctx context.Context, tid, invoiceID, by u
 			Link:    inv.Link(), Detail: d,
 		})
 	})
+}
+
+// recordAccountCreated writes person.account_created for a membership that an application
+// made: a visitor's apply (an account with no password yet), a signed-in person who applied
+// here for the first time (joined), or a customer an admin issued a permit for in person.
+func recordAccountCreated(ctx context.Context, q *gen.Queries, tid, userID uuid.UUID, issuedBy *uuid.UUID, joined bool) error {
+	name, err := feed.Name(ctx, q, &userID, "a resident")
+	if err != nil {
+		return err
+	}
+	e := feed.Event{
+		Kind: "person.account_created", SubjectUserID: &userID, SubjectName: name,
+		Link: "/admin/users/" + userID.String(), Detail: map[string]any{"joined": joined},
+	}
+	switch {
+	case issuedBy != nil:
+		e.ActorKind = feed.ActorStaff
+		if e.ActorUserID, err = feed.MemberHere(ctx, q, issuedBy); err != nil {
+			return err
+		}
+		if e.ActorName, err = feed.Name(ctx, q, e.ActorUserID, feed.CtxName(ctx, "Staff")); err != nil {
+			return err
+		}
+		e.Summary = e.ActorName + " created an account for " + name + " to issue a permit in person"
+	case joined:
+		e.ActorKind, e.ActorUserID, e.ActorName = feed.ActorResident, &userID, name
+		e.Summary = capitalize(name) + " joined the municipality by applying for a permit"
+	default:
+		e.ActorKind, e.ActorUserID, e.ActorName = feed.ActorResident, &userID, name
+		e.Summary = "An account was made for " + name + " when they applied (no password yet)"
+	}
+	return feed.Record(ctx, q, tid, e)
 }

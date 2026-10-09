@@ -440,11 +440,16 @@ func (s *Service) GetDepthUnit(ctx context.Context, tid uuid.UUID) (string, erro
 
 func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM, marginM float64, depthUnit string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
+		if e := q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
 			TenantID: tid, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
 			CenterLng: centerLng, CenterLat: centerLat, DefaultZoom: zoom,
 			MooringSwingAllowanceM: allowanceM, DepthSafetyMarginM: marginM, DepthUnit: depthUnitOr(depthUnit),
-		})
+		}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "changed the harbor settings", map[string]any{
+			"defaultReservedRadiusM": radius, "ownershipVisibility": visibility, "swingAllowanceM": allowanceM,
+			"depthSafetyMarginM": marginM, "depthUnit": depthUnitOr(depthUnit)})
 	})
 }
 
@@ -475,7 +480,7 @@ func (s *Service) CreateHarbor(ctx context.Context, tid uuid.UUID, name, geomJSO
 			return e
 		}
 		out = Harbor{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
-		return nil
+		return recordHarbor(ctx, q, tid, "added the harbor"+named(r.Name), map[string]any{"harborId": r.ID})
 	})
 	return out, err
 }
@@ -483,13 +488,19 @@ func (s *Service) CreateHarbor(ctx context.Context, tid uuid.UUID, name, geomJSO
 // UpdateHarbor patches a harbor's name and/or boundary (nil = unchanged).
 func (s *Service) UpdateHarbor(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.UpdateHarbor(ctx, gen.UpdateHarborParams{ID: id, Name: name, Geom: geomJSON})
+		if e := q.UpdateHarbor(ctx, gen.UpdateHarborParams{ID: id, Name: name, Geom: geomJSON}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "changed the harbor"+named(strOr(name)), map[string]any{"harborId": id, "boundary": geomJSON != nil})
 	})
 }
 
 func (s *Service) DeleteHarbor(ctx context.Context, tid, id uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.DeleteHarbor(ctx, id)
+		if e := q.DeleteHarbor(ctx, id); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "deleted a harbor", map[string]any{"harborId": id})
 	})
 }
 
@@ -509,10 +520,11 @@ func (s *Service) CreateRestrictedArea(ctx context.Context, tid uuid.UUID, name,
 	var a Area
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		r, e := q.CreateRestrictedArea(ctx, gen.CreateRestrictedAreaParams{TenantID: tid, Name: name, Geom: geomJSON})
-		if e == nil {
-			a = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		if e != nil {
+			return e
 		}
-		return e
+		a = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		return recordHarbor(ctx, q, tid, "added the restricted area"+named(r.Name), map[string]any{"areaId": r.ID})
 	})
 	return a, err
 }
@@ -521,12 +533,20 @@ func (s *Service) CreateRestrictedArea(ctx context.Context, tid uuid.UUID, name,
 // so a rename can send only the name without disturbing the geometry.
 func (s *Service) UpdateRestrictedArea(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.UpdateRestrictedArea(ctx, gen.UpdateRestrictedAreaParams{ID: id, Name: name, Geom: geomJSON})
+		if e := q.UpdateRestrictedArea(ctx, gen.UpdateRestrictedAreaParams{ID: id, Name: name, Geom: geomJSON}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "changed the restricted area"+named(strOr(name)), map[string]any{"areaId": id, "shape": geomJSON != nil})
 	})
 }
 
 func (s *Service) DeleteRestrictedArea(ctx context.Context, tid, id uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteRestrictedArea(ctx, id) })
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if e := q.DeleteRestrictedArea(ctx, id); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "deleted a restricted area", map[string]any{"areaId": id})
+	})
 }
 
 func (s *Service) ListMooringFields(ctx context.Context, tid uuid.UUID) ([]Area, error) {
@@ -545,10 +565,11 @@ func (s *Service) CreateMooringField(ctx context.Context, tid uuid.UUID, name, g
 	var a Area
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		r, e := q.CreateMooringField(ctx, gen.CreateMooringFieldParams{TenantID: tid, Name: name, Geom: geomJSON})
-		if e == nil {
-			a = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		if e != nil {
+			return e
 		}
-		return e
+		a = Area{ID: r.ID, Name: r.Name, GeomJSON: r.GeomJson}
+		return recordHarbor(ctx, q, tid, "added the mooring field"+named(r.Name), map[string]any{"fieldId": r.ID})
 	})
 	return a, err
 }
@@ -556,12 +577,20 @@ func (s *Service) CreateMooringField(ctx context.Context, tid uuid.UUID, name, g
 // UpdateMooringField is a partial update: nil fields are left unchanged (COALESCE).
 func (s *Service) UpdateMooringField(ctx context.Context, tid, id uuid.UUID, name, geomJSON *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.UpdateMooringField(ctx, gen.UpdateMooringFieldParams{ID: id, Name: name, Geom: geomJSON})
+		if e := q.UpdateMooringField(ctx, gen.UpdateMooringFieldParams{ID: id, Name: name, Geom: geomJSON}); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "changed the mooring field"+named(strOr(name)), map[string]any{"fieldId": id, "shape": geomJSON != nil})
 	})
 }
 
 func (s *Service) DeleteMooringField(ctx context.Context, tid, id uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteMooringField(ctx, id) })
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if e := q.DeleteMooringField(ctx, id); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "deleted a mooring field", map[string]any{"fieldId": id})
+	})
 }
 
 func (s *Service) ListMoorings(ctx context.Context, tid uuid.UUID) ([]Mooring, error) {
@@ -586,10 +615,11 @@ func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON str
 			TenantID: tid, Geom: geomJSON, ReservedRadiusM: radius, Status: status,
 			OwnerUserID: pgUUID(ownerID), Label: label,
 		})
-		if e == nil {
-			m = Mooring{ID: r.ID, GeomJSON: r.GeomJson, ReservedRadiusM: r.ReservedRadiusM, Status: r.Status, OwnerUserID: pgUUIDToStr(r.OwnerUserID), Label: r.Label}
+		if e != nil {
+			return e
 		}
-		return e
+		m = Mooring{ID: r.ID, GeomJSON: r.GeomJson, ReservedRadiusM: r.ReservedRadiusM, Status: r.Status, OwnerUserID: pgUUIDToStr(r.OwnerUserID), Label: r.Label}
+		return recordHarbor(ctx, q, tid, "added the mooring"+named(r.Label), map[string]any{"mooringId": r.ID, "status": r.Status})
 	})
 	return m, err
 }
@@ -599,9 +629,16 @@ func (s *Service) CreateMooring(ctx context.Context, tid uuid.UUID, geomJSON str
 // owner is not exposed here.)
 func (s *Service) UpdateMooring(ctx context.Context, tid, id uuid.UUID, geomJSON *string, radius *float64, status *string, ownerID *uuid.UUID, label *string) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		return q.UpdateMooring(ctx, gen.UpdateMooringParams{
+		if e := q.UpdateMooring(ctx, gen.UpdateMooringParams{
 			ID: id, Geom: geomJSON, ReservedRadiusM: radius, Status: status, OwnerUserID: pgUUID(ownerID), Label: label,
-		})
+		}); e != nil {
+			return e
+		}
+		d := map[string]any{"mooringId": id, "moved": geomJSON != nil}
+		if status != nil {
+			d["status"] = *status
+		}
+		return recordHarbor(ctx, q, tid, "changed the mooring"+named(strOr(label)), d)
 	})
 }
 
@@ -618,7 +655,12 @@ func (s *Service) CountMoorings(ctx context.Context, tid uuid.UUID) (int64, erro
 }
 
 func (s *Service) DeleteMooring(ctx context.Context, tid, id uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error { return q.DeleteMooring(ctx, id) })
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if e := q.DeleteMooring(ctx, id); e != nil {
+			return e
+		}
+		return recordHarbor(ctx, q, tid, "deleted a mooring", map[string]any{"mooringId": id})
+	})
 }
 
 func (s *Service) ListUsersForPicker(ctx context.Context, tid uuid.UUID) ([]PickerUser, error) {
@@ -722,7 +764,8 @@ func (s *Service) IngestDepthSurvey(ctx context.Context, tenantID uuid.UUID, dat
 			LowWaterOffsetM: lowWaterOffsetM, PixelSizeM: pixel, MinDepthM: minDepth, MaxDepthM: maxDepth,
 			ExtentGeoJSON: extent, CreatedAt: row.CreatedAt.Time,
 		}
-		return nil
+		return recordSurvey(ctx, q, tenantID, "uploaded the depth survey"+named(name),
+			map[string]any{"survey": "depth", "surveyId": row.ID, "verticalDatum": verticalDatum})
 	})
 	return out, err
 }
@@ -760,7 +803,10 @@ func (s *Service) GetDepthSurvey(ctx context.Context, tenantID uuid.UUID) (Depth
 // DeleteDepthSurvey removes the tenant's survey (cascades its raster tiles).
 func (s *Service) DeleteDepthSurvey(ctx context.Context, tenantID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		return q.DeleteDepthSurveysForTenant(ctx, tenantID)
+		if e := q.DeleteDepthSurveysForTenant(ctx, tenantID); e != nil {
+			return e
+		}
+		return recordSurvey(ctx, q, tenantID, "removed the depth survey", map[string]any{"survey": "depth"})
 	})
 }
 

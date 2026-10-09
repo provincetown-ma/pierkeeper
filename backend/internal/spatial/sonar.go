@@ -107,7 +107,10 @@ func (s *Service) GetSonarSurvey(ctx context.Context, tenantID uuid.UUID) (Sonar
 // DeleteSonarSurvey removes the tenant's sonar survey (cascades its raster tiles).
 func (s *Service) DeleteSonarSurvey(ctx context.Context, tenantID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		return q.DeleteSonarSurveysForTenant(ctx, tenantID)
+		if e := q.DeleteSonarSurveysForTenant(ctx, tenantID); e != nil {
+			return e
+		}
+		return recordSurvey(ctx, q, tenantID, "removed the sonar imagery", map[string]any{"survey": "sonar"})
 	})
 }
 

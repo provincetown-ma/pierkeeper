@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sort"
 	"strings"
 
 	"github.com/google/uuid"
@@ -82,7 +83,9 @@ func (s *Service) SaveSchema(ctx context.Context, tid uuid.UUID, in []ProfileFie
 				return e
 			}
 		}
-		return nil
+		return feed.RecordActing(ctx, q, tid, feed.Event{
+			Kind: "setup.profile_fields", Link: "/admin/profile-fields", Detail: map[string]any{"fields": len(prepared)},
+		}, func(actor string) string { return actor + " changed the applicant information fields" })
 	})
 	if err != nil {
 		return nil, err
@@ -257,6 +260,9 @@ func (s *Service) SaveProfile(ctx context.Context, tid, identityID uuid.UUID, in
 				return e
 			}
 		}
+		if e := recordProfileUpdated(ctx, q, tid, identityID, incoming); e != nil {
+			return e
+		}
 		if ProfileComplete(schema, merged) {
 			// Clear the person's conditional permits at THIS tenant (their membership here).
 			if m, e := q.GetMembership(ctx, gen.GetMembershipParams{
@@ -424,4 +430,35 @@ func validRequirement(r string) bool { return fields.ValidRequirement(r) }
 func catalogLookupOK(key string) bool {
 	_, ok := catalogLookup(key)
 	return ok
+}
+
+// recordProfileUpdated writes person.profile_updated with the request's actor (the person, or
+// an admin who edited it). The subject is the person's membership here (none: no subject id).
+func recordProfileUpdated(ctx context.Context, q *gen.Queries, tid, identityID uuid.UUID, incoming map[string]any) error {
+	var subject *uuid.UUID
+	if m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tid}); e == nil {
+		subject = &m.ID
+	} else if !errors.Is(e, pgx.ErrNoRows) {
+		return e
+	}
+	name, err := feed.Name(ctx, q, subject, "a resident")
+	if err != nil {
+		return err
+	}
+	keys := make([]string, 0, len(incoming))
+	for k := range incoming {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	e := feed.Event{Kind: "person.profile_updated", SubjectUserID: subject, SubjectName: name,
+		Detail: map[string]any{"fields": keys}}
+	if subject != nil {
+		e.Link = "/admin/users/" + subject.String()
+	}
+	return feed.RecordActing(ctx, q, tid, e, func(actor string) string {
+		if actor == name {
+			return name + " updated their profile"
+		}
+		return actor + " updated the profile of " + name
+	})
 }

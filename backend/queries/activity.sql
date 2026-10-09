@@ -131,3 +131,42 @@ FROM invoices inv
 LEFT JOIN users u ON u.id = inv.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 WHERE inv.id = $1;
+
+-- name: FeedPayment :one
+-- What a feed row about a payment names: the holder, the amount, how it was paid, and its
+-- invoice (the checkout's invoice, else the invoice of a line it paid).
+SELECT p.id, p.holder_user_id, p.amount_cents, p.applied_cents, p.method, p.channel,
+       COALESCE(p.card_brand, '')::text AS card_brand, COALESCE(p.card_last4, '')::text AS card_last4,
+       COALESCE(p.checkout_invoice_id,
+                (SELECT c.invoice_id FROM charges c WHERE c.payment_id = p.id AND c.invoice_id IS NOT NULL
+                 ORDER BY c.created_at LIMIT 1)) AS invoice_id,
+       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name
+FROM payments p
+LEFT JOIN users u ON u.id = p.holder_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE p.id = $1;
+
+-- name: FeedEmailMessage :one
+-- What a feed row about a sent email names: the subject, the recipient and what it was about.
+-- The recipient is the stored member, else the member here with that email (users is RLS
+-- scoped, so only this municipality's).
+SELECT m.id, m.kind, m.subject, m.recipient_email, u.id AS recipient_user_id, m.application_id,
+       m.permit_id, m.invoice_id,
+       COALESCE(NULLIF(i.display_name, ''), u.email, m.recipient_email)::text AS recipient_name
+FROM email_messages m
+LEFT JOIN users u ON u.id = COALESCE(m.recipient_user_id,
+    (SELECT x.id FROM users x WHERE lower(x.email) = lower(m.recipient_email) ORDER BY x.created_at LIMIT 1))
+LEFT JOIN identities i ON i.id = u.identity_id
+WHERE m.id = $1;
+
+-- name: FeedPermitTypeName :one
+-- A permit type's name, for a setup feed row.
+SELECT name FROM permit_types WHERE id = $1;
+
+-- name: FeedPermitTypeSlug :one
+SELECT slug FROM permit_types WHERE id = $1;
+
+-- name: SetFeedTenant :exec
+-- Sets the tenant of THIS transaction (transaction-local), so a platform transaction (no RLS
+-- tenant) can write the feed row of the municipality it changed. Same setting WithTenantTx uses.
+SELECT set_config('app.current_tenant_id', sqlc.arg(tenant_id)::text, true);

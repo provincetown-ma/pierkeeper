@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 
@@ -56,7 +57,8 @@ func (s *Service) IngestSurveyLayer(ctx context.Context, tenantID uuid.UUID, kin
 			}
 			count++
 		}
-		return nil
+		return recordSurvey(ctx, q, tenantID, fmt.Sprintf("imported the %s layer (%d features)", surveyKindLabel(kind), count),
+			map[string]any{"survey": kind, "features": count})
 	})
 	if err != nil {
 		return 0, err
@@ -91,7 +93,10 @@ func (s *Service) DeleteSurveyLayer(ctx context.Context, tenantID uuid.UUID, kin
 		return ErrBadKind
 	}
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		return q.DeleteSurveyFeaturesByKind(ctx, gen.DeleteSurveyFeaturesByKindParams{TenantID: tenantID, Kind: kind})
+		if e := q.DeleteSurveyFeaturesByKind(ctx, gen.DeleteSurveyFeaturesByKindParams{TenantID: tenantID, Kind: kind}); e != nil {
+			return e
+		}
+		return recordSurvey(ctx, q, tenantID, "removed the "+surveyKindLabel(kind)+" layer", map[string]any{"survey": kind})
 	})
 }
 
@@ -106,4 +111,12 @@ func decodeProps(b []byte) map[string]any {
 		m = map[string]any{}
 	}
 	return m
+}
+
+// surveyKindLabel names a survey layer kind for people ("eelgrass", "mooring blocks").
+func surveyKindLabel(kind string) string {
+	if kind == "mooring_block" {
+		return "mooring blocks"
+	}
+	return kind
 }

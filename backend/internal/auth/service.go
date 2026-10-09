@@ -14,6 +14,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
 // Sentinel errors. Handlers collapse login-related errors to a single generic 401
@@ -122,6 +123,14 @@ func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, host, email,
 			TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleUser,
 		})
 		if e != nil {
+			return e
+		}
+		name := feed.Or(displayName, email)
+		if e := feed.Record(ctx, q, tenantID, feed.Event{
+			Kind: "person.signed_up", ActorKind: feed.ActorResident, ActorUserID: &m.ID, ActorName: name,
+			SubjectUserID: &m.ID, SubjectName: name,
+			Summary: name + " created an account", Link: "/admin/users/" + m.ID.String(),
+		}); e != nil {
 			return e
 		}
 		if created {
@@ -249,29 +258,36 @@ func (s *Service) ResendVerification(ctx context.Context, host, email string) er
 // SetPassword consumes an identity-wide set-password token, sets the credential + verifies the
 // email, and invalidates the identity's other sessions. Serves both claim and reset.
 func (s *Service) SetPassword(ctx context.Context, rawToken, newPassword string) error {
+	_, _, err := s.SetPasswordFor(ctx, rawToken, newPassword)
+	return err
+}
+
+// SetPasswordFor is SetPassword that also returns the identity and whether this was its FIRST
+// password (the person claimed an account made for them), for the live feed.
+func (s *Service) SetPasswordFor(ctx context.Context, rawToken, newPassword string) (uuid.UUID, bool, error) {
 	hash, err := Hash(newPassword)
 	if err != nil {
-		return err
+		return uuid.Nil, false, err
 	}
 	identityID, err := s.store.Queries().ConsumeIdentityAuthToken(ctx, gen.ConsumeIdentityAuthTokenParams{
 		TokenHash: HashToken(rawToken), Kind: kindSetPassword,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrInvalidToken
+		return uuid.Nil, false, ErrInvalidToken
 	} else if err != nil {
-		return err
+		return uuid.Nil, false, err
 	}
 	i, err := s.store.Queries().GetIdentityByID(ctx, identityID)
 	if err != nil {
-		return err
+		return uuid.Nil, false, err
 	}
 	if i.Status != "active" {
-		return ErrInvalidToken // reject reactivation via token
+		return uuid.Nil, false, ErrInvalidToken // reject reactivation via token
 	}
 	if err := s.store.Queries().SetIdentityPassword(ctx, gen.SetIdentityPasswordParams{ID: identityID, PasswordHash: &hash}); err != nil {
-		return err
+		return uuid.Nil, false, err
 	}
-	return s.invalidate(identityID)
+	return identityID, i.PasswordHash == nil, s.invalidate(identityID)
 }
 
 // VerifyEmail consumes an identity-wide email_verification token and marks the identity verified.
@@ -401,6 +417,11 @@ func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, hos
 		if e != nil {
 			return e
 		}
+		if e := recordMember(ctx, q, tenantID, nil, "member.created", m.ID, func(a, member string) string {
+			return a + " added " + member + " as an admin"
+		}, map[string]any{"role": RoleAdmin}); e != nil {
+			return e
+		}
 		out = AdminMembership{
 			ID: m.ID, Email: m.Email, Role: m.Role, Status: m.Status,
 			DisplayName: i.DisplayName, EmailVerified: i.EmailVerifiedAt.Valid,
@@ -449,14 +470,24 @@ func (s *Service) ListTenantUsers(ctx context.Context, tenantID uuid.UUID, role 
 // DeactivateUser deactivates a user within a tenant (RLS confines it to that tenant).
 func (s *Service) DeactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		return q.DeactivateUser(ctx, userID)
+		if err := q.DeactivateUser(ctx, userID); err != nil {
+			return err
+		}
+		return recordMember(ctx, q, tenantID, nil, "member.deactivated", userID, func(a, m string) string {
+			return a + " deactivated the account of " + m
+		}, nil)
 	})
 }
 
 // ReactivateUser reactivates a deactivated user within a tenant (RLS confines it to that tenant).
 func (s *Service) ReactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		return q.ReactivateUser(ctx, userID)
+		if err := q.ReactivateUser(ctx, userID); err != nil {
+			return err
+		}
+		return recordMember(ctx, q, tenantID, nil, "member.reactivated", userID, func(a, m string) string {
+			return a + " reactivated the account of " + m
+		}, nil)
 	})
 }
 

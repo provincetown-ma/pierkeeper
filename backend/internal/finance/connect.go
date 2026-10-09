@@ -3,6 +3,8 @@ package finance
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log"
 	"net/mail"
 	"strings"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
 const accountCreationIdempotencyWindow = 30 * 24 * time.Hour
@@ -126,7 +129,16 @@ func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, 
 			}
 		}
 		if _, readErr := q.GetStripeAccountForTenant(ctx, tid); errors.Is(readErr, pgx.ErrNoRows) {
-			err = q.InsertStripeAccount(ctx, gen.InsertStripeAccountParams{TenantID: tid, StripeAccountID: accountID})
+			// The mapping and its feed row commit together (a tenant tx can write the
+			// platform table too).
+			err = s.store.WithTenantTx(ctx, tid, func(tq *gen.Queries) error {
+				if e := tq.InsertStripeAccount(ctx, gen.InsertStripeAccountParams{TenantID: tid, StripeAccountID: accountID}); e != nil {
+					return e
+				}
+				return recordSetup(ctx, tq, tid, "setup.stripe", "/admin/finances",
+					map[string]any{"action": "connect", "contactEmail": frozenEmail},
+					func(actor string) string { return actor + " connected the municipality to Stripe" })
+			})
 		} else if readErr != nil {
 			return "", readErr
 		}
@@ -291,6 +303,13 @@ func (s *Service) RequestBankPayments(ctx context.Context, tid uuid.UUID) (Conne
 	if err := s.provider.RequestBankPayments(ctx, row.StripeAccountID); err != nil {
 		return ConnectStatus{}, err
 	}
+	// Stripe has the request; the feed row has its own short tenant tx (best-effort).
+	if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return recordSetup(ctx, q, tid, "setup.stripe", "/admin/finances", map[string]any{"action": "bank_payments"},
+			func(actor string) string { return actor + " turned on bank payments in Stripe" })
+	}); err != nil {
+		log.Printf("feed: bank payments request: %v", err)
+	}
 	return s.Status(ctx, tid)
 }
 
@@ -313,13 +332,91 @@ func (s *Service) RefreshAccount(ctx context.Context, accountID string, lookup A
 	if err != nil {
 		return err
 	}
-	return s.persistAccount(ctx, acct)
+	tid, err := s.store.Queries().GetTenantForStripeAccount(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	before, err := s.store.Queries().GetStripeAccountForTenant(ctx, tid)
+	if err != nil {
+		return err
+	}
+	if err := s.persistAccount(ctx, acct); err != nil {
+		return err
+	}
+	if change := accountChange(before, acct); change != "" {
+		s.recordStripeAccount(ctx, tid, change, acct)
+	}
+	return nil
+}
+
+// accountChange says in words what changed in the stored state of a Stripe account ("" =
+// nothing). Pure.
+func accountChange(before gen.GetStripeAccountForTenantRow, acct Account) string {
+	var parts []string
+	if before.CardPaymentsStatus != acct.CardPaymentsStatus {
+		parts = append(parts, "card payments "+acct.CardPaymentsStatus)
+	}
+	if before.PayoutsStatus != acct.PayoutsStatus {
+		parts = append(parts, "payouts "+acct.PayoutsStatus)
+	}
+	if bank := bankStatusOr(acct.BankPaymentsStatus); before.BankPaymentsStatus != bank {
+		parts = append(parts, "bank payments "+bank)
+	}
+	if before.BankMethodEnabled != acct.BankMethodEnabled {
+		if acct.BankMethodEnabled {
+			parts = append(parts, "bank method on")
+		} else {
+			parts = append(parts, "bank method off")
+		}
+	}
+	if int(before.RequirementsDue) != acct.RequirementsDue {
+		parts = append(parts, fmt.Sprintf("%d requirements due", acct.RequirementsDue))
+	}
+	if before.Closed != acct.Closed && acct.Closed {
+		parts = append(parts, "closed")
+	}
+	return strings.Join(parts, ", ")
+}
+
+// recordStripeAccount writes system.stripe_account (minor) in its own tenant tx. The account
+// row is a platform table that the webhook writes with no tenant tx; a failure is logged.
+func (s *Service) recordStripeAccount(ctx context.Context, tid uuid.UUID, change string, acct Account) {
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind: "system.stripe_account", ActorKind: feed.ActorSystem,
+			Summary: "Stripe updated the municipality's account: " + change, Link: "/admin/finances",
+			Detail: map[string]any{"cardPayments": acct.CardPaymentsStatus, "payouts": acct.PayoutsStatus,
+				"bankPayments": bankStatusOr(acct.BankPaymentsStatus), "requirementsDue": acct.RequirementsDue, "closed": acct.Closed},
+		})
+	})
+	if err != nil {
+		log.Printf("feed: stripe account %s: %v", acct.ID, err)
+	}
 }
 
 // HandleAccountClosed is separate because a closed account might no longer be
 // retrievable. The update is idempotent and an unknown account is a no-op.
 func (s *Service) HandleAccountClosed(ctx context.Context, accountID string) error {
-	return s.store.Queries().CloseStripeAccount(ctx, accountID)
+	q := s.store.Queries()
+	tid, err := q.GetTenantForStripeAccount(ctx, accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	before, err := q.GetStripeAccountForTenant(ctx, tid)
+	if err != nil {
+		return err
+	}
+	if err := q.CloseStripeAccount(ctx, accountID); err != nil {
+		return err
+	}
+	if !before.Closed {
+		s.recordStripeAccount(ctx, tid, "closed", Account{ID: accountID, CardPaymentsStatus: CapabilityRestricted,
+			PayoutsStatus: before.PayoutsStatus, BankPaymentsStatus: CapabilityRestricted, Closed: true})
+	}
+	return nil
 }
 
 // Disconnect removes the link between the municipality and its Stripe account.
@@ -352,19 +449,23 @@ func (s *Service) Disconnect(ctx context.Context, tid uuid.UUID) error {
 		return ErrAccountInUse
 	}
 
-	var payments int64
+	// The check, the delete and the feed row run in one tenant tx (the account table is a
+	// platform table that a tenant tx can write too).
 	if err := s.store.WithTenantTx(ctx, tid, func(tq *gen.Queries) error {
 		n, e := tq.CountPaymentsForTenant(ctx)
-		payments = n
-		return e
+		if e != nil {
+			return e
+		}
+		if n > 0 {
+			return ErrAccountInUse
+		}
+		if _, e := tq.DeleteStripeAccountForTenant(ctx, tid); e != nil {
+			return e
+		}
+		return recordSetup(ctx, tq, tid, "setup.stripe", "/admin/finances",
+			map[string]any{"action": "disconnect", "stripeAccountId": row.StripeAccountID},
+			func(actor string) string { return actor + " disconnected the municipality from its Stripe account" })
 	}); err != nil {
-		return err
-	}
-	if payments > 0 {
-		return ErrAccountInUse
-	}
-
-	if _, err := q.DeleteStripeAccountForTenant(ctx, tid); err != nil {
 		return err
 	}
 	return s.deleteAccountCreationIntent(ctx, tid)

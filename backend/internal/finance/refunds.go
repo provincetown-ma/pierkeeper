@@ -203,7 +203,7 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 			if createErr != nil {
 				return createErr
 			}
-			applied, err = s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(created.RequestedBy))
+			applied, err = s.reconcileRefundCoverageTx(ctx, q, tid, payment.ID, payment.AmountCents, nullableActor(created.RequestedBy))
 			return err
 		}
 		if attemptID == uuid.Nil {
@@ -219,7 +219,7 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 		if err != nil {
 			return err
 		}
-		applied, err = s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+		applied, err = s.reconcileRefundCoverageTx(ctx, q, tid, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
 		return err
 	})
 	if err != nil {
@@ -301,7 +301,7 @@ func (s *Service) recordRefundResult(ctx context.Context, tid uuid.UUID, prepare
 			return err
 		}
 		storedStatus = updated.Status
-		applied, err = s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+		applied, err = s.reconcileRefundCoverageTx(ctx, q, tid, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
 		return err
 	})
 	if err == nil {
@@ -327,15 +327,15 @@ func nullableActor(raw pgtype.UUID) *uuid.UUID {
 	return &id
 }
 
-func (s *Service) reconcileRefundCoverageTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, paymentAmount int32, actor *uuid.UUID) (bool, error) {
+func (s *Service) reconcileRefundCoverageTx(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, paymentAmount int32, actor *uuid.UUID) (bool, error) {
 	total, err := q.SucceededPaymentRefundTotal(ctx, paymentID)
 	if err != nil {
 		return false, err
 	}
 	if total >= int64(paymentAmount) {
-		return s.applyRefundTx(ctx, q, paymentID, actor)
+		return s.applyRefundTx(ctx, q, tid, paymentID, actor)
 	}
-	return false, s.restoreRefundTx(ctx, q, paymentID)
+	return false, s.restoreRefundTx(ctx, q, tid, paymentID)
 }
 
 func (s *Service) failRefundAttempt(ctx context.Context, tid uuid.UUID, prepared preparedRefund) error {
@@ -356,7 +356,12 @@ func (s *Service) failRefundAttempt(ctx context.Context, tid uuid.UUID, prepared
 		if err != nil {
 			return err
 		}
-		applied, err = s.reconcileRefundCoverageTx(ctx, q, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
+		if payment.Status != "refunded" { // a refunded payment writes refund.failed when it is restored
+			if err := recordRefundFailed(ctx, q, tid, payment.ID); err != nil {
+				return err
+			}
+		}
+		applied, err = s.reconcileRefundCoverageTx(ctx, q, tid, payment.ID, payment.AmountCents, nullableActor(updated.RequestedBy))
 		return err
 	})
 	if err != nil {
@@ -370,7 +375,7 @@ func (s *Service) applyRefund(ctx context.Context, tid, paymentID uuid.UUID, adm
 	var applied bool
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		var e error
-		applied, e = s.applyRefundTx(ctx, q, paymentID, adminID)
+		applied, e = s.applyRefundTx(ctx, q, tid, paymentID, adminID)
 		return e
 	})
 	if err != nil {
@@ -384,7 +389,7 @@ func (s *Service) applyRefund(ctx context.Context, tid, paymentID uuid.UUID, adm
 // this call changed the row. MarkPaymentRefunded updates only a succeeded payment, so a
 // re-delivered event updates 0 rows and returns false. That is what stops a second
 // refund email.
-func (s *Service) applyRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, adminID *uuid.UUID) (bool, error) {
+func (s *Service) applyRefundTx(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, adminID *uuid.UUID) (bool, error) {
 	n, err := q.MarkPaymentRefunded(ctx, gen.MarkPaymentRefundedParams{ID: paymentID, RefundedBy: pgUUIDp(adminID)})
 	if err != nil {
 		return false, err
@@ -403,10 +408,13 @@ func (s *Service) applyRefundTx(ctx context.Context, q *gen.Queries, paymentID u
 	if err != nil {
 		return false, err
 	}
+	if err := recordRefundIssued(ctx, q, tid, paymentID, adminID); err != nil {
+		return false, err
+	}
 	return true, syncRefundInvoices(ctx, q, append(invoiceIDs, reraised...))
 }
 
-func (s *Service) restoreRefundTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID) error {
+func (s *Service) restoreRefundTx(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID) error {
 	n, err := q.RestorePaymentAfterFailedRefund(ctx, paymentID)
 	if err != nil || n == 0 {
 		return err
@@ -418,6 +426,9 @@ func (s *Service) restoreRefundTx(ctx context.Context, q *gen.Queries, paymentID
 	// The payment is paid again, so the fee the refund re-raised is no longer owed.
 	voided, err := q.VoidReraisedChargesForPayment(ctx, pgUUIDv(paymentID))
 	if err != nil {
+		return err
+	}
+	if err := recordRefundFailed(ctx, q, tid, paymentID); err != nil {
 		return err
 	}
 	return syncRefundInvoices(ctx, q, append(invoiceIDs, voided...))

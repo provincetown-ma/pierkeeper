@@ -82,5 +82,6 @@ func (s *Server) handleAuthAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.startSession(ctx, identityID) // mints a session under THIS host's cookie
+	s.recordSignIn(ctx, s.auth.Resolve(ctx, identityID), " from the municipality chooser")
 	http.Redirect(w, r, "/", http.StatusFound)
 }

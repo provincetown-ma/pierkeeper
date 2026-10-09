@@ -451,6 +451,9 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 				return e
 			}
 		}
+		if e := recordPaymentStarted(ctx, q, tid, payID); e != nil {
+			return e
+		}
 		attemptID = payID
 		prepared := checkoutRequest(account.StripeAccountID, payID, invoiceID, method, lines, successURL, cancelURL, email)
 		request = &prepared
@@ -716,7 +719,10 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 			// Stripe may have recorded a refund while the debit was clearing. Our ledger could
 			// not apply it then (only a cleared payment is refunded), so apply it now.
 			cleared = p.ID
-			refunded, e = s.reconcileRefundCoverageTx(ctx, q, p.ID, p.AmountCents, nil)
+			if e := recordBankCleared(ctx, q, tid, p.ID); e != nil {
+				return e
+			}
+			refunded, e = s.reconcileRefundCoverageTx(ctx, q, tid, p.ID, p.AmountCents, nil)
 			return e
 		}
 		if p.Status != "pending" {
@@ -758,8 +764,9 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 		}
 		if p.AppliedCents != nil {
 			done, err := s.settlePartialTx(ctx, q, p.ID, invoiceID, p.Method, int(*p.AppliedCents), int(p.AmountCents), currentTotal, paymentIntentID, processing)
-			if done {
+			if done && err == nil {
 				settled = p.ID
+				err = recordOnlinePayment(ctx, q, tid, p.ID, processing)
 			}
 			return err
 		}
@@ -783,6 +790,9 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 			return ErrCheckoutMismatch
 		}
 		settled = p.ID
+		if e := recordOnlinePayment(ctx, q, tid, p.ID, processing); e != nil {
+			return e
+		}
 		return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
 	})
 	if err == nil && cleared != uuid.Nil {
@@ -938,12 +948,12 @@ func (s *Service) FailCheckout(ctx context.Context, tid uuid.UUID, eventAccountI
 		if p.Status != "pending" {
 			return nil
 		}
-		return failPendingTx(ctx, q, p, webhookInvoiceID)
+		return failPendingTx(ctx, q, tid, p, webhookInvoiceID)
 	})
 }
 
 // failPendingTx fails a pending attempt (nothing was paid) and voids the fee it raised.
-func failPendingTx(ctx context.Context, q *gen.Queries, p gen.GetPaymentForCheckoutEventRow, webhookInvoiceID uuid.UUID) error {
+func failPendingTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, p gen.GetPaymentForCheckoutEventRow, webhookInvoiceID uuid.UUID) error {
 	invoiceID := webhookInvoiceID // compatibility for a pre-0064 pending session
 	if p.CheckoutInvoiceID.Valid {
 		invoiceID = uuid.UUID(p.CheckoutInvoiceID.Bytes)
@@ -969,6 +979,9 @@ func failPendingTx(ctx context.Context, q *gen.Queries, p gen.GetPaymentForCheck
 		return nil // already settled or already failed
 	}
 	if e := q.VoidFeeChargeForPayment(ctx, pgUUIDv(p.ID)); e != nil {
+		return e
+	}
+	if e := recordCheckoutCancelled(ctx, q, tid, p.ID); e != nil {
 		return e
 	}
 	return billing.SyncInvoiceStatusTx(ctx, q, invoiceID)
@@ -1005,7 +1018,7 @@ func (s *Service) FailAsyncPayment(ctx context.Context, tid uuid.UUID, eventAcco
 		}
 		switch p.Status {
 		case "pending":
-			return failPendingTx(ctx, q, p, webhookInvoiceID)
+			return failPendingTx(ctx, q, tid, p, webhookInvoiceID)
 		case "processing":
 		case "failed":
 			// A re-delivery. The reversal is idempotent, so try it again: this also completes
@@ -1021,8 +1034,12 @@ func (s *Service) FailAsyncPayment(ctx context.Context, tid uuid.UUID, eventAcco
 		if webhookInvoiceID != uuid.Nil && p.CheckoutInvoiceID.Valid && uuid.UUID(p.CheckoutInvoiceID.Bytes) != webhookInvoiceID {
 			return ErrCheckoutMismatch
 		}
-		if _, e := q.MarkBankPaymentFailed(ctx, p.ID); e != nil {
+		if n, e := q.MarkBankPaymentFailed(ctx, p.ID); e != nil {
 			return e
+		} else if n > 0 {
+			if e := recordBankFailed(ctx, q, tid, p.ID); e != nil {
+				return e
+			}
 		}
 		failed = p.ID
 		return nil

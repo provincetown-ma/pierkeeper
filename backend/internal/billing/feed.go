@@ -21,16 +21,16 @@ func staffOrSystem(ctx context.Context, q *gen.Queries, by *uuid.UUID) (kind str
 	if id, err = feed.MemberHere(ctx, q, by); err != nil {
 		return "", nil, "", err
 	}
-	name, err = feed.Name(ctx, q, by, "Staff")
+	name, err = feed.Name(ctx, q, by, feed.CtxName(ctx, "Staff"))
 	return feed.ActorStaff, id, name, err
 }
 
 // staffActor is a change that only staff make (a super-admin with no membership here has no
-// id and is named "Staff").
+// id and has the request actor's name, else "Staff").
 func staffActor(ctx context.Context, q *gen.Queries, by uuid.UUID) (string, *uuid.UUID, string, error) {
 	kind, id, name, err := staffOrSystem(ctx, q, feed.Member(by))
 	if kind == feed.ActorSystem {
-		return feed.ActorStaff, nil, "Staff", err
+		return feed.ActorStaff, nil, feed.CtxName(ctx, "Staff"), err
 	}
 	return kind, id, name, err
 }

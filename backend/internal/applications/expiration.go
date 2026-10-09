@@ -3,7 +3,9 @@ package applications
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -54,6 +56,7 @@ func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, to
 	}
 	var offers []offer
 	var processed int
+	var expired, reserved, restored int // what this sweep changed, for the feed
 
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		permits, e := q.ListExpiringPermits(ctx)
@@ -76,15 +79,19 @@ func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, to
 			case !today.After(periodEnd):
 				// Still valid (today ≤ period_end). A renewed permit whose mooring was reserved
 				// during a prior grace phase is restored to 'assigned'.
-				if e := s.restoreReservedMooring(ctx, q, p.MooringID); e != nil {
+				if changed, e := s.restoreReservedMooring(ctx, q, p.MooringID); e != nil {
 					return e
+				} else if changed {
+					restored++
 				}
 
 			case !today.After(graceEnd):
 				// In grace (period_end < today ≤ graceEnd): reserve an 'assigned' mooring as
 				// expired_reserved; the permit stays active (a renewal restores it above).
-				if e := s.reserveExpiringMooring(ctx, q, p.MooringID); e != nil {
+				if changed, e := s.reserveExpiringMooring(ctx, q, p.MooringID); e != nil {
 					return e
+				} else if changed {
+					reserved++
 				}
 
 			default:
@@ -102,12 +109,13 @@ func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, to
 				if e != nil {
 					return e
 				}
+				expired++
 				if offered {
 					offers = append(offers, offer{em, tn, aid})
 				}
 			}
 		}
-		return nil
+		return recordSweep(ctx, q, tenantID, expired, reserved, restored, len(offers))
 	})
 	if err != nil {
 		return 0, err
@@ -122,41 +130,67 @@ func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, to
 // restoreReservedMooring flips a mooring that is sitting at expired_reserved back to assigned
 // (the holder renewed before grace ran out). No-op when there's no mooring or it isn't
 // currently expired_reserved (so a normal 'assigned' mooring is left untouched).
-func (s *Service) restoreReservedMooring(ctx context.Context, q *gen.Queries, mooringID pgtype.UUID) error {
+func (s *Service) restoreReservedMooring(ctx context.Context, q *gen.Queries, mooringID pgtype.UUID) (bool, error) {
 	if !mooringID.Valid {
-		return nil
+		return false, nil
 	}
 	mid := uuid.UUID(mooringID.Bytes)
 	st, e := q.GetMooringStatus(ctx, mid)
 	if errors.Is(e, pgx.ErrNoRows) {
-		return nil
+		return false, nil
 	} else if e != nil {
-		return e
+		return false, e
 	}
 	if st != mooringExpiredReserved {
-		return nil
+		return false, nil
 	}
-	return q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringAssigned})
+	return true, q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringAssigned})
 }
 
 // reserveExpiringMooring flips an 'assigned' mooring to expired_reserved while its permit is in
 // the renewal grace window. No-op when there's no mooring or it isn't currently 'assigned' (so
 // it's idempotent — a second sweep on an already-expired_reserved mooring leaves it alone).
-func (s *Service) reserveExpiringMooring(ctx context.Context, q *gen.Queries, mooringID pgtype.UUID) error {
+func (s *Service) reserveExpiringMooring(ctx context.Context, q *gen.Queries, mooringID pgtype.UUID) (bool, error) {
 	if !mooringID.Valid {
-		return nil
+		return false, nil
 	}
 	mid := uuid.UUID(mooringID.Bytes)
 	st, e := q.GetMooringStatus(ctx, mid)
 	if errors.Is(e, pgx.ErrNoRows) {
-		return nil
+		return false, nil
 	} else if e != nil {
-		return e
+		return false, e
 	}
 	if st != mooringAssigned {
+		return false, nil
+	}
+	return true, q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringExpiredReserved})
+}
+
+// recordSweep writes ONE system.expiry_sweep row (the system, minor) for a sweep that changed
+// something; a sweep that changed nothing writes nothing.
+func recordSweep(ctx context.Context, q *gen.Queries, tid uuid.UUID, expired, reserved, restored, offered int) error {
+	if expired+reserved+restored+offered == 0 {
 		return nil
 	}
-	return q.SetMooringStatus(ctx, gen.SetMooringStatusParams{ID: mid, Status: mooringExpiredReserved})
+	var parts []string
+	add := func(n int, one, many string) {
+		if n == 1 {
+			parts = append(parts, one)
+		} else if n > 1 {
+			parts = append(parts, fmt.Sprintf(many, n))
+		}
+	}
+	add(expired, "1 permit expired", "%d permits expired")
+	add(reserved, "1 mooring held in its renewal grace period", "%d moorings held in their renewal grace period")
+	add(restored, "1 renewed mooring restored", "%d renewed moorings restored")
+	add(offered, "1 freed spot offered from the waitlist", "%d freed spots offered from the waitlist")
+	return feed.Record(ctx, q, tid, feed.Event{
+		Kind: "system.expiry_sweep", ActorKind: feed.ActorSystem,
+		Summary: "The daily expiry check ran: " + strings.Join(parts, ", "),
+		Link:    "/admin/permits?tab=permits",
+		Detail:  map[string]any{"expired": expired, "reserved": reserved, "restored": restored, "offered": offered},
+	})
 }
 
 // freeSpotForExpiredPermit frees the capacity of a just-expired permit and tries to hand it to

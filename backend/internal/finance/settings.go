@@ -175,6 +175,11 @@ func (s *Service) SaveSettings(ctx context.Context, tid uuid.UUID, in FinanceSet
 				return settingsErr("convenienceFeeGlCodeId", "That GL code is not active. Choose an active GL code for the fee the payer covers.")
 			}
 		}
+		if e := recordSetup(ctx, q, tid, "setup.finance", "/admin/finances",
+			map[string]any{"convenienceFeeMode": in.Mode, "percentBp": in.PercentBp, "fixedCents": in.FixedCents},
+			func(actor string) string { return actor + " changed the payment fee settings" }); e != nil {
+			return e
+		}
 		return q.UpsertFinanceSettings(ctx, gen.UpsertFinanceSettingsParams{
 			TenantID: tid, ConvenienceFeeMode: in.Mode,
 			ConvenienceFeePercentBp:  int32(in.PercentBp),

@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
@@ -1134,9 +1135,86 @@ func audit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, acti
 	if err != nil {
 		return err
 	}
-	return q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+	if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
 		TenantID: tid, ActorUserID: uuidArg(actor.UserID), ActorEmail: actor.Email, Action: action, Detail: b,
+	}); err != nil {
+		return err
+	}
+	return recordAudit(ctx, q, tid, actor, action, detail)
+}
+
+// recordAudit writes the feed row of an audited inventory change (feed.AuditKind:
+// inventory.* → setup.inventory), in the same tx, so a site makes no second call.
+func recordAudit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, action string, detail any) error {
+	kind, ok := feed.AuditKind(action)
+	if !ok {
+		return nil
+	}
+	id, err := feed.MemberHere(ctx, q, actor.UserID)
+	if err != nil {
+		return err
+	}
+	name, err := feed.Name(ctx, q, id, feed.CtxName(ctx, feed.Or(actor.Email, "Staff")))
+	if err != nil {
+		return err
+	}
+	d, _ := detail.(map[string]any)
+	fd := map[string]any{"action": action}
+	for k, v := range d {
+		fd[k] = v
+	}
+	return feed.Record(ctx, q, tid, feed.Event{
+		Kind: kind, ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
+		Summary: name + " " + inventorySentence(action, d), Link: inventoryLink(d), Detail: fd,
 	})
+}
+
+// inventorySentence is the rest of the sentence of an audited inventory change. Pure.
+func inventorySentence(action string, d map[string]any) string {
+	str := func(k string) string {
+		if s, ok := d[k].(string); ok {
+			return s
+		}
+		return ""
+	}
+	name := str("name")
+	if name != "" {
+		name = " " + name
+	}
+	switch action {
+	case "inventory.root.create":
+		return "created the inventory" + name
+	case "inventory.node.create":
+		return "added" + feed.Or(name, " a place") + " to the inventory"
+	case "inventory.node.bulk":
+		return "added places to the inventory"
+	case "inventory.node.duplicate":
+		return "copied" + feed.Or(name, " a place") + " in the inventory"
+	case "inventory.node.update":
+		return "changed" + feed.Or(name, " a place") + " in the inventory"
+	case "inventory.node.delete":
+		return "deleted" + feed.Or(name, " a place") + " from the inventory"
+	case "inventory.traits.save":
+		return "changed the traits of an inventory"
+	case "inventory.import":
+		return "imported places into the inventory" + feed.Or(" "+str("rootName"), "")
+	}
+	return strings.ReplaceAll(action, ".", " ")
+}
+
+// inventoryLink opens the tree the change is in, when the detail names it.
+func inventoryLink(d map[string]any) string {
+	for _, k := range []string{"rootId"} {
+		switch v := d[k].(type) {
+		case uuid.UUID:
+			return "/admin/inventory/" + v.String()
+		case string:
+			if v != "" {
+				return "/admin/inventory/" + v
+			}
+		}
+	}
+	return "/admin/inventory"
 }
 
 func nonNil(s []string) []string {

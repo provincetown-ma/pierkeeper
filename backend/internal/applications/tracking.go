@@ -32,7 +32,7 @@ func (s *Service) recordSentEmail(ctx context.Context, tenantID uuid.UUID, provi
 		pid = &providerID
 	}
 	_ = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		_, err := q.InsertEmailMessage(ctx, gen.InsertEmailMessageParams{
+		id, err := q.InsertEmailMessage(ctx, gen.InsertEmailMessageParams{
 			TenantID:             tenantID,
 			ProviderMessageID:    pid,
 			Kind:                 meta.Kind,
@@ -44,7 +44,10 @@ func (s *Service) recordSentEmail(ctx context.Context, tenantID uuid.UUID, provi
 			ApplicationMessageID: pgUUID(meta.ApplicationMessageID),
 			InvoiceID:            pgUUID(meta.InvoiceID),
 		})
-		return err
+		if err != nil {
+			return err
+		}
+		return recordEmailFeed(ctx, q, tenantID, id, "email.sent", nil, nil)
 	})
 }
 
@@ -95,6 +98,16 @@ func (s *Service) RecordProviderEmailEvent(ctx context.Context, evt ProviderEmai
 			OccurredAt: at, ClickedUrl: url, ClientInfo: ci,
 		}); e != nil {
 			return e
+		}
+		if kind, ok := emailFeedKind[evt.Type]; ok {
+			d := map[string]any{}
+			if evt.ClickedURL != "" {
+				d["url"] = evt.ClickedURL
+			}
+			when := at.Time
+			if e := recordEmailFeed(ctx, q, tenantID, msgID, kind, &when, d); e != nil {
+				return e
+			}
 		}
 		switch evt.Type {
 		case EmailEventDelivered:

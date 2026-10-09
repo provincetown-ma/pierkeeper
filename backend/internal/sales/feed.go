@@ -17,13 +17,13 @@ import (
 // sale.accounts_billed themselves, with the facts the audit detail does not carry.
 
 // staff returns the feed actor of a sales change: the membership when it is one here, and a
-// name (the member's name, else the email, else "Staff").
+// name (the member's name, else the request actor's name, else the email, else "Staff").
 func staff(ctx context.Context, q *gen.Queries, actor Actor) (*uuid.UUID, string, error) {
 	id, err := feed.MemberHere(ctx, q, actor.UserID)
 	if err != nil {
 		return nil, "", err
 	}
-	name, err := feed.Name(ctx, q, id, feed.Or(actor.Email, "Staff"))
+	name, err := feed.Name(ctx, q, id, feed.CtxName(ctx, feed.Or(actor.Email, "Staff")))
 	return id, name, err
 }
 

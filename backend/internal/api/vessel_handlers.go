@@ -185,6 +185,8 @@ func (s *Server) CreateVessel(ctx context.Context, req CreateVesselRequestObject
 	if err != nil {
 		return nil, err
 	}
+	s.recordPersonal(ctx, "vessel.added", &newID, v.Name, "added the vessel "+v.Name,
+		map[string]any{"type": v.TypeName, "lengthFt": v.LengthFt})
 	return CreateVessel200JSONResponse(v), nil
 }
 
@@ -238,6 +240,9 @@ func (s *Server) UpdateVessel(ctx context.Context, req UpdateVesselRequestObject
 	if err != nil {
 		return nil, err
 	}
+	vid := req.Id
+	s.recordPersonal(ctx, "vessel.updated", &vid, v.Name, "updated the vessel "+v.Name,
+		map[string]any{"type": v.TypeName, "lengthFt": v.LengthFt})
 	return UpdateVessel200JSONResponse(v), nil
 }
 
@@ -247,7 +252,8 @@ func (s *Server) DeleteVessel(ctx context.Context, req DeleteVesselRequestObject
 		return DeleteVessel401Response{}, nil
 	}
 	// Resolve ownership first (precise 404/403 instead of a silent no-op delete).
-	if _, err := s.vessels.Get(ctx, id.IdentityID, req.Id); err != nil {
+	old, err := s.vessels.Get(ctx, id.IdentityID, req.Id)
+	if err != nil {
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			return DeleteVessel404Response{}, nil
@@ -260,6 +266,8 @@ func (s *Server) DeleteVessel(ctx context.Context, req DeleteVesselRequestObject
 	if err := s.vessels.Delete(ctx, id.IdentityID, req.Id); err != nil {
 		return nil, err
 	}
+	vid := req.Id
+	s.recordPersonal(ctx, "vessel.removed", &vid, old.Name, "removed the vessel "+old.Name, nil)
 	return DeleteVessel204Response{}, nil
 }
 
@@ -299,7 +307,10 @@ func (s *Server) CreateInsurance(ctx context.Context, req CreateInsuranceRequest
 	}
 	for _, p := range ps {
 		if p.ID == newID {
-			return CreateInsurance200JSONResponse(policyToAPI(p)), nil
+			out := policyToAPI(p)
+			s.recordPersonal(ctx, "insurance.added", nil, "", "added an insurance policy for "+out.InsuredName,
+				map[string]any{"policyId": newID, "provider": out.Provider})
+			return CreateInsurance200JSONResponse(out), nil
 		}
 	}
 	return nil, errors.New("created insurance policy not found")
@@ -337,7 +348,10 @@ func (s *Server) UpdateInsurance(ctx context.Context, req UpdateInsuranceRequest
 	}
 	for _, p := range ps {
 		if p.ID == req.Id {
-			return UpdateInsurance200JSONResponse(policyToAPI(p)), nil
+			out := policyToAPI(p)
+			s.recordPersonal(ctx, "insurance.updated", nil, "", "updated the insurance policy for "+out.InsuredName,
+				map[string]any{"policyId": req.Id, "expiryDate": out.ExpiryDate})
+			return UpdateInsurance200JSONResponse(out), nil
 		}
 	}
 	return UpdateInsurance404Response{}, nil
@@ -351,6 +365,7 @@ func (s *Server) DeleteInsurance(ctx context.Context, req DeleteInsuranceRequest
 	if err := s.vessels.DeletePolicy(ctx, id.IdentityID, req.Id); err != nil {
 		return nil, err
 	}
+	s.recordPersonal(ctx, "insurance.removed", nil, "", "removed an insurance policy", map[string]any{"policyId": req.Id})
 	return DeleteInsurance204Response{}, nil
 }
 
