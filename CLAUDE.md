@@ -384,7 +384,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
 ## Live activity feed (built; migration 0083, `internal/feed`, `web/src/activity/`)
 
 The harbormaster opens one page and sees everything that happens, live: applications,
-decisions, messages, payments and refunds, counter sales, vessels and documents, sign-ins,
+decisions, messages, payments and refunds, counter sales, vessels (their photos too) and documents, sign-ins,
 emails delivered and opened, staff setup changes, and system actions. Spec:
 `docs/superpowers/specs/2026-10-09-live-activity-feed-design.md`. Rule: convention #21.
 
@@ -2741,7 +2741,8 @@ the Phase 1b HM reads; the Phase 2 configurator).
   Schema-read (tenant required, auth-optional → 404 at the apex): `GET /vessel-types` (active
   types + schema + `insurance_*` settings). Self-service (`RequireTenant`+`RequireAuth`,
   holder-scoped to `user_id = me`): `GET /vessels/mine`, `POST /vessels`,
-  `GET/PUT/DELETE /vessels/{id}`, `GET /insurance-policies/mine`, `POST /insurance-policies`,
+  `GET/PUT/DELETE /vessels/{id}` (DELETE is a SOFT remove since 0084 — see "Vessel photos, the
+  vessel page, and vessel removal"), `GET /insurance-policies/mine`, `POST /insurance-policies`,
   `PUT/DELETE /insurance-policies/{id}`. Handlers in `internal/api/vessel_handlers.go`.
 - **Web:** the shared **`web/src/ui/DynamicField.tsx`** (the per-field text/number/date/
   select/boolean render switch, **extracted from `Apply.tsx`** and parameterized on the
@@ -2842,6 +2843,102 @@ the Phase 1b HM reads; the Phase 2 configurator).
   size the reserved radius from `length_ft` and snapshot the vessel onto the application — see the
   swing-circle section. Vessels being global means a boater's vessel is reusable across every
   municipality they apply at.
+
+### Vessel photos, the vessel page, and vessel removal (built; migration 0084, `internal/vessels/photos.go`, `web/src/vessels/`)
+
+Spec: `docs/superpowers/specs/2026-10-16-vessel-photos-design.md`. A person uploads photos of
+their vessel and picks a **profile photo** that shows beside the vessel everywhere it is listed.
+The harbormaster adds photos too (damage, tackle, the state before a storm), **shared with the
+owner or not**. A person **removes** a vessel from their account; the harbormaster still sees it.
+
+- **Tables (0084).** `vessel_photos` is GLOBAL (no tenant key, no RLS — like `vessels` and
+  `documents`): `vessel_id` (CASCADE), `source` (`owner|harbormaster`), `tenant_id` (the
+  municipality of a harbormaster photo; NULL for an owner photo), `uploader_identity_id` /
+  `uploader_user_id`, `shared_with_owner`, `storage_key` + `thumb_storage_key` (in
+  `storage.Store`, `vessel-photos/<vesselId>/<photoId>[.thumb.jpg]`), `content_type`,
+  `size_bytes`, `width`/`height` (oriented), `caption` (≤ 300), `created_at`; a CHECK ties the
+  source to the tenant and the sharing (an owner photo is always shared). `vessels` gains
+  **`removed_at`** (set by the owner's remove, never cleared) and **`hero_photo_id`** (FK →
+  `vessel_photos ON DELETE SET NULL`: deleting the profile photo clears it). The down refuses
+  while a photo exists or a vessel is removed.
+- **ONE visibility rule**, in SQL (`ListVesselPhotosForOwner` / `ListVesselPhotosForTenant`)
+  and in Go (`photoVisibleTo`, pure): the **owner** sees owner photos and SHARED harbormaster
+  photos; **a harbormaster at municipality T** sees owner photos and T's own photos — never
+  another municipality's, shared or not. The owner may caption/delete only their own photos;
+  a harbormaster only the municipality's (else 403 `ErrPhotoNotYours`). **The profile photo is
+  the owner's choice** (`PUT /vessels/{id}/hero {photoId|null}`; a photo the owner cannot see →
+  400 `field: photoId`); a harbormaster has no hero route. The feed's hero kind is `vessel.hero_set`.
+- **Who reaches a vessel.** The owner: `vessels.Service.Get` reads the UNSCOPED `GetVessel`
+  (as `Update` does): a different owner → `ErrNotOwner` (403, the same as an unknown id, so
+  ids never leak); `removed_at` set → **`ErrRemoved` → 404** on every owner route. The
+  owner-scoped `GetVesselForIdentity` gains `removed_at IS NULL`, so apply, issue and
+  `/moorings/validate` refuse a removed `vesselId` with no code change; `ListVesselsByIdentity`
+  excludes removed vessels. The harbormaster: the usage-link — `VesselUsedAtTenant(id)` (an
+  application or a permit here, removed or not) then `GetVesselForTenant` (inside
+  `WithTenantTx`; `owner_member_id` = the owner's membership HERE via a LEFT JOIN on `users`,
+  which RLS narrows to this municipality, null for a non-member). Not used here → 404, never 403.
+- **Upload (`image.go`, pure + tested).** JPEG, PNG, WebP only (HEIC → 415 "Use a JPEG or
+  PNG photo."; Safari on an iPhone converts HEIC to JPEG when the input accepts
+  `image/jpeg,image/png,image/webp`), ≤ **20 MB**, ≤ **50 photos per vessel per source** (the
+  owner; each municipality), > **40 megapixels** → 400 (`image.DecodeConfig` before any decode).
+  `Thumbnail` applies a JPEG's EXIF orientation (`exifOrientation`, a small APP1/IFD0 parser —
+  no dependency) and scales the longest side to **480 px** (`golang.org/x/image/draw`,
+  JPEG q85). **The original is stored as uploaded** (a damage photo is evidence). Order: the
+  original, the thumbnail, the row; a failed insert deletes both objects; a delete removes the
+  row first, then the objects (best-effort). `vessels.Service.SetBlob(store)` gives the
+  service the object store (`main.go` and `map_e2e_test.go`); without it the photo routes 503.
+- **Routes.** Owner (`RequireAuth`): `GET /vessels/{id}/photos`, `PATCH … /{photoId}
+  {caption}`, `DELETE … /{photoId}`, `PUT /vessels/{id}/hero`; harbormaster (`RequireAdmin`):
+  `GET /admin/vessels/{id}` (`AdminVessel` + `insurance`, + `ownerMemberId`), `GET … /photos`,
+  `PATCH … /{photoId} {caption?, sharedWithOwner?}`, `DELETE … /{photoId}`. `GET /admin/vessels`
+  lists removed vessels too (`removedAt`). The multipart **`POST …/photos`** (`file`,
+  `caption`, admin `shared`) and the binary **`GET …/photos/{photoId}/image?size=thumb|full`**
+  are **hand-mounted and NOT in the OpenAPI spec**, like `/documents`
+  (`vessel_photo_handlers.go`; `readPhotoUpload`, `streamPhoto`). The image routes send
+  `ETag "<photoId>-<size>"` + `Cache-Control: private, no-cache` and answer **304** to a
+  matching `If-None-Match` AFTER the visibility check, so an unshared photo stops showing for
+  the owner at once. Refusals are `ErrorResponse` with `field` (`photoRefusal`;
+  `writeAPIErrorField`/`writeJSON` in `router.go`). `Vessel`, `AdminVessel` and `VesselDetail`
+  carry `heroPhotoId` + `removedAt` (null on an owner read; a null is omitted from the JSON).
+- **Audit + feed.** A harbormaster photo mutation runs in ONE `WithTenantTx`: the usage-link
+  check, the photo row (global, written in the tenant tx), the `admin_audit_log` row
+  (`vessel.photo.add|update|delete`; `target_user_id` = the owner's membership here;
+  `detail` = `{vesselId, vesselName, photoId, shared?, caption?}`) and the feed row through
+  `feed.RecordActing` (`auditPhoto`; `feed.AuditKind` returns false for `vessel.photo.*`,
+  because one audit action maps to two kinds). Owner photo writes are global (`store.Queries()`)
+  and record through `recordPersonal` after the write. Kinds (convention #21, `CategoryVessels`):
+  `vessel.photo_added` (major), `vessel.photo_removed`, `vessel.photo_updated` (a caption),
+  `vessel.photo_shared` (shares or unshares; the sentence says which), `vessel.hero_set` (all
+  minor); `vessel.removed` is unchanged. The admin rows link to `/admin/vessels/{id}`.
+- **Web (`web/src/vessels/`).** `photoUrl.ts` (pure: `vesselPhotoUrl(mode, …)`,
+  `vesselPagePath(mode, id)` — the viewer's OWN area, convention #20). **`VesselAvatar` is
+  THE vessel picture** (the profile thumbnail, or a boat placeholder with `role="img"`
+  "No photo of {name}"; `sm`/`md`/`lg`); nothing else renders a vessel image. `VesselPhotos` is
+  the gallery in both modes (upload with a caption and, admin, "Share these with the owner";
+  the source line: "Added by the {municipality} harbormaster" for the owner, "Shared with the
+  owner" / "Not shared with the owner · {name}" for the admin; a dialog with the full image,
+  caption `SaveButton`, **Make profile photo** (personal only), the share checkbox (admin, own
+  photos), Delete (click twice); a 4xx shows the server's message in a `role="alert"`).
+  **`VesselPage`** (`mode`): `/account/vessels/:id` (`RequireAuth`: the header with the `lg`
+  avatar, the details as `VesselForm` saved IN PLACE — a multi-section page, convention #15 —
+  Photos, and **Remove this vessel** in two clicks) and `/admin/vessels/:id` (`RequireAdmin`:
+  the owner as a link to `/admin/users/{ownerMemberId}` when set, "Removed by the owner on
+  {date}", read-only details + insurance, Photos). `MyVessels` rows are `RowLink`s with the
+  `sm` avatar (Edit/Delete moved to the page); "Add a vessel" opens the new vessel's page on
+  save. `AdminVessels` has a search box (`filterVessels`, pure: boat, type, owner, email,
+  registration / town permit) and a **Removed** badge. `VesselCard` takes `mode`, shows the
+  avatar, an **Open →** link and the Removed badge (`VesselLike` gains `id`, `heroPhotoId?`,
+  `removedAt?`); `PersonPage` and `PermitRecord` pass their mode. `VesselForm` now passes each
+  field's `config` to `DynamicField` (a document-type vessel field's accepted types and
+  instructions were ignored before). The webui `routeTable` has both `/…/vessels/:id` rows.
+- **Tests:** `db/migrate_vessel_photos_test.go` (0084 up, the CHECKs, the hero FK, down and
+  its refusals), `vessels/image_test.go` (the eight orientations, thumbnail sizes, the
+  megapixel guard), `vessels/photos_test.go` (the visibility rule, the sentences, the upload
+  checks), `api/vessel_photos_e2e_test.go` (the whole walk-through: limits, thumbnail,
+  ETag/304, hero, the usage-link, private vs shared, a second municipality, the 50 limit, the
+  removed vessel on every route and on apply), the five kinds in `activity_feed_e2e_test.go`,
+  `api/vessels_e2e_test.go` (the removed contract); web `vessels/{photoUrl,filterVessels}.test.ts`,
+  `vessels/VesselPage.{personal,admin}.test.tsx`, `pages/{MyVessels,AdminVessels}.test.tsx`.
 
 ## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 
