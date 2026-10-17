@@ -1299,8 +1299,9 @@ func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Ac
 }
 
 // UpdatePhotoForTenant changes the caption and/or the sharing of THIS municipality's photo.
-func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID, photoID uuid.UUID, caption *string, shared *bool) error {
-	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID, photoID uuid.UUID, caption *string, shared *bool) (Photo, error) {
+	var out Photo
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		v, e := s.tenantVessel(ctx, q, vesselID)
 		if e != nil {
 			return e
@@ -1327,15 +1328,20 @@ func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 			return e
 		}
 		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoId": photoID}
+		kind, sentence := "vessel.photo_updated", "changed the caption of a photo of "+v.Name
 		if shared != nil && *shared != p.SharedWithOwner {
 			detail["shared"] = *shared
-			return s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.update", "vessel.photo_shared", photoSharedSentence(v.Name, *shared), detail)
-		}
-		if caption != nil {
+			kind, sentence = "vessel.photo_shared", photoSharedSentence(v.Name, *shared)
+		} else if caption != nil {
 			detail["caption"] = strings.TrimSpace(*caption)
 		}
-		return s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.update", "vessel.photo_updated", "changed the caption of a photo of "+v.Name, detail)
+		if e := s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.update", kind, sentence, detail); e != nil {
+			return e
+		}
+		out, e = s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, photoID)
+		return e
 	})
+	return out, err
 }
 
 // DeletePhotoForTenant deletes THIS municipality's photo.
