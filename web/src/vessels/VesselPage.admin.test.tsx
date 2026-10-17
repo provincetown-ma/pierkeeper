@@ -1,0 +1,110 @@
+import { describe, it, expect } from "vitest";
+import { http, HttpResponse } from "msw";
+import VesselPage from "./VesselPage";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { server } from "../test/server";
+
+const adminVessel = {
+  id: "v1",
+  userId: "ident-1",
+  ownerMemberId: "m1",
+  ownerEmail: "jane@x.test",
+  ownerName: "Jane Doe",
+  vesselTypeId: "vt-power",
+  typeName: "Powerboat",
+  name: "Sea Breeze",
+  lengthFt: 24,
+  commercial: true,
+  insurancePolicyId: "pol1",
+  fieldValues: { registration_number: "MA123" },
+  heroPhotoId: null,
+  removedAt: null,
+  insurance: { id: "pol1", insuredName: "Doe Marine LLC", provider: "Marine Mutual", policyNumber: "P-1", effectiveDate: null, expiryDate: null },
+};
+
+const ownerPhoto = {
+  id: "p1",
+  vesselId: "v1",
+  source: "owner",
+  sharedWithOwner: true,
+  caption: "At the dock",
+  width: 1600,
+  height: 900,
+  sizeBytes: 1000,
+  createdAt: "2026-10-10T12:00:00Z",
+  isHero: false,
+};
+
+const privatePhoto = {
+  id: "p2",
+  vesselId: "v1",
+  source: "harbormaster",
+  sharedWithOwner: false,
+  caption: "Hull damage, port side",
+  width: 800,
+  height: 600,
+  sizeBytes: 500,
+  createdAt: "2026-10-11T12:00:00Z",
+  isHero: false,
+  municipalityName: "Provincetown",
+  uploadedByName: "Boss Admin",
+};
+
+function mountHandlers(vessel: Record<string, unknown>, extra: Parameters<typeof server.use> = []) {
+  server.use(
+    ...extra,
+    http.get("*/api/v1/admin/vessels/v1", () => HttpResponse.json(vessel)),
+    http.get("*/api/v1/admin/vessels/v1/photos", () => HttpResponse.json([ownerPhoto, privatePhoto])),
+  );
+}
+
+function renderPage() {
+  return renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+}
+
+describe("VesselPage — admin", () => {
+  it("links the owner to their admin page and shows the details and insurance", async () => {
+    mountHandlers(adminVessel);
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Sea Breeze" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Jane Doe" })).toHaveAttribute("href", "/admin/users/m1");
+    expect(screen.getByText("MA123")).toBeInTheDocument();
+    expect(screen.getByText("Marine Mutual")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "No photo of Sea Breeze" })).toBeInTheDocument();
+  });
+
+  it("names the owner without a link when they are not a member here", async () => {
+    mountHandlers({ ...adminVessel, ownerMemberId: null });
+    renderPage();
+    await screen.findByRole("heading", { name: "Sea Breeze" });
+    expect(screen.queryByRole("link", { name: "Jane Doe" })).not.toBeInTheDocument();
+    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+  });
+
+  it("says when the owner removed the vessel", async () => {
+    mountHandlers({ ...adminVessel, removedAt: "2026-10-10T15:00:00Z" });
+    renderPage();
+    await screen.findByRole("heading", { name: "Sea Breeze" });
+    expect(screen.getByText("Removed by the owner on Oct 10, 2026")).toBeInTheDocument();
+  });
+
+  it("marks an unshared photo, offers the share toggle, and never a profile-photo button", async () => {
+    let patched: unknown = null;
+    mountHandlers(adminVessel, [
+      http.patch("*/api/v1/admin/vessels/v1/photos/p2", async ({ request }) => {
+        patched = await request.json();
+        return HttpResponse.json({ ...privatePhoto, sharedWithOwner: true });
+      }),
+    ]);
+    const { user } = renderPage();
+    const gallery = await screen.findByRole("list", { name: "Photos" });
+    expect(within(gallery).getByText(/Not shared with the owner/)).toBeInTheDocument();
+    expect(within(gallery).getByText("Added by the owner")).toBeInTheDocument();
+    await user.click(within(gallery).getByRole("button", { name: /Hull damage/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: "Make profile photo" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Share with the owner" }));
+    await waitFor(() => expect(patched).toEqual({ sharedWithOwner: true }));
+    expect(screen.getByRole("checkbox", { name: "Share these with the owner" })).toBeChecked();
+  });
+});

@@ -45,6 +45,7 @@ import InventoryPage from "./pages/InventoryPage";
 import MyApplications from "./pages/MyApplications";
 import PermitRecord from "./record/PermitRecord";
 import MyVessels from "./pages/MyVessels";
+import VesselPage from "./vessels/VesselPage";
 import MyInsurance from "./pages/MyInsurance";
 import MyPayments from "./payments/MyPayments";
 
@@ -155,6 +156,14 @@ export default function App() {
             element={
               <RequireAdmin>
                 <AdminVessels />
+              </RequireAdmin>
+            }
+          />
+          <Route
+            path="/admin/vessels/:id"
+            element={
+              <RequireAdmin>
+                <VesselPage mode="admin" />
               </RequireAdmin>
             }
           />
@@ -323,6 +332,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <MyVessels />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/account/vessels/:id"
+            element={
+              <RequireAuth>
+                <VesselPage mode="personal" />
               </RequireAuth>
             }
           />
