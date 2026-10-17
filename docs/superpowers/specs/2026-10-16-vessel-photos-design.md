@@ -93,11 +93,18 @@ visible to the owner.
 
 ## Who may reach a vessel
 
-- **The owner**: `identity_id = me AND removed_at IS NULL`. A removed vessel is a 404 for its
-  owner on every route, the same as a stranger's vessel.
-- **A harbormaster**: the usage-link (`ListVesselsUsedAtTenant` and its single-vessel form,
-  `VesselUsedAtTenant`): the vessel is on an application or a permit at this municipality,
-  removed or not. Anything else is a 404, never a 403 (no leak across municipalities).
+- **The owner**: `identity_id = me AND removed_at IS NULL`. The existing contract stays: a
+  stranger's vessel is **403** (`vessels.Service.Get` reads the vessel unscoped with `GetVessel`
+  and maps a different owner to `ErrNotOwner`; `vessels_e2e_test.go` asserts it). A vessel the
+  owner removed is a new **`ErrRemoved` → 404** on every owner route (`Get` sees `removed_at`
+  set). The owner-scoped `GetVesselForIdentity` gains `removed_at IS NULL`; it serves the apply
+  submit, the Issue flow and `/moorings/validate`, so each of them refuses a removed `vesselId`
+  the same way it refuses a stranger's, with no change to their code.
+- **A harbormaster**: the usage-link. `ListVesselsUsedAtTenant` exists; its single-vessel
+  form, **`VesselUsedAtTenant(id)`**, is NEW (the same usage root, `EXISTS` over the
+  application and permit ids): the vessel is on an application or a permit at this
+  municipality, removed or not. Anything else is a 404, never a 403 (no leak across
+  municipalities).
 
 ## Upload and thumbnails (`internal/vessels/photos.go`)
 
@@ -117,9 +124,11 @@ visible to the owner.
   thumbnail (`…/<photoId>.thumb.jpg`), then the row. A failed insert deletes both objects,
   best-effort. Deleting a photo deletes the row first, then both objects, best-effort (an
   orphan object is harmless; an orphan row is not).
-- The image routes stream from storage with `Content-Type`, `Cache-Control: private,
-  max-age=86400` (a photo's bytes never change under its id) and `Content-Disposition:
-  inline`.
+- The image routes stream from storage with `Content-Type`, `Content-Disposition: inline`,
+  `Cache-Control: private, no-cache` and `ETag: "<photoId>-<size>"`; a request with a matching
+  `If-None-Match` gets **304** after the visibility check. The bytes never change under an id,
+  so the browser keeps them, but it asks every time, so a photo the harbormaster unshares
+  stops showing for the owner at once.
 
 ## API (OpenAPI first, convention #1)
 
@@ -128,9 +137,18 @@ height, sizeBytes, createdAt, isHero, municipalityName?: string|null, uploadedBy
 string|null}`. `municipalityName` is set on a harbormaster photo (the owner reads it: "Added by
 the Provincetown harbormaster"). `uploadedByName` is set on the harbormaster's reads only.
 
-`Vessel` and `AdminVessel` gain `heroPhotoId` (uuid, nullable). `AdminVessel` gains
-`removedAt` (nullable). `VesselDetail` is NOT a new schema: the admin vessel page reads
-`GET /admin/vessels/{id}` → `AdminVessel` (plus `insurance`: the linked policy, nullable).
+**`Vessel`, `AdminVessel` and `VesselDetail`** (the vessel on `AdminApplicationDetail`, which
+already exists) all gain `heroPhotoId` (uuid, nullable) and `removedAt` (date-time,
+nullable). `removedAt` is always null on an owner read (an owner never receives a removed
+vessel); it is set on the harbormaster's reads (`GET /admin/vessels`, `GET /admin/vessels/{id}`,
+`GET /admin/users/{id}/vessels`, the application detail). So every place that draws a vessel
+card can draw the picture and the Removed badge. `AdminVessel` also gains **`ownerMemberId`**
+(uuid, nullable): the owner's membership at THIS municipality (`users.id` where
+`identity_id = v.identity_id`, read in the tenant tx so RLS returns this municipality's row).
+`AdminVessel.userId` is the owner's identity id, which `/admin/users/:id` does not take; the
+page links the owner only when `ownerMemberId` is set. There is no new detail schema: the
+admin vessel page reads `GET /admin/vessels/{id}` → `AdminVessel` plus `insurance` (the linked
+policy, nullable).
 
 Owner (`RequireTenant` + `RequireAuth`; the vessel is the caller's and not removed, else 404):
 
@@ -165,7 +183,9 @@ same envelope through `writeAPIError`.
   the existing `recordPersonal` (`RecordNow` at the request's municipality), after the write.
 - **Harbormaster photo writes** run in ONE `WithTenantTx`: the usage-link check (RLS-rooted),
   the photo row (global, reachable in a tenant tx), the `admin_audit_log` row
-  (`vessel.photo.add` / `vessel.photo.update` / `vessel.photo.delete`, convention #11) and
+  (`vessel.photo.add` / `vessel.photo.update` / `vessel.photo.delete`, convention #11;
+  `target_user_id` = the owner's membership here when there is one, `detail` =
+  `{vesselId, vesselName, photoId, shared, caption}`; the table has no vessel column) and
   the feed row, in the same tx, inside `feed.Guard`. `feed.AuditKind` returns false for
   `vessel.photo.*`: the service records the feed kind itself, because one audit action
   (`update`) maps to two kinds.
@@ -202,7 +222,9 @@ New folder `web/src/vessels/`:
   change and flashes success.
 - **`VesselPage.tsx`** (`mode`): `usePageTitle(name)`. Header: `VesselAvatar` (lg), the name,
   type, length, commercial badge, and (admin) the owner as a link to `/admin/users/{userId}`
-  plus a "Removed by the owner on {date}" notice when `removedAt` is set. Then:
+  plus a "Removed by the owner on {date}" notice when `removedAt` is set. The owner link
+  renders only when `ownerMemberId` is set (a super-admin may reach a vessel whose owner has
+  no membership here). Then:
   - personal: the details as the existing `VesselForm` (edit in place; a save reloads the
     vessel and flashes, the page stays — a multi-section detail page saves in place,
     convention #15), then **Photos** (`VesselPhotos`), then **Remove this vessel** (click
@@ -220,7 +242,8 @@ New folder `web/src/vessels/`:
   avatar and a slate **Removed** badge when `removedAt` is set.
 - **`VesselCard`** gains the avatar (md) beside the name and an **Open →** link to the
   vessel page of its context (`mode` prop: `PersonPage` passes its own mode; `PermitRecord`
-  passes its mode). It shows the **Removed** badge when `removedAt` is set.
+  passes its mode). It shows the **Removed** badge when `removedAt` is set. Its `VesselLike`
+  type gains `id`, `heroPhotoId?` and `removedAt?`, which every call site's schema now carries.
 - `VesselForm` passes each field's `config` through to `DynamicField` (a one-line fix found
   on the way: document-type vessel fields ignored their accepted types and instructions).
 
