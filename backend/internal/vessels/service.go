@@ -533,3 +533,19 @@ func (s *Service) UpdatePolicy(ctx context.Context, identityID, id uuid.UUID, in
 func (s *Service) DeletePolicy(ctx context.Context, identityID, id uuid.UUID) error {
 	return s.store.Queries().DeleteInsurancePolicy(ctx, gen.DeleteInsurancePolicyParams{ID: id, IdentityID: identityID})
 }
+
+// PolicyByID reads one insurance policy by id (global). nil, nil when there is none. The
+// caller holds a vessel that links it, which is the authorization.
+func (s *Service) PolicyByID(ctx context.Context, id uuid.UUID) (*Policy, error) {
+	r, err := s.store.Queries().GetInsurancePolicy(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &Policy{
+		ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider, PolicyNumber: r.PolicyNumber,
+		EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
+	}, nil
+}

@@ -165,6 +165,12 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/vessels/{id}", si.GetVessel)
 			r.Put("/vessels/{id}", si.UpdateVessel)
 			r.Delete("/vessels/{id}", si.DeleteVessel)
+			r.Get("/vessels/{id}/photos", si.ListVesselPhotos)
+			r.Post("/vessels/{id}/photos", server.handleVesselPhotoUpload) // multipart: hand-mounted
+			r.Patch("/vessels/{id}/photos/{photoId}", si.UpdateVesselPhoto)
+			r.Delete("/vessels/{id}/photos/{photoId}", si.DeleteVesselPhoto)
+			r.Get("/vessels/{id}/photos/{photoId}/image", server.handleVesselPhotoImage) // binary: hand-mounted
+			r.Put("/vessels/{id}/hero", si.SetVesselHero)
 			r.Get("/insurance-policies/mine", si.ListMyInsurance)
 			r.Post("/insurance-policies", si.CreateInsurance)
 			r.Put("/insurance-policies/{id}", si.UpdateInsurance)
@@ -267,6 +273,12 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/users/{id}/reactivate", si.ReactivateAdmin)
 			r.Put("/admin/users/{id}/profile", si.SaveAdminUserProfile)
 			r.Get("/admin/vessels", si.ListAdminVessels)
+			r.Get("/admin/vessels/{id}", si.GetAdminVessel)
+			r.Get("/admin/vessels/{id}/photos", si.ListAdminVesselPhotos)
+			r.Post("/admin/vessels/{id}/photos", server.handleAdminVesselPhotoUpload) // multipart: hand-mounted
+			r.Patch("/admin/vessels/{id}/photos/{photoId}", si.UpdateAdminVesselPhoto)
+			r.Delete("/admin/vessels/{id}/photos/{photoId}", si.DeleteAdminVesselPhoto)
+			r.Get("/admin/vessels/{id}/photos/{photoId}/image", server.handleAdminVesselPhotoImage) // binary: hand-mounted
 
 			// Applicant profile-field schema configurator (admin).
 			r.Get("/admin/profile-fields", si.GetProfileSchema)
@@ -374,6 +386,20 @@ func writeAPIError(w http.ResponseWriter, status int, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(ErrorResponse{Message: message})
+}
+
+// writeAPIErrorField is writeAPIError with the offending input named (convention #9).
+func writeAPIErrorField(w http.ResponseWriter, status int, message, field string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(ErrorResponse{Message: message, Field: fieldPtr(field)})
+}
+
+// writeJSON answers a hand-mounted handler with a JSON body.
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
 }
 
 // logRefusals logs every non-2xx response with its method, path and status.

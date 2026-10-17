@@ -232,6 +232,55 @@ paths:
         "200": { description: vessels, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AdminVessel" } } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+  /admin/vessels/{id}:
+    get:
+      operationId: getAdminVessel
+      summary: One vessel used at this municipality, with its owner and insurance (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: vessel, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVessel" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality }
+  /admin/vessels/{id}/photos:
+    get:
+      operationId: listAdminVesselPhotos
+      summary: The owner's photos and this municipality's photos of a vessel (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: photos, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality }
+  /admin/vessels/{id}/photos/{photoId}:
+    patch:
+      operationId: updateAdminVesselPhoto
+      summary: Change the caption or the sharing of this municipality's photo (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VesselPhotoUpdate" }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/VesselPhoto" } } } }
+        "400": { description: bad caption, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden, or not this municipality's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+    delete:
+      operationId: deleteAdminVesselPhoto
+      summary: Delete this municipality's photo (admin)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: not authenticated }
+        "403": { description: forbidden, or not this municipality's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
   /admin/users/{id}/vessels:
     get:
       operationId: getAdminUserVessels
@@ -1121,6 +1170,61 @@ paths:
         "401": { description: not authenticated }
         "403": { description: not the owner }
         "404": { description: vessel not found }
+  /vessels/{id}/photos:
+    get:
+      operationId: listVesselPhotos
+      summary: The photos of one of the authenticated user's vessels that the owner may see
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: photos, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found or removed }
+  /vessels/{id}/photos/{photoId}:
+    patch:
+      operationId: updateVesselPhoto
+      summary: Change the caption of the owner's own photo
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VesselPhotoUpdate" }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/VesselPhoto" } } } }
+        "400": { description: bad caption, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner, or a harbormaster's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+    delete:
+      operationId: deleteVesselPhoto
+      summary: Delete the owner's own photo
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: photoId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "204": { description: deleted }
+        "401": { description: not authenticated }
+        "403": { description: not the owner, or a harbormaster's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+  /vessels/{id}/hero:
+    put:
+      operationId: setVesselHero
+      summary: Set or clear the owner's profile photo of the vessel
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VesselHeroInput" }
+      responses:
+        "204": { description: set }
+        "400": { description: a photo the owner cannot see, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found or removed }
   /insurance-policies/mine:
     get:
       operationId: listMyInsurance
@@ -2640,6 +2744,32 @@ components:
         removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel" }
         ownerMemberId: { type: string, format: uuid, nullable: true, description: "the owner's membership at this municipality" }
         insurance: { $ref: "#/components/schemas/InsurancePolicy", nullable: true, description: "the linked policy; the detail read only" }
+    VesselPhoto:
+      type: object
+      required: [id, vesselId, source, sharedWithOwner, caption, width, height, sizeBytes, createdAt, isHero]
+      properties:
+        id: { type: string, format: uuid }
+        vesselId: { type: string, format: uuid }
+        source: { type: string, enum: [owner, harbormaster] }
+        sharedWithOwner: { type: boolean }
+        caption: { type: string }
+        width: { type: integer }
+        height: { type: integer }
+        sizeBytes: { type: integer, format: int64 }
+        createdAt: { type: string, format: date-time }
+        isHero: { type: boolean, description: "the owner's profile photo of the vessel" }
+        municipalityName: { type: string, nullable: true, description: "set on a harbormaster photo" }
+        uploadedByName: { type: string, nullable: true, description: "harbormaster reads only" }
+    VesselPhotoUpdate:
+      type: object
+      properties:
+        caption: { type: string, maxLength: 300 }
+        sharedWithOwner: { type: boolean, description: "harbormaster only" }
+    VesselHeroInput:
+      type: object
+      required: [photoId]
+      properties:
+        photoId: { type: string, format: uuid, nullable: true, description: "null clears the profile photo" }
     VesselTypeField:
       type: object
       required: [key, label, type, show, requirement]
