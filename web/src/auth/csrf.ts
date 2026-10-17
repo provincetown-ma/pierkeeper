@@ -25,6 +25,28 @@ export function csrfToken_(): Promise<string> {
   return ensureCsrf();
 }
 
+// ── Signed-out detection ──────────────────────────────────────────────────────
+// The signed-in state is read once, when the app loads. If the server session ends while
+// the tab stays open (a sign-out elsewhere, the idle timeout), nothing would tell the app
+// until a save failed. So every 401 from the API, other than from the endpoints where a 401
+// is a normal answer, is reported here; AuthProvider listens and signs the app out, and the
+// guards redirect to /login at once.
+const EXPECTED_401 = ["/auth/me", "/auth/login", "/auth/csrf"];
+
+const unauthorizedListeners = new Set<() => void>();
+
+/** Register a listener for "the session is gone". Returns the unsubscribe function. */
+export function onUnauthorized(fn: () => void): () => void {
+  unauthorizedListeners.add(fn);
+  return () => unauthorizedListeners.delete(fn);
+}
+
+/** Report a 401 from a request made outside the shared client (a multipart upload). */
+export function signalUnauthorized(path: string) {
+  if (EXPECTED_401.some((p) => path.endsWith(p))) return;
+  for (const fn of unauthorizedListeners) fn();
+}
+
 api.use({
   async onRequest({ request }) {
     const method = request.method.toUpperCase();
@@ -32,5 +54,9 @@ api.use({
       request.headers.set("X-CSRF-Token", await ensureCsrf());
     }
     return request;
+  },
+  onResponse({ request, response }) {
+    if (response.status === 401) signalUnauthorized(new URL(request.url).pathname);
+    return response;
   },
 });

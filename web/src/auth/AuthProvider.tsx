@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
-import { api, resetCsrf } from "./csrf";
+import { api, onUnauthorized, resetCsrf } from "./csrf";
 
 export type Me = {
   id: string;
@@ -90,6 +90,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // A 401 from any request means the server session is gone: forget the signed-in state so
+  // every guard redirects to /login at once (see csrf.ts, onUnauthorized).
+  const signedIn = useRef(false);
+  signedIn.current = me !== null;
+  useEffect(
+    () =>
+      onUnauthorized(() => {
+        if (!signedIn.current) return;
+        clearConnectSessions();
+        identityId.current = null;
+        resetCsrf();
+        setMe(null);
+      }),
+    [clearConnectSessions],
+  );
 
   const login: AuthState["login"] = async (email, password) => {
     const { response } = await api.POST("/auth/login", { body: { email, password } });

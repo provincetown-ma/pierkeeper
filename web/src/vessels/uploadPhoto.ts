@@ -1,5 +1,5 @@
 import type { components } from "@harbor/core";
-import { csrfToken_ } from "../auth/csrf";
+import { csrfToken_, signalUnauthorized } from "../auth/csrf";
 import type { VesselMode } from "./photoUrl";
 
 type VesselPhoto = components["schemas"]["VesselPhoto"];
@@ -28,6 +28,7 @@ export async function uploadVesselPhoto(
     credentials: "include",
     headers: { "X-CSRF-Token": await csrfToken_() },
   });
+  if (res.status === 401) signalUnauthorized(base);
   if (!res.ok) {
     let message = "The upload failed. Try again.";
     try {
