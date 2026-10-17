@@ -400,6 +400,50 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("update vessel: %d", r.StatusCode)
 	}
 	has("vessel.updated", "major", "resident", "Jane Doe updated the vessel Sea Breeze II")
+
+	// Photos of the vessel (the five vessel.photo_* / hero kinds). The admin reaches the
+	// vessel through a usage-link application for Jane's boat.
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, vessel_id, status)
+		VALUES ($1, $2, $3, 777, $4, 'submitted')`, e.tenantID, jane, pt.ID, boat.Id); err != nil {
+		t.Fatal(err)
+	}
+	photoJPEG := testJPEG(t, 640, 480)
+	var ownerPhoto, staffPhoto struct {
+		Id string `json:"id"`
+	}
+	if r := uploadPhoto(res, "/api/v1/vessels/"+boat.Id+"/photos", "image/jpeg", photoJPEG, map[string]string{"caption": "Bow"}); r.StatusCode != 201 {
+		t.Fatalf("owner photo: %d", r.StatusCode)
+	} else {
+		decode(t, r, &ownerPhoto)
+	}
+	if it := has("vessel.photo_added", "major", "resident", "Jane Doe added a photo of Sea Breeze II"); strv(it.VesselID) != boat.Id {
+		t.Fatalf("photo_added row: %+v", it)
+	}
+	if r := res.patch("/api/v1/vessels/"+boat.Id+"/photos/"+ownerPhoto.Id, obj("caption", "The bow")); r.StatusCode != 200 {
+		t.Fatalf("caption: %d", r.StatusCode)
+	}
+	has("vessel.photo_updated", "minor", "resident", "Jane Doe changed the caption of a photo of Sea Breeze II")
+	if r := res.put("/api/v1/vessels/"+boat.Id+"/hero", obj("photoId", ownerPhoto.Id)); r.StatusCode != 204 {
+		t.Fatalf("hero: %d", r.StatusCode)
+	}
+	has("vessel.hero_set", "minor", "resident", "Jane Doe set the profile photo of Sea Breeze II")
+	if r := uploadPhoto(admin, "/api/v1/admin/vessels/"+boat.Id+"/photos", "image/jpeg", photoJPEG, map[string]string{"caption": "Chafe on the pennant", "shared": "false"}); r.StatusCode != 201 {
+		t.Fatalf("staff photo: %d", r.StatusCode)
+	} else {
+		decode(t, r, &staffPhoto)
+	}
+	check("staff photo", newest("vessel.photo_added"), "major", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin added a photo of Sea Breeze II (not shared with the owner)")
+	if r := admin.patch("/api/v1/admin/vessels/"+boat.Id+"/photos/"+staffPhoto.Id, obj("sharedWithOwner", true)); r.StatusCode != 200 {
+		t.Fatalf("share: %d", r.StatusCode)
+	}
+	check("photo shared", newest("vessel.photo_shared"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin shared a photo of Sea Breeze II with the owner")
+	if r := admin.del("/api/v1/admin/vessels/" + boat.Id + "/photos/" + staffPhoto.Id); r.StatusCode != 204 {
+		t.Fatalf("staff delete: %d", r.StatusCode)
+	}
+	check("photo removed", newest("vessel.photo_removed"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin removed a photo of Sea Breeze II")
 	var policy struct {
 		Id string `json:"id"`
 	}
