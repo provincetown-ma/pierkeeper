@@ -2913,7 +2913,15 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
 - **Web (`web/src/vessels/`).** `photoUrl.ts` (pure: `vesselPhotoUrl(mode, …)`,
   `vesselPagePath(mode, id)` — the viewer's OWN area, convention #20). **`VesselAvatar` is
   THE vessel picture** (the profile thumbnail, or a boat placeholder with `role="img"`
-  "No photo of {name}"; `sm`/`md`/`lg`); nothing else renders a vessel image. `VesselPhotos` is
+  "No photo of {name}"; `sm`/`md`/`lg`); nothing else renders a vessel image. **`ProfilePhotoPicker`** is the owner's avatar with an overlay button ("Add a profile
+  photo" / "Change profile photo"): one click opens the file picker, the file is uploaded as a
+  photo and made the profile photo in one go (`uploadVesselPhoto` + `PUT /vessels/{id}/hero`),
+  then `onChanged(heroPhotoId)` tells the parent. Personal area only (the harbormaster cannot
+  set the profile photo): the vessel page header and `VesselCard` (My account passes
+  `onHeroChanged`) use it; the admin area draws the plain `VesselAvatar`. The avatar sits
+  BESIDE the card's expand button, never inside it (a button in a button is invalid HTML).
+  **`uploadPhoto.ts`** (`uploadVesselPhoto(mode, vesselId, file, {caption, shared})`) is the
+  ONE multipart upload call; it returns the server's message on a refusal. `VesselPhotos` is
   the gallery in both modes (upload with a caption and, admin, "Share these with the owner";
   the source line: "Added by the {municipality} harbormaster" for the owner, "Shared with the
   owner" / "Not shared with the owner · {name}" for the admin; a dialog with the full image,
