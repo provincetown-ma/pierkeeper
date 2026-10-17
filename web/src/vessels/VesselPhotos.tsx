@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import type { components } from "@harbor/core";
-import { api, csrfToken_ } from "../auth/csrf";
+import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { formatDay } from "../lib/format";
 import { Button } from "../ui/Button";
 import { SaveButton } from "../ui/SaveButton";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
+import { uploadVesselPhoto } from "./uploadPhoto";
 
 type VesselPhoto = components["schemas"]["VesselPhoto"];
 
@@ -53,8 +54,6 @@ export function VesselPhotos({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const base = mode === "admin" ? `/api/v1/admin/vessels/${vesselId}/photos` : `/api/v1/vessels/${vesselId}/photos`;
-
   const load = useCallback(async () => {
     const res =
       mode === "admin"
@@ -83,25 +82,9 @@ export function VesselPhotos({
     try {
       for (let i = 0; i < files.length; i++) {
         setUploading({ done: i, total: files.length });
-        const fd = new FormData();
-        fd.append("caption", caption);
-        if (mode === "admin") fd.append("shared", String(shared));
-        fd.append("file", files[i]);
-        const res = await fetch(`${window.location.origin}${base}`, {
-          method: "POST",
-          body: fd,
-          credentials: "include",
-          headers: { "X-CSRF-Token": await csrfToken_() },
-        });
-        if (!res.ok) {
-          let message = "The upload failed. Try again.";
-          try {
-            const body = (await res.json()) as { message?: string };
-            if (body.message) message = body.message;
-          } catch {
-            // a plain-text body keeps the generic line
-          }
-          setUploadError(message);
+        const up = await uploadVesselPhoto(mode, vesselId, files[i], { caption, shared });
+        if (!up.ok) {
+          setUploadError(up.message);
           return;
         }
       }

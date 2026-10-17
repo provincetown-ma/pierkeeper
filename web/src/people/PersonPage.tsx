@@ -430,6 +430,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                     key={v.id}
                     v={v}
                     mode={asAdmin ? "admin" : "personal"}
+                    onHeroChanged={asAdmin ? undefined : () => void load()}
                     insurance={v.insurancePolicyId ? p.policies.find((pol) => pol.id === v.insurancePolicyId) ?? undefined : null}
                   />
                 ))}

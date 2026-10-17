@@ -107,4 +107,11 @@ describe("VesselPage — admin", () => {
     await waitFor(() => expect(patched).toEqual({ sharedWithOwner: true }));
     expect(screen.getByRole("checkbox", { name: "Share these with the owner" })).toBeChecked();
   });
+
+  it("offers no profile-photo overlay to the harbormaster", async () => {
+    mountHandlers(adminVessel);
+    renderPage();
+    await screen.findByRole("heading", { name: "Sea Breeze" });
+    expect(screen.queryByRole("button", { name: /profile photo/ })).not.toBeInTheDocument();
+  });
 });

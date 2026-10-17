@@ -5,6 +5,7 @@ import { DetailRow } from "../ui/DetailRow";
 import { useBrand } from "../auth/ui";
 import { formatDay } from "../lib/format";
 import { VesselAvatar } from "../vessels/VesselAvatar";
+import { ProfilePhotoPicker } from "../vessels/ProfilePhotoPicker";
 import { vesselPagePath, type VesselMode } from "../vessels/photoUrl";
 import { InsuranceSummary, type InsuranceLike } from "./InsuranceSummary";
 import { formatValue, humanizeKey } from "./display";
@@ -38,11 +39,14 @@ export function VesselCard({
   insurance,
   mode,
   defaultOpen = false,
+  onHeroChanged,
 }: {
   v: VesselLike;
   insurance: InsuranceLike | null | undefined;
   mode: VesselMode;
   defaultOpen?: boolean;
+  /** Personal area only: the owner may set the profile photo from the card. */
+  onHeroChanged?: (heroPhotoId: string) => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const brand = useBrand();
@@ -50,13 +54,18 @@ export function VesselCard({
   const entries = Object.entries(v.fieldValues ?? {});
   return (
     <Card className="p-4">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-3 text-left"
-      >
-        <VesselAvatar vessel={v} mode={mode} size="md" />
+      <div className="flex items-center gap-3">
+        {mode === "personal" && onHeroChanged ? (
+          <ProfilePhotoPicker vessel={v} size="md" onChanged={onHeroChanged} />
+        ) : (
+          <VesselAvatar vessel={v} mode={mode} size="md" />
+        )}
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
+        >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="font-medium text-slate-800 truncate">{v.name}</span>
@@ -83,7 +92,8 @@ export function VesselCard({
           <div className="text-slate-400">{v.lengthFt} ft</div>
           <div className="mt-1 text-xs text-slate-400">{open ? "Hide details ▲" : "View details ▼"}</div>
         </div>
-      </button>
+        </button>
+      </div>
 
       {open && (
         <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">

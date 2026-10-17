@@ -187,4 +187,32 @@ describe("VesselPage — personal", () => {
     await waitFor(() => expect(putBody).not.toBeNull());
     expect(putBody!.fieldValues).toMatchObject({ registration_number: "MA9999", year: 1998 });
   });
+
+  it("the overlay on the profile photo uploads a photo and makes it the profile photo", async () => {
+    let posted = false;
+    let heroBody: unknown = null;
+    mountHandlers([
+      http.get("*/api/v1/vessels/v1", () => HttpResponse.json({ ...vessel, heroPhotoId: null })),
+      http.get("*/api/v1/vessels/v1/photos", () => HttpResponse.json([])),
+      http.post("*/api/v1/vessels/v1/photos", () => {
+        posted = true;
+        return HttpResponse.json({ ...ownerPhoto, id: "p9", isHero: false }, { status: 201 });
+      }),
+      http.put("*/api/v1/vessels/v1/hero", async ({ request }) => {
+        heroBody = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    ]);
+    const { user } = renderPage();
+    await screen.findByRole("heading", { name: "Lil Yak" });
+    expect(screen.getByRole("img", { name: "No photo of Lil Yak" })).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Add a profile photo" });
+    const input = button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File(["x"], "bow.jpg", { type: "image/jpeg" }));
+    await waitFor(() => expect(heroBody).toEqual({ photoId: "p9" }));
+    expect(posted).toBe(true);
+    const avatar = await screen.findByRole("img", { name: "Photo of Lil Yak" });
+    expect(avatar.getAttribute("src")).toContain("/api/v1/vessels/v1/photos/p9/image?size=thumb");
+    expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
+  });
 });

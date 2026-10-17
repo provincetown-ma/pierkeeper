@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import PersonPage from "./PersonPage";
-import { renderWithProviders, screen, within } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 
 // The personal view is the SAME page as the admin's, without the admin-only detail: no role or
@@ -128,5 +128,27 @@ describe("PersonPage — personal view (My account)", () => {
     // The Dock Box runs Sep 2026 – Mar 2027 and the Kayak Rack has no expiry: both are in 2027.
     expect(screen.getByRole("link", { name: /Open Dock Box DB-1/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Open Kayak Rack K-1/ })).toBeInTheDocument();
+  });
+
+  it("lets the person set a vessel's profile photo from its card", async () => {
+    let heroBody: unknown = null;
+    server.use(
+      http.post("*/api/v1/vessels/v1/photos", () =>
+        HttpResponse.json(
+          { id: "p9", vesselId: "v1", source: "owner", sharedWithOwner: true, caption: "", width: 10, height: 10, sizeBytes: 1, createdAt: "2026-10-10T00:00:00Z", isHero: false },
+          { status: 201 },
+        ),
+      ),
+      http.put("*/api/v1/vessels/v1/hero", async ({ request }) => {
+        heroBody = await request.json();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+    const button = await screen.findByRole("button", { name: "Add a profile photo" });
+    const input = button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File(["x"], "bow.jpg", { type: "image/jpeg" }));
+    await waitFor(() => expect(heroBody).toEqual({ photoId: "p9" }));
+    expect(await screen.findByText("Profile photo updated.")).toBeInTheDocument();
   });
 });

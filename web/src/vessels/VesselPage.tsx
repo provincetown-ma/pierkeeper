@@ -15,6 +15,7 @@ import { VesselForm } from "../account/VesselForm";
 import { InsuranceSummary } from "../people/InsuranceSummary";
 import { formatValue, humanizeKey } from "../people/display";
 import { VesselAvatar } from "./VesselAvatar";
+import { ProfilePhotoPicker } from "./ProfilePhotoPicker";
 import { VesselPhotos } from "./VesselPhotos";
 import type { VesselMode } from "./photoUrl";
 
@@ -43,6 +44,8 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
   const [policies, setPolicies] = useState<InsurancePolicy[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
   const [confirmRemove, setConfirmRemove] = useState(false);
+  // Bumped when the header's picker adds a photo, so the gallery below reads again.
+  const [photosKey, setPhotosKey] = useState(0);
 
   const name = (asAdmin ? adminVessel?.name : vessel?.name) ?? "";
   usePageTitle(name || "Vessel");
@@ -117,7 +120,18 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
     <PageShell title={name || "(unnamed)"} backLink={backLink} maxWidth="max-w-4xl">
       <div className="space-y-6">
         <div className="flex items-start gap-4">
-          <VesselAvatar vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }} mode={mode} size="lg" />
+          {asAdmin ? (
+            <VesselAvatar vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }} mode="admin" size="lg" />
+          ) : (
+            <ProfilePhotoPicker
+              vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }}
+              size="lg"
+              onChanged={(heroPhotoId) => {
+                setVessel((cur) => (cur ? { ...cur, heroPhotoId } : cur));
+                setPhotosKey((k) => k + 1);
+              }}
+            />
+          )}
           <div className="min-w-0 space-y-1">
             <div className="text-slate-700">
               {typeName} · {lengthFt} ft
@@ -194,7 +208,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-slate-800">Photos</h2>
-          <VesselPhotos vesselId={id} mode={mode} onChanged={() => void load()} />
+          <VesselPhotos key={photosKey} vesselId={id} mode={mode} onChanged={() => void load()} />
         </section>
 
         {!asAdmin && (
