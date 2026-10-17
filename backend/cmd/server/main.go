@@ -99,6 +99,7 @@ func main() {
 	} else {
 		log.Printf("ingest staging: filesystem dir %s (set S3_BUCKET/BUCKET for object storage)", cfg.StagingDir)
 	}
+	vesselsvc.SetBlob(blob)
 	ingestsvc := ingest.NewService(store, blob)
 
 	// Finance: the GL registry + settings work without Stripe; configured publishable and secret keys

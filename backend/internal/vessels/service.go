@@ -13,11 +13,22 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
-type Service struct{ store *db.Store }
+type Service struct {
+	store *db.Store
+	blob  storage.Store // where photo bytes live; nil until SetBlob (the photo routes then refuse)
+}
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
+
+// SetBlob gives the service the object store for vessel photos (the same Store the
+// documents and the raster ingest use). It returns s so it chains in a constructor.
+func (s *Service) SetBlob(blob storage.Store) *Service {
+	s.blob = blob
+	return s
+}
 
 var (
 	ErrNotOwner          = errors.New("not the owner")
@@ -254,7 +265,7 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 			out = append(out, TenantVessel{
 				ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
 				OwnerMemberID: fromPgUUID(r.OwnerMemberID),
-				VesselTypeID: r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
+				VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 				LengthFt: r.LengthFt, Commercial: r.Commercial,
 				InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 				FieldValues:       decodeFieldValues(r.FieldValues),
@@ -271,7 +282,7 @@ func tenantVesselFromRow(r gen.GetVesselForTenantRow) TenantVessel {
 	return TenantVessel{
 		ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
 		OwnerMemberID: fromPgUUID(r.OwnerMemberID),
-		VesselTypeID: r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
+		VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 		LengthFt: r.LengthFt, Commercial: r.Commercial,
 		InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 		FieldValues:       decodeFieldValues(r.FieldValues),

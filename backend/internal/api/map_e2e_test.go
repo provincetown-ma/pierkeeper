@@ -121,6 +121,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
+	vesselsvc.SetBlob(blob)
 	ingestsvc := ingest.NewService(store, blob)
 	fakeStripe := finance.NewFakeProvider()
 	appsvc := applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store))
