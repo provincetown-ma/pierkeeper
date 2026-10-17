@@ -29,7 +29,7 @@
 |---|---|
 | `backend/migrations/0084_vessel_photos.{up,down}.sql` | the table, `removed_at`, `hero_photo_id`; down refuses with data |
 | `backend/internal/db/migrate_vessel_photos_test.go` | 0084 up, CHECKs, down, refusal |
-| `backend/queries/vessel_photos.sql` | every photo query + `VesselUsedAtTenant` + `OwnerMembershipHere` + `SetVesselHero` + `RemoveVessel` |
+| `backend/queries/vessel_photos.sql` | every photo query + `VesselUsedAtTenant` + `SetVesselHero` + `RemoveVessel` |
 | `backend/queries/vessels.sql` | the vessel reads gain `hero_photo_id`, `removed_at`, (tenant list) `owner_member_id`; owner reads exclude removed |
 | `backend/internal/vessels/service.go` | DTO fields, `ErrRemoved`, `Get` on the unscoped read, `Delete` → soft remove, `GetForTenant` |
 | `backend/internal/vessels/image.go` + `image_test.go` | `exifOrientation`, `orient`, `Thumbnail`, `decodeBounded` (pure) |
@@ -323,9 +323,6 @@ SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v
 FROM vessels v JOIN identities i ON i.id = v.identity_id
 WHERE v.id = $1;
 
--- name: OwnerMembershipHere :one
-SELECT u.id FROM users u WHERE u.identity_id = $1 LIMIT 1;
-
 -- name: RemoveVessel :execrows
 -- The owner's soft remove. Guarded so a second remove updates 0 rows.
 UPDATE vessels SET removed_at = now(), updated_at = now()
@@ -348,6 +345,19 @@ SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploa
        p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
        t.name AS municipality_name
 FROM vessel_photos p LEFT JOIN tenants t ON t.id = p.tenant_id
+WHERE p.id = sqlc.arg(id) AND p.vessel_id = sqlc.arg(vessel_id);
+
+-- name: GetVesselPhotoForTenant :one
+-- The same row with the uploader's name; run inside WithTenantTx (RLS yields this
+-- municipality's users row, which only this municipality's photos have).
+SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
+       p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
+       t.name AS municipality_name,
+       COALESCE(NULLIF(ui.display_name, ''), u.email, '')::text AS uploaded_by_name
+FROM vessel_photos p
+LEFT JOIN tenants t ON t.id = p.tenant_id
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = u.identity_id
 WHERE p.id = sqlc.arg(id) AND p.vessel_id = sqlc.arg(vessel_id);
 
 -- name: ListVesselPhotosForOwner :many
@@ -429,7 +439,7 @@ func (s *Service) Get(ctx context.Context, identityID, id uuid.UUID) (Vessel, er
 }
 ```
 
-(Write `vesselFromGetRow` by moving the existing row→DTO mapping; keep `Update` calling `Get` first if it does, or make it check `removed_at` through `Get`.) Rewrite `Delete`:
+(Write `vesselFromGetRow` from the `GetVessel` row: note that row names the type `r.VesselTypeName`, with no `AS type_name` alias, unlike `GetVesselForIdentity`'s `r.TypeName`. The comment on `echoVessel` in `vessel_handlers.go` that says `GetVessel` does not join the type name is stale: correct it. Keep `Update` calling `Get` first if it does, or make it check `removed_at` through `Get`.) Rewrite `Delete`:
 
 ```go
 // Delete is a soft remove: the vessel leaves the owner's account; every harbormaster read
@@ -513,6 +523,8 @@ package vessels
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -618,13 +630,15 @@ func TestThumbnail(t *testing.T) {
 }
 
 func TestThumbnailTooManyPixels(t *testing.T) {
-	// A PNG header that claims 9000x9000 (81 MP) must be refused before a decode.
+	// A PNG header that claims 9000x9000 (81 MP) must be refused before a decode. image/png
+	// checks the IHDR CRC in DecodeConfig, so the hacked header needs a correct CRC.
 	var buf bytes.Buffer
 	_ = png.Encode(&buf, solid(1, 1, color.Black))
 	b := buf.Bytes()
-	// IHDR width/height are at bytes 16..24.
+	// Bytes 8..12 length, 12..16 "IHDR", 16..29 the 13 data bytes, 29..33 the CRC.
 	copy(b[16:20], []byte{0, 0, 0x23, 0x28})
 	copy(b[20:24], []byte{0, 0, 0x23, 0x28})
+	binary.BigEndian.PutUint32(b[29:33], crc32.ChecksumIEEE(b[12:29]))
 	if _, err := Thumbnail(b, "image/png"); err != ErrTooManyPixels {
 		t.Fatalf("got %v, want ErrTooManyPixels", err)
 	}
@@ -811,7 +825,7 @@ func tiffOrientation(t []byte) int {
 - [ ] **Step 4: Run the tests**
 
 Run: `cd backend && go test ./internal/vessels/ -run 'TestExif|TestOrient|TestThumbnail' -v`
-Expected: PASS. If `TestThumbnailTooManyPixels` fails because the PNG decoder validates the CRC of the hacked IHDR before `DecodeConfig` returns, build the header with a correct CRC: compute `crc32.ChecksumIEEE` over `"IHDR" + the 13 data bytes` and write it at bytes 29..33 of the file. Do that in the test, not the implementation.
+Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
@@ -1251,7 +1265,7 @@ func (s *Service) tenantVessel(ctx context.Context, q *gen.Queries, vesselID uui
 
 // AddPhotoForTenant adds a harbormaster photo, audits it and records it in the feed.
 func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID uuid.UUID, u PhotoUpload) (Photo, error) {
-	var id uuid.UUID
+	var out Photo
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		v, e := s.tenantVessel(ctx, q, vesselID)
 		if e != nil {
@@ -1264,19 +1278,24 @@ func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Ac
 		if n >= MaxPhotosPerSource {
 			return ErrTooManyPhotos
 		}
-		id, _, e = s.storeAndInsert(ctx, q, vesselID, u, gen.InsertVesselPhotoParams{
+		id, _, e := s.storeAndInsert(ctx, q, vesselID, u, gen.InsertVesselPhotoParams{
 			Source: SourceHarbormaster, TenantID: pgUUID(tid), UploaderUserID: toPgUUID(actor.UserID), SharedWithOwner: u.Shared,
 		})
 		if e != nil {
 			return e
 		}
 		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoId": id, "shared": u.Shared, "caption": strings.TrimSpace(u.Caption)}
-		return s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.add", "vessel.photo_added", photoAddedSentence(v.Name, SourceHarbormaster, u.Shared), detail)
+		if e := s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.add", "vessel.photo_added", photoAddedSentence(v.Name, SourceHarbormaster, u.Shared), detail); e != nil {
+			return e
+		}
+		// Read it back IN the tx: GetVesselPhotoForTenant joins the uploader's name (RLS).
+		out, e = s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, id)
+		return e
 	})
 	if err != nil {
 		return Photo{}, err
 	}
-	return s.GetPhoto(ctx, ViewerTenant(tid), vesselID, id)
+	return out, nil
 }
 
 // UpdatePhotoForTenant changes the caption and/or the sharing of THIS municipality's photo.
@@ -1341,19 +1360,41 @@ func (s *Service) DeletePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 	})
 }
 
+// getPhotoTx reads one photo inside a tenant tx with the uploader's name (the tenant query).
+// The UpdatePhotoForTenant handler returns its result through this too, so the PATCH
+// response carries uploadedByName like the list does.
 func (s *Service) getPhotoTx(ctx context.Context, q *gen.Queries, v Viewer, vesselID, photoID uuid.UUID) (Photo, error) {
-	r, err := q.GetVesselPhoto(ctx, gen.GetVesselPhotoParams{ID: photoID, VesselID: vesselID})
+	r, err := q.GetVesselPhotoForTenant(ctx, gen.GetVesselPhotoForTenantParams{ID: photoID, VesselID: vesselID})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Photo{}, ErrPhotoNotFound
 	}
 	if err != nil {
 		return Photo{}, err
 	}
-	p := photoFromGetRow(r)
+	p := photoFromTenantGetRow(r) // like photoFromGetRow, plus UploadedByName ("" → nil)
 	if !photoVisibleTo(v, p) {
 		return Photo{}, ErrPhotoNotFound
 	}
+	vr, err := q.GetVessel(ctx, vesselID)
+	if err == nil && vr.HeroPhotoID.Valid && vr.HeroPhotoID.Bytes == photoID {
+		p.IsHero = true
+	}
 	return p, nil
+}
+
+// GetPhotoForTenant is the admin image route's read: the usage-link, then the photo as the
+// municipality's viewer, in one tenant tx.
+func (s *Service) GetPhotoForTenant(ctx context.Context, tid, vesselID, photoID uuid.UUID) (Photo, error) {
+	var out Photo
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		if _, e := s.tenantVessel(ctx, q, vesselID); e != nil {
+			return e
+		}
+		p, e := s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, photoID)
+		out = p
+		return e
+	})
+	return out, err
 }
 
 // auditPhoto writes the admin_audit_log row (target = the owner's membership here) and the
@@ -1382,7 +1423,7 @@ func (s *Service) auditPhoto(ctx context.Context, q *gen.Queries, tid uuid.UUID,
 }
 ```
 
-Check `feed.RecordActing`'s exact signature in `backend/internal/feed/actor.go:68` and the `feed.Event` fields; adapt. Write the three row mappers (`ownerPhotoFromRow`, `tenantPhotoFromRow`, `photoFromGetRow`) and `pgText` (`pgtype.Text{String: s, Valid: true}`), `strv(*string) string`. `TenantVessel.OwnerName` is `*string` (check the existing DTO). `Service` gains `blob storage.Store`; `NewService(store, blob)` — update the two constructors (`cmd/server/main.go`, `map_e2e_test.go`; the documents service is built from the same `storage.Store` there, reuse that variable).
+Check `feed.RecordActing`'s exact signature in `backend/internal/feed/actor.go:68` and the `feed.Event` fields; adapt. `UpdatePhotoForTenant` returns `(Photo, error)`: after the audit it reads the photo back with `getPhotoTx` and returns it, so the handler answers 200 with the row. Write the four row mappers (`ownerPhotoFromRow`, `tenantPhotoFromRow`, `photoFromGetRow`, `photoFromTenantGetRow`; the owner list and the plain get leave `UploadedByName` nil) and `pgText` (`pgtype.Text{String: s, Valid: true}`), `strv(*string) string`. `TenantVessel.OwnerName` is `*string` (check the existing DTO). `Service` gains `blob storage.Store`; `NewService(store, blob)` — update the two constructors (`cmd/server/main.go`, `map_e2e_test.go`; the documents service is built from the same `storage.Store` there, reuse that variable).
 
 - [ ] **Step 5: Build + run**
 
@@ -1462,16 +1503,18 @@ The multipart POSTs and the image GETs are hand-mounted and NOT in the spec (the
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
-	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
@@ -1692,7 +1735,7 @@ func photoPathIDs(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID,
 }
 ```
 
-Write a small `writeJSON(w, status, v)` if none exists (grep first). Admin handlers: `GetAdminVessel` (strict: `s.vessels.GetForTenant` + the insurance policy via the existing `ListPoliciesForUser`-style read, or a new `GetInsurancePolicy` call on `v.InsurancePolicyID`; map to `AdminVessel` with `Insurance`), `ListAdminVesselPhotos`, `UpdateAdminVesselPhoto` (caption and/or shared), `DeleteAdminVesselPhoto`, and the hand-mounted `handleAdminVesselPhotoUpload` + `handleAdminVesselPhotoImage` (viewer `vessels.ViewerTenant(id.TenantID)`; the usage-link check is inside the service: for the image route call `s.vessels.GetForTenant` first). The admin `Actor` is `vessels.Actor{UserID: memberIDPtr(id), Email: id.Email}` — look at how `inventory` handlers build their actor (grep `inventory.Actor{` in `internal/api`) and copy it. Every admin route checks `id.IsAdminHere()`; the `RequireAdmin` group already does, keep the handler's own check for the strict-gen 403 like `ListAdminVessels`.
+Write a small `writeJSON(w, status, v)` if none exists (grep first). Admin handlers: `GetAdminVessel` (strict: `s.vessels.GetForTenant` + the insurance policy via the existing `ListPoliciesForUser`-style read, or a new `GetInsurancePolicy` call on `v.InsurancePolicyID`; map to `AdminVessel` with `Insurance`), `ListAdminVesselPhotos`, `UpdateAdminVesselPhoto` (caption and/or shared), `DeleteAdminVesselPhoto`, and the hand-mounted `handleAdminVesselPhotoUpload` + `handleAdminVesselPhotoImage` (the image route calls `s.vessels.GetPhotoForTenant(ctx, id.TenantID, vid, pid)`, which does the usage-link check and the visibility check in one tenant tx, then `streamPhoto`). The admin `Actor` is `vessels.Actor{UserID: memberIDPtr(id), Email: id.Email}` — look at how `inventory` handlers build their actor (grep `inventory.Actor{` in `internal/api`) and copy it. Every admin route checks `id.IsAdminHere()`; the `RequireAdmin` group already does, keep the handler's own check for the strict-gen 403 like `ListAdminVessels`.
 
 - [ ] **Step 3: Routes**
 
@@ -1742,7 +1785,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 - Create: `backend/internal/api/vessel_photos_e2e_test.go`
 - Modify: `backend/internal/api/activity_feed_e2e_test.go` (nothing, if the walk-through covers every kind; the coverage test reads every e2e test's rows? NO — it reads the feed written by ITS OWN walk-through. See the note below.)
 
-**Coverage note.** `TestActivityFeedE2E`'s coverage check only sees rows written in that test's own database. So the five new kinds must be written INSIDE `TestActivityFeedE2E`, not only here. Add a short section to it (after the existing vessel steps; grep `vessel.added` in that file): the resident uploads a photo (`vessel.photo_added`), captions it (`vessel.photo_updated`), sets it as hero (`vessel.hero_set`), the admin adds an unshared photo then shares it (`vessel.photo_shared`), and deletes it (`vessel.photo_removed`). Reuse the `uploadPhoto` helper below (put it in `vessel_photos_e2e_test.go`; both files are package `api_test`). The feed walk-through needs the admin to reach the vessel: insert a usage-link application as `admin_vessels_e2e_test.go` does, or apply with `vesselId` through the API if that test already does.
+**Coverage note.** `TestActivityFeedE2E`'s coverage check reads `SELECT DISTINCT kind FROM activity_feed` in its OWN database, so the five new kinds must be written INSIDE `TestActivityFeedE2E`, not only here. Put the section BETWEEN the resident's `vessel.updated` PUT (`activity_feed_e2e_test.go` ~line 399) and the `res.del("/api/v1/vessels/"+boat.Id)` (~line 416): after the delete the vessel is removed and every owner photo route answers 404. Nothing in that test applies with `boat.Id`, so FIRST insert the usage-link application for Jane's boat (the `INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, vessel_id, status)` from `admin_vessels_e2e_test.go:127`, with a fresh `application_number`), or the admin's photo routes answer 404. Then: the resident uploads a photo (`vessel.photo_added`, major, resident), captions it (`vessel.photo_updated`), sets it as hero (`vessel.hero_set`), the admin adds an unshared photo (`vessel.photo_added`, major, staff, summary ends "(not shared with the owner)", link `/admin/vessels/{id}`) then shares it (`vessel.photo_shared`) and deletes it (`vessel.photo_removed`). Use the `check(...)` helper for each row. Reuse the `uploadPhoto` helper below (it lives in `vessel_photos_e2e_test.go`; both files are package `api_test`).
 
 - [ ] **Step 1: Write the test**
 
@@ -1752,7 +1795,6 @@ package api_test
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -1760,6 +1802,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"strings"
 	"testing"
 )
 
@@ -1984,12 +2027,31 @@ func TestVesselPhotosE2E(t *testing.T) {
 	//    tenant id and its admin the way cross_municipality_apply_e2e_test.go does.)
 	// ... glouAdmin.get("/api/v1/admin/vessels/{id}/photos") → only source=owner rows ...
 
-	// 9. The owner removes the vessel: 404 for the owner, still there for the harbormaster.
+	// 8b. The 50-per-source limit, without 50 uploads: pad the owner's count with rows.
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO vessel_photos (vessel_id, source, uploader_identity_id, storage_key, thumb_storage_key, content_type, size_bytes, width, height)
+		SELECT $1, 'owner', NULL, 'pad-'||g, 'pad-'||g||'.t', 'image/jpeg', 1, 1, 1 FROM generate_series(1, 48) g`, kayakV.Id); err != nil {
+		t.Fatal(err)
+	}
+	if r := uploadPhoto(boater, ownerPhotos, "image/jpeg", big, nil); r.StatusCode != 400 {
+		t.Fatalf("51st photo: %d", r.StatusCode)
+	}
+	if _, err := e.superPool.Exec(ctx, `DELETE FROM vessel_photos WHERE storage_key LIKE 'pad-%'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// 9. The owner removes the vessel: 404 for the owner, refused on apply, still there for
+	//    the harbormaster.
 	if r := boater.del("/api/v1/vessels/" + kayakV.Id); r.StatusCode != 204 {
 		t.Fatalf("remove: %d", r.StatusCode)
 	}
 	if r := boater.get(ownerPhotos); r.StatusCode != 404 {
 		t.Fatalf("owner photos after remove: %d", r.StatusCode)
+	}
+	// Apply with the removed vesselId: the holder-scoped read no longer finds it, so the apply
+	// answers as it does for a stranger's vessel (a 4xx, never a 201). Copy the mooring-apply
+	// body from vessels_e2e_test.go or capacity_e2e_test.go (completeProfile + a point).
+	if r := boater.post("/api/v1/applications", obj( /* …a mooring apply with "vesselId", kayakV.Id… */ )); r.StatusCode < 400 || r.StatusCode >= 500 {
+		t.Fatalf("apply with a removed vessel: %d", r.StatusCode)
 	}
 	decode(t, admin.get("/api/v1/admin/vessels/"+kayakV.Id), &av)
 	if av.RemovedAt == nil {
