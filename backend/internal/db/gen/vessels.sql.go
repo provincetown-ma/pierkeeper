@@ -114,20 +114,6 @@ func (q *Queries) DeleteInsurancePolicy(ctx context.Context, arg DeleteInsurance
 	return err
 }
 
-const deleteVessel = `-- name: DeleteVessel :exec
-DELETE FROM vessels WHERE id = $1 AND identity_id = $2
-`
-
-type DeleteVesselParams struct {
-	ID         uuid.UUID `json:"id"`
-	IdentityID uuid.UUID `json:"identity_id"`
-}
-
-func (q *Queries) DeleteVessel(ctx context.Context, arg DeleteVesselParams) error {
-	_, err := q.db.Exec(ctx, deleteVessel, arg.ID, arg.IdentityID)
-	return err
-}
-
 const deleteVesselType = `-- name: DeleteVesselType :exec
 DELETE FROM vessel_types WHERE id = $1
 `
@@ -176,7 +162,7 @@ func (q *Queries) GetInsurancePolicy(ctx context.Context, id uuid.UUID) (GetInsu
 }
 
 const getVessel = `-- name: GetVessel :one
-SELECT id, identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, name, length_ft, commercial, insurance_policy_id, field_values, created_at
+SELECT id, identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, name, length_ft, commercial, insurance_policy_id, field_values, created_at, hero_photo_id, removed_at
 FROM vessels WHERE id = $1
 `
 
@@ -192,6 +178,8 @@ type GetVesselRow struct {
 	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
 }
 
 func (q *Queries) GetVessel(ctx context.Context, id uuid.UUID) (GetVesselRow, error) {
@@ -209,13 +197,16 @@ func (q *Queries) GetVessel(ctx context.Context, id uuid.UUID) (GetVesselRow, er
 		&i.InsurancePolicyID,
 		&i.FieldValues,
 		&i.CreatedAt,
+		&i.HeroPhotoID,
+		&i.RemovedAt,
 	)
 	return i, err
 }
 
 const getVesselForAdmin = `-- name: GetVesselForAdmin :one
 SELECT v.id, v.vessel_type_id, v.vessel_type_name AS type_name,
-       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
+       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at,
+       v.hero_photo_id, v.removed_at
 FROM vessels v WHERE v.id = $1
 `
 
@@ -229,6 +220,8 @@ type GetVesselForAdminRow struct {
 	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
 }
 
 // Global read by id — the HM reaches it through the application's vessel_id (tenant-rooted), so
@@ -246,14 +239,17 @@ func (q *Queries) GetVesselForAdmin(ctx context.Context, id uuid.UUID) (GetVesse
 		&i.InsurancePolicyID,
 		&i.FieldValues,
 		&i.CreatedAt,
+		&i.HeroPhotoID,
+		&i.RemovedAt,
 	)
 	return i, err
 }
 
 const getVesselForIdentity = `-- name: GetVesselForIdentity :one
 SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name,
-       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at
-FROM vessels v WHERE v.id = $1 AND v.identity_id = $2
+       v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at,
+       v.hero_photo_id, v.removed_at
+FROM vessels v WHERE v.id = $1 AND v.identity_id = $2 AND v.removed_at IS NULL
 `
 
 type GetVesselForIdentityParams struct {
@@ -272,10 +268,13 @@ type GetVesselForIdentityRow struct {
 	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
 }
 
 // Holder-scoped read: a vessel is readable only by its owning identity. Used by the apply flow
 // to resolve the chosen vessel's LOA + type name (so one identity can't apply with another's).
+// A removed vessel is not found, so apply, issue and validate refuse it like a stranger's.
 func (q *Queries) GetVesselForIdentity(ctx context.Context, arg GetVesselForIdentityParams) (GetVesselForIdentityRow, error) {
 	row := q.db.QueryRow(ctx, getVesselForIdentity, arg.ID, arg.IdentityID)
 	var i GetVesselForIdentityRow
@@ -290,6 +289,8 @@ func (q *Queries) GetVesselForIdentity(ctx context.Context, arg GetVesselForIden
 		&i.InsurancePolicyID,
 		&i.FieldValues,
 		&i.CreatedAt,
+		&i.HeroPhotoID,
+		&i.RemovedAt,
 	)
 	return i, err
 }
@@ -752,8 +753,8 @@ func (q *Queries) ListVesselTypes(ctx context.Context) ([]ListVesselTypesRow, er
 const listVesselsByIdentity = `-- name: ListVesselsByIdentity :many
 
 SELECT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
-       v.commercial, v.insurance_policy_id, v.field_values, v.created_at
-FROM vessels v WHERE v.identity_id = $1 ORDER BY v.created_at DESC
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
+FROM vessels v WHERE v.identity_id = $1 AND v.removed_at IS NULL ORDER BY v.created_at DESC
 `
 
 type ListVesselsByIdentityRow struct {
@@ -766,6 +767,8 @@ type ListVesselsByIdentityRow struct {
 	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
 }
 
 // Vessels + insurance are GLOBAL (identity-owned, non-RLS) — see migration 0053. Self-service
@@ -791,6 +794,8 @@ func (q *Queries) ListVesselsByIdentity(ctx context.Context, identityID uuid.UUI
 			&i.InsurancePolicyID,
 			&i.FieldValues,
 			&i.CreatedAt,
+			&i.HeroPhotoID,
+			&i.RemovedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -805,9 +810,12 @@ func (q *Queries) ListVesselsByIdentity(ctx context.Context, identityID uuid.UUI
 const listVesselsUsedAtTenant = `-- name: ListVesselsUsedAtTenant :many
 SELECT DISTINCT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name,
        v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at,
-       i.email AS owner_email, i.display_name AS owner_name
+       v.hero_photo_id, v.removed_at,
+       i.email AS owner_email, i.display_name AS owner_name,
+       u.id AS owner_member_id
 FROM vessels v
 JOIN identities i ON i.id = v.identity_id
+LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.id IN (
   SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
   UNION
@@ -829,8 +837,11 @@ type ListVesselsUsedAtTenantRow struct {
 	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
 	OwnerEmail        string             `json:"owner_email"`
 	OwnerName         *string            `json:"owner_name"`
+	OwnerMemberID     pgtype.UUID        `json:"owner_member_id"`
 }
 
 // HM all-vessels view = vessels referenced by an application/permit at THIS tenant. Run inside
@@ -857,8 +868,11 @@ func (q *Queries) ListVesselsUsedAtTenant(ctx context.Context) ([]ListVesselsUse
 			&i.InsurancePolicyID,
 			&i.FieldValues,
 			&i.CreatedAt,
+			&i.HeroPhotoID,
+			&i.RemovedAt,
 			&i.OwnerEmail,
 			&i.OwnerName,
+			&i.OwnerMemberID,
 		); err != nil {
 			return nil, err
 		}
@@ -872,7 +886,7 @@ func (q *Queries) ListVesselsUsedAtTenant(ctx context.Context) ([]ListVesselsUse
 
 const listVesselsUsedAtTenantForIdentity = `-- name: ListVesselsUsedAtTenantForIdentity :many
 SELECT DISTINCT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
-       v.commercial, v.insurance_policy_id, v.field_values, v.created_at
+       v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
 FROM vessels v
 WHERE v.identity_id = $1 AND v.id IN (
   SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
@@ -894,6 +908,8 @@ type ListVesselsUsedAtTenantForIdentityRow struct {
 	InsurancePolicyID pgtype.UUID        `json:"insurance_policy_id"`
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
 }
 
 // The same usage root, narrowed to one identity (the HM viewing a specific user's vessels).
@@ -916,6 +932,8 @@ func (q *Queries) ListVesselsUsedAtTenantForIdentity(ctx context.Context, identi
 			&i.InsurancePolicyID,
 			&i.FieldValues,
 			&i.CreatedAt,
+			&i.HeroPhotoID,
+			&i.RemovedAt,
 		); err != nil {
 			return nil, err
 		}

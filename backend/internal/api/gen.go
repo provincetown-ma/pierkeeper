@@ -2235,17 +2235,27 @@ type AdminUser struct {
 
 // AdminVessel defines model for AdminVessel.
 type AdminVessel struct {
-	Commercial        bool                   `json:"commercial"`
-	FieldValues       map[string]interface{} `json:"fieldValues"`
-	Id                openapi_types.UUID     `json:"id"`
-	InsurancePolicyId *openapi_types.UUID    `json:"insurancePolicyId,omitempty"`
-	LengthFt          float32                `json:"lengthFt"`
-	Name              string                 `json:"name"`
-	OwnerEmail        string                 `json:"ownerEmail"`
-	OwnerName         *string                `json:"ownerName,omitempty"`
-	TypeName          string                 `json:"typeName"`
-	UserId            openapi_types.UUID     `json:"userId"`
-	VesselTypeId      openapi_types.UUID     `json:"vesselTypeId"`
+	Commercial  bool                   `json:"commercial"`
+	FieldValues map[string]interface{} `json:"fieldValues"`
+
+	// HeroPhotoId the owner's profile photo of the vessel
+	HeroPhotoId       *openapi_types.UUID `json:"heroPhotoId,omitempty"`
+	Id                openapi_types.UUID  `json:"id"`
+	Insurance         *InsurancePolicy    `json:"insurance,omitempty"`
+	InsurancePolicyId *openapi_types.UUID `json:"insurancePolicyId,omitempty"`
+	LengthFt          float32             `json:"lengthFt"`
+	Name              string              `json:"name"`
+	OwnerEmail        string              `json:"ownerEmail"`
+
+	// OwnerMemberId the owner's membership at this municipality
+	OwnerMemberId *openapi_types.UUID `json:"ownerMemberId,omitempty"`
+	OwnerName     *string             `json:"ownerName,omitempty"`
+
+	// RemovedAt set when the owner removed the vessel
+	RemovedAt    *time.Time         `json:"removedAt,omitempty"`
+	TypeName     string             `json:"typeName"`
+	UserId       openapi_types.UUID `json:"userId"`
+	VesselTypeId openapi_types.UUID `json:"vesselTypeId"`
 }
 
 // AdminVesselType defines model for AdminVesselType.
@@ -4778,13 +4788,19 @@ type Vessel struct {
 	Commercial bool `json:"commercial"`
 
 	// FieldValues values keyed by field_key
-	FieldValues       map[string]interface{} `json:"fieldValues"`
-	Id                openapi_types.UUID     `json:"id"`
-	InsurancePolicyId *openapi_types.UUID    `json:"insurancePolicyId,omitempty"`
-	LengthFt          float32                `json:"lengthFt"`
-	Name              string                 `json:"name"`
-	TypeName          string                 `json:"typeName"`
-	VesselTypeId      openapi_types.UUID     `json:"vesselTypeId"`
+	FieldValues map[string]interface{} `json:"fieldValues"`
+
+	// HeroPhotoId the owner's profile photo of the vessel
+	HeroPhotoId       *openapi_types.UUID `json:"heroPhotoId,omitempty"`
+	Id                openapi_types.UUID  `json:"id"`
+	InsurancePolicyId *openapi_types.UUID `json:"insurancePolicyId,omitempty"`
+	LengthFt          float32             `json:"lengthFt"`
+	Name              string              `json:"name"`
+
+	// RemovedAt set when the owner removed the vessel (harbormaster reads only)
+	RemovedAt    *time.Time         `json:"removedAt,omitempty"`
+	TypeName     string             `json:"typeName"`
+	VesselTypeId openapi_types.UUID `json:"vesselTypeId"`
 }
 
 // VesselDetail defines model for VesselDetail.
@@ -4793,11 +4809,15 @@ type VesselDetail struct {
 
 	// FieldValues values keyed by field_key
 	FieldValues map[string]interface{} `json:"fieldValues"`
+	HeroPhotoId *openapi_types.UUID    `json:"heroPhotoId,omitempty"`
 	Id          openapi_types.UUID     `json:"id"`
 	Insurance   *InsuranceDetail       `json:"insurance,omitempty"`
 	LengthFt    float32                `json:"lengthFt"`
 	Name        string                 `json:"name"`
-	TypeName    string                 `json:"typeName"`
+
+	// RemovedAt set when the owner removed the vessel
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
+	TypeName  string     `json:"typeName"`
 }
 
 // VesselInput defines model for VesselInput.

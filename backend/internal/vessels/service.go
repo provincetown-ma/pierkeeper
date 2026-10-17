@@ -21,6 +21,8 @@ func NewService(store *db.Store) *Service { return &Service{store: store} }
 
 var (
 	ErrNotOwner          = errors.New("not the owner")
+	ErrRemoved           = errors.New("the owner removed this vessel")
+	ErrNotFound          = errors.New("vessel not found")
 	ErrVesselTypeUnknown = errors.New("vessel type not found")
 	ErrInvalidInsurance  = errors.New("insurance policy not found")
 )
@@ -52,6 +54,8 @@ type Vessel struct {
 	Commercial        bool
 	InsurancePolicyID *uuid.UUID
 	FieldValues       map[string]any
+	HeroPhotoID       *uuid.UUID // the owner's profile photo
+	RemovedAt         *time.Time // set when the owner removed it (harbormaster reads only)
 }
 
 type VesselWrite struct {
@@ -101,6 +105,14 @@ func toPgDate(s *string) pgtype.Date {
 		return pgtype.Date{}
 	}
 	return pgtype.Date{Time: t, Valid: true}
+}
+
+func fromPgTime(t pgtype.Timestamptz) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
 }
 
 func fromPgDate(d pgtype.Date) *string {
@@ -204,17 +216,19 @@ func (s *Service) ListMine(ctx context.Context, identityID uuid.UUID) ([]Vessel,
 			Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
 			InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 			FieldValues:       decodeFieldValues(r.FieldValues),
+			HeroPhotoID:       fromPgUUID(r.HeroPhotoID), RemovedAt: fromPgTime(r.RemovedAt),
 		})
 	}
 	return out, nil
 }
 
-// TenantVessel is a vessel with its owner, for the HM all-vessels table.
+// TenantVessel is a vessel with its owner, for the HM all-vessels table and the vessel page.
 type TenantVessel struct {
 	ID                uuid.UUID
 	IdentityID        uuid.UUID
 	OwnerEmail        string
 	OwnerName         *string
+	OwnerMemberID     *uuid.UUID // the owner's membership at this municipality, nil for a non-member
 	VesselTypeID      uuid.UUID
 	TypeName          string
 	Name              string
@@ -222,6 +236,8 @@ type TenantVessel struct {
 	Commercial        bool
 	InsurancePolicyID *uuid.UUID
 	FieldValues       map[string]any
+	HeroPhotoID       *uuid.UUID
+	RemovedAt         *time.Time
 }
 
 // ListForTenant lists the vessels USED at this tenant (referenced by an application/permit
@@ -237,15 +253,62 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 		for _, r := range rows {
 			out = append(out, TenantVessel{
 				ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+				OwnerMemberID: fromPgUUID(r.OwnerMemberID),
 				VesselTypeID: r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 				LengthFt: r.LengthFt, Commercial: r.Commercial,
 				InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 				FieldValues:       decodeFieldValues(r.FieldValues),
+				HeroPhotoID:       fromPgUUID(r.HeroPhotoID), RemovedAt: fromPgTime(r.RemovedAt),
 			})
 		}
 		return nil
 	})
 	return out, err
+}
+
+// tenantVesselFromRow maps the single-vessel harbormaster read.
+func tenantVesselFromRow(r gen.GetVesselForTenantRow) TenantVessel {
+	return TenantVessel{
+		ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+		OwnerMemberID: fromPgUUID(r.OwnerMemberID),
+		VesselTypeID: r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
+		LengthFt: r.LengthFt, Commercial: r.Commercial,
+		InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
+		FieldValues:       decodeFieldValues(r.FieldValues),
+		HeroPhotoID:       fromPgUUID(r.HeroPhotoID), RemovedAt: fromPgTime(r.RemovedAt),
+	}
+}
+
+// GetForTenant is the harbormaster's single-vessel read, through the usage-link. Not used
+// here → ErrNotFound (a 404, never a 403: another municipality's vessels do not exist here).
+// A removed vessel is still read (RemovedAt set).
+func (s *Service) GetForTenant(ctx context.Context, tid, id uuid.UUID) (TenantVessel, error) {
+	var out TenantVessel
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		v, e := s.tenantVessel(ctx, q, id)
+		out = v
+		return e
+	})
+	return out, err
+}
+
+// tenantVessel is the usage-link gate inside a tenant tx: not used here → ErrNotFound.
+func (s *Service) tenantVessel(ctx context.Context, q *gen.Queries, vesselID uuid.UUID) (TenantVessel, error) {
+	used, err := q.VesselUsedAtTenant(ctx, pgUUID(vesselID))
+	if err != nil {
+		return TenantVessel{}, err
+	}
+	if !used {
+		return TenantVessel{}, ErrNotFound
+	}
+	r, err := q.GetVesselForTenant(ctx, vesselID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return TenantVessel{}, ErrNotFound
+	}
+	if err != nil {
+		return TenantVessel{}, err
+	}
+	return tenantVesselFromRow(r), nil
 }
 
 // ListForUser lists one person's vessels for the HM — scoped to vessels USED at this tenant
@@ -263,6 +326,7 @@ func (s *Service) ListForUser(ctx context.Context, tid, identityID uuid.UUID) ([
 				Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
 				InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 				FieldValues:       decodeFieldValues(r.FieldValues),
+				HeroPhotoID:       fromPgUUID(r.HeroPhotoID), RemovedAt: fromPgTime(r.RemovedAt),
 			})
 		}
 		return nil
@@ -270,22 +334,29 @@ func (s *Service) ListForUser(ctx context.Context, tid, identityID uuid.UUID) ([
 	return out, err
 }
 
-// Get returns one of the identity's vessels (ErrNotOwner if it belongs to another identity).
+// Get reads one of the identity's vessels. A different owner → ErrNotOwner (403; "unknown"
+// and "someone else's" are the same answer, so ids never leak). A vessel the owner removed →
+// ErrRemoved (404). Delete and the photo routes go through Get first.
 func (s *Service) Get(ctx context.Context, identityID, id uuid.UUID) (Vessel, error) {
-	r, err := s.store.Queries().GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{
-		ID: id, IdentityID: identityID,
-	})
+	r, err := s.store.Queries().GetVessel(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Vessel{}, ErrNotOwner
 	}
 	if err != nil {
 		return Vessel{}, err
 	}
+	if r.IdentityID != identityID {
+		return Vessel{}, ErrNotOwner
+	}
+	if r.RemovedAt.Valid {
+		return Vessel{}, ErrRemoved
+	}
 	return Vessel{
-		ID: r.ID, VesselTypeID: r.VesselTypeID, TypeName: r.TypeName,
+		ID: r.ID, VesselTypeID: r.VesselTypeID, TypeName: r.VesselTypeName,
 		Name: r.Name, LengthFt: r.LengthFt, Commercial: r.Commercial,
 		InsurancePolicyID: fromPgUUID(r.InsurancePolicyID),
 		FieldValues:       decodeFieldValues(r.FieldValues),
+		HeroPhotoID:       fromPgUUID(r.HeroPhotoID),
 	}, nil
 }
 
@@ -362,6 +433,9 @@ func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in Vesse
 	if v.IdentityID != identityID {
 		return ErrNotOwner
 	}
+	if v.RemovedAt.Valid {
+		return ErrRemoved
+	}
 	return s.store.WithTenantTx(ctx, v.OriginTenantID, func(q *gen.Queries) error {
 		fv, vt, e := validateWrite(ctx, q, s, identityID, in)
 		if e != nil {
@@ -376,9 +450,17 @@ func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in Vesse
 	})
 }
 
-// Delete removes the identity's vessel (WHERE id AND identity_id).
+// Delete is a soft remove: the vessel leaves the owner's account; every harbormaster read
+// still shows it with RemovedAt. 0 rows (already removed) → ErrRemoved.
 func (s *Service) Delete(ctx context.Context, identityID, id uuid.UUID) error {
-	return s.store.Queries().DeleteVessel(ctx, gen.DeleteVesselParams{ID: id, IdentityID: identityID})
+	n, err := s.store.Queries().RemoveVessel(ctx, gen.RemoveVesselParams{ID: id, IdentityID: identityID})
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrRemoved
+	}
+	return nil
 }
 
 // --- insurance policy CRUD (global, identity-owned) ---

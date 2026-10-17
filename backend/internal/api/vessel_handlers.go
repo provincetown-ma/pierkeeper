@@ -31,6 +31,8 @@ func vesselToAPI(v vessels.Vessel) Vessel {
 		id := *v.InsurancePolicyID
 		out.InsurancePolicyId = &id
 	}
+	out.HeroPhotoId = v.HeroPhotoID
+	out.RemovedAt = v.RemovedAt
 	return out
 }
 
@@ -112,9 +114,8 @@ func isVesselBadRequest(err error) bool {
 		errors.Is(err, vessels.ErrInvalidInsurance)
 }
 
-// echoVessel re-reads the holder's vessels and returns the one with id as an API Vessel.
-// Create/Update echo the full Vessel this way because the single-row GetVessel query
-// doesn't join the type name (typeName) — ListMine does.
+// echoVessel re-reads the holder's vessels and returns the one with id as an API Vessel
+// (the same shape the list returns).
 func (s *Server) echoVessel(ctx context.Context, identityID, id uuid.UUID) (Vessel, error) {
 	vs, err := s.vessels.ListMine(ctx, identityID)
 	if err != nil {
@@ -197,7 +198,7 @@ func (s *Server) GetVessel(ctx context.Context, req GetVesselRequestObject) (Get
 	}
 	v, err := s.vessels.Get(ctx, id.IdentityID, req.Id)
 	switch {
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, vessels.ErrRemoved):
 		return GetVessel404Response{}, nil
 	case errors.Is(err, vessels.ErrNotOwner):
 		return GetVessel403Response{}, nil
@@ -219,7 +220,7 @@ func (s *Server) UpdateVessel(ctx context.Context, req UpdateVesselRequestObject
 	// service's silent WHERE id AND user_id no-op.
 	if _, err := s.vessels.Get(ctx, id.IdentityID, req.Id); err != nil {
 		switch {
-		case errors.Is(err, pgx.ErrNoRows):
+		case errors.Is(err, pgx.ErrNoRows), errors.Is(err, vessels.ErrRemoved):
 			return UpdateVessel404Response{}, nil
 		case errors.Is(err, vessels.ErrNotOwner):
 			return UpdateVessel403Response{}, nil
@@ -255,7 +256,7 @@ func (s *Server) DeleteVessel(ctx context.Context, req DeleteVesselRequestObject
 	old, err := s.vessels.Get(ctx, id.IdentityID, req.Id)
 	if err != nil {
 		switch {
-		case errors.Is(err, pgx.ErrNoRows):
+		case errors.Is(err, pgx.ErrNoRows), errors.Is(err, vessels.ErrRemoved):
 			return DeleteVessel404Response{}, nil
 		case errors.Is(err, vessels.ErrNotOwner):
 			return DeleteVessel403Response{}, nil
@@ -264,6 +265,9 @@ func (s *Server) DeleteVessel(ctx context.Context, req DeleteVesselRequestObject
 		}
 	}
 	if err := s.vessels.Delete(ctx, id.IdentityID, req.Id); err != nil {
+		if errors.Is(err, vessels.ErrRemoved) {
+			return DeleteVessel404Response{}, nil
+		}
 		return nil, err
 	}
 	vid := req.Id
@@ -402,5 +406,8 @@ func adminVesselToAPI(v vessels.TenantVessel) AdminVessel {
 		idv := *v.InsurancePolicyID
 		out.InsurancePolicyId = &idv
 	}
+	out.OwnerMemberId = v.OwnerMemberID
+	out.HeroPhotoId = v.HeroPhotoID
+	out.RemovedAt = v.RemovedAt
 	return out
 }

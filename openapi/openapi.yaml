@@ -2619,6 +2619,8 @@ components:
         commercial: { type: boolean }
         insurancePolicyId: { type: string, format: uuid, nullable: true }
         fieldValues: { type: object, additionalProperties: true, description: "values keyed by field_key" }
+        heroPhotoId: { type: string, format: uuid, nullable: true, description: "the owner's profile photo of the vessel" }
+        removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel (harbormaster reads only)" }
     AdminVessel:
       type: object
       required: [id, userId, ownerEmail, vesselTypeId, typeName, name, lengthFt, commercial, fieldValues]
@@ -2634,6 +2636,10 @@ components:
         commercial: { type: boolean }
         insurancePolicyId: { type: string, format: uuid, nullable: true }
         fieldValues: { type: object, additionalProperties: true }
+        heroPhotoId: { type: string, format: uuid, nullable: true, description: "the owner's profile photo of the vessel" }
+        removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel" }
+        ownerMemberId: { type: string, format: uuid, nullable: true, description: "the owner's membership at this municipality" }
+        insurance: { $ref: "#/components/schemas/InsurancePolicy", nullable: true, description: "the linked policy; the detail read only" }
     VesselTypeField:
       type: object
       required: [key, label, type, show, requirement]
@@ -4061,6 +4067,8 @@ components:
         commercial: { type: boolean }
         fieldValues: { type: object, additionalProperties: true, description: "values keyed by field_key" }
         insurance: { $ref: "#/components/schemas/InsuranceDetail" }
+        heroPhotoId: { type: string, format: uuid, nullable: true }
+        removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel" }
     VesselSnapshot:
       type: object
       properties:

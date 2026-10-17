@@ -674,6 +674,26 @@ type Vessel struct {
 	IdentityID        uuid.UUID          `json:"identity_id"`
 	VesselTypeName    string             `json:"vessel_type_name"`
 	VesselTypeSlug    string             `json:"vessel_type_slug"`
+	RemovedAt         pgtype.Timestamptz `json:"removed_at"`
+	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
+}
+
+type VesselPhoto struct {
+	ID                 uuid.UUID          `json:"id"`
+	VesselID           uuid.UUID          `json:"vessel_id"`
+	Source             string             `json:"source"`
+	TenantID           pgtype.UUID        `json:"tenant_id"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	SharedWithOwner    bool               `json:"shared_with_owner"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	Caption            string             `json:"caption"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
 type VesselType struct {

@@ -78,6 +78,8 @@ type VesselDetail struct {
 	Commercial  bool
 	FieldValues map[string]any
 	Insurance   *InsuranceDetail // nil when the vessel links no policy
+	HeroPhotoID *uuid.UUID       // the owner's profile photo
+	RemovedAt   *time.Time       // set when the owner removed the vessel
 }
 
 type InsuranceDetail struct {
@@ -180,6 +182,14 @@ func (s *Service) GetDetail(ctx context.Context, tenantID, appID uuid.UUID) (Adm
 				vd := &VesselDetail{
 					ID: v.ID, Name: v.Name, TypeName: v.TypeName, LengthFt: v.LengthFt,
 					Commercial: v.Commercial, FieldValues: decodeFieldValues(v.FieldValues),
+				}
+				if v.HeroPhotoID.Valid {
+					hid := uuid.UUID(v.HeroPhotoID.Bytes)
+					vd.HeroPhotoID = &hid
+				}
+				if v.RemovedAt.Valid {
+					rt := v.RemovedAt.Time
+					vd.RemovedAt = &rt
 				}
 				if v.InsurancePolicyID.Valid {
 					pid := uuid.UUID(v.InsurancePolicyID.Bytes)

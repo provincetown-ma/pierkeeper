@@ -3175,6 +3175,16 @@ export interface components {
             fieldValues: {
                 [key: string]: unknown;
             };
+            /**
+             * Format: uuid
+             * @description the owner's profile photo of the vessel
+             */
+            heroPhotoId?: string | null;
+            /**
+             * Format: date-time
+             * @description set when the owner removed the vessel (harbormaster reads only)
+             */
+            removedAt?: string | null;
         };
         AdminVessel: {
             /** Format: uuid */
@@ -3194,6 +3204,23 @@ export interface components {
             fieldValues: {
                 [key: string]: unknown;
             };
+            /**
+             * Format: uuid
+             * @description the owner's profile photo of the vessel
+             */
+            heroPhotoId?: string | null;
+            /**
+             * Format: date-time
+             * @description set when the owner removed the vessel
+             */
+            removedAt?: string | null;
+            /**
+             * Format: uuid
+             * @description the owner's membership at this municipality
+             */
+            ownerMemberId?: string | null;
+            /** @description the linked policy; the detail read only */
+            insurance?: components["schemas"]["InsurancePolicy"];
         };
         VesselTypeField: {
             key: string;
@@ -5085,6 +5112,13 @@ export interface components {
                 [key: string]: unknown;
             };
             insurance?: components["schemas"]["InsuranceDetail"];
+            /** Format: uuid */
+            heroPhotoId?: string | null;
+            /**
+             * Format: date-time
+             * @description set when the owner removed the vessel
+             */
+            removedAt?: string | null;
         };
         VesselSnapshot: {
             name?: string;

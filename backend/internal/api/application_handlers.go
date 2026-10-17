@@ -801,6 +801,7 @@ func toAPIVesselDetail(v applications.VesselDetail) *VesselDetail {
 	out := &VesselDetail{
 		Id: v.ID, Name: v.Name, TypeName: v.TypeName, LengthFt: float32(v.LengthFt),
 		Commercial: v.Commercial, FieldValues: v.FieldValues,
+		HeroPhotoId: v.HeroPhotoID, RemovedAt: v.RemovedAt,
 	}
 	if v.Insurance != nil {
 		ins := v.Insurance

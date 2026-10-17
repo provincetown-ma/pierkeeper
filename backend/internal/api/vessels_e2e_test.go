@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"testing"
 )
 
@@ -187,6 +188,28 @@ func TestVesselsE2E(t *testing.T) {
 	}
 	if r := user.del("/api/v1/vessels/" + kayakV.Id); r.StatusCode != 204 {
 		t.Fatalf("owner DELETE expected 204, got %d", r.StatusCode)
+	}
+
+	// --- a removed vessel is a 404 for its owner on every route, and gone from the list ---
+	if r := user.get("/api/v1/vessels/" + kayakV.Id); r.StatusCode != 404 {
+		t.Fatalf("GET removed vessel expected 404, got %d", r.StatusCode)
+	}
+	if r := user.del("/api/v1/vessels/" + kayakV.Id); r.StatusCode != 404 {
+		t.Fatalf("second DELETE expected 404, got %d", r.StatusCode)
+	}
+	if r := putJSON(user, "/api/v1/vessels/"+kayakV.Id, obj(
+		"vesselTypeId", kayak.Id, "name", "Back", "lengthFt", 10, "commercial", false,
+	)); r.StatusCode != 404 {
+		t.Fatalf("PUT removed vessel expected 404, got %d", r.StatusCode)
+	}
+	decode(t, user.get("/api/v1/vessels/mine"), &mine)
+	if len(mine) != 1 {
+		t.Fatalf("expected 1 vessel after the remove, got %d", len(mine))
+	}
+	// The row still exists (a soft remove): the harbormaster keeps its record.
+	var removed bool
+	if err := e.superPool.QueryRow(context.Background(), `SELECT removed_at IS NOT NULL FROM vessels WHERE id=$1`, kayakV.Id).Scan(&removed); err != nil || !removed {
+		t.Fatalf("vessel must be soft-removed: %v %v", removed, err)
 	}
 
 	// --- GET /vessel-types at the apex (no tenant) -> 404 ---
