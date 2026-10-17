@@ -230,7 +230,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
             brand={brand}
           />
           {detail.vessel ? (
-            <VesselCard v={detail.vessel} insurance={detail.vessel.insurance ?? null} defaultOpen />
+            <VesselCard v={detail.vessel} insurance={detail.vessel.insurance ?? null} mode={mode} defaultOpen />
           ) : (
             <Card className="p-4 space-y-2">
               <h2 className="text-sm font-semibold text-slate-500">Vessel</h2>

@@ -7,6 +7,7 @@ import { apiCall } from "../lib/apiCall";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind } from "../ui/DynamicField";
+import type { DocumentConfig } from "../ui/DocumentField";
 import { PolicyForm } from "./PolicyForm";
 import { FormShell } from "../ui/FormShell";
 
@@ -231,6 +232,7 @@ export function VesselForm({
             type: f.type as FieldKind,
             required: effRequired(f.requirement, commercial),
             options: f.options,
+            config: f.config as DocumentConfig | undefined,
           }}
           value={fieldValues[f.key]}
           onChange={(v) => setFieldValue(f.key, v)}

@@ -1,16 +1,24 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { Card } from "../ui/Card";
 import { DetailRow } from "../ui/DetailRow";
+import { useBrand } from "../auth/ui";
+import { formatDay } from "../lib/format";
+import { VesselAvatar } from "../vessels/VesselAvatar";
+import { vesselPagePath, type VesselMode } from "../vessels/photoUrl";
 import { InsuranceSummary, type InsuranceLike } from "./InsuranceSummary";
 import { formatValue, humanizeKey } from "./display";
 
 // The fields every vessel shape shares (a person's vessel, and the vessel on a permit record).
 export type VesselLike = {
+  id: string;
   name: string;
   typeName: string;
   lengthFt: number;
   commercial: boolean;
   fieldValues?: Record<string, unknown> | null;
+  heroPhotoId?: string | null;
+  removedAt?: string | null;
 };
 
 // The registration and town-permit numbers, when the vessel has them.
@@ -24,16 +32,20 @@ function vesselRef(v: VesselLike): string | null {
 
 // VesselCard is one vessel as a card that opens to its full detail and its insurance.
 // `insurance` undefined = not known yet (still loading); null = no policy linked.
+// `mode` picks the area its links open in (convention #20): the vessel page of the viewer.
 export function VesselCard({
   v,
   insurance,
+  mode,
   defaultOpen = false,
 }: {
   v: VesselLike;
   insurance: InsuranceLike | null | undefined;
+  mode: VesselMode;
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  const brand = useBrand();
   const ref = vesselRef(v);
   const entries = Object.entries(v.fieldValues ?? {});
   return (
@@ -44,12 +56,18 @@ export function VesselCard({
         onClick={() => setOpen((o) => !o)}
         className="flex w-full items-center justify-between gap-3 text-left"
       >
-        <div className="min-w-0">
+        <VesselAvatar vessel={v} mode={mode} size="md" />
+        <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             <span className="font-medium text-slate-800 truncate">{v.name}</span>
             {v.commercial && (
               <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
                 commercial
+              </span>
+            )}
+            {v.removedAt && (
+              <span className="inline-flex items-center rounded-full bg-slate-200 text-slate-700 text-xs font-medium px-2 py-0.5">
+                Removed
               </span>
             )}
           </div>
@@ -69,6 +87,12 @@ export function VesselCard({
 
       {open && (
         <div className="mt-3 border-t border-slate-100 pt-3 space-y-3 text-sm">
+          <div className="flex items-center justify-between gap-3">
+            <Link to={vesselPagePath(mode, v.id)} className="text-sm hover:underline" style={{ color: brand }}>
+              Open →
+            </Link>
+            {v.removedAt && <span className="text-xs text-slate-500">Removed by the owner on {formatDay(v.removedAt)}</span>}
+          </div>
           <dl className="space-y-1.5">
             <DetailRow label="Type" value={v.typeName} />
             <DetailRow label="Length" value={`${v.lengthFt} ft`} />

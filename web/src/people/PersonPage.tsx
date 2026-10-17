@@ -429,6 +429,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                   <VesselCard
                     key={v.id}
                     v={v}
+                    mode={asAdmin ? "admin" : "personal"}
                     insurance={v.insurancePolicyId ? p.policies.find((pol) => pol.id === v.insurancePolicyId) ?? undefined : null}
                   />
                 ))}
