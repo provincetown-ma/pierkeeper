@@ -3,6 +3,8 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
+import { useBrand } from "../auth/ui";
+import { PersonAvatar, personPhotoUrl } from "../people/PersonAvatar";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
@@ -27,6 +29,7 @@ const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export default function AdminUsers() {
   usePageTitle("Users");
   const { me } = useAuth();
+  const brand = useBrand();
   const flash = useFlash();
   const fe = useFormErrors();
   const isPlatform = me?.realm === "platform";
@@ -206,14 +209,21 @@ export default function AdminUsers() {
               </div>
             }
           >
-            <div className="font-medium text-slate-800">{a.email}</div>
-            <div className="text-xs text-slate-400">
-              {roleLabel(a.role)}
-              {" · "}
-              {(a.vesselCount ?? 0)} vessel{(a.vesselCount ?? 0) === 1 ? "" : "s"}
-              {" · "}
-              {a.status}
-              {a.emailVerified ? " · verified" : " · unverified"}
+            {/* Admins look people up by name: the name leads, the email is the quieter second line. */}
+            <div className="flex items-center gap-3">
+              <PersonAvatar name={a.displayName || a.email} photoUrl={personPhotoUrl("admin", a.id, a.photoUpdatedAt)} brand={brand} size="md" />
+              <div className="min-w-0">
+                <div className="truncate font-medium text-slate-800">{a.displayName || a.email}</div>
+                {a.displayName && <div className="truncate text-sm text-slate-500">{a.email}</div>}
+                <div className="text-xs text-slate-400">
+                  {roleLabel(a.role)}
+                  {" · "}
+                  {(a.vesselCount ?? 0)} vessel{(a.vesselCount ?? 0) === 1 ? "" : "s"}
+                  {" · "}
+                  {a.status}
+                  {a.emailVerified ? " · verified" : " · unverified"}
+                </div>
+              </div>
             </div>
           </RowLink>
         ))}

@@ -238,4 +238,20 @@ describe("AdminUsers", () => {
     await user.selectOptions(await screen.findByRole("combobox", { name: "Role for harbor@provincetown.example" }), "user");
     expect(await screen.findByText(reason)).toBeInTheDocument();
   });
+
+  it("leads with the name and the photo, and keeps the email as the quieter line", async () => {
+    server.use(
+      http.get("*/api/v1/admin/users", () =>
+        HttpResponse.json([{ ...anAdmin, photoUpdatedAt: "2026-10-17T12:00:00Z" }, { ...aBoater, displayName: null }]),
+      ),
+    );
+    renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const adminRow = await screen.findByRole("link", { name: /Harbor Admin/ });
+    expect(adminRow).toHaveTextContent("harbor@provincetown.example");
+    const img = screen.getByRole("img", { name: "Photo of Harbor Admin" });
+    expect(img.getAttribute("src")).toContain(`/api/v1/admin/users/${anAdmin.id}/photo/image?size=thumb&v=`);
+    // A person with no name is named by their email; no photo → initials.
+    expect(screen.getByRole("link", { name: /boater@provincetown.example/ })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "No photo of boater@provincetown.example" })).toBeInTheDocument();
+  });
 });

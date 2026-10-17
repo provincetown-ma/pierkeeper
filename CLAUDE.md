@@ -2928,7 +2928,8 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   `ProfilePhotoPicker` and `people/PersonPhotoPicker` wrap it); **`people/PersonAvatar`** is THE
   picture of a person (the photo, else initials on the brand color; `personPhotoUrl(mode,
   memberId, photoUpdatedAt)`), used by `PersonHeader` (an `avatar` slot), the account menu
-  trigger (`ResidentBar`) and the admin person page; **`PersonPhotoPicker`** (+
+  trigger (`ResidentBar`), the admin person page and the users list (`AdminUsers`: the name
+  leads, the email is the quieter second line, since admins look people up by name); **`PersonPhotoPicker`** (+
   `RemovePersonPhotoButton`) uploads and then `refresh()`es the signed-in state so every
   avatar follows: on My profile (a "Profile photo" card) and in the My account header. The
   harbormaster never sets another person's photo. Tests: `db/migrate_identity_photo_test.go`,
