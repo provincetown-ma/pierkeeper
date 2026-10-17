@@ -151,4 +151,40 @@ describe("VesselPage — personal", () => {
     await waitFor(() => expect(deleted).toBe(true));
     expect(await screen.findByText("Vessel list")).toBeInTheDocument();
   });
+
+  it("saves a vessel with a stored number field without dropping it or false-flagging required", async () => {
+    // The server returns jsonb numbers as JS numbers — `year: 1998` (a number, not a string).
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "never",
+      insuranceRequired: "optional",
+      fields: [
+        { key: "registration_number", label: "Registration #", type: "text", show: "always", requirement: "required_to_submit" },
+        { key: "year", label: "Year", type: "number", show: "always", requirement: "optional" },
+      ],
+    };
+    const existing = { ...vessel, vesselTypeId: "vt-power", typeName: "Powerboat", name: "Old Salt", fieldValues: { registration_number: "MA9999", year: 1998 } };
+    let putBody: { fieldValues?: Record<string, unknown> } | null = null;
+    mountHandlers([
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([powerboat])),
+      http.get("*/api/v1/vessels/v1", () => HttpResponse.json(existing)),
+      http.put("*/api/v1/vessels/v1", async ({ request }) => {
+        putBody = (await request.json()) as typeof putBody;
+        return HttpResponse.json(existing);
+      }),
+    ]);
+    const { user } = renderPage();
+    await screen.findByRole("heading", { name: "Old Salt" });
+    const yearInput = (await waitFor(() => {
+      const el = document.getElementById("vessel-field-year") as HTMLInputElement | null;
+      expect(el).not.toBeNull();
+      return el!;
+    })) as HTMLInputElement;
+    expect(yearInput.value).toBe("1998");
+    await user.click(screen.getByRole("button", { name: /save vessel/i }));
+    await waitFor(() => expect(putBody).not.toBeNull());
+    expect(putBody!.fieldValues).toMatchObject({ registration_number: "MA9999", year: 1998 });
+  });
 });

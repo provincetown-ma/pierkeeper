@@ -55,4 +55,28 @@ describe("AdminVessels", () => {
       expect(screen.getByText(/commercial/i)).toBeInTheDocument();
     });
   });
+
+  it("links each row to the admin vessel page, searches, and badges a removed vessel", async () => {
+    const removed = { ...aKayak, id: "v3", name: "Gone Fishing", ownerEmail: "pat@x.test", removedAt: "2026-10-10T15:00:00Z", heroPhotoId: "p7" };
+    server.use(http.get("*/api/v1/admin/vessels", () => HttpResponse.json([aPowerboat, aKayak, removed])));
+
+    const { user } = renderWithProviders(<AdminVessels />, { route: "/admin/vessels", path: "/admin/vessels" });
+
+    expect(await screen.findByRole("link", { name: /Sea Breeze/ })).toHaveAttribute("href", "/admin/vessels/v1");
+    const goneRow = screen.getByRole("link", { name: /Gone Fishing/ });
+    expect(goneRow).toHaveAttribute("href", "/admin/vessels/v3");
+    expect(goneRow).toHaveTextContent("Removed");
+    expect(screen.getByRole("img", { name: "Photo of Gone Fishing" }).getAttribute("src")).toContain(
+      "/api/v1/admin/vessels/v3/photos/p7/image?size=thumb",
+    );
+    expect(screen.getByRole("img", { name: "No photo of Sea Breeze" })).toBeInTheDocument();
+
+    await user.type(screen.getByRole("searchbox", { name: /Search by boat/ }), "otter");
+    expect(screen.getByRole("link", { name: /Little Otter/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Sea Breeze/ })).not.toBeInTheDocument();
+
+    await user.clear(screen.getByRole("searchbox", { name: /Search by boat/ }));
+    await user.type(screen.getByRole("searchbox", { name: /Search by boat/ }), "trawler");
+    expect(screen.getByText("No vessels match.")).toBeInTheDocument();
+  });
 });

@@ -4,6 +4,10 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
+import { RowLink } from "../ui/RowLink";
+import { VesselAvatar } from "../vessels/VesselAvatar";
+import { filterVessels } from "../vessels/filterVessels";
+import { vesselPagePath } from "../vessels/photoUrl";
 
 type AdminVessel = components["schemas"]["AdminVessel"];
 
@@ -18,9 +22,15 @@ function permitRef(v: AdminVessel): string | null {
   return parts.length ? parts.join(" · ") : null;
 }
 
+/**
+ * AdminVessels is the harbormaster's vessel index: every vessel used at this municipality,
+ * removed ones included (a "Removed" badge), with a search box. Each row opens the admin
+ * vessel page.
+ */
 export default function AdminVessels() {
   usePageTitle("All vessels");
   const [vessels, setVessels] = useState<AdminVessel[] | null>(null);
+  const [q, setQ] = useState("");
 
   useEffect(() => {
     void api.GET("/admin/vessels").then(({ data }) => {
@@ -28,45 +38,63 @@ export default function AdminVessels() {
     });
   }, []);
 
+  const shown = vessels ? filterVessels(vessels, q) : [];
+
   return (
     <PageShell title="All vessels" maxWidth="max-w-4xl">
-      {vessels === null ? (
-        <p className="text-sm text-slate-400">Loading…</p>
-      ) : vessels.length === 0 ? (
-        <p className="text-sm text-slate-400">No vessels.</p>
-      ) : (
-        <Card>
-          <ul className="divide-y divide-slate-100">
-            {vessels.map((v) => {
-              const ref = permitRef(v);
-              return (
-                <li key={v.id} className="px-4 py-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium text-slate-800 truncate">{v.name}</span>
-                        {v.commercial && (
-                          <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
-                            commercial
-                          </span>
-                        )}
+      <div className="space-y-4">
+        <input
+          type="search"
+          aria-label="Search by boat, owner or registration"
+          placeholder="Search by boat, owner or registration"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          className="w-full rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-slate-400"
+        />
+        {vessels === null ? (
+          <p className="text-sm text-slate-400">Loading…</p>
+        ) : vessels.length === 0 ? (
+          <p className="text-sm text-slate-400">No vessels.</p>
+        ) : shown.length === 0 ? (
+          <p className="text-sm text-slate-400">No vessels match.</p>
+        ) : (
+          <Card>
+            <ul className="divide-y divide-slate-100">
+              {shown.map((v) => {
+                const ref = permitRef(v);
+                return (
+                  <RowLink key={v.id} to={vesselPagePath("admin", v.id)}>
+                    <div className="flex items-center gap-3">
+                      <VesselAvatar vessel={v} mode="admin" size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-slate-800 truncate">{v.name}</span>
+                          {v.commercial && (
+                            <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
+                              commercial
+                            </span>
+                          )}
+                          {v.removedAt && (
+                            <span className="inline-flex items-center rounded-full bg-slate-200 text-slate-700 text-xs font-medium px-2 py-0.5">
+                              Removed
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-sm text-slate-500 truncate">{v.ownerName || v.ownerEmail}</div>
+                        {ref && <div className="text-xs text-slate-400">{ref}</div>}
                       </div>
-                      <div className="text-sm text-slate-500 truncate">
-                        {v.ownerName || v.ownerEmail}
+                      <div className="shrink-0 text-right text-sm">
+                        <div className="text-slate-700">{v.typeName}</div>
+                        <div className="text-slate-400">{v.lengthFt} ft</div>
                       </div>
                     </div>
-                    <div className="shrink-0 text-right text-sm">
-                      <div className="text-slate-700">{v.typeName}</div>
-                      <div className="text-slate-400">{v.lengthFt} ft</div>
-                    </div>
-                  </div>
-                  {ref && <div className="mt-1 text-xs text-slate-400">{ref}</div>}
-                </li>
-              );
-            })}
-          </ul>
-        </Card>
-      )}
+                  </RowLink>
+                );
+              })}
+            </ul>
+          </Card>
+        )}
+      </div>
     </PageShell>
   );
 }

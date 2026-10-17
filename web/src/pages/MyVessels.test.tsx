@@ -78,7 +78,10 @@ describe("MyVessels", () => {
 
     const { user } = renderWithProviders(<MyVessels />, {
       route: "/account/vessels",
-      routes: [{ path: "/account/vessels", element: <MyVessels /> }],
+      routes: [
+        { path: "/account/vessels", element: <MyVessels /> },
+        { path: "/account/vessels/:id", element: <div>Vessel page</div> },
+      ],
     });
 
     // Wait past the loading spinner.
@@ -96,7 +99,8 @@ describe("MyVessels", () => {
     await user.click(screen.getByRole("button", { name: /save vessel/i }));
     expect(await screen.findByText(/length .*required/i)).toBeInTheDocument();
 
-    // Fill length + registration, then submit → POST fires → back to the list.
+    // Fill length + registration, then submit → POST fires → the new vessel's page opens,
+    // so the person can add photos at once.
     await user.type(screen.getByLabelText(/length/i), "22");
     await user.type(
       document.getElementById("vessel-field-registration_number") as HTMLInputElement,
@@ -104,7 +108,8 @@ describe("MyVessels", () => {
     );
     await user.click(screen.getByRole("button", { name: /save vessel/i }));
 
-    expect(await screen.findByText("Sea Otter")).toBeInTheDocument();
+    await waitFor(() => expect(saved).toBe(true));
+    expect(await screen.findByText("Vessel page")).toBeInTheDocument();
   });
 
   it("commercial reveals the conditional field + required insurance picker", async () => {
@@ -135,48 +140,33 @@ describe("MyVessels", () => {
     expect(await screen.findByText(/insurance .*required/i)).toBeInTheDocument();
   });
 
-  it("edits a vessel with a saved number field without dropping it or false-flagging required", async () => {
-    // The server returns jsonb numbers as JS numbers — `year: 1998` (a number, not a string).
-    const existing = {
+  it("lists each vessel as a link to its page, with its profile photo or a placeholder", async () => {
+    const withPhoto = {
       id: "v9",
       vesselTypeId: "vt-power",
       typeName: "Powerboat",
       name: "Old Salt",
       lengthFt: 30,
       commercial: false,
-      fieldValues: { registration_number: "MA9999", year: 1998 },
+      fieldValues: {},
+      heroPhotoId: "p1",
     };
-    let putBody: { fieldValues?: Record<string, unknown> } | null = null;
-    mountHandlers([
-      http.get("*/api/v1/vessels/mine", () => HttpResponse.json([existing])),
-      http.put("*/api/v1/vessels/v9", async ({ request }) => {
-        putBody = (await request.json()) as typeof putBody;
-        return HttpResponse.json({ ...existing }, { status: 200 });
-      }),
-    ]);
+    const noPhoto = { ...withPhoto, id: "v10", name: "Lil Yak", typeName: "Kayak / Canoe / Paddleboard", heroPhotoId: null };
+    mountHandlers([http.get("*/api/v1/vessels/mine", () => HttpResponse.json([withPhoto, noPhoto]))]);
 
-    const { user } = renderWithProviders(<MyVessels />, {
+    renderWithProviders(<MyVessels />, {
       route: "/account/vessels",
       routes: [{ path: "/account/vessels", element: <MyVessels /> }],
     });
 
-    // Open the existing vessel for editing.
-    await screen.findByText("Old Salt");
-    await user.click(screen.getByRole("button", { name: /edit/i }));
-
-    // The saved number field prefills as "1998" (normalized to a string for the input).
-    const yearInput = (await waitFor(() => {
-      const el = document.getElementById("vessel-field-year") as HTMLInputElement | null;
-      expect(el).not.toBeNull();
-      return el!;
-    })) as HTMLInputElement;
-    expect(yearInput.value).toBe("1998");
-
-    // Save without touching anything → must NOT false-flag the (optional) number field,
-    // and the PUT must carry year back as a number (not drop it).
-    await user.click(screen.getByRole("button", { name: /save vessel/i }));
-
-    await waitFor(() => expect(putBody).not.toBeNull());
-    expect(putBody!.fieldValues).toMatchObject({ registration_number: "MA9999", year: 1998 });
+    expect(await screen.findByRole("link", { name: /Old Salt/ })).toHaveAttribute("href", "/account/vessels/v9");
+    expect(screen.getByRole("link", { name: /Lil Yak/ })).toHaveAttribute("href", "/account/vessels/v10");
+    expect(screen.getByRole("img", { name: "Photo of Old Salt" }).getAttribute("src")).toContain(
+      "/api/v1/vessels/v9/photos/p1/image?size=thumb",
+    );
+    expect(screen.getByRole("img", { name: "No photo of Lil Yak" })).toBeInTheDocument();
+    // The details and the remove action live on the vessel page now.
+    expect(screen.queryByRole("button", { name: /^edit$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^delete$/i })).not.toBeInTheDocument();
   });
 });

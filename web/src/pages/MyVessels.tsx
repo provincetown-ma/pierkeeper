@@ -1,39 +1,38 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useBrand } from "../auth/ui";
-import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
-import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
-import { DynamicField, type FieldKind } from "../ui/DynamicField";
-import { PolicyForm } from "../account/PolicyForm";
-import { VesselForm, effVisible, effRequired } from "../account/VesselForm";
+import { RowLink } from "../ui/RowLink";
+import { VesselForm } from "../account/VesselForm";
+import { VesselAvatar } from "../vessels/VesselAvatar";
+import { vesselPagePath } from "../vessels/photoUrl";
 
 type Vessel = components["schemas"]["Vessel"];
 type VesselType = components["schemas"]["VesselType"];
-type VesselTypeField = components["schemas"]["VesselTypeField"];
 type InsurancePolicy = components["schemas"]["InsurancePolicy"];
 
+/**
+ * MyVessels lists the person's vessels. Each row opens the vessel page (the details, the
+ * photos, the remove action live there — convention #15). "Add a vessel" keeps the inline
+ * form and, once saved, opens the new vessel's page so the person can add photos at once.
+ */
 export default function MyVessels() {
   usePageTitle("My vessels");
   const { me } = useAuth();
   const brand = useBrand();
-  const flash = useFlash();
+  const navigate = useNavigate();
 
   const [types, setTypes] = useState<VesselType[]>([]);
   const [vessels, setVessels] = useState<Vessel[]>([]);
   const [policies, setPolicies] = useState<InsurancePolicy[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
-
-  // Inline master-detail: list ↔ form. `editing` holds the vessel under edit (null = create).
-  const [mode, setMode] = useState<"list" | "form">("list");
-  const [editing, setEditing] = useState<Vessel | null>(null);
+  const [adding, setAdding] = useState(false);
 
   const loadVessels = useCallback(async () => {
     const res = await api.GET("/vessels/mine");
@@ -69,27 +68,6 @@ export default function MyVessels() {
     };
   }, []);
 
-  const startAdd = () => {
-    setEditing(null);
-    setMode("form");
-  };
-  const startEdit = (v: Vessel) => {
-    setEditing(v);
-    setMode("form");
-  };
-  const returnToList = () => {
-    setMode("list");
-    setEditing(null);
-  };
-
-  async function remove(v: Vessel) {
-    await apiCall(() => api.DELETE("/vessels/{id}", { params: { path: { id: v.id } } }), {
-      flash,
-      success: "Vessel removed.",
-      onSuccess: () => void loadVessels(),
-    });
-  }
-
   return (
     <PageShell
       title="My vessels"
@@ -99,25 +77,29 @@ export default function MyVessels() {
         <p className="text-slate-400 text-sm">Loading…</p>
       ) : loadError ? (
         <p className="text-slate-400 text-sm">Couldn't load your vessels. Please try again.</p>
-      ) : mode === "form" ? (
+      ) : adding ? (
         <VesselForm
-          key={editing?.id ?? "new"}
+          key="new"
           types={types}
           policies={policies}
-          editing={editing}
+          editing={null}
           brand={brand}
           onPolicyAdded={(p) => setPolicies((ps) => [p, ...ps])}
           reloadPolicies={loadPolicies}
-          onSaved={() => {
+          onSaved={(saved) => {
+            if (saved) {
+              navigate(vesselPagePath("personal", saved.id));
+              return;
+            }
             void loadVessels();
-            returnToList();
+            setAdding(false);
           }}
-          onCancel={returnToList}
+          onCancel={() => setAdding(false)}
         />
       ) : (
         <div className="space-y-4">
           <div className="flex justify-end">
-            <Button onClick={startAdd}>Add a vessel</Button>
+            <Button onClick={() => setAdding(true)}>Add a vessel</Button>
           </div>
           {vessels.length === 0 ? (
             <p className="text-slate-400 text-sm">
@@ -126,29 +108,24 @@ export default function MyVessels() {
           ) : (
             <ul className="divide-y rounded-xl border bg-white">
               {vessels.map((v) => (
-                <li key={v.id} className="flex items-center justify-between px-4 py-3">
-                  <div className="min-w-0">
-                    <div className="font-medium text-slate-800 truncate">
-                      {v.name || "(unnamed)"}{" "}
-                      {v.commercial && (
-                        <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700">
-                          commercial
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-sm text-slate-500">
-                      {v.typeName} · {v.lengthFt} ft
+                <RowLink key={v.id} to={vesselPagePath("personal", v.id)}>
+                  <div className="flex items-center gap-3">
+                    <VesselAvatar vessel={v} mode="personal" size="sm" />
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-800 truncate">
+                        {v.name || "(unnamed)"}{" "}
+                        {v.commercial && (
+                          <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700">
+                            commercial
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-sm text-slate-500">
+                        {v.typeName} · {v.lengthFt} ft
+                      </div>
                     </div>
                   </div>
-                  <div className="ml-3 flex shrink-0 gap-2">
-                    <Button variant="secondary" size="sm" onClick={() => startEdit(v)}>
-                      Edit
-                    </Button>
-                    <Button variant="secondary" size="sm" onClick={() => void remove(v)}>
-                      Delete
-                    </Button>
-                  </div>
-                </li>
+                </RowLink>
               ))}
             </ul>
           )}
