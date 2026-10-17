@@ -159,4 +159,14 @@ describe("PersonPage — admin view", () => {
     // Each list was read for THIS customer only.
     await waitFor(() => expect(asked).toEqual({ apps: USER_ID, permits: USER_ID, invoices: USER_ID }));
   });
+
+  it("shows the member's profile photo from the admin route, never a picker", async () => {
+    mountHandlers();
+    // server.use prepends, so this override wins over mountHandlers' user read.
+    server.use(http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json({ ...adminUser, photoUpdatedAt: "2026-10-17T12:00:00Z" })));
+    renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${USER_ID}`, path: "/admin/users/:id" });
+    const img = await screen.findByRole("img", { name: "Photo of Cap Ahab" });
+    expect(img.getAttribute("src")).toContain(`/api/v1/admin/users/${USER_ID}/photo/image?size=thumb&v=`);
+    expect(screen.queryByRole("button", { name: /profile photo/ })).not.toBeInTheDocument();
+  });
 });

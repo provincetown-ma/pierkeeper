@@ -15,6 +15,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
+	"github.com/arelenglish/harbor_master/backend/internal/images"
 )
 
 // Photos of a vessel. An owner photo is global; a harbormaster photo belongs to one
@@ -218,9 +219,9 @@ func (s *Service) storeAndInsert(ctx context.Context, q *gen.Queries, vesselID u
 		return uuid.Nil, err
 	}
 	ct := cleanContentType(u.ContentType)
-	th, err := Thumbnail(u.Data, ct)
+	th, err := images.Thumbnail(u.Data, ct)
 	if err != nil {
-		if errors.Is(err, ErrTooManyPixels) {
+		if errors.Is(err, images.ErrTooManyPixels) {
 			return uuid.Nil, err
 		}
 		return uuid.Nil, ErrPhotoUnsupported

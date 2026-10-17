@@ -145,8 +145,10 @@ describe("PersonPage — personal view (My account)", () => {
       }),
     );
     const { user } = renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
-    const button = await screen.findByRole("button", { name: "Add a profile photo" });
-    const input = button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement;
+    // Two pickers on the page: the person's own (the header) and the vessel's (the card).
+    const buttons = await screen.findAllByRole("button", { name: "Add a profile photo" });
+    expect(buttons).toHaveLength(2);
+    const input = buttons[1].parentElement!.querySelector('input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File(["x"], "bow.jpg", { type: "image/jpeg" }));
     await waitFor(() => expect(heroBody).toEqual({ photoId: "p9" }));
     expect(await screen.findByText("Profile photo updated.")).toBeInTheDocument();

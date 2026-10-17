@@ -1,4 +1,6 @@
-package vessels
+// Package images makes the thumbnails of uploaded photos (vessel photos, profile photos):
+// decode, EXIF orientation, scale, JPEG. Pure.
+package images
 
 import (
 	"bytes"

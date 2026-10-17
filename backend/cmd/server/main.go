@@ -21,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
+	"github.com/arelenglish/harbor_master/backend/internal/people"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -133,6 +134,7 @@ func main() {
 	// sender yet, so the text channel shows as not set up.
 	messagingsvc := messaging.NewService(store, mailer)
 	vesselsvc.SetOwnerNotifier(ownerNotifier(messagingsvc))
+	server.SetPeoplePhotos(people.NewPhotoService(store, blob))
 	server.SetMessaging(messagingsvc)
 	go messaging.NewWorker(messagingsvc).Run(context.Background())
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)

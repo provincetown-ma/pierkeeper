@@ -481,6 +481,11 @@ func TestActivityFeedE2E(t *testing.T) {
 	}
 	check("profile", newest("person.profile_updated"), "major", "resident", "Jane Doe", jane, "Jane Doe", "/admin/users/"+jane,
 		"Jane Doe updated their profile")
+	if r := uploadPhoto(res, "/api/v1/me/photo", "image/jpeg", testJPEG(t, 300, 300), nil); r.StatusCode != 200 {
+		t.Fatalf("profile photo: %d", r.StatusCode)
+	}
+	check("profile photo", newest("person.photo_updated"), "minor", "resident", "Jane Doe", jane, "Jane Doe", "/admin/users/"+jane,
+		"Jane Doe updated their profile photo")
 
 	// A sign-up.
 	bob := e.anon(t, ptown)

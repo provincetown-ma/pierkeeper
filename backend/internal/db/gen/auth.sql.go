@@ -71,7 +71,7 @@ func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) (int64, erro
 const getUserByID = `-- name: GetUserByID :one
 
 SELECT u.id, u.tenant_id, u.identity_id, u.email, u.role, u.status,
-       i.email_verified_at, i.display_name
+       i.email_verified_at, i.display_name, i.photo_updated_at
 FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.id = $1
 `
 
@@ -84,6 +84,7 @@ type GetUserByIDRow struct {
 	Status          string             `json:"status"`
 	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
 	DisplayName     *string            `json:"display_name"`
+	PhotoUpdatedAt  pgtype.Timestamptz `json:"photo_updated_at"`
 }
 
 // Tenant memberships (users) run inside WithTenantTx, so RLS scopes them to the current tenant.
@@ -102,6 +103,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.Status,
 		&i.EmailVerifiedAt,
 		&i.DisplayName,
+		&i.PhotoUpdatedAt,
 	)
 	return i, err
 }
@@ -151,7 +153,7 @@ func (q *Queries) ListTenantAdmins(ctx context.Context) ([]ListTenantAdminsRow, 
 }
 
 const listTenantUsers = `-- name: ListTenantUsers :many
-SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at,
+SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, i.photo_updated_at, u.created_at,
        COALESCE(vc.cnt, 0)::int AS vessel_count
 FROM users u
 JOIN identities i ON i.id = u.identity_id
@@ -167,6 +169,7 @@ type ListTenantUsersRow struct {
 	Status          string             `json:"status"`
 	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
 	DisplayName     *string            `json:"display_name"`
+	PhotoUpdatedAt  pgtype.Timestamptz `json:"photo_updated_at"`
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 	VesselCount     int32              `json:"vessel_count"`
 }
@@ -190,6 +193,7 @@ func (q *Queries) ListTenantUsers(ctx context.Context, role string) ([]ListTenan
 			&i.Status,
 			&i.EmailVerifiedAt,
 			&i.DisplayName,
+			&i.PhotoUpdatedAt,
 			&i.CreatedAt,
 			&i.VesselCount,
 		); err != nil {

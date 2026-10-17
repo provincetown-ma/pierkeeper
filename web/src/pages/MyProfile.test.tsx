@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import MyProfile from "./MyProfile";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
-import { server } from "../test/server";
+import { server, defaultMe } from "../test/server";
 
 // A profile schema with a required text field, an optional address field, and a select.
 const myProfile = {
@@ -76,5 +76,32 @@ describe("MyProfile", () => {
     await user.click(screen.getByRole("button", { name: /save/i }));
 
     expect(await screen.findByText("This field is required.")).toBeInTheDocument();
+  });
+
+  it("sets a profile photo from the profile page and shows it once the signed-in state refreshes", async () => {
+    let posted = false;
+    let meCalls = 0;
+    server.use(
+      loadHandler(),
+      http.get("*/api/v1/auth/me", () => {
+        meCalls++;
+        return HttpResponse.json({ ...defaultMe, displayName: "Jo Boater", photoUpdatedAt: posted ? "2026-10-17T12:00:00Z" : null });
+      }),
+      http.post("*/api/v1/me/photo", () => {
+        posted = true;
+        return HttpResponse.json({ photoUpdatedAt: "2026-10-17T12:00:00Z" });
+      }),
+    );
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+    const button = await screen.findByRole("button", { name: "Add a profile photo" });
+    expect(screen.getByRole("img", { name: "No photo of Jo Boater" })).toBeInTheDocument();
+    const input = button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File(["x"], "me.jpg", { type: "image/jpeg" }));
+    await waitFor(() => expect(posted).toBe(true));
+    const img = await screen.findByRole("img", { name: "Photo of Jo Boater" });
+    expect(img.getAttribute("src")).toContain("/api/v1/me/photo/image?size=thumb&v=");
+    expect(meCalls).toBeGreaterThan(1);
+    expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove photo" })).toBeInTheDocument();
   });
 });

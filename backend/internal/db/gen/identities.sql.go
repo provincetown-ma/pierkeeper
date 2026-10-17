@@ -12,6 +12,16 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearIdentityPhoto = `-- name: ClearIdentityPhoto :exec
+UPDATE identities SET photo_key = '', photo_thumb_key = '', photo_content_type = '', photo_updated_at = NULL
+WHERE id = $1
+`
+
+func (q *Queries) ClearIdentityPhoto(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearIdentityPhoto, id)
+	return err
+}
+
 const consumeIdentityAuthToken = `-- name: ConsumeIdentityAuthToken :one
 UPDATE identity_auth_tokens SET consumed_at = now()
 WHERE token_hash = $1 AND kind = $2 AND consumed_at IS NULL AND expires_at > now()
@@ -103,7 +113,7 @@ func (q *Queries) GetIdentityByEmail(ctx context.Context, email string) (GetIden
 }
 
 const getIdentityByID = `-- name: GetIdentityByID :one
-SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin
+SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at
 FROM identities WHERE id = $1
 `
 
@@ -115,6 +125,7 @@ type GetIdentityByIDRow struct {
 	DisplayName     *string            `json:"display_name"`
 	Status          string             `json:"status"`
 	IsPlatformAdmin bool               `json:"is_platform_admin"`
+	PhotoUpdatedAt  pgtype.Timestamptz `json:"photo_updated_at"`
 }
 
 func (q *Queries) GetIdentityByID(ctx context.Context, id uuid.UUID) (GetIdentityByIDRow, error) {
@@ -128,6 +139,32 @@ func (q *Queries) GetIdentityByID(ctx context.Context, id uuid.UUID) (GetIdentit
 		&i.DisplayName,
 		&i.Status,
 		&i.IsPlatformAdmin,
+		&i.PhotoUpdatedAt,
+	)
+	return i, err
+}
+
+const getIdentityPhoto = `-- name: GetIdentityPhoto :one
+SELECT photo_key, photo_thumb_key, photo_content_type, photo_updated_at FROM identities WHERE id = $1
+`
+
+type GetIdentityPhotoRow struct {
+	PhotoKey         string             `json:"photo_key"`
+	PhotoThumbKey    string             `json:"photo_thumb_key"`
+	PhotoContentType string             `json:"photo_content_type"`
+	PhotoUpdatedAt   pgtype.Timestamptz `json:"photo_updated_at"`
+}
+
+// The person's profile photo (migration 0085): the keys of the original and the thumbnail in
+// the object store, and when it was last set (the ETag / cache-busting value).
+func (q *Queries) GetIdentityPhoto(ctx context.Context, id uuid.UUID) (GetIdentityPhotoRow, error) {
+	row := q.db.QueryRow(ctx, getIdentityPhoto, id)
+	var i GetIdentityPhotoRow
+	err := row.Scan(
+		&i.PhotoKey,
+		&i.PhotoThumbKey,
+		&i.PhotoContentType,
+		&i.PhotoUpdatedAt,
 	)
 	return i, err
 }
@@ -268,6 +305,30 @@ type SetIdentityPasswordParams struct {
 func (q *Queries) SetIdentityPassword(ctx context.Context, arg SetIdentityPasswordParams) error {
 	_, err := q.db.Exec(ctx, setIdentityPassword, arg.ID, arg.PasswordHash)
 	return err
+}
+
+const setIdentityPhoto = `-- name: SetIdentityPhoto :one
+UPDATE identities SET photo_key = $2, photo_thumb_key = $3, photo_content_type = $4, photo_updated_at = now()
+WHERE id = $1 RETURNING photo_updated_at
+`
+
+type SetIdentityPhotoParams struct {
+	ID               uuid.UUID `json:"id"`
+	PhotoKey         string    `json:"photo_key"`
+	PhotoThumbKey    string    `json:"photo_thumb_key"`
+	PhotoContentType string    `json:"photo_content_type"`
+}
+
+func (q *Queries) SetIdentityPhoto(ctx context.Context, arg SetIdentityPhotoParams) (pgtype.Timestamptz, error) {
+	row := q.db.QueryRow(ctx, setIdentityPhoto,
+		arg.ID,
+		arg.PhotoKey,
+		arg.PhotoThumbKey,
+		arg.PhotoContentType,
+	)
+	var photo_updated_at pgtype.Timestamptz
+	err := row.Scan(&photo_updated_at)
+	return photo_updated_at, err
 }
 
 const setIdentityVerified = `-- name: SetIdentityVerified :exec

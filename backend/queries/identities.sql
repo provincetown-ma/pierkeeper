@@ -8,7 +8,7 @@ SELECT id, email, password_hash, email_verified_at, display_name, status, is_pla
 FROM identities WHERE email = $1;
 
 -- name: GetIdentityByID :one
-SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin
+SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at
 FROM identities WHERE id = $1;
 
 -- name: CreateIdentity :one
@@ -59,3 +59,16 @@ VALUES ($1, $2, $3, $4);
 UPDATE identity_auth_tokens SET consumed_at = now()
 WHERE token_hash = $1 AND kind = $2 AND consumed_at IS NULL AND expires_at > now()
 RETURNING identity_id;
+
+-- The person's profile photo (migration 0085): the keys of the original and the thumbnail in
+-- the object store, and when it was last set (the ETag / cache-busting value).
+-- name: GetIdentityPhoto :one
+SELECT photo_key, photo_thumb_key, photo_content_type, photo_updated_at FROM identities WHERE id = $1;
+
+-- name: SetIdentityPhoto :one
+UPDATE identities SET photo_key = $2, photo_thumb_key = $3, photo_content_type = $4, photo_updated_at = now()
+WHERE id = $1 RETURNING photo_updated_at;
+
+-- name: ClearIdentityPhoto :exec
+UPDATE identities SET photo_key = '', photo_thumb_key = '', photo_content_type = '', photo_updated_at = NULL
+WHERE id = $1;

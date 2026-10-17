@@ -4,6 +4,7 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { PageShell } from "../ui/PageShell";
 import { ProfileForm } from "../people/ProfileForm";
+import { PersonPhotoPicker, RemovePersonPhotoButton } from "../people/PersonPhotoPicker";
 
 type MyProfile = components["schemas"]["MyProfile"];
 
@@ -31,6 +32,16 @@ export default function MyProfile() {
       title="My profile"
       subtitle="Manage the contact details your harbormaster keeps on file. These prefill your permit and mooring applications."
     >
+      <div className="mb-6 rounded-xl border bg-white p-5">
+        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-slate-500">Profile photo</h2>
+        <div className="flex items-center gap-4">
+          <PersonPhotoPicker size="lg" />
+          <div className="space-y-1 text-sm text-slate-600">
+            <p>Your photo shows on your account and to the harbormaster. JPEG or PNG, up to 20 MB.</p>
+            <RemovePersonPhotoButton />
+          </div>
+        </div>
+      </div>
       {loadError ? (
         <p className="text-slate-400 text-sm">Couldn't load your profile. Please try again.</p>
       ) : !profile ? (

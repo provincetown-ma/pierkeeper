@@ -2244,8 +2244,11 @@ type AdminUser struct {
 	Email         string             `json:"email"`
 	EmailVerified bool               `json:"emailVerified"`
 	Id            openapi_types.UUID `json:"id"`
-	Role          string             `json:"role"`
-	Status        string             `json:"status"`
+
+	// PhotoUpdatedAt when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image
+	PhotoUpdatedAt *time.Time `json:"photoUpdatedAt,omitempty"`
+	Role           string     `json:"role"`
+	Status         string     `json:"status"`
 
 	// VesselCount number of vessels this user owns (admin directory)
 	VesselCount *int `json:"vesselCount,omitempty"`
@@ -3735,6 +3738,9 @@ type Me struct {
 
 	// Permissions the permissions held at this host (a super-admin holds all), e.g. messages.send
 	Permissions *[]string `json:"permissions,omitempty"`
+
+	// PhotoUpdatedAt when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full
+	PhotoUpdatedAt *time.Time `json:"photoUpdatedAt,omitempty"`
 
 	// Realm tenant | platform (derived: tenant when a membership is resolved here)
 	Realm string `json:"realm"`

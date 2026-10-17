@@ -2910,6 +2910,30 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   `vessel.photo_added` (major), `vessel.photo_removed`, `vessel.photo_updated` (a caption),
   `vessel.photo_shared` (shares or unshares; the sentence says which), `vessel.hero_set` (all
   minor); `vessel.removed` is unchanged. The admin rows link to `/admin/vessels/{id}`.
+- **The person's profile photo (migration 0085, `internal/people`, `internal/images`).** One
+  picture per PERSON (the identity is global, so the photo is): `identities.photo_key`,
+  `photo_thumb_key`, `photo_content_type`, `photo_updated_at` (the down refuses while a photo
+  is set). **`internal/images`** is the shared thumbnail code (`Thumbnail`, EXIF orientation,
+  `ErrTooManyPixels`; moved out of `vessels`): both photo kinds use it. `people.PhotoService`
+  (`Set` writes the new objects, then the keys, then deletes the old objects; `Clear`; `Open`;
+  `Stamp`/`ETag`) is given to the server with `SetPeoplePhotos` (`main.go`, `map_e2e_test.go`).
+  Routes, hand-mounted (multipart + binary, not in the spec): `POST /me/photo` (`file`) → 200
+  `{photoUpdatedAt}`, `DELETE /me/photo` (404 when none), `GET /me/photo/image?size=`, and
+  `GET /admin/users/{id}/photo/image` (the member's, through `resolveMemberIdentity`; a
+  non-member → 404). The ETag is the identity + `photo_updated_at` + size, so a replaced photo
+  is never served from the old cache; **`Me.photoUpdatedAt`** and **`AdminUser.photoUpdatedAt`**
+  (null = none) tell the web whether to draw a photo and bust its URL (`?v=`). Feed:
+  `person.photo_updated` (minor; set, replaced or removed). Web: **`ui/PhotoPicker`** is the
+  generic overlay button (a picture + the camera button + the hidden file input; the vessel
+  `ProfilePhotoPicker` and `people/PersonPhotoPicker` wrap it); **`people/PersonAvatar`** is THE
+  picture of a person (the photo, else initials on the brand color; `personPhotoUrl(mode,
+  memberId, photoUpdatedAt)`), used by `PersonHeader` (an `avatar` slot), the account menu
+  trigger (`ResidentBar`) and the admin person page; **`PersonPhotoPicker`** (+
+  `RemovePersonPhotoButton`) uploads and then `refresh()`es the signed-in state so every
+  avatar follows: on My profile (a "Profile photo" card) and in the My account header. The
+  harbormaster never sets another person's photo. Tests: `db/migrate_identity_photo_test.go`,
+  `images/image_test.go`, `api/person_photo_e2e_test.go`, the feed step, web
+  `pages/MyProfile.test.tsx`, `people/PersonPage.admin.test.tsx`.
 - **The owner is told (`OwnerNotice`, `vessels.Service.SetOwnerNotifier`).** After a
   harbormaster photo action the owner can SEE commits — a shared photo added, a photo
   shared, the caption of a shared photo changed, a shared photo removed — the service sends

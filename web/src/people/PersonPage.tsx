@@ -19,6 +19,8 @@ import { InvoiceStatusBadge } from "../invoice/InvoiceStatusBadge";
 import { ProfileSummary } from "./ProfileSummary";
 import { ProfileForm } from "./ProfileForm";
 import { VesselCard } from "./VesselCard";
+import { PersonAvatar, personPhotoUrl } from "./PersonAvatar";
+import { PersonPhotoPicker } from "./PersonPhotoPicker";
 import { InsuranceCard } from "./InsuranceSummary";
 import { Badge, PersonHeader, PersonSection } from "./PersonHeader";
 import { Tabs } from "../ui/Tabs";
@@ -193,6 +195,13 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         name={p.name}
         email={p.email}
         brand={brand}
+        avatar={
+          asAdmin ? (
+            <PersonAvatar name={p.name} photoUrl={personPhotoUrl("admin", id, a?.photoUpdatedAt)} brand={brand} size="md" />
+          ) : (
+            <PersonPhotoPicker size="md" />
+          )
+        }
         activePermits={activePermits}
         inProgress={inProgress}
         balanceCents={balanceCents}

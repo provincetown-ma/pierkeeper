@@ -107,6 +107,7 @@ var Kinds = map[string]Kind{
 	"person.account_created": major(CategoryPeople), // an unclaimed account
 	"person.claimed":         major(CategoryPeople), // password set
 	"person.profile_updated": major(CategoryPeople),
+	"person.photo_updated":   minor(CategoryPeople), // their profile photo set or removed
 	"member.created":         major(CategoryPeople),
 	"member.role":            major(CategoryPeople),
 	"member.permissions":     major(CategoryPeople),

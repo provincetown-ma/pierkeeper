@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/images"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
@@ -50,7 +51,7 @@ func photoRefusal(err error) (status int, msg, field string, ok bool) {
 		return 413, "That photo is too large. The limit is 20 MB.", "file", true
 	case errors.Is(err, vessels.ErrPhotoUnsupported):
 		return 415, "Use a JPEG or PNG photo.", "file", true
-	case errors.Is(err, vessels.ErrTooManyPixels):
+	case errors.Is(err, images.ErrTooManyPixels):
 		return 400, "That photo is too large. Use a smaller one.", "file", true
 	case errors.Is(err, vessels.ErrTooManyPhotos):
 		return 400, "This vessel already has 50 photos. Delete one first.", "file", true
@@ -145,20 +146,34 @@ func photoPathIDs(w http.ResponseWriter, r *http.Request) (uuid.UUID, uuid.UUID,
 // gets 304. The bytes never change under an id, so the browser keeps them, but it asks every
 // time (no-cache), so a photo the harbormaster unshares stops showing at once.
 func (s *Server) streamPhoto(w http.ResponseWriter, r *http.Request, p vessels.Photo) {
-	size := "full"
+	size := imageSize(r)
+	streamImage(w, r, `"`+p.ID.String()+"-"+size+`"`, func() (io.ReadCloser, string, error) {
+		return s.vessels.OpenPhoto(r.Context(), p, size)
+	})
+}
+
+// imageSize is the ?size= of an image route: thumb, else full.
+func imageSize(r *http.Request) string {
 	if r.URL.Query().Get("size") == "thumb" {
-		size = "thumb"
+		return "thumb"
 	}
-	etag := `"` + p.ID.String() + "-" + size + `"`
+	return "full"
+}
+
+// streamImage writes an image with an ETag; a matching If-None-Match gets 304 (the caller
+// has already checked the viewer may see it). The bytes never change under an ETag, so the
+// browser keeps them, but it asks every time (no-cache), so a photo that stops being visible
+// stops showing at once.
+func streamImage(w http.ResponseWriter, r *http.Request, etag string, open func() (io.ReadCloser, string, error)) {
 	w.Header().Set("ETag", etag)
 	w.Header().Set("Cache-Control", "private, no-cache")
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
 	}
-	rc, ct, err := s.vessels.OpenPhoto(r.Context(), p, size)
+	rc, ct, err := open()
 	if err != nil {
-		slog.Error("vessel photo open", "req", middleware.GetReqID(r.Context()), "err", err)
+		slog.Error("image open", "req", middleware.GetReqID(r.Context()), "err", err)
 		writeAPIError(w, 500, "The photo could not be read.")
 		return
 	}

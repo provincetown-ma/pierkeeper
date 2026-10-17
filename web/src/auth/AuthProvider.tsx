@@ -19,6 +19,7 @@ export type Me = {
   emailVerified: boolean;
   isPlatformAdmin: boolean; // global super-admin capability
   permissions?: string[]; // held at this host, e.g. messages.send (see auth/permissions.ts)
+  photoUpdatedAt?: string | null; // when the profile photo was last set; null = none
 };
 
 export type Membership = {

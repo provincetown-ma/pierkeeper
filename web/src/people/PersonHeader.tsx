@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { money } from "../lib/format";
+import { PersonAvatar } from "./PersonAvatar";
 
 // PersonHeader is the top of a person's page: who they are, and the three figures that say
 // where they stand (active permits, applications in progress, balance due). `badges` and
@@ -14,6 +15,7 @@ export function PersonHeader({
   balanceCents,
   badges,
   actions,
+  avatar,
 }: {
   name: string;
   email: string;
@@ -23,25 +25,14 @@ export function PersonHeader({
   balanceCents: number;
   badges?: ReactNode;
   actions?: ReactNode;
+  /** The person's picture (a PersonAvatar, or the personal PersonPhotoPicker); default initials. */
+  avatar?: ReactNode;
 }) {
-  const initials =
-    name
-      .split(/[\s@.]+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase())
-      .join("") || "?";
   return (
     <section className="rounded-xl border bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-4">
-          <span
-            className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-base font-semibold text-white"
-            style={{ background: brand }}
-            aria-hidden="true"
-          >
-            {initials}
-          </span>
+          {avatar ?? <PersonAvatar name={name} photoUrl={null} brand={brand} size="md" />}
           <div className="min-w-0">
             <div className="truncate text-lg font-semibold text-slate-900">{name}</div>
             <div className="truncate text-sm text-slate-500">{email}</div>

@@ -1,4 +1,4 @@
-package vessels
+package images
 
 import (
 	"bytes"

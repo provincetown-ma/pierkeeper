@@ -58,6 +58,10 @@ func resolveIdentity(ctx context.Context, store *db.Store, identityID uuid.UUID)
 		IdentityID: ident.ID, Email: ident.Email, DisplayName: deref(ident.DisplayName),
 		EmailVerified: ident.EmailVerifiedAt.Valid, IsPlatformAdmin: ident.IsPlatformAdmin,
 	}
+	if ident.PhotoUpdatedAt.Valid {
+		pt := ident.PhotoUpdatedAt.Time
+		id.PhotoUpdatedAt = &pt
+	}
 	if tenant, ok := tenancy.FromContext(ctx); ok {
 		// Resolve the membership for THIS host (RLS-scoped). Absent => role-less visitor.
 		_ = store.WithTenantTx(ctx, tenant.ID, func(q *gen.Queries) error {

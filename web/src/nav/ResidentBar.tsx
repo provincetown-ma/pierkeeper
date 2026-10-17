@@ -6,6 +6,7 @@ import { useBrand } from "../auth/ui";
 import { ACCOUNT_LINKS, RESIDENT_LINKS, RESIDENT_SIGNED_IN_LINKS, isActive, type NavItem } from "./navLinks";
 import { useOpenCount } from "./useOpenCount";
 import { CountBadge } from "./CountBadge";
+import { PersonAvatar, personPhotoUrl } from "../people/PersonAvatar";
 import { NotificationBell } from "./NotificationBell";
 import { useMyBalance } from "./useMyBalance";
 import { balanceButton } from "../payments/balanceText";
@@ -85,6 +86,8 @@ export function ResidentBar() {
               <AccountMenu
                 name={me.displayName || me.email}
                 email={me.email}
+                photoUrl={personPhotoUrl("personal", null, me.photoUpdatedAt)}
+                brand={brand}
                 links={tenant ? ACCOUNT_LINKS : []}
                 onSignOut={() => void logout()}
               />
@@ -142,9 +145,11 @@ export function ResidentBar() {
 }
 
 // AccountMenu is the signed-in person's own menu: their account pages and Sign out.
-function AccountMenu({ name, email, links, onSignOut }: {
+function AccountMenu({ name, email, photoUrl, brand, links, onSignOut }: {
   name: string;
   email: string;
+  photoUrl: string | null;
+  brand: string;
   links: NavItem[];
   onSignOut: () => void;
 }) {
@@ -175,8 +180,9 @@ function AccountMenu({ name, email, links, onSignOut }: {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="true"
-        className="flex max-w-[14rem] items-center gap-1 rounded-md px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        className="flex max-w-[16rem] items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-slate-700 hover:bg-slate-50"
       >
+        <PersonAvatar name={name} photoUrl={photoUrl} brand={brand} size="sm" />
         <span className="truncate">{name}</span>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
           <path d="M6 9l6 6 6-6" />

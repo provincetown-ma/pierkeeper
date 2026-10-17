@@ -179,6 +179,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// Self-service applicant profile (schema + values; merge-not-blank save).
 			r.Get("/me/profile", si.GetMyProfile)
 			r.Put("/me/profile", si.SaveMyProfile)
+			// The person's profile photo (multipart + binary: hand-mounted, like /documents).
+			r.Post("/me/photo", server.handleMyPhotoUpload)
+			r.Delete("/me/photo", server.handleMyPhotoDelete)
+			r.Get("/me/photo/image", server.handleMyPhotoImage)
 		})
 
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
@@ -254,6 +258,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/users", si.CreateAdmin)
 			r.Get("/admin/users/{id}", si.GetAdminUser)
 			r.Get("/admin/users/{id}/vessels", si.GetAdminUserVessels)
+			r.Get("/admin/users/{id}/photo/image", server.handleAdminUserPhotoImage) // binary: hand-mounted
 			r.Get("/admin/users/{id}/insurance", si.GetAdminUserInsurance)
 			r.Get("/admin/users/{id}/profile", si.GetAdminUserProfile)
 			r.Get("/admin/users/{id}/permissions", si.GetMemberPermissions)

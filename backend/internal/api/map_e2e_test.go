@@ -24,6 +24,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
+	"github.com/arelenglish/harbor_master/backend/internal/people"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -134,6 +135,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	// No messaging worker in tests: a test sends deliveries itself with DeliverPending.
 	messagingsvc := messaging.NewService(store, mail)
 	srv.SetMessaging(messagingsvc)
+	srv.SetPeoplePhotos(people.NewPhotoService(store, blob))
 	vesselsvc.SetOwnerNotifier(func(ctx context.Context, tid uuid.UUID, n vessels.OwnerNotice) error {
 		_, err := messagingsvc.NotifyMember(ctx, tid, messaging.Sender{MemberID: n.Actor.UserID, Email: n.Actor.Email}, n.OwnerMemberID, n.Subject, n.Body)
 		return err

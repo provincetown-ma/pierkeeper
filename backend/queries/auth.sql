@@ -5,7 +5,7 @@
 -- name: GetUserByID :one
 -- A membership + the identity-owned display_name/email_verified.
 SELECT u.id, u.tenant_id, u.identity_id, u.email, u.role, u.status,
-       i.email_verified_at, i.display_name
+       i.email_verified_at, i.display_name, i.photo_updated_at
 FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.id = $1;
 
 -- name: CreateMembership :one
@@ -32,7 +32,7 @@ WHERE u.role = 'admin' ORDER BY u.created_at;
 -- All tenant users (RLS-scoped), optionally filtered by role, with a global vessel count.
 -- role: 'all' (no filter), 'admin', or 'user'. display_name/email_verified come from the
 -- identity; the vessel count is the person's identity's (global) vessels.
-SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at,
+SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, i.photo_updated_at, u.created_at,
        COALESCE(vc.cnt, 0)::int AS vessel_count
 FROM users u
 JOIN identities i ON i.id = u.identity_id

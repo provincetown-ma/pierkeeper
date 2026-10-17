@@ -2448,6 +2448,7 @@ components:
         emailVerified: { type: boolean }
         isPlatformAdmin: { type: boolean, description: "global super-admin capability" }
         permissions: { type: array, items: { type: string }, description: "the permissions held at this host (a super-admin holds all), e.g. messages.send" }
+        photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full" }
     Membership:
       type: object
       required: [tenantId, slug, name, role, host]
@@ -2497,6 +2498,7 @@ components:
         displayName: { type: string, nullable: true }
         emailVerified: { type: boolean }
         vesselCount: { type: integer, description: "number of vessels this user owns (admin directory)" }
+        photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image" }
     CreateAdminRequest:
       type: object
       required: [email]

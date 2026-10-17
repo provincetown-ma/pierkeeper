@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -31,7 +32,8 @@ type Identity struct {
 	Email           string
 	DisplayName     string
 	EmailVerified   bool
-	IsPlatformAdmin bool // folds the former super-admin realm
+	IsPlatformAdmin bool       // folds the former super-admin realm
+	PhotoUpdatedAt  *time.Time // when the profile photo was last set; nil = none
 
 	// Per-host membership context (zero if apex or a role-less visitor):
 	TenantID     uuid.UUID // the resolved host's tenant

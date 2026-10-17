@@ -57,7 +57,7 @@ func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (L
 		out = append(out, AdminUser{
 			Id: r.ID, Email: r.Email, Role: r.Role, Status: r.Status,
 			DisplayName: r.DisplayName, EmailVerified: r.EmailVerifiedAt.Valid,
-			VesselCount: &cnt,
+			VesselCount: &cnt, PhotoUpdatedAt: tsPtr(r.PhotoUpdatedAt),
 		})
 	}
 	return ListAdmins200JSONResponse(out), nil
@@ -117,6 +117,7 @@ func (s *Server) GetAdminUser(ctx context.Context, req GetAdminUserRequestObject
 	return GetAdminUser200JSONResponse(AdminUser{
 		Id: row.ID, Email: row.Email, Role: row.Role, Status: row.Status,
 		DisplayName: row.DisplayName, EmailVerified: row.EmailVerifiedAt.Valid,
+		PhotoUpdatedAt: tsPtr(row.PhotoUpdatedAt),
 	}), nil
 }
 

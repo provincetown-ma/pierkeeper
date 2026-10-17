@@ -29,6 +29,7 @@ func meFrom(id *auth.Identity) Me {
 	}
 	perms := id.EffectivePermissions()
 	return Me{
+		PhotoUpdatedAt:  id.PhotoUpdatedAt,
 		Permissions:     &perms,
 		Id:              who,
 		Email:           id.Email,

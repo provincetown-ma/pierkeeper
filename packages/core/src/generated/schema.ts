@@ -2953,6 +2953,11 @@ export interface components {
             isPlatformAdmin: boolean;
             /** @description the permissions held at this host (a super-admin holds all), e.g. messages.send */
             permissions?: string[];
+            /**
+             * Format: date-time
+             * @description when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full
+             */
+            photoUpdatedAt?: string | null;
         };
         Membership: {
             /** Format: uuid */
@@ -2996,6 +3001,11 @@ export interface components {
             emailVerified: boolean;
             /** @description number of vessels this user owns (admin directory) */
             vesselCount?: number;
+            /**
+             * Format: date-time
+             * @description when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image
+             */
+            photoUpdatedAt?: string | null;
         };
         CreateAdminRequest: {
             /** Format: email */

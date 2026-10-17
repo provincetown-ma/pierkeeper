@@ -19,6 +19,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/inventory"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
+	"github.com/arelenglish/harbor_master/backend/internal/people"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
@@ -42,6 +43,7 @@ type Server struct {
 	profile   *profile.Service
 	ingest    *ingest.Service
 	documents *documents.Service
+	people    *people.PhotoService // the person's profile photo (SetPeoplePhotos)
 	finance   *finance.Service
 	inventory *inventory.Service
 	sales     *sales.Service
@@ -151,3 +153,6 @@ func (s *Server) SetStripePublishableKey(key string) { s.stripePublishableKey = 
 
 // SetMessaging turns on messages to customers (the admin Messages page and the resident inbox).
 func (s *Server) SetMessaging(m *messaging.Service) { s.messaging = m }
+
+// SetPeoplePhotos gives the server the profile-photo service (nil = the photo routes refuse).
+func (s *Server) SetPeoplePhotos(p *people.PhotoService) { s.people = p }
