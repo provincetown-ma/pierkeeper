@@ -134,6 +134,10 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	// No messaging worker in tests: a test sends deliveries itself with DeliverPending.
 	messagingsvc := messaging.NewService(store, mail)
 	srv.SetMessaging(messagingsvc)
+	vesselsvc.SetOwnerNotifier(func(ctx context.Context, tid uuid.UUID, n vessels.OwnerNotice) error {
+		_, err := messagingsvc.NotifyMember(ctx, tid, messaging.Sender{MemberID: n.Actor.UserID, Email: n.Actor.Email}, n.OwnerMemberID, n.Subject, n.Body)
+		return err
+	})
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)

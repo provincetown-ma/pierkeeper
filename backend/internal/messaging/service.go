@@ -232,10 +232,38 @@ func validate(in SendInput, available func(string) bool) (SendInput, error) {
 // smsText is the text a person receives: the subject, then the message.
 func smsText(subject, body string) string { return subject + "\n\n" + body }
 
+// Sender is who a message is from: the staff membership (nil for a non-member) and the email.
+type Sender struct {
+	MemberID *uuid.UUID
+	Email    string
+}
+
 // Send records the message, its recipients and one pending delivery per recipient per
 // channel, then wakes the background sender. In-app is delivered at once. A channel that
 // cannot reach a person (no phone for a text) is recorded as skipped, with the reason.
 func (s *Service) Send(ctx context.Context, tid uuid.UUID, actor *auth.Identity, in SendInput) (Broadcast, error) {
+	sender := Sender{Email: actor.Email}
+	if actor.MembershipID != uuid.Nil {
+		m := actor.MembershipID
+		sender.MemberID = &m
+	}
+	return s.send(ctx, tid, sender, actor, in)
+}
+
+// NotifyMember sends ONE person an in-app message from the staff member who acted: a notice
+// about something done to their record (a harbormaster photo of their vessel). It goes through
+// the same path as a broadcast, so it is under the bell (an unread announcement), in the
+// person's Messages, and in the admin's message list. It writes NO broadcast.sent feed row:
+// the action it tells about has its own row.
+func (s *Service) NotifyMember(ctx context.Context, tid uuid.UUID, sender Sender, memberID uuid.UUID, subject, body string) (Broadcast, error) {
+	return s.send(ctx, tid, sender, nil, SendInput{
+		Subject: subject, Body: body, Channels: []string{ChannelInApp},
+		Audience: Audience{UserIDs: []uuid.UUID{memberID}},
+	})
+}
+
+// send is the shared body of Send and NotifyMember. actor nil = no feed row.
+func (s *Service) send(ctx context.Context, tid uuid.UUID, sender Sender, actor *auth.Identity, in SendInput) (Broadcast, error) {
 	in, err := validate(in, s.channelAvailable)
 	if err != nil {
 		return Broadcast{}, err
@@ -258,18 +286,18 @@ func (s *Service) Send(ctx context.Context, tid uuid.UUID, actor *auth.Identity,
 			return ErrNoRecipients
 		}
 		audJSON, _ := json.Marshal(aud)
-		var sender pgtype.UUID
-		if actor.MembershipID != uuid.Nil {
-			sender = pgtype.UUID{Bytes: actor.MembershipID, Valid: true}
+		var senderID pgtype.UUID
+		if sender.MemberID != nil {
+			senderID = pgtype.UUID{Bytes: *sender.MemberID, Valid: true}
 		}
 		b, e := q.InsertBroadcast(ctx, gen.InsertBroadcastParams{
-			TenantID: tid, SenderUserID: sender, SenderEmail: actor.Email, Subject: in.Subject, Body: in.Body,
+			TenantID: tid, SenderUserID: senderID, SenderEmail: sender.Email, Subject: in.Subject, Body: in.Body,
 			Channels: in.Channels, Audience: audJSON, AudienceSummary: aud.Summary(names), RecipientCount: int32(len(people)),
 		})
 		if e != nil {
 			return e
 		}
-		out = Broadcast{ID: b.ID, SenderEmail: actor.Email, Subject: in.Subject, Body: in.Body, Channels: in.Channels,
+		out = Broadcast{ID: b.ID, SenderEmail: sender.Email, Subject: in.Subject, Body: in.Body, Channels: in.Channels,
 			AudienceSummary: aud.Summary(names), RecipientCount: len(people), CreatedAt: b.CreatedAt.Time}
 		for _, p := range people {
 			rid, e := q.InsertBroadcastRecipient(ctx, gen.InsertBroadcastRecipientParams{
@@ -295,14 +323,17 @@ func (s *Service) Send(ctx context.Context, tid uuid.UUID, actor *auth.Identity,
 				}
 			}
 		}
+		if actor == nil {
+			return nil
+		}
 		return recordBroadcast(ctx, q, tid, actor, out)
 	})
 	if err != nil {
 		return Broadcast{}, err
 	}
-	slog.Info("messaging: broadcast queued", "tenant", tid, "broadcast", out.ID, "by", actor.Email,
+	slog.Info("messaging: broadcast queued", "tenant", tid, "broadcast", out.ID, "by", sender.Email,
 		"recipients", out.RecipientCount, "channels", strings.Join(out.Channels, ","))
-	if s.notify != nil {
+	if s.notify != nil && out.Pending > 0 {
 		s.notify()
 	}
 	return out, nil

@@ -17,8 +17,9 @@ import (
 )
 
 type Service struct {
-	store *db.Store
-	blob  storage.Store // where photo bytes live; nil until SetBlob (the photo routes then refuse)
+	store       *db.Store
+	blob        storage.Store // where photo bytes live; nil until SetBlob (the photo routes then refuse)
+	ownerNotify OwnerNotifier // tells a vessel's owner about a harbormaster photo action (nil = silent)
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }

@@ -270,6 +270,41 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if len(adminList) != 4 {
 		t.Fatalf("admin list: %d", len(adminList))
 	}
+	// 5b. The owner is told about the SHARED photo only: an unread in-app message (their
+	//     Messages) and an announcement under their bell. No broadcast.sent feed row for it.
+	type inboxMsg struct {
+		Id      string  `json:"id"`
+		Subject string  `json:"subject"`
+		Body    string  `json:"body"`
+		ReadAt  *string `json:"readAt"`
+	}
+	var inbox []inboxMsg
+	decode(t, boater.get("/api/v1/me/messages"), &inbox)
+	if len(inbox) != 1 || inbox[0].Subject != "A new photo of Lil Yak" || inbox[0].ReadAt != nil ||
+		!strings.Contains(inbox[0].Body, "added a photo of your vessel Lil Yak: “Tackle before the storm”") {
+		t.Fatalf("owner inbox after the admin photos: %+v", inbox)
+	}
+	var bell struct {
+		Count int `json:"count"`
+		Items []struct {
+			Kind string `json:"kind"`
+			Href string `json:"href"`
+		} `json:"items"`
+	}
+	decode(t, boater.get("/api/v1/me/action-items"), &bell)
+	announced := false
+	for _, it := range bell.Items {
+		if it.Kind == "announcement" && it.Href == "/account/messages/"+inbox[0].Id {
+			announced = true
+		}
+	}
+	if !announced {
+		t.Fatalf("the bell must carry the notice: %+v", bell)
+	}
+	var sentRows int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='broadcast.sent' AND tenant_id=$1`, e.tenantID).Scan(&sentRows); err != nil || sentRows != 0 {
+		t.Fatalf("a notice writes no broadcast.sent row: %d %v", sentRows, err)
+	}
 	for _, p := range adminList {
 		if p.Source == "owner" && p.UploadedByName != nil {
 			t.Fatalf("an owner photo has no uploader name: %+v", p)
@@ -330,6 +365,18 @@ func TestVesselPhotosE2E(t *testing.T) {
 	}
 	if r := admin.patch(adminPhotos+"/"+shared.Id, obj("sharedWithOwner", true)); r.StatusCode != 200 {
 		t.Fatalf("share again: %d", r.StatusCode)
+	}
+	if r := admin.patch(adminPhotos+"/"+shared.Id, obj("caption", "Tackle, before the storm")); r.StatusCode != 200 {
+		t.Fatalf("recaption: %d", r.StatusCode)
+	}
+	if r := admin.patch(adminPhotos+"/"+priv.Id, obj("caption", "Hull damage, port side, 2026")); r.StatusCode != 200 {
+		t.Fatalf("recaption private: %d", r.StatusCode)
+	}
+	// The unshare told the owner nothing; the share and the caption change on the shared
+	// photo did; the caption change on the private photo did not.
+	decode(t, boater.get("/api/v1/me/messages"), &inbox)
+	if len(inbox) != 3 || inbox[0].Subject != "A photo of Lil Yak was updated" || inbox[1].Subject != "A photo of Lil Yak was shared with you" {
+		t.Fatalf("owner inbox after share + caption: %+v", inbox)
 	}
 	var sharedRows int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='vessel.photo_shared' AND vessel_id=$1`, kayakV.Id).Scan(&sharedRows); err != nil || sharedRows != 2 {
@@ -461,9 +508,18 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if r := admin.del(adminPhotos + "/" + priv.Id); r.StatusCode != 204 {
 		t.Fatalf("admin deletes its photo: %d", r.StatusCode)
 	}
+	if r := admin.del(adminPhotos + "/" + shared.Id); r.StatusCode != 204 {
+		t.Fatalf("admin deletes its shared photo: %d", r.StatusCode)
+	}
+	// The private photo's removal told the owner nothing; the shared photo's did. (The vessel
+	// is removed, but the owner is still a member here, so the notice still reaches them.)
+	decode(t, boater.get("/api/v1/me/messages"), &inbox)
+	if len(inbox) != 4 || inbox[0].Subject != "A photo of Lil Yak was removed" {
+		t.Fatalf("owner inbox after the deletes: %+v", inbox)
+	}
 	var removedRows int
-	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='vessel.photo_removed' AND vessel_id=$1`, kayakV.Id).Scan(&removedRows); err != nil || removedRows != 2 {
-		t.Fatalf("photo_removed rows (one resident, one staff): %d %v", removedRows, err)
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='vessel.photo_removed' AND vessel_id=$1`, kayakV.Id).Scan(&removedRows); err != nil || removedRows != 3 {
+		t.Fatalf("photo_removed rows (one resident, two staff): %d %v", removedRows, err)
 	}
 
 	// 10. A resident on the admin routes → 403; unauthenticated → 401.

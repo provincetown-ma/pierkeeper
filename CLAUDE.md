@@ -2910,6 +2910,19 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   `vessel.photo_added` (major), `vessel.photo_removed`, `vessel.photo_updated` (a caption),
   `vessel.photo_shared` (shares or unshares; the sentence says which), `vessel.hero_set` (all
   minor); `vessel.removed` is unchanged. The admin rows link to `/admin/vessels/{id}`.
+- **The owner is told (`OwnerNotice`, `vessels.Service.SetOwnerNotifier`).** After a
+  harbormaster photo action the owner can SEE commits — a shared photo added, a photo
+  shared, the caption of a shared photo changed, a shared photo removed — the service sends
+  an `OwnerNotice` (best-effort, after the commit, logged on failure; an unshared photo and an
+  unshare tell the owner nothing, so a private photo never shows through). `main.go` and the
+  e2e env wire it to **`messaging.Service.NotifyMember`**: ONE person, the `in_app` channel
+  only, from the staff member who acted (`messaging.Sender`), through the same insert path as
+  a broadcast (`send`), so it is an unread **announcement under the owner's bell**, a message
+  in **their Messages** (`/account/messages`), and a row in the admin's message list — and it
+  writes NO `broadcast.sent` feed row (the photo action has its own row) and pokes no worker
+  (nothing pending). The copy is the pure `ownerNoticeText` (tested). A non-member owner
+  (`OwnerMemberID` nil) gets no notice. Tested in `vessel_photos_e2e_test.go` (the inbox, the
+  bell, the feed count, the private photo silent).
 - **Web (`web/src/vessels/`).** `photoUrl.ts` (pure: `vesselPhotoUrl(mode, …)`,
   `vesselPagePath(mode, id)` — the viewer's OWN area, convention #20). **`VesselAvatar` is
   THE vessel picture** (the profile thumbnail, or a boat placeholder with `role="img"`
