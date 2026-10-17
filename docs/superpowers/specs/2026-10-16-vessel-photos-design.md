@@ -94,10 +94,10 @@ visible to the owner.
 ## Who may reach a vessel
 
 - **The owner**: `identity_id = me AND removed_at IS NULL`. The existing contract stays: a
-  stranger's vessel is **403** (`vessels.Service.Get` reads the vessel unscoped with `GetVessel`
-  and maps a different owner to `ErrNotOwner`; `vessels_e2e_test.go` asserts it). A vessel the
-  owner removed is a new **`ErrRemoved` → 404** on every owner route (`Get` sees `removed_at`
-  set). The owner-scoped `GetVesselForIdentity` gains `removed_at IS NULL`; it serves the apply
+  stranger's vessel is **403** (`vessels_e2e_test.go` asserts it). `vessels.Service.Get`
+  switches to the unscoped `GetVessel` (as `Update` already does): a different owner →
+  `ErrNotOwner` (403), `removed_at` set → a new **`ErrRemoved` → 404**. `Delete` and the photo
+  routes go through `Get` first, so they inherit the rule. The owner-scoped `GetVesselForIdentity` gains `removed_at IS NULL`; it serves the apply
   submit, the Issue flow and `/moorings/validate`, so each of them refuses a removed `vesselId`
   the same way it refuses a stranger's, with no change to their code.
 - **A harbormaster**: the usage-link. `ListVesselsUsedAtTenant` exists; its single-vessel
@@ -221,7 +221,7 @@ New folder `web/src/vessels/`:
   the server's message beside the control (convention #9). The gallery reloads after every
   change and flashes success.
 - **`VesselPage.tsx`** (`mode`): `usePageTitle(name)`. Header: `VesselAvatar` (lg), the name,
-  type, length, commercial badge, and (admin) the owner as a link to `/admin/users/{userId}`
+  type, length, commercial badge, and (admin) the owner as a link to `/admin/users/{ownerMemberId}`
   plus a "Removed by the owner on {date}" notice when `removedAt` is set. The owner link
   renders only when `ownerMemberId` is set (a super-admin may reach a vessel whose owner has
   no membership here). Then:
