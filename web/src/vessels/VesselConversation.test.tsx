@@ -1,0 +1,280 @@
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { http, HttpResponse } from "msw";
+import VesselPage from "./VesselPage";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { server } from "../test/server";
+import { ACTION_ITEMS_CHANGED } from "../nav/useActionItems";
+
+const adminVessel = {
+  id: "v1",
+  userId: "ident-1",
+  ownerMemberId: "m1",
+  ownerEmail: "jane@x.test",
+  ownerName: "Jane Doe",
+  vesselTypeId: "vt-power",
+  typeName: "Powerboat",
+  name: "Sea Breeze",
+  lengthFt: 24,
+  commercial: false,
+  insurancePolicyId: null,
+  fieldValues: {},
+  heroPhotoId: null,
+  removedAt: null,
+  insurance: null,
+};
+
+const ownerVessel = {
+  id: "v1",
+  vesselTypeId: "vt-kayak",
+  typeName: "Kayak",
+  name: "Sea Breeze",
+  lengthFt: 12,
+  commercial: false,
+  insurancePolicyId: null,
+  fieldValues: {},
+  heroPhotoId: null,
+};
+
+const kayakType = { id: "vt-kayak", name: "Kayak", slug: "kayak", insuranceShow: "never", insuranceRequired: "optional", fields: [] };
+
+function photo(id: string, extra: Record<string, unknown> = {}) {
+  return {
+    id,
+    vesselId: "v1",
+    source: "harbormaster",
+    sharedWithOwner: false,
+    caption: "",
+    width: 800,
+    height: 600,
+    sizeBytes: 500,
+    createdAt: "2026-10-18T12:00:00Z",
+    isHero: false,
+    ...extra,
+  };
+}
+
+function thread(extra: Record<string, unknown> = {}) {
+  return {
+    id: "t1",
+    vesselId: "v1",
+    vesselName: "Sea Breeze",
+    ownerMemberId: "m1",
+    ownerName: "Jane Doe",
+    removedAt: null,
+    awaitingOwner: false,
+    readAt: null,
+    canSend: true,
+    cannotSendReason: null,
+    messages: [],
+    ...extra,
+  };
+}
+
+const staffMessage = {
+  id: "msg1",
+  authorRole: "staff",
+  authorName: "Boss Admin",
+  body: "Your bow line is chafed.",
+  asksReply: true,
+  createdAt: "2026-10-18T14:00:00Z",
+  unread: false,
+  photos: [photo("p-sent", { sharedWithOwner: true, caption: "Chafed line" })],
+};
+
+const timeline = (privatePhoto: boolean) => [
+  {
+    at: "2026-10-17T10:00:00Z",
+    kind: "application",
+    event: "applied",
+    title: "Applied for a Mooring permit",
+    link: privatePhoto ? "/admin/permits/a1" : "/permits/a1",
+  },
+  ...(privatePhoto
+    ? [{ at: "2026-10-18T09:00:00Z", kind: "photos", photosSource: "harbormaster", uploadedBy: "Boss Admin", photos: [photo("p-private", { caption: "Hull damage" })] }]
+    : []),
+  { at: "2026-10-18T14:00:00Z", kind: "message", message: staffMessage },
+  {
+    at: "2026-10-18T15:00:00Z",
+    kind: "message",
+    message: { id: "sys1", authorRole: "system", authorName: "", body: "The harbormaster shared 1 photo", asksReply: false, createdAt: "2026-10-18T15:00:00Z", unread: true, photos: [] },
+  },
+];
+
+// The multipart body of an upload cannot be read back under jsdom (reading it never ends), so
+// the test records the FormData the page hands to fetch, by URL, and the handler looks it up.
+const uploadBodies = new Map<string, FormData[]>();
+const realFetch = globalThis.fetch;
+beforeEach(() => {
+  uploadBodies.clear();
+  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (init?.body instanceof FormData) uploadBodies.set(url, [...(uploadBodies.get(url) ?? []), init.body]);
+    return realFetch(input, init);
+  });
+});
+afterEach(() => vi.restoreAllMocks());
+
+function sharedOf(url: string): string | null {
+  const bodies = uploadBodies.get(url) ?? [];
+  const fd = bodies.shift();
+  const v = fd?.get("shared");
+  return typeof v === "string" ? v : null;
+}
+
+function adminPage() {
+  return renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+}
+
+function ownerPage() {
+  return renderWithProviders(<VesselPage mode="personal" />, { route: "/account/vessels/v1", path: "/account/vessels/:id" });
+}
+
+function adminHandlers(extra: Parameters<typeof server.use> = []) {
+  server.use(
+    ...extra,
+    http.get("*/api/v1/admin/vessels/v1", () => HttpResponse.json(adminVessel)),
+    http.get("*/api/v1/admin/vessels/v1/photos", () => HttpResponse.json([])),
+  );
+}
+
+function ownerHandlers(extra: Parameters<typeof server.use> = []) {
+  server.use(
+    ...extra,
+    http.get("*/api/v1/vessel-types", () => HttpResponse.json([kayakType])),
+    http.get("*/api/v1/vessels/v1", () => HttpResponse.json(ownerVessel)),
+    http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json([])),
+    http.get("*/api/v1/vessels/v1/photos", () => HttpResponse.json([])),
+  );
+}
+
+describe("vessel conversation — admin", () => {
+  it("uploads photos as NOT shared, sends their ids with Ask the owner to reply, then clears and reloads", async () => {
+    const uploads: { shared: string | null }[] = [];
+    const sent: unknown[] = [];
+    const reads: string[] = [];
+    let timelineReads = 0;
+    let changed = 0;
+    window.addEventListener(ACTION_ITEMS_CHANGED, () => changed++);
+    let n = 0;
+    adminHandlers([
+      http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread())),
+      http.get("*/api/v1/admin/vessels/v1/timeline", () => {
+        timelineReads++;
+        return HttpResponse.json(timelineReads > 1 ? [{ at: "2026-10-19T09:00:00Z", kind: "message", message: { ...staffMessage, body: "Please check it." } }] : []);
+      }),
+      http.post("*/api/v1/admin/vessels/v1/messages/read", () => {
+        reads.push("admin");
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*/api/v1/admin/vessels/v1/photos", async ({ request }) => {
+        uploads.push({ shared: sharedOf(request.url) });
+        n++;
+        return HttpResponse.json(photo(`up${n}`, { caption: "" }), { status: 201 });
+      }),
+      http.post("*/api/v1/admin/vessels/v1/messages", async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json(staffMessage, { status: 201 });
+      }),
+    ]);
+    const { user } = adminPage();
+    await screen.findByRole("heading", { name: "Sea Breeze" });
+    await waitFor(() => expect(reads).toEqual(["admin"]));
+    await waitFor(() => expect(changed).toBeGreaterThan(0));
+
+    const composer = await screen.findByRole("group", { name: "Write to the owner" });
+    expect(within(composer).getByText("Photos you send are shared with the owner and emailed to them.")).toBeInTheDocument();
+    const files = [new File(["a"], "a.jpg", { type: "image/jpeg" }), new File(["b"], "b.jpg", { type: "image/jpeg" })];
+    await user.upload(within(composer).getByLabelText("Add photos to the message"), files);
+    await waitFor(() => expect(uploads.length).toBe(2));
+    const strip = await within(composer).findByRole("list", { name: "Photos to send" });
+    await waitFor(() => expect(within(strip).getAllByRole("img")).toHaveLength(2));
+    expect(uploads).toEqual([{ shared: "false" }, { shared: "false" }]);
+
+    await user.click(within(strip).getByRole("button", { name: "Remove photo 1" }));
+    await user.type(within(composer).getByLabelText("Message"), "Your bow line is chafed.");
+    await user.click(within(composer).getByRole("checkbox", { name: "Ask the owner to reply" }));
+    await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
+
+    await waitFor(() => expect(sent).toEqual([{ body: "Your bow line is chafed.", photoIds: ["up2"], asksReply: true }]));
+    // The composer empties, and the timeline reads again with the new message.
+    await waitFor(() => expect(within(composer).getByLabelText("Message")).toHaveValue(""));
+    expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull();
+    expect(within(composer).getByRole("checkbox", { name: "Ask the owner to reply" })).not.toBeChecked();
+    expect(await screen.findByText("Please check it.")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("disables the composer with the server's reason", async () => {
+    adminHandlers([
+      http.get("*/api/v1/admin/vessels/v1/messages", () =>
+        HttpResponse.json(thread({ canSend: false, cannotSendReason: "The owner removed this vessel." })),
+      ),
+    ]);
+    adminPage();
+    const composer = await screen.findByRole("group", { name: "Write to the owner" });
+    expect(await within(composer).findByText("The owner removed this vessel.")).toBeInTheDocument();
+    expect(within(composer).getByRole("button", { name: "Send to Jane Doe" })).toBeDisabled();
+    expect(within(composer).getByLabelText("Message")).toBeDisabled();
+  });
+
+  it("shows the timeline with day headings, linked records, muted system entries and a private photo marked", async () => {
+    adminHandlers([
+      http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread())),
+      http.get("*/api/v1/admin/vessels/v1/timeline", () => HttpResponse.json(timeline(true))),
+    ]);
+    adminPage();
+    const tl = await screen.findByRole("list", { name: "Timeline" });
+    expect(within(tl).getByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/admin/permits/a1");
+    expect(await within(tl).findByText("Oct 18, 2026")).toBeInTheDocument();
+    expect(within(tl).getByText("Boss Admin added 1 photo.")).toBeInTheDocument();
+    expect(within(tl).getByText("Not shared")).toBeInTheDocument();
+    expect(within(tl).getByText("Your bow line is chafed.")).toBeInTheDocument();
+    expect(within(tl).getByText("Asked for a reply")).toBeInTheDocument();
+    expect(within(tl).getByText("The harbormaster shared 1 photo")).toBeInTheDocument();
+    // A message photo opens the full image in the admin's own area.
+    const img = within(tl).getByRole("img", { name: "Chafed line" });
+    expect(img).toHaveAttribute("src", "/api/v1/admin/vessels/v1/photos/p-sent/image?size=thumb");
+    expect(img.closest("a")).toHaveAttribute("href", "/api/v1/admin/vessels/v1/photos/p-sent/image?size=full");
+  });
+});
+
+describe("vessel conversation — owner", () => {
+  it("shows the owner's timeline with no private photo, and replies with an owner photo", async () => {
+    const sent: unknown[] = [];
+    const uploads: { shared: string | null }[] = [];
+    const reads: string[] = [];
+    ownerHandlers([
+      http.get("*/api/v1/vessels/v1/messages", () => HttpResponse.json(thread({ awaitingOwner: true }))),
+      http.get("*/api/v1/vessels/v1/timeline", () => HttpResponse.json(timeline(false))),
+      http.post("*/api/v1/vessels/v1/messages/read", () => {
+        reads.push("owner");
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post("*/api/v1/vessels/v1/photos", async ({ request }) => {
+        uploads.push({ shared: sharedOf(request.url) });
+        return HttpResponse.json(photo("own1", { source: "owner", sharedWithOwner: true }), { status: 201 });
+      }),
+      http.post("*/api/v1/vessels/v1/messages", async ({ request }) => {
+        sent.push(await request.json());
+        return HttpResponse.json({ ...staffMessage, authorRole: "owner" }, { status: 201 });
+      }),
+    ]);
+    const { user } = ownerPage();
+    const tl = await screen.findByRole("list", { name: "Timeline" });
+    expect(within(tl).getByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/permits/a1");
+    expect(within(tl).queryByText("Not shared")).toBeNull();
+    expect(within(tl).getByRole("img", { name: "Chafed line" })).toHaveAttribute("src", "/api/v1/vessels/v1/photos/p-sent/image?size=thumb");
+    await waitFor(() => expect(reads).toEqual(["owner"]));
+
+    const composer = screen.getByRole("group", { name: "Reply" });
+    expect(within(composer).queryByRole("checkbox", { name: "Ask the owner to reply" })).toBeNull();
+    await user.upload(within(composer).getByLabelText("Add photos to the message"), new File(["a"], "a.jpg", { type: "image/jpeg" }));
+    await within(composer).findByRole("list", { name: "Photos to send" });
+    expect(uploads).toEqual([{ shared: null }]);
+    await user.type(within(composer).getByLabelText("Message"), "Fixed it.");
+    await user.click(within(composer).getByRole("button", { name: "Send reply" }));
+    await waitFor(() => expect(sent).toEqual([{ body: "Fixed it.", photoIds: ["own1"] }]));
+    // The owner's page holds the vessel form too: the composer is never a nested form.
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+});

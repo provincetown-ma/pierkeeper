@@ -9,6 +9,7 @@ import { CountBadge } from "./CountBadge";
 import { PersonAvatar, personPhotoUrl } from "../people/PersonAvatar";
 import { NotificationBell } from "./NotificationBell";
 import { useMyBalance } from "./useMyBalance";
+import { useInboxCount } from "./useInboxCount";
 import { balanceButton } from "../payments/balanceText";
 
 // ResidentBar is the white top bar of the resident area. The links a person uses for
@@ -32,6 +33,7 @@ export function ResidentBar() {
       : null;
   const openCount = useOpenCount(isTenantAdmin);
   const balance = useMyBalance(!!me && !!tenant);
+  const inboxCount = useInboxCount("personal", !!me && !!tenant);
   const owed = balanceButton(balance.dueCents, balance.unbilledCents);
 
   const linkClass = (item: NavItem) =>
@@ -89,6 +91,7 @@ export function ResidentBar() {
                 photoUrl={personPhotoUrl("personal", null, me.photoUpdatedAt)}
                 brand={brand}
                 links={tenant ? ACCOUNT_LINKS : []}
+                inboxCount={inboxCount}
                 onSignOut={() => void logout()}
               />
             ) : (
@@ -119,7 +122,10 @@ export function ResidentBar() {
               <Link key={l.to} to={l.to} className={linkClass(l)}>{l.label}</Link>
             ))}
             {me && tenant && ACCOUNT_LINKS.map((l) => (
-              <Link key={l.to} to={l.to} className={linkClass(l)}>{l.label}</Link>
+              <Link key={l.to} to={l.to} className={`${linkClass(l)} inline-flex items-center gap-2`}>
+                {l.label}
+                {l.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
+              </Link>
             ))}
             {admin && (
               <Link to={admin.to} className="mt-2 inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white">
@@ -145,12 +151,13 @@ export function ResidentBar() {
 }
 
 // AccountMenu is the signed-in person's own menu: their account pages and Sign out.
-function AccountMenu({ name, email, photoUrl, brand, links, onSignOut }: {
+function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, onSignOut }: {
   name: string;
   email: string;
   photoUrl: string | null;
   brand: string;
   links: NavItem[];
+  inboxCount: number;
   onSignOut: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -192,8 +199,9 @@ function AccountMenu({ name, email, photoUrl, brand, links, onSignOut }: {
         <div className="absolute right-0 mt-1 w-56 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
           <div className="truncate px-3 py-2 text-xs text-slate-400">{email}</div>
           {links.map((l) => (
-            <Link key={l.to} to={l.to} className="block px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+            <Link key={l.to} to={l.to} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
               {l.label}
+              {l.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
             </Link>
           ))}
           <button type="button" onClick={onSignOut} className="block w-full border-t border-slate-100 px-3 py-1.5 text-left text-sm text-slate-500 hover:bg-slate-50">

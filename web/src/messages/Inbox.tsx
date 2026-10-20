@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
@@ -7,7 +7,9 @@ import { formatMoment } from "../lib/format";
 import { actionItemsChanged } from "../nav/useActionItems";
 import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
-import { RowLink } from "../ui/RowLink";
+import { useBrand } from "../auth/ui";
+import { ConversationList } from "./ConversationRow";
+import { pickerOptions, useConversations, useDebounced, type InboxFilters } from "./useConversations";
 import { Paragraphs } from "./Paragraphs";
 
 type InboxMessage = components["schemas"]["InboxMessage"];
@@ -20,34 +22,86 @@ function useInbox() {
   return rows;
 }
 
-// Inbox lists the messages the municipality sent to the person, newest first.
+const KIND_CHIPS: { key: InboxFilters["kind"]; label: string }[] = [
+  { key: undefined, label: "All" },
+  { key: "application", label: "Permits" },
+  { key: "vessel", label: "Vessels" },
+  { key: "announcement", label: "Announcements" },
+];
+
+// Inbox lists every conversation the person has with the municipality: their permits and
+// applications, their vessels, and the announcements. Unread first, then newest.
 export function Inbox() {
   usePageTitle("Messages");
-  const rows = useInbox();
+  const brand = useBrand();
+  const [kind, setKind] = useState<InboxFilters["kind"]>(undefined);
+  const [vessel, setVessel] = useState("");
+  const [application, setApplication] = useState("");
+  const [unread, setUnread] = useState(false);
+  const [search, setSearch] = useState("");
+  const q = useDebounced(search);
+  const filters = useMemo<InboxFilters>(
+    () => ({ kind, vessel: vessel || undefined, application: application || undefined, unread, q }),
+    [kind, vessel, application, unread, q],
+  );
+  const { items, hasMore, loadMore, loadingMore } = useConversations("personal", filters);
+  const [options, setOptions] = useState(() => ({ vessels: new Map<string, string>(), permits: new Map<string, string>() }));
+  useEffect(() => {
+    if (items) setOptions((prev) => pickerOptions(items, prev));
+  }, [items]);
+
   return (
-    <PageShell title="Messages" subtitle="Messages from the harbormaster." maxWidth="max-w-3xl">
-      {rows === null ? (
-        <p className="text-sm text-slate-400">Loading…</p>
-      ) : rows.length === 0 ? (
-        <Card className="p-6 text-sm text-slate-500">No messages yet.</Card>
-      ) : (
-        <Card>
-          <ul className="divide-y divide-slate-100">
-            {rows.map((m) => (
-              <RowLink key={m.id} to={`/account/messages/${m.id}`}>
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className={`text-slate-800 ${m.readAt ? "" : "font-semibold"}`}>
-                    {!m.readAt && <span className="mr-2 inline-block h-2 w-2 rounded-full bg-sky-500" aria-label="Unread" />}
-                    {m.subject}
-                  </span>
-                  <span className="shrink-0 text-xs text-slate-500">{formatMoment(m.createdAt)}</span>
-                </div>
-                <div className="truncate text-sm text-slate-500">{m.body}</div>
-              </RowLink>
-            ))}
-          </ul>
-        </Card>
-      )}
+    <PageShell title="Messages" subtitle="Your conversations with the harbormaster." maxWidth="max-w-3xl">
+      <div className="mb-4 space-y-3">
+        <div role="group" aria-label="Show" className="flex flex-wrap gap-2">
+          {KIND_CHIPS.map((c) => {
+            const active = kind === c.key;
+            return (
+              <button
+                key={c.label}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setKind(c.key)}
+                className={`rounded-full border px-3 py-1 text-sm ${active ? "text-white" : "text-slate-600 hover:bg-slate-50"}`}
+                style={active ? { background: brand, borderColor: brand } : undefined}
+              >
+                {c.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <input
+            type="search"
+            aria-label="Search messages"
+            placeholder="Search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="min-w-[12rem] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+          />
+          {options.vessels.size > 0 && (
+            <select aria-label="Vessel" value={vessel} onChange={(e) => setVessel(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+              <option value="">Every vessel</option>
+              {[...options.vessels].map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </select>
+          )}
+          {options.permits.size > 0 && (
+            <select aria-label="Permit" value={application} onChange={(e) => setApplication(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
+              <option value="">Every permit</option>
+              {[...options.permits].map(([id, name]) => (
+                <option key={id} value={id}>{name}</option>
+              ))}
+            </select>
+          )}
+          <label className="flex items-center gap-2 text-sm text-slate-700">
+            <input type="checkbox" checked={unread} onChange={(e) => setUnread(e.target.checked)} />
+            Unread only
+          </label>
+        </div>
+      </div>
+      <ConversationList items={items} hasMore={hasMore} loadMore={loadMore} loadingMore={loadingMore} brand={brand} empty="No messages yet." />
     </PageShell>
   );
 }

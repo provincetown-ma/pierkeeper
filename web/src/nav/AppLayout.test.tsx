@@ -93,6 +93,19 @@ describe("resident bar", () => {
     expect(within(bar).queryByRole("link", { name: /See your payments/ })).toBeNull();
   });
 
+  it("shows the unread conversations beside Messages in the account menu", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })),
+      http.get("*/api/v1/me/inbox/count", () => HttpResponse.json({ unread: 2 })),
+    );
+    const { user } = app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    await user.click(await within(bar).findByRole("button", { name: /Pat Boater/ }));
+    const messages = within(bar).getByRole("link", { name: /^Messages/ });
+    expect(messages).toHaveAttribute("href", "/account/messages");
+    await waitFor(() => expect(within(messages).getByLabelText("2 unread conversations")).toBeInTheDocument());
+  });
+
   it("gives an admin a Manage harbor door with the open count", async () => {
     app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });
@@ -123,6 +136,15 @@ describe("admin area", () => {
     await waitFor(() => expect(within(console).getByText("3")).toBeInTheDocument());
     // A tenant admin who is not a platform admin has no Platform group.
     expect(within(menu).queryByText("Platform")).not.toBeInTheDocument();
+  });
+
+  it("shows Messages to every admin, without a permission, with the unread conversations", async () => {
+    server.use(http.get("*/api/v1/admin/inbox/count", () => HttpResponse.json({ unread: 4 })));
+    app("/admin/users");
+    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
+    const messages = await within(menu).findByRole("link", { name: /^Messages/ });
+    expect(messages).toHaveAttribute("href", "/admin/messages");
+    await waitFor(() => expect(within(messages).getByLabelText("4 unread conversations")).toBeInTheDocument());
   });
 
   it("offers Sell only to an admin with the sales.record permission", async () => {

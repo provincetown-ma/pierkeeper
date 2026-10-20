@@ -125,8 +125,9 @@ describe("messages to customers", () => {
         <Route path="/admin/messages" element={<AdminMessages />} />
         <Route path="/admin/messages/:id" element={<MessageDetail />} />
       </Routes>,
-      { route: "/admin/messages" },
+      { route: "/admin/messages?tab=groups" },
     );
+    expect(await screen.findByRole("tab", { name: "Sent to groups" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("2 people · People · with a boat")).toBeInTheDocument();
     expect(screen.getByText(/3 sent · 1 not sent/)).toBeInTheDocument();
     await user.click(screen.getByText("Storm warning"));
@@ -140,10 +141,14 @@ describe("messages to customers", () => {
     expect(screen.getByText("Second paragraph.")).toBeInTheDocument();
   });
 
-  it("the person reads a message in the app, which marks it read", async () => {
+  it("the person reads an announcement from the inbox, which marks it read", async () => {
     const read: string[] = [];
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user" })),
+      http.get("*/api/v1/me/inbox", () => HttpResponse.json({ items: [
+        { kind: "announcement", id: "b1", title: "Storm warning", lastAt: "2026-09-30T12:00:00Z", lastSnippet: "Secure your boat.",
+          lastFromRole: "staff", lastFromName: "The harbormaster", unread: true, needsReply: false, link: "/account/messages/b1" },
+      ] })),
       http.get("*/api/v1/me/messages", () => HttpResponse.json([
         { id: "b1", subject: "Storm warning", body: "Secure your boat.", createdAt: "2026-09-30T12:00:00Z", readAt: null },
       ])),
@@ -166,29 +171,29 @@ describe("messages to customers", () => {
     await waitFor(() => expect(read).toEqual(["b1"]));
   });
 
-  it("shows Messages in the admin menu only to an admin with the permission", async () => {
-    server.use(
-      http.get("*/api/v1/me/action-items", () => HttpResponse.json({ items: [], count: 0 })),
-      http.get("*/api/v1/admin/action-items", () => HttpResponse.json({ items: [], count: 0 })),
-      http.get("*/api/v1/admin/applications/open-count", () => HttpResponse.json({ count: 0 })),
-    );
-    const layout = (
+  it("shows Messages in the admin menu to every admin; Sent to groups only with the permission", async () => {
+    server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json(users)));
+    const page = (
       <Routes>
-        <Route element={<AppLayout />}>
-          <Route path="/admin/users" element={<h1>Users page</h1>} />
-        </Route>
+        <Route path="/admin/messages" element={<AdminMessages />} />
       </Routes>
     );
-    const first = renderWithProviders(layout, { route: "/admin/users" });
-    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(await within(menu).findByRole("link", { name: "Users" })).toBeInTheDocument();
-    expect(within(menu).queryByRole("link", { name: "Messages" })).toBeNull();
+    const first = renderWithProviders(page, { route: "/admin/messages?tab=groups" });
+    // Without messages.send the groups tab is not there, and the page stays on Conversations.
+    expect(await screen.findByRole("tab", { name: "Conversations" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: "Sent to groups" })).toBeNull();
+    expect(await screen.findByText("No conversations yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "New message" })).toBeNull();
     first.unmount();
 
-    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(sender)));
-    renderWithProviders(layout, { route: "/admin/users" });
-    const menu2 = await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(await within(menu2).findByRole("link", { name: "Messages" })).toHaveAttribute("href", "/admin/messages");
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(sender)),
+      http.get("*/api/v1/admin/messages", () => HttpResponse.json([])),
+    );
+    const { user } = renderWithProviders(page, { route: "/admin/messages" });
+    await user.click(await screen.findByRole("tab", { name: "Sent to groups" }));
+    expect(await screen.findByRole("link", { name: "New message" })).toHaveAttribute("href", "/admin/messages/new");
+    expect(await screen.findByText("No messages sent yet.")).toBeInTheDocument();
   });
 
   it("an admin gives a permission they hold; one they lack is read-only", async () => {

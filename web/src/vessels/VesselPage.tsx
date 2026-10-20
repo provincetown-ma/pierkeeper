@@ -17,6 +17,7 @@ import { formatValue, humanizeKey } from "../people/display";
 import { VesselAvatar } from "./VesselAvatar";
 import { ProfilePhotoPicker } from "./ProfilePhotoPicker";
 import { VesselPhotos } from "./VesselPhotos";
+import { VesselConversation } from "./VesselConversation";
 import type { VesselMode } from "./photoUrl";
 
 type Vessel = components["schemas"]["Vessel"];
@@ -160,6 +161,8 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
             )}
           </div>
         </div>
+
+        <VesselConversation vesselId={id} mode={mode} onPhotosChanged={() => setPhotosKey((k) => k + 1)} />
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-slate-800">Details</h2>

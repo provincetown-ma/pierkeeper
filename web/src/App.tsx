@@ -106,9 +106,9 @@ export default function App() {
           <Route
             path="/admin/messages"
             element={
-              <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
+              <RequireAdmin>
                 <AdminMessages />
-              </RequirePermission>
+              </RequireAdmin>
             }
           />
           <Route

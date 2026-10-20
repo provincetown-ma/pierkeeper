@@ -96,6 +96,23 @@ export const handlers = [
     HttpResponse.json({ items: [], latestRecordedAt: new Date().toISOString() }),
   ),
   http.get(`${API}/admin/activity/counts`, () => HttpResponse.json({ counts: {} })),
+  // The vessel page reads the vessel's conversation and timeline and marks the thread read.
+  // An empty thread the viewer may write in by default; the vessel tests register their own.
+  ...(["vessels", "admin/vessels"] as const).flatMap((base) => [
+    http.get(`${API}/${base}/:id/messages`, ({ params }) =>
+      HttpResponse.json({
+        id: null, vesselId: String(params.id), vesselName: "", ownerMemberId: null, ownerName: "",
+        removedAt: null, awaitingOwner: false, readAt: null, canSend: true, cannotSendReason: null, messages: [],
+      }),
+    ),
+    http.get(`${API}/${base}/:id/timeline`, () => HttpResponse.json([])),
+    http.post(`${API}/${base}/:id/messages/read`, () => new HttpResponse(null, { status: 204 })),
+  ]),
+  // The inboxes and the unread counts behind the Messages menu items. Empty by default.
+  http.get(`${API}/me/inbox`, () => HttpResponse.json({ items: [] })),
+  http.get(`${API}/admin/inbox`, () => HttpResponse.json({ items: [] })),
+  http.get(`${API}/me/inbox/count`, () => HttpResponse.json({ unread: 0 })),
+  http.get(`${API}/admin/inbox/count`, () => HttpResponse.json({ unread: 0 })),
   http.get(`${API}/me/account`, () => HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, lines: [] })),
 ];
 

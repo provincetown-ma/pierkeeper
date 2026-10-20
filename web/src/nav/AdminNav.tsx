@@ -4,6 +4,7 @@ import { useTenant } from "../tenant/TenantThemeProvider";
 import { can, PERMISSION_RECORD_SALES } from "../auth/permissions";
 import { ADMIN_GROUPS, PLATFORM_GROUP, isActive, type NavItem } from "./navLinks";
 import { useOpenCount } from "./useOpenCount";
+import { useInboxCount } from "./useInboxCount";
 import { CountBadge } from "./CountBadge";
 import { MenuIcon } from "./ResidentBar";
 import { NotificationBell } from "./NotificationBell";
@@ -66,6 +67,7 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
   const { pathname } = useLocation();
   const isTenantAdmin = !!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin);
   const openCount = useOpenCount(isTenantAdmin);
+  const inboxCount = useInboxCount("admin", isTenantAdmin);
 
   // The municipality's pages need a municipality; the apex has only the platform pages.
   const groups = [...(tenant ? ADMIN_GROUPS : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP] : [])]
@@ -84,6 +86,7 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
       >
         {l.label}
         {l.badge === "open" && <CountBadge count={openCount} label="applications awaiting review" />}
+        {l.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
       </Link>
     );
   };
