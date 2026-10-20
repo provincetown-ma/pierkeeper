@@ -47,6 +47,7 @@ type mapEnv struct {
 	fakeStripe *finance.FakeProvider // the finance e2e flips its account flags
 	finance    *finance.Service      // the finance e2e runs the bank-failure sweep
 	messaging  *messaging.Service    // the messages e2e sends deliveries itself
+	vessels    *vessels.Service      // the feed e2e drives the vessel conversation
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -136,10 +137,6 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	messagingsvc := messaging.NewService(store, mail)
 	srv.SetMessaging(messagingsvc)
 	srv.SetPeoplePhotos(people.NewPhotoService(store, blob))
-	vesselsvc.SetOwnerNotifier(func(ctx context.Context, tid uuid.UUID, n vessels.OwnerNotice) error {
-		_, err := messagingsvc.NotifyMember(ctx, tid, messaging.Sender{MemberID: n.Actor.UserID, Email: n.Actor.Email}, n.OwnerMemberID, n.Subject, n.Body)
-		return err
-	})
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)
@@ -160,7 +157,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, vessels: vesselsvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

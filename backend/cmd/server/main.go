@@ -133,7 +133,6 @@ func main() {
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
 	// sender yet, so the text channel shows as not set up.
 	messagingsvc := messaging.NewService(store, mailer)
-	vesselsvc.SetOwnerNotifier(ownerNotifier(messagingsvc))
 	server.SetPeoplePhotos(people.NewPhotoService(store, blob))
 	server.SetMessaging(messagingsvc)
 	go messaging.NewWorker(messagingsvc).Run(context.Background())
@@ -186,13 +185,4 @@ func main() {
 
 	log.Printf("harbor-master listening on :%s", cfg.Port)
 	log.Fatal(srv.ListenAndServe())
-}
-
-// ownerNotifier delivers a vessel owner notice as an in-app message from the staff member
-// who acted (under the owner's bell and in their Messages).
-func ownerNotifier(m *messaging.Service) vessels.OwnerNotifier {
-	return func(ctx context.Context, tid uuid.UUID, n vessels.OwnerNotice) error {
-		_, err := m.NotifyMember(ctx, tid, messaging.Sender{MemberID: n.Actor.UserID, Email: n.Actor.Email}, n.OwnerMemberID, n.Subject, n.Body)
-		return err
-	}
 }

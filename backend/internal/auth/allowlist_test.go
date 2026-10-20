@@ -77,3 +77,23 @@ func TestAllowlistMailerBlocksAndReportsSuccess(t *testing.T) {
 		t.Fatalf("allowed recipient should reach the provider: %v", inner.sent)
 	}
 }
+
+type inlineRecorder struct{ got []Email }
+
+func (r *inlineRecorder) Send(_ context.Context, m Email) (string, error) {
+	r.got = append(r.got, m)
+	return "id", nil
+}
+
+func TestAllowlistMailerKeepsInlineImages(t *testing.T) {
+	inner := &inlineRecorder{}
+	m := NewAllowlistMailer(inner, "@harbormaster.boats")
+	msg := Email{To: "a@harbormaster.boats", Subject: "s",
+		Inline: []InlineImage{{ContentID: "p1", Name: "p.jpg", ContentType: "image/jpeg", Data: []byte{1, 2}}}}
+	if _, err := m.Send(context.Background(), msg); err != nil {
+		t.Fatal(err)
+	}
+	if len(inner.got) != 1 || len(inner.got[0].Inline) != 1 || inner.got[0].Inline[0].ContentID != "p1" {
+		t.Fatalf("the allowlist must pass inline images through, got %+v", inner.got)
+	}
+}

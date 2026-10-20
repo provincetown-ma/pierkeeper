@@ -279,40 +279,58 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if len(adminList) != 4 {
 		t.Fatalf("admin list: %d", len(adminList))
 	}
-	// 5b. The owner is told about the SHARED photo only: an unread in-app message (their
-	//     Messages) and an announcement under their bell. No broadcast.sent feed row for it.
+	// 5b. The SHARED photo is a system entry in the vessel's conversation (unread for the
+	//     owner); the private one writes nothing. No announcement and no broadcast.sent row.
 	type inboxMsg struct {
-		Id      string  `json:"id"`
-		Subject string  `json:"subject"`
-		Body    string  `json:"body"`
-		ReadAt  *string `json:"readAt"`
+		Id string `json:"id"`
+	}
+	systemEntries := func() []string {
+		t.Helper()
+		rows, err := e.superPool.Query(ctx, `SELECT m.body FROM vessel_messages m JOIN vessel_threads th ON th.id = m.thread_id
+			WHERE th.vessel_id=$1 AND m.author_role='system' ORDER BY m.created_at`, kayakV.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var b string
+			if err := rows.Scan(&b); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, b)
+		}
+		return out
+	}
+	if got := systemEntries(); len(got) != 1 || got[0] != "The harbormaster shared 1 photo." {
+		t.Fatalf("system entries after the admin photos: %v", got)
+	}
+	var linked int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_message_photos WHERE photo_id=$1`, shared.Id).Scan(&linked); err != nil || linked != 1 {
+		t.Fatalf("the shared photo must be linked to the system entry: %d %v", linked, err)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_message_photos WHERE photo_id=$1`, priv.Id).Scan(&linked); err != nil || linked != 0 {
+		t.Fatalf("a private photo must not be in the conversation: %d %v", linked, err)
 	}
 	var inbox []inboxMsg
 	decode(t, boater.get("/api/v1/me/messages"), &inbox)
-	if len(inbox) != 1 || inbox[0].Subject != "A new photo of Lil Yak" || inbox[0].ReadAt != nil ||
-		!strings.Contains(inbox[0].Body, "added a photo of your vessel Lil Yak: “Tackle before the storm”") {
-		t.Fatalf("owner inbox after the admin photos: %+v", inbox)
+	if len(inbox) != 0 {
+		t.Fatalf("a photo is no longer an announcement: %+v", inbox)
 	}
 	var bell struct {
-		Count int `json:"count"`
 		Items []struct {
 			Kind string `json:"kind"`
-			Href string `json:"href"`
 		} `json:"items"`
 	}
 	decode(t, boater.get("/api/v1/me/action-items"), &bell)
-	announced := false
 	for _, it := range bell.Items {
-		if it.Kind == "announcement" && it.Href == "/account/messages/"+inbox[0].Id {
-			announced = true
+		if it.Kind == "announcement" {
+			t.Fatalf("no announcement for a photo: %+v", bell)
 		}
-	}
-	if !announced {
-		t.Fatalf("the bell must carry the notice: %+v", bell)
 	}
 	var sentRows int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='broadcast.sent' AND tenant_id=$1`, e.tenantID).Scan(&sentRows); err != nil || sentRows != 0 {
-		t.Fatalf("a notice writes no broadcast.sent row: %d %v", sentRows, err)
+		t.Fatalf("a shared photo writes no broadcast.sent row: %d %v", sentRows, err)
 	}
 	for _, p := range adminList {
 		if p.Source == "owner" && p.UploadedByName != nil {
@@ -381,11 +399,14 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if r := admin.patch(adminPhotos+"/"+priv.Id, obj("caption", "Hull damage, port side, 2026")); r.StatusCode != 200 {
 		t.Fatalf("recaption private: %d", r.StatusCode)
 	}
-	// The unshare told the owner nothing; the share and the caption change on the shared
-	// photo did; the caption change on the private photo did not.
+	// The unshare wrote nothing; the share again is a second system entry; caption changes
+	// write nothing.
+	if got := systemEntries(); len(got) != 2 {
+		t.Fatalf("system entries after share + caption: %v", got)
+	}
 	decode(t, boater.get("/api/v1/me/messages"), &inbox)
-	if len(inbox) != 3 || inbox[0].Subject != "A photo of Lil Yak was updated" || inbox[1].Subject != "A photo of Lil Yak was shared with you" {
-		t.Fatalf("owner inbox after share + caption: %+v", inbox)
+	if len(inbox) != 0 {
+		t.Fatalf("no announcement after share + caption: %+v", inbox)
 	}
 	var sharedRows int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='vessel.photo_shared' AND vessel_id=$1`, kayakV.Id).Scan(&sharedRows); err != nil || sharedRows != 2 {
@@ -520,11 +541,16 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if r := admin.del(adminPhotos + "/" + shared.Id); r.StatusCode != 204 {
 		t.Fatalf("admin deletes its shared photo: %d", r.StatusCode)
 	}
-	// The private photo's removal told the owner nothing; the shared photo's did. (The vessel
-	// is removed, but the owner is still a member here, so the notice still reaches them.)
+	// A removed photo writes no entry; the system entries stay (their photo links go).
+	if got := systemEntries(); len(got) != 2 {
+		t.Fatalf("system entries after the deletes: %v", got)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_message_photos WHERE photo_id=$1`, shared.Id).Scan(&linked); err != nil || linked != 0 {
+		t.Fatalf("a deleted photo leaves the conversation: %d %v", linked, err)
+	}
 	decode(t, boater.get("/api/v1/me/messages"), &inbox)
-	if len(inbox) != 4 || inbox[0].Subject != "A photo of Lil Yak was removed" {
-		t.Fatalf("owner inbox after the deletes: %+v", inbox)
+	if len(inbox) != 0 {
+		t.Fatalf("no announcement after the deletes: %+v", inbox)
 	}
 	var removedRows int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='vessel.photo_removed' AND vessel_id=$1`, kayakV.Id).Scan(&removedRows); err != nil || removedRows != 3 {

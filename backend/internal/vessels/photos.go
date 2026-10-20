@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log/slog"
 	"strings"
 	"time"
 
@@ -87,67 +86,6 @@ func photoVisibleTo(v Viewer, p Photo) bool {
 type Actor struct {
 	UserID *uuid.UUID
 	Email  string
-}
-
-// OwnerNotice is what the owner is told after a harbormaster did something to their vessel
-// that they can see: a shared photo added, a photo shared, its caption changed, or a shared
-// photo removed. The notifier (messaging.NotifyMember in main.go) puts it under the owner's
-// bell and in their Messages. Sent AFTER the action committed, best-effort.
-type OwnerNotice struct {
-	Actor         Actor
-	OwnerMemberID uuid.UUID
-	VesselID      uuid.UUID
-	Subject, Body string
-}
-
-// OwnerNotifier delivers an OwnerNotice. A failure is logged, never returned to the action.
-type OwnerNotifier func(ctx context.Context, tid uuid.UUID, n OwnerNotice) error
-
-// SetOwnerNotifier wires the notifier (nil = no notices).
-func (s *Service) SetOwnerNotifier(f OwnerNotifier) { s.ownerNotify = f }
-
-// ownerNoticeText is the subject and the body of an owner notice. Pure. kind is added |
-// shared | updated | removed.
-func ownerNoticeText(kind, municipality, vessel, caption string) (subject, body string) {
-	who := "The " + municipality + " harbormaster"
-	about := "your vessel " + vessel
-	quoted := ""
-	if caption != "" {
-		quoted = ": “" + caption + "”"
-	}
-	switch kind {
-	case "shared":
-		subject = "A photo of " + vessel + " was shared with you"
-		body = who + " shared a photo of " + about + " with you" + quoted + "."
-	case "updated":
-		subject = "A photo of " + vessel + " was updated"
-		body = who + " changed the caption of a photo of " + about + quoted + "."
-	case "removed":
-		subject = "A photo of " + vessel + " was removed"
-		body = who + " removed a photo of " + about + quoted + "."
-	default:
-		subject = "A new photo of " + vessel
-		body = who + " added a photo of " + about + quoted + "."
-	}
-	body += "\n\nOpen My vessels and choose " + vessel + " to see the photos."
-	return subject, body
-}
-
-// notifyOwner sends an OwnerNotice after the action committed. No notifier, no membership
-// here, or no actor → nothing. A failure is logged.
-func (s *Service) notifyOwner(ctx context.Context, tid uuid.UUID, actor Actor, v TenantVessel, kind, caption string) {
-	if s.ownerNotify == nil || v.OwnerMemberID == nil {
-		return
-	}
-	municipality := "municipality"
-	if t, err := s.store.Queries().GetTenantByID(ctx, tid); err == nil && t.Name != "" {
-		municipality = t.Name
-	}
-	subject, body := ownerNoticeText(kind, municipality, strOr(&v.Name, "your vessel"), caption)
-	n := OwnerNotice{Actor: actor, OwnerMemberID: *v.OwnerMemberID, VesselID: v.ID, Subject: subject, Body: body}
-	if err := s.ownerNotify(ctx, tid, n); err != nil {
-		slog.Error("vessel photo: owner notice", "tenant", tid, "vessel", v.ID, "kind", kind, "err", err)
-	}
 }
 
 // PhotoUpload is one file to add.
@@ -500,7 +438,7 @@ func (s *Service) GetPhotoForTenant(ctx context.Context, tid, vesselID, photoID 
 // AddPhotoForTenant adds a harbormaster photo, audits it and records it in the feed.
 func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID uuid.UUID, u PhotoUpload) (Photo, error) {
 	var out Photo
-	var notice TenantVessel
+	var pending *pendingEmail
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		v, e := s.tenantVessel(ctx, q, vesselID)
 		if e != nil {
@@ -523,25 +461,27 @@ func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Ac
 		if e := s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.add", "vessel.photo_added", photoAddedSentence(v.Name, SourceHarbormaster, u.Shared), detail); e != nil {
 			return e
 		}
+		// A shared photo is a system entry in the owner's thread (one per upload request).
+		if u.Shared {
+			if pending, e = s.systemPhotosShared(ctx, q, tid, actor, v, []uuid.UUID{id}); e != nil {
+				return e
+			}
+		}
 		// Read it back IN the tx: the tenant query joins the uploader's name (RLS).
 		out, e = s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, id)
-		notice = v
 		return e
 	})
 	if err != nil {
 		return Photo{}, err
 	}
-	if u.Shared {
-		s.notifyOwner(ctx, tid, actor, notice, "added", strings.TrimSpace(u.Caption))
-	}
+	s.sendOwnerEmail(ctx, tid, pending)
 	return out, nil
 }
 
 // UpdatePhotoForTenant changes the caption and/or the sharing of THIS municipality's photo.
 func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID, photoID uuid.UUID, caption *string, shared *bool) (Photo, error) {
 	var out Photo
-	var notice TenantVessel
-	noticeKind := "" // "" = the owner is told nothing (an unshared photo, or an unshare)
+	var pending *pendingEmail
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		v, e := s.tenantVessel(ctx, q, vesselID)
 		if e != nil {
@@ -572,34 +512,31 @@ func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 		if shared != nil && *shared != p.SharedWithOwner {
 			detail["shared"] = *shared
 			kind, sentence = "vessel.photo_shared", photoSharedSentence(v.Name, *shared)
+			// Shared now: a system entry in the owner's thread. An unshare tells the owner nothing.
 			if *shared {
-				noticeKind = "shared"
+				if pending, e = s.systemPhotosShared(ctx, q, tid, actor, v, []uuid.UUID{photoID}); e != nil {
+					return e
+				}
 			}
 		} else if caption != nil {
 			detail["caption"] = strings.TrimSpace(*caption)
-			if p.SharedWithOwner {
-				noticeKind = "updated"
-			}
 		}
 		if e := s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.update", kind, sentence, detail); e != nil {
 			return e
 		}
 		out, e = s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, photoID)
-		notice = v
 		return e
 	})
-	if err == nil && noticeKind != "" {
-		s.notifyOwner(ctx, tid, actor, notice, noticeKind, out.Caption)
+	if err != nil {
+		return Photo{}, err
 	}
-	return out, err
+	s.sendOwnerEmail(ctx, tid, pending)
+	return out, nil
 }
 
 // DeletePhotoForTenant deletes THIS municipality's photo.
 func (s *Service) DeletePhotoForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID, photoID uuid.UUID) error {
-	var notice TenantVessel
-	var wasShared bool
-	var caption string
-	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		v, e := s.tenantVessel(ctx, q, vesselID)
 		if e != nil {
 			return e
@@ -614,14 +551,9 @@ func (s *Service) DeletePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 		if e := s.deletePhotoRow(ctx, q, photoID); e != nil {
 			return e
 		}
-		notice, wasShared, caption = v, p.SharedWithOwner, p.Caption
 		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoId": photoID}
 		return s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.delete", "vessel.photo_removed", "removed a photo of "+v.Name, detail)
 	})
-	if err == nil && wasShared {
-		s.notifyOwner(ctx, tid, actor, notice, "removed", caption)
-	}
-	return err
 }
 
 // auditPhoto writes the admin_audit_log row (target = the owner's membership here) and the

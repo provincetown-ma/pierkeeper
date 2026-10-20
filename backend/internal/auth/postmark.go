@@ -3,6 +3,7 @@ package auth
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -42,6 +43,20 @@ func (m *PostmarkMailer) Send(ctx context.Context, msg Email) (string, error) {
 	if msg.Track {
 		body["TrackOpens"] = true
 		body["TrackLinks"] = "HtmlAndText"
+	}
+	// Inline images: Postmark attachments with a ContentID. The HTML refers to them as
+	// src="cid:<id>"; Postmark wants the ContentID with the "cid:" prefix.
+	if len(msg.Inline) > 0 {
+		atts := make([]map[string]any, 0, len(msg.Inline))
+		for _, im := range msg.Inline {
+			atts = append(atts, map[string]any{
+				"Name":        im.Name,
+				"Content":     base64.StdEncoding.EncodeToString(im.Data),
+				"ContentType": im.ContentType,
+				"ContentID":   "cid:" + im.ContentID,
+			})
+		}
+		body["Attachments"] = atts
 	}
 	payload, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))

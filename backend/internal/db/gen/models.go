@@ -682,6 +682,32 @@ type Vessel struct {
 	HeroPhotoID       pgtype.UUID        `json:"hero_photo_id"`
 }
 
+type VesselMessage struct {
+	ID           uuid.UUID          `json:"id"`
+	TenantID     uuid.UUID          `json:"tenant_id"`
+	ThreadID     uuid.UUID          `json:"thread_id"`
+	AuthorRole   string             `json:"author_role"`
+	AuthorUserID pgtype.UUID        `json:"author_user_id"`
+	AuthorName   string             `json:"author_name"`
+	Body         string             `json:"body"`
+	AsksReply    bool               `json:"asks_reply"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+type VesselMessagePhoto struct {
+	TenantID  uuid.UUID `json:"tenant_id"`
+	MessageID uuid.UUID `json:"message_id"`
+	PhotoID   uuid.UUID `json:"photo_id"`
+	Position  int32     `json:"position"`
+}
+
+type VesselMessageRead struct {
+	TenantID uuid.UUID          `json:"tenant_id"`
+	UserID   uuid.UUID          `json:"user_id"`
+	ThreadID uuid.UUID          `json:"thread_id"`
+	ReadAt   pgtype.Timestamptz `json:"read_at"`
+}
+
 type VesselPhoto struct {
 	ID                 uuid.UUID          `json:"id"`
 	VesselID           uuid.UUID          `json:"vessel_id"`
@@ -698,6 +724,16 @@ type VesselPhoto struct {
 	Height             int32              `json:"height"`
 	Caption            string             `json:"caption"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type VesselThread struct {
+	ID            uuid.UUID          `json:"id"`
+	TenantID      uuid.UUID          `json:"tenant_id"`
+	VesselID      uuid.UUID          `json:"vessel_id"`
+	OwnerUserID   uuid.UUID          `json:"owner_user_id"`
+	AwaitingOwner bool               `json:"awaiting_owner"`
+	LastMessageAt pgtype.Timestamptz `json:"last_message_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 type VesselType struct {

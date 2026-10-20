@@ -12,6 +12,17 @@ type Email struct {
 	// on single-use-token mail (password reset / claim): click-tracking rewrites links through
 	// the provider, and inbox security scanners pre-click those, which would consume the token.
 	Track bool
+	// Inline are images the HTML shows in place (a vessel photo in a message). The HTML refers
+	// to each one as src="cid:<ContentID>". Postmark sends them as attachments with a ContentID.
+	Inline []InlineImage
+}
+
+// InlineImage is one image embedded in the message (a CID attachment).
+type InlineImage struct {
+	ContentID   string // without the "cid:" prefix, e.g. "p1"
+	Name        string // a file name, e.g. "photo-1.jpg"
+	ContentType string // e.g. "image/jpeg"
+	Data        []byte
 }
 
 // Mailer sends transactional email. Implementations: PostmarkMailer (prod),

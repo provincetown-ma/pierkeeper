@@ -60,6 +60,10 @@ var Kinds = map[string]Kind{
 	"message.from_staff":    major(CategoryMessages),
 	"message.from_resident": major(CategoryMessages),
 	"broadcast.sent":        major(CategoryMessages),
+	// a vessel conversation (migration 0086); a "shared N photos" system entry has no row
+	// of its own (the vessel.photo_* row covers it)
+	"vessel.message_from_staff": major(CategoryMessages),
+	"vessel.message_from_owner": major(CategoryMessages),
 
 	// permits
 	"permit.revoked":             major(CategoryPermits),

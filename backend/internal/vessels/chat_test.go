@@ -1,0 +1,368 @@
+package vessels_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"image"
+	"image/color"
+	"image/png"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/arelenglish/harbor_master/backend/internal/config"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
+	"github.com/arelenglish/harbor_master/backend/internal/vessels"
+)
+
+// chatNotifier records the emails the service asks for.
+type chatNotifier struct {
+	mu      sync.Mutex
+	owner   []vessels.VesselMessageEmail
+	replies []vessels.VesselReplyNotice
+}
+
+func (c *chatNotifier) SendVesselMessageEmail(_ context.Context, _ uuid.UUID, in vessels.VesselMessageEmail) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.owner = append(c.owner, in)
+	return nil
+}
+
+func (c *chatNotifier) NotifyAdminsVesselReply(_ context.Context, _ uuid.UUID, in vessels.VesselReplyNotice) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.replies = append(c.replies, in)
+	return nil
+}
+
+func pngBytes(t *testing.T, w, h int) []byte {
+	t.Helper()
+	im := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			im.Set(x, y, color.RGBA{R: 10, G: 80, B: 160, A: 255})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, im); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+// useVessel puts the vessel on an application at tid (the usage-link).
+func useVessel(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid, identityID, vesselID uuid.UUID, n int) {
+	t.Helper()
+	var ptid uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT id FROM permit_types WHERE tenant_id=$1 AND slug='chat-permit'`, tid).Scan(&ptid); err != nil {
+		if err := pool.QueryRow(ctx, `WITH g AS (INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'4000-CHAT') RETURNING id)
+			INSERT INTO permit_types (tenant_id,name,slug,price_cents,gl_code_id,spatial_mode)
+			SELECT $1,'Mooring permit','chat-permit',0,g.id,'none' FROM g RETURNING id`, tid).Scan(&ptid); err != nil {
+			t.Fatalf("permit type: %v", err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,application_number,status,vessel_id)
+		SELECT $1, u.id, $2, $5, 'submitted', $4 FROM users u WHERE u.tenant_id=$1 AND u.identity_id=$3`, tid, ptid, identityID, vesselID, n); err != nil {
+		t.Fatalf("application: %v", err)
+	}
+}
+
+func seedAdmin(ctx context.Context, t *testing.T, pool *pgxpool.Pool, tid uuid.UUID, email string) uuid.UUID {
+	t.Helper()
+	var member uuid.UUID
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (email,status,display_name) VALUES ($1,'active','Boss Admin') RETURNING id)
+		INSERT INTO users (tenant_id,identity_id,email,role) SELECT $2, id, $1, 'admin' FROM i RETURNING id`, email, tid).Scan(&member); err != nil {
+		t.Fatalf("admin: %v", err)
+	}
+	return member
+}
+
+func TestVesselChat(t *testing.T) {
+	ctx, store, pool, tid, ownerIdentity, otherIdentity := setup(t)
+	blob, err := storage.New(config.Config{StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := vessels.NewService(store).SetBlob(blob)
+	notes := &chatNotifier{}
+	svc.SetChatNotifier(notes)
+
+	kayak := typeIDBySlug(ctx, t, store, tid, "kayak")
+	vid, err := svc.Create(ctx, ownerIdentity, tid, vessels.VesselWrite{VesselTypeID: kayak, Name: "Sea Breeze", LengthFt: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherVessel, err := svc.Create(ctx, otherIdentity, tid, vessels.VesselWrite{VesselTypeID: kayak, Name: "Other", LengthFt: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	useVessel(ctx, t, pool, tid, ownerIdentity, vid, 1)
+	useVessel(ctx, t, pool, tid, otherIdentity, otherVessel, 2)
+	adminID := seedAdmin(ctx, t, pool, tid, "boss@chat.test")
+	staff := vessels.Actor{UserID: &adminID, Email: "boss@chat.test"}
+	staffView := vessels.ChatStaff(&adminID)
+	ownerView := vessels.ChatOwner(ownerIdentity)
+
+	img := pngBytes(t, 1600, 1200)
+	private, err := svc.AddPhotoForTenant(ctx, tid, staff, vid, vessels.PhotoUpload{ContentType: "image/png", Data: img, Caption: "Chafe"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(notes.owner) != 0 {
+		t.Fatal("a private photo must not email the owner")
+	}
+
+	// Refusals: empty, a photo of another vessel, an owner photo, too long.
+	if _, err := svc.SendFromStaff(ctx, tid, staff, vid, "  ", nil, false); !errors.Is(err, vessels.ErrMessageEmpty) {
+		t.Fatalf("empty: %v", err)
+	}
+	otherPhoto, err := svc.AddPhotoForTenant(ctx, tid, staff, otherVessel, vessels.PhotoUpload{ContentType: "image/png", Data: img})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendFromStaff(ctx, tid, staff, vid, "x", []uuid.UUID{otherPhoto.ID}, false); !errors.Is(err, vessels.ErrMessagePhoto) {
+		t.Fatalf("another vessel's photo: %v", err)
+	}
+	ownerPhoto, err := svc.AddPhoto(ctx, ownerIdentity, vid, vessels.PhotoUpload{ContentType: "image/png", Data: img, Caption: "Mine"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendFromStaff(ctx, tid, staff, vid, "x", []uuid.UUID{ownerPhoto.ID}, false); !errors.Is(err, vessels.ErrMessagePhoto) {
+		t.Fatalf("an owner photo in a staff message: %v", err)
+	}
+
+	// A staff message with the private photo asks for a reply: the photo is now shared.
+	sent, err := svc.SendFromStaff(ctx, tid, staff, vid, "Your bow line is chafed. Can you replace it?", []uuid.UUID{private.ID}, true)
+	if err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	if sent.AuthorName != "Boss Admin" || len(sent.Photos) != 1 || !sent.Photos[0].SharedWithOwner {
+		t.Fatalf("sent: %+v", sent)
+	}
+	if len(notes.owner) != 1 {
+		t.Fatalf("owner emails = %d, want 1", len(notes.owner))
+	}
+	em := notes.owner[0]
+	if em.Kind != vessels.EmailKindMessage || !em.AsksReply || em.VesselName != "Sea Breeze" || em.OwnerEmail != "a@svc.test" ||
+		em.PhotoCount != 1 || len(em.Inline) != 1 || em.Inline[0].ContentID != "p1" || em.Inline[0].ContentType != "image/jpeg" {
+		t.Fatalf("owner email: %+v", em)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(em.Inline[0].Data))
+	if err != nil || cfg.Width != 1200 || cfg.Height != 900 {
+		t.Fatalf("inline photo is not 1200x900: %v %dx%d", err, cfg.Width, cfg.Height)
+	}
+
+	// The owner's thread: one unread message that asks for a reply.
+	th, err := svc.Thread(ctx, tid, ownerView, vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.ID == nil || !th.AwaitingOwner || len(th.Messages) != 1 || !th.Messages[0].Unread || len(th.Messages[0].Photos) != 1 {
+		t.Fatalf("owner thread: %+v", th)
+	}
+	// Staff sent it, so it is not unread for the sender.
+	if st, _ := svc.Thread(ctx, tid, staffView, vid); st.Messages[0].Unread {
+		t.Fatal("the sender's own message is not unread")
+	}
+	if err := svc.MarkRead(ctx, tid, ownerView, vid); err != nil {
+		t.Fatal(err)
+	}
+	if th, _ = svc.Thread(ctx, tid, ownerView, vid); th.Messages[0].Unread || !th.AwaitingOwner {
+		t.Fatalf("after read: unread %v (want false), awaiting %v (want true)", th.Messages[0].Unread, th.AwaitingOwner)
+	}
+
+	// Another private photo: the owner's timeline never shows it; staff see it.
+	hidden, err := svc.AddPhotoForTenant(ctx, tid, staff, vid, vessels.PhotoUpload{ContentType: "image/png", Data: img, Caption: "Internal"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ownerTL, err := svc.Timeline(ctx, tid, ownerView, vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if timelineHas(ownerTL, hidden.ID) {
+		t.Fatal("the owner's timeline shows a private photo")
+	}
+	if !timelineHas(ownerTL, ownerPhoto.ID) || !timelineHas(ownerTL, private.ID) {
+		t.Fatal("the owner's timeline must show their photo and the shared one")
+	}
+	if !timelineKind(ownerTL, vessels.TimelineApplication, "Applied for a Mooring permit") {
+		t.Fatalf("the owner's timeline must show the application: %+v", ownerTL)
+	}
+	staffTL, err := svc.Timeline(ctx, tid, staffView, vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !timelineHas(staffTL, hidden.ID) {
+		t.Fatal("staff see their private photo")
+	}
+	for _, e := range staffTL {
+		if e.Kind == vessels.TimelinePhotos {
+			for _, p := range e.Photos {
+				if p.ID == private.ID {
+					t.Fatal("a photo sent in a message must not be listed again as a loose photo")
+				}
+			}
+		}
+	}
+
+	// The owner replies with their own photo: awaiting clears, the admins are told.
+	reply, err := svc.ReplyFromOwner(ctx, tid, ownerIdentity, vid, "Replaced it today.", []uuid.UUID{ownerPhoto.ID})
+	if err != nil {
+		t.Fatalf("reply: %v", err)
+	}
+	if reply.AuthorRole != vessels.AuthorOwner || len(reply.Photos) != 1 {
+		t.Fatalf("reply: %+v", reply)
+	}
+	if len(notes.replies) != 1 || notes.replies[0].VesselName != "Sea Breeze" || notes.replies[0].PhotoCount != 1 {
+		t.Fatalf("admin notice: %+v", notes.replies)
+	}
+	st, err := svc.Thread(ctx, tid, staffView, vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.AwaitingOwner || len(st.Messages) != 2 || !st.Messages[1].Unread {
+		t.Fatalf("staff thread after reply: %+v", st)
+	}
+	// The owner may not attach a harbormaster photo.
+	if _, err := svc.ReplyFromOwner(ctx, tid, ownerIdentity, vid, "x", []uuid.UUID{private.ID}); !errors.Is(err, vessels.ErrMessagePhoto) {
+		t.Fatalf("owner with a harbormaster photo: %v", err)
+	}
+	// Another person cannot write about this vessel.
+	if _, err := svc.ReplyFromOwner(ctx, tid, otherIdentity, vid, "x", nil); !errors.Is(err, vessels.ErrNotOwner) {
+		t.Fatalf("a stranger: %v", err)
+	}
+
+	// A shared upload is a system entry, and the owner is emailed.
+	before := len(notes.owner)
+	if _, err := svc.AddPhotoForTenant(ctx, tid, staff, vid, vessels.PhotoUpload{ContentType: "image/png", Data: img, Shared: true}); err != nil {
+		t.Fatal(err)
+	}
+	// Sharing a private photo later is one too.
+	yes := true
+	if _, err := svc.UpdatePhotoForTenant(ctx, tid, staff, vid, hidden.ID, nil, &yes); err != nil {
+		t.Fatal(err)
+	}
+	// A caption change on a shared photo writes nothing.
+	caption := "Changed"
+	if _, err := svc.UpdatePhotoForTenant(ctx, tid, staff, vid, hidden.ID, &caption, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(notes.owner) != before+2 || notes.owner[before].Kind != vessels.EmailKindPhotosShared {
+		t.Fatalf("system emails: %+v", notes.owner[before:])
+	}
+	th, _ = svc.Thread(ctx, tid, ownerView, vid)
+	sys := 0
+	for _, m := range th.Messages {
+		if m.AuthorRole == vessels.AuthorSystem {
+			sys++
+			if m.Body != "The harbormaster shared 1 photo." || len(m.Photos) != 1 || !m.Unread {
+				t.Fatalf("system entry: %+v", m)
+			}
+		}
+	}
+	if sys != 2 {
+		t.Fatalf("system entries = %d, want 2", sys)
+	}
+
+	// The feed has the two message kinds (not one per system entry).
+	var staffRows, ownerRows int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE kind='vessel.message_from_staff'), count(*) FILTER (WHERE kind='vessel.message_from_owner')
+		FROM activity_feed WHERE tenant_id=$1`, tid).Scan(&staffRows, &ownerRows); err != nil {
+		t.Fatal(err)
+	}
+	if staffRows != 1 || ownerRows != 1 {
+		t.Fatalf("feed rows: staff %d owner %d, want 1 and 1", staffRows, ownerRows)
+	}
+	var audit int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE tenant_id=$1 AND action='vessel.message.send'`, tid).Scan(&audit); err != nil || audit != 1 {
+		t.Fatalf("audit rows = %d (%v), want 1", audit, err)
+	}
+
+	// A second municipality sees no thread: the vessel is not used there.
+	var tid2 uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('chat-two','Chat Two') RETURNING id`).Scan(&tid2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Thread(ctx, tid2, vessels.ChatStaff(nil), vid); !errors.Is(err, vessels.ErrNotFound) {
+		t.Fatalf("another municipality: %v", err)
+	}
+	if _, err := svc.SendFromStaff(ctx, tid2, vessels.Actor{}, vid, "x", nil, false); !errors.Is(err, vessels.ErrNotFound) {
+		t.Fatalf("another municipality send: %v", err)
+	}
+	// The owner at a municipality where the vessel is not used: an empty thread.
+	if th, err := svc.Thread(ctx, tid2, ownerView, vid); err != nil || th.ID != nil || len(th.Messages) != 0 {
+		t.Fatalf("owner elsewhere: %+v %v", th, err)
+	}
+
+	// A platform super-admin with no membership: no read state, MarkRead is a no-op.
+	if err := svc.MarkRead(ctx, tid, vessels.ChatStaff(nil), vid); err != nil {
+		t.Fatal(err)
+	}
+	if th, _ := svc.Thread(ctx, tid, vessels.ChatStaff(nil), vid); th.Messages[1].Unread {
+		t.Fatal("no membership, no unread")
+	}
+
+	// An owner with no membership here: the send is refused.
+	var strangerIdentity uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO identities (email,status) VALUES ('nomember@chat.test','active') RETURNING id`).Scan(&strangerIdentity); err != nil {
+		t.Fatal(err)
+	}
+	strangerVessel, err := svc.Create(ctx, strangerIdentity, tid, vessels.VesselWrite{VesselTypeID: kayak, Name: "Drifter", LengthFt: 9})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,application_number,status,vessel_id)
+		SELECT tenant_id, user_id, permit_type_id, 3, 'submitted', $2 FROM permit_applications WHERE tenant_id=$1 AND application_number=1`, tid, strangerVessel); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendFromStaff(ctx, tid, staff, strangerVessel, "Hello", nil, false); !errors.Is(err, vessels.ErrOwnerNotMember) {
+		t.Fatalf("non-member owner: %v", err)
+	}
+
+	// The owner removes the vessel: the owner routes refuse, staff cannot send.
+	if err := svc.Delete(ctx, ownerIdentity, vid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Thread(ctx, tid, ownerView, vid); !errors.Is(err, vessels.ErrRemoved) {
+		t.Fatalf("owner thread on a removed vessel: %v", err)
+	}
+	if _, err := svc.ReplyFromOwner(ctx, tid, ownerIdentity, vid, "x", nil); !errors.Is(err, vessels.ErrRemoved) {
+		t.Fatalf("owner reply on a removed vessel: %v", err)
+	}
+	if _, err := svc.SendFromStaff(ctx, tid, staff, vid, "x", nil, false); !errors.Is(err, vessels.ErrVesselRemovedOwner) {
+		t.Fatalf("staff send on a removed vessel: %v", err)
+	}
+	if st, err := svc.Thread(ctx, tid, staffView, vid); err != nil || len(st.Messages) == 0 || st.RemovedAt == nil {
+		t.Fatalf("staff still read a removed vessel's thread: %v", err)
+	}
+}
+
+func timelineHas(es []vessels.TimelineEntry, photoID uuid.UUID) bool {
+	for _, e := range es {
+		ps := e.Photos
+		if e.Message != nil {
+			ps = e.Message.Photos
+		}
+		for _, p := range ps {
+			if p.ID == photoID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func timelineKind(es []vessels.TimelineEntry, kind, titlePrefix string) bool {
+	for _, e := range es {
+		if e.Kind == kind && strings.HasPrefix(e.Title, titlePrefix) {
+			return true
+		}
+	}
+	return false
+}

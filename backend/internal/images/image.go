@@ -31,6 +31,13 @@ type Thumb struct {
 // Thumbnail decodes b (JPEG, PNG or WebP), applies a JPEG's EXIF orientation, scales the
 // longest side down to ThumbSide (never up) and encodes a JPEG. Pure.
 func Thumbnail(b []byte, contentType string) (Thumb, error) {
+	return Resize(b, contentType, ThumbSide, 85)
+}
+
+// Resize decodes b (JPEG, PNG or WebP), applies a JPEG's EXIF orientation, scales the
+// longest side down to longestSide (never up) and encodes a JPEG at quality. Width and
+// Height in the result are the ORIENTED size of the original. Pure.
+func Resize(b []byte, contentType string, longestSide, quality int) (Thumb, error) {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(b))
 	if err != nil {
 		return Thumb{}, err
@@ -45,19 +52,25 @@ func Thumbnail(b []byte, contentType string) (Thumb, error) {
 	if contentType == "image/jpeg" {
 		im = orient(im, exifOrientation(b))
 	}
+	if longestSide < 1 {
+		longestSide = ThumbSide
+	}
+	if quality < 1 || quality > 100 {
+		quality = 85
+	}
 	w, h := im.Bounds().Dx(), im.Bounds().Dy()
 	tw, th := w, h
-	if w > ThumbSide || h > ThumbSide {
+	if w > longestSide || h > longestSide {
 		if w >= h {
-			tw, th = ThumbSide, max(1, h*ThumbSide/w)
+			tw, th = longestSide, max(1, h*longestSide/w)
 		} else {
-			tw, th = max(1, w*ThumbSide/h), ThumbSide
+			tw, th = max(1, w*longestSide/h), longestSide
 		}
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, tw, th))
 	draw.CatmullRom.Scale(dst, dst.Bounds(), im, im.Bounds(), draw.Over, nil)
 	var out bytes.Buffer
-	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: 85}); err != nil {
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: quality}); err != nil {
 		return Thumb{}, err
 	}
 	return Thumb{JPEG: out.Bytes(), Width: w, Height: h}, nil

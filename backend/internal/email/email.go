@@ -10,6 +10,7 @@ package email
 import (
 	"bytes"
 	"html/template"
+	"strconv"
 	"strings"
 )
 
@@ -36,6 +37,16 @@ type Message struct {
 	Heading   string   // <h1>
 	Body      []string // paragraphs
 	Button    *Button  // optional CTA
+	Images    []Image  // inline photos, shown after the body (CID attachments of the email)
+}
+
+// Image is one inline photo. The email carries the bytes as an attachment with ContentID;
+// the HTML refers to it as src="cid:<ContentID>". Width is the display width in pixels
+// (0 = 536, the content width).
+type Image struct {
+	ContentID string
+	Alt       string
+	Width     int
 }
 
 // Render returns (htmlBody, textBody). The text body always includes the button URL so
@@ -46,6 +57,11 @@ func Render(m Message) (string, string) {
 	}
 	if m.Brand.Color == "" {
 		m.Brand.Color = DefaultBrand.Color
+	}
+	for i := range m.Images {
+		if m.Images[i].Width <= 0 || m.Images[i].Width > 536 {
+			m.Images[i].Width = 536
+		}
 	}
 
 	var html bytes.Buffer
@@ -64,6 +80,12 @@ func text(m Message) string {
 	}
 	for _, p := range m.Body {
 		b.WriteString(p + "\n\n")
+	}
+	switch n := len(m.Images); {
+	case n == 1:
+		b.WriteString("(1 photo attached)\n\n")
+	case n > 1:
+		b.WriteString("(" + strconv.Itoa(n) + " photos attached)\n\n")
 	}
 	if m.Button != nil {
 		b.WriteString(m.Button.Text + ": " + m.Button.URL + "\n")
@@ -89,6 +111,7 @@ var tmpl = template.Must(template.New("email").Parse(`<!DOCTYPE html>
 <tr><td style="padding:32px;">
 {{if .Heading}}<h1 style="margin:0 0 16px;font-size:21px;line-height:1.3;color:#0f172a;font-weight:700;">{{.Heading}}</h1>{{end}}
 {{range .Body}}<p style="margin:0 0 16px;color:#334155;font-size:15px;line-height:1.6;">{{.}}</p>{{end}}
+{{range .Images}}<p style="margin:0 0 16px;"><img src="cid:{{.ContentID}}" alt="{{.Alt}}" width="{{.Width}}" style="display:block;max-width:100%;height:auto;border-radius:8px;border:0;"></p>{{end}}
 {{if .Button}}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;">
 <tr><td style="border-radius:8px;background:{{.Brand.Color}};">
