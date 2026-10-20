@@ -171,6 +171,14 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Delete("/vessels/{id}/photos/{photoId}", si.DeleteVesselPhoto)
 			r.Get("/vessels/{id}/photos/{photoId}/image", server.handleVesselPhotoImage) // binary: hand-mounted
 			r.Put("/vessels/{id}/hero", si.SetVesselHero)
+			// The vessel conversation with this municipality + the vessel timeline (the owner).
+			r.Get("/vessels/{id}/messages", si.GetVesselThread)
+			r.Post("/vessels/{id}/messages", si.ReplyToVesselThread)
+			r.Post("/vessels/{id}/messages/read", si.MarkVesselThreadRead)
+			r.Get("/vessels/{id}/timeline", si.GetVesselTimeline)
+			// The inbox: every conversation the member has here.
+			r.Get("/me/inbox", si.ListMyInbox)
+			r.Get("/me/inbox/count", si.GetMyInboxCount)
 			r.Get("/insurance-policies/mine", si.ListMyInsurance)
 			r.Post("/insurance-policies", si.CreateInsurance)
 			r.Put("/insurance-policies/{id}", si.UpdateInsurance)
@@ -284,6 +292,14 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Patch("/admin/vessels/{id}/photos/{photoId}", si.UpdateAdminVesselPhoto)
 			r.Delete("/admin/vessels/{id}/photos/{photoId}", si.DeleteAdminVesselPhoto)
 			r.Get("/admin/vessels/{id}/photos/{photoId}/image", server.handleAdminVesselPhotoImage) // binary: hand-mounted
+			// The vessel conversation with the owner + the vessel timeline (admin).
+			r.Get("/admin/vessels/{id}/messages", si.GetAdminVesselThread)
+			r.Post("/admin/vessels/{id}/messages", si.SendAdminVesselMessage)
+			r.Post("/admin/vessels/{id}/messages/read", si.MarkAdminVesselThreadRead)
+			r.Get("/admin/vessels/{id}/timeline", si.GetAdminVesselTimeline)
+			// The admin inbox: every resident conversation here (no permission needed).
+			r.Get("/admin/inbox", si.ListAdminInbox)
+			r.Get("/admin/inbox/count", si.GetAdminInboxCount)
 
 			// Applicant profile-field schema configurator (admin).
 			r.Get("/admin/profile-fields", si.GetProfileSchema)

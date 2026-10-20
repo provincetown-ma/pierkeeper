@@ -11,12 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
-	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
 // walkItem is one row of GET /admin/activity, as the walk-through reads it.
@@ -447,21 +444,14 @@ func TestActivityFeedE2E(t *testing.T) {
 	}
 	check("photo removed", newest("vessel.photo_removed"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
 		"Boss Admin removed a photo of Sea Breeze II")
-	// The vessel conversation (the two vessel.message_* kinds). The service is driven here
-	// directly; the routes come with the inbox work.
-	bossID := e.ownerID
-	boatID := uuid.MustParse(boat.Id)
-	if _, err := e.vessels.SendFromStaff(ctx, e.tenantID, vessels.Actor{UserID: &bossID, Email: e.adminEmail}, boatID, "Your pennant is chafed.", nil, true); err != nil {
-		t.Fatalf("staff message: %v", err)
+	// The vessel conversation (the two vessel.message_* kinds), through the routes.
+	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/messages", obj("body", "Your pennant is chafed.", "asksReply", true)); r.StatusCode != 201 {
+		t.Fatalf("staff message: %d", r.StatusCode)
 	}
 	check("staff message", newest("vessel.message_from_staff"), "major", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
 		"Boss Admin sent a message about Sea Breeze II to Jane Doe and asked for a reply")
-	var janeIdentity uuid.UUID
-	if err := e.superPool.QueryRow(ctx, `SELECT identity_id FROM users WHERE id=$1`, jane).Scan(&janeIdentity); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.vessels.ReplyFromOwner(ctx, e.tenantID, janeIdentity, boatID, "Replaced it.", nil); err != nil {
-		t.Fatalf("owner message: %v", err)
+	if r := res.post("/api/v1/vessels/"+boat.Id+"/messages", obj("body", "Replaced it.")); r.StatusCode != 201 {
+		t.Fatalf("owner message: %d", r.StatusCode)
 	}
 	check("owner message", newest("vessel.message_from_owner"), "major", "resident", "Jane Doe", jane, "Jane Doe", "/admin/vessels/"+boat.Id,
 		"Jane Doe wrote about Sea Breeze II: “Replaced it.”")

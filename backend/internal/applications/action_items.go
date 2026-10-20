@@ -38,6 +38,7 @@ const (
 	ActionAssignNumber  = "assign_number"  // an active permit with no number
 	ActionPaymentFailed = "payment_failed" // a bank payment the bank returned
 	ActionAnnouncement  = "announcement"   // an unread message the municipality sent to customers
+	ActionVesselMessage = "vessel_message" // a vessel conversation: an unread message, or a question awaiting the owner
 )
 
 // renewalLeadDays is how early a renewal item appears before the term ends.
@@ -132,6 +133,21 @@ func (s *Service) ActionItemsForHolder(ctx context.Context, tenantID, userID uui
 			out = append(out, ActionItem{
 				Kind: ActionAnnouncement, Title: b.Subject, Detail: "Message from the harbormaster",
 				Href: "/account/messages/" + b.ID.String(), At: b.CreatedAt.Time,
+			})
+		}
+
+		threads, e := q.ListVesselThreadItemsForOwner(ctx, userID)
+		if e != nil {
+			return e
+		}
+		for _, th := range threads {
+			// A question stays under the bell until the owner replies, even once read.
+			if th.Unread == 0 && !th.AwaitingOwner {
+				continue
+			}
+			out = append(out, ActionItem{
+				Kind: ActionVesselMessage, Title: vesselItemTitle(th.VesselName, th.AwaitingOwner, int(th.Photos)),
+				Detail: "Message from the harbormaster", Href: "/account/vessels/" + th.VesselID.String(), At: th.LatestAt.Time,
 			})
 		}
 
@@ -233,6 +249,16 @@ func (s *Service) ActionItemsForAdmin(ctx context.Context, tenantID, adminUserID
 				Href:   "/admin/permits/" + key, At: u.LatestAt.Time,
 			})
 		}
+		vessels, e := q.ListUnreadVesselThreadsForAdmin(ctx, adminUserID)
+		if e != nil {
+			return e
+		}
+		for _, v := range vessels {
+			out = append(out, ActionItem{
+				Kind: ActionVesselMessage, Title: messagesTitle(v.OwnerName, int(v.Unread)),
+				Detail: "About " + v.VesselName, Href: "/admin/vessels/" + v.VesselID.String(), At: v.LatestAt.Time,
+			})
+		}
 		return nil
 	})
 	if err != nil {
@@ -294,4 +320,20 @@ func recordDetail(typeName, permitNumber string, appliedAt time.Time, appNumber 
 		return typeName + " permit " + permitNumber
 	}
 	return typeName + " application " + applicationReference(appliedAt, appNumber)
+}
+
+// vesselItemTitle is the owner's bell item for a vessel conversation: "The harbormaster asked
+// about Sea Breeze (1 photo)" when a reply is awaited, else "New message about Sea Breeze". Pure.
+func vesselItemTitle(vessel string, awaiting bool, photos int) string {
+	t := "New message about " + vessel
+	if awaiting {
+		t = "The harbormaster asked about " + vessel
+	}
+	switch {
+	case photos == 1:
+		t += " (1 photo)"
+	case photos > 1:
+		t += fmt.Sprintf(" (%d photos)", photos)
+	}
+	return t
 }

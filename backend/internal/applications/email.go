@@ -402,7 +402,13 @@ func (s *Service) sendRendered(ctx context.Context, tenantID uuid.UUID, to, subj
 // sendMessage sends one applicant email and records it. track=false for an email that carries
 // a single-use link (a claim link): the provider must not rewrite its links.
 func (s *Service) sendMessage(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta, track bool) {
+	s.sendMessageInline(ctx, tenantID, to, subject, m, meta, track, nil)
+}
+
+// sendMessageInline is sendMessage with inline images: the bytes go as CID attachments
+// (auth.Email.Inline) and m.Images refers to them by ContentID.
+func (s *Service) sendMessageInline(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta, track bool, inline []auth.InlineImage) {
 	htmlBody, textBody := email.Render(m)
-	id, _ := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track}) // best-effort
+	id, _ := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track, Inline: inline}) // best-effort
 	s.recordSentEmail(ctx, tenantID, id, to, subject, meta)
 }

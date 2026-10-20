@@ -1816,6 +1816,158 @@ paths:
         "401": { description: unauth }
         "403": { description: you do not hold that permission, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
+  /vessels/{id}/messages:
+    get:
+      operationId: getVesselThread
+      summary: The conversation about one of my vessels with this municipality (the owner)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: thread, content: { application/json: { schema: { $ref: "#/components/schemas/VesselThread" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found or removed }
+    post:
+      operationId: replyToVesselThread
+      summary: The owner writes about their vessel to this municipality (text and their own photos)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VesselMessageInput" }
+      responses:
+        "201": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/VesselMessage" } } } }
+        "400": { description: empty, too long, or a photo that cannot be sent, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found, removed, or not used at this municipality }
+        "409": { description: the owner has no account here, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /vessels/{id}/messages/read:
+    post:
+      operationId: markVesselThreadRead
+      summary: The owner has read the vessel's conversation up to now
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: marked read }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found or removed }
+  /vessels/{id}/timeline:
+    get:
+      operationId: getVesselTimeline
+      summary: The vessel's timeline at this municipality, oldest first (the owner)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: timeline, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TimelineEntry" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found or removed }
+  /admin/vessels/{id}/messages:
+    get:
+      operationId: getAdminVesselThread
+      summary: The conversation with the owner about a vessel used at this municipality (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: thread, content: { application/json: { schema: { $ref: "#/components/schemas/VesselThread" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality, or no municipality (apex) }
+    post:
+      operationId: sendAdminVesselMessage
+      summary: Send the owner a message about the vessel, with this municipality's photos (admin)
+      description: >
+        Every photo must be this municipality's harbormaster photo of THIS vessel; it becomes
+        shared with the owner. The owner is emailed (photos inline), sees a bell item and an
+        unread conversation.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminVesselMessageInput" }
+      responses:
+        "201": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/VesselMessage" } } } }
+        "400": { description: empty, too long, or a photo that cannot be sent, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality, or no municipality (apex) }
+        "409": { description: the owner has no account here, or removed the vessel, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/vessels/{id}/messages/read:
+    post:
+      operationId: markAdminVesselThreadRead
+      summary: This admin has read the vessel's conversation up to now (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: marked read }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality, or no municipality (apex) }
+  /admin/vessels/{id}/timeline:
+    get:
+      operationId: getAdminVesselTimeline
+      summary: The vessel's timeline at this municipality, oldest first (admin; private photos marked)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: timeline, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TimelineEntry" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality, or no municipality (apex) }
+  /me/inbox:
+    get:
+      operationId: listMyInbox
+      summary: Every conversation I have with this municipality (permits, vessels, announcements)
+      description: >
+        Unread first, then the newest. Pass `nextBefore` as `before` for the next page.
+      parameters:
+        - { in: query, name: kind, required: false, schema: { type: string, enum: [application, vessel, announcement] } }
+        - { in: query, name: vessel, required: false, schema: { type: string, format: uuid }, description: "a vessel: its thread and the applications for it" }
+        - { in: query, name: application, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: unread, required: false, schema: { type: boolean }, description: "true lists only unread conversations" }
+        - { in: query, name: q, required: false, schema: { type: string }, description: "text in the title, the last message or a name (at most 100 characters)" }
+        - { in: query, name: before, required: false, schema: { type: string }, description: "the next page cursor (nextBefore)" }
+        - { in: query, name: limit, required: false, schema: { type: integer, default: 50 }, description: "page size, 1 to 200" }
+      responses:
+        "200": { description: conversations, content: { application/json: { schema: { $ref: "#/components/schemas/InboxPage" } } } }
+        "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "404": { description: no municipality (apex) }
+  /me/inbox/count:
+    get:
+      operationId: getMyInboxCount
+      summary: How many of my conversations are unread (the menu badge)
+      responses:
+        "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/InboxCount" } } } }
+        "401": { description: not authenticated }
+        "404": { description: no municipality (apex) }
+  /admin/inbox:
+    get:
+      operationId: listAdminInbox
+      summary: Every resident conversation at this municipality (application and vessel threads; admin)
+      description: >
+        Unread (for THIS admin) first, then the newest. Pass `nextBefore` as `before` for the next page.
+      parameters:
+        - { in: query, name: kind, required: false, schema: { type: string, enum: [application, vessel] } }
+        - { in: query, name: person, required: false, schema: { type: string, format: uuid }, description: "a member: the resident of the conversation" }
+        - { in: query, name: vessel, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: unread, required: false, schema: { type: boolean } }
+        - { in: query, name: q, required: false, schema: { type: string }, description: "at most 100 characters" }
+        - { in: query, name: before, required: false, schema: { type: string } }
+        - { in: query, name: limit, required: false, schema: { type: integer, default: 50 } }
+      responses:
+        "200": { description: conversations, content: { application/json: { schema: { $ref: "#/components/schemas/InboxPage" } } } }
+        "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no municipality (apex) }
+  /admin/inbox/count:
+    get:
+      operationId: getAdminInboxCount
+      summary: How many conversations are unread for this admin (the menu badge)
+      responses:
+        "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/InboxCount" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no municipality (apex) }
   /me/messages:
     get:
       operationId: listMyMessages
@@ -2762,6 +2914,97 @@ components:
         isHero: { type: boolean, description: "the owner's profile photo of the vessel" }
         municipalityName: { type: string, nullable: true, description: "set on a harbormaster photo" }
         uploadedByName: { type: string, nullable: true, description: "harbormaster reads only" }
+    VesselMessageInput:
+      type: object
+      properties:
+        body: { type: string, maxLength: 5000, description: "may be empty when photos are attached" }
+        photoIds: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "the owner's own photos of this vessel, uploaded first" }
+    AdminVesselMessageInput:
+      type: object
+      properties:
+        body: { type: string, maxLength: 5000, description: "may be empty when photos are attached" }
+        photoIds: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "this municipality's photos of this vessel, uploaded first (shared=false); they become shared with the owner" }
+        asksReply: { type: boolean, description: "ask the owner to reply: the bell item stays until they do" }
+    VesselMessage:
+      type: object
+      required: [id, authorRole, authorName, body, asksReply, createdAt, unread, photos]
+      description: "One entry of a vessel conversation. Photo images: /api/v1/vessels/{vesselId}/photos/{id}/image (owner) or /api/v1/admin/vessels/{vesselId}/photos/{id}/image (admin), with ?size=thumb."
+      properties:
+        id: { type: string, format: uuid }
+        authorRole: { type: string, enum: [staff, owner, system] }
+        authorUserId: { type: string, format: uuid, nullable: true, description: "the author's membership here" }
+        authorName: { type: string }
+        body: { type: string }
+        asksReply: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        unread: { type: boolean, description: "from the other side, newer than the viewer's read" }
+        photos: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" }, description: "only the photos the viewer may see" }
+    VesselThread:
+      type: object
+      required: [vesselId, vesselName, ownerName, awaitingOwner, canSend, messages]
+      properties:
+        id: { type: string, format: uuid, nullable: true, description: "null until the first message" }
+        vesselId: { type: string, format: uuid }
+        vesselName: { type: string }
+        ownerMemberId: { type: string, format: uuid, nullable: true, description: "the owner's membership here; null = no account here" }
+        ownerName: { type: string }
+        removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel" }
+        awaitingOwner: { type: boolean, description: "the last staff message asked for a reply and the owner has not replied" }
+        readAt: { type: string, format: date-time, nullable: true, description: "the viewer's last read" }
+        canSend: { type: boolean, description: "the viewer can write now" }
+        cannotSendReason: { type: string, nullable: true, description: "why not, in words" }
+        messages: { type: array, items: { $ref: "#/components/schemas/VesselMessage" }, description: "oldest first" }
+    TimelineEntry:
+      type: object
+      required: [at, kind]
+      description: "One line of the vessel timeline. kind decides which fields are set."
+      properties:
+        at: { type: string, format: date-time }
+        kind: { type: string, enum: [message, photos, application, permit] }
+        message: { $ref: "#/components/schemas/VesselMessage" }
+        photos: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" }, description: "kind=photos: the photos added outside a message (admin: private ones have sharedWithOwner false)" }
+        photosSource: { type: string, enum: [owner, harbormaster], description: "kind=photos" }
+        uploadedBy: { type: string, description: "kind=photos: the uploader (admin view)" }
+        event: { type: string, enum: [applied, granted, renewed, revoked, expired], description: "kind=application|permit" }
+        title: { type: string, description: "kind=application|permit: the sentence" }
+        link: { type: string, description: "kind=application|permit: the viewer's own record URL" }
+        applicationId: { type: string, format: uuid }
+        permitId: { type: string, format: uuid }
+        permitNumber: { type: string }
+        typeName: { type: string }
+        reference: { type: string }
+    Conversation:
+      type: object
+      required: [kind, id, title, lastAt, lastSnippet, lastFromRole, lastFromName, unread, needsReply, link]
+      description: "One conversation of the inbox: an application thread, a vessel thread, or an announcement."
+      properties:
+        kind: { type: string, enum: [application, vessel, announcement] }
+        id: { type: string, format: uuid, description: "the application id, the vessel id, or the broadcast id" }
+        title: { type: string, description: "\"Mooring permit · 2026-0004\", the vessel name, or the announcement subject" }
+        lastAt: { type: string, format: date-time }
+        lastSnippet: { type: string, description: "the last message, at most 140 characters" }
+        lastFromRole: { type: string, enum: [staff, resident, system] }
+        lastFromName: { type: string }
+        unread: { type: boolean, description: "the other side wrote after the viewer's read (always false for a super-admin with no membership here)" }
+        needsReply: { type: boolean, description: "awaiting the viewer" }
+        link: { type: string, description: "the viewer's own URL (personal or admin)" }
+        vesselId: { type: string, format: uuid, nullable: true }
+        vesselName: { type: string, nullable: true }
+        applicationId: { type: string, format: uuid, nullable: true }
+        permitNumber: { type: string, nullable: true }
+        counterpartUserId: { type: string, format: uuid, nullable: true, description: "admin view: the resident's membership" }
+        counterpartName: { type: string, nullable: true, description: "admin view: the resident" }
+    InboxPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Conversation" } }
+        nextBefore: { type: string, nullable: true, description: "pass as `before` for the next page; absent on the last page" }
+    InboxCount:
+      type: object
+      required: [unread]
+      properties:
+        unread: { type: integer, description: "unread conversations" }
     VesselPhotoUpdate:
       type: object
       properties:
@@ -3696,7 +3939,7 @@ components:
       required: [kind, title, detail, href, at]
       description: "One thing to act on. Derived from the data that records it, so it clears when the person acts."
       properties:
-        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement] }
+        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement, vessel_message] }
         title: { type: string, description: "one plain sentence: what to do" }
         detail: { type: string, description: "which record" }
         href: { type: string, description: "where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin)" }

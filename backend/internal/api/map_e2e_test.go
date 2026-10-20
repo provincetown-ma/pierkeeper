@@ -47,7 +47,6 @@ type mapEnv struct {
 	fakeStripe *finance.FakeProvider // the finance e2e flips its account flags
 	finance    *finance.Service      // the finance e2e runs the bank-failure sweep
 	messaging  *messaging.Service    // the messages e2e sends deliveries itself
-	vessels    *vessels.Service      // the feed e2e drives the vessel conversation
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -131,6 +130,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	financesvc.SetRefundNotifier(appsvc.SendRefundEmail)
 	appsvc.SetClaimLinker(authsvc.ClaimLink)
 	financesvc.SetBankFailureNotifier(appsvc.SendBankPaymentFailedEmails)
+	vesselsvc.SetChatNotifier(appsvc)
 	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, "test-webhook-secret", "stripe-test-secret")
 	srv.SetStripePublishableKey("pk_test_platform")
 	// No messaging worker in tests: a test sends deliveries itself with DeliverPending.
@@ -157,7 +157,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, vessels: vesselsvc}
+	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

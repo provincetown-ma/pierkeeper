@@ -317,16 +317,35 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if len(inbox) != 0 {
 		t.Fatalf("a photo is no longer an announcement: %+v", inbox)
 	}
-	var bell struct {
-		Items []struct {
-			Kind string `json:"kind"`
-		} `json:"items"`
+	// The system entry also emails the owner: the photo inline (CID), "View the photos".
+	var sharedMail []string
+	for _, m := range e.mail.to(boaterEmail) {
+		if strings.Contains(m.Subject, "shared a photo of Lil Yak") {
+			if len(m.Inline) != 1 || m.Inline[0].ContentID != "p1" || m.Inline[0].ContentType != "image/jpeg" || len(m.Inline[0].Data) == 0 {
+				t.Fatalf("photos_shared inline: %+v", m.Inline)
+			}
+			if !strings.Contains(m.HTMLBody, `src="cid:p1"`) || !strings.Contains(m.HTMLBody, "/account/vessels/"+kayakV.Id) {
+				t.Fatalf("photos_shared html: %s", m.HTMLBody)
+			}
+			sharedMail = append(sharedMail, m.Subject)
+		}
 	}
+	if len(sharedMail) != 1 || sharedMail[0] != "Provincetown harbormaster shared a photo of Lil Yak" {
+		t.Fatalf("photos_shared emails: %v", sharedMail)
+	}
+	var vesselMails int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM email_messages WHERE kind='vessel_message' AND recipient_user_id=$1`, boaterID).Scan(&vesselMails); err != nil || vesselMails != 1 {
+		t.Fatalf("photos_shared email recorded: %d %v", vesselMails, err)
+	}
+	var bell bellJSON
 	decode(t, boater.get("/api/v1/me/action-items"), &bell)
 	for _, it := range bell.Items {
 		if it.Kind == "announcement" {
 			t.Fatalf("no announcement for a photo: %+v", bell)
 		}
+	}
+	if title, ok := bell.find("vessel_message", "/account/vessels/"+kayakV.Id); !ok || title != "New message about Lil Yak (1 photo)" {
+		t.Fatalf("the shared photo is a vessel_message bell item: %+v", bell)
 	}
 	var sentRows int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='broadcast.sent' AND tenant_id=$1`, e.tenantID).Scan(&sentRows); err != nil || sentRows != 0 {

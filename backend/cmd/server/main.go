@@ -125,6 +125,9 @@ func main() {
 	// A bank payment that counted as paid and was then returned by the bank emails the
 	// holder (the fee is owed again) and the harbormasters. After the commit, once.
 	financesvc.SetBankFailureNotifier(appsvc.SendBankPaymentFailedEmails)
+	// The vessel conversation emails: the owner (photos inline) and the active admins. After
+	// the commit, best-effort.
+	vesselsvc.SetChatNotifier(appsvc)
 	// Fill the card (brand + last four) of card payments taken before it was recorded.
 	go financesvc.BackfillPaymentCards(context.Background())
 

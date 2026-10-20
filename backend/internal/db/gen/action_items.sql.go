@@ -213,6 +213,113 @@ func (q *Queries) ListUnreadThreadsForApplicant(ctx context.Context, userID uuid
 	return items, nil
 }
 
+const listUnreadVesselThreadsForAdmin = `-- name: ListUnreadVesselThreadsForAdmin :many
+SELECT th.vessel_id, v.name AS vessel_name,
+       COALESCE(NULLIF(i.display_name, ''), u.email)::text AS owner_name,
+       max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
+FROM vessel_threads th
+JOIN vessels v ON v.id = th.vessel_id
+JOIN users u ON u.id = th.owner_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+JOIN vessel_messages m ON m.thread_id = th.id AND m.author_role = 'owner'
+LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = $1
+WHERE r.read_at IS NULL OR m.created_at > r.read_at
+GROUP BY th.vessel_id, v.name, i.display_name, u.email
+`
+
+type ListUnreadVesselThreadsForAdminRow struct {
+	VesselID   uuid.UUID          `json:"vessel_id"`
+	VesselName string             `json:"vessel_name"`
+	OwnerName  string             `json:"owner_name"`
+	LatestAt   pgtype.Timestamptz `json:"latest_at"`
+	Unread     int32              `json:"unread"`
+}
+
+// Vessel threads with an owner message newer than this admin's last read.
+func (q *Queries) ListUnreadVesselThreadsForAdmin(ctx context.Context, userID uuid.UUID) ([]ListUnreadVesselThreadsForAdminRow, error) {
+	rows, err := q.db.Query(ctx, listUnreadVesselThreadsForAdmin, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnreadVesselThreadsForAdminRow
+	for rows.Next() {
+		var i ListUnreadVesselThreadsForAdminRow
+		if err := rows.Scan(
+			&i.VesselID,
+			&i.VesselName,
+			&i.OwnerName,
+			&i.LatestAt,
+			&i.Unread,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listVesselThreadItemsForOwner = `-- name: ListVesselThreadItemsForOwner :many
+SELECT th.vessel_id, v.name AS vessel_name, th.awaiting_owner,
+       lm.created_at AS latest_at, lm.photos,
+       (SELECT count(*) FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+          AND (r.read_at IS NULL OR m2.created_at > r.read_at))::int AS unread
+FROM vessel_threads th
+JOIN vessels v ON v.id = th.vessel_id
+JOIN LATERAL (
+    SELECT m.created_at,
+           (SELECT count(*) FROM vessel_message_photos mp JOIN vessel_photos p ON p.id = mp.photo_id
+            WHERE mp.message_id = m.id AND (p.source = 'owner' OR p.shared_with_owner))::int AS photos
+    FROM vessel_messages m WHERE m.thread_id = th.id AND m.author_role IN ('staff', 'system')
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+) lm ON true
+LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = $1
+WHERE th.owner_user_id = $1 AND v.removed_at IS NULL
+`
+
+type ListVesselThreadItemsForOwnerRow struct {
+	VesselID      uuid.UUID          `json:"vessel_id"`
+	VesselName    string             `json:"vessel_name"`
+	AwaitingOwner bool               `json:"awaiting_owner"`
+	LatestAt      pgtype.Timestamptz `json:"latest_at"`
+	Photos        int32              `json:"photos"`
+	Unread        int32              `json:"unread"`
+}
+
+// The member's vessel threads (not of a removed vessel) with the staff/system messages newer than
+// their read, whether the harbormaster waits for a reply, and the latest staff/system message
+// (its time and its photos the owner can see). The caller keeps a thread that is unread OR
+// awaiting the owner: a question stays under the bell until the owner replies.
+func (q *Queries) ListVesselThreadItemsForOwner(ctx context.Context, userID uuid.UUID) ([]ListVesselThreadItemsForOwnerRow, error) {
+	rows, err := q.db.Query(ctx, listVesselThreadItemsForOwner, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVesselThreadItemsForOwnerRow
+	for rows.Next() {
+		var i ListVesselThreadItemsForOwnerRow
+		if err := rows.Scan(
+			&i.VesselID,
+			&i.VesselName,
+			&i.AwaitingOwner,
+			&i.LatestAt,
+			&i.Photos,
+			&i.Unread,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markApplicationRead = `-- name: MarkApplicationRead :exec
 
 INSERT INTO application_message_reads (tenant_id, user_id, application_id, read_at)

@@ -59,3 +59,38 @@ SELECT pm.id, pt.name AS permit_type_name, pm.created_at
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 WHERE pm.status = 'active' AND pm.permit_number = '' AND pm.application_id IS NULL;
+
+-- name: ListVesselThreadItemsForOwner :many
+-- The member's vessel threads (not of a removed vessel) with the staff/system messages newer than
+-- their read, whether the harbormaster waits for a reply, and the latest staff/system message
+-- (its time and its photos the owner can see). The caller keeps a thread that is unread OR
+-- awaiting the owner: a question stays under the bell until the owner replies.
+SELECT th.vessel_id, v.name AS vessel_name, th.awaiting_owner,
+       lm.created_at AS latest_at, lm.photos,
+       (SELECT count(*) FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+          AND (r.read_at IS NULL OR m2.created_at > r.read_at))::int AS unread
+FROM vessel_threads th
+JOIN vessels v ON v.id = th.vessel_id
+JOIN LATERAL (
+    SELECT m.created_at,
+           (SELECT count(*) FROM vessel_message_photos mp JOIN vessel_photos p ON p.id = mp.photo_id
+            WHERE mp.message_id = m.id AND (p.source = 'owner' OR p.shared_with_owner))::int AS photos
+    FROM vessel_messages m WHERE m.thread_id = th.id AND m.author_role IN ('staff', 'system')
+    ORDER BY m.created_at DESC, m.id DESC LIMIT 1
+) lm ON true
+LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
+WHERE th.owner_user_id = sqlc.arg(user_id) AND v.removed_at IS NULL;
+
+-- name: ListUnreadVesselThreadsForAdmin :many
+-- Vessel threads with an owner message newer than this admin's last read.
+SELECT th.vessel_id, v.name AS vessel_name,
+       COALESCE(NULLIF(i.display_name, ''), u.email)::text AS owner_name,
+       max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
+FROM vessel_threads th
+JOIN vessels v ON v.id = th.vessel_id
+JOIN users u ON u.id = th.owner_user_id
+LEFT JOIN identities i ON i.id = u.identity_id
+JOIN vessel_messages m ON m.thread_id = th.id AND m.author_role = 'owner'
+LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
+WHERE r.read_at IS NULL OR m.created_at > r.read_at
+GROUP BY th.vessel_id, v.name, i.display_name, u.email;
