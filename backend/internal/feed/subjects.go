@@ -112,6 +112,17 @@ func Or(s, fallback string) string {
 	return s
 }
 
+// PublicStaffName is a staff member's name as a resident may read it: the display name only.
+// An empty name, or one that holds an email address, becomes "The harbormaster", so a
+// resident never sees a staff member's email address. Pure.
+func PublicStaffName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.Contains(name, "@") {
+		return "The harbormaster"
+	}
+	return name
+}
+
 // Application is what a feed row says about an application.
 type Application struct {
 	ID           uuid.UUID

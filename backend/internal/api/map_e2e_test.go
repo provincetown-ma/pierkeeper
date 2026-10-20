@@ -47,6 +47,7 @@ type mapEnv struct {
 	fakeStripe *finance.FakeProvider // the finance e2e flips its account flags
 	finance    *finance.Service      // the finance e2e runs the bank-failure sweep
 	messaging  *messaging.Service    // the messages e2e sends deliveries itself
+	vessels    *vessels.Service      // the conversation emails run after the commit (WaitChatEmails)
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -114,7 +115,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	vesselsvc := vessels.NewService(store)
 	profilesvc := profile.NewService(store)
-	mail := &captureMailer{}
+	mail := &captureMailer{wait: vesselsvc.WaitChatEmails}
 
 	// Async ingest: a shared filesystem-staged ingest service + a real background worker, so the
 	// sonar e2e drives the true async path (upload → enqueue → worker windows it → poll job).
@@ -157,7 +158,9 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &mapEnv{addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
+	// Registered last, so it runs first: no email goroutine outlives the server or the pools.
+	t.Cleanup(vesselsvc.WaitChatEmails)
+	return &mapEnv{vessels: vesselsvc, addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

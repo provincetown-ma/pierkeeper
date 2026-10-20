@@ -87,13 +87,13 @@ func (s *Server) GetMyInboxCount(ctx context.Context, _ GetMyInboxCountRequestOb
 		return GetMyInboxCount401Response{}, nil
 	}
 	if !id.IsTenantMember() {
-		return GetMyInboxCount200JSONResponse{Unread: 0}, nil
+		return GetMyInboxCount200JSONResponse{}, nil
 	}
 	n, err := s.inbox.UnreadForMember(ctx, t.ID, id.MembershipID)
 	if err != nil {
 		return nil, err
 	}
-	return GetMyInboxCount200JSONResponse{Unread: n}, nil
+	return GetMyInboxCount200JSONResponse{Unread: n.Unread, Capped: n.Capped}, nil
 }
 
 // adminMember is the admin's membership here; nil for a platform super-admin with none.
@@ -147,5 +147,5 @@ func (s *Server) GetAdminInboxCount(ctx context.Context, _ GetAdminInboxCountReq
 	if err != nil {
 		return nil, err
 	}
-	return GetAdminInboxCount200JSONResponse{Unread: n}, nil
+	return GetAdminInboxCount200JSONResponse{Unread: n.Unread, Capped: n.Capped}, nil
 }

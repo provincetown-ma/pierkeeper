@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -18,8 +19,9 @@ import (
 
 type Service struct {
 	store      *db.Store
-	blob       storage.Store // where photo bytes live; nil until SetBlob (the photo routes then refuse)
-	chatNotify ChatNotifier  // emails a vessel conversation (the owner, the admins); nil = no emails
+	blob       storage.Store  // where photo bytes live; nil until SetBlob (the photo routes then refuse)
+	chatNotify ChatNotifier   // emails a vessel conversation (the owner, the admins); nil = no emails
+	chatWG     sync.WaitGroup // the email work started after a commit (see goChat)
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }

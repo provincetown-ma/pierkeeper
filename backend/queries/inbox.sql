@@ -155,3 +155,43 @@ WHERE (sqlc.narg(kind)::text IS NULL OR x.kind = sqlc.narg(kind)::text)
        OR (x.unread, x.last_at, x.id) < (sqlc.narg(before_unread)::bool, sqlc.narg(before_at)::timestamptz, sqlc.narg(before_id)::uuid))
 ORDER BY x.unread DESC, x.last_at DESC, x.id DESC
 LIMIT sqlc.arg(row_limit);
+
+-- name: CountUnreadInboxForMember :one
+-- The member's unread conversations: the same unread rules as ListInboxForMember, with no
+-- body, search or sort. Counted up to 1001 rows in a subquery: the service reports at most
+-- 1000 and says "capped" when there are more.
+SELECT count(*)::int AS unread FROM (
+  SELECT 1 FROM permit_applications a
+  LEFT JOIN application_message_reads r ON r.application_id = a.id AND r.user_id = sqlc.arg(user_id)
+  WHERE a.user_id = sqlc.arg(user_id)
+    AND EXISTS (SELECT 1 FROM application_messages m2 WHERE m2.application_id = a.id AND m2.author_role = 'hm'
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  UNION ALL
+  SELECT 1 FROM vessel_threads th
+  JOIN vessels v ON v.id = th.vessel_id
+  LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(user_id)
+  WHERE th.owner_user_id = sqlc.arg(user_id) AND v.removed_at IS NULL
+    AND EXISTS (SELECT 1 FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  UNION ALL
+  SELECT 1 FROM broadcast_recipients br
+  WHERE br.user_id = sqlc.arg(user_id) AND br.read_at IS NULL
+    AND EXISTS (SELECT 1 FROM broadcast_deliveries d WHERE d.recipient_id = br.id AND d.channel = 'in_app')
+  LIMIT 1001
+) x;
+
+-- name: CountUnreadInboxForAdmin :one
+-- The conversations unread for this admin: the same unread rules as ListInboxForAdmin, with
+-- no body, search or sort. Counted up to 1001 rows (see CountUnreadInboxForMember).
+SELECT count(*)::int AS unread FROM (
+  SELECT 1 FROM permit_applications a
+  LEFT JOIN application_message_reads r ON r.application_id = a.id AND r.user_id = sqlc.arg(admin_id)
+  WHERE EXISTS (SELECT 1 FROM application_messages m2 WHERE m2.application_id = a.id AND m2.author_role = 'applicant'
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  UNION ALL
+  SELECT 1 FROM vessel_threads th
+  LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = sqlc.arg(admin_id)
+  WHERE EXISTS (SELECT 1 FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role = 'owner'
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  LIMIT 1001
+) x;

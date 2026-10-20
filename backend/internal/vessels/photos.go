@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
+	"strconv"
 	"strings"
 	"time"
 
@@ -138,6 +140,10 @@ func photoKeys(vesselID, photoID uuid.UUID) (string, string) {
 	return base, base + ".thumb.jpg"
 }
 
+// emailKey is the storage key of a photo's email rendition (a JPEG of at most
+// InlinePhotoSide px, made at upload): "vessel-photos/<vesselId>/<photoId>.email.jpg". Pure.
+func emailKey(storageKey string) string { return storageKey + ".email.jpg" }
+
 func strPtr(s string) *string { return &s }
 
 func strOr(p *string, fallback string) string {
@@ -147,8 +153,10 @@ func strOr(p *string, fallback string) string {
 	return fallback
 }
 
-// storeAndInsert puts the original and the thumbnail, then inserts the row with q. A failed
-// insert deletes both objects (best-effort). p carries the source, the uploader and sharing.
+// storeAndInsert puts the original, the thumbnail and the email rendition, then inserts the
+// row with q. A failed insert deletes the objects (best-effort). p carries the source, the
+// uploader and sharing. The email rendition is best-effort: an email without it resizes the
+// original (see emailImage).
 func (s *Service) storeAndInsert(ctx context.Context, q *gen.Queries, vesselID uuid.UUID, u PhotoUpload, p gen.InsertVesselPhotoParams) (uuid.UUID, error) {
 	if s.blob == nil {
 		return uuid.Nil, ErrNoPhotoStore
@@ -173,6 +181,12 @@ func (s *Service) storeAndInsert(ctx context.Context, q *gen.Queries, vesselID u
 		_ = s.blob.Delete(ctx, key)
 		return uuid.Nil, err
 	}
+	ekey := emailKey(key)
+	if em, err := images.Resize(u.Data, ct, InlinePhotoSide, InlinePhotoQuality); err != nil {
+		slog.Warn("vessel photo: email rendition", "photo", id, "err", err)
+	} else if err := s.blob.Put(ctx, ekey, bytes.NewReader(em.JPEG), int64(len(em.JPEG))); err != nil {
+		slog.Warn("vessel photo: email rendition", "photo", id, "err", err)
+	}
 	p.ID = id
 	p.VesselID = vesselID
 	p.StorageKey, p.ThumbStorageKey = key, tkey
@@ -180,8 +194,7 @@ func (s *Service) storeAndInsert(ctx context.Context, q *gen.Queries, vesselID u
 	p.Width, p.Height = int32(th.Width), int32(th.Height)
 	p.Caption = strings.TrimSpace(u.Caption)
 	if _, err := q.InsertVesselPhoto(ctx, p); err != nil {
-		_ = s.blob.Delete(ctx, key)
-		_ = s.blob.Delete(ctx, tkey)
+		s.deleteObjects(ctx, key, tkey)
 		return uuid.Nil, err
 	}
 	return id, nil
@@ -358,11 +371,19 @@ func (s *Service) deletePhotoRow(ctx context.Context, q *gen.Queries, photoID uu
 	if err != nil {
 		return err
 	}
-	if s.blob != nil {
-		_ = s.blob.Delete(ctx, keys.StorageKey)
-		_ = s.blob.Delete(ctx, keys.ThumbStorageKey)
-	}
+	s.deleteObjects(ctx, keys.StorageKey, keys.ThumbStorageKey)
 	return nil
+}
+
+// deleteObjects deletes a photo's original, its thumbnail and its email rendition
+// (best-effort: an orphan object is harmless).
+func (s *Service) deleteObjects(ctx context.Context, key, thumbKey string) {
+	if s.blob == nil {
+		return
+	}
+	_ = s.blob.Delete(ctx, key)
+	_ = s.blob.Delete(ctx, thumbKey)
+	_ = s.blob.Delete(ctx, emailKey(key))
 }
 
 // SetHero sets (or clears, nil) the owner's profile photo. The photo must be visible to the owner.
@@ -473,6 +494,94 @@ func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Ac
 	})
 	if err != nil {
 		return Photo{}, err
+	}
+	s.sendOwnerEmail(ctx, tid, pending)
+	return out, nil
+}
+
+// MaxBatchPhotos is the most photos one batch upload adds.
+const MaxBatchPhotos = 10
+
+// ErrTooManyBatchPhotos: a batch upload has more than MaxBatchPhotos files.
+var ErrTooManyBatchPhotos = errors.New("too many photos in one upload")
+
+// photosAddedSentence is the feed sentence of a batch upload. Pure.
+func photosAddedSentence(vessel string, n int, shared bool) string {
+	s := "added a photo of " + vessel
+	if n != 1 {
+		s = "added " + strconv.Itoa(n) + " photos of " + vessel
+	}
+	if !shared {
+		s += " (not shared with the owner)"
+	}
+	return s
+}
+
+// AddPhotosForTenant adds up to MaxBatchPhotos harbormaster photos in ONE tenant tx: one audit
+// row and one feed row for the batch and, when they are shared, ONE system entry in the owner's
+// thread ("The harbormaster shared N photos.") and ONE owner email with them inline. Any
+// refusal adds none (the objects already stored are deleted, best-effort).
+func (s *Service) AddPhotosForTenant(ctx context.Context, tid uuid.UUID, actor Actor, vesselID uuid.UUID, uploads []PhotoUpload, shared bool) ([]Photo, error) {
+	if len(uploads) == 0 {
+		return nil, ErrPhotoUnsupported
+	}
+	if len(uploads) > MaxBatchPhotos {
+		return nil, ErrTooManyBatchPhotos
+	}
+	for _, u := range uploads {
+		if err := checkUpload(u); err != nil {
+			return nil, err
+		}
+	}
+	var out []Photo
+	var pending *pendingEmail
+	var stored []string // original keys, to delete when the tx fails
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		v, e := s.tenantVessel(ctx, q, vesselID)
+		if e != nil {
+			return e
+		}
+		n, e := q.CountVesselPhotos(ctx, gen.CountVesselPhotosParams{VesselID: vesselID, Source: SourceHarbormaster, TenantID: pgUUID(tid)})
+		if e != nil {
+			return e
+		}
+		if n+int64(len(uploads)) > MaxPhotosPerSource {
+			return ErrTooManyPhotos
+		}
+		ids := make([]uuid.UUID, 0, len(uploads))
+		for _, u := range uploads {
+			u.Shared = shared
+			id, e := s.storeAndInsert(ctx, q, vesselID, u, gen.InsertVesselPhotoParams{
+				Source: SourceHarbormaster, TenantID: pgUUID(tid), UploaderUserID: toPgUUID(actor.UserID), SharedWithOwner: shared,
+			})
+			if e != nil {
+				return e
+			}
+			key, _ := photoKeys(vesselID, id)
+			stored = append(stored, key)
+			ids = append(ids, id)
+		}
+		caption := ""
+		if len(uploads) > 0 {
+			caption = strings.TrimSpace(uploads[0].Caption)
+		}
+		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoIds": ids, "count": len(ids), "shared": shared, "caption": caption}
+		if e := s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.add", "vessel.photo_added", photosAddedSentence(v.Name, len(ids), shared), detail); e != nil {
+			return e
+		}
+		if shared {
+			if pending, e = s.systemPhotosShared(ctx, q, tid, actor, v, ids); e != nil {
+				return e
+			}
+		}
+		out, e = messagePhotosTx(ctx, q, ViewerTenant(tid), v, ids, func(Photo) bool { return true })
+		return e
+	})
+	if err != nil {
+		for _, key := range stored {
+			s.deleteObjects(ctx, key, key+".thumb.jpg")
+		}
+		return nil, err
 	}
 	s.sendOwnerEmail(ctx, tid, pending)
 	return out, nil

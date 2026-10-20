@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
 func TestCursorRoundTrip(t *testing.T) {
@@ -86,5 +88,32 @@ func TestWords(t *testing.T) {
 	}
 	if fromName(FromStaff, "") != "The harbormaster" || fromName(FromStaff, "Boss") != "Boss" || fromName(FromSystem, "Boss") != "Harbor Master" {
 		t.Fatal("fromName")
+	}
+}
+
+func TestCapCount(t *testing.T) {
+	if c := capCount(0); c.Unread != 0 || c.Capped {
+		t.Fatalf("0: %+v", c)
+	}
+	if c := capCount(CountCap); c.Unread != CountCap || c.Capped {
+		t.Fatalf("at the cap: %+v", c)
+	}
+	if c := capCount(CountCap + 1); c.Unread != CountCap || !c.Capped {
+		t.Fatalf("over the cap: %+v", c)
+	}
+}
+
+// TestMemberRowStaffName: a resident reads a staff display name, never an email address.
+func TestMemberRowStaffName(t *testing.T) {
+	for _, c := range []struct{ role, name, want string }{
+		{"hm", "boss@ptown.test", "The harbormaster"},
+		{"staff", "Boss Admin", "Boss Admin"},
+		{"staff", "", "The harbormaster"},
+		{"owner", "Jane", "Jane"},
+	} {
+		got := memberRow(gen.ListInboxForMemberRow{Kind: KindVessel, LastRole: c.role, LastName: c.name})
+		if got.LastFromName != c.want {
+			t.Fatalf("%s %q: %q", c.role, c.name, got.LastFromName)
+		}
 	}
 }

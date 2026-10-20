@@ -49,17 +49,31 @@ func TestTimelineVisibleTo(t *testing.T) {
 		t.Fatalf("another municipality: %+v", got.Photos)
 	}
 
-	// A staff-only record is hidden from the owner, shown to staff.
-	rec := TimelineEntry{Kind: TimelinePermit, Title: "x", StaffOnly: true}
-	if _, ok := timelineVisibleTo(ViewerOwner(), rec); ok {
-		t.Fatal("a staff-only entry must be hidden from the owner")
-	}
-	if _, ok := timelineVisibleTo(ViewerTenant(ptown), rec); !ok {
-		t.Fatal("staff see a staff-only entry")
-	}
-	rec.StaffOnly = false
+	// A record entry is shown to both sides.
+	rec := TimelineEntry{Kind: TimelinePermit, Title: "x"}
 	if _, ok := timelineVisibleTo(ViewerOwner(), rec); !ok {
 		t.Fatal("a record entry is shown to the owner")
+	}
+	if _, ok := timelineVisibleTo(ViewerTenant(ptown), rec); !ok {
+		t.Fatal("a record entry is shown to staff")
+	}
+}
+
+func TestOwnerFacing(t *testing.T) {
+	staffID := uuid.New()
+	for _, c := range []struct{ role, name, want string }{
+		{AuthorStaff, "Boss Admin", "Boss Admin"},
+		{AuthorStaff, "boss@ptown.test", "The harbormaster"},
+		{AuthorSystem, "", "The harbormaster"},
+		{AuthorOwner, "owner@x.test", "owner@x.test"},
+	} {
+		m := ownerFacing(VesselMessage{AuthorRole: c.role, AuthorName: c.name, AuthorUserID: &staffID})
+		if m.AuthorName != c.want {
+			t.Fatalf("%s %q: %q", c.role, c.name, m.AuthorName)
+		}
+		if (c.role == AuthorOwner) != (m.AuthorUserID != nil) {
+			t.Fatalf("%s: the author id is for owner messages only: %v", c.role, m.AuthorUserID)
+		}
 	}
 }
 

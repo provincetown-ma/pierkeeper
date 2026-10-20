@@ -3386,9 +3386,12 @@ type HolderOwed struct {
 	OwedCents    int                `json:"owedCents"`
 }
 
-// InboxCount defines model for InboxCount.
+// InboxCount The number of unread conversations. The server counts at most 1000: when there are more, unread is 1000 and capped is true (show "1000+").
 type InboxCount struct {
-	// Unread unread conversations
+	// Capped true when there are more than 1000 unread conversations (unread is then 1000)
+	Capped bool `json:"capped"`
+
+	// Unread unread conversations, at most 1000
 	Unread int `json:"unread"`
 }
 
@@ -5454,7 +5457,9 @@ type ListAdminInboxParams struct {
 	Unread *bool               `form:"unread,omitempty" json:"unread,omitempty"`
 
 	// Q at most 100 characters
-	Q      *string `form:"q,omitempty" json:"q,omitempty"`
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Before the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order.
 	Before *string `form:"before,omitempty" json:"before,omitempty"`
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 }
@@ -5642,7 +5647,7 @@ type ListMyInboxParams struct {
 	// Q text in the title, the last message or a name (at most 100 characters)
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
-	// Before the next page cursor (nextBefore)
+	// Before the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order.
 	Before *string `form:"before,omitempty" json:"before,omitempty"`
 
 	// Limit page size, 1 to 200

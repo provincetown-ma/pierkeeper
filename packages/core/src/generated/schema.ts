@@ -3684,9 +3684,12 @@ export interface components {
             /** @description pass as `before` for the next page; absent on the last page */
             nextBefore?: string | null;
         };
+        /** @description The number of unread conversations. The server counts at most 1000: when there are more, unread is 1000 and capped is true (show "1000+"). */
         InboxCount: {
-            /** @description unread conversations */
+            /** @description unread conversations, at most 1000 */
             unread: number;
+            /** @description true when there are more than 1000 unread conversations (unread is then 1000) */
+            capped: boolean;
         };
         VesselPhotoUpdate: {
             caption?: string;
@@ -12529,7 +12532,7 @@ export interface operations {
                 unread?: boolean;
                 /** @description text in the title, the last message or a name (at most 100 characters) */
                 q?: string;
-                /** @description the next page cursor (nextBefore) */
+                /** @description the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order. */
                 before?: string;
                 /** @description page size, 1 to 200 */
                 limit?: number;
@@ -12618,6 +12621,7 @@ export interface operations {
                 unread?: boolean;
                 /** @description at most 100 characters */
                 q?: string;
+                /** @description the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order. */
                 before?: string;
                 limit?: number;
             };

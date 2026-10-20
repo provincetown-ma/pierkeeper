@@ -94,3 +94,28 @@ WHERE id = sqlc.arg(id);
 
 -- name: DeleteVesselPhoto :one
 DELETE FROM vessel_photos WHERE id = $1 RETURNING storage_key, thumb_storage_key;
+
+-- name: ListVesselPhotosByIDs :many
+-- Several photos of one vessel in one read (a message's photos), with the uploader's name.
+-- Run inside WithTenantTx (the uploader name joins this municipality's users row). The
+-- service applies photoVisibleTo and the source rules to each row.
+SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
+       p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
+       t.name AS municipality_name,
+       COALESCE(NULLIF(ui.display_name, ''), u.email, '')::text AS uploaded_by_name
+FROM vessel_photos p
+LEFT JOIN tenants t ON t.id = p.tenant_id
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = u.identity_id
+WHERE p.vessel_id = sqlc.arg(vessel_id) AND p.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: ShareVesselPhotos :exec
+-- Share several photos with the owner in one statement (a staff message's photos).
+UPDATE vessel_photos SET shared_with_owner = true
+WHERE id = ANY(sqlc.arg(ids)::uuid[]) AND NOT shared_with_owner;
+
+-- name: GetVesselPhotoForEmail :one
+-- The photo an email shows, read at send time: only while the owner may still see it (an
+-- owner photo, or a harbormaster photo still shared). No row = skip it.
+SELECT storage_key, content_type FROM vessel_photos
+WHERE id = sqlc.arg(id) AND vessel_id = sqlc.arg(vessel_id) AND (source = 'owner' OR shared_with_owner);

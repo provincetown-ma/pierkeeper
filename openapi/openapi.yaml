@@ -1924,7 +1924,7 @@ paths:
         - { in: query, name: application, required: false, schema: { type: string, format: uuid } }
         - { in: query, name: unread, required: false, schema: { type: boolean }, description: "true lists only unread conversations" }
         - { in: query, name: q, required: false, schema: { type: string }, description: "text in the title, the last message or a name (at most 100 characters)" }
-        - { in: query, name: before, required: false, schema: { type: string }, description: "the next page cursor (nextBefore)" }
+        - { in: query, name: before, required: false, schema: { type: string }, description: "the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order." }
         - { in: query, name: limit, required: false, schema: { type: integer, default: 50 }, description: "page size, 1 to 200" }
       responses:
         "200": { description: conversations, content: { application/json: { schema: { $ref: "#/components/schemas/InboxPage" } } } }
@@ -1951,7 +1951,7 @@ paths:
         - { in: query, name: vessel, required: false, schema: { type: string, format: uuid } }
         - { in: query, name: unread, required: false, schema: { type: boolean } }
         - { in: query, name: q, required: false, schema: { type: string }, description: "at most 100 characters" }
-        - { in: query, name: before, required: false, schema: { type: string } }
+        - { in: query, name: before, required: false, schema: { type: string }, description: "the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order." }
         - { in: query, name: limit, required: false, schema: { type: integer, default: 50 } }
       responses:
         "200": { description: conversations, content: { application/json: { schema: { $ref: "#/components/schemas/InboxPage" } } } }
@@ -3002,9 +3002,13 @@ components:
         nextBefore: { type: string, nullable: true, description: "pass as `before` for the next page; absent on the last page" }
     InboxCount:
       type: object
-      required: [unread]
+      description: >-
+        The number of unread conversations. The server counts at most 1000: when there are
+        more, unread is 1000 and capped is true (show "1000+").
+      required: [unread, capped]
       properties:
-        unread: { type: integer, description: "unread conversations" }
+        unread: { type: integer, description: "unread conversations, at most 1000" }
+        capped: { type: boolean, description: "true when there are more than 1000 unread conversations (unread is then 1000)" }
     VesselPhotoUpdate:
       type: object
       properties:

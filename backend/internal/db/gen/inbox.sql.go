@@ -12,6 +12,62 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countUnreadInboxForAdmin = `-- name: CountUnreadInboxForAdmin :one
+SELECT count(*)::int AS unread FROM (
+  SELECT 1 FROM permit_applications a
+  LEFT JOIN application_message_reads r ON r.application_id = a.id AND r.user_id = $1
+  WHERE EXISTS (SELECT 1 FROM application_messages m2 WHERE m2.application_id = a.id AND m2.author_role = 'applicant'
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  UNION ALL
+  SELECT 1 FROM vessel_threads th
+  LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = $1
+  WHERE EXISTS (SELECT 1 FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role = 'owner'
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  LIMIT 1001
+) x
+`
+
+// The conversations unread for this admin: the same unread rules as ListInboxForAdmin, with
+// no body, search or sort. Counted up to 1001 rows (see CountUnreadInboxForMember).
+func (q *Queries) CountUnreadInboxForAdmin(ctx context.Context, adminID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUnreadInboxForAdmin, adminID)
+	var unread int32
+	err := row.Scan(&unread)
+	return unread, err
+}
+
+const countUnreadInboxForMember = `-- name: CountUnreadInboxForMember :one
+SELECT count(*)::int AS unread FROM (
+  SELECT 1 FROM permit_applications a
+  LEFT JOIN application_message_reads r ON r.application_id = a.id AND r.user_id = $1
+  WHERE a.user_id = $1
+    AND EXISTS (SELECT 1 FROM application_messages m2 WHERE m2.application_id = a.id AND m2.author_role = 'hm'
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  UNION ALL
+  SELECT 1 FROM vessel_threads th
+  JOIN vessels v ON v.id = th.vessel_id
+  LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = $1
+  WHERE th.owner_user_id = $1 AND v.removed_at IS NULL
+    AND EXISTS (SELECT 1 FROM vessel_messages m2 WHERE m2.thread_id = th.id AND m2.author_role IN ('staff', 'system')
+                AND (r.read_at IS NULL OR m2.created_at > r.read_at))
+  UNION ALL
+  SELECT 1 FROM broadcast_recipients br
+  WHERE br.user_id = $1 AND br.read_at IS NULL
+    AND EXISTS (SELECT 1 FROM broadcast_deliveries d WHERE d.recipient_id = br.id AND d.channel = 'in_app')
+  LIMIT 1001
+) x
+`
+
+// The member's unread conversations: the same unread rules as ListInboxForMember, with no
+// body, search or sort. Counted up to 1001 rows in a subquery: the service reports at most
+// 1000 and says "capped" when there are more.
+func (q *Queries) CountUnreadInboxForMember(ctx context.Context, userID uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countUnreadInboxForMember, userID)
+	var unread int32
+	err := row.Scan(&unread)
+	return unread, err
+}
+
 const listInboxForAdmin = `-- name: ListInboxForAdmin :many
 SELECT x.kind, x.id, x.type_name, x.application_number, x.started_at, x.permit_number,
        x.vessel_id, x.vessel_name, x.counterpart_user_id, x.counterpart_name,

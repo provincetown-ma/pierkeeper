@@ -158,6 +158,30 @@ func (q *Queries) GetVesselPhoto(ctx context.Context, arg GetVesselPhotoParams) 
 	return i, err
 }
 
+const getVesselPhotoForEmail = `-- name: GetVesselPhotoForEmail :one
+SELECT storage_key, content_type FROM vessel_photos
+WHERE id = $1 AND vessel_id = $2 AND (source = 'owner' OR shared_with_owner)
+`
+
+type GetVesselPhotoForEmailParams struct {
+	ID       uuid.UUID `json:"id"`
+	VesselID uuid.UUID `json:"vessel_id"`
+}
+
+type GetVesselPhotoForEmailRow struct {
+	StorageKey  string `json:"storage_key"`
+	ContentType string `json:"content_type"`
+}
+
+// The photo an email shows, read at send time: only while the owner may still see it (an
+// owner photo, or a harbormaster photo still shared). No row = skip it.
+func (q *Queries) GetVesselPhotoForEmail(ctx context.Context, arg GetVesselPhotoForEmailParams) (GetVesselPhotoForEmailRow, error) {
+	row := q.db.QueryRow(ctx, getVesselPhotoForEmail, arg.ID, arg.VesselID)
+	var i GetVesselPhotoForEmailRow
+	err := row.Scan(&i.StorageKey, &i.ContentType)
+	return i, err
+}
+
 const getVesselPhotoForTenant = `-- name: GetVesselPhotoForTenant :one
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
        p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
@@ -274,6 +298,84 @@ func (q *Queries) InsertVesselPhoto(ctx context.Context, arg InsertVesselPhotoPa
 	var i InsertVesselPhotoRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
 	return i, err
+}
+
+const listVesselPhotosByIDs = `-- name: ListVesselPhotosByIDs :many
+SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
+       p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
+       t.name AS municipality_name,
+       COALESCE(NULLIF(ui.display_name, ''), u.email, '')::text AS uploaded_by_name
+FROM vessel_photos p
+LEFT JOIN tenants t ON t.id = p.tenant_id
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = u.identity_id
+WHERE p.vessel_id = $1 AND p.id = ANY($2::uuid[])
+`
+
+type ListVesselPhotosByIDsParams struct {
+	VesselID uuid.UUID   `json:"vessel_id"`
+	Ids      []uuid.UUID `json:"ids"`
+}
+
+type ListVesselPhotosByIDsRow struct {
+	ID                 uuid.UUID          `json:"id"`
+	VesselID           uuid.UUID          `json:"vessel_id"`
+	Source             string             `json:"source"`
+	TenantID           pgtype.UUID        `json:"tenant_id"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	SharedWithOwner    bool               `json:"shared_with_owner"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	Caption            string             `json:"caption"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	MunicipalityName   *string            `json:"municipality_name"`
+	UploadedByName     string             `json:"uploaded_by_name"`
+}
+
+// Several photos of one vessel in one read (a message's photos), with the uploader's name.
+// Run inside WithTenantTx (the uploader name joins this municipality's users row). The
+// service applies photoVisibleTo and the source rules to each row.
+func (q *Queries) ListVesselPhotosByIDs(ctx context.Context, arg ListVesselPhotosByIDsParams) ([]ListVesselPhotosByIDsRow, error) {
+	rows, err := q.db.Query(ctx, listVesselPhotosByIDs, arg.VesselID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVesselPhotosByIDsRow
+	for rows.Next() {
+		var i ListVesselPhotosByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.VesselID,
+			&i.Source,
+			&i.TenantID,
+			&i.UploaderIdentityID,
+			&i.UploaderUserID,
+			&i.SharedWithOwner,
+			&i.StorageKey,
+			&i.ThumbStorageKey,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.Width,
+			&i.Height,
+			&i.Caption,
+			&i.CreatedAt,
+			&i.MunicipalityName,
+			&i.UploadedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listVesselPhotosForOwner = `-- name: ListVesselPhotosForOwner :many
@@ -431,6 +533,17 @@ type SetVesselHeroParams struct {
 
 func (q *Queries) SetVesselHero(ctx context.Context, arg SetVesselHeroParams) error {
 	_, err := q.db.Exec(ctx, setVesselHero, arg.PhotoID, arg.ID)
+	return err
+}
+
+const shareVesselPhotos = `-- name: ShareVesselPhotos :exec
+UPDATE vessel_photos SET shared_with_owner = true
+WHERE id = ANY($1::uuid[]) AND NOT shared_with_owner
+`
+
+// Share several photos with the owner in one statement (a staff message's photos).
+func (q *Queries) ShareVesselPhotos(ctx context.Context, ids []uuid.UUID) error {
+	_, err := q.db.Exec(ctx, shareVesselPhotos, ids)
 	return err
 }
 

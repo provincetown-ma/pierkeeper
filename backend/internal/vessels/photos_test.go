@@ -56,4 +56,3 @@ func TestCheckUpload(t *testing.T) {
 		t.Fatalf("long caption: %v", err)
 	}
 }
-

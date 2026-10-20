@@ -38,6 +38,15 @@ type captureMailer struct {
 	mu   sync.Mutex
 	last auth.Email
 	sent []auth.Email
+	// wait, when set, waits for the email work that runs after a commit (the vessel
+	// conversation emails) before a read, so a test sees every email the request started.
+	wait func()
+}
+
+func (m *captureMailer) settle() {
+	if m.wait != nil {
+		m.wait()
+	}
 }
 
 func (m *captureMailer) Send(_ context.Context, e auth.Email) (string, error) {
@@ -50,6 +59,7 @@ func (m *captureMailer) Send(_ context.Context, e auth.Email) (string, error) {
 
 // to returns every captured email addressed to a recipient (in send order).
 func (m *captureMailer) to(addr string) []auth.Email {
+	m.settle()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []auth.Email
@@ -61,6 +71,7 @@ func (m *captureMailer) to(addr string) []auth.Email {
 	return out
 }
 func (m *captureMailer) token() string {
+	m.settle()
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	body := m.last.TextBody

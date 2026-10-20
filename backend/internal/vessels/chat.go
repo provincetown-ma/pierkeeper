@@ -153,6 +153,10 @@ type VesselThread struct {
 	AwaitingOwner bool
 	ReadAt        *time.Time
 	Messages      []VesselMessage
+
+	// linkedPhotos holds every photo linked to a message of the thread, visible or not: the
+	// timeline leaves them out of its loose photo groups.
+	linkedPhotos map[uuid.UUID]bool
 }
 
 // fromOtherSide: for the owner, staff and system entries; for staff, owner messages.
@@ -286,22 +290,19 @@ func (s *Service) SendFromStaff(ctx context.Context, tid uuid.UUID, actor Actor,
 		if v.OwnerMemberID == nil {
 			return ErrOwnerNotMember
 		}
-		for _, pid := range photoIDs {
-			p, e := s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, pid)
-			if errors.Is(e, ErrPhotoNotFound) {
-				return ErrMessagePhoto
-			}
-			if e != nil {
+		photos, e := messagePhotosTx(ctx, q, ViewerTenant(tid), v, photoIDs, func(p Photo) bool {
+			return p.Source == SourceHarbormaster && p.TenantID != nil && *p.TenantID == tid
+		})
+		if e != nil {
+			return e
+		}
+		if len(photos) > 0 {
+			// The photos of a staff message become shared with the owner (one statement).
+			if e := q.ShareVesselPhotos(ctx, photoIDs); e != nil {
 				return e
 			}
-			if p.Source != SourceHarbormaster || p.TenantID == nil || *p.TenantID != tid {
-				return ErrMessagePhoto
-			}
-			if !p.SharedWithOwner {
-				yes := true
-				if _, e := q.UpdateVesselPhoto(ctx, gen.UpdateVesselPhotoParams{ID: pid, SharedWithOwner: &yes}); e != nil {
-					return e
-				}
+			for i := range photos {
+				photos[i].SharedWithOwner = true
 			}
 		}
 		memberID, name, e := feed.MemberAndName(ctx, q, actor.UserID, feed.CtxName(ctx, feed.Or(actor.Email, "Staff")))
@@ -345,19 +346,12 @@ func (s *Service) SendFromStaff(ctx context.Context, tid uuid.UUID, actor Actor,
 		}
 		out = VesselMessage{
 			ID: m.ID, AuthorRole: AuthorStaff, AuthorUserID: memberID, AuthorName: name, Body: body,
-			AsksReply: asksReply, CreatedAt: m.CreatedAt.Time,
-		}
-		for _, pid := range photoIDs {
-			p, e := s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, pid)
-			if e != nil {
-				return e
-			}
-			out.Photos = append(out.Photos, p)
+			AsksReply: asksReply, CreatedAt: m.CreatedAt.Time, Photos: photos,
 		}
 		pending = &pendingEmail{in: VesselMessageEmail{
 			Kind: EmailKindMessage, MessageID: m.ID, VesselID: vid, VesselName: v.Name,
 			OwnerMemberID: *v.OwnerMemberID, OwnerEmail: v.OwnerEmail, OwnerName: owner,
-			AuthorName: name, Body: body, AsksReply: asksReply, PhotoCount: len(photoIDs),
+			AuthorName: feed.PublicStaffName(name), Body: body, AsksReply: asksReply, PhotoCount: len(photoIDs),
 		}, photoIDs: photoIDs}
 		return nil
 	})
@@ -391,17 +385,9 @@ func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID 
 		if v.OwnerMemberID == nil {
 			return ErrOwnerNotMember
 		}
-		for _, pid := range photoIDs {
-			p, e := s.getPhotoTx(ctx, q, ViewerOwner(), vesselID, pid)
-			if errors.Is(e, ErrPhotoNotFound) {
-				return ErrMessagePhoto
-			}
-			if e != nil {
-				return e
-			}
-			if p.Source != SourceOwner {
-				return ErrMessagePhoto
-			}
+		photos, e := messagePhotosTx(ctx, q, ViewerOwner(), v, photoIDs, func(p Photo) bool { return p.Source == SourceOwner })
+		if e != nil {
+			return e
 		}
 		owner := strOr(v.OwnerName, v.OwnerEmail)
 		thread, e := q.UpsertVesselThread(ctx, gen.UpsertVesselThreadParams{TenantID: tid, VesselID: vesselID, OwnerUserID: *v.OwnerMemberID})
@@ -427,14 +413,7 @@ func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID 
 		}
 		out = VesselMessage{
 			ID: m.ID, AuthorRole: AuthorOwner, AuthorUserID: v.OwnerMemberID, AuthorName: owner, Body: body,
-			CreatedAt: m.CreatedAt.Time,
-		}
-		for _, pid := range photoIDs {
-			p, e := s.getPhotoTx(ctx, q, ViewerOwner(), vesselID, pid)
-			if e != nil {
-				return e
-			}
-			out.Photos = append(out.Photos, p)
+			CreatedAt: m.CreatedAt.Time, Photos: photos,
 		}
 		notice = &VesselReplyNotice{
 			MessageID: m.ID, VesselID: vid, VesselName: v.Name, OwnerMemberID: *v.OwnerMemberID,
@@ -446,9 +425,12 @@ func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID 
 		return VesselMessage{}, err
 	}
 	if s.chatNotify != nil && notice != nil {
-		if e := s.chatNotify.NotifyAdminsVesselReply(ctx, tid, *notice); e != nil {
-			slog.Error("vessel chat: admin reply email", "tenant", tid, "vessel", vesselID, "err", e)
-		}
+		n := *notice
+		s.goChat(ctx, func(ctx context.Context) {
+			if e := s.chatNotify.NotifyAdminsVesselReply(ctx, tid, n); e != nil {
+				slog.Error("vessel chat: admin reply email", "tenant", tid, "vessel", vesselID, "err", e)
+			}
+		})
 	}
 	return out, nil
 }
@@ -478,26 +460,57 @@ func (s *Service) systemPhotosShared(ctx context.Context, q *gen.Queries, tid uu
 	return &pendingEmail{in: VesselMessageEmail{
 		Kind: EmailKindPhotosShared, MessageID: m.ID, VesselID: v.ID, VesselName: v.Name,
 		OwnerMemberID: *v.OwnerMemberID, OwnerEmail: v.OwnerEmail, OwnerName: strOr(v.OwnerName, v.OwnerEmail),
-		AuthorName: name, Body: body, PhotoCount: len(photoIDs),
+		AuthorName: feed.PublicStaffName(name), Body: body, PhotoCount: len(photoIDs),
 	}, photoIDs: photoIDs}, nil
 }
 
-// sendOwnerEmail reads the photos (at most MaxInlinePhotos), resizes them and calls the
-// notifier. Everything is best-effort and logged.
+// emailResizeSem limits the resizes of an ORIGINAL photo for an email (an older photo with no
+// email rendition) to 2 at a time, so a burst of messages cannot take every CPU.
+var emailResizeSem = make(chan struct{}, 2)
+
+// errPhotoGone: the photo is deleted or no longer visible to the owner; the email skips it.
+var errPhotoGone = errors.New("the photo is no longer shared")
+
+// goChat runs the email work of a conversation after the commit, off the request: in a
+// goroutine, with a context the end of the request does not cancel. WaitChatEmails waits for
+// it. A panic is logged; it never stops the server.
+func (s *Service) goChat(ctx context.Context, fn func(ctx context.Context)) {
+	s.chatWG.Add(1)
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		defer s.chatWG.Done()
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("vessel chat: email work panicked", "panic", r)
+			}
+		}()
+		fn(ctx)
+	}()
+}
+
+// WaitChatEmails waits until the email work started after a commit is done. The tests call it
+// before they read the captured mail; a server may call it when it stops.
+func (s *Service) WaitChatEmails() { s.chatWG.Wait() }
+
+// sendOwnerEmail reads the photos (at most MaxInlinePhotos) and calls the notifier, off the
+// request (goChat). Everything is best-effort and logged.
 func (s *Service) sendOwnerEmail(ctx context.Context, tid uuid.UUID, p *pendingEmail) {
 	if p == nil || s.chatNotify == nil {
 		return
 	}
-	in := p.in
-	in.Inline = s.inlinePhotos(ctx, in.VesselID, p.photoIDs)
-	if err := s.chatNotify.SendVesselMessageEmail(ctx, tid, in); err != nil {
-		slog.Error("vessel chat: owner email", "tenant", tid, "vessel", in.VesselID, "kind", in.Kind, "err", err)
-	}
+	in, ids := p.in, p.photoIDs
+	s.goChat(ctx, func(ctx context.Context) {
+		in.Inline = s.inlinePhotos(ctx, in.VesselID, ids)
+		if err := s.chatNotify.SendVesselMessageEmail(ctx, tid, in); err != nil {
+			slog.Error("vessel chat: owner email", "tenant", tid, "vessel", in.VesselID, "kind", in.Kind, "err", err)
+		}
+	})
 }
 
-// inlinePhotos makes the inline images of an email: the first MaxInlinePhotos photos, each
-// from the ORIGINAL, at most InlinePhotoSide px on the longest side, JPEG. A photo that cannot
-// be read is skipped (logged). ContentIDs are p1, p2, … in the order of the photos.
+// inlinePhotos makes the inline images of an email: the first MaxInlinePhotos photos the owner
+// may STILL see (checked now, at send time), each the photo's email rendition (a JPEG of at
+// most InlinePhotoSide px). A photo that cannot be read is skipped (logged). ContentIDs are p1,
+// p2, … in the order of the photos that are shown.
 func (s *Service) inlinePhotos(ctx context.Context, vesselID uuid.UUID, photoIDs []uuid.UUID) []auth.InlineImage {
 	if s.blob == nil {
 		return nil
@@ -507,40 +520,95 @@ func (s *Service) inlinePhotos(ctx context.Context, vesselID uuid.UUID, photoIDs
 		if len(out) >= MaxInlinePhotos {
 			break
 		}
-		data, ct, err := s.readOriginal(ctx, vesselID, pid)
-		if err == nil {
-			var th images.Thumb
-			th, err = images.Resize(data, ct, InlinePhotoSide, InlinePhotoQuality)
-			if err == nil {
-				n := len(out) + 1
-				out = append(out, auth.InlineImage{
-					ContentID: "p" + strconv.Itoa(n), Name: fmt.Sprintf("photo-%d.jpg", n),
-					ContentType: "image/jpeg", Data: th.JPEG,
-				})
-				continue
-			}
+		data, err := s.emailImage(ctx, vesselID, pid)
+		if errors.Is(err, errPhotoGone) {
+			continue
 		}
-		slog.Error("vessel chat: inline photo", "vessel", vesselID, "photo", pid, "err", err)
+		if err != nil {
+			slog.Error("vessel chat: inline photo", "vessel", vesselID, "photo", pid, "err", err)
+			continue
+		}
+		n := len(out) + 1
+		out = append(out, auth.InlineImage{
+			ContentID: "p" + strconv.Itoa(n), Name: fmt.Sprintf("photo-%d.jpg", n),
+			ContentType: "image/jpeg", Data: data,
+		})
 	}
 	return out
 }
 
-// readOriginal reads a photo's original bytes (the global row; the caller already checked it).
-func (s *Service) readOriginal(ctx context.Context, vesselID, photoID uuid.UUID) ([]byte, string, error) {
-	r, err := s.store.Queries().GetVesselPhoto(ctx, gen.GetVesselPhotoParams{ID: photoID, VesselID: vesselID})
-	if err != nil {
-		return nil, "", err
+// emailImage is a photo's JPEG for an email. It checks the visibility again (an owner photo, or
+// a harbormaster photo still shared) and reads the email rendition made at upload. A photo with
+// no rendition (one added before renditions existed) is resized from the original, at most 2 at
+// a time (emailResizeSem).
+func (s *Service) emailImage(ctx context.Context, vesselID, photoID uuid.UUID) ([]byte, error) {
+	r, err := s.store.Queries().GetVesselPhotoForEmail(ctx, gen.GetVesselPhotoForEmailParams{ID: photoID, VesselID: vesselID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, errPhotoGone
 	}
-	rc, err := s.blob.Get(ctx, r.StorageKey)
 	if err != nil {
-		return nil, "", err
+		return nil, err
+	}
+	if b, err := s.readBlob(ctx, emailKey(r.StorageKey), MaxPhotoBytes); err == nil && len(b) > 0 {
+		return b, nil
+	}
+	emailResizeSem <- struct{}{}
+	defer func() { <-emailResizeSem }()
+	data, err := s.readBlob(ctx, r.StorageKey, MaxPhotoBytes+1)
+	if err != nil {
+		return nil, err
+	}
+	th, err := images.Resize(data, r.ContentType, InlinePhotoSide, InlinePhotoQuality)
+	if err != nil {
+		return nil, err
+	}
+	return th.JPEG, nil
+}
+
+// readBlob reads at most limit bytes of an object.
+func (s *Service) readBlob(ctx context.Context, key string, limit int64) ([]byte, error) {
+	rc, err := s.blob.Get(ctx, key)
+	if err != nil {
+		return nil, err
 	}
 	defer rc.Close()
-	data, err := io.ReadAll(io.LimitReader(rc, MaxPhotoBytes+1))
-	if err != nil {
-		return nil, "", err
+	return io.ReadAll(io.LimitReader(rc, limit))
+}
+
+// messagePhotosTx reads a message's photos in ONE query, in the order of ids. Every id must be
+// a photo of the vessel that the viewer may see and that ok accepts, else ErrMessagePhoto.
+func messagePhotosTx(ctx context.Context, q *gen.Queries, v Viewer, tv TenantVessel, ids []uuid.UUID, ok func(Photo) bool) ([]Photo, error) {
+	if len(ids) == 0 {
+		return nil, nil
 	}
-	return data, r.ContentType, nil
+	rows, err := q.ListVesselPhotosByIDs(ctx, gen.ListVesselPhotosByIDsParams{VesselID: tv.ID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uuid.UUID]Photo, len(rows))
+	for _, r := range rows {
+		p := Photo{
+			ID: r.ID, VesselID: r.VesselID, Source: r.Source, TenantID: fromPgUUID(r.TenantID),
+			SharedWithOwner: r.SharedWithOwner, ContentType: r.ContentType, SizeBytes: r.SizeBytes,
+			Width: int(r.Width), Height: int(r.Height), Caption: r.Caption, CreatedAt: r.CreatedAt.Time,
+			MunicipalityName: r.MunicipalityName, IsHero: tv.HeroPhotoID != nil && *tv.HeroPhotoID == r.ID,
+			storageKey: r.StorageKey, thumbKey: r.ThumbStorageKey,
+		}
+		if r.UploadedByName != "" {
+			n := r.UploadedByName
+			p.UploadedByName = &n
+		}
+		byID[p.ID] = p
+	}
+	out := make([]Photo, 0, len(ids))
+	for _, id := range ids {
+		p, found := byID[id]
+		if !found || !photoVisibleTo(v, p) || !ok(p) {
+			return nil, ErrMessagePhoto
+		}
+		out = append(out, p)
+	}
+	return out, nil
 }
 
 // chatVessel resolves the vessel for a viewer inside the tenant tx. The owner: the vessel is
@@ -626,7 +694,9 @@ func (s *Service) threadTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, v
 	}
 	pv := viewer.photoViewer(tid)
 	byMsg := map[uuid.UUID][]Photo{}
+	out.linkedPhotos = make(map[uuid.UUID]bool, len(photoRows))
 	for _, r := range photoRows {
+		out.linkedPhotos[r.ID] = true
 		p := Photo{
 			ID: r.ID, VesselID: r.VesselID, Source: r.Source, TenantID: fromPgUUID(r.TenantID),
 			SharedWithOwner: r.SharedWithOwner, ContentType: r.ContentType, SizeBytes: r.SizeBytes,
@@ -642,12 +712,30 @@ func (s *Service) threadTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, v
 			ID: r.ID, AuthorRole: r.AuthorRole, AuthorUserID: fromPgUUID(r.AuthorUserID), AuthorName: r.AuthorName,
 			Body: r.Body, AsksReply: r.AsksReply, CreatedAt: r.CreatedAt.Time, Photos: byMsg[r.ID],
 		}
+		// A message with no text and no photo the viewer may see is hidden (as in the timeline).
+		if strings.TrimSpace(m.Body) == "" && len(m.Photos) == 0 {
+			continue
+		}
+		if !viewer.staff {
+			m = ownerFacing(m)
+		}
 		if member != nil && fromOtherSide(viewer.staff, r.AuthorRole) && (out.ReadAt == nil || r.CreatedAt.Time.After(*out.ReadAt)) {
 			m.Unread = true
 		}
 		out.Messages = append(out.Messages, m)
 	}
 	return out, nil
+}
+
+// ownerFacing is a message as the owner reads it: a staff or system entry names the staff
+// member by display name only ("The harbormaster" for an empty name or an email address) and
+// carries no staff user id. Pure.
+func ownerFacing(m VesselMessage) VesselMessage {
+	if m.AuthorRole == AuthorStaff || m.AuthorRole == AuthorSystem {
+		m.AuthorName = feed.PublicStaffName(m.AuthorName)
+		m.AuthorUserID = nil
+	}
+	return m
 }
 
 // MarkRead marks the vessel's thread here as read for the viewer. No thread, or a staff

@@ -43,18 +43,11 @@ type TimelineEntry struct {
 	PermitNumber  string
 	TypeName      string
 	Reference     string
-
-	// StaffOnly marks an entry the owner never sees (an internal event).
-	StaffOnly bool
 }
 
 // timelineVisibleTo applies THE rule to one entry for a viewer: the photos the viewer may
-// not see are removed (photoVisibleTo), an entry with nothing left is hidden, and a
-// staff-only entry is hidden from the owner. Pure.
+// not see are removed (photoVisibleTo), and an entry with nothing left is hidden. Pure.
 func timelineVisibleTo(v Viewer, e TimelineEntry) (TimelineEntry, bool) {
-	if v.owner && e.StaffOnly {
-		return e, false
-	}
 	keep := func(ps []Photo) []Photo {
 		var out []Photo
 		for _, p := range ps {
@@ -197,17 +190,8 @@ func (s *Service) Timeline(ctx context.Context, tid uuid.UUID, viewer ChatViewer
 		if e != nil {
 			return e
 		}
-		inMessage := map[uuid.UUID]bool{}
-		if th.ID != nil {
-			// Every photo linked to a message, visible or not, belongs to the message.
-			links, e := q.ListVesselThreadMessagePhotos(ctx, *th.ID)
-			if e != nil {
-				return e
-			}
-			for _, l := range links {
-				inMessage[l.ID] = true
-			}
-		}
+		// Every photo linked to a message, visible or not, belongs to the message.
+		inMessage := th.linkedPhotos
 		for i := range th.Messages {
 			m := th.Messages[i]
 			entries = append(entries, TimelineEntry{At: m.CreatedAt, Kind: TimelineMessage, Message: &m})
@@ -229,7 +213,10 @@ func (s *Service) Timeline(ctx context.Context, tid uuid.UUID, viewer ChatViewer
 				return e
 			}
 			for _, r := range rows {
-				if !inMessage[r.ID] {
+				// The owner's own photos and THIS municipality's shared photos; another
+				// municipality's shared photos belong to that municipality's timeline.
+				here := r.Source == SourceOwner || (r.TenantID.Valid && uuid.UUID(r.TenantID.Bytes) == tid)
+				if here && !inMessage[r.ID] {
 					loose = append(loose, ownerPhotoFromRow(r, tv.HeroPhotoID))
 				}
 			}

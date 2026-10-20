@@ -7,13 +7,14 @@ import (
 )
 
 type convMsgJSON struct {
-	Id         string      `json:"id"`
-	AuthorRole string      `json:"authorRole"`
-	AuthorName string      `json:"authorName"`
-	Body       string      `json:"body"`
-	AsksReply  bool        `json:"asksReply"`
-	Unread     bool        `json:"unread"`
-	Photos     []photoJSON `json:"photos"`
+	Id           string      `json:"id"`
+	AuthorRole   string      `json:"authorRole"`
+	AuthorUserId *string     `json:"authorUserId"`
+	AuthorName   string      `json:"authorName"`
+	Body         string      `json:"body"`
+	AsksReply    bool        `json:"asksReply"`
+	Unread       bool        `json:"unread"`
+	Photos       []photoJSON `json:"photos"`
 }
 
 type convThreadJSON struct {
@@ -245,17 +246,27 @@ func TestVesselConversationsE2E(t *testing.T) {
 		t.Fatalf("owner conversation: %+v", c)
 	}
 	var count struct {
-		Unread int `json:"unread"`
+		Unread int   `json:"unread"`
+		Capped *bool `json:"capped"`
 	}
 	decode(t, owner.get("/api/v1/me/inbox/count"), &count)
-	if count.Unread != 1 {
-		t.Fatalf("owner count: %d", count.Unread)
+	if count.Unread != 1 || count.Capped == nil || *count.Capped {
+		t.Fatalf("owner count: %d capped %v", count.Unread, count.Capped)
 	}
 
 	// 4. The owner reads the thread: unread clears, the question stays under the bell.
 	decode(t, owner.get(ownerMsgs), &th)
 	if th.Id == nil || !th.AwaitingOwner || len(th.Messages) != 1 || !th.Messages[0].Unread || len(th.Messages[0].Photos) != 1 || !th.CanSend {
 		t.Fatalf("owner thread: %+v", th)
+	}
+	// The owner reads the staff display name and no staff user id; staff see the id.
+	if th.Messages[0].AuthorName != "Boss Admin" || th.Messages[0].AuthorUserId != nil {
+		t.Fatalf("owner-facing staff message: %+v", th.Messages[0])
+	}
+	var staffTh convThreadJSON
+	decode(t, admin.get(adminMsgs), &staffTh)
+	if len(staffTh.Messages) != 1 || staffTh.Messages[0].AuthorUserId == nil {
+		t.Fatalf("staff read the author id: %+v", staffTh.Messages)
 	}
 	if r := owner.post(ownerMsgs+"/read", nil); r.StatusCode != 204 {
 		t.Fatalf("read: %d", r.StatusCode)

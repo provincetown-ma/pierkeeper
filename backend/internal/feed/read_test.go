@@ -28,3 +28,19 @@ func TestSplitCategoriesAndEscape(t *testing.T) {
 		t.Fatalf("escape: %s", got)
 	}
 }
+
+func TestPublicStaffName(t *testing.T) {
+	cases := map[string]string{
+		"Boss Admin":      "Boss Admin",
+		"  Jane Doe ":     "Jane Doe",
+		"":                "The harbormaster",
+		"   ":             "The harbormaster",
+		"boss@ptown.test": "The harbormaster",
+		"Jane (j@x.gov)":  "The harbormaster",
+	}
+	for in, want := range cases {
+		if got := PublicStaffName(in); got != want {
+			t.Fatalf("PublicStaffName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

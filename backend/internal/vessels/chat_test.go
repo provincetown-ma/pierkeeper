@@ -113,6 +113,7 @@ func TestVesselChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	svc.WaitChatEmails()
 	if len(notes.owner) != 0 {
 		t.Fatal("a private photo must not email the owner")
 	}
@@ -144,6 +145,7 @@ func TestVesselChat(t *testing.T) {
 	if sent.AuthorName != "Boss Admin" || len(sent.Photos) != 1 || !sent.Photos[0].SharedWithOwner {
 		t.Fatalf("sent: %+v", sent)
 	}
+	svc.WaitChatEmails()
 	if len(notes.owner) != 1 {
 		t.Fatalf("owner emails = %d, want 1", len(notes.owner))
 	}
@@ -219,6 +221,7 @@ func TestVesselChat(t *testing.T) {
 	if reply.AuthorRole != vessels.AuthorOwner || len(reply.Photos) != 1 {
 		t.Fatalf("reply: %+v", reply)
 	}
+	svc.WaitChatEmails()
 	if len(notes.replies) != 1 || notes.replies[0].VesselName != "Sea Breeze" || notes.replies[0].PhotoCount != 1 {
 		t.Fatalf("admin notice: %+v", notes.replies)
 	}
@@ -239,6 +242,7 @@ func TestVesselChat(t *testing.T) {
 	}
 
 	// A shared upload is a system entry, and the owner is emailed.
+	svc.WaitChatEmails()
 	before := len(notes.owner)
 	if _, err := svc.AddPhotoForTenant(ctx, tid, staff, vid, vessels.PhotoUpload{ContentType: "image/png", Data: img, Shared: true}); err != nil {
 		t.Fatal(err)
@@ -253,6 +257,7 @@ func TestVesselChat(t *testing.T) {
 	if _, err := svc.UpdatePhotoForTenant(ctx, tid, staff, vid, hidden.ID, &caption, nil); err != nil {
 		t.Fatal(err)
 	}
+	svc.WaitChatEmails()
 	if len(notes.owner) != before+2 || notes.owner[before].Kind != vessels.EmailKindPhotosShared {
 		t.Fatalf("system emails: %+v", notes.owner[before:])
 	}
@@ -365,4 +370,173 @@ func timelineKind(es []vessels.TimelineEntry, kind, titlePrefix string) bool {
 		}
 	}
 	return false
+}
+
+// TestVesselChatReviewFixes: the email rendition and its fallback, the send-time visibility
+// check, the batch upload, the owner-facing staff name, the hidden empty message and the owner
+// timeline of one municipality.
+func TestVesselChatReviewFixes(t *testing.T) {
+	ctx, store, pool, tid, ownerIdentity, _ := setup(t)
+	blob, err := storage.New(config.Config{StagingDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := vessels.NewService(store).SetBlob(blob)
+	notes := &chatNotifier{}
+	svc.SetChatNotifier(notes)
+	kayak := typeIDBySlug(ctx, t, store, tid, "kayak")
+	vid, err := svc.Create(ctx, ownerIdentity, tid, vessels.VesselWrite{VesselTypeID: kayak, Name: "Sea Breeze", LengthFt: 12})
+	if err != nil {
+		t.Fatal(err)
+	}
+	useVessel(ctx, t, pool, tid, ownerIdentity, vid, 1)
+	// A staff member whose display name is empty: the feed name falls back to the email.
+	var nameless uuid.UUID
+	if err := pool.QueryRow(ctx, `WITH i AS (INSERT INTO identities (email,status,display_name) VALUES ('clerk@chat.test','active','') RETURNING id)
+		INSERT INTO users (tenant_id,identity_id,email,role) SELECT $1, id, 'clerk@chat.test', 'admin' FROM i RETURNING id`, tid).Scan(&nameless); err != nil {
+		t.Fatal(err)
+	}
+	staff := vessels.Actor{UserID: &nameless, Email: "clerk@chat.test"}
+	ownerView := vessels.ChatOwner(ownerIdentity)
+	img := pngBytes(t, 1600, 1200)
+
+	// 1. An upload stores a 1200px email rendition beside the original.
+	p, err := svc.AddPhotoForTenant(ctx, tid, staff, vid, vessels.PhotoUpload{ContentType: "image/png", Data: img})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc, err := blob.Get(ctx, vessels.EmailKeyForTest(vid, p.ID))
+	if err != nil {
+		t.Fatalf("no email rendition: %v", err)
+	}
+	cfg, _, err := image.DecodeConfig(rc)
+	rc.Close()
+	if err != nil || cfg.Width != 1200 || cfg.Height != 900 {
+		t.Fatalf("rendition: %v %dx%d", err, cfg.Width, cfg.Height)
+	}
+
+	// 2. Send-time visibility: a private photo is skipped; a shared one is read from the
+	//    rendition, or resized from the original when the rendition is missing.
+	if got := svc.InlinePhotosForTest(ctx, vid, []uuid.UUID{p.ID}); len(got) != 0 {
+		t.Fatalf("a private photo must not reach an email: %d", len(got))
+	}
+	yes, no := true, false
+	if _, err := svc.UpdatePhotoForTenant(ctx, tid, staff, vid, p.ID, nil, &yes); err != nil {
+		t.Fatal(err)
+	}
+	svc.WaitChatEmails()
+	if got := svc.InlinePhotosForTest(ctx, vid, []uuid.UUID{p.ID}); len(got) != 1 {
+		t.Fatalf("a shared photo: %d", len(got))
+	}
+	if err := blob.Delete(ctx, vessels.EmailKeyForTest(vid, p.ID)); err != nil {
+		t.Fatal(err)
+	}
+	got := svc.InlinePhotosForTest(ctx, vid, []uuid.UUID{p.ID})
+	if len(got) != 1 {
+		t.Fatalf("fallback: %d", len(got))
+	}
+	if c, _, err := image.DecodeConfig(bytes.NewReader(got[0].Data)); err != nil || c.Width != 1200 {
+		t.Fatalf("fallback size: %v %d", err, c.Width)
+	}
+	if _, err := svc.UpdatePhotoForTenant(ctx, tid, staff, vid, p.ID, nil, &no); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.InlinePhotosForTest(ctx, vid, []uuid.UUID{p.ID}); len(got) != 0 {
+		t.Fatalf("an unshared photo must be skipped at send time: %d", len(got))
+	}
+
+	// 3. The owner reads the staff member by display name only: never the email address.
+	notes.mu.Lock()
+	notes.owner = nil
+	notes.mu.Unlock()
+	if _, err := svc.SendFromStaff(ctx, tid, staff, vid, "", []uuid.UUID{p.ID}, false); err != nil {
+		t.Fatalf("photo-only message: %v", err)
+	}
+	svc.WaitChatEmails()
+	if len(notes.owner) != 1 || notes.owner[0].AuthorName != "The harbormaster" {
+		t.Fatalf("owner email author: %+v", notes.owner)
+	}
+	th, err := svc.Thread(ctx, tid, ownerView, vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range th.Messages {
+		if m.AuthorRole != vessels.AuthorOwner && (m.AuthorName != "The harbormaster" || m.AuthorUserID != nil) {
+			t.Fatalf("owner-facing staff entry: %+v", m)
+		}
+	}
+	staffTh, _ := svc.Thread(ctx, tid, vessels.ChatStaff(&nameless), vid)
+	if last := staffTh.Messages[len(staffTh.Messages)-1]; last.AuthorName != "clerk@chat.test" || last.AuthorUserID == nil {
+		t.Fatalf("staff read the real author: %+v", last)
+	}
+
+	// 4. The photo-only message: unshared again, it has nothing left for the owner and is hidden.
+	before := len(th.Messages)
+	if _, err := svc.UpdatePhotoForTenant(ctx, tid, staff, vid, p.ID, nil, &no); err != nil {
+		t.Fatal(err)
+	}
+	th, _ = svc.Thread(ctx, tid, ownerView, vid)
+	if len(th.Messages) != before-1 {
+		t.Fatalf("an empty message must be hidden from the owner: %d → %d", before, len(th.Messages))
+	}
+	if st, _ := svc.Thread(ctx, tid, vessels.ChatStaff(&nameless), vid); len(st.Messages) != before {
+		t.Fatalf("staff still see it: %d", len(st.Messages))
+	}
+
+	// 5. A batch: 3 shared photos → one system entry, one email with the 3 inline.
+	notes.mu.Lock()
+	notes.owner = nil
+	notes.mu.Unlock()
+	ups := []vessels.PhotoUpload{{ContentType: "image/png", Data: img, Caption: "Dock"}, {ContentType: "image/png", Data: img, Caption: "Dock"}, {ContentType: "image/png", Data: img, Caption: "Dock"}}
+	batch, err := svc.AddPhotosForTenant(ctx, tid, staff, vid, ups, true)
+	if err != nil {
+		t.Fatalf("batch: %v", err)
+	}
+	if len(batch) != 3 || batch[0].Caption != "Dock" || !batch[2].SharedWithOwner {
+		t.Fatalf("batch photos: %+v", batch)
+	}
+	svc.WaitChatEmails()
+	if len(notes.owner) != 1 || notes.owner[0].Kind != vessels.EmailKindPhotosShared || notes.owner[0].PhotoCount != 3 || len(notes.owner[0].Inline) != 3 {
+		t.Fatalf("batch email: %+v", notes.owner)
+	}
+	var sysBodies int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM vessel_messages WHERE tenant_id=$1 AND body='The harbormaster shared 3 photos.'`, tid).Scan(&sysBodies); err != nil || sysBodies != 1 {
+		t.Fatalf("one system entry for the batch: %d %v", sysBodies, err)
+	}
+	var added int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE tenant_id=$1 AND action='vessel.photo.add' AND (detail->>'count')::int = 3`, tid).Scan(&added); err != nil || added != 1 {
+		t.Fatalf("one audit row for the batch: %d %v", added, err)
+	}
+	eleven := make([]vessels.PhotoUpload, 11)
+	for i := range eleven {
+		eleven[i] = vessels.PhotoUpload{ContentType: "image/png", Data: img}
+	}
+	if _, err := svc.AddPhotosForTenant(ctx, tid, staff, vid, eleven, true); !errors.Is(err, vessels.ErrTooManyBatchPhotos) {
+		t.Fatalf("11 photos: %v", err)
+	}
+
+	// 6. The owner's timeline at one municipality leaves out another municipality's shared photo.
+	var tid2 uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('chat-three','Chat Three') RETURNING id`).Scan(&tid2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO users (tenant_id,identity_id,email,role) VALUES ($1,$2,'a@svc.test','user')`, tid2, ownerIdentity); err != nil {
+		t.Fatal(err)
+	}
+	useVessel(ctx, t, pool, tid2, ownerIdentity, vid, 1)
+	elsewhere, err := svc.AddPhotoForTenant(ctx, tid2, vessels.Actor{}, vid, vessels.PhotoUpload{ContentType: "image/png", Data: img, Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc.WaitChatEmails()
+	tl, err := svc.Timeline(ctx, tid, ownerView, vid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if timelineHas(tl, elsewhere.ID) || !timelineHas(tl, batch[0].ID) {
+		t.Fatal("the owner's timeline here shows only this municipality's photos")
+	}
+	if tl2, _ := svc.Timeline(ctx, tid2, ownerView, vid); !timelineHas(tl2, elsewhere.ID) {
+		t.Fatal("the other municipality's timeline shows its own photo")
+	}
 }

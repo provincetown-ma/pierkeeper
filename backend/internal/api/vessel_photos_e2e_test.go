@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -589,5 +590,158 @@ func TestVesselPhotosE2E(t *testing.T) {
 	}
 	if r := anon.get(ownerPhotos + "/" + pngP.Id + "/image"); r.StatusCode != 401 {
 		t.Fatalf("anonymous image: %d", r.StatusCode)
+	}
+}
+
+// uploadPhotoBatch POSTs n multipart `file` parts plus fields to the admin batch route.
+func uploadPhotoBatch(c *client, path string, data []byte, n int, fields map[string]string) *http.Response {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		_ = mw.WriteField(k, v)
+	}
+	for i := 0; i < n; i++ {
+		h := make(textproto.MIMEHeader)
+		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="boat-%d.jpg"`, i))
+		h.Set("Content-Type", "image/jpeg")
+		fw, _ := mw.CreatePart(h)
+		_, _ = fw.Write(data)
+	}
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, c.base+path, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if c.csrf != "" {
+		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("batch upload: %v", err)
+	}
+	return resp
+}
+
+// TestVesselPhotoBatchE2E: POST /admin/vessels/{id}/photos/batch adds several photos in one
+// tx: 201 {photos}, one caption for all, ONE system entry and ONE owner email with the photos
+// inline; the refusals add nothing.
+func TestVesselPhotoBatchE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const ptown = "provincetown.localhost"
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	const ownerEmail = "batch@ptown.test"
+	owner := e.client(t, ptown)
+	owner.ensureCSRF()
+	if r := owner.post("/api/v1/auth/register", obj("email", ownerEmail, "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	completeProfile(t, owner)
+	var types []struct {
+		Id string `json:"id"`
+	}
+	decode(t, owner.get("/api/v1/vessel-types"), &types)
+	var boat struct {
+		Id string `json:"id"`
+	}
+	r := owner.post("/api/v1/vessels", obj("vesselTypeId", types[0].Id, "name", "Sea Breeze", "lengthFt", 22, "commercial", false))
+	if r.StatusCode != 200 {
+		t.Fatalf("vessel: %d", r.StatusCode)
+	}
+	decode(t, r, &boat)
+	var member string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND tenant_id=$2`, ownerEmail, e.tenantID).Scan(&member); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, vessel_id, status)
+		SELECT $1, $2, id, 900, $3, 'submitted' FROM permit_types WHERE tenant_id=$1 AND spatial_mode='mooring'`, e.tenantID, member, boat.Id); err != nil {
+		t.Fatal(err)
+	}
+	batchPath := "/api/v1/admin/vessels/" + boat.Id + "/photos/batch"
+	jpeg := testJPEG(t, 1600, 900)
+
+	// Refusals: a resident, no file, 11 files. Nothing is added.
+	if r := uploadPhotoBatch(owner, batchPath, jpeg, 1, nil); r.StatusCode != 403 {
+		t.Fatalf("resident: %d", r.StatusCode)
+	}
+	if _, f := refusalOf(t, uploadPhotoBatch(admin, batchPath, jpeg, 0, map[string]string{"caption": "x"}), 400); f != "file" {
+		t.Fatalf("no file: %q", f)
+	}
+	if msg, f := refusalOf(t, uploadPhotoBatch(admin, batchPath, jpeg, 11, nil), 400); f != "file" || msg != "Send at most 10 photos at once." {
+		t.Fatalf("11 files: %q %q", msg, f)
+	}
+	var n int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_photos WHERE vessel_id=$1`, boat.Id).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("refusals added photos: %d %v", n, err)
+	}
+
+	// Three shared photos with one caption.
+	r = uploadPhotoBatch(admin, batchPath, jpeg, 3, map[string]string{"caption": "Storm damage", "shared": "true"})
+	if r.StatusCode != 201 {
+		t.Fatalf("batch: %d", r.StatusCode)
+	}
+	var out struct {
+		Photos []photoJSON `json:"photos"`
+	}
+	decode(t, r, &out)
+	if len(out.Photos) != 3 {
+		t.Fatalf("batch photos: %+v", out)
+	}
+	for _, p := range out.Photos {
+		if p.Source != "harbormaster" || p.Caption != "Storm damage" || !p.SharedWithOwner || p.Width != 1600 {
+			t.Fatalf("batch photo: %+v", p)
+		}
+	}
+	var sys []string
+	rows, err := e.superPool.Query(ctx, `SELECT m.body FROM vessel_messages m JOIN vessel_threads th ON th.id = m.thread_id
+		WHERE th.vessel_id=$1 AND m.author_role='system'`, boat.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var b string
+		_ = rows.Scan(&b)
+		sys = append(sys, b)
+	}
+	rows.Close()
+	if len(sys) != 1 || sys[0] != "The harbormaster shared 3 photos." {
+		t.Fatalf("one system entry: %v", sys)
+	}
+	var mails []string
+	for _, m := range e.mail.to(ownerEmail) {
+		if strings.Contains(m.Subject, "shared photos of Sea Breeze") {
+			mails = append(mails, m.Subject)
+			if len(m.Inline) != 3 || m.Inline[2].ContentID != "p3" || !strings.Contains(m.HTMLBody, `src="cid:p3"`) {
+				t.Fatalf("batch email inline: %d %s", len(m.Inline), m.HTMLBody)
+			}
+		}
+	}
+	if len(mails) != 1 {
+		t.Fatalf("one owner email: %v", mails)
+	}
+
+	// Two private photos: no system entry, no email.
+	r = uploadPhotoBatch(admin, batchPath, jpeg, 2, map[string]string{"shared": "false"})
+	if r.StatusCode != 201 {
+		t.Fatalf("private batch: %d", r.StatusCode)
+	}
+	decode(t, r, &out)
+	if len(out.Photos) != 2 || out.Photos[0].SharedWithOwner {
+		t.Fatalf("private batch: %+v", out)
+	}
+	var sysN int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_messages m JOIN vessel_threads th ON th.id = m.thread_id
+		WHERE th.vessel_id=$1 AND m.author_role='system'`, boat.Id).Scan(&sysN); err != nil || sysN != 1 {
+		t.Fatalf("a private batch writes no entry: %d %v", sysN, err)
+	}
+	if got := len(e.mail.to(ownerEmail)); got == 0 {
+		t.Fatal("lost the earlier email")
+	}
+	for _, m := range e.mail.to(ownerEmail) {
+		if strings.Contains(m.Subject, "shared a photo") {
+			t.Fatalf("a private batch emails nothing: %s", m.Subject)
+		}
 	}
 }

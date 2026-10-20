@@ -41,8 +41,9 @@ const (
 	MaxLimit     = 200
 	MaxQuery     = 100
 	MaxSnippet   = 140
-	// countCap bounds the unread count read (a badge never needs more).
-	countCap = 1000
+	// CountCap bounds the unread count (a badge never needs more): the count queries read at
+	// most CountCap+1 rows, and a count above it is reported as CountCap with capped=true.
+	CountCap = 1000
 )
 
 // Conversation is one row of the inbox.
@@ -81,7 +82,6 @@ type Filter struct {
 	Q           string
 	Before      string
 	Limit       *int
-	count       bool // the unread count: reads up to countCap rows, past MaxLimit
 }
 
 // Error is a filter the server refuses. Field names the query parameter.
@@ -202,10 +202,7 @@ func (f Filter) check(admin bool) (args, error) {
 		a.cur = &c
 	}
 	a.limit = DefaultLimit
-	switch {
-	case f.count:
-		a.limit = countCap
-	case f.Limit != nil:
+	if f.Limit != nil {
 		if *f.Limit < 1 || *f.Limit > MaxLimit {
 			return a, refuse("limit", fmt.Sprintf("Use a page size from 1 to %d.", MaxLimit))
 		}
@@ -285,19 +282,44 @@ func (s *Service) ForAdmin(ctx context.Context, tid uuid.UUID, adminID *uuid.UUI
 	return page(out, a.limit), nil
 }
 
-// UnreadForMember counts the member's unread conversations.
-func (s *Service) UnreadForMember(ctx context.Context, tid, userID uuid.UUID) (int, error) {
-	p, err := s.ForMember(ctx, tid, userID, Filter{UnreadOnly: true, count: true})
-	return len(p.Items), err
+// Count is an unread count: at most CountCap; Capped says there are more.
+type Count struct {
+	Unread int
+	Capped bool
+}
+
+// capCount turns a count read up to CountCap+1 rows into a Count. Pure.
+func capCount(n int) Count {
+	if n > CountCap {
+		return Count{Unread: CountCap, Capped: true}
+	}
+	return Count{Unread: n}
+}
+
+// UnreadForMember counts the member's unread conversations (a dedicated count query: no
+// body, search or sort).
+func (s *Service) UnreadForMember(ctx context.Context, tid, userID uuid.UUID) (Count, error) {
+	var n int32
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		var e error
+		n, e = q.CountUnreadInboxForMember(ctx, userID)
+		return e
+	})
+	return capCount(int(n)), err
 }
 
 // UnreadForAdmin counts the conversations unread for this admin (0 with no membership).
-func (s *Service) UnreadForAdmin(ctx context.Context, tid uuid.UUID, adminID *uuid.UUID) (int, error) {
+func (s *Service) UnreadForAdmin(ctx context.Context, tid uuid.UUID, adminID *uuid.UUID) (Count, error) {
 	if adminID == nil {
-		return 0, nil
+		return Count{}, nil
 	}
-	p, err := s.ForAdmin(ctx, tid, adminID, Filter{UnreadOnly: true, count: true})
-	return len(p.Items), err
+	var n int32
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		var e error
+		n, e = q.CountUnreadInboxForAdmin(ctx, *adminID)
+		return e
+	})
+	return capCount(int(n)), err
 }
 
 // page cuts the extra row (read to know more remain) and sets the cursor.
@@ -381,9 +403,14 @@ func uuidPtr(p pgtype.UUID) *uuid.UUID {
 
 func memberRow(r gen.ListInboxForMemberRow) Conversation {
 	role := fromRole(r.LastRole)
+	name := fromName(role, r.LastName)
+	if role == FromStaff {
+		// A resident never reads a staff member's email address: the display name only.
+		name = feed.PublicStaffName(r.LastName)
+	}
 	c := Conversation{
 		Kind: r.Kind, ID: r.ID, LastAt: r.LastAt.Time, LastSnippet: snippet(r.LastBody, int(r.LastPhotos)),
-		LastFromRole: role, LastFromName: fromName(role, r.LastName), Unread: r.Unread, NeedsReply: r.NeedsReply,
+		LastFromRole: role, LastFromName: name, Unread: r.Unread, NeedsReply: r.NeedsReply,
 		VesselID: uuidPtr(r.VesselID), VesselName: r.VesselName,
 	}
 	switch r.Kind {

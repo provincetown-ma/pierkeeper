@@ -93,7 +93,8 @@ func TestInboxE2E(t *testing.T) {
 	}
 
 	type count struct {
-		Unread int `json:"unread"`
+		Unread int   `json:"unread"`
+		Capped *bool `json:"capped"`
 	}
 	read := func(c *client, path string) inboxPageJSON {
 		t.Helper()
@@ -303,7 +304,34 @@ func TestInboxE2E(t *testing.T) {
 	// The resident still sees the admin's latest reply state: their own count is unchanged
 	// by the admin reads.
 	decode(t, jane.get("/api/v1/me/inbox/count"), &n)
-	if n.Unread != 2 {
-		t.Fatalf("resident count: %d", n.Unread)
+	if n.Unread != 2 || n.Capped == nil || *n.Capped {
+		t.Fatalf("resident count: %d capped %v", n.Unread, n.Capped)
+	}
+
+	// A staff member with no display name: the resident reads "The harbormaster", never the
+	// email address (the application branch, whose name falls back to the email).
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET display_name='' WHERE email=$1`, e.adminEmail); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range read(jane, "/api/v1/me/inbox").Items {
+		if c.LastFromRole == "staff" && c.LastFromName != "The harbormaster" {
+			t.Fatalf("a staff email address reached the resident: %+v", c)
+		}
+	}
+
+	// The count stops at 1000 and says so: 1000 more unread announcements make 1002.
+	if _, err := e.superPool.Exec(ctx, `WITH b AS (
+		  INSERT INTO broadcasts (tenant_id, sender_user_id, sender_email, subject, body, channels, recipient_count)
+		  SELECT $1, $2, $3, 'Notice ' || g, 'Body', ARRAY['in_app'], 1 FROM generate_series(1, 1000) g RETURNING id),
+		r AS (INSERT INTO broadcast_recipients (tenant_id, broadcast_id, user_id, email) SELECT $1, b.id, $4, $5 FROM b RETURNING id, broadcast_id)
+		INSERT INTO broadcast_deliveries (tenant_id, broadcast_id, recipient_id, channel, status)
+		SELECT $1, r.broadcast_id, r.id, 'in_app', 'sent' FROM r`,
+		e.tenantID, e.ownerID, e.adminEmail, janeMember, janeEmail); err != nil {
+		t.Fatal(err)
+	}
+	n = count{}
+	decode(t, jane.get("/api/v1/me/inbox/count"), &n)
+	if n.Unread != 1000 || n.Capped == nil || !*n.Capped {
+		t.Fatalf("capped count: %d capped %v", n.Unread, n.Capped)
 	}
 }
