@@ -81,6 +81,28 @@ describe("VesselPage — admin", () => {
     expect(screen.getByText("Jane Doe")).toBeInTheDocument();
   });
 
+  it("uploads several gallery photos in one batch request (one entry, one owner email)", async () => {
+    let batches = 0;
+    let singles = 0;
+    mountHandlers(adminVessel, [
+      http.post("*/api/v1/admin/vessels/v1/photos/batch", () => {
+        batches++;
+        return HttpResponse.json({ photos: [{ ...privatePhoto, id: "n1" }, { ...privatePhoto, id: "n2" }] }, { status: 201 });
+      }),
+      http.post("*/api/v1/admin/vessels/v1/photos", () => {
+        singles++;
+        return HttpResponse.json(privatePhoto, { status: 201 });
+      }),
+    ]);
+    const { user } = renderPage();
+    await screen.findByRole("heading", { name: "Sea Breeze" });
+    const files = [new File(["a"], "a.jpg", { type: "image/jpeg" }), new File(["b"], "b.jpg", { type: "image/jpeg" })];
+    await user.upload(screen.getByLabelText("Add photos"), files);
+    expect(await screen.findByText("2 photos added.")).toBeInTheDocument();
+    expect(batches).toBe(1);
+    expect(singles).toBe(0);
+  });
+
   it("says when the owner removed the vessel", async () => {
     mountHandlers({ ...adminVessel, removedAt: "2026-10-10T15:00:00Z" });
     renderPage();

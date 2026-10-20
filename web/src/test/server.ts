@@ -111,8 +111,8 @@ export const handlers = [
   // The inboxes and the unread counts behind the Messages menu items. Empty by default.
   http.get(`${API}/me/inbox`, () => HttpResponse.json({ items: [] })),
   http.get(`${API}/admin/inbox`, () => HttpResponse.json({ items: [] })),
-  http.get(`${API}/me/inbox/count`, () => HttpResponse.json({ unread: 0 })),
-  http.get(`${API}/admin/inbox/count`, () => HttpResponse.json({ unread: 0 })),
+  http.get(`${API}/me/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
+  http.get(`${API}/admin/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
   http.get(`${API}/me/account`, () => HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, lines: [] })),
 ];
 

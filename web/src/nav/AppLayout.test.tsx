@@ -147,6 +147,14 @@ describe("admin area", () => {
     await waitFor(() => expect(within(messages).getByLabelText("4 unread conversations")).toBeInTheDocument());
   });
 
+  it("shows a capped unread count as 999+", async () => {
+    server.use(http.get("*/api/v1/admin/inbox/count", () => HttpResponse.json({ unread: 1000, capped: true })));
+    app("/admin/users");
+    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
+    const messages = await within(menu).findByRole("link", { name: /^Messages/ });
+    await waitFor(() => expect(within(messages).getByLabelText("More than 999 unread conversations")).toHaveTextContent("999+"));
+  });
+
   it("offers Sell only to an admin with the sales.record permission", async () => {
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });

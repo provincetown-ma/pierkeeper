@@ -7,7 +7,7 @@ import { formatDay } from "../lib/format";
 import { Button } from "../ui/Button";
 import { SaveButton } from "../ui/SaveButton";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
-import { uploadVesselPhoto } from "./uploadPhoto";
+import { BATCH_MAX, uploadAdminVesselPhotos, uploadVesselPhoto } from "./uploadPhoto";
 
 type VesselPhoto = components["schemas"]["VesselPhoto"];
 
@@ -80,12 +80,24 @@ export function VesselPhotos({
     setUploadError(null);
     setUploading({ done: 0, total: files.length });
     try {
-      for (let i = 0; i < files.length; i++) {
-        setUploading({ done: i, total: files.length });
-        const up = await uploadVesselPhoto(mode, vesselId, files[i], { caption, shared });
-        if (!up.ok) {
-          setUploadError(up.message);
-          return;
+      if (mode === "admin" && files.length > 1) {
+        // Several photos go up in batches: one conversation entry and one owner email per batch.
+        for (let i = 0; i < files.length; i += BATCH_MAX) {
+          setUploading({ done: i, total: files.length });
+          const up = await uploadAdminVesselPhotos(vesselId, files.slice(i, i + BATCH_MAX), { caption, shared });
+          if (!up.ok) {
+            setUploadError(up.message);
+            return;
+          }
+        }
+      } else {
+        for (let i = 0; i < files.length; i++) {
+          setUploading({ done: i, total: files.length });
+          const up = await uploadVesselPhoto(mode, vesselId, files[i], { caption, shared });
+          if (!up.ok) {
+            setUploadError(up.message);
+            return;
+          }
         }
       }
       setCaption("");

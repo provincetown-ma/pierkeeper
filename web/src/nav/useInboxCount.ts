@@ -18,7 +18,8 @@ export function useInboxCount(area: "personal" | "admin", enabled: boolean): num
     }
     try {
       const { data } = area === "admin" ? await api.GET("/admin/inbox/count") : await api.GET("/me/inbox/count");
-      if (data) setCount(data.unread);
+      // A capped count (over 1000) reads as more than the cap, so the badge shows "999+".
+      if (data) setCount(data.capped ? data.unread + 1 : data.unread);
     } catch {
       /* best-effort: a failed read keeps the last count */
     }
