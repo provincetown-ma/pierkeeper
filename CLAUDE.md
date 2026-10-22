@@ -4582,6 +4582,62 @@ for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS ser
 in TWO environments: **production** (deploys the `master` branch) and **staging**
 (deploys the `staging` branch — see "Staging environment" below).
 
+### Rotating every secret in Railway (runbook; first used 2026-10-22)
+
+On 2026-10-21 Railway reported that a third party may have read customer environment
+variables. Every value in a Railway variable is then compromised and must be reissued. This
+is the order that keeps the site up. Do it per environment; production and staging share
+nothing.
+
+1. **Inventory.** `railway variable list --environment <env> --service web --json` and the same
+   for `harbor-db`. The secrets are: `DATABASE_URL` (the Postgres superuser), `APP_DATABASE_URL`
+   + `HARBOR_APP_DB_PASSWORD` (the `harbor_app` role), the bucket keys (`ACCESS_KEY_ID` /
+   `SECRET_ACCESS_KEY` on `web`, `WAL_ARCHIVE_KEY` / `WAL_ARCHIVE_SECRET` on the production
+   `harbor-db`), `POSTMARK_API_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, `STRIPE_SECRET_KEY`,
+   `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`. `STRIPE_PUBLISHABLE_KEY` is not secret.
+2. **Audit before you rotate** (read-only): the deployment list (who triggered each), the
+   `web` deploy logs (`logRefusals` lines), the database (`pg_roles`, `identities WHERE
+   is_platform_admin`, new identities, `tenant_domains`, `platform_audit_log`,
+   `admin_audit_log`, `pg_stat_activity`, `pg_extension`, SECURITY DEFINER functions). The
+   production database has NO public TCP proxy; read it with `railway ssh --service harbor-db
+   --environment production -- psql -U postgres -d harbor`. The staging database has one
+   (see below), so its leaked superuser password is usable from the internet until rotated.
+3. **Bucket keys**: `railway bucket credentials` / the `reset-bucket-credentials` MCP tool.
+   The bucket variables on `web` and `harbor-db` are Railway-managed references, so they
+   carry the new key at once; the RUNNING container keeps the old key until a redeploy.
+4. **Database passwords.** Generate two values (letters and digits only, so the URL needs no
+   escaping). Set, with `--skip-deploys`: on `web` `DATABASE_URL` (new superuser password),
+   `APP_DATABASE_URL` + `HARBOR_APP_DB_PASSWORD` (new app password); on `harbor-db`
+   `POSTGRES_PASSWORD` (and in production `PGPASSWORD` + its `DATABASE_URL`). Then run
+   `ALTER USER postgres PASSWORD '<new>'` in the database (staging over the TCP proxy with the
+   OLD password; production over `railway ssh`). The running server is unaffected: it uses
+   `harbor_app`, whose password changes only when `/migrate` runs at the next deploy
+   (`rotated harbor_app password from HARBOR_APP_DB_PASSWORD` in the deploy log). The
+   `harbor-db` service needs no restart: `POSTGRES_PASSWORD` is read only at `initdb`.
+   **A restart does NOT read new variables** (`restart-service` reuses the deployment's
+   variable snapshot; only a deploy reads them), and the deploy that first used this
+   runbook found it the hard way: with the `harbor_app` password already changed in the
+   database, a restart brought staging up on the OLD password and `/health` went
+   `degraded` until a deploy landed. Change `harbor_app` only through `/migrate`, and never
+   restart to "pick up" a secret.
+5. **Postmark.** The server token is rotated in the Postmark UI (Servers → API Tokens), not
+   through the API. Set a new `POSTMARK_WEBHOOK_SECRET`, redeploy, THEN update the webhook's
+   `HttpAuth.Password` (`PUT /webhooks/{id}`, production 24647455, staging 25900945):
+   Postmark verifies the endpoint live and refuses the change (422, error 1364) while the
+   server still holds the old secret.
+6. **Stripe.** See "Rotating the Stripe secrets (runbook)" under Finance. Nothing here can be
+   done from the CLI; it is the Dashboard.
+7. **One redeploy per environment** (`railway redeploy` or the MCP `redeploy`; it reuses the
+   build). On 2026-10-22 every GitHub-sourced redeploy FAILED at `BUILD_IMAGE` with no build
+   log at all (Railway had invalidated its integration tokens), while a direct upload built
+   and deployed normally: `railway up --detach --environment <env> --service web` from a
+   clean checkout of that environment's branch (for production, a detached worktree of
+   `origin/master`, never the staging tree). Verify: `/api/v1/health` is 200 on the custom domain, the deploy log shows the
+   rotation line, the old superuser password is refused, and a Postmark webhook update now
+   verifies.
+8. **Railway itself.** Railway invalidated every API token in the incident. Sign in again
+   (`railway login`), and remove any account or project token that other tooling held.
+
 ### Staging environment (Railway env `staging`, since 2026-09-18)
 
 A full duplicate of production (its own `web`, its own empty `harbor-db` + volume, its
