@@ -43,9 +43,10 @@ const invoices = apps.map((a, i) => ({
   paidAt: i % 2 ? null : "2026-05-02T12:00:00Z",
   totalCents: i < 2 ? 45000 : 12500,
   balanceCents: i % 2 ? (i < 2 ? 45000 : 12500) : 0,
-  holderUserId: `user-${i}`,
-  holderName: a.applicantName,
-  holderEmail: a.applicantEmail,
+  // Invoice 0 belongs to the signed-in person: the personal page shows only your own invoice.
+  holderUserId: i === 0 ? "demo-admin" : `user-${i}`,
+  holderName: i === 0 ? "Harbor Office" : a.applicantName,
+  holderEmail: i === 0 ? "staff@example.com" : a.applicantEmail,
   payments: [],
   payable: false,
   charges: [
@@ -76,6 +77,47 @@ const data = {
     isPlatformAdmin: false,
   },
   "/auth/csrf": { token: "screenshot-only" },
+  "/auth/memberships": {
+    identity: { displayName: "Harbor Office", email: "staff@example.com" },
+    municipalities: [],
+    isPlatformAdmin: false,
+  },
+  "/me/action-items": { items: [], count: 0 },
+  "/admin/action-items": { items: [], count: 0 },
+  "/me/inbox/count": { unread: 0, capped: false },
+  "/admin/inbox/count": { unread: 0, capped: false },
+  "/me/account": {
+    unbilledCents: 0,
+    unbilledCount: 0,
+    lines: [],
+    dueCents: 0,
+    openInvoiceCount: 0,
+  },
+  "/apply/permit-types": [
+    {
+      id: "mooring",
+      name: "Seasonal mooring",
+      slug: "seasonal-mooring",
+      priceCents: 45000,
+      billingPeriod: "seasonal",
+      spatialMode: "mooring",
+      requiresVessel: true,
+      pricingMode: "flat",
+      waitlistMode: "none",
+      capacityMode: "unlimited",
+      available: null,
+      soldOut: false,
+      state: "open",
+      fields: [],
+    },
+  ],
+  "/apply/permit-types/mooring/quote": { feeCents: 45000 },
+  "/profile-fields": { fields: [], builtInFields: [] },
+  "/me/profile": { fields: [], values: {} },
+  "/vessel-types": [],
+  "/insurance-policies/mine": [],
+  "/inventory/available": [],
+  "/vessels/mine": [],
   "/admin/applications": apps,
   "/admin/applications/open-count": { count: 4 },
   "/admin/permits/pending-count": { count: 0 },
@@ -84,6 +126,8 @@ const data = {
     { id: "kayak", name: "Kayak storage", fields: [] },
   ],
   "/admin/invoices": invoices,
+  "/admin/permits": [],
+  "/admin/charges": [],
   "/admin/gl-codes": [
     {
       id: "gl-1",
@@ -99,9 +143,10 @@ const data = {
   })),
   "/invoices/inv-0": invoices[0],
   "/map": {
+    // Gloucester's inner harbor (Massachusetts).
     settings: {
-      centerLng: -70.184,
-      centerLat: 42.049,
+      centerLng: -70.661,
+      centerLat: 42.606,
       defaultZoom: 14,
       defaultReservedRadiusM: 12,
       ownershipVisibility: "public",
@@ -114,11 +159,11 @@ const data = {
     mooringFields: fc([
       polygon(
         [
-          [-70.191, 42.049],
-          [-70.18, 42.052],
-          [-70.172, 42.047],
-          [-70.182, 42.044],
-          [-70.191, 42.049],
+          [-70.667, 42.6065],
+          [-70.6605, 42.6095],
+          [-70.6572, 42.6045],
+          [-70.6618, 42.6008],
+          [-70.667, 42.6065],
         ],
         { name: "Mooring field" },
       ),
@@ -129,8 +174,8 @@ const data = {
         geometry: {
           type: "Point",
           coordinates: [
-            -70.187 + (i % 5) * 0.0025,
-            42.049 - Math.floor(i / 5) * 0.0019,
+            -70.6654 + (i % 5) * 0.0014 + Math.floor(i / 5) * 0.0005,
+            42.6066 - Math.floor(i / 5) * 0.0018,
           ],
         },
         properties: {
@@ -179,6 +224,7 @@ const data = {
         "",
       );
       if (route.request().method() !== "GET") return route.abort();
+      if (!(key in data)) console.error("no fixture for", key);
       return route.fulfill({
         status: key in data ? 200 : 404,
         contentType: "application/json",

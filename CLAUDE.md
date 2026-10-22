@@ -4909,7 +4909,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
 - ~~Marketing page (logged-out apex).~~ **Done** — `pages/Landing.tsx` is a full SaaS
   marketing page with scoped `Landing.css` styles. It includes an interactive product
   screenshot gallery with map, application, and payment views. Screenshots show actual app
-  pages with fictional API data. `scripts/capture-product.cjs` captures them from a local
+  pages with fictional API data; the map example is Gloucester's inner harbor. `scripts/capture-product.cjs` captures them from a local
   Vite server using Playwright. Images live in `web/public/product/`. Staff and resident sections, setup steps, and expandable FAQs explain the product.
   Demo links use email; sign-in links open `/login`. Tenant apex / hosts
   render the full-bleed harbor map.
