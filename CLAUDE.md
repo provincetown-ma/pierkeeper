@@ -4628,11 +4628,12 @@ nothing.
 6. **Stripe.** See "Rotating the Stripe secrets (runbook)" under Finance. Nothing here can be
    done from the CLI; it is the Dashboard.
 7. **One redeploy per environment** (`railway redeploy` or the MCP `redeploy`; it reuses the
-   build). On 2026-10-22 every GitHub-sourced redeploy FAILED at `BUILD_IMAGE` with no build
-   log at all (Railway had invalidated its integration tokens), while a direct upload built
-   and deployed normally: `railway up --detach --environment <env> --service web` from a
+   build). On 2026-10-22, while Railway was recovering from its incident, every redeploy of
+   an OLDER build FAILED at `BUILD_IMAGE` with no log at all. What worked was a FRESH build:
+   a push to the branch, or `railway up --detach --environment <env> --service web` from a
    clean checkout of that environment's branch (for production, a detached worktree of
-   `origin/master`, never the staging tree). Verify: `/api/v1/health` is 200 on the custom domain, the deploy log shows the
+   `origin/master`, never the staging tree); when that fresh build pushed its image and then
+   failed with no deploy log, a `redeploy` of THAT deployment's build succeeded. Verify: `/api/v1/health` is 200 on the custom domain, the deploy log shows the
    rotation line, the old superuser password is refused, and a Postmark webhook update now
    verifies.
 8. **Railway itself.** Railway invalidated every API token in the incident. Sign in again
