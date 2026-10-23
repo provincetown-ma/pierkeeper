@@ -462,7 +462,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
             ) : (
               <div className="space-y-3">
                 {p.policies.map((pol) => (
-                  <InsuranceCard key={pol.id} ins={pol} />
+                  <InsuranceCard key={pol.id} ins={pol} mode={mode} />
                 ))}
               </div>
             )}

@@ -123,12 +123,12 @@ export function RecordDetails({
 }
 
 // InsuranceSection is the insurance policy linked to the record's vessel.
-export function InsuranceSection({ view }: { view: PermitView }) {
+export function InsuranceSection({ view, asAdmin = false }: { view: PermitView; asAdmin?: boolean }) {
   if (!view.insurance) return null;
   return (
     <section className="rounded-xl border bg-white p-4 mb-6">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Insurance</h2>
-      <InsuranceSummary ins={view.insurance} />
+      <InsuranceSummary ins={view.insurance} mode={asAdmin ? "admin" : "personal"} />
     </section>
   );
 }

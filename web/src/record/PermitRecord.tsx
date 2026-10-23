@@ -245,7 +245,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
           )}
         </div>
       ) : (
-        <InsuranceSection view={view} />
+        <InsuranceSection view={view} asAdmin={asAdmin} />
       )}
 
       {!asAdmin && view.phase === "application" && viewerIsHolder && <ReviewYourInfo view={view} brand={brand} />}
