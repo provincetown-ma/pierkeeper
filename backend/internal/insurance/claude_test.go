@@ -2,13 +2,16 @@ package insurance
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // apiServer answers POST /v1/messages with the given JSON body and keeps the request.
@@ -87,6 +90,10 @@ func TestClaudeReaderRequestAndAnswer(t *testing.T) {
 	if doc["type"] != "document" || doc["source"].(map[string]any)["media_type"] != "application/pdf" {
 		t.Fatalf("first block is the PDF: %v", doc)
 	}
+	data, _ := base64.StdEncoding.DecodeString(doc["source"].(map[string]any)["data"].(string))
+	if string(data) != "%PDF-1.4 x" {
+		t.Fatalf("document data: %q", data)
+	}
 	if content[1].(map[string]any)["type"] != "text" {
 		t.Fatal("then the instruction")
 	}
@@ -119,10 +126,55 @@ func TestClaudeReaderFailures(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ts, _ := apiServer(t, c.status, c.body)
 			r := NewClaudeReader("claude-opus-5-5", ts.URL, "sk-ant-test")
-			_, _, err := r.Read(context.Background(), Input{Bytes: []byte("x"), ContentType: "application/pdf"})
+			_, usage, err := r.Read(context.Background(), Input{Bytes: []byte("x"), ContentType: "application/pdf"})
 			if !errors.Is(err, ErrUnreadable) {
 				t.Fatalf("want ErrUnreadable, got %v", err)
 			}
+			if name == "api error" && (!strings.Contains(err.Error(), "api error 500") || strings.Contains(err.Error(), "boom")) {
+				t.Fatalf("error text: %v", err)
+			}
+			if (name == "cut at max_tokens" || name == "refusal") && usage.InputTokens != 9000 {
+				t.Fatalf("usage: %+v", usage)
+			}
 		})
+	}
+}
+
+func TestClaudeReaderImageTypes(t *testing.T) {
+	for _, ct := range []string{"image/png", "image/webp"} {
+		ts, got := apiServer(t, 200, message("end_turn", answerJSON))
+		r := NewClaudeReader("claude-opus-5-5", ts.URL, "sk-ant-test")
+		if _, _, err := r.Read(context.Background(), Input{Bytes: []byte{1}, ContentType: ct}); err != nil {
+			t.Fatal(err)
+		}
+		img := (*got)["messages"].([]any)[0].(map[string]any)["content"].([]any)[0].(map[string]any)
+		if img["source"].(map[string]any)["media_type"] != ct {
+			t.Fatalf("%s: %v", ct, img)
+		}
+	}
+}
+
+func TestClaudeReaderRefusesUnknownType(t *testing.T) {
+	var n int32
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { atomic.AddInt32(&n, 1) }))
+	defer ts.Close()
+	r := NewClaudeReader("claude-opus-5-5", ts.URL, "sk-ant-test")
+	_, _, err := r.Read(context.Background(), Input{Bytes: []byte{1}, ContentType: "image/heic"})
+	if !errors.Is(err, ErrUnreadable) || atomic.LoadInt32(&n) != 0 {
+		t.Fatalf("err %v, requests %d", err, n)
+	}
+}
+
+func TestClaudeReaderTimeout(t *testing.T) {
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(300 * time.Millisecond)
+	}))
+	defer ts.Close()
+	r := NewClaudeReader("claude-opus-5-5", ts.URL, "sk-ant-test")
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	_, _, err := r.Read(ctx, Input{Bytes: []byte("x"), ContentType: "application/pdf"})
+	if !errors.Is(err, ErrUnreadable) || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("got %v", err)
 	}
 }
