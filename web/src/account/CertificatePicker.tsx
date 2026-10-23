@@ -25,13 +25,16 @@ export function CertificatePicker({
     if (!file || busy) return;
     setBusy(true);
     setMessage("");
-    const r = await readCertificate(file);
-    setBusy(false);
-    if (!r.ok) {
-      setMessage(r.message);
-      return;
+    try {
+      const r = await readCertificate(file);
+      if (!r.ok) {
+        setMessage(r.message);
+        return;
+      }
+      onDraft(file, r.result);
+    } finally {
+      setBusy(false);
     }
-    onDraft(file, r.result);
   }
 
   return (
@@ -51,7 +54,7 @@ export function CertificatePicker({
         <Button type="button" variant="secondary" disabled={busy} onClick={() => input.current?.click()}>
           {busy ? "Reading…" : attached ? "Replace certificate" : "Fill from your insurance certificate"}
         </Button>
-        <span className="text-xs text-slate-500">A PDF, or a photo of the card. We read it and fill the form; you check and save.</span>
+        <span className="text-xs text-slate-500">Choose a PDF or a photo of the card. We read it and fill the form. Check the form, then save.</span>
       </div>
       {attached && (
         <div className="mt-2 flex items-center gap-2 text-sm text-slate-700">

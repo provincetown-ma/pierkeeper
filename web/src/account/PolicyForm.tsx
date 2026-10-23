@@ -65,7 +65,7 @@ export function PolicyForm({
   const [agentEmail, setAgentEmail] = useState(editing?.agentEmail ?? "");
   // The certificate on the policy: the stored one, or the one just read.
   const [documentId, setDocumentId] = useState<string | null>(editing?.documentId ?? null);
-  const [documentName, setDocumentName] = useState(editing?.documentId ? "Open" : "");
+  const [documentName, setDocumentName] = useState(editing?.documentId ? "View certificate" : "");
   // Which inputs the certificate filled. An edit drops the tag.
   const [fromCert, setFromCert] = useState<Set<string>>(new Set());
   const [notes, setNotes] = useState<string[]>([]);
@@ -121,7 +121,7 @@ export function PolicyForm({
     if (insuredName.trim() === "") errs.insuredName = "Insured name is required.";
     if (effectiveDate && expiryDate && effectiveDate > expiryDate)
       errs.expiryDate = "Expiry date must be on or after the effective date.";
-    if (liabilityDollars.trim() !== "" && (Number.isNaN(Number(liabilityDollars)) || Number(liabilityDollars) < 0))
+    if (liabilityDollars.trim() !== "" && (!Number.isFinite(Number(liabilityDollars)) || Number(liabilityDollars) < 0))
       errs.liabilityLimit = "Enter the liability limit in dollars.";
 
     if (Object.keys(errs).length > 0) {
@@ -179,8 +179,8 @@ export function PolicyForm({
       )}
       {notes.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-sm text-amber-800" aria-label="Notes from your certificate">
-          {notes.map((n) => (
-            <li key={n}>{n}</li>
+          {notes.map((n, i) => (
+            <li key={`${i}-${n}`}>{n}</li>
           ))}
         </ul>
       )}
@@ -266,8 +266,7 @@ export function PolicyForm({
         <input
           id="policy-liabilityLimit"
           type="number"
-          min="0"
-          step="1"
+          step="0.01"
           className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.liabilityLimit)}`}
           placeholder="e.g. 500000"
           value={liabilityDollars}

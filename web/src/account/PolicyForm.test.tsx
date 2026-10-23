@@ -25,9 +25,9 @@ const draft = {
   notes: ["The certificate lists two insured names."],
 };
 
-function mount(extra: Parameters<typeof server.use> = []) {
+function mount(extra: Parameters<typeof server.use> = [], editing?: React.ComponentProps<typeof PolicyForm>["editing"]) {
   server.use(...extra);
-  return renderWithProviders(<PolicyForm brand="#0ea5e9" onSaved={() => {}} />, { route: "/account/insurance" });
+  return renderWithProviders(<PolicyForm brand="#0ea5e9" editing={editing} onSaved={() => {}} />, { route: "/account/insurance" });
 }
 
 describe("PolicyForm", () => {
@@ -123,5 +123,74 @@ describe("PolicyForm", () => {
     mount([meWithReading]);
     await screen.findByPlaceholderText(/jane mariner/i);
     expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("edit path: links the stored certificate, and a new read replaces it without a link", async () => {
+    const { user } = mount(
+      [meWithReading, http.post("*/api/v1/insurance-policies/extract", () => HttpResponse.json({ ...draft, documentId: "d10" }))],
+      { id: "p9", insuredName: "Jane Mariner", documentId: "d9" },
+    );
+    expect(await screen.findByRole("button", { name: "Replace certificate" })).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "View certificate" });
+    expect(link).toHaveAttribute("href", "/api/v1/documents/d9");
+    expect(link).toHaveAttribute("target", "_blank");
+    await user.upload(screen.getByLabelText(/choose your insurance certificate/i), new File(["x"], "new.pdf", { type: "application/pdf" }));
+    expect(await screen.findByText("new.pdf")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "View certificate" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "new.pdf" })).not.toBeInTheDocument();
+  });
+
+  it("an unreadable certificate keeps the values the person typed", async () => {
+    const { user } = mount([
+      meWithReading,
+      http.post("*/api/v1/insurance-policies/extract", () =>
+        HttpResponse.json({ ...draft, readable: false, fields: {}, notes: ["We could not read this certificate. Type the details."] }),
+      ),
+    ]);
+    await user.type(await screen.findByPlaceholderText("Provider"), "Acme");
+    await user.upload(screen.getByLabelText(/choose your insurance certificate/i), new File(["x"], "blur.jpg", { type: "image/jpeg" }));
+    expect(await screen.findByText(/we could not read this certificate/i)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Provider")).toHaveValue("Acme");
+    expect(screen.getByText("blur.jpg")).toBeInTheDocument();
+  });
+
+  it("✕ clears the tags and the notes and never deletes the upload", async () => {
+    let deleted = false;
+    const { user } = mount([
+      meWithReading,
+      http.post("*/api/v1/insurance-policies/extract", () => HttpResponse.json(draft)),
+      http.delete("*/api/v1/documents/:id", () => {
+        deleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    ]);
+    await user.upload(await screen.findByLabelText(/choose your insurance certificate/i), new File(["x"], "coi.pdf", { type: "application/pdf" }));
+    await screen.findByDisplayValue("POL0000001");
+    await user.click(screen.getByRole("button", { name: /remove the certificate from this policy/i }));
+    expect(screen.queryAllByText(/from your certificate/i)).toHaveLength(0);
+    expect(screen.queryByLabelText("Notes from your certificate")).not.toBeInTheDocument();
+    expect(deleted).toBe(false);
+  });
+
+  it("shows a connection message after a network failure and enables the button again", async () => {
+    const { user } = mount([meWithReading, http.post("*/api/v1/insurance-policies/extract", () => HttpResponse.error())]);
+    await user.upload(await screen.findByLabelText(/choose your insurance certificate/i), new File(["x"], "c.pdf", { type: "application/pdf" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/check your connection/i);
+    expect(screen.getByRole("button", { name: "Fill from your insurance certificate" })).toBeEnabled();
+  });
+
+  it("refuses a bad liability limit and sends nothing", async () => {
+    let posted = false;
+    const { user } = mount([
+      http.post("*/api/v1/insurance-policies", () => {
+        posted = true;
+        return HttpResponse.json({ id: "p1", insuredName: "A" });
+      }),
+    ]);
+    await user.type(await screen.findByPlaceholderText(/jane mariner/i), "Jane");
+    await user.type(screen.getByPlaceholderText("e.g. 500000"), "-5");
+    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    expect(await screen.findByText("Enter the liability limit in dollars.")).toBeInTheDocument();
+    expect(posted).toBe(false);
   });
 });
