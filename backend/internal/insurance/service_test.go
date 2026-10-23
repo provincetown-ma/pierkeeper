@@ -192,10 +192,12 @@ func TestExtractReservesUnderLoad(t *testing.T) {
 	svc.Limits = Limits{PerPersonPerDay: 5, PerPersonPer30Days: 50, PerDeploymentPerDay: 0}
 	var wg sync.WaitGroup
 	var ok, limited atomic.Int32
+	start := make(chan struct{})
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			<-start
 			_, err := svc.Extract(context.Background(), iid, Upload{Filename: "a.jpg", Bytes: jpegBytes})
 			var le *LimitError
 			switch {
@@ -208,6 +210,7 @@ func TestExtractReservesUnderLoad(t *testing.T) {
 			}
 		}()
 	}
+	close(start)
 	wg.Wait()
 	if ok.Load() != 5 || limited.Load() != 5 || r.calls.Load() != 5 {
 		t.Fatalf("ok=%d limited=%d calls=%d", ok.Load(), limited.Load(), r.calls.Load())
