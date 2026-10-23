@@ -3179,8 +3179,8 @@ components:
       required: [insuredName]
       properties:
         insuredName: { type: string }
-        provider: { type: string }
-        policyNumber: { type: string }
+        provider: { type: string, maxLength: 200 }
+        policyNumber: { type: string, maxLength: 200 }
         effectiveDate: { type: string, nullable: true }
         expiryDate: { type: string, nullable: true }
         documentId: { type: string, format: uuid, nullable: true, description: "a document the caller owns; absent or null = no certificate" }

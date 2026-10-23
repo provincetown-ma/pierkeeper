@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
@@ -124,9 +126,9 @@ func policyFromInput(b InsurancePolicyInput) vessels.Policy {
 	return p
 }
 
-// policyInputRefusal names the first bad input of a policy body, or "" when it is fine.
-// The certificate must be a document the caller owns (convention #6: the client never decides).
-func (s *Server) policyInputRefusal(ctx context.Context, identityID uuid.UUID, b InsurancePolicyInput) (message, field string) {
+// policyFieldRefusal names the first bad value of a policy body that needs no database, or ""
+// when all are fine. Lengths count characters, as the contract's maxLength does.
+func policyFieldRefusal(b InsurancePolicyInput) (message, field string) {
 	if strings.TrimSpace(b.InsuredName) == "" {
 		return "Insured name is required.", "insuredName"
 	}
@@ -137,17 +139,30 @@ func (s *Server) policyInputRefusal(ctx context.Context, identityID uuid.UUID, b
 		v    *string
 		name string
 	}{{b.Provider, "provider"}, {b.PolicyNumber, "policyNumber"}, {b.VesselName, "vesselName"}, {b.HullId, "hullId"}, {b.AgentName, "agentName"}, {b.AgentPhone, "agentPhone"}, {b.AgentEmail, "agentEmail"}} {
-		if f.v != nil && len(*f.v) > 200 {
+		if f.v != nil && utf8.RuneCountInString(strings.TrimSpace(*f.v)) > 200 {
 			return "This value is too long (200 characters at most).", f.name
 		}
 	}
+	return "", ""
+}
+
+// policyInputRefusal runs the pure checks, then checks that the certificate is a document the
+// caller owns (convention #6: the client never decides). A database error is returned as err,
+// never as a refusal.
+func (s *Server) policyInputRefusal(ctx context.Context, identityID uuid.UUID, b InsurancePolicyInput) (message, field string, err error) {
+	if msg, f := policyFieldRefusal(b); msg != "" {
+		return msg, f, nil
+	}
 	if b.DocumentId != nil {
 		meta, err := s.documents.Meta(ctx, *b.DocumentId)
-		if err != nil || meta.IdentityID != identityID {
-			return "That certificate is not one of your documents.", "documentId"
+		if errors.Is(err, documents.ErrNotFound) || (err == nil && meta.IdentityID != identityID) {
+			return "That certificate is not one of your documents.", "documentId", nil
+		}
+		if err != nil {
+			return "", "", err
 		}
 	}
-	return "", ""
+	return "", "", nil
 }
 
 // isVesselBadRequest reports whether a service sentinel is a client error (400).
@@ -344,7 +359,11 @@ func (s *Server) CreateInsurance(ctx context.Context, req CreateInsuranceRequest
 	if req.Body == nil {
 		return CreateInsurance400JSONResponse(ErrorResponse{Message: "A policy is required."}), nil
 	}
-	if msg, field := s.policyInputRefusal(ctx, id.IdentityID, *req.Body); msg != "" {
+	msg, field, err := s.policyInputRefusal(ctx, id.IdentityID, *req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if msg != "" {
 		return CreateInsurance400JSONResponse(ErrorResponse{Message: msg, Field: &field}), nil
 	}
 	newID, err := s.vessels.CreatePolicy(ctx, id.IdentityID, policyFromInput(*req.Body))
@@ -374,7 +393,11 @@ func (s *Server) UpdateInsurance(ctx context.Context, req UpdateInsuranceRequest
 	if req.Body == nil {
 		return UpdateInsurance400JSONResponse(ErrorResponse{Message: "A policy is required."}), nil
 	}
-	if msg, field := s.policyInputRefusal(ctx, id.IdentityID, *req.Body); msg != "" {
+	msg, field, err := s.policyInputRefusal(ctx, id.IdentityID, *req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if msg != "" {
 		return UpdateInsurance400JSONResponse(ErrorResponse{Message: msg, Field: &field}), nil
 	}
 	// Resolve ownership first for a precise 404/403.
