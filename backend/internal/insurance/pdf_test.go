@@ -11,6 +11,7 @@ import (
 )
 
 // minimalPDF writes an uncompressed PDF with n blank pages and a correct xref table.
+// Each page i has a distinct /MediaBox height (700+i) so trims are verifiable.
 func minimalPDF(n int) []byte {
 	var b bytes.Buffer
 	var offsets []int
@@ -24,7 +25,7 @@ func minimalPDF(n int) []byte {
 	}
 	obj(fmt.Sprintf("2 0 obj << /Type /Pages /Kids [ %s] /Count %d >> endobj\n", kids, n))
 	for i := 0; i < n; i++ {
-		obj(fmt.Sprintf("%d 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] >> endobj\n", 3+i))
+		obj(fmt.Sprintf("%d 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 %d] >> endobj\n", 3+i, 701+i))
 	}
 	xref := b.Len()
 	w(fmt.Sprintf("xref\n0 %d\n0000000000 65535 f \n", len(offsets)+1))
@@ -50,6 +51,21 @@ func TestPrepareForModelTrimsLongPDFs(t *testing.T) {
 	n, err := api.PageCount(ctx, bytes.NewReader(out), pdfConf())
 	if err != nil || n != MaxPages {
 		t.Fatalf("trimmed copy has %d pages (%v), want %d", n, err, MaxPages)
+	}
+	// Verify the trimmed output contains pages 1-4 (heights 701-704) and not page 5 (height 705).
+	dims, err := api.PageDims(ctx, bytes.NewReader(out), pdfConf())
+	if err != nil {
+		t.Fatalf("could not read page dimensions: %v", err)
+	}
+	if len(dims) != MaxPages {
+		t.Fatalf("expected %d pages from PageDims, got %d", MaxPages, len(dims))
+	}
+	expectedHeights := []float64{701, 702, 703, 704}
+	for i, expected := range expectedHeights {
+		height := dims[i].Height
+		if height != expected {
+			t.Fatalf("page %d: expected height %.0f, got %.0f", i+1, expected, height)
+		}
 	}
 }
 
