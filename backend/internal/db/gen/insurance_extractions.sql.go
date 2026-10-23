@@ -40,36 +40,57 @@ func (q *Queries) CountInsuranceExtractionsSince(ctx context.Context, since pgty
 	return count, err
 }
 
-const insertInsuranceExtraction = `-- name: InsertInsuranceExtraction :one
-INSERT INTO insurance_extractions (identity_id, document_id, model, status, input_tokens, output_tokens, duration_ms, error)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-RETURNING id
+const finishInsuranceExtraction = `-- name: FinishInsuranceExtraction :exec
+UPDATE insurance_extractions SET document_id = $1, status = $2, input_tokens = $3,
+  output_tokens = $4, duration_ms = $5, error = $6
+WHERE id = $7
 `
 
-type InsertInsuranceExtractionParams struct {
-	IdentityID   uuid.UUID   `json:"identity_id"`
+type FinishInsuranceExtractionParams struct {
 	DocumentID   pgtype.UUID `json:"document_id"`
-	Model        string      `json:"model"`
 	Status       string      `json:"status"`
 	InputTokens  int32       `json:"input_tokens"`
 	OutputTokens int32       `json:"output_tokens"`
 	DurationMs   int32       `json:"duration_ms"`
 	Error        string      `json:"error"`
+	ID           uuid.UUID   `json:"id"`
 }
 
-// One row per call that reached the model (ok or failed). A request refused before the
-// call writes no row, so it spends no allowance.
-func (q *Queries) InsertInsuranceExtraction(ctx context.Context, arg InsertInsuranceExtractionParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, insertInsuranceExtraction,
-		arg.IdentityID,
+func (q *Queries) FinishInsuranceExtraction(ctx context.Context, arg FinishInsuranceExtractionParams) error {
+	_, err := q.db.Exec(ctx, finishInsuranceExtraction,
 		arg.DocumentID,
-		arg.Model,
 		arg.Status,
 		arg.InputTokens,
 		arg.OutputTokens,
 		arg.DurationMs,
 		arg.Error,
+		arg.ID,
 	)
+	return err
+}
+
+const lockInsuranceExtractions = `-- name: LockInsuranceExtractions :exec
+SELECT pg_advisory_xact_lock(hashtext($1::text))
+`
+
+// One reservation at a time per person, for the length of the transaction.
+func (q *Queries) LockInsuranceExtractions(ctx context.Context, identityID string) error {
+	_, err := q.db.Exec(ctx, lockInsuranceExtractions, identityID)
+	return err
+}
+
+const reserveInsuranceExtraction = `-- name: ReserveInsuranceExtraction :one
+INSERT INTO insurance_extractions (identity_id, model, status) VALUES ($1, $2, 'pending') RETURNING id
+`
+
+type ReserveInsuranceExtractionParams struct {
+	IdentityID uuid.UUID `json:"identity_id"`
+	Model      string    `json:"model"`
+}
+
+// The pending row that holds the person's slot while the model is called.
+func (q *Queries) ReserveInsuranceExtraction(ctx context.Context, arg ReserveInsuranceExtractionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, reserveInsuranceExtraction, arg.IdentityID, arg.Model)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err

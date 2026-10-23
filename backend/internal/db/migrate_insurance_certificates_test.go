@@ -40,8 +40,11 @@ func TestInsuranceCertificatesMigration(t *testing.T) {
 		t.Fatalf("the policy columns: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO insurance_extractions (identity_id, document_id, model, status, input_tokens, output_tokens, duration_ms)
-		VALUES ($1,$2,'claude-opus-5-5','ok',9000,300,2100)`, iid, docID); err != nil {
+		VALUES ($1,$2,'claude-opus-5-5','pending',9000,300,2100)`, iid, docID); err != nil {
 		t.Fatalf("the extractions table: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE insurance_extractions SET status='ok'`); err != nil {
+		t.Fatalf("finish a pending row: %v", err)
 	}
 	// Deleting the document clears the link, never the policy.
 	if _, err := pool.Exec(ctx, `DELETE FROM documents WHERE id=$1`, docID); err != nil {

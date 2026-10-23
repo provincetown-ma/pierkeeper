@@ -289,6 +289,7 @@ type IngestJob struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+// One row per certificate read. A row is reserved as pending before the model call and finished afterwards; a pending row counts toward the limits.
 type InsuranceExtraction struct {
 	ID           uuid.UUID          `json:"id"`
 	IdentityID   uuid.UUID          `json:"identity_id"`

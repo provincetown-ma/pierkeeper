@@ -3,7 +3,10 @@ package insurance
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -51,7 +54,7 @@ func newTestService(t *testing.T, reader CertificateReader) (*Service, uuid.UUID
 func TestExtractStoresReadsAndRecords(t *testing.T) {
 	fake := &FakeReader{Answer: RawAnswer{IsProofOfInsurance: true, PolicyNumber: sp("POL0000001"), ExpiryDate: sp("2099-01-01")}, Usage: Usage{InputTokens: 9000, OutputTokens: 300}}
 	svc, iid, pool := newTestService(t, fake)
-	res, err := svc.Extract(context.Background(), iid, Upload{Filename: "coi.pdf", ContentType: "application/octet-stream", Bytes: minimalPDF(1)})
+	res, err := svc.Extract(context.Background(), iid, Upload{Filename: "coi.pdf", Bytes: minimalPDF(1)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +78,7 @@ func TestExtractStoresReadsAndRecords(t *testing.T) {
 func TestExtractFailedReadKeepsTheDocument(t *testing.T) {
 	fake := &FakeReader{Err: errors.New("boom")}
 	svc, iid, pool := newTestService(t, fake)
-	res, err := svc.Extract(context.Background(), iid, Upload{Filename: "coi.pdf", ContentType: "application/pdf", Bytes: minimalPDF(1)})
+	res, err := svc.Extract(context.Background(), iid, Upload{Filename: "coi.pdf", Bytes: minimalPDF(1)})
 	if err != nil {
 		t.Fatalf("a failed read is a 200 draft, not an error: %v", err)
 	}
@@ -83,11 +86,12 @@ func TestExtractFailedReadKeepsTheDocument(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 	var status, e string
-	if err := pool.QueryRow(context.Background(), `SELECT status, error FROM insurance_extractions WHERE identity_id=$1`, iid).Scan(&status, &e); err != nil {
+	var docID uuid.UUID
+	if err := pool.QueryRow(context.Background(), `SELECT status, error, document_id FROM insurance_extractions WHERE identity_id=$1`, iid).Scan(&status, &e, &docID); err != nil {
 		t.Fatal(err)
 	}
-	if status != "failed" || e == "" {
-		t.Fatalf("row: %s %q", status, e)
+	if status != "failed" || e == "" || docID != res.DocumentID {
+		t.Fatalf("row: %s %q %s", status, e, docID)
 	}
 }
 
@@ -118,10 +122,10 @@ func TestExtractRefusals(t *testing.T) {
 	svc, iid, pool := newTestService(t, fake)
 	ctx := context.Background()
 	// The declared type is ignored: these bytes are not a readable file.
-	if _, err := svc.Extract(ctx, iid, Upload{Filename: "a.pdf", ContentType: "application/pdf", Bytes: []byte("hello")}); !errors.Is(err, ErrUnsupported) {
+	if _, err := svc.Extract(ctx, iid, Upload{Filename: "a.pdf", Bytes: []byte("hello")}); !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("plain text declared as pdf: %v", err)
 	}
-	if _, err := svc.Extract(ctx, iid, Upload{Filename: "a.pdf", ContentType: "application/pdf", Bytes: make([]byte, MaxUploadBytes+1)}); !errors.Is(err, ErrTooLarge) {
+	if _, err := svc.Extract(ctx, iid, Upload{Filename: "a.pdf", Bytes: make([]byte, MaxUploadBytes+1)}); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("too large: %v", err)
 	}
 	var n int
@@ -170,5 +174,102 @@ func TestExtractRefusals(t *testing.T) {
 	_, err = svc.Extract(ctx, iid, Upload{Filename: "a.jpg", Bytes: jpegBytes})
 	if !errors.As(err, &le) || le.Kind != LimitDeployment {
 		t.Fatalf("deployment: %v", err)
+	}
+}
+
+// slowReader answers after a delay and counts the calls.
+type slowReader struct{ calls atomic.Int32 }
+
+func (r *slowReader) Read(ctx context.Context, in Input) (RawAnswer, Usage, error) {
+	r.calls.Add(1)
+	time.Sleep(100 * time.Millisecond)
+	return RawAnswer{IsProofOfInsurance: true}, Usage{InputTokens: 1}, nil
+}
+
+func TestExtractReservesUnderLoad(t *testing.T) {
+	r := &slowReader{}
+	svc, iid, pool := newTestService(t, r)
+	svc.Limits = Limits{PerPersonPerDay: 5, PerPersonPer30Days: 50, PerDeploymentPerDay: 0}
+	var wg sync.WaitGroup
+	var ok, limited atomic.Int32
+	for i := 0; i < 10; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := svc.Extract(context.Background(), iid, Upload{Filename: "a.jpg", Bytes: jpegBytes})
+			var le *LimitError
+			switch {
+			case err == nil:
+				ok.Add(1)
+			case errors.As(err, &le) && le.Kind == LimitPersonDay:
+				limited.Add(1)
+			default:
+				t.Errorf("unexpected: %v", err)
+			}
+		}()
+	}
+	wg.Wait()
+	if ok.Load() != 5 || limited.Load() != 5 || r.calls.Load() != 5 {
+		t.Fatalf("ok=%d limited=%d calls=%d", ok.Load(), limited.Load(), r.calls.Load())
+	}
+	var n, nok int
+	_ = pool.QueryRow(context.Background(), `SELECT count(*), count(*) FILTER (WHERE status='ok') FROM insurance_extractions`).Scan(&n, &nok)
+	if n != 5 || nok != 5 {
+		t.Fatalf("rows=%d ok=%d", n, nok)
+	}
+}
+
+// cancelReader cancels the request context from inside Read, like a client that disconnects.
+type cancelReader struct{ cancel context.CancelFunc }
+
+func (r *cancelReader) Read(ctx context.Context, in Input) (RawAnswer, Usage, error) {
+	r.cancel()
+	return RawAnswer{IsProofOfInsurance: true}, Usage{InputTokens: 7}, nil
+}
+
+func TestExtractFinishesAfterCancel(t *testing.T) {
+	r := &cancelReader{}
+	svc, iid, pool := newTestService(t, r)
+	ctx, cancel := context.WithCancel(context.Background())
+	r.cancel = cancel
+	if _, err := svc.Extract(ctx, iid, Upload{Filename: "a.jpg", Bytes: jpegBytes}); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	if err := pool.QueryRow(context.Background(), `SELECT status FROM insurance_extractions WHERE identity_id=$1`, iid).Scan(&status); err != nil || status != "ok" {
+		t.Fatalf("row status %q (%v)", status, err)
+	}
+}
+
+// typeReader keeps the content type it was given.
+type typeReader struct{ got string }
+
+func (r *typeReader) Read(ctx context.Context, in Input) (RawAnswer, Usage, error) {
+	r.got = in.ContentType
+	return RawAnswer{IsProofOfInsurance: true}, Usage{}, nil
+}
+
+func TestExtractWebPIsDetected(t *testing.T) {
+	r := &typeReader{}
+	svc, iid, _ := newTestService(t, r)
+	webp := append([]byte("RIFF\x10\x00\x00\x00WEBPVP8 "), 1, 2, 3, 4, 5, 6, 7, 8)
+	if _, err := svc.Extract(context.Background(), iid, Upload{Filename: "a.webp", Bytes: webp}); err != nil {
+		t.Fatal(err)
+	}
+	if r.got != "image/webp" {
+		t.Fatalf("reader got %q", r.got)
+	}
+}
+
+func TestExtractBOMPrefixedPDF(t *testing.T) {
+	r := &typeReader{}
+	svc, iid, _ := newTestService(t, r)
+	body := append([]byte{0xEF, 0xBB, 0xBF}, minimalPDF(1)...)
+	res, err := svc.Extract(context.Background(), iid, Upload{Filename: "bom.pdf", Bytes: body})
+	if err != nil || res.DocumentID == uuid.Nil {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if !res.Draft.Readable || r.got != "application/pdf" {
+		t.Fatalf("readable=%v reader type=%q", res.Draft.Readable, r.got)
 	}
 }

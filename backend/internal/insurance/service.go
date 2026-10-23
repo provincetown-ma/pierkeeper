@@ -36,12 +36,11 @@ var readableTypes = map[string]bool{
 	"application/pdf": true, "image/jpeg": true, "image/png": true, "image/webp": true,
 }
 
-// Upload is the file as received. ContentType is the type the browser declared.
-// The service detects the real type from the bytes and ignores the declared type.
+// Upload is the file as received. The service detects the real type from the bytes.
+// It does not use the type the browser declares.
 type Upload struct {
-	Filename    string
-	ContentType string
-	Bytes       []byte
+	Filename string
+	Bytes    []byte
 }
 
 // Result is the stored certificate and the draft.
@@ -65,10 +64,10 @@ func NewService(store *db.Store, docs *documents.Service, reader CertificateRead
 	return &Service{store: store, docs: docs, reader: reader, Model: model, Limits: DefaultLimits, now: time.Now}
 }
 
-// Extract checks the type and size, checks the limits, stores the file, trims it, reads it,
-// records the call and normalizes the answer.
+// Extract checks the size and the type, reserves a slot under the limits, stores the file,
+// trims it, reads it and finishes the reserved row. Then it normalizes the answer.
 // A failed read is NOT an error. It returns an unreadable draft, keeps the document and
-// records a "failed" row. Errors are only the refusals (ErrUnsupported, ErrTooLarge,
+// finishes the row as "failed". Errors are only the refusals (ErrUnsupported, ErrTooLarge,
 // *LimitError) and a failure to store the file. A refusal writes no document and no row.
 func (s *Service) Extract(ctx context.Context, identityID uuid.UUID, up Upload) (Result, error) {
 	if int64(len(up.Bytes)) > MaxUploadBytes {
@@ -78,13 +77,13 @@ func (s *Service) Extract(ctx context.Context, identityID uuid.UUID, up Upload) 
 	if !readableTypes[ct] {
 		return Result{}, ErrUnsupported
 	}
-	if k, err := s.checkLimits(ctx, identityID); err != nil {
+	rowID, err := s.reserve(ctx, identityID)
+	if err != nil {
 		return Result{}, err
-	} else if k != LimitNone {
-		return Result{}, &LimitError{Kind: k}
 	}
 	doc, err := s.docs.Upload(ctx, identityID, nil, up.Filename, ct, int64(len(up.Bytes)), "", bytes.NewReader(up.Bytes))
 	if err != nil {
+		s.finish(ctx, rowID, nil, "failed", Usage{}, 0, err)
 		return Result{}, fmt.Errorf("store the certificate: %w", err)
 	}
 	res := Result{DocumentID: doc.ID}
@@ -93,7 +92,7 @@ func (s *Service) Extract(ctx context.Context, identityID uuid.UUID, up Upload) 
 	modelBytes, trimmed, prepErr := PrepareForModel(pctx, up.Bytes, ct)
 	cancel()
 	if prepErr != nil {
-		s.record(ctx, identityID, doc.ID, "failed", Usage{}, 0, prepErr)
+		s.finish(ctx, rowID, &doc.ID, "failed", Usage{}, 0, prepErr)
 		res.Draft = Unreadable()
 		return res, nil
 	}
@@ -101,11 +100,11 @@ func (s *Service) Extract(ctx context.Context, identityID uuid.UUID, up Upload) 
 	raw, usage, readErr := s.reader.Read(ctx, Input{Bytes: modelBytes, ContentType: ct})
 	elapsed := s.now().Sub(started)
 	if readErr != nil {
-		s.record(ctx, identityID, doc.ID, "failed", usage, elapsed, readErr)
+		s.finish(ctx, rowID, &doc.ID, "failed", usage, elapsed, readErr)
 		res.Draft = Unreadable()
 		return res, nil
 	}
-	s.record(ctx, identityID, doc.ID, "ok", usage, elapsed, nil)
+	s.finish(ctx, rowID, &doc.ID, "ok", usage, elapsed, nil)
 	res.Draft = Normalize(raw, s.now().UTC())
 	if trimmed {
 		res.Draft.Notes = append(res.Draft.Notes, fmt.Sprintf("Only the first %d pages were read.", MaxPages))
@@ -120,44 +119,70 @@ func detectType(b []byte) string {
 	if i := strings.IndexByte(ct, ';'); i >= 0 {
 		ct = ct[:i]
 	}
-	return strings.TrimSpace(strings.ToLower(ct))
+	ct = strings.TrimSpace(strings.ToLower(ct))
+	if !readableTypes[ct] && bytes.Contains(b[:min(1024, len(b))], []byte("%PDF-")) {
+		// The PDF specification allows junk before the header in the first 1024 bytes.
+		// pdfcpu then accepts the file or refuses it safely.
+		return "application/pdf"
+	}
+	return ct
 }
 
-// checkLimits counts the reads of this person today and in 30 days, and the reads of everyone today.
-func (s *Service) checkLimits(ctx context.Context, identityID uuid.UUID) (LimitKind, error) {
-	q := s.store.Queries()
-	now := s.now()
-	day := pgtype.Timestamptz{Time: now.Add(-24 * time.Hour), Valid: true}
-	month := pgtype.Timestamptz{Time: now.Add(-30 * 24 * time.Hour), Valid: true}
-	personDay, err := q.CountInsuranceExtractionsForIdentitySince(ctx, gen.CountInsuranceExtractionsForIdentitySinceParams{IdentityID: identityID, Since: day})
-	if err != nil {
-		return LimitNone, err
-	}
-	personMonth, err := q.CountInsuranceExtractionsForIdentitySince(ctx, gen.CountInsuranceExtractionsForIdentitySinceParams{IdentityID: identityID, Since: month})
-	if err != nil {
-		return LimitNone, err
-	}
-	deployment, err := q.CountInsuranceExtractionsSince(ctx, day)
-	if err != nil {
-		return LimitNone, err
-	}
-	return s.Limits.Exceeded(personDay, personMonth, deployment), nil
+// reserve takes a slot for one read. In one transaction it takes a lock for the person,
+// counts the reads today and in 30 days (this person) and today (everyone), and inserts a
+// pending row. The lock makes parallel requests of one person wait in turn, so each request
+// counts the pending rows of the requests before it. A pending row counts toward the limits.
+// A server crash can leave a pending row. It counts for 24 hours. We accept this.
+func (s *Service) reserve(ctx context.Context, identityID uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if err := q.LockInsuranceExtractions(ctx, identityID.String()); err != nil {
+			return err
+		}
+		now := s.now()
+		day := pgtype.Timestamptz{Time: now.Add(-24 * time.Hour), Valid: true}
+		month := pgtype.Timestamptz{Time: now.Add(-30 * 24 * time.Hour), Valid: true}
+		personDay, err := q.CountInsuranceExtractionsForIdentitySince(ctx, gen.CountInsuranceExtractionsForIdentitySinceParams{IdentityID: identityID, Since: day})
+		if err != nil {
+			return err
+		}
+		personMonth, err := q.CountInsuranceExtractionsForIdentitySince(ctx, gen.CountInsuranceExtractionsForIdentitySinceParams{IdentityID: identityID, Since: month})
+		if err != nil {
+			return err
+		}
+		deployment, err := q.CountInsuranceExtractionsSince(ctx, day)
+		if err != nil {
+			return err
+		}
+		if k := s.Limits.Exceeded(personDay, personMonth, deployment); k != LimitNone {
+			return &LimitError{Kind: k}
+		}
+		id, err = q.ReserveInsuranceExtraction(ctx, gen.ReserveInsuranceExtractionParams{IdentityID: identityID, Model: s.Model})
+		return err
+	})
+	return id, err
 }
 
-// record writes the row for a call that reached the model, or that failed on the trim.
-// The row is the record for the limits and the cost. The service logs a failure to write
-// it and does not return the failure. It never logs the answer.
-func (s *Service) record(ctx context.Context, identityID, docID uuid.UUID, status string, u Usage, elapsed time.Duration, cause error) {
+// finish completes the reserved row. It does not use the cancel signal of the request, so a
+// client that disconnects cannot leave the row pending. A failure is logged, not returned.
+// It never logs the answer.
+func (s *Service) finish(ctx context.Context, id uuid.UUID, docID *uuid.UUID, status string, u Usage, elapsed time.Duration, cause error) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	errText := ""
 	if cause != nil {
 		errText = cut(cause.Error(), 200)
-		slog.Warn("insurance: certificate read failed", "identity", identityID, "document", docID, "error", cause)
+		slog.Warn("insurance: certificate read failed", "extraction", id, "error", errText)
 	}
-	_, err := s.store.Queries().InsertInsuranceExtraction(ctx, gen.InsertInsuranceExtractionParams{
-		IdentityID: identityID, DocumentID: pgtype.UUID{Bytes: docID, Valid: true}, Model: s.Model, Status: status,
+	doc := pgtype.UUID{}
+	if docID != nil {
+		doc = pgtype.UUID{Bytes: *docID, Valid: true}
+	}
+	err := s.store.Queries().FinishInsuranceExtraction(ctx, gen.FinishInsuranceExtractionParams{
+		ID: id, DocumentID: doc, Status: status,
 		InputTokens: int32(u.InputTokens), OutputTokens: int32(u.OutputTokens), DurationMs: int32(elapsed.Milliseconds()), Error: errText,
 	})
 	if err != nil {
-		slog.Error("insurance: could not record the extraction", "error", err)
+		slog.Error("insurance: could not finish the extraction", "extraction", id, "error", err)
 	}
 }

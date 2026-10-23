@@ -17,7 +17,7 @@ CREATE TABLE insurance_extractions (
     identity_id   uuid NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
     document_id   uuid REFERENCES documents(id) ON DELETE SET NULL,
     model         text NOT NULL,
-    status        text NOT NULL CHECK (status IN ('ok', 'failed')),
+    status        text NOT NULL CHECK (status IN ('pending', 'ok', 'failed')),
     input_tokens  integer NOT NULL DEFAULT 0,
     output_tokens integer NOT NULL DEFAULT 0,
     duration_ms   integer NOT NULL DEFAULT 0,
@@ -26,3 +26,4 @@ CREATE TABLE insurance_extractions (
 );
 CREATE INDEX idx_insurance_extractions_identity_created ON insurance_extractions (identity_id, created_at);
 CREATE INDEX idx_insurance_extractions_created ON insurance_extractions (created_at);
+COMMENT ON TABLE insurance_extractions IS 'One row per certificate read. A row is reserved as pending before the model call and finished afterwards; a pending row counts toward the limits.';

@@ -1,9 +1,15 @@
--- name: InsertInsuranceExtraction :one
--- One row per call that reached the model (ok or failed). A request refused before the
--- call writes no row, so it spends no allowance.
-INSERT INTO insurance_extractions (identity_id, document_id, model, status, input_tokens, output_tokens, duration_ms, error)
-VALUES (sqlc.arg(identity_id), sqlc.narg(document_id), sqlc.arg(model), sqlc.arg(status), sqlc.arg(input_tokens), sqlc.arg(output_tokens), sqlc.arg(duration_ms), sqlc.arg(error))
-RETURNING id;
+-- name: LockInsuranceExtractions :exec
+-- One reservation at a time per person, for the length of the transaction.
+SELECT pg_advisory_xact_lock(hashtext(sqlc.arg(identity_id)::text));
+
+-- name: ReserveInsuranceExtraction :one
+-- The pending row that holds the person's slot while the model is called.
+INSERT INTO insurance_extractions (identity_id, model, status) VALUES (sqlc.arg(identity_id), sqlc.arg(model), 'pending') RETURNING id;
+
+-- name: FinishInsuranceExtraction :exec
+UPDATE insurance_extractions SET document_id = sqlc.narg(document_id), status = sqlc.arg(status), input_tokens = sqlc.arg(input_tokens),
+  output_tokens = sqlc.arg(output_tokens), duration_ms = sqlc.arg(duration_ms), error = sqlc.arg(error)
+WHERE id = sqlc.arg(id);
 
 -- name: CountInsuranceExtractionsForIdentitySince :one
 SELECT count(*) FROM insurance_extractions WHERE identity_id = sqlc.arg(identity_id) AND created_at >= sqlc.arg(since);
