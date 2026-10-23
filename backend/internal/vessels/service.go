@@ -86,6 +86,27 @@ type Policy struct {
 	InsuredName, Provider     string
 	PolicyNumber              string
 	EffectiveDate, ExpiryDate *string // YYYY-MM-DD or nil
+	// The certificate the policy was read from (a document the owner holds), nil = none.
+	DocumentID *uuid.UUID
+	// Liability (protection and indemnity) limit each occurrence; nil = not stated.
+	LiabilityLimitCents               *int64
+	VesselName, HullID                string
+	AgentName, AgentPhone, AgentEmail string
+}
+
+// policyFrom builds the DTO from the columns every policy read selects.
+func policyFrom(id uuid.UUID, insured, provider, number string, eff, exp pgtype.Date, doc pgtype.UUID, liability *int64, vessel, hull, agentName, agentPhone, agentEmail string) Policy {
+	p := Policy{
+		ID: id, InsuredName: insured, Provider: provider, PolicyNumber: number,
+		EffectiveDate: fromPgDate(eff), ExpiryDate: fromPgDate(exp),
+		LiabilityLimitCents: liability, VesselName: vessel, HullID: hull,
+		AgentName: agentName, AgentPhone: agentPhone, AgentEmail: agentEmail,
+	}
+	if doc.Valid {
+		d := uuid.UUID(doc.Bytes)
+		p.DocumentID = &d
+	}
+	return p
 }
 
 // --- pgtype helpers (the spatial pkg's pgUUID/pgUUIDToStr are package-private) ---
@@ -489,11 +510,7 @@ func (s *Service) ListPoliciesForUser(ctx context.Context, tid, identityID uuid.
 			return e
 		}
 		for _, r := range rows {
-			out = append(out, Policy{
-				ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider,
-				PolicyNumber:  r.PolicyNumber,
-				EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
-			})
+			out = append(out, policyFrom(r.ID, r.InsuredName, r.Provider, r.PolicyNumber, r.EffectiveDate, r.ExpiryDate, r.DocumentID, r.LiabilityLimitCents, r.VesselName, r.HullID, r.AgentName, r.AgentPhone, r.AgentEmail))
 		}
 		return nil
 	})
@@ -508,11 +525,7 @@ func (s *Service) ListPolicies(ctx context.Context, identityID uuid.UUID) ([]Pol
 	}
 	out := make([]Policy, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Policy{
-			ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider,
-			PolicyNumber:  r.PolicyNumber,
-			EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
-		})
+		out = append(out, policyFrom(r.ID, r.InsuredName, r.Provider, r.PolicyNumber, r.EffectiveDate, r.ExpiryDate, r.DocumentID, r.LiabilityLimitCents, r.VesselName, r.HullID, r.AgentName, r.AgentPhone, r.AgentEmail))
 	}
 	return out, nil
 }
@@ -522,6 +535,9 @@ func (s *Service) CreatePolicy(ctx context.Context, identityID uuid.UUID, in Pol
 		IdentityID: identityID, InsuredName: in.InsuredName,
 		Provider: in.Provider, PolicyNumber: in.PolicyNumber,
 		EffectiveDate: toPgDate(in.EffectiveDate), ExpiryDate: toPgDate(in.ExpiryDate),
+		DocumentID: toPgUUID(in.DocumentID), LiabilityLimitCents: in.LiabilityLimitCents,
+		VesselName: in.VesselName, HullID: in.HullID,
+		AgentName: in.AgentName, AgentPhone: in.AgentPhone, AgentEmail: in.AgentEmail,
 	})
 }
 
@@ -529,6 +545,9 @@ func (s *Service) UpdatePolicy(ctx context.Context, identityID, id uuid.UUID, in
 	return s.store.Queries().UpdateInsurancePolicy(ctx, gen.UpdateInsurancePolicyParams{
 		InsuredName: in.InsuredName, Provider: in.Provider, PolicyNumber: in.PolicyNumber,
 		EffectiveDate: toPgDate(in.EffectiveDate), ExpiryDate: toPgDate(in.ExpiryDate),
+		DocumentID: toPgUUID(in.DocumentID), LiabilityLimitCents: in.LiabilityLimitCents,
+		VesselName: in.VesselName, HullID: in.HullID,
+		AgentName: in.AgentName, AgentPhone: in.AgentPhone, AgentEmail: in.AgentEmail,
 		ID: id, IdentityID: identityID,
 	})
 }
@@ -547,8 +566,6 @@ func (s *Service) PolicyByID(ctx context.Context, id uuid.UUID) (*Policy, error)
 	if err != nil {
 		return nil, err
 	}
-	return &Policy{
-		ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider, PolicyNumber: r.PolicyNumber,
-		EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
-	}, nil
+	p := policyFrom(r.ID, r.InsuredName, r.Provider, r.PolicyNumber, r.EffectiveDate, r.ExpiryDate, r.DocumentID, r.LiabilityLimitCents, r.VesselName, r.HullID, r.AgentName, r.AgentPhone, r.AgentEmail)
+	return &p, nil
 }

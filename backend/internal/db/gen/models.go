@@ -289,16 +289,36 @@ type IngestJob struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+type InsuranceExtraction struct {
+	ID           uuid.UUID          `json:"id"`
+	IdentityID   uuid.UUID          `json:"identity_id"`
+	DocumentID   pgtype.UUID        `json:"document_id"`
+	Model        string             `json:"model"`
+	Status       string             `json:"status"`
+	InputTokens  int32              `json:"input_tokens"`
+	OutputTokens int32              `json:"output_tokens"`
+	DurationMs   int32              `json:"duration_ms"`
+	Error        string             `json:"error"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type InsurancePolicy struct {
-	ID            uuid.UUID          `json:"id"`
-	InsuredName   string             `json:"insured_name"`
-	Provider      string             `json:"provider"`
-	PolicyNumber  string             `json:"policy_number"`
-	EffectiveDate pgtype.Date        `json:"effective_date"`
-	ExpiryDate    pgtype.Date        `json:"expiry_date"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	IdentityID    uuid.UUID          `json:"identity_id"`
+	ID                  uuid.UUID          `json:"id"`
+	InsuredName         string             `json:"insured_name"`
+	Provider            string             `json:"provider"`
+	PolicyNumber        string             `json:"policy_number"`
+	EffectiveDate       pgtype.Date        `json:"effective_date"`
+	ExpiryDate          pgtype.Date        `json:"expiry_date"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	IdentityID          uuid.UUID          `json:"identity_id"`
+	DocumentID          pgtype.UUID        `json:"document_id"`
+	LiabilityLimitCents *int64             `json:"liability_limit_cents"`
+	VesselName          string             `json:"vessel_name"`
+	HullID              string             `json:"hull_id"`
+	AgentName           string             `json:"agent_name"`
+	AgentPhone          string             `json:"agent_phone"`
+	AgentEmail          string             `json:"agent_email"`
 }
 
 type InventoryNode struct {
