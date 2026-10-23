@@ -29,7 +29,7 @@ export function certificateUrl(mode: Mode, documentId: string): string {
 }
 
 // InsuranceSummary is the read-only detail of one insurance policy.
-export function InsuranceSummary({ ins, mode = "personal" }: { ins: InsuranceLike; mode?: Mode }) {
+export function InsuranceSummary({ ins, mode }: { ins: InsuranceLike; mode: Mode }) {
   const expired = isPast(ins.expiryDate);
   return (
     <dl className="space-y-1.5 text-sm">
@@ -67,7 +67,7 @@ export function InsuranceSummary({ ins, mode = "personal" }: { ins: InsuranceLik
 }
 
 // InsuranceCard is one policy as a card that opens to its full detail.
-export function InsuranceCard({ ins, mode = "personal" }: { ins: InsuranceLike; mode?: Mode }) {
+export function InsuranceCard({ ins, mode }: { ins: InsuranceLike; mode: Mode }) {
   const [open, setOpen] = useState(false);
   const expired = isPast(ins.expiryDate);
   const detail = [ins.provider, ins.policyNumber].filter(Boolean).join(" · ");
