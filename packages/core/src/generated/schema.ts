@@ -3139,6 +3139,7 @@ export interface components {
              * @description when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full
              */
             photoUpdatedAt?: string | null;
+            features: components["schemas"]["MeFeatures"];
         };
         Membership: {
             /** Format: uuid */
@@ -3859,6 +3860,22 @@ export interface components {
             effectiveDate?: string | null;
             /** @description YYYY-MM-DD */
             expiryDate?: string | null;
+            /**
+             * Format: uuid
+             * @description the certificate the policy was read from; the owner opens GET /documents/{id}, the harbormaster GET /admin/documents/{id}
+             */
+            documentId?: string | null;
+            /**
+             * Format: int64
+             * @description liability (P&I) limit each occurrence
+             */
+            liabilityLimitCents?: number | null;
+            /** @description the insured vessel as the certificate names it */
+            vesselName?: string;
+            hullId?: string;
+            agentName?: string;
+            agentPhone?: string;
+            agentEmail?: string;
         };
         InsurancePolicyInput: {
             insuredName: string;
@@ -3866,6 +3883,55 @@ export interface components {
             policyNumber?: string;
             effectiveDate?: string | null;
             expiryDate?: string | null;
+            /**
+             * Format: uuid
+             * @description a document the caller owns; absent or null = no certificate
+             */
+            documentId?: string | null;
+            /**
+             * Format: int64
+             * @description liability (P&I) limit each occurrence
+             */
+            liabilityLimitCents?: number | null;
+            vesselName?: string;
+            hullId?: string;
+            agentName?: string;
+            agentPhone?: string;
+            agentEmail?: string;
+        };
+        /** @description What the certificate states. A null value was not found. */
+        InsuranceExtractionFields: {
+            insuredName?: string | null;
+            provider?: string | null;
+            policyNumber?: string | null;
+            /** @description YYYY-MM-DD */
+            effectiveDate?: string | null;
+            /** @description YYYY-MM-DD */
+            expiryDate?: string | null;
+            /** Format: int64 */
+            liabilityLimitCents?: number | null;
+            vesselName?: string | null;
+            hullId?: string | null;
+            agentName?: string | null;
+            agentPhone?: string | null;
+            agentEmail?: string | null;
+        };
+        /** @description The draft read from an uploaded certificate (POST /insurance-policies/extract, multipart; not listed here). Nothing is saved: the person confirms with the policy routes. */
+        InsuranceExtraction: {
+            /**
+             * Format: uuid
+             * @description the stored certificate, always set
+             */
+            documentId: string;
+            /** @description false = the model could not read it; every field is null */
+            readable: boolean;
+            fields: components["schemas"]["InsuranceExtractionFields"];
+            /** @description plain sentences for the person */
+            notes: string[];
+        };
+        MeFeatures: {
+            /** @description the policy form can read a certificate of insurance (a Claude credential is configured) */
+            insuranceExtraction: boolean;
         };
         Product: {
             /** Format: uuid */
@@ -4893,6 +4959,12 @@ export interface components {
             effectiveDate: string;
             /** @description YYYY-MM-DD or empty */
             expiryDate: string;
+            /** Format: uuid */
+            documentId?: string | null;
+            /** Format: int64 */
+            liabilityLimitCents?: number | null;
+            vesselName?: string;
+            hullId?: string;
         };
         /** @description One entry of a permit record's history. */
         ActivityEntry: {
@@ -10157,7 +10229,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {
@@ -10197,7 +10271,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {

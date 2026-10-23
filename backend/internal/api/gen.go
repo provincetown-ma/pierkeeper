@@ -3453,24 +3453,49 @@ type InsuranceDetail struct {
 
 // InsurancePolicy defines model for InsurancePolicy.
 type InsurancePolicy struct {
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
+	// DocumentId the certificate the policy was read from; the owner opens GET /documents/{id}, the harbormaster GET /admin/documents/{id}
+	DocumentId *openapi_types.UUID `json:"documentId,omitempty"`
+
 	// EffectiveDate YYYY-MM-DD
 	EffectiveDate *string `json:"effectiveDate,omitempty"`
 
 	// ExpiryDate YYYY-MM-DD
-	ExpiryDate   *string            `json:"expiryDate,omitempty"`
-	Id           openapi_types.UUID `json:"id"`
-	InsuredName  string             `json:"insuredName"`
-	PolicyNumber *string            `json:"policyNumber,omitempty"`
-	Provider     *string            `json:"provider,omitempty"`
+	ExpiryDate  *string            `json:"expiryDate,omitempty"`
+	HullId      *string            `json:"hullId,omitempty"`
+	Id          openapi_types.UUID `json:"id"`
+	InsuredName string             `json:"insuredName"`
+
+	// LiabilityLimitCents liability (P&I) limit each occurrence
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+
+	// VesselName the insured vessel as the certificate names it
+	VesselName *string `json:"vesselName,omitempty"`
 }
 
 // InsurancePolicyInput defines model for InsurancePolicyInput.
 type InsurancePolicyInput struct {
-	EffectiveDate *string `json:"effectiveDate,omitempty"`
-	ExpiryDate    *string `json:"expiryDate,omitempty"`
-	InsuredName   string  `json:"insuredName"`
-	PolicyNumber  *string `json:"policyNumber,omitempty"`
-	Provider      *string `json:"provider,omitempty"`
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
+	// DocumentId a document the caller owns; absent or null = no certificate
+	DocumentId    *openapi_types.UUID `json:"documentId,omitempty"`
+	EffectiveDate *string             `json:"effectiveDate,omitempty"`
+	ExpiryDate    *string             `json:"expiryDate,omitempty"`
+	HullId        *string             `json:"hullId,omitempty"`
+	InsuredName   string              `json:"insuredName"`
+
+	// LiabilityLimitCents liability (P&I) limit each occurrence
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+	VesselName          *string `json:"vesselName,omitempty"`
 }
 
 // InventoryBulkInput Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored.
@@ -3971,9 +3996,10 @@ type MapSettingsDepthUnit string
 
 // Me defines model for Me.
 type Me struct {
-	DisplayName   *string `json:"displayName,omitempty"`
-	Email         string  `json:"email"`
-	EmailVerified bool    `json:"emailVerified"`
+	DisplayName   *string    `json:"displayName,omitempty"`
+	Email         string     `json:"email"`
+	EmailVerified bool       `json:"emailVerified"`
+	Features      MeFeatures `json:"features"`
 
 	// Id membership user-id at this host, else the global identity id
 	Id openapi_types.UUID `json:"id"`
@@ -3992,6 +4018,12 @@ type Me struct {
 
 	// Role admin | user | '' (role-less visitor at this host)
 	Role string `json:"role"`
+}
+
+// MeFeatures defines model for MeFeatures.
+type MeFeatures struct {
+	// InsuranceExtraction the policy form can read a certificate of insurance (a Claude credential is configured)
+	InsuranceExtraction bool `json:"insuranceExtraction"`
 }
 
 // MemberPermissions defines model for MemberPermissions.
@@ -4324,14 +4356,19 @@ type PermitFieldType string
 
 // PermitInsurance defines model for PermitInsurance.
 type PermitInsurance struct {
+	DocumentId *openapi_types.UUID `json:"documentId,omitempty"`
+
 	// EffectiveDate YYYY-MM-DD or empty
 	EffectiveDate string `json:"effectiveDate"`
 
 	// ExpiryDate YYYY-MM-DD or empty
-	ExpiryDate   string `json:"expiryDate"`
-	InsuredName  string `json:"insuredName"`
-	PolicyNumber string `json:"policyNumber"`
-	Provider     string `json:"provider"`
+	ExpiryDate          string  `json:"expiryDate"`
+	HullId              *string `json:"hullId,omitempty"`
+	InsuredName         string  `json:"insuredName"`
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        string  `json:"policyNumber"`
+	Provider            string  `json:"provider"`
+	VesselName          *string `json:"vesselName,omitempty"`
 }
 
 // PermitLocation defines model for PermitLocation.
@@ -21745,12 +21782,18 @@ func (response CreateInsurance200JSONResponse) VisitCreateInsuranceResponse(w ht
 	return err
 }
 
-type CreateInsurance400Response struct {
-}
+type CreateInsurance400JSONResponse ErrorResponse
 
-func (response CreateInsurance400Response) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+func (response CreateInsurance400JSONResponse) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreateInsurance401Response struct {
@@ -21853,12 +21896,18 @@ func (response UpdateInsurance200JSONResponse) VisitUpdateInsuranceResponse(w ht
 	return err
 }
 
-type UpdateInsurance400Response struct {
-}
+type UpdateInsurance400JSONResponse ErrorResponse
 
-func (response UpdateInsurance400Response) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+func (response UpdateInsurance400JSONResponse) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdateInsurance401Response struct {

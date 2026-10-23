@@ -32,6 +32,7 @@ export const defaultMe: Me = {
   displayName: "Test Admin",
   emailVerified: true,
   isPlatformAdmin: false,
+  features: { insuranceExtraction: false },
 };
 
 // ── Default handlers ───────────────────────────────────────────────────────

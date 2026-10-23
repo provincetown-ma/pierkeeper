@@ -20,6 +20,7 @@ export type Me = {
   isPlatformAdmin: boolean; // global super-admin capability
   permissions?: string[]; // held at this host, e.g. messages.send (see auth/permissions.ts)
   photoUpdatedAt?: string | null; // when the profile photo was last set; null = none
+  features?: { insuranceExtraction: boolean }; // what this deployment can do (see MeFeatures)
 };
 
 export type Membership = {

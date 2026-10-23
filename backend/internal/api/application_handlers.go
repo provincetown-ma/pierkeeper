@@ -434,6 +434,11 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 			PolicyNumber:  rec.Insurance.PolicyNumber,
 			EffectiveDate: rec.Insurance.EffectiveDate,
 			ExpiryDate:    rec.Insurance.ExpiryDate,
+
+			DocumentId:          rec.Insurance.DocumentID,
+			LiabilityLimitCents: rec.Insurance.LiabilityLimitCents,
+			VesselName:          strPtrIfSet(rec.Insurance.VesselName),
+			HullId:              strPtrIfSet(rec.Insurance.HullID),
 		}
 	}
 	if len(rec.Outstanding) > 0 {
@@ -1147,4 +1152,12 @@ func badRequestDetail(err error) string {
 		return "Some required details are missing: " + msg[strings.Index(msg, "missing required"):] + "."
 	}
 	return ""
+}
+
+// strPtrIfSet returns a pointer to s, or nil when s is empty (an optional string field).
+func strPtrIfSet(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

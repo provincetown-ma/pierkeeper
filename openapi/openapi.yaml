@@ -1243,7 +1243,11 @@ paths:
             schema: { $ref: "#/components/schemas/InsurancePolicyInput" }
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/InsurancePolicy" } } } }
-        "400": { description: bad request }
+        "400":
+          description: bad request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "401": { description: not authenticated }
   /insurance-policies/{id}:
     put:
@@ -1257,7 +1261,11 @@ paths:
             schema: { $ref: "#/components/schemas/InsurancePolicyInput" }
       responses:
         "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/InsurancePolicy" } } } }
-        "400": { description: bad request }
+        "400":
+          description: bad request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "401": { description: not authenticated }
         "403": { description: not the owner }
         "404": { description: policy not found }
@@ -2590,7 +2598,7 @@ components:
         password: { type: string, minLength: 10 }
     Me:
       type: object
-      required: [id, email, role, realm, emailVerified, isPlatformAdmin]
+      required: [id, email, role, realm, emailVerified, isPlatformAdmin, features]
       properties:
         id: { type: string, format: uuid, description: "membership user-id at this host, else the global identity id" }
         email: { type: string }
@@ -2601,6 +2609,7 @@ components:
         isPlatformAdmin: { type: boolean, description: "global super-admin capability" }
         permissions: { type: array, items: { type: string }, description: "the permissions held at this host (a super-admin holds all), e.g. messages.send" }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full" }
+        features: { $ref: "#/components/schemas/MeFeatures" }
     Membership:
       type: object
       required: [tenantId, slug, name, role, host]
@@ -3158,6 +3167,13 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
         expiryDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        documentId: { type: string, format: uuid, nullable: true, description: "the certificate the policy was read from; the owner opens GET /documents/{id}, the harbormaster GET /admin/documents/{id}" }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true, description: "liability (P&I) limit each occurrence" }
+        vesselName: { type: string, description: "the insured vessel as the certificate names it" }
+        hullId: { type: string }
+        agentName: { type: string }
+        agentPhone: { type: string }
+        agentEmail: { type: string }
     InsurancePolicyInput:
       type: object
       required: [insuredName]
@@ -3167,6 +3183,42 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, nullable: true }
         expiryDate: { type: string, nullable: true }
+        documentId: { type: string, format: uuid, nullable: true, description: "a document the caller owns; absent or null = no certificate" }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true, description: "liability (P&I) limit each occurrence" }
+        vesselName: { type: string, maxLength: 200 }
+        hullId: { type: string, maxLength: 200 }
+        agentName: { type: string, maxLength: 200 }
+        agentPhone: { type: string, maxLength: 200 }
+        agentEmail: { type: string, maxLength: 200 }
+    InsuranceExtractionFields:
+      type: object
+      description: "What the certificate states. A null value was not found."
+      properties:
+        insuredName: { type: string, nullable: true }
+        provider: { type: string, nullable: true }
+        policyNumber: { type: string, nullable: true }
+        effectiveDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        expiryDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true }
+        vesselName: { type: string, nullable: true }
+        hullId: { type: string, nullable: true }
+        agentName: { type: string, nullable: true }
+        agentPhone: { type: string, nullable: true }
+        agentEmail: { type: string, nullable: true }
+    InsuranceExtraction:
+      type: object
+      description: "The draft read from an uploaded certificate (POST /insurance-policies/extract, multipart; not listed here). Nothing is saved: the person confirms with the policy routes."
+      required: [documentId, readable, fields, notes]
+      properties:
+        documentId: { type: string, format: uuid, description: "the stored certificate, always set" }
+        readable: { type: boolean, description: "false = the model could not read it; every field is null" }
+        fields: { $ref: "#/components/schemas/InsuranceExtractionFields" }
+        notes: { type: array, items: { type: string }, description: "plain sentences for the person" }
+    MeFeatures:
+      type: object
+      required: [insuranceExtraction]
+      properties:
+        insuranceExtraction: { type: boolean, description: "the policy form can read a certificate of insurance (a Claude credential is configured)" }
     Product:
       type: object
       required: [id, name, unit, priceCents, glCodeId, glCode, glCodeUsable, active, position, saleCount]
@@ -3925,6 +3977,10 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, description: "YYYY-MM-DD or empty" }
         expiryDate: { type: string, description: "YYYY-MM-DD or empty" }
+        documentId: { type: string, format: uuid, nullable: true }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true }
+        vesselName: { type: string }
+        hullId: { type: string }
     ActivityEntry:
       type: object
       required: [kind, at, actorKind, actorName, summary, detail]

@@ -13,7 +13,7 @@ import (
 // meFrom builds the API Me payload from an internal identity. Id is the membership user-id at
 // this host when present (the acting tenant user), else the global identity id (apex). Realm is
 // derived for backward-compat: "tenant" when a membership is resolved here, else "platform".
-func meFrom(id *auth.Identity) Me {
+func meFrom(id *auth.Identity, insuranceExtraction bool) Me {
 	var dn *string
 	if id.DisplayName != "" {
 		d := id.DisplayName
@@ -38,6 +38,7 @@ func meFrom(id *auth.Identity) Me {
 		DisplayName:     dn,
 		EmailVerified:   id.EmailVerified,
 		IsPlatformAdmin: id.IsPlatformAdmin,
+		Features:        MeFeatures{InsuranceExtraction: insuranceExtraction},
 	}
 }
 
@@ -69,7 +70,7 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 		return nil, err
 	}
 	s.startSession(ctx, id.IdentityID)
-	return Register200JSONResponse(meFrom(id)), nil
+	return Register200JSONResponse(meFrom(id, false)), nil
 }
 
 func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
@@ -89,7 +90,7 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		return Login401Response{}, nil
 	}
 	s.recordSignIn(ctx, id, "")
-	return Login200JSONResponse(meFrom(id)), nil
+	return Login200JSONResponse(meFrom(id, false)), nil
 }
 
 func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutResponseObject, error) {
@@ -104,7 +105,7 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	if !ok {
 		return GetMe401Response{}, nil
 	}
-	return GetMe200JSONResponse(meFrom(id)), nil
+	return GetMe200JSONResponse(meFrom(id, false)), nil
 }
 
 func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) (VerifyEmailResponseObject, error) {
