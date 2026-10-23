@@ -10,7 +10,9 @@ import (
 // maxLen bounds every text field (the schema cannot: string constraints are not supported).
 const maxLen = 200
 
-// maxWarnings is the maximum number of warnings to include in the draft notes.
+// maxWarnings is the maximum number of model warnings to include in the draft notes.
+// Each warning is at most 200 characters. The draft notes also include any other issues
+// (bad dates, expiry check, invalid money), so the total notes may exceed maxWarnings.
 const maxWarnings = 5
 
 // dateLayouts are the prints a certificate uses; the first is what the schema asks for.
@@ -54,12 +56,14 @@ func Normalize(raw RawAnswer, today time.Time) Draft {
 			d.Notes = append(d.Notes, "This certificate expired on "+exp.Format("Jan 2, 2006")+".")
 		}
 	}
+	added := 0
 	for _, w := range raw.Warnings {
-		if len(d.Notes) >= maxWarnings {
+		if added >= maxWarnings {
 			break
 		}
 		if cleaned := cleanText(&w); cleaned != nil {
-			d.Notes = append(d.Notes, cut(*cleaned, 300))
+			d.Notes = append(d.Notes, *cleaned)
+			added++
 		}
 	}
 	return d

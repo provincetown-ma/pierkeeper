@@ -118,13 +118,14 @@ func TestNormalizeNotes(t *testing.T) {
 		t.Fatal("blank is not found")
 	}
 
-	// Warnings capped at 5
+	// Warnings capped at 5, plus other notes
 	d = Normalize(RawAnswer{
 		IsProofOfInsurance: true,
+		ExpiryDate:         sp("sometime"),
 		Warnings:           []string{"W1", "W2", "W3", "W4", "W5", "W6", "W7"},
 	}, today)
-	if len(d.Notes) != 5 {
-		t.Fatalf("warnings capped at 5: got %d notes: %v", len(d.Notes), d.Notes)
+	if len(d.Notes) != 6 {
+		t.Fatalf("bad date note + 5 warnings = 6 notes: got %d notes: %v", len(d.Notes), d.Notes)
 	}
 
 	// Warning with NUL is cleaned
