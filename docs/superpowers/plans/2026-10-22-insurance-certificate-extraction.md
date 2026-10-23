@@ -1424,6 +1424,7 @@ func apiServer(t *testing.T, status int, body string) (*httptest.Server, *map[st
 		}
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &got)
+		got["_beta_header"] = r.Header.Get("anthropic-beta") // "" = the GA endpoint, no beta
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
@@ -1466,6 +1467,9 @@ func TestClaudeReaderRequestAndAnswer(t *testing.T) {
 	}
 	if _, has := req["thinking"]; has {
 		t.Fatal("thinking is left at the model's default")
+	}
+	if req["_beta_header"] != "" {
+		t.Fatalf("no beta header on the GA endpoint, got %q", req["_beta_header"])
 	}
 	sys := req["system"]
 	if s, ok := sys.(string); !ok || !strings.Contains(s, "certificate of insurance") {
