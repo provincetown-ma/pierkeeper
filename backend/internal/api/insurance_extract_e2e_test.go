@@ -14,8 +14,8 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/insurance"
 )
 
-// readerAnswer is what the fake reader "reads" from any file.
-func readerAnswer() insurance.RawAnswer {
+// extractReaderAnswer is what the fake reader "reads" from any file.
+func extractReaderAnswer() insurance.RawAnswer {
 	s := func(v string) *string { return &v }
 	f := 500000.0
 	return insurance.RawAnswer{
@@ -26,25 +26,25 @@ func readerAnswer() insurance.RawAnswer {
 }
 
 // The service detects the type from the bytes, so these carry the real magic bytes.
-var certJPEG = []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0, 1, 2, 3}
-var certPNG = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 'I', 'H', 'D', 'R'}
+var extractCertJPEG = []byte{0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0, 1, 2, 3}
+var extractCertPNG = []byte{0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 'I', 'H', 'D', 'R'}
 
-type extraction struct {
+type extractResult struct {
 	DocumentId string         `json:"documentId"`
 	Readable   bool           `json:"readable"`
 	Fields     map[string]any `json:"fields"`
 	Notes      []string       `json:"notes"`
 }
 
-type refusal struct {
+type extractRefusal struct {
 	Message string  `json:"message"`
 	Field   *string `json:"field"`
 }
 
 const extractPath = "/api/v1/insurance-policies/extract"
 
-// registered returns a signed-in client for a new person at the host.
-func registered(t *testing.T, e *mapEnv, host, email string) *client {
+// extractRegistered returns a signed-in client for a new person at the host.
+func extractRegistered(t *testing.T, e *mapEnv, host, email string) *client {
 	t.Helper()
 	c := e.client(t, host)
 	c.ensureCSRF()
@@ -54,7 +54,7 @@ func registered(t *testing.T, e *mapEnv, host, email string) *client {
 	return c
 }
 
-func count(t *testing.T, e *mapEnv, q string, args ...any) int {
+func extractCount(t *testing.T, e *mapEnv, q string, args ...any) int {
 	t.Helper()
 	var n int
 	if err := e.superPool.QueryRow(context.Background(), q, args...).Scan(&n); err != nil {
@@ -63,9 +63,9 @@ func count(t *testing.T, e *mapEnv, q string, args ...any) int {
 	return n
 }
 
-func wantRefusal(t *testing.T, r *http.Response, status int, field, contains string) {
+func extractWantRefusal(t *testing.T, r *http.Response, status int, field, contains string) {
 	t.Helper()
-	var f refusal
+	var f extractRefusal
 	if r.StatusCode != status {
 		t.Fatalf("want %d, got %d", status, r.StatusCode)
 	}
@@ -78,17 +78,15 @@ func wantRefusal(t *testing.T, r *http.Response, status int, field, contains str
 	}
 }
 
-func lastExtractionStatus(t *testing.T, e *mapEnv) (status, docID string) {
+// extractRowStatus returns the status of the extraction row for one document.
+func extractRowStatus(t *testing.T, e *mapEnv, docID string) string {
 	t.Helper()
-	var d *string
+	var status string
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT status, document_id::text FROM insurance_extractions ORDER BY created_at DESC, id DESC LIMIT 1`).Scan(&status, &d); err != nil {
+		`SELECT status FROM insurance_extractions WHERE document_id = $1`, docID).Scan(&status); err != nil {
 		t.Fatal(err)
 	}
-	if d != nil {
-		docID = *d
-	}
-	return
+	return status
 }
 
 func TestInsuranceExtractE2E(t *testing.T) {
@@ -96,8 +94,8 @@ func TestInsuranceExtractE2E(t *testing.T) {
 	ctx := context.Background()
 	const ptown = "provincetown.localhost"
 
-	boater := registered(t, e, ptown, "boater@x.test")
-	other := registered(t, e, ptown, "other@x.test")
+	boater := extractRegistered(t, e, ptown, "boater@x.test")
+	other := extractRegistered(t, e, ptown, "other@x.test")
 
 	// 1. The feature flag is on.
 	var me struct {
@@ -111,40 +109,46 @@ func TestInsuranceExtractE2E(t *testing.T) {
 	}
 
 	// 2. Refusals store nothing.
-	wantRefusal(t, uploadTo(boater, extractPath, "image/gif", "a.gif", []byte("GIF89a\x01\x00\x01\x00"), nil),
+	extractWantRefusal(t, uploadTo(boater, extractPath, "image/gif", "a.gif", []byte("GIF89a\x01\x00\x01\x00"), nil),
 		415, "file", "Use a PDF, JPEG or PNG.")
-	wantRefusal(t, uploadTo(boater, extractPath, "application/pdf", "a.pdf", []byte("just plain text, not a pdf"), nil),
+	extractWantRefusal(t, uploadTo(boater, extractPath, "application/pdf", "a.pdf", []byte("just plain text, not a pdf"), nil),
 		415, "file", "Use a PDF, JPEG or PNG.")
 	big := append([]byte("%PDF-1.4 "), bytes.Repeat([]byte("x"), int(insurance.MaxUploadBytes)+1)...)
-	if r := uploadTo(boater, extractPath, "application/pdf", "big.pdf", big, nil); r.StatusCode != 413 {
-		t.Fatalf("too large: want 413, got %d", r.StatusCode)
-	}
+	extractWantRefusal(t, uploadTo(boater, extractPath, "application/pdf", "big.pdf", big, nil), 413, "file", "too large")
 	// A multipart with no file part.
-	wantRefusal(t, uploadTo(boater, extractPath, "image/png", "x.png", nil, nil), 400, "file", "Choose a file.")
+	extractWantRefusal(t, uploadTo(boater, extractPath, "image/png", "x.png", nil, nil), 400, "file", "Choose a file.")
 	if r := boater.post(extractPath, obj("a", "b")); r.StatusCode != 400 {
 		t.Fatalf("JSON body: want 400, got %d", r.StatusCode)
 	}
-	if n := count(t, e, `SELECT count(*) FROM documents`); n != 0 {
+	if n := extractCount(t, e, `SELECT count(*) FROM documents`); n != 0 {
 		t.Fatalf("documents after refusals = %d", n)
 	}
-	if n := count(t, e, `SELECT count(*) FROM insurance_extractions`); n != 0 {
+	if n := extractCount(t, e, `SELECT count(*) FROM insurance_extractions`); n != 0 {
 		t.Fatalf("extractions after refusals = %d", n)
 	}
 
 	// 3. A broken PDF is a 200 with an unreadable draft; the document is kept.
-	var ex extraction
+	var ex extractResult
 	decode(t, uploadTo(boater, extractPath, "application/pdf", "c.pdf", []byte("%PDF-1.4 fake certificate"), nil), &ex)
 	if ex.Readable || ex.DocumentId == "" || len(ex.Notes) != 1 || !strings.Contains(ex.Notes[0], "could not read") {
 		t.Fatalf("broken pdf: %+v", ex)
 	}
-	if st, doc := lastExtractionStatus(t, e); st != "failed" || doc != ex.DocumentId {
-		t.Fatalf("row after broken pdf: %s %s", st, doc)
+	if st := extractRowStatus(t, e, ex.DocumentId); st != "failed" {
+		t.Fatalf("row after broken pdf: %s", st)
+	}
+	// The failed read is in the feed with readable=false and the document id.
+	brokenDoc := ex.DocumentId
+	var brokenReadable bool
+	if err := e.superPool.QueryRow(ctx,
+		`SELECT (detail->>'readable')::bool FROM activity_feed WHERE kind='insurance.certificate_read' AND detail->>'documentId' = $1`,
+		brokenDoc).Scan(&brokenReadable); err != nil || brokenReadable {
+		t.Fatalf("feed row for the broken pdf: readable=%v err=%v", brokenReadable, err)
 	}
 
 	// 4. A readable JPEG.
-	e.certReader.Answer = readerAnswer()
-	ex = extraction{}
-	r := uploadTo(boater, extractPath, "image/jpeg", "c.jpg", certJPEG, nil)
+	e.certReader.Answer = extractReaderAnswer()
+	ex = extractResult{}
+	r := uploadTo(boater, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil)
 	if r.StatusCode != 200 {
 		t.Fatalf("jpeg: %d", r.StatusCode)
 	}
@@ -158,12 +162,12 @@ func TestInsuranceExtractE2E(t *testing.T) {
 	if ex.Notes == nil || len(ex.Notes) != 0 {
 		t.Fatalf("notes should be an empty array, got %#v", ex.Notes)
 	}
-	if st, doc := lastExtractionStatus(t, e); st != "ok" || doc != ex.DocumentId {
-		t.Fatalf("row after jpeg: %s %s", st, doc)
+	if st := extractRowStatus(t, e, ex.DocumentId); st != "ok" {
+		t.Fatalf("row after jpeg: %s", st)
 	}
 	var readable bool
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT (detail->>'readable')::bool FROM activity_feed WHERE kind='insurance.certificate_read' ORDER BY recorded_at DESC, id DESC LIMIT 1`).Scan(&readable); err != nil || !readable {
+		`SELECT (detail->>'readable')::bool FROM activity_feed WHERE kind='insurance.certificate_read' AND detail->>'documentId' = $1`, ex.DocumentId).Scan(&readable); err != nil || !readable {
 		t.Fatalf("feed row: readable=%v err=%v", readable, err)
 	}
 	docID := ex.DocumentId
@@ -171,12 +175,12 @@ func TestInsuranceExtractE2E(t *testing.T) {
 	// 5. A reader error is still a 200 with readable=false.
 	// (A 500 needs a store failure, which this test cannot cause, so it is not covered here.)
 	e.certReader.Err = errors.New("timeout")
-	ex = extraction{}
-	decode(t, uploadTo(boater, extractPath, "image/png", "c.png", certPNG, nil), &ex)
+	ex = extractResult{}
+	decode(t, uploadTo(boater, extractPath, "image/png", "c.png", extractCertPNG, nil), &ex)
 	if ex.Readable {
 		t.Fatalf("reader error should give readable=false: %+v", ex)
 	}
-	if st, _ := lastExtractionStatus(t, e); st != "failed" {
+	if st := extractRowStatus(t, e, ex.DocumentId); st != "failed" {
 		t.Fatalf("row after reader error: %s", st)
 	}
 	e.certReader.Err = nil
@@ -198,17 +202,16 @@ func TestInsuranceExtractE2E(t *testing.T) {
 		t.Fatalf("policy: %+v", pol)
 	}
 	// Another person cannot attach it.
-	wantRefusal(t, other.post("/api/v1/insurance-policies", policyBody(docID)), 400, "documentId", "")
+	extractWantRefusal(t, other.post("/api/v1/insurance-policies", policyBody(docID)), 400, "documentId", "")
 	// The other person uploads a document; the boater cannot attach it either.
-	var ex2 extraction
-	decode(t, uploadTo(other, extractPath, "image/jpeg", "o.jpg", certJPEG, nil), &ex2)
+	var ex2 extractResult
+	decode(t, uploadTo(other, extractPath, "image/jpeg", "o.jpg", extractCertJPEG, nil), &ex2)
 	if ex2.DocumentId == "" {
 		t.Fatal("other upload gave no document")
 	}
-	wantRefusal(t, boater.put("/api/v1/insurance-policies/"+pol.Id, policyBody(ex2.DocumentId)), 400, "documentId", "")
-	wantRefusal(t, boater.put("/api/v1/insurance-policies/"+pol.Id, policyBody(uuid.NewString())), 400, "documentId", "")
+	extractWantRefusal(t, boater.put("/api/v1/insurance-policies/"+pol.Id, policyBody(ex2.DocumentId)), 400, "documentId", "")
+	extractWantRefusal(t, boater.put("/api/v1/insurance-policies/"+pol.Id, policyBody(uuid.NewString())), 400, "documentId", "")
 	// Remove the certificate from the policy: the document stays.
-	pol.DocumentId = nil
 	if r := boater.put("/api/v1/insurance-policies/"+pol.Id, policyBody(nil)); r.StatusCode != 200 {
 		t.Fatalf("put null: %d", r.StatusCode)
 	} else {
@@ -294,7 +297,7 @@ func TestInsuranceExtractE2E(t *testing.T) {
 		t.Fatalf("admin insurance list: %+v", pols)
 	}
 
-	// Second municipality: the vessel is not used there, so the admin there gets 404.
+	// Second municipality (mirrors setupMapAPI): the vessel is not used there, so the admin there gets 404.
 	var gtid uuid.UUID
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('glouc','Gloucester') RETURNING id`).Scan(&gtid); err != nil {
 		t.Fatal(err)
@@ -329,27 +332,27 @@ func TestInsuranceExtractE2E(t *testing.T) {
 func TestInsuranceExtractLimitsE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	const ptown = "provincetown.localhost"
-	boater := registered(t, e, ptown, "boater@x.test")
-	other := registered(t, e, ptown, "other@x.test")
-	e.certReader.Answer = readerAnswer()
+	boater := extractRegistered(t, e, ptown, "boater@x.test")
+	other := extractRegistered(t, e, ptown, "other@x.test")
+	e.certReader.Answer = extractReaderAnswer()
 	t.Cleanup(func() { e.extraction.Limits = insurance.DefaultLimits })
 
 	// 8. The per-person daily limit.
-	e.extraction.Limits = insurance.Limits{PerPersonPerDay: 5, PerPersonPer30Days: 100, PerDeploymentPerDay: 0}
+	e.extraction.Limits = insurance.Limits{PerPersonPerDay: 5, PerPersonPer30Days: 100, PerDeploymentPerDay: 0} // 0 = off
 	for i := 0; i < 5; i++ {
-		if r := uploadTo(boater, extractPath, "image/jpeg", "c.jpg", certJPEG, nil); r.StatusCode != 200 {
+		if r := uploadTo(boater, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil); r.StatusCode != 200 {
 			t.Fatalf("read %d: %d", i+1, r.StatusCode)
 		}
 	}
-	rows := count(t, e, `SELECT count(*) FROM insurance_extractions`)
-	wantRefusal(t, uploadTo(boater, extractPath, "image/jpeg", "c.jpg", certJPEG, nil), 429, "file", "today's limit")
-	if n := count(t, e, `SELECT count(*) FROM insurance_extractions`); n != rows {
+	rows := extractCount(t, e, `SELECT count(*) FROM insurance_extractions`)
+	extractWantRefusal(t, uploadTo(boater, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil), 429, "file", "today's limit")
+	if n := extractCount(t, e, `SELECT count(*) FROM insurance_extractions`); n != rows {
 		t.Fatalf("rows moved after a refusal: %d -> %d", rows, n)
 	}
 
 	// The deployment limit refuses another person.
-	e.extraction.Limits = insurance.Limits{PerDeploymentPerDay: rows}
-	wantRefusal(t, uploadTo(other, extractPath, "image/jpeg", "c.jpg", certJPEG, nil), 429, "file", "busy today")
+	e.extraction.Limits = insurance.Limits{PerPersonPerDay: 0, PerPersonPer30Days: 0, PerDeploymentPerDay: rows}
+	extractWantRefusal(t, uploadTo(other, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil), 429, "file", "busy today")
 }
 
 func TestInsuranceExtractAuthE2E(t *testing.T) {
@@ -358,13 +361,13 @@ func TestInsuranceExtractAuthE2E(t *testing.T) {
 
 	// 9. Anonymous (with a CSRF token) gets 401.
 	anon := e.anon(t, ptown)
-	if r := uploadTo(anon, extractPath, "image/jpeg", "c.jpg", certJPEG, nil); r.StatusCode != 401 {
+	if r := uploadTo(anon, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil); r.StatusCode != 401 {
 		t.Fatalf("anonymous: want 401, got %d", r.StatusCode)
 	}
 	// A signed-in client without the CSRF token gets 403.
-	c := registered(t, e, ptown, "boater@x.test")
+	c := extractRegistered(t, e, ptown, "boater@x.test")
 	c.csrf = ""
-	if r := uploadTo(c, extractPath, "image/jpeg", "c.jpg", certJPEG, nil); r.StatusCode != 403 {
+	if r := uploadTo(c, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil); r.StatusCode != 403 {
 		t.Fatalf("missing CSRF: want 403, got %d", r.StatusCode)
 	}
 }
@@ -372,10 +375,10 @@ func TestInsuranceExtractAuthE2E(t *testing.T) {
 func TestInsuranceExtractOff(t *testing.T) {
 	e := setupMapAPI(t)
 	e.srv.SetInsuranceExtraction(nil)
-	c := registered(t, e, "provincetown.localhost", "boater@x.test")
+	c := extractRegistered(t, e, "provincetown.localhost", "boater@x.test")
 
 	// 10. Reading is off: 503 and the flag is false.
-	wantRefusal(t, uploadTo(c, extractPath, "image/jpeg", "c.jpg", certJPEG, nil), 503, "file", "not set up")
+	extractWantRefusal(t, uploadTo(c, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil), 503, "file", "not set up")
 	var me struct {
 		Features struct {
 			InsuranceExtraction bool `json:"insuranceExtraction"`
@@ -384,5 +387,10 @@ func TestInsuranceExtractOff(t *testing.T) {
 	decode(t, c.get("/api/v1/auth/me"), &me)
 	if me.Features.InsuranceExtraction {
 		t.Fatal("features.insuranceExtraction should be false")
+	}
+	// A visitor who is not signed in gets 401, not 503: the session check comes first.
+	anon := e.anon(t, "provincetown.localhost")
+	if r := uploadTo(anon, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil); r.StatusCode != 401 {
+		t.Fatalf("anonymous with the feature off: want 401, got %d", r.StatusCode)
 	}
 }
