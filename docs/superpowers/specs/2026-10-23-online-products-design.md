@@ -59,8 +59,10 @@ there: a member pays now or puts it on their account; a guest pays now with only
   `[ShopProduct {id, name, unit, priceCents, buyers: members|anyone}]`, in catalog order.
   Only active products with a usable GL code and `online_sale ≠ off`. Never a GL code. A
   visitor gets every online product (the web says "Sign in to buy" on a `members` one).
-- **`GET /me/account`** (`MyAccount`) gains **`accountAllowed`** (bool) and **`limitCents`**
-  (int, null = no limit), so the form can offer "Put it on my account" and show the limit.
+- **`GET /me/account`** (`MyAccount`) gains **`accountAllowed`** (bool, required) and
+  **`limitCents`** (int, nullable; null = no limit), read from the membership with the query
+  the admin account read already uses (`GetMemberAccount`; `AccountTotals` reads charges
+  only), so the form can offer "Put it on my account" and show the limit.
 
 ### The purchase
 
@@ -80,10 +82,15 @@ Rules, each an `ErrorResponse` with its field:
 
 - **Who buys.** A signed-in member buys as themselves (`buyer.MemberID`). A signed-in identity
   with no membership here is auto-joined (the apply rule). A visitor must give `email` (400
-  `field: email` "Enter your email for the receipt."; `mail.ParseAddress`), is given an
-  unclaimed membership by `auth.GetOrCreateMembership` (the handler resolves it BEFORE the tx,
-  as apply does), and may only `pay_now` (400 `field: settlement` "Sign in to put a purchase on
-  your account.").
+  `field: email` "Enter your email for the receipt."; `mail.ParseAddress`) and may only
+  `pay_now` (400 `field: settlement` "Sign in to put a purchase on your account."). The
+  handler checks the cheap request rules first (email, settlement, line count, quantities),
+  THEN mints the unclaimed membership with `auth.GetOrCreateMembership` (idempotent, its own
+  tx) before the purchase tx. A purchase refused later in the tx (a `members` product, a
+  product off sale) leaves that unclaimed account behind; that is accepted — it is the same
+  account an anonymous apply would create, holds nothing, and is reused by the next attempt.
+  A membership minted here writes the same account-created feed row apply writes
+  (`recordAccountCreated`, minor).
 - **What they buy.** Every line's product must be online for this buyer: `anyone`, or
   `members` for a signed-in member → else 400 `field: lines[i].productId` "Line 1: Ice is not
   sold online." (a guest on a `members` product: "Line 1: sign in to buy Ice."). The counter
@@ -96,14 +103,18 @@ Rules, each an `ErrorResponse` with its field:
 - **Pay now:** ONE invoice (`billing.CreateInvoiceTx`, memo "Online purchase") stays open. The
   `sales` row says `online`. A guest gets a token: 32 random bytes, base64url in the response,
   `HashToken` in the row, `expires_at = now() + 2 h`.
-- A pending online checkout of the buyer (the `charges_no_active_checkout` trigger) → 409, as
-  for a counter sale.
+- The `charges_no_active_checkout` trigger maps to 409 as in `RecordSale`. In practice a new
+  purchase gets a NEW invoice, so only a legacy attempt trips it; no test expects a second
+  purchase to be refused while the first is being paid.
 
 Audit: none in `admin_audit_log` (that log is for admin mutations). Feed (convention #21):
 **`sale.purchased_online`** (`CategorySales`, major, actor resident): "Jane Doe bought Ice × 2
 and Bait × 1 online ($12.00, to pay)" / "(… on account)"; link `/admin/invoices/{id}` when
-there is an invoice, else `/admin/users/{id}`. Written inside the tx by `feed.RecordActing`
-(a guest's actor is the new membership, named from the email).
+there is an invoice, else `/admin/users/{id}`. Written inside the tx with **`feed.Record`
+and an explicit resident actor** `{ActorKind: resident, ActorID: buyer member id, name}`
+— NOT `feed.RecordActing`, which reads the actor from the request context and gives the
+SYSTEM for a guest (the `feedActor` middleware only knows a signed-in identity). The buyer's
+name is `feed.MemberAndName` (a guest's unclaimed membership is named from the email).
 
 ### Paying without a sign-in
 
@@ -113,16 +124,21 @@ The five holder payment routes — `GET /invoices/{id}`, `GET /invoices/{id}/pay
 
 - A signed-in session works as today.
 - Else the request may carry **`X-Purchase-Token: <raw>`**. The middleware hashes it, reads the
-  row (`GetPurchaseToken` by hash, `expires_at > now()`, RLS-scoped to the request's tenant) and
-  puts a **`PurchaseGrant {InvoiceID, HolderID}`** in the context. No row, or expired → 401.
-- Each of the five handlers resolves the holder through ONE helper, `invoiceHolder(ctx,
-  invoiceID) (holderID, ok)`: a session → the session's member id; a grant → its holder ONLY
-  when `invoiceID` equals the grant's invoice, else 404 (the no-leak rule). `GET
-  /checkout/status` and `POST /checkout/cancel` resolve the invoice first (the status from the
-  session's `checkout_invoice_id`; cancel from the body) and then apply the same rule.
+  row (`GetPurchaseToken` by hash, `expires_at > now()`, RLS-scoped to the request's tenant,
+  JOIN `users` for the holder's email) and puts a **`PurchaseGrant {InvoiceID, HolderID,
+  Email}`** in the context. No row, or expired → 401 `ErrorResponse` "This purchase expired.
+  Start again."
+- Each of the five handlers resolves the holder through ONE helper, **`invoiceHolder(ctx,
+  invoiceID) (holder{ID, Email}, ok)`**: a session → the member id + `id.Email`; a grant → its
+  holder and email ONLY when `invoiceID` equals the grant's invoice, else 404 (the no-leak
+  rule). The email is what `finance.StartInvoiceCheckout` needs for the Stripe session. The
+  finance service does not change: `GET /checkout/status` (`CheckoutStatusFor` returns the
+  payment's `checkout_invoice_id`) and `POST /checkout/cancel` (the body's `invoiceId`) apply
+  the grant's invoice check **in the handler**, on that invoice id, before answering.
 - Nothing else accepts the header. `/invoices/mine`, `/me/*`, `/charges/mine` stay
-  `RequireAuth`. CSRF: the token routes are unsafe methods; a guest has a session cookie from
-  `scs` the moment they load the site, so `GET /auth/csrf` + `X-CSRF-Token` work unchanged.
+  `RequireAuth`. CSRF: the token routes are unsafe methods; `GET /auth/csrf` (`EnsureCSRF`)
+  makes `scs` write the cookie for a visitor, exactly as the anonymous apply POST relies on,
+  so `X-CSRF-Token` works unchanged.
 - The token is single-invoice and expires in 2 hours. It is NOT consumed on use (the pay panel
   makes several calls). A paid invoice can still be read with it until it expires, which shows
   the result; it cannot be paid twice (nothing is owed).
@@ -132,10 +148,15 @@ The five holder payment routes — `GET /invoices/{id}`, `GET /invoices/{id}/pay
 `sales.Service.SweepAbandonedPurchases(ctx, tid, now)`, run by `cmd/server/main.go` every 10
 minutes per tenant (the `SweepBankFailures` pattern) and once at start: every OPEN invoice of
 an `online` sale created more than 2 hours ago, with no payment `succeeded` or `processing`,
-and no pending checkout (`PaymentHasPendingCheckout`) → void its owed lines
+and no pending checkout — a NEW by-invoice query, **`InvoiceHasPendingCheckout`** (`payments
+WHERE checkout_invoice_id = $1 AND channel = 'online' AND status = 'pending'`; the existing
+`PaymentHasPendingCheckout` is keyed by a payment id, which an unpaid invoice has none of)
+— → void its owed lines
 (`billing.VoidChargeTx`, under `billing.RetryOnLockOrder`), sync the invoice to `void`, delete
 its tokens. A purchase with a pending checkout is left alone; Stripe expires the session, the
-webhook fails the attempt, and the next sweep voids it. Feed **`sale.purchase_abandoned`**
+webhook fails the attempt, and the next sweep voids it. The skip is that query, not the
+`charges_no_active_checkout` trigger (the trigger RAISES, so a void that hits it fails instead
+of skipping). Feed **`sale.purchase_abandoned`**
 (minor, system): "Jane Doe's online purchase of $12.00 was not paid and was voided."
 Idempotent: a second run finds nothing.
 
@@ -146,7 +167,8 @@ the tracked chokepoint; recorded with the invoice id when there is one):
 
 - Subject "Your purchase at {Town}" ("Your purchase on account at {Town}" for account).
 - Body: the lines ("Ice × 2 (bag @ $5.00) — $10.00"), the total, then "Paid by Visa ••••
-  4242" / "Bank payment started; it clears in up to 4 business days." / "This is on your
+  4242" ("Paid by card" when the brand is not stored yet) / "Bank payment started; it clears
+  in up to 4 business days." / "This is on your
   account. The harbormaster's office bills it later.", then **"Show this email to the
   harbormaster's staff to collect your purchase."** and the reference ("Invoice 2026-0042").
 - Button "View your purchase" → `/invoices/{id}` (account: → `/account/payments`). A holder
@@ -155,9 +177,11 @@ the tracked chokepoint; recorded with the invoice id when there is one):
 - When: an account purchase → after the purchase commits. A pay-now purchase → when its
   payment flips to `succeeded` or `processing`, through a new **`finance.Service.
   SetPurchaseNotifier(fn(ctx, tenantID, paymentID))`**, called once after the settlement
-  commit for a payment whose `checkout_invoice_id` belongs to an `online` sale (the refund
-  notifier pattern: the flip is the trigger; a re-delivered webhook updates 0 rows and sends
-  nothing). A cleared bank payment sends nothing again. Copy is pure (`purchaseEmailLines`).
+  commit AND after `recordPaymentCard` has run (so the brand is usually there) for a payment
+  whose `checkout_invoice_id` belongs to an `online` sale (the refund notifier pattern: the
+  flip is the trigger, `markSettledTx`'s row count; a re-delivered webhook updates 0 rows and
+  sends nothing). A cleared bank payment sends nothing again. Copy is pure
+  (`purchaseEmailLines`).
 
 ### Pure helpers
 
@@ -200,7 +224,10 @@ sentence, `purchaseEmailLines`, and the sweep's "is abandoned" rule are pure and
   else".
 - **Refusals:** a 400 on `lines[i].productId` reads the shop list again and names the line; a
   409 on `settlement` shows the server's message by the radios; a 401 on a token route reads
-  "This purchase expired. Start again." and clears the basket.
+  "This purchase expired. Start again." and clears the basket. **The shared api client treats
+  every unexpected 401 as a lost session (`signalUnauthorized` in `auth/csrf.ts`)**; while a
+  purchase token is set, the five token routes are added to its expected-401 list, so an
+  expired token never signs anyone out or redirects to login.
 - The resident Payments page and My account need no change: a paid purchase is an invoice;
   an account purchase is an unbilled line (already shown).
 
