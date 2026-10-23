@@ -10,11 +10,15 @@ import (
 // maxLen bounds every text field (the schema cannot: string constraints are not supported).
 const maxLen = 200
 
+// maxWarnings is the maximum number of warnings to include in the draft notes.
+const maxWarnings = 5
+
 // dateLayouts are the prints a certificate uses; the first is what the schema asks for.
 var dateLayouts = []string{"2006-01-02", "Jan 2, 2006", "January 2, 2006", "01/02/2006", "1/2/2006", "2 Jan 2006", "02 Jan 2006"}
 
 // Normalize turns the model's answer into the draft the person sees: trimmed, bounded,
-// dates as YYYY-MM-DD, money in cents, plus the notes. today sets the "expired" note.
+// dates as YYYY-MM-DD, money in cents, plus the notes. today is a UTC instant; the expiry
+// comparison uses the UTC calendar day.
 func Normalize(raw RawAnswer, today time.Time) Draft {
 	if !raw.IsProofOfInsurance {
 		return Draft{Notes: []string{"This does not look like a certificate of insurance. Type the details."}}
@@ -34,9 +38,13 @@ func Normalize(raw RawAnswer, today time.Time) Draft {
 	d.Notes = appendNote(d.Notes, note)
 	f.ExpiryDate, note = cleanDate(raw.ExpiryDate, "expiry date")
 	d.Notes = appendNote(d.Notes, note)
-	if raw.LiabilityLimitDollars != nil && *raw.LiabilityLimitDollars >= 0 && !math.IsInf(*raw.LiabilityLimitDollars, 0) && !math.IsNaN(*raw.LiabilityLimitDollars) {
-		c := int64(math.Round(*raw.LiabilityLimitDollars * 100))
-		f.LiabilityLimitCents = &c
+	if raw.LiabilityLimitDollars != nil && !math.IsNaN(*raw.LiabilityLimitDollars) && !math.IsInf(*raw.LiabilityLimitDollars, 0) {
+		if *raw.LiabilityLimitDollars < 0 || *raw.LiabilityLimitDollars >= 1e12 {
+			d.Notes = append(d.Notes, "We could not read the liability limit. Check it.")
+		} else {
+			c := int64(math.Round(*raw.LiabilityLimitDollars * 100))
+			f.LiabilityLimitCents = &c
+		}
 	}
 	if f.EffectiveDate != nil && f.ExpiryDate != nil && *f.ExpiryDate < *f.EffectiveDate {
 		d.Notes = append(d.Notes, "The dates look reversed. Check them.")
@@ -47,8 +55,11 @@ func Normalize(raw RawAnswer, today time.Time) Draft {
 		}
 	}
 	for _, w := range raw.Warnings {
-		if t := strings.TrimSpace(w); t != "" {
-			d.Notes = append(d.Notes, cut(t, 300))
+		if len(d.Notes) >= maxWarnings {
+			break
+		}
+		if cleaned := cleanText(&w); cleaned != nil {
+			d.Notes = append(d.Notes, cut(*cleaned, 300))
 		}
 	}
 	return d
