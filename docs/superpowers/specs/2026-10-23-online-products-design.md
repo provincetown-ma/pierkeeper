@@ -76,7 +76,8 @@ there: a member pays now or puts it on their account; a guest pays now with only
 transaction core of `RecordSale` (lock the customer, price the lines `FOR SHARE`, the account
 checks, the lines, the invoice, the `sales` row) is extracted into `recordSaleTx`, shared by
 the counter sale and the online purchase; the two differ in the caller checks and in what
-follows the commit.
+follows the commit. **The feed write stays OUTSIDE `recordSaleTx`:** each caller writes its
+own kind (`sale.recorded` names the staff actor; `sale.purchased_online` the buyer).
 
 Rules, each an `ErrorResponse` with its field:
 
@@ -90,7 +91,9 @@ Rules, each an `ErrorResponse` with its field:
   product off sale) leaves that unclaimed account behind; that is accepted — it is the same
   account an anonymous apply would create, holds nothing, and is reused by the next attempt.
   A membership minted here writes the same account-created feed row apply writes
-  (`recordAccountCreated`, minor).
+  (`person.account_created`, minor): `auth.GetOrCreateMembership` gains a sibling that also
+  returns `created bool`, and the handler writes the row with `feed.Record` inside the
+  purchase tx when `created` is true.
 - **What they buy.** Every line's product must be online for this buyer: `anyone`, or
   `members` for a signed-in member → else 400 `field: lines[i].productId` "Line 1: Ice is not
   sold online." (a guest on a `members` product: "Line 1: sign in to buy Ice."). The counter
