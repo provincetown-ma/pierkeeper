@@ -3451,6 +3451,40 @@ type InsuranceDetail struct {
 	Provider     *string            `json:"provider,omitempty"`
 }
 
+// InsuranceExtraction The draft read from an uploaded certificate (POST /insurance-policies/extract, multipart, hand-mounted). Nothing is saved: the person confirms with the policy routes.
+type InsuranceExtraction struct {
+	// DocumentId the stored certificate, always set
+	DocumentId openapi_types.UUID `json:"documentId"`
+
+	// Fields What the certificate states. A null value was not found.
+	Fields InsuranceExtractionFields `json:"fields"`
+
+	// Notes plain sentences for the person
+	Notes []string `json:"notes"`
+
+	// Readable false = the model could not read it; every field is null
+	Readable bool `json:"readable"`
+}
+
+// InsuranceExtractionFields What the certificate states. A null value was not found.
+type InsuranceExtractionFields struct {
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
+	// EffectiveDate YYYY-MM-DD
+	EffectiveDate *string `json:"effectiveDate,omitempty"`
+
+	// ExpiryDate YYYY-MM-DD
+	ExpiryDate          *string `json:"expiryDate,omitempty"`
+	HullId              *string `json:"hullId,omitempty"`
+	InsuredName         *string `json:"insuredName,omitempty"`
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+	VesselName          *string `json:"vesselName,omitempty"`
+}
+
 // InsurancePolicy defines model for InsurancePolicy.
 type InsurancePolicy struct {
 	AgentEmail *string `json:"agentEmail,omitempty"`
@@ -5638,6 +5672,12 @@ type GetCheckoutStatusParams struct {
 	Session string `form:"session" json:"session"`
 }
 
+// ExtractInsuranceMultipartBody defines parameters for ExtractInsurance.
+type ExtractInsuranceMultipartBody struct {
+	// File A PDF, JPEG, PNG or WebP of the certificate (10 MB at most); the type is detected from the bytes.
+	File openapi_types.File `json:"file"`
+}
+
 // ListAvailableInventoryParams defines parameters for ListAvailableInventory.
 type ListAvailableInventoryParams struct {
 	PermitTypeId *openapi_types.UUID `form:"permitTypeId,omitempty" json:"permitTypeId,omitempty"`
@@ -5923,6 +5963,9 @@ type CancelCheckoutJSONRequestBody CancelCheckoutJSONBody
 
 // CreateInsuranceJSONRequestBody defines body for CreateInsurance for application/json ContentType.
 type CreateInsuranceJSONRequestBody = InsurancePolicyInput
+
+// ExtractInsuranceMultipartRequestBody defines body for ExtractInsurance for multipart/form-data ContentType.
+type ExtractInsuranceMultipartRequestBody ExtractInsuranceMultipartBody
 
 // UpdateInsuranceJSONRequestBody defines body for UpdateInsurance for application/json ContentType.
 type UpdateInsuranceJSONRequestBody = InsurancePolicyInput
@@ -6478,6 +6521,9 @@ type ServerInterface interface {
 	// Create an insurance policy for the authenticated user
 	// (POST /insurance-policies)
 	CreateInsurance(w http.ResponseWriter, r *http.Request)
+	// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+	// (POST /insurance-policies/extract)
+	ExtractInsurance(w http.ResponseWriter, r *http.Request)
 	// The authenticated user's insurance policies
 	// (GET /insurance-policies/mine)
 	ListMyInsurance(w http.ResponseWriter, r *http.Request)
@@ -7630,6 +7676,12 @@ func (_ Unimplemented) GetHealth(w http.ResponseWriter, r *http.Request) {
 // Create an insurance policy for the authenticated user
 // (POST /insurance-policies)
 func (_ Unimplemented) CreateInsurance(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+// (POST /insurance-policies/extract)
+func (_ Unimplemented) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12039,6 +12091,20 @@ func (siw *ServerInterfaceWrapper) CreateInsurance(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ExtractInsurance operation middleware
+func (siw *ServerInterfaceWrapper) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExtractInsurance(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyInsurance operation middleware
 func (siw *ServerInterfaceWrapper) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
 
@@ -13758,6 +13824,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/insurance-policies", wrapper.CreateInsurance)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/insurance-policies/extract", wrapper.ExtractInsurance)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/insurance-policies/mine", wrapper.ListMyInsurance)
@@ -21804,6 +21873,106 @@ func (response CreateInsurance401Response) VisitCreateInsuranceResponse(w http.R
 	return nil
 }
 
+type ExtractInsuranceRequestObject struct {
+	Body *multipart.Reader
+}
+
+type ExtractInsuranceResponseObject interface {
+	VisitExtractInsuranceResponse(w http.ResponseWriter) error
+}
+
+type ExtractInsurance200JSONResponse InsuranceExtraction
+
+func (response ExtractInsurance200JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance400JSONResponse ErrorResponse
+
+func (response ExtractInsurance400JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance401Response struct {
+}
+
+func (response ExtractInsurance401Response) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ExtractInsurance413JSONResponse ErrorResponse
+
+func (response ExtractInsurance413JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance415JSONResponse ErrorResponse
+
+func (response ExtractInsurance415JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance429JSONResponse ErrorResponse
+
+func (response ExtractInsurance429JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance503JSONResponse ErrorResponse
+
+func (response ExtractInsurance503JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMyInsuranceRequestObject struct {
 }
 
@@ -24045,6 +24214,9 @@ type StrictServerInterface interface {
 	// Create an insurance policy for the authenticated user
 	// (POST /insurance-policies)
 	CreateInsurance(ctx context.Context, request CreateInsuranceRequestObject) (CreateInsuranceResponseObject, error)
+	// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+	// (POST /insurance-policies/extract)
+	ExtractInsurance(ctx context.Context, request ExtractInsuranceRequestObject) (ExtractInsuranceResponseObject, error)
 	// The authenticated user's insurance policies
 	// (GET /insurance-policies/mine)
 	ListMyInsurance(ctx context.Context, request ListMyInsuranceRequestObject) (ListMyInsuranceResponseObject, error)
@@ -29156,6 +29328,37 @@ func (sh *strictHandler) CreateInsurance(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateInsuranceResponseObject); ok {
 		if err := validResponse.VisitCreateInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExtractInsurance operation middleware
+func (sh *strictHandler) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
+	var request ExtractInsuranceRequestObject
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ExtractInsurance(ctx, request.(ExtractInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExtractInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExtractInsuranceResponseObject); ok {
+		if err := validResponse.VisitExtractInsuranceResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

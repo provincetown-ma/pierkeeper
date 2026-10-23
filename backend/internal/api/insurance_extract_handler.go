@@ -1,13 +1,13 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 
 	"github.com/go-chi/chi/v5/middleware"
-	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/insurance"
@@ -93,40 +93,23 @@ func (s *Server) handleInsuranceExtract(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, extractionToAPI(res))
 }
 
-// The answer shapes mirror the InsuranceExtraction schemas in openapi.yaml. The generator
-// skips them (no operation lists this hand-mounted route), so they are written here.
-type insuranceExtractionFields struct {
-	InsuredName         *string `json:"insuredName"`
-	Provider            *string `json:"provider"`
-	PolicyNumber        *string `json:"policyNumber"`
-	EffectiveDate       *string `json:"effectiveDate"`
-	ExpiryDate          *string `json:"expiryDate"`
-	LiabilityLimitCents *int64  `json:"liabilityLimitCents"`
-	VesselName          *string `json:"vesselName"`
-	HullId              *string `json:"hullId"`
-	AgentName           *string `json:"agentName"`
-	AgentPhone          *string `json:"agentPhone"`
-	AgentEmail          *string `json:"agentEmail"`
+// ExtractInsurance satisfies the generated StrictServerInterface but is NOT mounted: the
+// hand-mounted handleInsuranceExtract wins on POST /insurance-policies/extract (multipart).
+func (s *Server) ExtractInsurance(_ context.Context, _ ExtractInsuranceRequestObject) (ExtractInsuranceResponseObject, error) {
+	return ExtractInsurance503JSONResponse(ErrorResponse{Message: "Certificate reading is not set up on this site. Type the details."}), nil
 }
 
-type insuranceExtraction struct {
-	DocumentId uuid.UUID                 `json:"documentId"`
-	Readable   bool                      `json:"readable"`
-	Fields     insuranceExtractionFields `json:"fields"`
-	Notes      []string                  `json:"notes"`
-}
-
-func extractionToAPI(res insurance.Result) insuranceExtraction {
+func extractionToAPI(res insurance.Result) InsuranceExtraction {
 	f := res.Draft.Fields
 	notes := res.Draft.Notes
 	if notes == nil {
 		notes = []string{}
 	}
-	return insuranceExtraction{
+	return InsuranceExtraction{
 		DocumentId: res.DocumentID,
 		Readable:   res.Draft.Readable,
 		Notes:      notes,
-		Fields: insuranceExtractionFields{
+		Fields: InsuranceExtractionFields{
 			InsuredName: f.InsuredName, Provider: f.Provider, PolicyNumber: f.PolicyNumber,
 			EffectiveDate: f.EffectiveDate, ExpiryDate: f.ExpiryDate,
 			LiabilityLimitCents: f.LiabilityLimitCents,
