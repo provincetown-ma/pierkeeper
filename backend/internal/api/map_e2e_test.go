@@ -23,6 +23,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
+	"github.com/arelenglish/harbor_master/backend/internal/insurance"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
 	"github.com/arelenglish/harbor_master/backend/internal/people"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
@@ -47,7 +48,10 @@ type mapEnv struct {
 	fakeStripe *finance.FakeProvider // the finance e2e flips its account flags
 	finance    *finance.Service      // the finance e2e runs the bank-failure sweep
 	messaging  *messaging.Service    // the messages e2e sends deliveries itself
-	vessels    *vessels.Service      // the conversation emails run after the commit (WaitChatEmails)
+	srv        *api.Server
+	certReader *insurance.FakeReader
+	extraction *insurance.Service
+	vessels    *vessels.Service // the conversation emails run after the commit (WaitChatEmails)
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -138,6 +142,9 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	messagingsvc := messaging.NewService(store, mail)
 	srv.SetMessaging(messagingsvc)
 	srv.SetPeoplePhotos(people.NewPhotoService(store, blob))
+	certReader := &insurance.FakeReader{Answer: insurance.RawAnswer{IsProofOfInsurance: true}}
+	extraction := insurance.NewService(store, documents.NewService(store, blob), certReader, "claude-test")
+	srv.SetInsuranceExtraction(extraction)
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)
@@ -160,7 +167,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	t.Cleanup(ts.Close)
 	// Registered last, so it runs first: no email goroutine outlives the server or the pools.
 	t.Cleanup(vesselsvc.WaitChatEmails)
-	return &mapEnv{vessels: vesselsvc, addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
+	return &mapEnv{srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

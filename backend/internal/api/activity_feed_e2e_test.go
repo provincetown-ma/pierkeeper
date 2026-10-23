@@ -460,6 +460,10 @@ func TestActivityFeedE2E(t *testing.T) {
 	}
 	decode(t, res.post("/api/v1/insurance-policies", obj("insuredName", "Jane Doe", "provider", "Marine Mutual")), &policy)
 	has("insurance.added", "major", "resident", "Jane Doe added an insurance policy for Jane Doe")
+	if r := uploadTo(res, "/api/v1/insurance-policies/extract", "application/pdf", "coi.pdf", []byte("%PDF-1.4 fake"), nil); r.StatusCode != 200 {
+		t.Fatalf("extract: %d", r.StatusCode)
+	}
+	has("insurance.certificate_read", "minor", "resident", "uploaded an insurance certificate")
 	if r := res.put("/api/v1/insurance-policies/"+policy.Id, obj("insuredName", "Jane Doe", "expiryDate", "2027-12-31")); r.StatusCode != 200 {
 		t.Fatalf("update policy: %d", r.StatusCode)
 	}

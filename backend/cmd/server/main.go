@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
+	"github.com/arelenglish/harbor_master/backend/internal/insurance"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
 	"github.com/arelenglish/harbor_master/backend/internal/people"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
@@ -131,12 +133,23 @@ func main() {
 	// Fill the card (brand + last four) of card payments taken before it was recorded.
 	go financesvc.BackfillPaymentCards(context.Background())
 
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
+	docsvc := documents.NewService(store, blob)
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, docsvc, financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
 	// sender yet, so the text channel shows as not set up.
 	messagingsvc := messaging.NewService(store, mailer)
 	server.SetPeoplePhotos(people.NewPhotoService(store, blob))
+	// Certificate reading is on only with a Claude credential in the environment (the SDK
+	// reads it itself). Off, the route answers 503 and the web hides the picker.
+	if config.ClaudeConfigured() {
+		extraction := insurance.NewService(store, docsvc, insurance.NewClaudeReader(cfg.AnthropicModel, "", ""), cfg.AnthropicModel)
+		extraction.Limits.PerDeploymentPerDay = cfg.InsuranceExtractionDailyCap
+		server.SetInsuranceExtraction(extraction)
+		slog.Info("insurance: certificate reading on", "model", cfg.AnthropicModel, "dailyCap", cfg.InsuranceExtractionDailyCap)
+	} else {
+		slog.Info("insurance: certificate reading off (no Claude credential)")
+	}
 	server.SetMessaging(messagingsvc)
 	go messaging.NewWorker(messagingsvc).Run(context.Background())
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)

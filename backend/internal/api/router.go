@@ -181,6 +181,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/me/inbox/count", si.GetMyInboxCount)
 			r.Get("/insurance-policies/mine", si.ListMyInsurance)
 			r.Post("/insurance-policies", si.CreateInsurance)
+			// Reads a certificate of insurance into the policy form (multipart: hand-mounted).
+			r.Post("/insurance-policies/extract", server.handleInsuranceExtract)
 			r.Put("/insurance-policies/{id}", si.UpdateInsurance)
 			r.Delete("/insurance-policies/{id}", si.DeleteInsurance)
 

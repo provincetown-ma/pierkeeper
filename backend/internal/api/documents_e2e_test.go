@@ -13,6 +13,11 @@ import (
 
 // uploadDoc POSTs a multipart document with a chosen content-type (the allowlist key) + filename.
 func uploadDoc(c *client, contentType, filename string, data []byte, fields map[string]string) *http.Response {
+	return uploadTo(c, "/api/v1/documents", contentType, filename, data, fields)
+}
+
+// uploadTo POSTs a multipart `file` (and extra fields) to any path.
+func uploadTo(c *client, path, contentType, filename string, data []byte, fields map[string]string) *http.Response {
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
 	for k, v := range fields {
@@ -27,7 +32,7 @@ func uploadDoc(c *client, contentType, filename string, data []byte, fields map[
 	}
 	_, _ = fw.Write(data)
 	_ = mw.Close()
-	req, _ := http.NewRequest(http.MethodPost, c.base+"/api/v1/documents", &buf)
+	req, _ := http.NewRequest(http.MethodPost, c.base+path, &buf)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	if c.csrf != "" {
 		req.Header.Set("X-CSRF-Token", c.csrf)

@@ -70,7 +70,7 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 		return nil, err
 	}
 	s.startSession(ctx, id.IdentityID)
-	return Register200JSONResponse(meFrom(id, false)), nil
+	return Register200JSONResponse(meFrom(id, s.extraction != nil)), nil
 }
 
 func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
@@ -90,7 +90,7 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		return Login401Response{}, nil
 	}
 	s.recordSignIn(ctx, id, "")
-	return Login200JSONResponse(meFrom(id, false)), nil
+	return Login200JSONResponse(meFrom(id, s.extraction != nil)), nil
 }
 
 func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutResponseObject, error) {
@@ -105,7 +105,7 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	if !ok {
 		return GetMe401Response{}, nil
 	}
-	return GetMe200JSONResponse(meFrom(id, false)), nil
+	return GetMe200JSONResponse(meFrom(id, s.extraction != nil)), nil
 }
 
 func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) (VerifyEmailResponseObject, error) {

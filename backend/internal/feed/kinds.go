@@ -91,19 +91,20 @@ var Kinds = map[string]Kind{
 	"sale.accounts_billed": major(CategorySales),
 
 	// vessels, insurance and documents (global; recorded in the request's municipality)
-	"vessel.added":         major(CategoryVessels),
-	"vessel.updated":       major(CategoryVessels),
-	"vessel.removed":       major(CategoryVessels),
-	"vessel.photo_added":   major(CategoryVessels),
-	"vessel.photo_removed": minor(CategoryVessels),
-	"vessel.photo_updated": minor(CategoryVessels), // a caption change
-	"vessel.photo_shared":  minor(CategoryVessels), // the harbormaster shares or unshares
-	"vessel.hero_set":      minor(CategoryVessels), // the owner picks the profile photo
-	"insurance.added":      major(CategoryVessels),
-	"insurance.updated":    major(CategoryVessels),
-	"insurance.removed":    major(CategoryVessels),
-	"document.uploaded":    major(CategoryVessels),
-	"document.removed":     major(CategoryVessels),
+	"vessel.added":               major(CategoryVessels),
+	"vessel.updated":             major(CategoryVessels),
+	"vessel.removed":             major(CategoryVessels),
+	"vessel.photo_added":         major(CategoryVessels),
+	"vessel.photo_removed":       minor(CategoryVessels),
+	"vessel.photo_updated":       minor(CategoryVessels), // a caption change
+	"vessel.photo_shared":        minor(CategoryVessels), // the harbormaster shares or unshares
+	"vessel.hero_set":            minor(CategoryVessels), // the owner picks the profile photo
+	"insurance.added":            major(CategoryVessels),
+	"insurance.updated":          major(CategoryVessels),
+	"insurance.removed":          major(CategoryVessels),
+	"insurance.certificate_read": minor(CategoryVessels), // a certificate was uploaded and read
+	"document.uploaded":          major(CategoryVessels),
+	"document.removed":           major(CategoryVessels),
 
 	// people
 	"person.signed_in":       minor(CategoryPeople),
