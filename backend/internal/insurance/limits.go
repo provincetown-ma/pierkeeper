@@ -43,7 +43,7 @@ func LimitMessage(k LimitKind) string {
 	case LimitPersonDay:
 		return "You have reached today's limit for reading certificates. Type the details, or try again tomorrow."
 	case LimitPersonMonth:
-		return "You have reached this month's limit for reading certificates. Type the details."
+		return "You have reached the limit for reading certificates in the last 30 days. Type the details."
 	case LimitDeployment:
 		return "Certificate reading is busy today. Type the details, or try again tomorrow."
 	}
