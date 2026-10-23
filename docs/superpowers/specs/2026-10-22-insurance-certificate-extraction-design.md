@@ -53,10 +53,9 @@ HEIC decoding.
   this model), and its tokens count against `max_tokens`, so the ceiling leaves room. A
   response with `stop_reason == "max_tokens"` is a **failed read**, never parsed: a cut JSON
   text could still decode into a partly filled draft.
-- The request includes the server-side refusal fallback (`fallbacks: "default"` with the
-  `server-side-fallback-2026-07-01` beta), so a safety-classifier refusal of a harmless
-  document is retried by the API on another model inside the same call. A refusal that
-  survives is treated as a failed read.
+- The request has no server-side refusal fallback: the Go SDK's normal endpoint has no
+  typed field for it, a refusal of an insurance certificate is rare, and a refusal is simply
+  a failed read (the person types the values). The call stays on the GA endpoint, no beta.
 - **Pages:** the server counts the PDF's pages with `pdfcpu` (pure Go) and, when there are
   more than 4, writes a trimmed copy of pages 1 to 4 for the model. The stored document is the
   whole file; only the model input is trimmed. The note "Only the first 4 pages were read."
@@ -281,7 +280,7 @@ string on the row is the SDK's error class and status, not the body.
   `insurance/pdf_test.go` (page count, the 4-page trim, an encrypted file fails cleanly;
   the inputs are small PDFs generated in the test with pdfcpu, no fixture).
 - `insurance/claude_test.go`: the request builder against a fake HTTP server (the model id,
-  effort, the document block, the schema shape, the fallback beta, and that the response JSON
+  effort, the document block, the schema shape, no beta header, and that the response JSON
   is decoded) — the same pattern as the Stripe provider contract tests.
 - `api/insurance_extract_e2e_test.go` with the **fake reader**: 503 with no reader; 415 /
   413; a read fills the draft and stores the document and the row with tokens; `readable:

@@ -8,7 +8,7 @@
 
 **Tech Stack:** Go 1.25, chi, pgx/sqlc, golang-migrate, `github.com/anthropics/anthropic-sdk-go` v1.84.0 (structured outputs via `OutputConfig.Format`), `github.com/pdfcpu/pdfcpu` v0.16.3 (page count + trim), React/Vite/TS, Vitest + RTL + MSW.
 
-**Spec:** `docs/superpowers/specs/2026-10-22-insurance-certificate-extraction-design.md`. Read it first. Two small deviations, decided while planning: (1) the reader returns the model's raw answer plus token usage and the SERVICE normalizes it (the spec's `Read(ctx, file) (Draft, error)` collapsed both); (2) the JSON schema asks for the liability limit as a NUMBER of dollars, so no money-string parsing is needed — the date fallbacks stay.
+**Spec:** `docs/superpowers/specs/2026-10-22-insurance-certificate-extraction-design.md`. Read it first. Three small deviations, decided while planning (the spec was updated to match): (1) the reader returns the model's raw answer plus token usage and the SERVICE normalizes it (the spec's `Read(ctx, file) (Draft, error)` collapsed both); (2) the JSON schema asks for the liability limit as a NUMBER of dollars, so no money-string parsing is needed — the date fallbacks stay; (3) **no server-side refusal fallback**: the Go SDK's normal `Messages.New` has no typed field for it, a refusal of an insurance certificate is rare, and the failed-read arm already covers it (the person types the values). The request stays on the GA endpoint with no beta header.
 
 **Conventions that apply on every task:** write in Simplified Technical English (CLAUDE.md); every change ships with tests (#17); refusals are `ErrorResponse` with `field` (#9); a new feed kind must be written by a test (#21); regenerate with `make generate` after touching `openapi/openapi.yaml`, `cd backend && sqlc generate` after touching `queries/` or `sqlc.yaml`. Commit after each task on the `staging` branch. Run Go tests from `backend/` (they need Docker or `HARBOR_TEST_DATABASE_URL`; see CLAUDE.md "Testing"). The certificate fixtures in `docs/superpowers/specs/fixtures/coi/` are **ignored by git and must never be committed**.
 
@@ -377,15 +377,15 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 -- One row per call that reached the model (ok or failed). A request refused before the
 -- call writes no row, so it spends no allowance.
 INSERT INTO insurance_extractions (identity_id, document_id, model, status, input_tokens, output_tokens, duration_ms, error)
-VALUES ($1, sqlc.narg(document_id), $2, $3, $4, $5, $6, $7)
+VALUES (sqlc.arg(identity_id), sqlc.narg(document_id), sqlc.arg(model), sqlc.arg(status), sqlc.arg(input_tokens), sqlc.arg(output_tokens), sqlc.arg(duration_ms), sqlc.arg(error))
 RETURNING id;
 
 -- name: CountInsuranceExtractionsForIdentitySince :one
-SELECT count(*) FROM insurance_extractions WHERE identity_id = $1 AND created_at >= $2;
+SELECT count(*) FROM insurance_extractions WHERE identity_id = sqlc.arg(identity_id) AND created_at >= sqlc.arg(since);
 
 -- name: CountInsuranceExtractionsSince :one
 -- The whole deployment, every person.
-SELECT count(*) FROM insurance_extractions WHERE created_at >= $1;
+SELECT count(*) FROM insurance_extractions WHERE created_at >= sqlc.arg(since);
 ```
 
 - [ ] **Step 2: The policy queries carry the new columns**
@@ -521,7 +521,7 @@ func policyFrom(id uuid.UUID, insured, provider, number string, eff, exp pgtype.
 	return p
 }
 ```
-Then each of the four reads (`ListPoliciesForUser`, `ListPolicies`, `PolicyByID`, and the `ListPoliciesForUser` row loop) builds its `Policy` with `policyFrom(r.ID, r.InsuredName, r.Provider, r.PolicyNumber, r.EffectiveDate, r.ExpiryDate, r.DocumentID, r.LiabilityLimitCents, r.VesselName, r.HullID, r.AgentName, r.AgentPhone, r.AgentEmail)`. (If `sqlc` emitted `LiabilityLimitCents` as `pgtype.Int8` instead of `*int64`, convert with a tiny helper; `emit_pointers_for_null_types: true` should give `*int64`.)
+Then each of the three reads (`ListPoliciesForUser`, `ListPolicies`, `PolicyByID`) builds its `Policy` with `policyFrom(r.ID, r.InsuredName, r.Provider, r.PolicyNumber, r.EffectiveDate, r.ExpiryDate, r.DocumentID, r.LiabilityLimitCents, r.VesselName, r.HullID, r.AgentName, r.AgentPhone, r.AgentEmail)`. (If `sqlc` emitted `LiabilityLimitCents` as `pgtype.Int8` instead of `*int64`, convert with a tiny helper; `emit_pointers_for_null_types: true` should give `*int64`.)
 
 `CreatePolicy` and `UpdatePolicy` pass the new params:
 ```go
@@ -641,6 +641,14 @@ New schemas (next to `InsurancePolicyInput`):
 ```yaml
         features: { $ref: "#/components/schemas/MeFeatures" }
 ```
+The 400 of `POST /insurance-policies` and of `PUT /insurance-policies/{id}` is today `{ description: bad request }` with no body (the generated `CreateInsurance400Response struct{}`). Give both a body, so the refusal can name the field (convention #9):
+```yaml
+        "400":
+          description: bad request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+```
 
 - [ ] **Step 2: Generate**
 
@@ -735,7 +743,7 @@ In `CreateInsurance` and `UpdateInsurance`, replace the `req.Body.InsuredName ==
 		return CreateInsurance400JSONResponse(ErrorResponse{Message: msg, Field: &field}), nil
 	}
 ```
-(`UpdateInsurance400JSONResponse` for the update.) If the generated 400 response type for these routes is a bare `…400Response{}` (no JSON body), add `content: application/json: schema: ErrorResponse` to the 400 of `POST /insurance-policies` and `PUT /insurance-policies/{id}` in the spec and regenerate — the refusal must say what was wrong (convention #9). Add `"strings"` and `"context"` to the imports if missing.
+(`UpdateInsurance400JSONResponse` for the update; both exist after Step 1's 400 bodies were generated.) Add `"strings"` and `"context"` to the imports if missing. In the same two handlers, the `recordPersonal` detail maps gain the certificate: `"documentId": out.DocumentId` (nil when none) — the spec's feed note.
 
 - [ ] **Step 5: `PermitInsurance` mapping**
 
@@ -1965,11 +1973,11 @@ func (s *Service) checkLimits(ctx context.Context, identityID uuid.UUID) (LimitK
 	now := s.now()
 	day := pgtype.Timestamptz{Time: now.Add(-24 * time.Hour), Valid: true}
 	month := pgtype.Timestamptz{Time: now.Add(-30 * 24 * time.Hour), Valid: true}
-	personDay, err := q.CountInsuranceExtractionsForIdentitySince(ctx, gen.CountInsuranceExtractionsForIdentitySinceParams{IdentityID: identityID, CreatedAt: day})
+	personDay, err := q.CountInsuranceExtractionsForIdentitySince(ctx, gen.CountInsuranceExtractionsForIdentitySinceParams{IdentityID: identityID, Since: day})
 	if err != nil {
 		return LimitNone, err
 	}
-	personMonth, err := q.CountInsuranceExtractionsForIdentitySince(ctx, gen.CountInsuranceExtractionsForIdentitySinceParams{IdentityID: identityID, CreatedAt: month})
+	personMonth, err := q.CountInsuranceExtractionsForIdentitySince(ctx, gen.CountInsuranceExtractionsForIdentitySinceParams{IdentityID: identityID, Since: month})
 	if err != nil {
 		return LimitNone, err
 	}
@@ -2005,7 +2013,7 @@ func cleanContentType(ct string) string {
 	return ct
 }
 ```
-If sqlc named the count params differently (`CreatedAt` vs `CreatedAt_2`), match the generated names; if the timestamp param is `time.Time` rather than `pgtype.Timestamptz`, pass the time.
+If the generated `Since` param is `time.Time` rather than `pgtype.Timestamptz`, pass the time.
 
 - [ ] **Step 4: Run the tests**
 
@@ -2472,7 +2480,7 @@ func TestInsuranceExtractOff(t *testing.T) {
 	}
 }
 ```
-`TestInsuranceExtractOff` needs `srv` on `mapEnv` (add `srv *api.Server` to the struct and set it in `setupMapAPI`). `createVesselWithPolicy` and `applyWithVessel` are small helpers to write in this file from the calls `vessels_e2e_test.go` / `swing_circle_e2e_test.go` already make (create a vessel with `insurancePolicyId`, then a mooring application with `vesselId` inside the test harbor's mooring field — copy the geometry the map e2e uses; the exact spot does not matter, only that `permit_applications.vessel_id` is set). The test may also set `permit_applications.vessel_id` directly with SQL through `e.superPool` after a plain apply, which is simpler and still exercises the usage-link query.
+`TestInsuranceExtractOff` needs `srv` on `mapEnv` (add `srv *api.Server` to the struct and set it in `setupMapAPI`). `createVesselWithPolicy` and `applyWithVessel` are small helpers to write in this file from the calls `vessels_e2e_test.go` (create a vessel) and `admin_application_detail_e2e_test.go` (~line 100, an application with `vesselId`) already make (create a vessel with `insurancePolicyId`, then a mooring application with `vesselId` inside the test harbor's mooring field — copy the geometry the map e2e uses; the exact spot does not matter, only that `permit_applications.vessel_id` is set). The test may also set `permit_applications.vessel_id` directly with SQL through `e.superPool` after a plain apply, which is simpler and still exercises the usage-link query.
 
 - [ ] **Step 2: Run it**
 
@@ -2800,13 +2808,14 @@ describe("PolicyForm", () => {
     expect(screen.getByDisplayValue("ABC12345D404")).toBeInTheDocument();
     expect(screen.getByText("The certificate lists two insured names.")).toBeInTheDocument();
     expect(screen.getByText("coi.pdf")).toBeInTheDocument();
-    expect(screen.getAllByText(/from your certificate/i).length).toBeGreaterThanOrEqual(5);
+    // Nine inputs were filled: name, provider, number, effective, expiry, liability, hull, agent name, agent phone.
+    expect(screen.getAllByText(/from your certificate/i).length).toBe(9);
 
     // Editing a filled input drops its tag.
     const number = screen.getByDisplayValue("POL0000001");
     await user.clear(number);
     await user.type(number, "BUS1");
-    expect(screen.getAllByText(/from your certificate/i).length).toBe(4 + 1); // 5 tagged before (name, provider, number, dates ×2 count as two? see below) — adjust to the real count after the first run, then keep it fixed
+    expect(screen.getAllByText(/from your certificate/i).length).toBe(8);
 
     await user.click(screen.getByRole("button", { name: /save policy/i }));
     await waitFor(() => expect(posted).not.toBeNull());
@@ -2869,7 +2878,7 @@ describe("PolicyForm", () => {
   });
 });
 ```
-(On the tag-count line: run once, read the real count, and pin it. Each filled input has ONE tag; the draft fills name, provider, number, effective, expiry, liability, hull, agent name, agent phone = 9, so expect 9 before the edit and 8 after. Write `toBe(9)` / `toBe(8)` from the start and fix only if the DOM says otherwise.)
+(Each filled input has ONE tag; the draft fills nine inputs, so 9 before the edit and 8 after. If the DOM disagrees, the form is wrong, not the test.)
 
 - [ ] **Step 5: Run them to see them fail**
 
@@ -3073,7 +3082,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 - [ ] **Step 1: The failing test** — in `web/src/people/PersonPage.personal.test.tsx` find the case that renders the Insurance section (the policies fixture) and extend its fixture with `liabilityLimitCents: 50000000, hullId: "ABC12345D404", documentId: "d1"`, then assert, after opening the card's details:
 ```tsx
-    expect(screen.getByText("$500,000.00")).toBeInTheDocument();
+    expect(screen.getByText("$500000.00")).toBeInTheDocument(); // lib/format's money() has no thousands separator
     expect(screen.getByText("ABC12345D404")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /open the certificate/i })).toHaveAttribute("href", "/api/v1/documents/d1");
 ```
