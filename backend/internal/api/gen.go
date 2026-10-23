@@ -3456,7 +3456,7 @@ type InsuranceExtraction struct {
 	// DocumentId the stored certificate, always set
 	DocumentId openapi_types.UUID `json:"documentId"`
 
-	// Fields What the certificate states. A null value was not found.
+	// Fields What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same).
 	Fields InsuranceExtractionFields `json:"fields"`
 
 	// Notes plain sentences for the person
@@ -3466,7 +3466,7 @@ type InsuranceExtraction struct {
 	Readable bool `json:"readable"`
 }
 
-// InsuranceExtractionFields What the certificate states. A null value was not found.
+// InsuranceExtractionFields What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same).
 type InsuranceExtractionFields struct {
 	AgentEmail *string `json:"agentEmail,omitempty"`
 	AgentName  *string `json:"agentName,omitempty"`

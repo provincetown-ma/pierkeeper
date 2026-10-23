@@ -20,13 +20,13 @@ import (
 // Refusals are ErrorResponse with the field (convention #9): 503 off, 415 type, 413 size,
 // 429 a limit. A read that fails is a 200 with readable=false.
 func (s *Server) handleInsuranceExtract(w http.ResponseWriter, r *http.Request) {
-	if s.extraction == nil {
-		writeAPIErrorField(w, http.StatusServiceUnavailable, "Certificate reading is not set up on this site. Type the details.", "file")
-		return
-	}
 	id, ok := auth.IdentityFrom(r.Context())
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, "Sign in first.")
+		return
+	}
+	if s.extraction == nil {
+		writeAPIErrorField(w, http.StatusServiceUnavailable, "Certificate reading is not set up on this site. Type the details.", "file")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, insurance.MaxUploadBytes+(1<<20))

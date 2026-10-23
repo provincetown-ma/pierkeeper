@@ -3916,7 +3916,7 @@ export interface components {
             agentPhone?: string;
             agentEmail?: string;
         };
-        /** @description What the certificate states. A null value was not found. */
+        /** @description What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same). */
         InsuranceExtractionFields: {
             insuredName?: string | null;
             provider?: string | null;

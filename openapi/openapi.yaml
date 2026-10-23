@@ -3213,7 +3213,7 @@ components:
         agentEmail: { type: string, maxLength: 200 }
     InsuranceExtractionFields:
       type: object
-      description: "What the certificate states. A null value was not found."
+      description: "What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same)."
       properties:
         insuredName: { type: string, nullable: true }
         provider: { type: string, nullable: true }
