@@ -1029,6 +1029,35 @@ paths:
         "404": { description: not found }
         "409": { description: built-in or in use }
 
+  /shop/products:
+    get:
+      operationId: listShopProducts
+      summary: The products a person may buy online (public; tenant required; sign-in optional)
+      description: >-
+        Active products with a usable GL code that are sold online. Never a GL code. A visitor
+        gets every online product; the web says "Sign in to buy" on a members-only one.
+      responses:
+        "200": { description: products, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ShopProduct" } } } } }
+        "404": { description: platform context }
+  /shop/purchases:
+    post:
+      operationId: createPurchase
+      summary: Buy products online (tenant required; sign-in optional)
+      description: >-
+        Records the purchase first, then the person pays it. A signed-in member pays now (an
+        open invoice is returned) or puts it on their account (the counter-sale rules: allowed,
+        within the limit). A guest gives an email and pays now; the server makes an unclaimed
+        account for that email and returns a purchase token that opens that one invoice on the
+        invoice payment routes (X-Purchase-Token). An online purchase nobody pays within 2 hours
+        is voided.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PurchaseRequest" } } }
+      responses:
+        "201": { description: the purchase, content: { application/json: { schema: { $ref: "#/components/schemas/PurchaseResult" } } } }
+        "400": { description: invalid (a missing email, a product not sold online to this buyer, a bad line), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: platform context }
+        "409": { description: not allowed on account, or over the limit, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /apply/permit-types:
     get:
       operationId: listApplyPermitTypes
@@ -1464,7 +1493,7 @@ paths:
   /invoices/{id}/checkout:
     post:
       operationId: startInvoiceCheckout
-      summary: Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+      summary: Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
       description: "method chooses card (the default) or us_bank_account; the session offers only that method, and the fee line is priced for it. With amountCents, pays PART of the balance (at least 100, less than the balance); the fee is priced on that amount. A session already open for the same method and amount is returned as it is; a different method or amount expires it and opens a new one."
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -3242,7 +3271,7 @@ components:
         insuranceExtraction: { type: boolean, description: "the policy form can read a certificate of insurance (a Claude credential is configured)" }
     Product:
       type: object
-      required: [id, name, unit, priceCents, glCodeId, glCode, glCodeUsable, active, position, saleCount]
+      required: [id, name, unit, priceCents, glCodeId, glCode, glCodeUsable, active, position, saleCount, onlineSale]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -3254,6 +3283,11 @@ components:
         active: { type: boolean, description: on sale }
         position: { type: integer }
         saleCount: { type: integer, description: lines that sold it; a sold product cannot be deleted }
+        onlineSale: { $ref: "#/components/schemas/OnlineSale" }
+    OnlineSale:
+      type: string
+      enum: [off, members, anyone]
+      description: "who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code."
     ProductInput:
       type: object
       required: [name, priceCents, glCodeId]
@@ -3264,6 +3298,7 @@ components:
         glCodeId: { type: string, format: uuid }
         active: { type: boolean, description: default true }
         position: { type: integer }
+        onlineSale: { $ref: "#/components/schemas/OnlineSale" }
     ProductUpdate:
       type: object
       properties:
@@ -3273,6 +3308,35 @@ components:
         glCodeId: { type: string, format: uuid }
         active: { type: boolean }
         position: { type: integer }
+        onlineSale: { $ref: "#/components/schemas/OnlineSale" }
+    ShopProduct:
+      type: object
+      required: [id, name, unit, priceCents, buyers]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        unit: { type: string }
+        priceCents: { type: integer }
+        buyers: { type: string, enum: [members, anyone], description: who may buy it online }
+    PurchaseRequest:
+      type: object
+      required: [lines, settlement]
+      properties:
+        lines: { type: array, minItems: 1, maxItems: 50, items: { $ref: "#/components/schemas/SaleLineInput" } }
+        settlement: { type: string, enum: [pay_now, account], description: "pay_now opens an invoice to pay in place; account puts it on a member's account" }
+        email: { type: string, description: "a guest's email, for the receipt (required when not signed in)" }
+    PurchaseResult:
+      type: object
+      required: [saleId, totalCents, settlement, lines]
+      properties:
+        saleId: { type: string, format: uuid }
+        invoiceId: { type: string, format: uuid, description: pay_now only }
+        reference: { type: string, description: "the invoice reference, pay_now only" }
+        totalCents: { type: integer }
+        settlement: { type: string, enum: [pay_now, account] }
+        lines: { type: array, items: { $ref: "#/components/schemas/SoldLine" } }
+        purchaseToken: { type: string, description: "a guest's key to pay this one invoice, sent as X-Purchase-Token on the invoice payment routes; expires in 2 hours" }
+        tokenExpiresAt: { type: string, format: date-time }
     SaleLineInput:
       type: object
       required: [productId, quantity]
@@ -3365,10 +3429,12 @@ components:
         createdAt: { type: string, format: date-time }
     MyAccount:
       type: object
-      required: [dueCents, openInvoiceCount, unbilledCents, unbilledCount, lines]
+      required: [dueCents, openInvoiceCount, unbilledCents, unbilledCount, lines, accountAllowed, limitCents]
       properties:
         dueCents: { type: integer, description: "what is due now: every owed line except an unbilled account purchase (the same rule as GET /charges/mine balanceCents)" }
         openInvoiceCount: { type: integer, description: the invoices that carry the money due now }
+        accountAllowed: { type: boolean, description: the member may put a purchase on account }
+        limitCents: { type: integer, nullable: true, description: "the most the unpaid account may reach; null = no limit" }
         unbilledCents: { type: integer }
         unbilledCount: { type: integer }
         lines: { type: array, items: { $ref: "#/components/schemas/MyAccountLine" } }
@@ -3562,7 +3628,7 @@ components:
     InventoryNode:
       type: object
       description: A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
-      required: [id, rootId, kind, name, code, slug, position, active, traits, openCount, totalCount]
+      required: [id, rootId, kind, name, code, slug, position, active, sharesLocation, traits, openCount, totalCount]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }
@@ -3573,6 +3639,7 @@ components:
         code: { type: string, description: "the town's code for a unit (the sticker number, e.g. \"097\"); '' for a group or a unit with no code. The server always sends it." }
         position: { type: integer }
         active: { type: boolean }
+        sharesLocation: { type: boolean, description: "a group whose own point every place beneath it inherits as its GPS (nearest sharing ancestor wins)" }
         geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON geometry (a point or a polygon)" }
         markerPoint: { type: array, items: { type: number, format: double }, nullable: true, description: "[lng, lat] where a map draws this node's marker" }
         traits: { type: object, additionalProperties: true }
@@ -3704,6 +3771,7 @@ components:
         clearGeom: { type: boolean, description: "true removes the shape" }
         traits: { type: object, additionalProperties: true }
         active: { type: boolean, description: "false retires the node (and everything under it)" }
+        sharesLocation: { type: boolean, description: "true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing." }
         parentId: { type: string, format: uuid }
     AvailableInventory:
       type: object

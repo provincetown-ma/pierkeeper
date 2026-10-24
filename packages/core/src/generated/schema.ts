@@ -1178,6 +1178,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shop/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The products a person may buy online (public; tenant required; sign-in optional)
+         * @description Active products with a usable GL code that are sold online. Never a GL code. A visitor gets every online product; the web says "Sign in to buy" on a members-only one.
+         */
+        get: operations["listShopProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shop/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Buy products online (tenant required; sign-in optional)
+         * @description Records the purchase first, then the person pays it. A signed-in member pays now (an open invoice is returned) or puts it on their account (the counter-sale rules: allowed, within the limit). A guest gives an email and pays now; the server makes an unclaimed account for that email and returns a purchase token that opens that one invoice on the invoice payment routes (X-Purchase-Token). An online purchase nobody pays within 2 hours is voided.
+         */
+        post: operations["createPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apply/permit-types": {
         parameters: {
             query?: never;
@@ -1734,7 +1774,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+         * Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
          * @description method chooses card (the default) or us_bank_account; the session offers only that method, and the fee line is priced for it. With amountCents, pays PART of the balance (at least 100, less than the balance); the fee is priced on that amount. A session already open for the same method and amount is returned as it is; a different method or amount expires it and opens a new one.
          */
         post: operations["startInvoiceCheckout"];
@@ -3969,7 +4009,13 @@ export interface components {
             position: number;
             /** @description lines that sold it; a sold product cannot be deleted */
             saleCount: number;
+            onlineSale: components["schemas"]["OnlineSale"];
         };
+        /**
+         * @description who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+         * @enum {string}
+         */
+        OnlineSale: "off" | "members" | "anyone";
         ProductInput: {
             name: string;
             unit?: string;
@@ -3979,6 +4025,7 @@ export interface components {
             /** @description default true */
             active?: boolean;
             position?: number;
+            onlineSale?: components["schemas"]["OnlineSale"];
         };
         ProductUpdate: {
             name?: string;
@@ -3988,6 +4035,48 @@ export interface components {
             glCodeId?: string;
             active?: boolean;
             position?: number;
+            onlineSale?: components["schemas"]["OnlineSale"];
+        };
+        ShopProduct: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            unit: string;
+            priceCents: number;
+            /**
+             * @description who may buy it online
+             * @enum {string}
+             */
+            buyers: "members" | "anyone";
+        };
+        PurchaseRequest: {
+            lines: components["schemas"]["SaleLineInput"][];
+            /**
+             * @description pay_now opens an invoice to pay in place; account puts it on a member's account
+             * @enum {string}
+             */
+            settlement: "pay_now" | "account";
+            /** @description a guest's email, for the receipt (required when not signed in) */
+            email?: string;
+        };
+        PurchaseResult: {
+            /** Format: uuid */
+            saleId: string;
+            /**
+             * Format: uuid
+             * @description pay_now only
+             */
+            invoiceId?: string;
+            /** @description the invoice reference, pay_now only */
+            reference?: string;
+            totalCents: number;
+            /** @enum {string} */
+            settlement: "pay_now" | "account";
+            lines: components["schemas"]["SoldLine"][];
+            /** @description a guest's key to pay this one invoice, sent as X-Purchase-Token on the invoice payment routes; expires in 2 hours */
+            purchaseToken?: string;
+            /** Format: date-time */
+            tokenExpiresAt?: string;
         };
         SaleLineInput: {
             /** Format: uuid */
@@ -4115,6 +4204,10 @@ export interface components {
             dueCents: number;
             /** @description the invoices that carry the money due now */
             openInvoiceCount: number;
+            /** @description the member may put a purchase on account */
+            accountAllowed: boolean;
+            /** @description the most the unpaid account may reach; null = no limit */
+            limitCents: number | null;
             unbilledCents: number;
             unbilledCount: number;
             lines: components["schemas"]["MyAccountLine"][];
@@ -4362,6 +4455,8 @@ export interface components {
             code: string;
             position: number;
             active: boolean;
+            /** @description a group whose own point every place beneath it inherits as its GPS (nearest sharing ancestor wins) */
+            sharesLocation: boolean;
             /** @description GeoJSON geometry (a point or a polygon) */
             geom?: {
                 [key: string]: unknown;
@@ -4536,6 +4631,8 @@ export interface components {
             };
             /** @description false retires the node (and everything under it) */
             active?: boolean;
+            /** @description true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing. */
+            sharesLocation?: boolean;
             /** Format: uuid */
             parentId?: string;
         };
@@ -9477,6 +9574,82 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listShopProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description products */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopProduct"][];
+                };
+            };
+            /** @description platform context */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseRequest"];
+            };
+        };
+        responses: {
+            /** @description the purchase */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseResult"];
+                };
+            };
+            /** @description invalid (a missing email */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description platform context */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not allowed on account */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
