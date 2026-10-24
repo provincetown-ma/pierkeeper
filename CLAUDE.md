@@ -74,6 +74,30 @@ reviewable work, **not** evidence that the feature has been approved for product
   credentials, Stripe modes, and deployment variables must never be treated as
   interchangeable. See "Deployment (Railway)" below for the environment contract.
 
+## Issues and the project board
+
+The backlog lives in **GitHub Issues** (`arelplane/harbormaster`) on the project board
+**"HMDB Kanban"** (https://github.com/orgs/arelplane/projects/3). It replaced the shared
+feature note on 2026-10-24. A non-technical co-founder also works from this board, so write
+issues in plain words (Simplified Technical English, below).
+
+- **Columns** are the board's `Status` field: Backlog → Ready → In progress → In review →
+  Done. Put each new issue on the board and set its status.
+- **Priority is a label:** `P1` (do first), `P2` (next), `P3` (later). The board's own
+  Priority field is an organization issue field and has no options, so do not use it.
+- **Triage as you go.** When you create or pick up an issue, check the request against the
+  code on `staging` before you file or start it. Then:
+  - Already built → close it as completed, set Done, and say in the issue what does it
+    (the page or the feature name).
+  - Partly built → keep it open, add the `partly built` label, and say what exists and
+    what is left.
+  - Not built → Backlog, with any useful fact (for example a privacy concern).
+  Merge duplicates into one issue and quote every original wording in it.
+- **Keep the board current with the work.** Move an issue to In progress when you start,
+  reference it in the commit (`#12`), and move it to In review when the work is on
+  `staging`. Close it (Done) when it is approved. Say in the issue if a production step is
+  still open (for example a missing variable).
+
 ## Architecture
 
 ```
