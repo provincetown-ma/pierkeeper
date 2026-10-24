@@ -426,6 +426,29 @@ func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, identityID
 			return nil, VesselType{}, ErrInvalidInsurance
 		}
 	}
+	// A vessel can make its document references visible to staff. Never accept another
+	// identity's document, including on the owner's existing create/update routes.
+	for _, f := range schema {
+		if f.Type != "document" {
+			continue
+		}
+		for _, ref := range fields.DocumentIDs(in.FieldValues[f.Key]) {
+			id, err := uuid.Parse(ref)
+			if err != nil {
+				return nil, VesselType{}, &ValidationError{Field: "field." + f.Key, Message: "Choose a document belonging to the vessel owner."}
+			}
+			doc, err := q.GetDocument(ctx, id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, VesselType{}, &ValidationError{Field: "field." + f.Key, Message: "Choose a document belonging to the vessel owner."}
+			}
+			if err != nil {
+				return nil, VesselType{}, err
+			}
+			if doc.IdentityID != identityID {
+				return nil, VesselType{}, &ValidationError{Field: "field." + f.Key, Message: "Choose a document belonging to the vessel owner."}
+			}
+		}
+	}
 	fv, err := fields.MarshalFieldValues(in.FieldValues)
 	return fv, vt, err
 }
@@ -435,23 +458,25 @@ func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, identityID
 func (s *Service) Create(ctx context.Context, identityID, originTenant uuid.UUID, in VesselWrite) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := s.store.WithTenantTx(ctx, originTenant, func(q *gen.Queries) error {
-		fv, vt, e := validateWrite(ctx, q, s, identityID, in)
-		if e != nil {
-			return e
-		}
-		newID, e := q.CreateVessel(ctx, gen.CreateVesselParams{
-			IdentityID: identityID, OriginTenantID: originTenant, VesselTypeID: in.VesselTypeID,
-			VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
-			Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
-			InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
-		})
-		if e != nil {
-			return e
-		}
-		id = newID
-		return nil
+		var e error
+		id, e = s.createTx(ctx, q, identityID, originTenant, in)
+		return e
 	})
 	return id, err
+}
+
+// createTx is the shared creation path. The caller supplies an already authorized owner.
+func (s *Service) createTx(ctx context.Context, q *gen.Queries, identityID, originTenant uuid.UUID, in VesselWrite) (uuid.UUID, error) {
+	fv, vt, err := validateWrite(ctx, q, s, identityID, in)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return q.CreateVessel(ctx, gen.CreateVesselParams{
+		IdentityID: identityID, OriginTenantID: originTenant, VesselTypeID: in.VesselTypeID,
+		VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
+		Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
+		InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
+	})
 }
 
 // Update validates the identity's vessel against its ORIGIN tenant's catalog (resolved from the

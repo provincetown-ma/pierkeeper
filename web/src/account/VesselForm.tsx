@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind } from "../ui/DynamicField";
@@ -21,8 +21,9 @@ type InsurancePolicy = components["schemas"]["InsurancePolicy"];
 export const effVisible = (show: string, commercial: boolean) =>
   show === "always" || (show === "commercial" && commercial);
 // A requirement is effective when unconditionally required, or required-if-commercial and flagged.
-export const effRequired = (req: string, commercial: boolean) =>
-  req === "required" || (req === "required_if_commercial" && commercial);
+export const effRequired = (req: string, commercial: boolean, commercialOnly = false) =>
+  ((req === "required_to_submit" || req === "required") && (!commercialOnly || commercial)) ||
+  (req === "required_if_commercial" && commercial);
 
 // The smart vessel form: the chosen type + the commercial flag drive which fields render
 // and which are required. Extracted from MyVessels so the Apply flow can reuse it to let
@@ -38,6 +39,8 @@ export function VesselForm({
   onSaved,
   onCancel,
   embedded,
+  adminCustomerUserId,
+  onBusyChange,
 }: {
   types: VesselType[];
   policies: InsurancePolicy[];
@@ -49,6 +52,8 @@ export function VesselForm({
   // True when rendered inside another <form> (e.g. the Apply page): nested forms are
   // invalid HTML and the inner submit never fires.
   embedded?: boolean;
+  adminCustomerUserId?: string;
+  onBusyChange?: (busy: boolean) => void;
   onCancel: () => void;
 }) {
   const flash = useFlash();
@@ -67,7 +72,7 @@ export function VesselForm({
     const raw = (editing?.fieldValues ?? {}) as Record<string, unknown>;
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(raw)) {
-      out[k] = typeof v === "boolean" || v == null ? v : String(v);
+      out[k] = typeof v === "boolean" || v == null || typeof v === "object" ? v : String(v);
     }
     return out;
   });
@@ -101,9 +106,12 @@ export function VesselForm({
       errs.length = "Length (ft) is required and must be greater than 0.";
 
     for (const f of visibleFields) {
-      if (effRequired(f.requirement, commercial) && f.type !== "boolean") {
+      if (effRequired(f.requirement, commercial, f.requiredCommercialOnly) && f.type !== "boolean") {
         const v = fieldValues[f.key];
-        if (typeof v !== "string" || v.trim() === "") errs[`field.${f.key}`] = "This field is required.";
+        const filled = f.type === "document"
+          ? (Array.isArray(v) ? v.length > 0 : typeof v === "string" && v !== "")
+          : typeof v === "string" && v.trim() !== "";
+        if (!filled) errs[`field.${f.key}`] = "This field is required.";
       }
     }
     if (insuranceVisible && insuranceRequired && insuranceId === "")
@@ -120,7 +128,7 @@ export function VesselForm({
             ? document.getElementById("vessel-length")
             : firstKey === "insurance"
               ? document.getElementById("vessel-insurance")
-              : document.getElementById(`vessel-${firstKey.replace(/\./g, "-")}`);
+              : document.getElementById(`vessel-field-${firstKey.slice(6)}`);
         el?.scrollIntoView({ block: "center" });
         el?.focus();
       }
@@ -128,12 +136,14 @@ export function VesselForm({
     }
 
     setBusy(true);
+    onBusyChange?.(true);
 
     // Build field_values keyed by field_key, coercing number fields, only for visible fields.
     const outValues: Record<string, unknown> = {};
     for (const f of visibleFields) {
       const v = fieldValues[f.key];
-      if (f.type === "boolean") outValues[f.key] = !!v;
+      if (f.type === "document") { if (v) outValues[f.key] = v; }
+      else if (f.type === "boolean") outValues[f.key] = !!v;
       else if (typeof v === "string" && v !== "")
         outValues[f.key] = f.type === "number" ? Number(v) : v;
     }
@@ -147,23 +157,42 @@ export function VesselForm({
       fieldValues: outValues,
     };
 
-    await apiCall(
-      () =>
-        editing
-          ? api.PUT("/vessels/{id}", { params: { path: { id: editing.id } }, body })
-          : api.POST("/vessels", { body }),
-      {
-        flash,
-        success: editing ? "Vessel updated." : "Vessel added.",
-        errors: { 400: "Please check the highlighted fields and try again." },
-        onSuccess: (saved) => onSaved(saved),
-      },
-    );
-    setBusy(false);
+    try {
+      await apiCall(
+        () =>
+          adminCustomerUserId
+            ? api.POST("/admin/vessels", { body: { ...body, customerUserId: adminCustomerUserId } })
+            : editing
+            ? api.PUT("/vessels/{id}", { params: { path: { id: editing.id } }, body })
+            : api.POST("/vessels", { body }),
+        {
+          flash,
+          success: editing ? "Vessel updated." : "Vessel added.",
+          onError: (_status, error) => {
+            const field = serverField(error);
+            const message = serverMessage(error);
+            if (field && message) {
+              fe.setFieldError(field, message);
+              const id = field.startsWith("field.") ? `vessel-field-${field.slice(6)}`
+                : field === "vesselTypeId" ? "vessel-type" : `vessel-${field}`;
+              document.getElementById(id)?.focus();
+            }
+            return false;
+          },
+          onSuccess: (saved) => onSaved(saved),
+        },
+      );
+    } catch {
+      flash.error("The vessel could not be saved. Please try again.");
+    } finally {
+      setBusy(false);
+      onBusyChange?.(false);
+    }
   }
 
   return (
     <FormShell embedded={embedded} onSubmit={submit} className="space-y-4 rounded-xl border bg-white p-5 text-sm">
+      <FieldError msg={fe.errors.customerUserId} />
       <label className="block">
         <span className="mb-1 block text-slate-600">Vessel type</span>
         <select
@@ -230,13 +259,14 @@ export function VesselForm({
             key: f.key,
             label: f.label,
             type: f.type as FieldKind,
-            required: effRequired(f.requirement, commercial),
+            required: effRequired(f.requirement, commercial, f.requiredCommercialOnly),
             options: f.options,
             config: f.config as DocumentConfig | undefined,
           }}
           value={fieldValues[f.key]}
           onChange={(v) => setFieldValue(f.key, v)}
           error={fe.errors[`field.${f.key}`]}
+          documentCustomerUserId={adminCustomerUserId}
           idPrefix="vessel-field"
         />
       ))}
@@ -266,7 +296,12 @@ export function VesselForm({
             </select>
             <FieldError msg={fe.errors.insurance} />
           </label>
-          <Link to="/account/insurance" className="text-xs underline mr-3" style={{ color: brand }}>
+          {adminCustomerUserId ? (
+            <p className="text-xs text-slate-500">
+              Only this customer's policies already shared with this municipality are available.
+              {insuranceRequired && policies.length === 0 && " The customer must add and share the required policy before you save this vessel."}
+            </p>
+          ) : <><Link to="/account/insurance" className="text-xs underline mr-3" style={{ color: brand }}>
             Manage policies
           </Link>
           {showPolicyForm ? (
@@ -290,7 +325,7 @@ export function VesselForm({
             >
               Add a policy
             </button>
-          )}
+          )}</>}
         </div>
       )}
 
@@ -303,7 +338,7 @@ export function VesselForm({
         >
           {busy ? "Saving…" : "Save vessel"}
         </Button>
-        <Button type="button" variant="secondary" onClick={onCancel}>
+        <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
       </div>

@@ -685,6 +685,17 @@ type TenantStripeAccountCreationIntent struct {
 	AttemptID        uuid.UUID          `json:"attempt_id"`
 }
 
+type TenantVesselRegistration struct {
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	VesselID  uuid.UUID          `json:"vessel_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+type TenantVesselUsage struct {
+	TenantID uuid.UUID   `json:"tenant_id"`
+	VesselID pgtype.UUID `json:"vessel_id"`
+}
+
 type User struct {
 	ID                uuid.UUID          `json:"id"`
 	TenantID          uuid.UUID          `json:"tenant_id"`

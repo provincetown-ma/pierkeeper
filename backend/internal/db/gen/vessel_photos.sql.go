@@ -570,9 +570,7 @@ func (q *Queries) UpdateVesselPhoto(ctx context.Context, arg UpdateVesselPhotoPa
 const vesselUsedAtTenant = `-- name: VesselUsedAtTenant :one
 
 SELECT EXISTS (
-  SELECT 1 FROM permit_applications pa WHERE pa.vessel_id = $1
-  UNION ALL
-  SELECT 1 FROM permits pm JOIN permit_applications pa ON pa.id = pm.application_id WHERE pa.vessel_id = $1
+  SELECT 1 FROM tenant_vessel_usage WHERE vessel_id = $1
 ) AS used
 `
 

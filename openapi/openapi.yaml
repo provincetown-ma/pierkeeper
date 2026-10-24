@@ -242,6 +242,19 @@ paths:
         "200": { description: vessels, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AdminVessel" } } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+    post:
+      operationId: createAdminVessel
+      summary: Add a vessel for an existing customer at this municipality
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminVesselInput" }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVessel" } } } }
+        "400": { description: invalid vessel or customer, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/vessels/{id}:
     get:
       operationId: getAdminVessel
@@ -291,6 +304,28 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden, or not this municipality's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
+  /admin/users/{id}/documents:
+    post:
+      operationId: uploadAdminCustomerDocument
+      summary: Upload a vessel document for an active existing customer (multipart, hand-mounted)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                expiryDate: { type: string, format: date }
+      responses:
+        "200": { description: uploaded, content: { application/json: { schema: { $ref: "#/components/schemas/Document" } } } }
+        "400": { description: invalid customer or upload }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "413": { description: file too large }
+        "415": { description: unsupported file type }
   /admin/users/{id}/vessels:
     get:
       operationId: getAdminUserVessels
@@ -3122,6 +3157,13 @@ components:
         insuranceShow: { type: string, enum: [never, always, commercial] }
         insuranceRequired: { type: string, enum: [optional, required, required_if_commercial] }
         fields: { type: array, items: { $ref: "#/components/schemas/VesselTypeField" } }
+    AdminVesselInput:
+      allOf:
+        - $ref: "#/components/schemas/VesselInput"
+        - type: object
+          required: [customerUserId]
+          properties:
+            customerUserId: { type: string, format: uuid, description: "An active customer's membership at this municipality." }
     VesselInput:
       type: object
       required: [vesselTypeId, lengthFt, commercial]

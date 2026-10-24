@@ -2534,6 +2534,19 @@ type AdminVessel struct {
 	VesselTypeId openapi_types.UUID `json:"vesselTypeId"`
 }
 
+// AdminVesselInput defines model for AdminVesselInput.
+type AdminVesselInput struct {
+	Commercial bool `json:"commercial"`
+
+	// CustomerUserId An active customer's membership at this municipality.
+	CustomerUserId    openapi_types.UUID      `json:"customerUserId"`
+	FieldValues       *map[string]interface{} `json:"fieldValues,omitempty"`
+	InsurancePolicyId *openapi_types.UUID     `json:"insurancePolicyId,omitempty"`
+	LengthFt          float32                 `json:"lengthFt"`
+	Name              *string                 `json:"name,omitempty"`
+	VesselTypeId      openapi_types.UUID      `json:"vesselTypeId"`
+}
+
 // AdminVesselMessageInput defines model for AdminVesselMessageInput.
 type AdminVesselMessageInput struct {
 	// AsksReply ask the owner to reply: the bell item stays until they do
@@ -6078,6 +6091,9 @@ type CreateVesselTypeJSONRequestBody = VesselTypeInput
 // UpdateVesselTypeJSONRequestBody defines body for UpdateVesselType for application/json ContentType.
 type UpdateVesselTypeJSONRequestBody = VesselTypeInput
 
+// CreateAdminVesselJSONRequestBody defines body for CreateAdminVessel for application/json ContentType.
+type CreateAdminVesselJSONRequestBody = AdminVesselInput
+
 // SendAdminVesselMessageJSONRequestBody defines body for SendAdminVesselMessage for application/json ContentType.
 type SendAdminVesselMessageJSONRequestBody = AdminVesselMessageInput
 
@@ -6566,6 +6582,9 @@ type ServerInterface interface {
 	// Every vessel in the tenant, with owner (admin)
 	// (GET /admin/vessels)
 	ListAdminVessels(w http.ResponseWriter, r *http.Request)
+	// Add a vessel for an existing customer at this municipality
+	// (POST /admin/vessels)
+	CreateAdminVessel(w http.ResponseWriter, r *http.Request)
 	// One vessel used at this municipality, with its owner and insurance (admin)
 	// (GET /admin/vessels/{id})
 	GetAdminVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -7620,6 +7639,12 @@ func (_ Unimplemented) UpdateVesselType(w http.ResponseWriter, r *http.Request, 
 // Every vessel in the tenant, with owner (admin)
 // (GET /admin/vessels)
 func (_ Unimplemented) ListAdminVessels(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Add a vessel for an existing customer at this municipality
+// (POST /admin/vessels)
+func (_ Unimplemented) CreateAdminVessel(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11457,6 +11482,20 @@ func (siw *ServerInterfaceWrapper) ListAdminVessels(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// CreateAdminVessel operation middleware
+func (siw *ServerInterfaceWrapper) CreateAdminVessel(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAdminVessel(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAdminVessel operation middleware
 func (siw *ServerInterfaceWrapper) GetAdminVessel(w http.ResponseWriter, r *http.Request) {
 
@@ -13938,6 +13977,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/vessels", wrapper.ListAdminVessels)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/vessels", wrapper.CreateAdminVessel)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/vessels/{id}", wrapper.GetAdminVessel)
@@ -20610,6 +20652,58 @@ func (response ListAdminVessels403Response) VisitListAdminVesselsResponse(w http
 	return nil
 }
 
+type CreateAdminVesselRequestObject struct {
+	Body *CreateAdminVesselJSONRequestBody
+}
+
+type CreateAdminVesselResponseObject interface {
+	VisitCreateAdminVesselResponse(w http.ResponseWriter) error
+}
+
+type CreateAdminVessel200JSONResponse AdminVessel
+
+func (response CreateAdminVessel200JSONResponse) VisitCreateAdminVesselResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminVessel400JSONResponse ErrorResponse
+
+func (response CreateAdminVessel400JSONResponse) VisitCreateAdminVesselResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminVessel401Response struct {
+}
+
+func (response CreateAdminVessel401Response) VisitCreateAdminVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateAdminVessel403Response struct {
+}
+
+func (response CreateAdminVessel403Response) VisitCreateAdminVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type GetAdminVesselRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -24476,6 +24570,9 @@ type StrictServerInterface interface {
 	// Every vessel in the tenant, with owner (admin)
 	// (GET /admin/vessels)
 	ListAdminVessels(ctx context.Context, request ListAdminVesselsRequestObject) (ListAdminVesselsResponseObject, error)
+	// Add a vessel for an existing customer at this municipality
+	// (POST /admin/vessels)
+	CreateAdminVessel(ctx context.Context, request CreateAdminVesselRequestObject) (CreateAdminVesselResponseObject, error)
 	// One vessel used at this municipality, with its owner and insurance (admin)
 	// (GET /admin/vessels/{id})
 	GetAdminVessel(ctx context.Context, request GetAdminVesselRequestObject) (GetAdminVesselResponseObject, error)
@@ -28667,6 +28764,37 @@ func (sh *strictHandler) ListAdminVessels(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAdminVesselsResponseObject); ok {
 		if err := validResponse.VisitListAdminVesselsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAdminVessel operation middleware
+func (sh *strictHandler) CreateAdminVessel(w http.ResponseWriter, r *http.Request) {
+	var request CreateAdminVesselRequestObject
+
+	var body CreateAdminVesselJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAdminVessel(ctx, request.(CreateAdminVesselRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAdminVessel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAdminVesselResponseObject); ok {
+		if err := validResponse.VisitCreateAdminVesselResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

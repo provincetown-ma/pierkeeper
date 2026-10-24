@@ -42,12 +42,14 @@ SELECT EXISTS (
   SELECT 1 FROM insurance_policies ip
   JOIN vessels v ON v.insurance_policy_id = ip.id
   WHERE ip.document_id::text = $1 AND v.id IN (
-    SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-    UNION
-    SELECT pm_pa.vessel_id FROM permits pm
-      JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-      WHERE pm_pa.vessel_id IS NOT NULL
+    SELECT vessel_id FROM tenant_vessel_usage
   )
+  UNION ALL
+  SELECT 1 FROM vessels v
+  JOIN documents d ON d.identity_id = v.identity_id AND d.id::text = $1,
+  jsonb_each(v.field_values) kv
+  WHERE v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
+    AND (kv.value = to_jsonb($1::text) OR kv.value @> to_jsonb($1::text))
 ) AS referenced
 `
 

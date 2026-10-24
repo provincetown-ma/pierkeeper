@@ -479,7 +479,7 @@ func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Ac
 			return e
 		}
 		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoId": id, "shared": u.Shared, "caption": strings.TrimSpace(u.Caption)}
-		if e := s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.add", "vessel.photo_added", photoAddedSentence(v.Name, SourceHarbormaster, u.Shared), detail); e != nil {
+		if e := s.auditVessel(ctx, q, tid, actor, v, "vessel.photo.add", "vessel.photo_added", photoAddedSentence(v.Name, SourceHarbormaster, u.Shared), detail); e != nil {
 			return e
 		}
 		// A shared photo is a system entry in the owner's thread (one per upload request).
@@ -566,7 +566,7 @@ func (s *Service) AddPhotosForTenant(ctx context.Context, tid uuid.UUID, actor A
 			caption = strings.TrimSpace(uploads[0].Caption)
 		}
 		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoIds": ids, "count": len(ids), "shared": shared, "caption": caption}
-		if e := s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.add", "vessel.photo_added", photosAddedSentence(v.Name, len(ids), shared), detail); e != nil {
+		if e := s.auditVessel(ctx, q, tid, actor, v, "vessel.photo.add", "vessel.photo_added", photosAddedSentence(v.Name, len(ids), shared), detail); e != nil {
 			return e
 		}
 		if shared {
@@ -630,7 +630,7 @@ func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 		} else if caption != nil {
 			detail["caption"] = strings.TrimSpace(*caption)
 		}
-		if e := s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.update", kind, sentence, detail); e != nil {
+		if e := s.auditVessel(ctx, q, tid, actor, v, "vessel.photo.update", kind, sentence, detail); e != nil {
 			return e
 		}
 		out, e = s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, photoID)
@@ -661,13 +661,13 @@ func (s *Service) DeletePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 			return e
 		}
 		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoId": photoID}
-		return s.auditPhoto(ctx, q, tid, actor, v, "vessel.photo.delete", "vessel.photo_removed", "removed a photo of "+v.Name, detail)
+		return s.auditVessel(ctx, q, tid, actor, v, "vessel.photo.delete", "vessel.photo_removed", "removed a photo of "+v.Name, detail)
 	})
 }
 
-// auditPhoto writes the admin_audit_log row (target = the owner's membership here) and the
+// auditVessel writes the admin_audit_log row (target = the owner's membership here) and the
 // feed row, inside the tenant tx. The feed row is guarded: it never fails the action.
-func (s *Service) auditPhoto(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, v TenantVessel, action, kind, sentence string, detail map[string]any) error {
+func (s *Service) auditVessel(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, v TenantVessel, action, kind, sentence string, detail map[string]any) error {
 	b, err := json.Marshal(detail)
 	if err != nil {
 		return err

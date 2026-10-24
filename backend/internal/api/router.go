@@ -299,6 +299,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/users/{id}/reactivate", si.ReactivateAdmin)
 			r.Put("/admin/users/{id}/profile", si.SaveAdminUserProfile)
 			r.Get("/admin/vessels", si.ListAdminVessels)
+			r.Post("/admin/vessels", si.CreateAdminVessel)
+			r.Post("/admin/users/{id}/documents", server.handleAdminCustomerDocumentUpload)
 			r.Get("/admin/vessels/{id}", si.GetAdminVessel)
 			r.Get("/admin/vessels/{id}/photos", si.ListAdminVesselPhotos)
 			r.Post("/admin/vessels/{id}/photos", server.handleAdminVesselPhotoUpload) // multipart: hand-mounted

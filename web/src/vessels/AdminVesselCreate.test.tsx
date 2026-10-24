@@ -1,0 +1,139 @@
+import { describe, it, expect } from "vitest";
+import { http, HttpResponse } from "msw";
+import type { components } from "@harbor/core";
+import AdminVesselCreate from "./AdminVesselCreate";
+import AdminVessels from "../pages/AdminVessels";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { server } from "../test/server";
+
+type VesselType = components["schemas"]["VesselType"];
+const customers = [
+  { id: "jane", email: "jane@test.local", displayName: "Jane Owner", role: "user", status: "active", emailVerified: true },
+  { id: "sam", email: "sam@test.local", displayName: "Sam Owner", role: "user", status: "active", emailVerified: true },
+  { id: "inactive", email: "gone@test.local", displayName: "Inactive Owner", role: "user", status: "deactivated", emailVerified: true },
+];
+const kayak: VesselType = { id: "kayak", name: "Kayak", slug: "kayak", insuranceShow: "never", insuranceRequired: "optional", fields: [] };
+const power: VesselType = { id: "power", name: "Powerboat", slug: "powerboat", insuranceShow: "always", insuranceRequired: "optional", fields: [
+  { key: "registration_number", label: "Registration number", type: "text", show: "always", requirement: "required_to_submit" },
+  { key: "captain", label: "Captain", type: "text", show: "commercial", requirement: "required_to_submit" },
+] };
+const saved = { id: "v14", userId: "owner-identity", ownerMemberId: "jane", ownerName: "Jane Owner", ownerEmail: "jane@test.local", vesselTypeId: "kayak", typeName: "Kayak", name: "Counter Kayak", lengthFt: 12, commercial: false, fieldValues: {} };
+function setup(types: VesselType[] = [kayak, power]) {
+  server.use(
+    http.get("*/api/v1/admin/users", () => HttpResponse.json(customers)),
+    http.get("*/api/v1/vessel-types", () => HttpResponse.json(types)),
+    http.get("*/api/v1/admin/users/:id/insurance", ({ params }) => HttpResponse.json(params.id === "jane" ? [{ id: "jane-policy", insuredName: "Jane's policy" }] : [])),
+    http.get("*/api/v1/admin/vessels", () => HttpResponse.json([saved])),
+  );
+  return renderWithProviders(<AdminVesselCreate />, { route: "/admin/vessels/new", routes: [
+    { path: "/admin/vessels/new", element: <AdminVesselCreate /> },
+    { path: "/admin/vessels", element: <AdminVessels /> },
+  ] });
+}
+async function choose(user: ReturnType<typeof setup>["user"], name = "Jane") {
+  await user.type(await screen.findByRole("textbox", { name: "Search customers" }), name);
+  await user.click(screen.getByRole("option", { name: new RegExp(name + " Owner") }));
+  await screen.findByRole("button", { name: "Save vessel" });
+}
+
+describe("Add vessel for an existing customer", () => {
+  it("saves under the chosen customer through the admin endpoint and returns to the list", async () => {
+    let posted: unknown;
+    server.use(http.post("*/api/v1/admin/vessels", async ({ request }) => { posted = await request.json(); return HttpResponse.json(saved); }));
+    const { user } = setup();
+    expect(await screen.findByRole("textbox", { name: "Search customers" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /New customer/ })).not.toBeInTheDocument();
+    await choose(user);
+    await user.type(screen.getByLabelText("Name", { exact: true }), "Counter Kayak");
+    await user.type(screen.getByLabelText(/Length \(ft\)/), "12");
+    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    expect(await screen.findByRole("heading", { name: "All vessels" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Counter Kayak/ })).toHaveAttribute("href", "/admin/vessels/v14");
+    expect(posted).toMatchObject({ customerUserId: "jane", vesselTypeId: "kayak", name: "Counter Kayak", lengthFt: 12 });
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("validates required type fields and commercial fields before saving", async () => {
+    let requests = 0;
+    server.use(http.post("*/api/v1/admin/vessels", () => { requests++; return HttpResponse.json(saved); }));
+    const { user } = setup(); await choose(user);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Vessel type" }), "power");
+    await user.type(screen.getByLabelText(/Length \(ft\)/), "24");
+    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    expect(await screen.findByText("This field is required.")).toBeInTheDocument();
+    expect(screen.getByLabelText(/Registration number/)).toHaveFocus();
+    expect(requests).toBe(0);
+    await user.type(screen.getByLabelText(/Registration number/), "MA123");
+    await user.click(screen.getByRole("checkbox", { name: /commercial/i }));
+    expect(await screen.findByLabelText(/Captain/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    expect(requests).toBe(0);
+    await user.type(screen.getByLabelText(/Captain/), "Jane");
+    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await screen.findByRole("heading", { name: "All vessels" });
+    expect(requests).toBe(1);
+  });
+
+  it("shows server field refusals and preserves entries for correction", async () => {
+    server.use(http.post("*/api/v1/admin/vessels", () => HttpResponse.json({ message: "Registration is invalid.", field: "field.registration_number" }, { status: 400 })));
+    const { user } = setup([power]); await choose(user);
+    await user.type(screen.getByLabelText(/Length \(ft\)/), "24");
+    await user.type(screen.getByLabelText(/Registration number/), "BAD");
+    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await waitFor(() => expect(screen.getByLabelText(/Registration number/)).toHaveClass("border-red-400"));
+    expect(screen.getByLabelText(/Registration number/)).toHaveValue("BAD");
+    expect(screen.getByRole("heading", { name: "Add vessel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save vessel" })).toBeEnabled();
+  });
+
+  it("clears vessel details and policies when switching customers, and excludes inactive customers", async () => {
+    const { user } = setup([power]);
+    await user.type(await screen.findByRole("textbox", { name: "Search customers" }), "Inactive");
+    expect(screen.getByText("No customer matches.")).toBeInTheDocument();
+    await user.clear(screen.getByRole("textbox", { name: "Search customers" }));
+    await choose(user);
+    await user.type(screen.getByLabelText("Name", { exact: true }), "Jane's vessel");
+    expect(screen.getByRole("option", { name: "Jane's policy" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Manage policies" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add a policy" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Change customer" }));
+    await choose(user, "Sam");
+    expect(screen.getByLabelText("Name", { exact: true })).toHaveValue("");
+    expect(screen.queryByRole("option", { name: "Jane's policy" })).not.toBeInTheDocument();
+  });
+
+  it("cancels without saving", async () => {
+    let requests = 0;
+    server.use(http.post("*/api/v1/admin/vessels", () => { requests++; return HttpResponse.json(saved); }));
+    const { user } = setup(); await choose(user);
+    await user.type(screen.getByLabelText("Name", { exact: true }), "Unsaved");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await screen.findByRole("heading", { name: "All vessels" });
+    expect(requests).toBe(0);
+  });
+
+  it("uploads required documents for the customer and includes the references in the vessel", async () => {
+    const docType: VesselType = { ...kayak, fields: [{ key: "registration_doc", label: "Registration document", type: "document", show: "always", requirement: "required_to_submit", config: { multiple: true } }] };
+    let posted: unknown;
+    server.use(
+      http.post("*/api/v1/admin/users/jane/documents", () => HttpResponse.json({ id: "doc14", originalFilename: "registration.pdf" })),
+      http.post("*/api/v1/admin/vessels", async ({ request }) => { posted = await request.json(); return HttpResponse.json(saved); }),
+    );
+    const { user } = setup([docType]); await choose(user);
+    await user.type(screen.getByLabelText(/Length \(ft\)/), "12");
+    await user.upload(screen.getByLabelText(/Registration document/), new File(["%PDF-1.4"], "registration.pdf", { type: "application/pdf" }));
+    await screen.findByText("registration.pdf");
+    await user.click(screen.getByRole("button", { name: "Save vessel" }));
+    await screen.findByRole("heading", { name: "All vessels" });
+    expect(posted).toMatchObject({ customerUserId: "jane", fieldValues: { registration_doc: ["doc14"] } });
+  });
+
+  it("offers a retry after a loading failure", async () => {
+    const { user } = setup();
+    server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json({ message: "Customers unavailable." }, { status: 500 })));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Customers unavailable.");
+    server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json(customers)));
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("textbox", { name: "Search customers" })).toBeInTheDocument();
+  });
+});

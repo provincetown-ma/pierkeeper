@@ -336,7 +336,8 @@ export interface paths {
         /** Every vessel in the tenant, with owner (admin) */
         get: operations["listAdminVessels"];
         put?: never;
-        post?: never;
+        /** Add a vessel for an existing customer at this municipality */
+        post: operations["createAdminVessel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -393,6 +394,23 @@ export interface paths {
         head?: never;
         /** Change the caption or the sharing of this municipality's photo (admin) */
         patch: operations["updateAdminVesselPhoto"];
+        trace?: never;
+    };
+    "/admin/users/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a vessel document for an active existing customer (multipart, hand-mounted) */
+        post: operations["uploadAdminCustomerDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/users/{id}/vessels": {
@@ -3814,6 +3832,13 @@ export interface components {
             insuranceRequired: "optional" | "required" | "required_if_commercial";
             fields: components["schemas"]["VesselTypeField"][];
         };
+        AdminVesselInput: components["schemas"]["VesselInput"] & {
+            /**
+             * Format: uuid
+             * @description An active customer's membership at this municipality.
+             */
+            customerUserId: string;
+        };
         VesselInput: {
             /** Format: uuid */
             vesselTypeId: string;
@@ -6671,6 +6696,53 @@ export interface operations {
             };
         };
     };
+    createAdminVessel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminVesselInput"];
+            };
+        };
+        responses: {
+            /** @description created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVessel"];
+                };
+            };
+            /** @description invalid vessel or customer */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getAdminVessel: {
         parameters: {
             query?: never;
@@ -6853,6 +6925,72 @@ export interface operations {
             };
             /** @description not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    uploadAdminCustomerDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** Format: date */
+                    expiryDate?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description uploaded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            /** @description invalid customer or upload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unsupported file type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };

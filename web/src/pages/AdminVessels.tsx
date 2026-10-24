@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { useBrand } from "../auth/ui";
 import { useEffect, useState } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
@@ -29,6 +31,7 @@ function permitRef(v: AdminVessel): string | null {
  */
 export default function AdminVessels() {
   usePageTitle("All vessels");
+  const brand = useBrand();
   const [vessels, setVessels] = useState<AdminVessel[] | null>(null);
   const [q, setQ] = useState("");
 
@@ -42,7 +45,10 @@ export default function AdminVessels() {
 
   return (
     <PageShell title="All vessels" maxWidth="max-w-4xl">
-      <div className="space-y-4">
+      <div className="mt-4 space-y-4">
+        <div className="flex justify-end">
+          <Link to="/admin/vessels/new" className="rounded-lg px-4 py-2 text-sm text-white font-medium" style={{ background: brand }}>Add vessel</Link>
+        </div>
         <input
           type="search"
           aria-label="Search by boat, owner or registration"

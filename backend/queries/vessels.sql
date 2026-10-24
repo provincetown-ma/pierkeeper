@@ -77,11 +77,7 @@ FROM vessels v
 JOIN identities i ON i.id = v.identity_id
 LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY owner_name;
 
@@ -91,11 +87,7 @@ SELECT DISTINCT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name,
        v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
 FROM vessels v
 WHERE v.identity_id = sqlc.arg(identity_id) AND v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY v.created_at DESC;
 
@@ -145,11 +137,7 @@ SELECT DISTINCT ip.id, ip.insured_name, ip.provider, ip.policy_number, ip.effect
 FROM insurance_policies ip
 JOIN vessels v ON v.insurance_policy_id = ip.id
 WHERE ip.identity_id = sqlc.arg(identity_id) AND v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY ip.created_at DESC;
 
@@ -184,3 +172,7 @@ SELECT ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.exp
        ip.document_id, ip.liability_limit_cents, ip.vessel_name, ip.hull_id
 FROM vessels v JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
 WHERE v.id = $1;
+
+-- name: RegisterVesselAtTenant :exec
+INSERT INTO tenant_vessel_registrations (tenant_id, vessel_id)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(vessel_id));

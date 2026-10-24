@@ -30,12 +30,14 @@ export function DocumentField({
   config,
   error,
   idPrefix,
+  customerUserId,
 }: {
   value: unknown;
   onChange: (v: unknown) => void;
   config?: DocumentConfig;
   error?: string;
   idPrefix: string;
+  customerUserId?: string;
 }) {
   const multiple = !!config?.multiple;
   const ids = toIds(value);
@@ -59,7 +61,7 @@ export function DocumentField({
       const fd = new FormData();
       if (config?.expires && expiry) fd.append("expiryDate", expiry);
       fd.append("file", file);
-      const res = await fetch(`${window.location.origin}/api/v1/documents`, {
+      const res = await fetch(`${window.location.origin}/api/v1/${customerUserId ? `admin/users/${customerUserId}/documents` : "documents"}`, {
         method: "POST",
         body: fd,
         credentials: "include",
@@ -87,6 +89,11 @@ export function DocumentField({
   }
 
   async function remove(id: string) {
+    if (customerUserId) {
+      // Remove this form's reference. The customer keeps their uploaded document.
+      emit(ids.filter((x) => x !== id));
+      return;
+    }
     const res = await fetch(`${window.location.origin}/api/v1/documents/${id}`, {
       method: "DELETE",
       credentials: "include",
@@ -106,14 +113,14 @@ export function DocumentField({
         <ul className="mb-2 space-y-1">
           {ids.map((id) => (
             <li key={id} className="flex items-center justify-between rounded-lg border bg-slate-50 px-3 py-1.5 text-sm">
-              <a
+              {customerUserId ? <span className="truncate text-slate-700">{names[id] ?? "Document uploaded"}</span> : <a
                 href={`/api/v1/documents/${id}`}
                 target="_blank"
                 rel="noreferrer"
                 className="truncate text-slate-700 underline hover:text-slate-900"
               >
                 {names[id] ?? "View document"}
-              </a>
+              </a>}
               <button
                 type="button"
                 onClick={() => void remove(id)}

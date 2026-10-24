@@ -80,6 +80,16 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
   The selector uses slate text on white and supports keyboard input. The browser saves the choice for the next map.
   Switching bases preserves the view, harbor overlays and drawing state. Streets remains underneath imagery outside its coverage.
 
+### Add vessel
+
+The Vessels page uses a brand-colored **Add vessel** link above the search box.
+`/admin/vessels/new` uses PageShell with **All vessels** back navigation and one centered form.
+Choose an existing customer with CustomerSearch. A white card names the selected customer and offers **Change customer**.
+The shared VesselForm supplies type-dependent fields, field errors, document uploads, insurance selection, Save vessel and Cancel.
+In the Management Panel, insurance controls refer to the selected customer. No personal account links appear.
+Save returns to the list and shows the new vessel. Loading and missing-setup states remain inline, with retry after a load failure.
+The form and customer card fit a phone without horizontal scrolling. No new tokens or shared control styles are added.
+
 ## Images
 
 The images are in `web/public/`. This folder does not copy them.

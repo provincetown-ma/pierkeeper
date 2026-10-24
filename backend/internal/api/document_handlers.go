@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,11 +11,16 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"log/slog"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
 // handleDocumentUpload (RequireAuth) streams a multipart `file` (plus an optional `expiryDate`
@@ -27,6 +33,51 @@ func (s *Server) handleDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "not authenticated", http.StatusUnauthorized)
 		return
 	}
+	s.uploadDocumentFor(w, r, id.IdentityID, nil, nil)
+}
+
+// Staff uploads for the selected customer use the same limits and storage path as personal uploads.
+// The customer must be active HERE; the upload never belongs to the acting staff member.
+func (s *Server) handleAdminCustomerDocumentUpload(w http.ResponseWriter, r *http.Request) {
+	actor, ok := auth.IdentityFrom(r.Context())
+	if !ok {
+		writeAPIError(w, 401, "Sign in to add a document.")
+		return
+	}
+	if !actor.IsAdminHere() {
+		writeAPIError(w, 403, "Only a harbormaster can add a customer's document.")
+		return
+	}
+	memberID, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeAPIError(w, 400, "Choose an active customer at this municipality.")
+		return
+	}
+	var owner uuid.UUID
+	err = s.store.WithTenantTx(r.Context(), actor.TenantID, func(q *gen.Queries) error {
+		customer, e := q.GetUserByID(r.Context(), memberID)
+		if e != nil {
+			return e
+		}
+		if customer.Status != "active" {
+			return vessels.ErrCustomerUnavailable
+		}
+		owner = customer.IdentityID
+		return nil
+	})
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, vessels.ErrCustomerUnavailable) {
+		writeAPIError(w, 400, "Choose an active customer at this municipality.")
+		return
+	}
+	if err != nil {
+		slog.Error("resolve customer for document upload", "err", err)
+		writeAPIError(w, 500, "The customer could not be loaded. Please try again.")
+		return
+	}
+	s.uploadDocumentFor(w, r, owner, &actor.TenantID, &memberID)
+}
+
+func (s *Server) uploadDocumentFor(w http.ResponseWriter, r *http.Request, owner uuid.UUID, tenantID, memberID *uuid.UUID) {
 	r.Body = http.MaxBytesReader(w, r.Body, documents.MaxUploadBytes+(1<<20)) // file + small fields
 	mr, err := r.MultipartReader()
 	if err != nil {
@@ -79,7 +130,7 @@ func (s *Server) handleDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
 		return
 	}
-	doc, err := s.documents.Upload(r.Context(), id.IdentityID, nil, filename, contentType, int64(len(buf)), expiryDate, bytes.NewReader(buf))
+	doc, err := s.documents.Upload(r.Context(), owner, tenantID, filename, contentType, int64(len(buf)), expiryDate, bytes.NewReader(buf))
 	switch {
 	case errors.Is(err, documents.ErrTooLarge):
 		http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
@@ -91,8 +142,30 @@ func (s *Server) handleDocumentUpload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "upload failed", http.StatusInternalServerError)
 		return
 	}
-	s.recordPersonal(r.Context(), "document.uploaded", nil, "", "uploaded the document "+feed.Or(filename, "(no name)"),
-		map[string]any{"documentId": doc.ID, "contentType": contentType})
+	if memberID == nil {
+		s.recordPersonal(r.Context(), "document.uploaded", nil, "", "uploaded the document "+feed.Or(filename, "(no name)"),
+			map[string]any{"documentId": doc.ID, "contentType": contentType})
+	} else {
+		actor, _ := auth.IdentityFrom(r.Context())
+		detail, _ := json.Marshal(map[string]any{"documentId": doc.ID, "customerUserId": *memberID})
+		err := s.store.WithTenantTx(r.Context(), *tenantID, func(q *gen.Queries) error {
+			if err := q.InsertAdminAudit(r.Context(), gen.InsertAdminAuditParams{
+				TenantID: *tenantID, ActorUserID: pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil}, ActorEmail: actor.Email,
+				Action: "document.upload", TargetUserID: pgtype.UUID{Bytes: *memberID, Valid: true}, Detail: detail,
+			}); err != nil {
+				return err
+			}
+			return feed.RecordActing(r.Context(), q, *tenantID, feed.Event{
+				Kind: "document.uploaded", SubjectUserID: memberID, Link: "/admin/users/" + memberID.String(),
+				Detail: map[string]any{"documentId": doc.ID, "customerUserId": *memberID},
+			}, func(name string) string { return name + " uploaded a document for a customer" })
+		})
+		if err != nil {
+			_ = s.documents.Delete(context.Background(), doc.ID, owner)
+			writeAPIError(w, 500, "The document could not be saved. Please try again.")
+			return
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(doc)
 }

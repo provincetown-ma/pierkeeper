@@ -7,9 +7,7 @@
 -- The single-vessel usage-link: the vessel is on an application or a permit here. Run inside
 -- WithTenantTx (RLS roots it). Removed vessels count.
 SELECT EXISTS (
-  SELECT 1 FROM permit_applications pa WHERE pa.vessel_id = sqlc.arg(vessel_id)
-  UNION ALL
-  SELECT 1 FROM permits pm JOIN permit_applications pa ON pa.id = pm.application_id WHERE pa.vessel_id = sqlc.arg(vessel_id)
+  SELECT 1 FROM tenant_vessel_usage WHERE vessel_id = sqlc.arg(vessel_id)
 ) AS used;
 
 -- name: GetVesselForTenant :one

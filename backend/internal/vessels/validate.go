@@ -3,6 +3,7 @@ package vessels
 import (
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/arelenglish/harbor_master/backend/internal/fields"
 )
@@ -11,6 +12,12 @@ var (
 	ErrBadRequest        = errors.New("invalid vessel")
 	ErrInsuranceRequired = errors.New("insurance policy required")
 )
+
+// ValidationError identifies a field without making API handlers parse an error message.
+type ValidationError struct{ Field, Message string }
+
+func (e *ValidationError) Error() string { return e.Message }
+func (e *ValidationError) Unwrap() error { return ErrBadRequest }
 
 // SchemaField is a type's field as the validator/renderer sees it.
 type SchemaField struct {
@@ -49,8 +56,8 @@ func insuranceRequired(req string, commercial bool) bool {
 // ValidateVessel checks core fields + the conditional schema + the type-level insurance
 // rule. Pure (the policy-ownership check is done by the service, not here).
 func ValidateVessel(schema []SchemaField, in VesselInput) error {
-	if in.LengthFt <= 0 {
-		return fmt.Errorf("%w: length must be greater than 0", ErrBadRequest)
+	if in.LengthFt <= 0 || math.IsNaN(in.LengthFt) || math.IsInf(in.LengthFt, 0) {
+		return &ValidationError{Field: "length", Message: "Length must be greater than 0."}
 	}
 	// Build the effective FieldDef set (only visible fields), then reuse fields.ValidateFieldValues.
 	defs := make([]fields.FieldDef, 0, len(schema))
@@ -67,11 +74,13 @@ func ValidateVessel(schema []SchemaField, in VesselInput) error {
 	// Reject unknown keys (not in the visible schema).
 	for k := range in.FieldValues {
 		if !allowed[k] {
-			return fmt.Errorf("%w: unknown field %q", ErrBadRequest, k)
+			return &ValidationError{Field: "field." + k, Message: fmt.Sprintf("Field %q is not available for this vessel type.", k)}
 		}
 	}
-	if err := fields.ValidateFieldValues(defs, in.FieldValues); err != nil {
-		return fmt.Errorf("%w: %v", ErrBadRequest, err)
+	for _, def := range defs {
+		if err := fields.ValidateFieldValues([]fields.FieldDef{def}, in.FieldValues); err != nil {
+			return &ValidationError{Field: "field." + def.ID, Message: err.Error()}
+		}
 	}
 	// Type-level insurance: when effectively required, a policy must be linked. The insurance
 	// requirement enum (never|optional|required|required_if_commercial) is independent of the

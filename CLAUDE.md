@@ -2899,7 +2899,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
 > **GLOBAL (identity-owned) since migration 0053 (unified identity, Phase C):** `vessels` and
 > `insurance_policies` are **NOT tenant-scoped** — no `tenant_id`, no `user_id`, no RLS. They are
 > owned by the global **`identity_id`** and shared across every municipality the person uses. An HM
-> sees them ONLY through a **usage link** — a vessel/policy referenced by an application/permit at
+> sees them ONLY through a **usage link** — a vessel/policy referenced by an application/permit or an explicit vessel registration at
 > the HM's tenant (`ListVesselsUsedAtTenant` / `…ForIdentity` + the insurance variant, rooted in the
 > RLS-scoped `permit_applications`/`permits`). There is NO `tenant_id` backstop: every HM read MUST
 > go through the usage join. `vessel_types`/`vessel_type_fields` STAY tenant-scoped (RLS) — the
@@ -2988,7 +2988,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   - **`GET /admin/vessels`** (`vessels.Service.ListForTenant` → **`ListVesselsUsedAtTenant`**) —
     vessels referenced by an application/permit at this tenant, with the owner (email/name from
     `identities`) as `AdminVessel` rows (`userId` = the owner identity); tenant-admin only. A vessel
-    with no usage link here is invisible.
+    with no usage link here is invisible. Migration 0092 also admits vessels explicitly registered here by staff.
   - **Broadened `GET /admin/users`** — a new **`ListTenantUsers`** query
     (`backend/queries/auth.sql`: role filter via `sqlc.arg(role)` ∈ {all,admin,user} + a
     `LEFT JOIN` vessel count **by identity_id**, a global count) → `auth.Service.ListTenantUsers` →
@@ -3064,6 +3064,42 @@ the Phase 1b HM reads; the Phase 2 configurator).
   size the reserved radius from `length_ft` and snapshot the vessel onto the application — see the
   swing-circle section. Vessels being global means a boater's vessel is reusable across every
   municipality they apply at.
+
+### Add a customer's vessel (issue #14; migration 0092)
+
+- **Web:** `/admin/vessels` has **Add vessel** → `/admin/vessels/new` (`vessels/AdminVesselCreate`).
+  Choose an active existing customer using `people/CustomerPicker`, then reuse `account/VesselForm`.
+  Save returns to the list, where the vessel links to its existing admin detail page.
+  Changing customers clears the vessel form and insurance selection. Creating customers is outside this flow.
+- **API:** `POST /admin/vessels` takes `AdminVesselInput` (`VesselInput` plus `customerUserId`, the membership HERE).
+  Requires a tenant admin and CSRF. `vessels.CreateForCustomer` resolves the active membership with RLS,
+  validates the current town's active type, and uses the same `createTx`/`validateWrite` as personal creation.
+  The customer owns the global vessel. No application, permit, charge, invoice or welcome email is created.
+  Invalid fields return `ErrorResponse {message, field}`. Document references must belong to the owner on personal writes too.
+- **Visibility:** `tenant_vessel_registrations` has `(tenant_id, vessel_id)` as its primary key and forced RLS.
+  The `tenant_vessel_usage` view combines application references and explicit registrations with
+  **`security_invoker=true`**. Every underlying read applies the caller's RLS, including when the view owner is a superuser.
+  Admin vessel lists, customer vessels, detail/photos/conversations, insurance and certificate authorization use this root.
+  It does not expose the customer's other vessels or policies. Merely having an origin tenant or membership grants no visibility.
+  Existing permit references still work without any backfill. A removed vessel stays visible to its town as before.
+- **Insurance:** the admin form only offers the customer's policies already visible through this town's usage root.
+  The service enforces both visibility and ownership. It cannot create a new policy or reach staff's personal insurance.
+  If a type requires a policy and none is available, the customer must first share the required policy through the existing flow.
+- **Documents:** `POST /admin/users/{id}/documents` uploads for an active customer HERE, with the existing size/type checks.
+  It is documented in OpenAPI but hand-mounted for multipart streaming (excluded from Go strict-handler generation).
+  `DocumentField` takes the selected membership in admin mode; uploaded documents belong to that customer's identity.
+  Admin vessel creation accepts only that customer's uploads from this municipality.
+  Unlinking or cancelling leaves the uploaded file in the customer's account. Owner deletion is unchanged.
+  Staff download access begins once the document is referenced by a visible vessel; the query also checks document ownership.
+- **Audit:** creation, town registration, `vessel.create` admin audit and the existing `vessel.added` feed event commit together.
+  Customer uploads write `document.upload` audit and `document.uploaded` activity; an audit failure compensates the upload.
+- **Verification:** `AdminVesselCreate.test.tsx` covers creation, validation, server errors, customer changes, cancel,
+  document references and load retry. `TestAdminVesselCreateE2E` covers ownership, no permit/fee side effects,
+  auth/CSRF, inactive/foreign customers and types, private insurance, documents, audit/feed, and cross-town detail access.
+  `TestTenantVesselRegistrationsMigration` checks RLS on the table and security-invoker view, plus down/up.
+  `.github/workflows/vessel-registration.yml` runs these and vessel regressions on hosted PostGIS for staging pushes.
+  No local app or database is needed. Migration down preserves vessels but drops the explicit town links;
+  export registrations before a rollback if those links must be restored later.
 
 ### Vessel photos, the vessel page, and vessel removal (built; migration 0084, `internal/vessels/photos.go`, `web/src/vessels/`)
 
