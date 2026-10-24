@@ -6,26 +6,7 @@ import { server } from "../test/server";
 
 // jsdom can't run MapLibre (convention #17): the map picker is stubbed; its choices are also in
 // the lists beside it, which these tests use.
-vi.mock("maplibre-gl", () => {
-  class FakeMap {
-    on() {}
-    addControl() {}
-    remove() {}
-    getSource() { return undefined; }
-    getLayer() { return undefined; }
-    addSource() {}
-    addLayer() {}
-    setPaintProperty() {}
-  }
-  class FakeMarker {
-    setLngLat() { return this; }
-    addTo() { return this; }
-    on() { return this; }
-    remove() {}
-    getLngLat() { return { lng: 0, lat: 0 }; }
-  }
-  return { default: { Map: FakeMap, NavigationControl: class {}, Marker: FakeMarker } };
-});
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
 const kayak = {
   id: "t-kayak", name: "Kayak rack", slug: "kayak", priceCents: 4000, billingPeriod: "annual", spatialMode: "none",

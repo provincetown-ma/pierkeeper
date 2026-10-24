@@ -7,20 +7,7 @@ import { server } from "../test/server";
 // jsdom can't initialize WebGL, so MapLibre's real Map constructor throws and crashes the
 // component (no error boundary). The mooring placement map is the documented jsdom carve-out
 // (manual smoke); stub maplibre-gl so the page renders and we can assert the action bar.
-vi.mock("maplibre-gl", () => {
-  class FakeMap {
-    on() {}
-    addControl() {}
-    remove() {}
-    isStyleLoaded() {
-      return false; // never "loaded" → the style/layer effects early-return
-    }
-    getCanvas() {
-      return { style: {} };
-    }
-  }
-  return { default: { Map: FakeMap, NavigationControl: class {}, Marker: class {} } };
-});
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
 // A non-mooring application (empty kind ⇒ no map) with a full linked vessel +
 // insurance (one expired), a labeled custom-field answer, an events history, and

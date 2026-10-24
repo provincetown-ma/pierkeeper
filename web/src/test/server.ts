@@ -46,6 +46,9 @@ export const handlers = [
   // lives in the global set (survives resetHandlers) so a late mount-fetch can't race teardown
   // into an onUnhandledRequest error; tests that exercise sonar override per-test.
   http.get(`${API}/admin/sonar-survey`, () => new HttpResponse(null, { status: 404 })),
+  // Many pages read the harbor (useMapData) for a map a test does not look at. A 404 by default
+  // keeps the map unmounted (it waits for the data); tests that exercise a map supply /map.
+  http.get(`${API}/map`, () => new HttpResponse(null, { status: 404 })),
   // The admin person page reads an admin member's permissions on mount (fire-and-forget).
   // Benign default: no permissions; tests that exercise them override per-test.
   http.get(`${API}/admin/users/:id/permissions`, () =>

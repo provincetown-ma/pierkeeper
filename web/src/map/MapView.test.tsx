@@ -6,30 +6,13 @@ import type { MapData } from "./useMapData";
 // fires the "load" handler synchronously and records layer-toggle controls, so we can
 // exercise the React legend + the toggle-control mounting (the DOM-testable surface). The
 // actual tile/source/layer rendering is the carve-out.
-const toggleControls: HTMLElement[] = [];
-vi.mock("maplibre-gl", () => {
-  class FakeMap {
-    on(ev: string, cb: () => void) { if (ev === "load") cb(); }
-    addControl(ctrl: { onAdd: () => HTMLElement }) {
-      const el = ctrl.onAdd?.();
-      if (el) toggleControls.push(el);
-    }
-    addSource() {}
-    addLayer() {}
-    getSource() { return undefined; }
-    getLayer() { return undefined; }
-    getCanvas() { return { style: {} }; }
-    getCenter() { return { lng: 0, lat: 0 }; }
-    setLayoutProperty() {}
-    setPaintProperty() {}
-    queryRenderedFeatures() { return []; }
-    remove() {}
-  }
-  return { default: { Map: FakeMap, NavigationControl: class {}, Marker: class {}, Popup: class {} } };
-});
-vi.mock("./basemap", () => ({ osmStyle: {}, addSatelliteToggle: () => {} }));
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
 import { MapView, DepthReadout } from "./MapView";
+import { mapMock } from "../test/maplibreMock";
+
+// The DOM elements of the controls the last map added (the layer panel is one of them).
+const controlEls = () => mapMock.last().controls.map((c) => c.element).filter((e): e is HTMLElement => e != null);
 
 const baseSettings: MapData["settings"] = {
   defaultZoom: 12,
@@ -46,7 +29,7 @@ function withSurvey(extra?: Partial<MapData["settings"]>): MapData {
 }
 
 describe("MapView depth legend + layer toggles", () => {
-  beforeEach(() => { toggleControls.length = 0; });
+  beforeEach(() => { mapMock.reset(); });
 
   it("renders the depth legend (band ticks + intertidal swatch) when a survey exists and Depth is on", async () => {
     render(<MapView data={withSurvey()} brand="#0f172a" />);
@@ -75,7 +58,7 @@ describe("MapView depth legend + layer toggles", () => {
 
   it("mounts a layer-toggle control with a Depth checkbox when a survey exists", () => {
     render(<MapView data={withSurvey()} brand="#0f172a" />);
-    const ctrl = toggleControls.find((el) => el.textContent?.includes("Depth"));
+    const ctrl = controlEls().find((el) => el.textContent?.includes("Depth"));
     expect(ctrl).toBeTruthy();
     const checkboxes = ctrl!.querySelectorAll('input[type="checkbox"]');
     expect(checkboxes.length).toBe(1); // only Depth has data here
@@ -87,7 +70,7 @@ describe("MapView depth legend + layer toggles", () => {
     // Target the legend's unique intertidal label (the "Depth at low tide" phrase is shared with
     // the always-on depth-on-hover readout, which stays mounted when Depth is toggled off).
     await waitFor(() => expect(screen.getByText(/Intertidal — dries at low tide/)).toBeInTheDocument());
-    const ctrl = toggleControls.find((el) => el.textContent?.includes("Depth"))!;
+    const ctrl = controlEls().find((el) => el.textContent?.includes("Depth"))!;
     const cb = ctrl.querySelector('input[type="checkbox"]') as HTMLInputElement;
     cb.checked = false;
     cb.dispatchEvent(new Event("change"));

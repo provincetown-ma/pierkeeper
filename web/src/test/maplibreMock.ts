@@ -1,0 +1,206 @@
+// The ONE fake of maplibre-gl for tests. jsdom cannot run MapLibre (convention #17), so a test
+// that mounts a map replaces the module with this fake:
+//
+//   vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+//
+// The fake map fires "load" as soon as a handler is added and records what the code drew:
+// `mapMock.maps` (each map's options, controls, sources, layers, handlers), `mapMock.markers`
+// and `mapMock.popups`. A test asserts on them, or clicks a recorded handler. Call
+// `mapMock.reset()` in beforeEach.
+
+type Handler = (...args: unknown[]) => void;
+
+export class FakeMap {
+  options: Record<string, unknown>;
+  controls: { control: unknown; position?: string; element: HTMLElement | null }[] = [];
+  sources = new Map<string, { spec: unknown; data?: unknown }>();
+  layers = new Map<string, Record<string, unknown>>();
+  layout = new Map<string, Record<string, unknown>>();
+  filters = new Map<string, unknown>();
+  handlers: { event: string; layer?: string; fn: Handler }[] = [];
+  removed = false;
+  private canvas = { style: {} as Record<string, string> };
+  private center = { lng: 0, lat: 0 };
+  private zoom = 0;
+
+  constructor(options: Record<string, unknown>) {
+    this.options = options;
+    const c = options.center as [number, number] | undefined;
+    if (c) this.center = { lng: c[0], lat: c[1] };
+    this.zoom = (options.zoom as number | undefined) ?? 0;
+    mapMock.maps.push(this);
+  }
+  on(event: string, a: string | Handler, b?: Handler) {
+    const fn = (typeof a === "function" ? a : b) as Handler;
+    const layer = typeof a === "string" ? a : undefined;
+    this.handlers.push({ event, layer, fn });
+    if (event === "load") fn();
+    return this;
+  }
+  off(event: string, a: string | Handler, b?: Handler) {
+    const fn = typeof a === "function" ? a : b;
+    this.handlers = this.handlers.filter((h) => !(h.event === event && h.fn === fn));
+    return this;
+  }
+  // fire calls every handler of an event (a test's "click on the map").
+  fire(event: string, ev: unknown = {}) {
+    for (const h of this.handlers.filter((x) => x.event === event)) h.fn(ev);
+  }
+  addControl(control: { onAdd?: (m: unknown) => HTMLElement }, position?: string) {
+    const element = control.onAdd ? control.onAdd(this) : null;
+    this.controls.push({ control, position, element });
+    return this;
+  }
+  removeControl(control: unknown) {
+    this.controls = this.controls.filter((c) => c.control !== control);
+    return this;
+  }
+  addSource(id: string, spec: { data?: unknown }) {
+    const src = { spec, data: spec.data, setData: (d: unknown) => { src.data = d; } };
+    this.sources.set(id, src);
+  }
+  getSource(id: string) {
+    return this.sources.get(id);
+  }
+  removeSource(id: string) {
+    this.sources.delete(id);
+  }
+  addLayer(layer: Record<string, unknown>) {
+    this.layers.set(String(layer.id), layer);
+  }
+  getLayer(id: string) {
+    return this.layers.get(id);
+  }
+  removeLayer(id: string) {
+    this.layers.delete(id);
+  }
+  setLayoutProperty(id: string, key: string, value: unknown) {
+    this.layout.set(id, { ...(this.layout.get(id) ?? {}), [key]: value });
+  }
+  setPaintProperty() {}
+  setFilter(id: string, filter: unknown) {
+    this.filters.set(id, filter);
+  }
+  queryRenderedFeatures() {
+    return [];
+  }
+  getCanvas() {
+    return this.canvas;
+  }
+  getContainer() {
+    return (this.options.container as HTMLElement) ?? document.createElement("div");
+  }
+  getCenter() {
+    return this.center;
+  }
+  getZoom() {
+    return this.zoom;
+  }
+  jumpTo(o: { center?: [number, number]; zoom?: number }) {
+    if (o.center) this.center = { lng: o.center[0], lat: o.center[1] };
+    if (o.zoom != null) this.zoom = o.zoom;
+  }
+  isStyleLoaded() {
+    return true;
+  }
+  remove() {
+    this.removed = true;
+  }
+  // controlsOf lists the recorded controls that are instances of a fake control class.
+  controlsOf<T>(cls: new (...a: never[]) => T): T[] {
+    return this.controls.map((c) => c.control).filter((c): c is T => c instanceof cls);
+  }
+}
+
+export class FakeMarker {
+  options: Record<string, unknown>;
+  lngLat: { lng: number; lat: number } = { lng: 0, lat: 0 };
+  handlers: { event: string; fn: Handler }[] = [];
+  onMap = false;
+  private element: HTMLElement;
+  constructor(options: Record<string, unknown> = {}) {
+    this.options = options;
+    this.element = (options.element as HTMLElement) ?? document.createElement("div");
+    mapMock.markers.push(this);
+  }
+  setLngLat(ll: [number, number] | { lng: number; lat: number }) {
+    this.lngLat = Array.isArray(ll) ? { lng: ll[0], lat: ll[1] } : ll;
+    return this;
+  }
+  getLngLat() {
+    return this.lngLat;
+  }
+  addTo() {
+    this.onMap = true;
+    return this;
+  }
+  on(event: string, fn: Handler) {
+    this.handlers.push({ event, fn });
+    return this;
+  }
+  getElement() {
+    return this.element;
+  }
+  remove() {
+    this.onMap = false;
+    return this;
+  }
+  get draggable() {
+    return this.options.draggable === true;
+  }
+}
+
+export class FakePopup {
+  html = "";
+  constructor() {
+    mapMock.popups.push(this);
+  }
+  setLngLat() {
+    return this;
+  }
+  setHTML(html: string) {
+    this.html = html;
+    return this;
+  }
+  addTo() {
+    return this;
+  }
+  remove() {
+    return this;
+  }
+}
+
+export class FakeNavigationControl {
+  constructor(public options: unknown = {}) {}
+}
+export class FakeAttributionControl {
+  constructor(public options: { compact?: boolean } = {}) {}
+}
+
+export const mapMock = {
+  maps: [] as FakeMap[],
+  markers: [] as FakeMarker[],
+  popups: [] as FakePopup[],
+  reset() {
+    mapMock.maps.length = 0;
+    mapMock.markers.length = 0;
+    mapMock.popups.length = 0;
+  },
+  // last returns the newest map (most tests mount one).
+  last(): FakeMap {
+    const m = mapMock.maps[mapMock.maps.length - 1];
+    if (!m) throw new Error("no map was created");
+    return m;
+  },
+};
+
+const fake = {
+  Map: FakeMap,
+  Marker: FakeMarker,
+  Popup: FakePopup,
+  NavigationControl: FakeNavigationControl,
+  AttributionControl: FakeAttributionControl,
+};
+
+// The module shape vi.mock returns: the default export and the named classes.
+export const maplibreModule = { default: fake, ...fake };

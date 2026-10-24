@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { geo, type Point } from "../lib/geojson";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import type { Place } from "../map/PlacePicker";
-import type { MapData } from "../map/useMapData";
+import { useMapData } from "../map/useMapData";
 import { pathLabel, unitOpen } from "../inventory/tree";
 
 type ApplyType = components["schemas"]["ApplyPermitType"];
@@ -46,8 +46,23 @@ export function usePermitChoice({
   initialUnitId?: string | null; // a deep link from What's available: /apply/{slug}?unit={id}
 }) {
   const [types, setTypes] = useState<ApplyType[]>([]);
-  const [mapData, setMapData] = useState<MapData | null>(null);
-  const [moorings, setMoorings] = useState<Place[]>([]);
+  // The harbor (shared with the page's own map): its moorings are the places to choose from.
+  const { data: mapData } = useMapData();
+  const moorings = useMemo<Place[]>(() => {
+    const fc = (mapData?.moorings ?? { features: [] }) as { features?: Feature[] };
+    return (fc.features ?? [])
+      .filter((f) => f.geometry?.type === "Point" && f.geometry.coordinates?.length)
+      .map((f) => {
+        const p = f.properties ?? {};
+        return {
+          id: String(p.id),
+          label: String(p.label || "Mooring"),
+          lng: f.geometry!.coordinates![0],
+          lat: f.geometry!.coordinates![1],
+          available: p.status === "available" || String(p.id) === presetMooringId,
+        };
+      });
+  }, [mapData, presetMooringId]);
   const [vesselTypes, setVesselTypes] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
 
@@ -77,25 +92,9 @@ export function usePermitChoice({
   const [hmAnswers, setHmAnswers] = useState<Record<string, unknown>>({});
 
   useEffect(() => {
-    void Promise.all([api.GET("/apply/permit-types"), api.GET("/map"), api.GET("/vessel-types")]).then(([t, m, vt]) => {
+    void Promise.all([api.GET("/apply/permit-types"), api.GET("/vessel-types")]).then(([t, vt]) => {
       const list = t.data ?? [];
       setTypes(list);
-      if (m.data) setMapData(m.data as MapData);
-      const fc = (m.data?.moorings ?? { features: [] }) as { features?: Feature[] };
-      setMoorings(
-        (fc.features ?? [])
-          .filter((f) => f.geometry?.type === "Point" && f.geometry.coordinates?.length)
-          .map((f) => {
-            const p = f.properties ?? {};
-            return {
-              id: String(p.id),
-              label: String(p.label || "Mooring"),
-              lng: f.geometry!.coordinates![0],
-              lat: f.geometry!.coordinates![1],
-              available: p.status === "available" || String(p.id) === presetMooringId,
-            };
-          }),
-      );
       setVesselTypes((vt.data ?? []).map((v) => v.name));
       // A deep link names the type; a mooring from the harbor editor names the mooring type.
       const preset = presetSlug

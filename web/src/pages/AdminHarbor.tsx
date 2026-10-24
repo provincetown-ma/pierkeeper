@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
-import maplibregl from "maplibre-gl";
-import { osmStyle, addSatelliteToggle } from "../map/basemap";
-import { renderHarborLayers } from "../map/MapView";
-import type { MapData } from "../map/useMapData";
+import { renderHarborLayers } from "../map/harborLayers";
+import { useMapData } from "../map/useMapData";
+import { useBaseMap } from "../map/useBaseMap";
+import { startView } from "../map/startView";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { api, csrfToken_ } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
@@ -30,15 +30,16 @@ export default function AdminHarbor() {
   const flash = useFlash();
 
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
   const mooringOptsRef = useRef({ status: "available", ownerUserId: "", reservedRadiusM: "" });
   const newHarborNameRef = useRef("");
 
-  const [data, setData] = useState<MapData | null>(null);
+  // The admin read of /map (every mooring status): the server decides by the session.
+  const { data, refetch: refetchMap } = useMapData();
+  // The map is created once, the first time the data is in; later edits never recreate it.
+  const { mapRef, ready: mapReady } = useBaseMap({ containerRef, start: data ? startView(data.settings) : null });
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [harbors, setHarbors] = useState<Harbor[]>([]);
   const [newHarborName, setNewHarborName] = useState("");
-  const [mapReady, setMapReady] = useState(false);
   const [active, setActive] = useState<Target>("mooring");
   // Persistent step-by-step mapping guidance shown while drawing/editing a boundary.
   // Stays inline (NOT flashed) so it remains visible while the HM maps.
@@ -79,14 +80,15 @@ export default function AdminHarbor() {
   const [drawNameOverride, setDrawNameOverride] = useState<string | null>(null);
   const effectiveDrawNameRef = useRef("");
 
-  const refetch = useCallback(async () => {
-    const { data } = await api.GET("/map");
-    const md = (data as MapData) ?? null;
-    setData(md);
-    if (md && mapRef.current && mapRef.current.isStyleLoaded()) renderHarborLayers(mapRef.current, md, brand);
+  // The harbor list (names + boundaries for the side panel). The map data itself comes from
+  // useMapData, which every map on the page shares.
+  const loadHarbors = useCallback(async () => {
     const { data: hs } = await api.GET("/admin/harbors");
     setHarbors((hs as Harbor[]) ?? []);
-  }, [brand]);
+  }, []);
+  const refetch = useCallback(async () => {
+    await Promise.all([refetchMap(), loadHarbors()]);
+  }, [refetchMap, loadHarbors]);
 
   // Seed the swing-allowance input from /map once it arrives (default 5 m when absent),
   // shown in the municipality's measurement unit. Re-seeds if the unit flips.
@@ -171,15 +173,8 @@ export default function AdminHarbor() {
   // Load picker users + initial map data.
   useEffect(() => {
     void api.GET("/admin/harbor/users").then(({ data }) => setUsers((data as PickerUser[]) ?? []));
-    void refetch();
-  }, [refetch]);
-
-  // Latest data/brand for the map handlers, so the map is created ONCE and never torn
-  // down on data changes (recreating it reset the view to the start position).
-  const dataRef = useRef<MapData | null>(null);
-  dataRef.current = data;
-  const brandRef = useRef(brand);
-  brandRef.current = brand;
+    void loadHarbors();
+  }, [loadHarbors]);
 
   // The mooring-edit form state + its ref mirror are declared HERE (not Task 5) so the
   // mooring onUpdate closure below compiles. Task 5 wires the form UI to it; until then
@@ -253,30 +248,10 @@ export default function AdminHarbor() {
     if (editTarget) editPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [editTarget]);
 
-  // Create the map + Terra Draw once, the first time data is available. Keyed on
-  // data-readiness (not `data`) so later edits/refetches don't recreate it.
-  const dataReady = data != null;
+  // Draw the harbor's saved geometry, again after every edit (the refetch updates `data`).
   useEffect(() => {
-    if (!containerRef.current || mapRef.current || !dataReady) return;
-    const d = dataRef.current!;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: osmStyle,
-      center: [d.settings.centerLng ?? -70.5, d.settings.centerLat ?? 42.3],
-      zoom: d.settings.defaultZoom ?? 12,
-    });
-    map.addControl(new maplibregl.NavigationControl({}), "top-right");
-    mapRef.current = map;
-    map.on("load", () => {
-      addSatelliteToggle(map);
-      renderHarborLayers(map, dataRef.current!, brandRef.current);
-      setMapReady(true);
-    });
-    return () => {
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [dataReady]);
+    if (mapReady && mapRef.current && data) renderHarborLayers(mapRef.current, data, brand);
+  }, [mapReady, mapRef, data, brand]);
 
   function chooseTarget(t: Target) {
     editor.startDraw(t);

@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import maplibregl from "maplibre-gl";
-import { osmStyle, addSatelliteToggle } from "./basemap";
+import { useBaseMap } from "./useBaseMap";
 
 export type LatLngZoom = { centerLng: number; centerLat: number; zoom: number };
 
@@ -20,32 +19,27 @@ export function LocationPicker({
   height?: number;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const initial = useRef(value); // initial center/zoom, captured once
+  const { mapRef, ready } = useBaseMap({
+    containerRef,
+    start: { center: [initial.current.centerLng, initial.current.centerLat], zoom: initial.current.zoom },
+    compact: true,
+  });
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: osmStyle,
-      center: [initial.current.centerLng, initial.current.centerLat],
-      zoom: initial.current.zoom,
-    });
-    map.addControl(new maplibregl.NavigationControl({}), "top-right");
-    map.on("load", () => addSatelliteToggle(map));
-    map.on("moveend", () => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const report = () => {
       const c = map.getCenter();
       onChangeRef.current({ centerLng: c.lng, centerLat: c.lat, zoom: map.getZoom() });
-    });
-    mapRef.current = map;
-    return () => {
-      map.remove();
-      mapRef.current = null;
     };
-    // create once
-  }, []);
+    map.on("moveend", report);
+    return () => {
+      map.off("moveend", report);
+    };
+  }, [ready, mapRef]);
 
   return (
     <div style={{ position: "relative", height }}>

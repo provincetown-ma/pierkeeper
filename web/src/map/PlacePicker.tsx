@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
-import { osmStyle, addSatelliteToggle } from "./basemap";
-import { renderHarborLayers } from "./MapView";
+import { renderHarborLayers } from "./harborLayers";
+import { useBaseMap } from "./useBaseMap";
+import { startView } from "./startView";
 import type { MapData } from "./useMapData";
 import { circlePolygon } from "../lib/circle";
 
@@ -64,10 +65,14 @@ export function PlacePicker({
   center?: { lng: number; lat: number } | null;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
+  // Where it starts: the new pin, else the chosen place, else the caller's center, else the harbor.
+  const [start] = useState(() => {
+    const sel = places.find((p) => p.id === selectedId);
+    return startView(mapData.settings, newPoint ?? (sel ? { lng: sel.lng, lat: sel.lat } : startCenter ?? null));
+  });
+  const { mapRef, ready: loaded } = useBaseMap({ containerRef, start, compact: true });
   const markersRef = useRef<maplibregl.Marker[]>([]);
   const pinRef = useRef<maplibregl.Marker | null>(null);
-  const [loaded, setLoaded] = useState(false);
   // Handlers read through refs, so the map is created ONCE (recreating it resets the view).
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -82,23 +87,9 @@ export function PlacePicker({
   const areaClickRef = useRef(false);
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const sel = places.find((p) => p.id === selectedId);
-    const center: [number, number] = newPoint
-      ? [newPoint.lng, newPoint.lat]
-      : sel
-        ? [sel.lng, sel.lat]
-        : startCenter
-          ? [startCenter.lng, startCenter.lat]
-          : [mapData.settings.centerLng ?? -70.5, mapData.settings.centerLat ?? 42.3];
-    const map = new maplibregl.Map({ container: containerRef.current, style: osmStyle, center, zoom: mapData.settings.defaultZoom ?? 15 });
-    map.addControl(new maplibregl.NavigationControl({}), "top-right");
-    mapRef.current = map;
-    map.on("load", () => {
-      addSatelliteToggle(map);
-      renderHarborLayers(map, mapData, brand);
-      setLoaded(true);
-    });
+    const map = mapRef.current;
+    if (!map || !loaded) return;
+    renderHarborLayers(map, mapData, brand);
     map.on("click", (e) => {
       if (!allowNewRef.current) return;
       // A click on a selectable area chooses that place (its own handler); it is not a new pin.
@@ -110,14 +101,13 @@ export function PlacePicker({
       onNewRef.current?.(e.lngLat.lng, e.lngLat.lat);
     });
     return () => {
-      map.remove();
-      mapRef.current = null;
       markersRef.current = [];
       pinRef.current = null;
       areaClickRef.current = false;
     };
+    // Runs once per map: the handlers read through refs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [loaded]);
 
   // The places, redrawn when they or the choice change.
   useEffect(() => {

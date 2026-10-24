@@ -7,8 +7,9 @@ import { apiCall } from "../lib/apiCall";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { geo, parsePoint, type Point } from "../lib/geojson";
 import { circlePolygon } from "../lib/circle";
-import { osmStyle, addSatelliteToggle } from "../map/basemap";
-import { renderHarborLayers } from "../map/MapView";
+import { renderHarborLayers } from "../map/harborLayers";
+import { useBaseMap } from "../map/useBaseMap";
+import { startView } from "../map/startView";
 import type { MapData } from "../map/useMapData";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -48,7 +49,6 @@ export function AdminReview({
   const id = detail.id;
   const flash = useFlash();
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
   const proposedMarkerRef = useRef<maplibregl.Marker | null>(null);
   const [proposed, setProposed] = useState<{ lng: number; lat: number } | null>(() => parsePoint(detail.point));
   const [validity, setValidity] = useState<{ valid: boolean; reasons: string[] } | null>(null);
@@ -65,20 +65,16 @@ export function AdminReview({
     if (data) setValidity(data as { valid: boolean; reasons: string[] });
   }, []);
 
-  // Create the mooring map once, after mapData is loaded.
-  const ready = mooring && mapData != null;
+  // The mooring map, created once mapData is loaded; it starts at the requested point.
+  const requestedRef = useRef(proposed); // initial proposed = requested point (if any)
+  const start = mooring && mapData ? startView(mapData.settings, requestedRef.current) : null;
+  const { mapRef, ready } = useBaseMap({ containerRef, start, compact: true });
   useEffect(() => {
-    if (!containerRef.current || mapRef.current || !ready) return;
-    const requested = proposed; // initial proposed = requested point (if any)
-    const center: [number, number] = requested
-      ? [requested.lng, requested.lat]
-      : [mapData!.settings.centerLng ?? -70.5, mapData!.settings.centerLat ?? 42.3];
-    const map = new maplibregl.Map({ container: containerRef.current, style: osmStyle, center, zoom: mapData!.settings.defaultZoom ?? 14 });
-    map.addControl(new maplibregl.NavigationControl({}), "top-right");
-    mapRef.current = map;
-    map.on("load", () => {
-      addSatelliteToggle(map);
-      renderHarborLayers(map, mapData!, brand);
+    const map = mapRef.current;
+    if (!map || !ready || !mapData) return;
+    const requested = requestedRef.current;
+    {
+      renderHarborLayers(map, mapData, brand);
       if (requested) {
         const m = new maplibregl.Marker({ color: brand, draggable: true }).setLngLat([requested.lng, requested.lat]).addTo(map);
         m.on("dragend", () => {
@@ -89,12 +85,12 @@ export function AdminReview({
         proposedMarkerRef.current = m;
         void validate(requested.lng, requested.lat);
       }
-    });
+    }
     return () => {
-      map.remove();
-      mapRef.current = null;
+      proposedMarkerRef.current?.remove();
       proposedMarkerRef.current = null;
     };
+    // Runs once per map.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready]);
 
@@ -106,7 +102,7 @@ export function AdminReview({
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map || !ready) return;
     const color = validity == null ? brand : validity.valid ? "#16a34a" : "#dc2626";
     const circle = proposed && radiusM ? circlePolygon(proposed.lng, proposed.lat, radiusM) : null;
     const fc: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: circle ? [circle] : [] };
@@ -121,7 +117,7 @@ export function AdminReview({
     if (!map.getLayer("proposed-circle-line"))
       map.addLayer({ id: "proposed-circle-line", type: "line", source: "proposed-circle", paint: { "line-color": color, "line-width": 2 } });
     else map.setPaintProperty("proposed-circle-line", "line-color", color);
-  }, [proposed, validity, radiusM, brand]);
+  }, [proposed, validity, radiusM, brand, ready, mapRef]);
 
   // ── Actions ────────────────────────────────────────────────────────────────
   // Simple, empty-body transitions each map to their own typed endpoint. (Approve is

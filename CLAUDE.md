@@ -613,6 +613,11 @@ The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gat
 unscoped SELECT returns only the current tenant's rows; `WITH CHECK` rejects
 cross-tenant writes. Keep it green.
 
+**Web tests under Node 26:** Node 26 defines its own global `localStorage`/`sessionStorage`,
+which are undefined unless Node starts with `--localstorage-file`. Vitest does not copy jsdom's
+storage over a global that exists, so `src/test/setup.ts` puts jsdom's storage back. Node prints
+an `ExperimentalWarning` about it on each worker; the warning is harmless.
+
 ## Auth (built — unified cross-municipality identity)
 
 Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque host-scoped cookie)
@@ -774,6 +779,32 @@ later platform-console deliverable.)
 ## Geospatial / maps (built)
 
 PostGIS spatial domain + interactive maps.
+
+### One harbor map (in progress; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
+
+Every map in the web app draws through the same pieces in `web/src/map/`, so the same harbor
+looks and behaves the same on every page. Built so far (step 1 of 5):
+
+- **`useBaseMap`** is the ONLY place that calls `new maplibregl.Map`. It creates the map once
+  (the first time its `start` is not null), adds the navigation control (interactive maps only),
+  the satellite toggle and the attribution (compact on small maps; the OpenStreetMap license
+  requires it), and removes the map on unmount. `ready` turns true on `load`.
+- **`startView(settings, focus?)`** (pure, tested) is the one start rule: the focus point, else
+  the harbor's center, else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), and
+  at least `FOCUS_ZOOM` (15) with a focus point.
+- **`harborLayers.ts`** holds `renderHarborLayers(map, data, brand, {rasters})` (moved out of
+  `MapView`) and the pop-up HTML helpers. `rasters: false` skips the depth and sonar rasters.
+- **`useMapData()`** is the ONE source of map data: every caller mounted at the same time shares
+  one `GET /map`, `refetch()` (or `refetchMapData()`) updates every caller, and the data is
+  dropped when the last caller unmounts. `AdminHarbor`, `PermitRecord` and `usePermitChoice`
+  read it (they each had their own `GET /map`). The test server answers `/map` with 404 by
+  default, so a page test that does not look at a map never mounts one.
+- **Tests:** `test/maplibreMock.ts` is the ONE fake of maplibre-gl
+  (`vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule)`);
+  it records each map's controls, sources, layers and handlers, and the markers. The guard
+  `map/oneMap.test.ts` fails on `new maplibregl.Map` outside `useBaseMap.ts`, a runtime
+  maplibre-gl import outside `map/`, or a terra-draw import outside `useMapEditor.ts`; its
+  `NOT_MOVED_YET` allow-list empties as the steps land.
 
 - **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
   (per-tenant: default reserved radius, **`mooring_swing_allowance_m`** [swing-circle allowance,

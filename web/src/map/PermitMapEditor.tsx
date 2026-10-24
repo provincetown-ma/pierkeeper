@@ -1,8 +1,7 @@
 import { useEffect, useRef } from "react";
-import maplibregl from "maplibre-gl";
 import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode } from "terra-draw";
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
-import { osmStyle, addSatelliteToggle } from "./basemap";
+import { useBaseMap } from "./useBaseMap";
 
 type Geom = Record<string, unknown>;
 type Center = { lng: number; lat: number; zoom: number };
@@ -22,23 +21,15 @@ export function PermitMapEditor({
   onAreaChange: (geom: Geom | null) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
+  const { mapRef, ready } = useBaseMap({ containerRef, start: { center: [center.lng, center.lat], zoom: center.zoom }, compact: true });
   const drawRef = useRef<TerraDraw | null>(null);
   const onAreaChangeRef = useRef(onAreaChange);
   onAreaChangeRef.current = onAreaChange;
 
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: osmStyle,
-      center: [center.lng, center.lat],
-      zoom: center.zoom,
-    });
-    map.addControl(new maplibregl.NavigationControl({}), "top-right");
-    mapRef.current = map;
-    map.on("load", () => {
-      addSatelliteToggle(map);
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    {
       const draw = new TerraDraw({
         adapter: new TerraDrawMapLibreGLAdapter({ map }),
         modes: [new TerraDrawPolygonMode(), new TerraDrawPointMode()],
@@ -66,15 +57,14 @@ export function PermitMapEditor({
         if (others.length) d.removeFeatures(others);
         onAreaChangeRef.current(f.geometry as unknown as Geom);
       });
-    });
+    }
     return () => {
       drawRef.current?.stop();
-      map.remove();
-      mapRef.current = null;
       drawRef.current = null;
     };
+    // Runs once per map; initialArea is read then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [ready]);
 
   function drawMarker() {
     drawRef.current?.setMode("point");

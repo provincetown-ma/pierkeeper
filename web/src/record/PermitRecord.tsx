@@ -5,7 +5,7 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useBrand } from "../auth/ui";
-import type { MapData } from "../map/useMapData";
+import { useMapData } from "../map/useMapData";
 import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
 import { DetailRow } from "../ui/DetailRow";
@@ -56,7 +56,8 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
   const [fieldDefs, setFieldDefs] = useState<Map<string, FieldDef>>(new Map());
   const [hmFields, setHmFields] = useState<HMField[]>([]);
   const [profileFields, setProfileFields] = useState<ProfileField[]>([]);
-  const [mapData, setMapData] = useState<MapData | null>(null);
+  // The harbor, for the placement map (admin, a mooring) and the locator map.
+  const { data: mapData } = useMapData();
   const [loaded, setLoaded] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [editingProfile, setEditingProfile] = useState(false);
@@ -113,10 +114,6 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
     if (d) {
       const myType = types.find((t) => t.name === d.permitTypeName);
       setHmFields((myType?.fields ?? []).filter((f) => f.id && f.hmAssigned));
-      if (d.kind) {
-        const { data: md } = await api.GET("/map");
-        if (md) setMapData(md as MapData);
-      }
     }
     setLoaded(true);
   }, [key, asAdmin]);

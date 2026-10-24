@@ -16,20 +16,7 @@ function LocationProbe() {
 // MapLibre and Terra Draw cannot run in jsdom (convention #17's carve-out). The map module is
 // stubbed, and useMapEditor is replaced by a fake that keeps the features the page passes, so
 // a test can finish a "drawing" and check the PATCH the page sends.
-vi.mock("maplibre-gl", () => {
-  class FakeMap {
-    // The map "loads" at once, so the shape editor becomes ready and loads the node's shape.
-    on(event: string, cb: () => void) {
-      if (event === "load") cb();
-    }
-    addControl() {}
-    remove() {}
-    jumpTo() {}
-  }
-  return { default: { Map: FakeMap, NavigationControl: class {} } };
-});
-vi.mock("../map/basemap", () => ({ osmStyle: {}, addSatelliteToggle: () => {} }));
-vi.mock("../map/MapView", () => ({ renderHarborLayers: () => {} }));
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 const editor = vi.hoisted(() => ({
   features: {} as Record<string, { onCreate: (g: unknown) => Promise<void> }>,
   target: null as { kind: string; id: string } | null,

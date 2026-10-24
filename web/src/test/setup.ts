@@ -24,6 +24,16 @@ if (typeof URL.createObjectURL !== "function") {
   URL.revokeObjectURL = () => {};
 }
 
+// Node 26 defines its own global localStorage/sessionStorage, which are undefined unless Node
+// starts with --localstorage-file. Vitest does not copy jsdom's storage over a global that
+// already exists, so tests saw `undefined`. Put jsdom's storage back.
+const jsdomWindow = (globalThis as { jsdom?: { window: Window } }).jsdom?.window;
+for (const key of ["localStorage", "sessionStorage"] as const) {
+  if (jsdomWindow && (globalThis as Record<string, unknown>)[key] == null) {
+    Object.defineProperty(globalThis, key, { value: jsdomWindow[key], configurable: true, writable: true });
+  }
+}
+
 // jsdom doesn't implement Element.scrollIntoView; pages call it to focus the
 // first errored field. No-op it so those code paths don't throw under test.
 if (typeof Element.prototype.scrollIntoView !== "function") {

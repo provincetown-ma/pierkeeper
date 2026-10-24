@@ -6,7 +6,8 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { money, paymentMethodLabel, periodLabel } from "../lib/format";
-import { osmStyle } from "../map/basemap";
+import { useBaseMap } from "../map/useBaseMap";
+import { startView } from "../map/startView";
 import { ChargeStatusBadge } from "../pages/MyApplications";
 import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
 
@@ -213,24 +214,15 @@ export function RenewPanel({ view, brand, onRenewed }: { view: PermitView; brand
 // permit's location. MapLibre rendering is the jsdom carve-out (convention #17, manual smoke).
 export function LocationMap({ lng, lat, color }: { lng: number; lat: number; color: string }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
+  const { mapRef, ready } = useBaseMap({ containerRef, start: startView(null, { lng, lat }), interactive: false, compact: true });
   useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: osmStyle,
-      center: [lng, lat],
-      zoom: 15,
-      interactive: false,
-      attributionControl: false,
-    });
-    new maplibregl.Marker({ color }).setLngLat([lng, lat]).addTo(map);
-    mapRef.current = map;
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const marker = new maplibregl.Marker({ color }).setLngLat([lng, lat]).addTo(map);
     return () => {
-      map.remove();
-      mapRef.current = null;
+      marker.remove();
     };
-  }, [lng, lat, color]);
+  }, [ready, mapRef, lng, lat, color]);
   return <div ref={containerRef} className="rounded-xl border overflow-hidden" style={{ height: 240 }} />;
 }
 
