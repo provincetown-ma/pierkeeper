@@ -3094,7 +3094,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
 - **Audit:** creation, town registration, `vessel.create` admin audit and the existing `vessel.added` feed event commit together.
   Customer uploads write `document.upload` audit and `document.uploaded` activity; an audit failure compensates the upload.
 - **Verification:** `AdminVesselCreate.test.tsx` covers creation, validation, server errors, customer changes, cancel,
-  document references and load retry. `TestAdminVesselCreateE2E` covers ownership, no permit/fee side effects,
+  document references, upload-in-progress protection and load retry. `TestAdminVesselCreateE2E` covers ownership, no permit/fee side effects,
   auth/CSRF, inactive/foreign customers and types, private insurance, documents, audit/feed, and cross-town detail access.
   `TestTenantVesselRegistrationsMigration` checks RLS on the table and security-invoker view, plus down/up.
   `.github/workflows/vessel-registration.yml` runs these and vessel regressions on hosted PostGIS for staging pushes.

@@ -31,6 +31,7 @@ export function DocumentField({
   error,
   idPrefix,
   customerUserId,
+  onBusyChange,
 }: {
   value: unknown;
   onChange: (v: unknown) => void;
@@ -38,6 +39,7 @@ export function DocumentField({
   error?: string;
   idPrefix: string;
   customerUserId?: string;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const multiple = !!config?.multiple;
   const ids = toIds(value);
@@ -56,6 +58,7 @@ export function DocumentField({
 
   async function upload(file: File) {
     setBusy(true);
+    onBusyChange?.(true);
     setMsg("");
     try {
       const fd = new FormData();
@@ -83,8 +86,11 @@ export function DocumentField({
       setNames((m) => ({ ...m, [doc.id]: doc.originalFilename }));
       emit(multiple ? [...ids, doc.id] : [doc.id]);
       setExpiry("");
+    } catch {
+      setMsg("The document could not be uploaded. Please try again.");
     } finally {
       setBusy(false);
+      onBusyChange?.(false);
     }
   }
 

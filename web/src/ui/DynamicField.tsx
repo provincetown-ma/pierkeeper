@@ -36,6 +36,7 @@ export function DynamicField({
   error,
   idPrefix,
   documentCustomerUserId,
+  onDocumentBusyChange,
 }: {
   field: DynField;
   value: unknown;
@@ -43,6 +44,7 @@ export function DynamicField({
   error?: string;
   idPrefix: string;
   documentCustomerUserId?: string;
+  onDocumentBusyChange?: (busy: boolean) => void;
 }) {
   const id = `${idPrefix}-${field.key}`;
   return (
@@ -62,7 +64,7 @@ export function DynamicField({
           error={error}
         />
       ) : field.type === "document" ? (
-        <DocumentField customerUserId={documentCustomerUserId} idPrefix={id} value={value} onChange={onChange} config={field.config} error={error} />
+        <DocumentField onBusyChange={onDocumentBusyChange} customerUserId={documentCustomerUserId} idPrefix={id} value={value} onChange={onChange} config={field.config} error={error} />
       ) : field.type === "select" ? (
         <select
           id={id}
@@ -108,12 +110,14 @@ export function DynamicField({
 function AddressInput({
   idPrefix,
   documentCustomerUserId,
+  onDocumentBusyChange,
   value,
   onChange,
   error,
 }: {
   idPrefix: string;
   documentCustomerUserId?: string;
+  onDocumentBusyChange?: (busy: boolean) => void;
   value: AddressValue;
   onChange: (v: AddressValue) => void;
   error?: string;

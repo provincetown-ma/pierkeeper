@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
@@ -78,6 +78,9 @@ export function VesselForm({
   });
   const [showPolicyForm, setShowPolicyForm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploads, setUploads] = useState<Record<string, boolean>>({});
+  const uploading = Object.values(uploads).some(Boolean);
+  useEffect(() => { onBusyChange?.(busy || uploading); }, [busy, uploading, onBusyChange]);
 
   const type = useMemo(() => types.find((t) => t.id === vesselTypeId), [types, vesselTypeId]);
 
@@ -97,7 +100,7 @@ export function VesselForm({
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
-    if (busy) return;
+    if (busy || uploading) return;
     fe.clearAll();
 
     const errs: Record<string, string> = {};
@@ -136,7 +139,6 @@ export function VesselForm({
     }
 
     setBusy(true);
-    onBusyChange?.(true);
 
     // Build field_values keyed by field_key, coercing number fields, only for visible fields.
     const outValues: Record<string, unknown> = {};
@@ -186,7 +188,6 @@ export function VesselForm({
       flash.error("The vessel could not be saved. Please try again.");
     } finally {
       setBusy(false);
-      onBusyChange?.(false);
     }
   }
 
@@ -266,6 +267,7 @@ export function VesselForm({
           value={fieldValues[f.key]}
           onChange={(v) => setFieldValue(f.key, v)}
           error={fe.errors[`field.${f.key}`]}
+          onDocumentBusyChange={(active) => setUploads((current) => ({ ...current, [f.key]: active }))}
           documentCustomerUserId={adminCustomerUserId}
           idPrefix="vessel-field"
         />
@@ -333,12 +335,12 @@ export function VesselForm({
         <Button
           type={embedded ? "button" : "submit"}
           onClick={embedded ? () => void submit() : undefined}
-          disabled={busy}
+          disabled={busy || uploading}
           style={{ background: brand }}
         >
-          {busy ? "Saving…" : "Save vessel"}
+          {uploading ? "Uploading…" : busy ? "Saving…" : "Save vessel"}
         </Button>
-        <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
+        <Button type="button" variant="secondary" onClick={onCancel} disabled={busy || uploading}>
           Cancel
         </Button>
       </div>

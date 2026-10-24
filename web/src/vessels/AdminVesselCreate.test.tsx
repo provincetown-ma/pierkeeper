@@ -128,6 +128,23 @@ describe("Add vessel for an existing customer", () => {
     expect(posted).toMatchObject({ customerUserId: "jane", fieldValues: { registration_doc: ["doc14"] } });
   });
 
+  it("waits for a document upload before allowing save or customer changes", async () => {
+    const docType: VesselType = { ...kayak, fields: [{ key: "registration_doc", label: "Registration document", type: "document", show: "always", requirement: "optional" }] };
+    let finish: (() => void) | undefined;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    server.use(http.post("*/api/v1/admin/users/jane/documents", async () => {
+      await pending;
+      return HttpResponse.json({ id: "doc14", originalFilename: "registration.pdf" });
+    }));
+    const { user } = setup([docType]); await choose(user);
+    await user.upload(screen.getByLabelText(/Registration document/), new File(["%PDF-1.4"], "registration.pdf", { type: "application/pdf" }));
+    expect(screen.getByRole("button", { name: "Uploading…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change customer" })).toBeDisabled();
+    finish?.();
+    await screen.findByText("registration.pdf");
+    expect(screen.getByRole("button", { name: "Save vessel" })).toBeEnabled();
+  });
+
   it("offers a retry after a loading failure", async () => {
     const { user } = setup();
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json({ message: "Customers unavailable." }, { status: 500 })));
