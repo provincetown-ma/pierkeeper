@@ -308,7 +308,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     a **balance button** (what the person owes here, → `/account/payments`; see "Payments page"), and an account menu (**My account · Payments · Messages · My profile · My vessels · My insurance · Sign out**). A visitor
     sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
     with the open-applications count; it is the only door into the admin area. The **admin
-    area** (every `/admin/*` path) has an ocean blue bar (`AdminBar`, "{municipality} · Admin",
+    area** (every `/admin/*` path) has an ocean blue bar (`AdminBar`, "{municipality} · Management Panel",
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
     a phone) grouped **Work** (Issue a permit, Sell, Live activity, Permits & applications, Messages [every admin: Conversations; the Sent to groups tab only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
     settings, Finances, Permit types, Inventory, Vessel types, Applicant fields), plus **Platform**

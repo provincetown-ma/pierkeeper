@@ -119,7 +119,7 @@ describe("admin area", () => {
   it("replaces the resident bar with the admin bar and the admin menu", async () => {
     app("/admin/users");
     const bar = await screen.findByRole("navigation", { name: "Admin" });
-    expect(within(bar).getByText("Admin")).toBeInTheDocument();
+    expect(within(bar).getByText("Management Panel")).toBeInTheDocument();
     expect(within(bar).getByRole("link", { name: "← Exit admin" })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
 
