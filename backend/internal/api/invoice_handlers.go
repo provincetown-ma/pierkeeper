@@ -104,7 +104,9 @@ func (s *Server) GetInvoice(ctx context.Context, req GetInvoiceRequestObject) (G
 		if err != nil {
 			return nil, err
 		}
-		return GetInvoice200JSONResponse(invoiceToAPI(inv, true, s.cardsEnabled(ctx, t.ID), false)), nil
+		// No holder fields: the guest typed only an email, and the invoice may belong to an
+		// existing member with that email. Their name must not reach whoever typed it.
+		return GetInvoice200JSONResponse(invoiceToAPI(inv, false, s.cardsEnabled(ctx, t.ID), false)), nil
 	}
 	inv, err := s.billing.GetInvoiceDetail(ctx, t.ID, req.Id)
 	if errors.Is(err, billing.ErrInvoiceNotFound) {

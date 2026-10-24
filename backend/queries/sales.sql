@@ -114,13 +114,38 @@ SELECT id, description, quantity, unit_price_cents, amount_cents, status, produc
 FROM charges WHERE sale_id = $1 ORDER BY created_at, id;
 
 -- name: ListAbandonedOnlinePurchases :many
--- Online purchases still open after the cut-off, with no payment made or clearing. The sweep
--- also skips one with a pending checkout (InvoiceHasPendingCheckout): its lines are frozen.
+-- Online purchases still open after the cut-off that no payment ever touched. The sweep
+-- checks again under the invoice lock (InvoiceTouchedByPayment) and skips one with a pending
+-- checkout (InvoiceHasPendingCheckout): its lines are frozen.
 SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id
 FROM sales s JOIN invoices i ON i.id = s.invoice_id
 WHERE s.settlement = 'online' AND i.status = 'open' AND s.created_at < sqlc.arg(cutoff)
-  AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.checkout_invoice_id = i.id AND p.status IN ('succeeded','processing'))
+  AND NOT EXISTS (
+    SELECT 1 FROM charges c
+    WHERE c.invoice_id = i.id AND c.kind <> 'convenience_fee'
+      AND (c.status IN ('paid','refunded') OR c.payment_id IS NOT NULL))
+  AND NOT EXISTS (
+    SELECT 1 FROM payments p
+    WHERE p.checkout_invoice_id = i.id
+      AND (p.status IN ('succeeded','processing','refunded') OR p.ach_failed_at IS NOT NULL))
 ORDER BY s.created_at;
+
+-- name: InvoiceTouchedByPayment :one
+-- True when any payment paid part of the invoice, or paid it and was then returned or
+-- refunded. A paid portion of a part-payment is a paid line; a returned bank payment leaves
+-- its lines owed again but still linked to it (payment_id); an online attempt that settled
+-- carries checkout_invoice_id. The sweep never voids such an invoice: the money it owes is
+-- a real debt, not an abandoned basket.
+SELECT (
+  EXISTS (
+    SELECT 1 FROM charges c
+    WHERE c.invoice_id = sqlc.arg(invoice_id) AND c.kind <> 'convenience_fee'
+      AND (c.status IN ('paid','refunded') OR c.payment_id IS NOT NULL))
+  OR EXISTS (
+    SELECT 1 FROM payments p
+    WHERE p.checkout_invoice_id = sqlc.arg(invoice_id)
+      AND (p.status IN ('succeeded','processing','refunded') OR p.ach_failed_at IS NOT NULL))
+)::bool AS touched;
 
 -- name: GetOnlineSaleForPayment :one
 -- The online purchase a payment paid, once its invoice is PAID (a part-payment leaves it open,

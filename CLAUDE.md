@@ -4729,13 +4729,21 @@ puts it on their account; a guest pays now with only an email. Spec:
   context (401 `ErrorResponse` "This purchase expired. Start again." otherwise). The handlers
   resolve the holder through ONE helper, `invoiceHolder(ctx, invoiceID)`: a grant acts for its
   ONE invoice and answers **404** for any other; status and cancel check the grant's invoice
-  against the session's / the body's. Nothing else accepts the header. The web keeps the token
+  against the session's / the body's. Nothing else accepts the header. **A guest never learns
+  who owns an email:** a guest's email may find an existing member, so the token's invoice read
+  carries no holder fields (`invoiceToAPI(…, includeHolder=false)`), and a deactivated member's
+  email gets a general 400 `field: email` that does not name them. The web keeps the token
   in `sessionStorage` (`auth/purchaseToken.ts`), sends it on those five routes from the api
   client, and does not treat their 401 as a lost session.
 - **Abandoned purchases:** `SweepAbandonedPurchases` (every 10 min per tenant from `main.go`;
   `ListAbandonedOnlinePurchases` + `InvoiceHasPendingCheckout`) voids an online purchase still
-  open after 2 hours with no payment made or clearing and no checkout pending, deletes its
-  tokens, feed `sale.purchase_abandoned` (minor, system). An account purchase is never swept.
+  open after 2 hours that **no payment ever touched** and that has no checkout pending, deletes
+  its tokens, feed `sale.purchase_abandoned` (minor, system). An account purchase is never swept.
+  "Touched" (`InvoiceTouchedByPayment`, checked again under the invoice lock) = a non-fee line
+  that is paid or refunded or carries a `payment_id`, or an online payment on the invoice that
+  succeeded, is processing, was refunded or has `ach_failed_at`. So an offline part-payment
+  and a returned bank payment (its lines are owed again but keep `payment_id`) stay owed: the
+  sweep once voided them, and forgave the debt the holder was just asked to pay.
 - **The receipt:** ONE email kind `purchase` (`applications/purchase_email.go`, pure
   `purchaseEmailLines`): the lines, the total, "Paid by Visa •••• 4242" / the bank-clearing
   line / "This is on your account…", **"Show this email to the harbormaster's staff to collect

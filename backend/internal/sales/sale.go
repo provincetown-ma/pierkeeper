@@ -162,6 +162,10 @@ func recordSaleTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, in saleTx,
 		return e
 	}
 	if cust.Status != "active" {
+		if in.onlineBuyer != nil && !*in.onlineBuyer {
+			// A guest typed only an email: never show them the name of the account it found.
+			return badRequest("email", "We cannot take a purchase for this email. Contact the harbormaster's office.")
+		}
 		return badRequest("customerUserId", fmt.Sprintf("%s's account is deactivated. Reactivate it first.", cust.Name))
 	}
 	res.CustomerName = cust.Name

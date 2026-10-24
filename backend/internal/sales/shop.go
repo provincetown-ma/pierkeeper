@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
@@ -178,8 +179,10 @@ func (s *Service) RecordOnlinePurchase(ctx context.Context, tid uuid.UUID, in Pu
 // abandonedCutoff is the moment before which an unpaid online purchase counts as abandoned.
 func abandonedCutoff(now time.Time) time.Time { return now.Add(-PurchaseTokenTTL) }
 
-// SweepAbandonedPurchases voids every online purchase still open after 2 hours with no payment
-// made or clearing and no checkout pending, and deletes its tokens. Idempotent. Returns how
+// SweepAbandonedPurchases voids every online purchase still open after 2 hours that no payment
+// ever touched and that has no checkout pending, and deletes its tokens. A purchase that a
+// payment touched (a part-payment, a bank payment the bank returned) owes real money: the
+// sweep leaves it to the harbormaster. Idempotent. Returns how
 // many it voided. A purchase with a pending checkout is left alone: Stripe expires the
 // session, the webhook fails the attempt, and the next sweep voids it.
 func (s *Service) SweepAbandonedPurchases(ctx context.Context, tid uuid.UUID, now time.Time) (int, error) {
@@ -199,8 +202,22 @@ func (s *Service) SweepAbandonedPurchases(ctx context.Context, tid uuid.UUID, no
 		err := billing.RetryOnLockOrder(func() error {
 			done = false
 			return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-				pending, e := q.InvoiceHasPendingCheckout(ctx, pgtype.UUID{Bytes: invoiceID, Valid: true})
+				// Lock the invoice first (the lock order every payment path takes), then check
+				// again: a payment recorded since the list must not be undone by the sweep.
+				inv, e := q.GetInvoiceForCheckout(ctx, invoiceID)
+				if errors.Is(e, pgx.ErrNoRows) {
+					return nil
+				}
+				if e != nil || inv.Status != "open" {
+					return e
+				}
+				invUUID := pgtype.UUID{Bytes: invoiceID, Valid: true}
+				pending, e := q.InvoiceHasPendingCheckout(ctx, invUUID)
 				if e != nil || pending {
+					return e
+				}
+				touched, e := q.InvoiceTouchedByPayment(ctx, invUUID)
+				if e != nil || touched {
 					return e
 				}
 				lines, e := q.ListChargesForSale(ctx, pgtype.UUID{Bytes: c.SaleID, Valid: true})

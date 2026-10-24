@@ -374,6 +374,44 @@ func TestShopE2E(t *testing.T) {
 	}
 	guest.header("X-Purchase-Token", "")
 
+	// --- 4b. A guest who types a member's email learns nothing about that member. ---
+	// The purchase goes on the member's account (the email finds it), but the token's invoice
+	// read carries no holder: neither the name, nor the email, nor the id.
+	spy := e.client(t, ptown)
+	spy.ensureCSRF()
+	pSpy := buy(spy, obj("lines", iceLines(1), "settlement", "pay_now", "email", "jane@x.test"))
+	if pSpy.Token == nil || pSpy.InvoiceID == nil {
+		t.Fatalf("a guest purchase with a member's email: %+v", pSpy)
+	}
+	spy.header("X-Purchase-Token", *pSpy.Token)
+	sr := spy.get("/api/v1/invoices/" + *pSpy.InvoiceID)
+	sb, _ := io.ReadAll(sr.Body)
+	sr.Body.Close()
+	if sr.StatusCode != 200 {
+		t.Fatalf("the spy's own invoice: %d %s", sr.StatusCode, sb)
+	}
+	for _, leak := range []string{"Jane", "jane@x.test", "holderName", "holderEmail", "holderUserId", janeID} {
+		if strings.Contains(string(sb), leak) {
+			t.Fatalf("the token's invoice read must not carry %q: %s", leak, sb)
+		}
+	}
+	spy.header("X-Purchase-Token", "")
+	// A deactivated member's email: a general refusal that does not name them.
+	mkCustomer("dana@x.test", "Dana Lee")
+	var danaID string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email='dana@x.test'`).Scan(&danaID); err != nil {
+		t.Fatal(err)
+	}
+	if r := admin.post("/api/v1/admin/users/"+danaID+"/deactivate", nil); r.StatusCode != 204 {
+		t.Fatalf("deactivate: %d", r.StatusCode)
+	}
+	dr := spy.post("/api/v1/shop/purchases", obj("lines", iceLines(1), "settlement", "pay_now", "email", "dana@x.test"))
+	db, _ := io.ReadAll(dr.Body)
+	dr.Body.Close()
+	if dr.StatusCode != 400 || !strings.Contains(string(db), `"field":"email"`) || !strings.Contains(string(db), "We cannot take a purchase for this email") || strings.Contains(string(db), "Dana") {
+		t.Fatalf("a deactivated member's email: want a general 400 on email, got %d %s", dr.StatusCode, db)
+	}
+
 	// --- 5. The sweep voids an unpaid purchase after 2 hours. ---
 	bob := mkCustomer("bob@x.test", "Bob Ray")
 	p4 := buy(bob, obj("lines", iceLines(3), "settlement", "pay_now"))
@@ -422,6 +460,84 @@ func TestShopE2E(t *testing.T) {
 	}
 	if n := count(`SELECT count(*) FROM purchase_tokens WHERE invoice_id=$1`, *p5.InvoiceID); n != 0 {
 		t.Fatalf("the token goes with the voided purchase, got %d", n)
+	}
+
+	// --- 5b. The sweep never voids money that a payment touched. ---
+	backdate := func(saleID string) {
+		t.Helper()
+		if _, err := e.superPool.Exec(ctx, `UPDATE sales SET created_at = now() - interval '3 days' WHERE id=$1`, saleID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owedCents := func(invoiceID string) int {
+		return count(`SELECT COALESCE(sum(amount_cents),0)::int FROM charges WHERE invoice_id=$1 AND status='owed'`, invoiceID)
+	}
+	// An offline part-payment: the rest is a real debt.
+	carl := mkCustomer("carl@x.test", "Carl Moe")
+	p6 := buy(carl, obj("lines", iceLines(3), "settlement", "pay_now"))
+	if r := admin.post("/api/v1/admin/invoices/"+*p6.InvoiceID+"/record-payment", obj("method", "cash", "amountCents", 500)); r.StatusCode != 204 {
+		b, _ := io.ReadAll(r.Body)
+		t.Fatalf("part-payment: %d %s", r.StatusCode, b)
+	}
+	backdate(p6.SaleID)
+	if n, err := e.sales.SweepAbandonedPurchases(ctx, e.tenantID, time.Now().UTC()); err != nil || n != 0 {
+		t.Fatalf("a part-paid purchase is not abandoned: %d %v", n, err)
+	}
+	decode(t, carl.get("/api/v1/invoices/"+*p6.InvoiceID), &inv)
+	if inv.Status != "open" || inv.BalanceCents != 1000 {
+		t.Fatalf("the rest of a part-paid purchase stays owed: %+v", inv)
+	}
+
+	// A bank payment that counted as paid and that the bank then returned: owed again, and the
+	// sweep must leave it (the holder was just told to pay again).
+	e.fakeStripe.SetBankPaymentsStatus(acctID, "active")
+	e.fakeStripe.SetBankMethodEnabled(acctID, true)
+	var bst struct {
+		CanAcceptBankPayments bool `json:"canAcceptBankPayments"`
+	}
+	decode(t, admin.get("/api/v1/admin/finance/status"), &bst)
+	if !bst.CanAcceptBankPayments {
+		t.Fatal("bank payments should be enabled")
+	}
+	dee := mkCustomer("dee@x.test", "Dee Ash")
+	p7 := buy(dee, obj("lines", iceLines(2), "settlement", "pay_now"))
+	var dstart struct {
+		SessionId string `json:"sessionId"`
+	}
+	decode(t, dee.post("/api/v1/invoices/"+*p7.InvoiceID+"/checkout", obj("method", "us_bank_account")), &dstart)
+	if dstart.SessionId == "" {
+		t.Fatal("a bank checkout opens")
+	}
+	e.fakeStripe.SetBankPayment("pi_shop_bank", "6789")
+	bankEvent := func(typ string) []byte {
+		return fmt.Appendf(nil,
+			`{"id":"evt_%s_%s","object":"event","type":%q,"account":%q,"data":{"object":{"id":%q,"payment_intent":"pi_shop_bank","payment_status":"unpaid","amount_total":1000,"currency":"usd","metadata":{"invoiceId":%q}}}}`,
+			typ, dstart.SessionId, typ, acctID, dstart.SessionId, *p7.InvoiceID)
+	}
+	if c := postWebhook(t, e, bankEvent("checkout.session.completed")); c != 200 {
+		t.Fatalf("bank completed: %d", c)
+	}
+	decode(t, dee.get("/api/v1/invoices/"+*p7.InvoiceID), &inv)
+	if inv.Status != "paid" {
+		t.Fatalf("the bank payment first counts as paid: %+v", inv)
+	}
+	if c := postWebhook(t, e, bankEvent("checkout.session.async_payment_failed")); c != 200 {
+		t.Fatalf("bank failed: %d", c)
+	}
+	decode(t, dee.get("/api/v1/invoices/"+*p7.InvoiceID), &inv)
+	if inv.Status != "open" || inv.BalanceCents != 1000 {
+		t.Fatalf("the returned payment is owed again: %+v", inv)
+	}
+	backdate(p7.SaleID)
+	if n, err := e.sales.SweepAbandonedPurchases(ctx, e.tenantID, time.Now().UTC()); err != nil || n != 0 {
+		t.Fatalf("a purchase whose bank payment was returned is not abandoned: %d %v", n, err)
+	}
+	if got := owedCents(*p7.InvoiceID); got != 1000 {
+		t.Fatalf("the returned payment stays owed after the sweep: %d", got)
+	}
+	decode(t, dee.get("/api/v1/invoices/"+*p7.InvoiceID), &inv)
+	if inv.Status != "open" {
+		t.Fatalf("the invoice stays open: %+v", inv)
 	}
 
 	// --- 6. A product whose GL code is no longer usable is not sold. ---
