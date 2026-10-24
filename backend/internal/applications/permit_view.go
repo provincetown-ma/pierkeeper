@@ -181,6 +181,7 @@ type grantedRow struct {
 	UnitLabel              string
 	MooringLabel           string
 	MooringPointJson       string
+	UnitPointJson          string
 	VesselName             *string
 	VesselType             *string
 	VesselLoaFt            *float64
@@ -351,13 +352,15 @@ func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a g
 	return nil
 }
 
-// grantedLocation resolves a granted permit's location: its mooring, else its inventory unit, else none.
+// grantedLocation resolves a granted permit's location: its mooring, else its inventory unit, else
+// none. A spot's point is on the unit's own shape, else on the nearest group above it with a shape
+// ("" when no node on its path has one), so the permit page can draw its locator map.
 func grantedLocation(r grantedRow) *PermitLocation {
 	if r.MooringID.Valid {
 		return &PermitLocation{Kind: "mooring", Label: r.MooringLabel, Point: r.MooringPointJson}
 	}
 	if r.InventoryUnitID.Valid {
-		return &PermitLocation{Kind: "spot", Label: r.UnitLabel}
+		return &PermitLocation{Kind: "spot", Label: r.UnitLabel, Point: r.UnitPointJson}
 	}
 	return &PermitLocation{Kind: "none"}
 }

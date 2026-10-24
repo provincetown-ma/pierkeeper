@@ -645,6 +645,11 @@ The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gat
 unscoped SELECT returns only the current tenant's rows; `WITH CHECK` rejects
 cross-tenant writes. Keep it green.
 
+**Backend tests with Colima:** testcontainers looks for `/var/run/docker.sock` and reports
+"rootless Docker not found" when Docker runs in Colima. Point it at the active context:
+`DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock go test ./...`.
+
 **Web tests under Node 26:** Node 26 defines its own global `localStorage`/`sessionStorage`,
 which are undefined unless Node starts with `--localstorage-file`. Vitest does not copy jsdom's
 storage over a global that exists, so `src/test/setup.ts` puts jsdom's storage back. Node prints
@@ -1528,7 +1533,8 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   tenant; otherwise the viewer must be the holder/applicant — unknown key OR unauthorized → **404
   (no leak)**. The `PermitView` DTO carries `phase`, `permitId`/`applicationId`, `reference`
   (application phase), permit number, status, conditional, period, **`location`** (`{kind:
-  mooring|spot|none, label, point}`), vessel snapshot, holder name + **email (holder/admin)**,
+  mooring|spot|none, label, point}`; a granted spot's `point` is on the unit's own shape, else on
+  the nearest group above it with a shape, else ""), vessel snapshot, holder name + **email (holder/admin)**,
   **`approvedByName`** (best-effort — the admin actor on the grant event, `GetGrantApprover`),
   labeled `fieldValues`, the record's **`charges`** + **`balanceCents`** (composed via
   `billing.Service.ListForPermitRecord`, matched by permit id OR application id), and the
@@ -1546,8 +1552,10 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   renders an amber **"Outstanding requirements"** section that the **holder** fixes **inline** (a
   shared `DynamicField` per item → `PUT /me/profile` → refetch); for an admin viewing someone else's
   application it's a **read-only** list (editing would touch the admin's own profile). The page shows
-  a **read-only MapLibre locator map** for a granted permit with a location point (the jsdom
-  carve-out). **Apply hand-off:** a logged-in boater placing a mooring on the map (`ApplyPanel`)
+  a **read-only locator map** (`LocationMap`, a `HarborMap` thumb) for a granted permit with a
+  location point — a mooring, or an inventory spot with a shape on its path (the jsdom
+  carve-out; test `api/permit_spot_point_e2e_test.go`). Before 2026-10-24 a spot sent no point,
+  so no inventory permit showed the map. **Apply hand-off:** a logged-in boater placing a mooring on the map (`ApplyPanel`)
   **redirects to `/permits/{applicationId}`** on submit (instead of an inline toast) — so they land on
   this page to verify info, see cost, and finish any `outstanding` requirements; anonymous applicants
   keep the email-confirmation flow (no session yet). The map step stays minimal (spot + vessel +
@@ -2511,8 +2519,10 @@ inventory; they keep their own model (see "Geospatial / maps").
   refuses to run when two active permits share a spot. **Down** rebuilds `permit_spots` from the
   linked trees (refuses when a unit sits under two linked types), and nulls — with a warning —
   any `inventory_unit_id` whose unit is not under a linked tree. Known limit: it cannot restore
-  the spots of an unlinked (orphan) root. `PermitLocation.kind` keeps `spot`; `spotLabel` keeps
-  its name but reads the unit's path ("Town Beach › Rack 3 › Slot 7").
+  the spots of an unlinked (orphan) root. `PermitLocation.kind` keeps `spot` (its `point` comes
+  from the unit's shape, else the nearest group's — `unit_point_json` in the three
+  `GetPermitViewBy*` queries); `spotLabel` keeps its name but reads the unit's path ("Town
+  Beach › Rack 3 › Slot 7").
   **Deploy caveat:** Railway runs `/migrate` (pre-deploy) BEFORE the new server starts. For the
   seconds of the deploy, the OLD server still runs against the new schema and errors on permit
   reads (it asks for `permit_spot_id` and `permit_spots`). This is expected and ends when the new

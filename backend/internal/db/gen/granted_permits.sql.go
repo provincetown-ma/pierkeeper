@@ -394,6 +394,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       COALESCE(up.point, '')::text AS unit_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
@@ -409,6 +410,13 @@ LEFT JOIN LATERAL (
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
+LEFT JOIN LATERAL (
+  SELECT ST_AsGeoJSON(ST_PointOnSurface(ST_MakeValid(a3.geom)))::text AS point
+  FROM inventory_nodes u3 JOIN inventory_nodes a3 ON a3.id = ANY(u3.path)
+  WHERE u3.id = pm.inventory_unit_id AND a3.geom IS NOT NULL
+  ORDER BY array_position(u3.path, a3.id) DESC
+  LIMIT 1
+) up ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -443,6 +451,7 @@ type GetPermitViewByApplicationIDRow struct {
 	UnitLabel                    string             `json:"unit_label"`
 	MooringLabel                 string             `json:"mooring_label"`
 	MooringPointJson             string             `json:"mooring_point_json"`
+	UnitPointJson                string             `json:"unit_point_json"`
 	VesselName                   *string            `json:"vessel_name"`
 	VesselType                   *string            `json:"vessel_type"`
 	VesselLoaFt                  *float64           `json:"vessel_loa_ft"`
@@ -461,6 +470,8 @@ type GetPermitViewByApplicationIDRow struct {
 // Resolve a granted permit from its source application id (so a /permits/{application-uuid} URL
 // for an already-granted application shows the GRANTED permit, not the application phase). One
 // permit per application today; newest wins defensively.
+// unit_point_json: where the spot is on the map — a point on the unit's own shape, else on the
+// nearest group above it that has one (path runs root → unit, so DESC walks unit → root).
 func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationID pgtype.UUID) (GetPermitViewByApplicationIDRow, error) {
 	row := q.db.QueryRow(ctx, getPermitViewByApplicationID, applicationID)
 	var i GetPermitViewByApplicationIDRow
@@ -489,6 +500,7 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 		&i.UnitLabel,
 		&i.MooringLabel,
 		&i.MooringPointJson,
+		&i.UnitPointJson,
 		&i.VesselName,
 		&i.VesselType,
 		&i.VesselLoaFt,
@@ -517,6 +529,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       COALESCE(up.point, '')::text AS unit_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
@@ -532,6 +545,13 @@ LEFT JOIN LATERAL (
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
+LEFT JOIN LATERAL (
+  SELECT ST_AsGeoJSON(ST_PointOnSurface(ST_MakeValid(a3.geom)))::text AS point
+  FROM inventory_nodes u3 JOIN inventory_nodes a3 ON a3.id = ANY(u3.path)
+  WHERE u3.id = pm.inventory_unit_id AND a3.geom IS NOT NULL
+  ORDER BY array_position(u3.path, a3.id) DESC
+  LIMIT 1
+) up ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -564,6 +584,7 @@ type GetPermitViewByIDRow struct {
 	UnitLabel                    string             `json:"unit_label"`
 	MooringLabel                 string             `json:"mooring_label"`
 	MooringPointJson             string             `json:"mooring_point_json"`
+	UnitPointJson                string             `json:"unit_point_json"`
 	VesselName                   *string            `json:"vessel_name"`
 	VesselType                   *string            `json:"vessel_type"`
 	VesselLoaFt                  *float64           `json:"vessel_loa_ft"`
@@ -583,6 +604,8 @@ type GetPermitViewByIDRow struct {
 // filter — authorization (holder OR tenant admin) is enforced in the service; tenant RLS is the
 // boundary. LEFT JOINs the mooring (label + GeoJSON point) and the source application's vessel
 // snapshot so the page renders location + boat without extra round-trips.
+// unit_point_json: where the spot is on the map — a point on the unit's own shape, else on the
+// nearest group above it that has one (path runs root → unit, so DESC walks unit → root).
 func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermitViewByIDRow, error) {
 	row := q.db.QueryRow(ctx, getPermitViewByID, id)
 	var i GetPermitViewByIDRow
@@ -611,6 +634,7 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 		&i.UnitLabel,
 		&i.MooringLabel,
 		&i.MooringPointJson,
+		&i.UnitPointJson,
 		&i.VesselName,
 		&i.VesselType,
 		&i.VesselLoaFt,
@@ -639,6 +663,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       COALESCE(up.point, '')::text AS unit_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
@@ -654,6 +679,13 @@ LEFT JOIN LATERAL (
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
+LEFT JOIN LATERAL (
+  SELECT ST_AsGeoJSON(ST_PointOnSurface(ST_MakeValid(a3.geom)))::text AS point
+  FROM inventory_nodes u3 JOIN inventory_nodes a3 ON a3.id = ANY(u3.path)
+  WHERE u3.id = pm.inventory_unit_id AND a3.geom IS NOT NULL
+  ORDER BY array_position(u3.path, a3.id) DESC
+  LIMIT 1
+) up ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -686,6 +718,7 @@ type GetPermitViewByNumberRow struct {
 	UnitLabel                    string             `json:"unit_label"`
 	MooringLabel                 string             `json:"mooring_label"`
 	MooringPointJson             string             `json:"mooring_point_json"`
+	UnitPointJson                string             `json:"unit_point_json"`
 	VesselName                   *string            `json:"vessel_name"`
 	VesselType                   *string            `json:"vessel_type"`
 	VesselLoaFt                  *float64           `json:"vessel_loa_ft"`
@@ -703,6 +736,8 @@ type GetPermitViewByNumberRow struct {
 
 // Same as GetPermitViewByID but resolves a non-blank permit number (the pretty /permits/{number}
 // key). The partial unique index (migration 0058) guarantees at most one match per tenant.
+// unit_point_json: where the spot is on the map — a point on the unit's own shape, else on the
+// nearest group above it that has one (path runs root → unit, so DESC walks unit → root).
 func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string) (GetPermitViewByNumberRow, error) {
 	row := q.db.QueryRow(ctx, getPermitViewByNumber, permitNumber)
 	var i GetPermitViewByNumberRow
@@ -731,6 +766,7 @@ func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string
 		&i.UnitLabel,
 		&i.MooringLabel,
 		&i.MooringPointJson,
+		&i.UnitPointJson,
 		&i.VesselName,
 		&i.VesselType,
 		&i.VesselLoaFt,

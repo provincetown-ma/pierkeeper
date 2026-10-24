@@ -2,7 +2,7 @@
   --ink: #173532;
   --muted: #5e6e69;
   --paper: #f7f8f2;
-  --accent: #db642c;
+  --accent: #b84f1e; /* 4.7:1 on --paper, so it reads at any size */
   background: var(--paper);
   color: var(--ink);
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
