@@ -783,7 +783,7 @@ PostGIS spatial domain + interactive maps.
 ### One harbor map (in progress; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
 
 Every map in the web app draws through the same pieces in `web/src/map/`, so the same harbor
-looks and behaves the same on every page. Built so far (steps 1–2 of 5):
+looks and behaves the same on every page. Built so far (steps 1–3 of 5):
 
 - **`useBaseMap`** is the ONLY place that calls `new maplibregl.Map`. It creates the map once
   (the first time its `start` is not null), adds the navigation control (interactive maps only),
@@ -805,6 +805,12 @@ looks and behaves the same on every page. Built so far (steps 1–2 of 5):
   (120 ms), then once more with the exact position on drop. It replaced the harbor page's
   candidate pin, the `PlacePicker` new-point pin and the `AdminReview` proposed pin, so Apply,
   Issue a permit and the record's placement map now check the place while the pin is dragged.
+- **`useMapEditor`** is the ONE drawing controller (see "Reusable map editor" below). It gained
+  `clear()` (remove every shape, end the edit) and a per-feature `keepOnlyLatest` for a draft
+  the page saves with its own form: a finished shape stays on the map and removes every earlier
+  shape, and each drag of the edited shape reports at once through `onUpdate`.
+  `PermitMapEditor` (an area permit type) moved onto it and now draws the harbor under the area;
+  it was the second Terra Draw controller. Test: `map/useMapEditor.test.tsx` (a fake Terra Draw).
 - **Tests:** `test/maplibreMock.ts` is the ONE fake of maplibre-gl
   (`vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule)`);
   it records each map's controls, sources, layers and handlers, and the markers. The guard
@@ -2405,8 +2411,9 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
 - **Web (tenant admin):** `pages/AdminPermitTypes.tsx` (`/admin/permit-types`, `RequireAdmin`)
   — list + a full builder: identity/price/GL/active, frequency, a **custom-fields editor**
   (add/remove/reorder; label, type, required, dropdown options), and a **spatial-mode**
-  selector. The `area` map uses `map/PermitMapEditor.tsx` (MapLibre + Terra Draw: one marker or
-  zone; its spots mode is gone). An `inventory` type shows **"Places from inventory"**: the
+  selector. The `area` map uses `map/PermitMapEditor.tsx` (one marker or zone over the harbor,
+  drawn with the shared `useMapEditor` and `keepOnlyLatest`; it reads the shared
+  `useMapData()`; its spots mode is gone). An `inventory` type shows **"Places from inventory"**: the
   **Sells from** checkbox tree (`inventory/InventoryTreePicker.tsx`; a node under a checked node
   shows checked + locked). Unchecking a saved node that holds permits warns that those permits
   stay valid and new sales stop; a saved id whose node no longer exists is listed with

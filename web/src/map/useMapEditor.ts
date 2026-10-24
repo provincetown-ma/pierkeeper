@@ -12,6 +12,10 @@ export type EditableFeature = {
   geometry: "polygon" | "point";
   onCreate: (geom: Geometry) => Promise<void>; // draw-finish → POST
   onUpdate: (id: string, geom: Geometry) => Promise<void>; // edit → PUT
+  // keepOnlyLatest: for a draft the page saves with its own form (the area of a permit type).
+  // A finished shape stays on the map and removes every earlier shape, and each drag of the
+  // shape being edited reports at once through onUpdate (no explicit save step).
+  keepOnlyLatest?: boolean;
 };
 
 export type EditTarget = { kind: string; id: string } | null;
@@ -34,6 +38,8 @@ export function useMapEditor(opts: {
 
   const [coordText, setCoordText] = useState("");
   const [target, setTarget] = useState<EditTarget>(null);
+  const targetRef = useRef<EditTarget>(null);
+  targetRef.current = target;
 
   // Live config + brand for the map handlers (map built once; handlers read via refs).
   const featuresRef = useRef(opts.features);
@@ -64,14 +70,29 @@ export function useMapEditor(opts: {
     // `finish` fires for (1) a NEW shape completed in a drawing mode → auto-save via the
     // active kind's onCreate, then clear; (2) EVERY select-mode edit → ignored (commit is
     // explicit via saveDragged). Clearing on a select finish would wipe the in-progress edit.
+    // A keepOnlyLatest feature (a draft) keeps its new shape on the map and drops the earlier
+    // ones, and reports each select-mode drag at once.
     draw.on("finish", (id, context) => {
-      if (context.mode === "select") return;
+      if (context.mode === "select") {
+        const t = targetRef.current;
+        const feat = t ? featuresRef.current[t.kind] : undefined;
+        const f = draw.getSnapshot().find((x) => String(x.id) === editFeatureIdRef.current);
+        if (t && feat?.keepOnlyLatest && f) void feat.onUpdate(t.id, f.geometry as unknown as Geometry);
+        return;
+      }
       const f = draw.getSnapshot().find((x) => x.id === id);
       const kind = activeKindRef.current;
-      if (f && kind && featuresRef.current[kind]) {
-        void featuresRef.current[kind].onCreate(f.geometry as unknown as Geometry);
+      const feat = kind ? featuresRef.current[kind] : undefined;
+      if (f && feat) void feat.onCreate(f.geometry as unknown as Geometry);
+      if (feat?.keepOnlyLatest) {
+        const others = draw
+          .getSnapshot()
+          .map((x) => x.id)
+          .filter((fid): fid is string | number => fid != null && String(fid) !== String(id));
+        if (others.length) draw.removeFeatures(others);
+      } else {
+        draw.clear();
       }
-      draw.clear();
     });
     // Mirror live select-mode edits into coordText so "Apply lat/long" never reverts a drag.
     draw.on("change", (ids) => {
@@ -142,6 +163,14 @@ export function useMapEditor(opts: {
     activeKindRef.current = null;
   }, []);
 
+  // Remove every drawn shape and end any edit. The drawing mode stays as it is.
+  const clear = useCallback(() => {
+    drawRef.current?.clear();
+    editFeatureIdRef.current = null;
+    setTarget(null);
+    setCoordText("");
+  }, []);
+
   // The live geometry of the feature currently being edited (the dragged shape), or null.
   const draggedGeometry = useCallback((): Geometry | null => {
     const fid = editFeatureIdRef.current;
@@ -172,5 +201,5 @@ export function useMapEditor(opts: {
     return true;
   }, [target, coordText, exitEdit]);
 
-  return { startDraw, startEdit, exitEdit, saveDragged, applyCoordText, draggedGeometry, coordText, setCoordText, target };
+  return { startDraw, startEdit, exitEdit, clear, saveDragged, applyCoordText, draggedGeometry, coordText, setCoordText, target };
 }

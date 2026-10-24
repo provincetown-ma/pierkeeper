@@ -17,6 +17,7 @@ import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useListDetail } from "../lib/useListDetail";
 import { PermitMapEditor } from "../map/PermitMapEditor";
+import { useMapData } from "../map/useMapData";
 import { InventoryTreePicker } from "../inventory/InventoryTreePicker";
 import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
@@ -143,7 +144,8 @@ export default function AdminPermitTypes() {
   const [glCodes, setGlCodes] = useState<GLCode[]>([]);
   const [listLoaded, setListLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [center, setCenter] = useState({ lng: -70.5, lat: 42.3, zoom: 13 });
+  // The harbor, drawn under an area permit type's marker or zone.
+  const { data: mapData } = useMapData();
   // Every inventory tree, loaded the first time an inventory type is open (null = not yet).
   const [trees, setTrees] = useState<InventoryTree[] | null>(null);
   const [treesFailed, setTreesFailed] = useState(false);
@@ -178,10 +180,6 @@ export default function AdminPermitTypes() {
 
   useEffect(() => {
     void load();
-    void api.GET("/map").then(({ data }) => {
-      const s = (data as { settings?: { centerLng?: number; centerLat?: number; defaultZoom?: number } })?.settings;
-      if (s?.centerLng != null && s?.centerLat != null) setCenter({ lng: s.centerLng, lat: s.centerLat, zoom: s.defaultZoom ?? 13 });
-    });
   }, [load]);
 
   // Load every inventory tree once, when the builder first shows the inventory mode.
@@ -913,7 +911,7 @@ export default function AdminPermitTypes() {
               {draft.spatialMode === "area" && (
                 <PermitMapEditor
                   key={`${draft.spatialMode}:${draft.id ?? "new"}`}
-                  center={center}
+                  data={mapData}
                   brand={brand}
                   initialArea={draft.areaGeom}
                   onAreaChange={(geom) => up({ areaGeom: geom })}
