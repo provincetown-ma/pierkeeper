@@ -1,9 +1,8 @@
 import { useEffect, useRef } from "react";
 import type { Geometry } from "../lib/geojson";
-import { useBaseMap } from "./useBaseMap";
-import { startView } from "./startView";
-import { renderHarborLayers } from "./harborLayers";
+import { HarborMap } from "./HarborMap";
 import { useMapEditor } from "./useMapEditor";
+import { useEditorMap } from "./useEditorMap";
 import type { MapData } from "./useMapData";
 
 type Geom = Record<string, unknown>;
@@ -28,10 +27,8 @@ export function PermitMapEditor({
   initialArea: Geom | null;
   onAreaChange: (geom: Geom | null) => void;
 }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const initialRef = useRef(initialArea);
-  const start = data ? startView(data.settings, pointOf(initialRef.current)) : null;
-  const { mapRef, ready } = useBaseMap({ containerRef, start, compact: true });
+  const { mapRef, ready, onReady } = useEditorMap();
   const onAreaChangeRef = useRef(onAreaChange);
   onAreaChangeRef.current = onAreaChange;
 
@@ -48,11 +45,6 @@ export function PermitMapEditor({
       [ZONE]: { kind: ZONE, geometry: "polygon", keepOnlyLatest: true, onCreate: report, onUpdate: (_id, g) => report(g) },
     },
   });
-
-  // The harbor under the area.
-  useEffect(() => {
-    if (ready && mapRef.current && data) renderHarborLayers(mapRef.current, data, brand);
-  }, [ready, mapRef, data, brand]);
 
   // Load the saved area once, ready to drag; then draw markers by default.
   const { startEdit, startDraw } = editor;
@@ -77,7 +69,7 @@ export function PermitMapEditor({
         <span className="text-slate-400 self-center">Drop a marker or draw a zone — the latest replaces the previous. Drag it to move it.</span>
       </div>
       {data ? (
-        <div ref={containerRef} style={{ height: 320 }} className="w-full overflow-hidden rounded-lg border" />
+        <HarborMap size="panel" data={data} brand={brand} admin focus={pointOf(initialRef.current)} label="Permit area map" onReady={onReady} />
       ) : (
         <p className="text-sm text-slate-500">Loading the harbor map…</p>
       )}

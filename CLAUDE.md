@@ -783,7 +783,28 @@ PostGIS spatial domain + interactive maps.
 ### One harbor map (in progress; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
 
 Every map in the web app draws through the same pieces in `web/src/map/`, so the same harbor
-looks and behaves the same on every page. Built so far (steps 1–3 of 5):
+looks and behaves the same on every page. Built so far (steps 1–4 of 5):
+
+- **`HarborMap`** (`map/HarborMap.tsx`) draws every map on the harbor page, Apply, Issue a
+  permit, What's available, the inventory page, the record's placement map, the harbor editor,
+  the inventory shape editor and the area permit editor. `MapView` and `PlacePicker` were
+  deleted. A page turns features on with props (`places`/`selectedId`/`onSelect`, `onPick`,
+  `pin`/`onPinMove`, the inventory clicks, `onViewChange`, `focus`, `admin`) and never adds a
+  source, layer, marker or control itself. **Sizes:** `full` fills its positioned parent and
+  the layer panel starts open; `panel` is an embedded rounded box (320 px, `height` to change)
+  and the panel starts folded; `thumb` (240 px) cannot be moved or clicked. **The raster rule:**
+  a map that draws the depth or sonar raster also draws its switch (the layer panel), the depth
+  legend (`DepthOverlays.tsx`) and the depth readout; `thumb` has no panel, so it draws no
+  raster (vector layers only). **One click order** (`clickTarget.ts`, pure, tested): an
+  inventory unit dot, then a group marker (not while placing), then a place's area, then placing
+  (`onPick`: a mooring, else the point; a survey block only shows its card), then the pop-up
+  (a mooring, then a block; none on a drawing page), then the depth at that point (touch).
+  **`onReady(map)`** is the ONLY way out to MapLibre, for a drawing page: `useEditorMap()`
+  (`map/useEditorMap.ts`) holds the handed map in the shape `useMapEditor` takes. The hooks it
+  composes: `useLayerPanel` (mounts `addLayerToggles` with `startOpen`, refreshes it on new data
+  or a new viewer, reports Depth on/off), `usePlaces` (the place dots, count pills and areas;
+  the `Place` type), `useDepthProbe` (it calls `GET /map/depth-at` itself, throttled, latest
+  wins; `Harbor.tsx` no longer passes a probe), `useMapPin`. Test: `map/HarborMap.test.tsx`.
 
 - **`useBaseMap`** is the ONLY place that calls `new maplibregl.Map`. It creates the map once
   (the first time its `start` is not null), adds the navigation control (interactive maps only),

@@ -20,11 +20,12 @@ export type EditableFeature = {
 
 export type EditTarget = { kind: string; id: string } | null;
 
+
 // useMapEditor owns ALL Terra Draw behavior in one place (instance, per-geometry select
 // flags, gestures, the "select-finish ignored / draw-finish auto-saves" rule, the live
 // lat/long mirror, and the draw→create / edit→update / exit flow). Per-feature code is
 // just the `features` config (geometry + onCreate/onUpdate closures). The page owns map
-// creation (ONCE) and passes the map ref + a `ready` flag (set in map.on("load")).
+// creation (HarborMap, with useEditorMap) and passes the map ref + a `ready` flag.
 export function useMapEditor(opts: {
   mapRef: RefObject<maplibregl.Map | null>;
   ready: boolean;

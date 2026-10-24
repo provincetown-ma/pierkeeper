@@ -4,7 +4,7 @@ import type { components } from "@harbor/core";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";
 import { Segmented } from "../ui/Segmented";
-import { PlacePicker } from "../map/PlacePicker";
+import { HarborMap, type MapPick } from "../map/HarborMap";
 import { VesselPicker } from "../account/VesselPicker";
 import { InventoryBrowser } from "../inventory/InventoryBrowser";
 import { placementReasons } from "./placement";
@@ -108,23 +108,24 @@ export function PermitChoice({
                   {hostMap ? (
                     <p className="text-xs text-slate-500">Or click a green mooring on the map.</p>
                   ) : (
-                    <PlacePicker mapData={c.mapData} brand={brand} places={c.moorings} selectedId={c.mooringId} onSelect={c.setMooringId} height={mapHeight} />
+                    <HarborMap size="panel" data={c.mapData} brand={brand} places={c.moorings} selectedId={c.mooringId} onSelect={c.setMooringId} height={mapHeight} />
                   )}
                   {c.availableMoorings.length === 0 && <p className="text-xs text-slate-500">No mooring is available. Choose New location to place one.</p>}
                 </>
               ) : (
                 <>
-                  {!hostMap && <PlacePicker
-                    mapData={c.mapData}
-                    brand={brand}
-                    places={c.moorings}
-                    allowNew
-                    newPoint={c.newPoint}
-                    onNewPoint={(lng, lat) => void c.placeNew(lng, lat)}
-                    radiusM={c.radiusM}
-                    valid={c.placement?.valid ?? null}
-                    height={mapHeight}
-                  />}
+                  {!hostMap && (
+                    <HarborMap
+                      size="panel"
+                      data={c.mapData}
+                      brand={brand}
+                      places={c.moorings}
+                      onPick={(p: MapPick) => pickOnMap(c, p)}
+                      pin={c.newPoint ? { ...c.newPoint, radiusM: c.radiusM, valid: c.placement?.valid ?? null } : null}
+                      onPinMove={(lng, lat) => void c.placeNew(lng, lat)}
+                      height={mapHeight}
+                    />
+                  )}
                   <p
                     role="status"
                     aria-label="Placement"
@@ -280,4 +281,17 @@ function FieldInput({ f, value, onChange, prefix }: { f: Field; value: unknown; 
       idPrefix={prefix}
     />
   );
+}
+
+// pickOnMap: while placing a new mooring, a click in the water puts the pin there; a click on an
+// available mooring chooses that mooring instead (the same as on the harbor map).
+function pickOnMap(c: PermitChoiceState, p: MapPick) {
+  if (p.kind === "point") {
+    void c.placeNew(p.lng, p.lat);
+    return;
+  }
+  if (c.moorings.some((m) => m.id === p.mooringId && m.available)) {
+    c.setMooringMode("existing");
+    c.setMooringId(p.mooringId);
+  }
 }

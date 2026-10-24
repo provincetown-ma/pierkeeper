@@ -4,11 +4,10 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { geo, type Geometry } from "../lib/geojson";
-import { renderHarborLayers } from "../map/harborLayers";
-import { useBaseMap } from "../map/useBaseMap";
-import { startView } from "../map/startView";
+import { HarborMap } from "../map/HarborMap";
 import { useMapData } from "../map/useMapData";
 import { useMapEditor } from "../map/useMapEditor";
+import { useEditorMap } from "../map/useEditorMap";
 import { Button } from "../ui/Button";
 import { multiPart, shapeKind as shapeOf, type ShapeKind } from "./admin";
 
@@ -24,9 +23,7 @@ const KIND: Record<Shape, string> = { point: "inv-point", area: "inv-area" };
 export function InventoryShapeEditor({ node, brand, onChanged }: { node: InventoryNode; brand: string; onChanged: () => void }) {
   const flash = useFlash();
   const { data: mapData } = useMapData();
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  // The map is created ONCE, when the harbor data is in (recreating it resets the view).
-  const { mapRef, ready } = useBaseMap({ containerRef, start: mapData ? startView(mapData.settings) : null, compact: true });
+  const { mapRef, ready, onReady } = useEditorMap();
   const current = shapeOf(node.geom);
   const multi = multiPart(node.geom);
   const isUnit = node.kind === "unit";
@@ -67,10 +64,7 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
     },
   });
 
-  // Draw the harbor under the shape, again when the data changes.
-  useEffect(() => {
-    if (ready && mapRef.current && mapData) renderHarborLayers(mapRef.current, mapData, brand);
-  }, [ready, mapRef, mapData, brand]);
+
 
   // Show the selected node's shape, ready to drag, and move the map to it.
   const geomKey = JSON.stringify(node.geom ?? null);
@@ -128,7 +122,7 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
           </label>
         )}
       </div>
-      <div ref={containerRef} className="h-64 w-full rounded-lg border bg-slate-100" />
+      <HarborMap size="panel" height={256} data={mapData} brand={brand} admin label="Map shape editor" onReady={onReady} />
       {multi && !drawing && (
         <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
           This area has several parts; draw a new area to replace it.

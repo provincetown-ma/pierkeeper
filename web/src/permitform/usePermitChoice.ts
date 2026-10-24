@@ -3,7 +3,7 @@ import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { geo, type Point } from "../lib/geojson";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
-import type { Place } from "../map/PlacePicker";
+import type { Place } from "../map/HarborMap";
 import { useMapData } from "../map/useMapData";
 import { pathLabel, unitOpen } from "../inventory/tree";
 

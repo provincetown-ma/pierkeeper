@@ -4,7 +4,7 @@ import Harbor from "./Harbor";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";
 
-// The side box renders independently of the map; /map is failed so MapView (a MapLibre map
+// The side box renders independently of the map; /map is failed so HarborMap (a MapLibre map
 // jsdom can't render) never mounts, and we assert on the box.
 const kayak = {
   id: "t1",

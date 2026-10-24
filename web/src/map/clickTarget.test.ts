@@ -1,0 +1,38 @@
+import { describe, it, expect } from "vitest";
+import { clickTarget, type ClickHits } from "./clickTarget";
+
+const none: ClickHits = { inventoryUnit: false, inventoryGroup: false, place: false, mooring: false, block: false, picking: false };
+const hit = (h: Partial<ClickHits>) => clickTarget({ ...none, ...h });
+
+describe("clickTarget (the one click order)", () => {
+  it("gives the click to the inventory first: a unit, then a group", () => {
+    expect(hit({ inventoryUnit: true, inventoryGroup: true, place: true, mooring: true })).toBe("inventory-unit");
+    expect(hit({ inventoryGroup: true, place: true, mooring: true })).toBe("inventory-group");
+  });
+
+  it("then a place, then placing", () => {
+    expect(hit({ place: true, mooring: true, picking: true })).toBe("place");
+    expect(hit({ mooring: true, picking: true })).toBe("pick-mooring");
+    expect(hit({ picking: true })).toBe("pick-point");
+  });
+
+  it("ignores the inventory while a mooring is being placed", () => {
+    expect(hit({ inventoryUnit: true, picking: true })).toBe("pick-point");
+    expect(hit({ inventoryGroup: true, mooring: true, picking: true })).toBe("pick-mooring");
+  });
+
+  it("never places a mooring on a survey block", () => {
+    expect(hit({ block: true, picking: true })).toBe("popup-block");
+  });
+
+  it("shows no pop-up on a drawing page", () => {
+    expect(hit({ mooring: true, drawing: true })).toBe("depth");
+    expect(hit({ block: true, drawing: true })).toBe("depth");
+  });
+
+  it("shows the pop-up when not placing, else reads the depth", () => {
+    expect(hit({ mooring: true, block: true })).toBe("popup-mooring");
+    expect(hit({ block: true })).toBe("popup-block");
+    expect(hit({})).toBe("depth");
+  });
+});

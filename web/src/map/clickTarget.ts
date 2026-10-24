@@ -1,0 +1,44 @@
+// clickTarget is the ONE click order on every harbor map. The first thing that wants the click
+// takes it:
+//   1. an inventory unit dot, then an inventory group marker (not while placing a mooring);
+//   2. a place (`places`) whose area was clicked;
+//   3. placing (`onPick`): a mooring is claimed, a mooring block shows its card, else the
+//      point in the water is the new place;
+//   4. the information pop-up: a mooring, else a mooring block (not on a drawing page, where
+//      the clicks draw shapes);
+//   5. the depth at that point (the touch way to read depth; there is no hover on a phone).
+// A place's dot is a button of its own, so its clicks never reach the map. Pure, so tested.
+
+export type ClickHits = {
+  inventoryUnit: boolean; // a unit dot was hit AND the page handles unit clicks
+  inventoryGroup: boolean; // a group marker was hit AND the page handles group clicks
+  place: boolean; // a selectable place's area was hit AND the page handles onSelect
+  mooring: boolean;
+  block: boolean;
+  picking: boolean; // the page set onPick
+  drawing?: boolean; // a drawing page (useMapEditor) owns the clicks: no pop-ups
+};
+
+export type ClickTarget =
+  | "inventory-unit"
+  | "inventory-group"
+  | "place"
+  | "pick-mooring"
+  | "pick-point"
+  | "popup-mooring"
+  | "popup-block"
+  | "depth";
+
+export function clickTarget(h: ClickHits): ClickTarget {
+  if (!h.picking && h.inventoryUnit) return "inventory-unit";
+  if (!h.picking && h.inventoryGroup) return "inventory-group";
+  if (h.place) return "place";
+  if (h.picking) {
+    if (h.mooring) return "pick-mooring";
+    if (h.block) return "popup-block"; // a survey block is never a place to put a mooring
+    return "pick-point";
+  }
+  if (!h.drawing && h.mooring) return "popup-mooring";
+  if (!h.drawing && h.block) return "popup-block";
+  return "depth";
+}

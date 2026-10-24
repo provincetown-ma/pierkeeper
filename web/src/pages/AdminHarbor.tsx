@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
-import { renderHarborLayers } from "../map/harborLayers";
 import { useMapData } from "../map/useMapData";
-import { useBaseMap } from "../map/useBaseMap";
-import { startView } from "../map/startView";
+import { HarborMap } from "../map/HarborMap";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { api, csrfToken_ } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
@@ -12,6 +10,7 @@ import { depthUnitOf, metersToUnit, unitToMeters, type DepthUnit } from "../lib/
 import type { components } from "@harbor/core";
 import { geo, type Geometry } from "../lib/geojson";
 import { useMapEditor } from "../map/useMapEditor";
+import { useEditorMap } from "../map/useEditorMap";
 import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -29,14 +28,14 @@ export default function AdminHarbor() {
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const flash = useFlash();
 
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  // The map, handed over by HarborMap once it has loaded (for the drawing controller and for
+  // "save the current view as the start view").
+  const { mapRef, ready: mapReady, onReady } = useEditorMap();
   const mooringOptsRef = useRef({ status: "available", ownerUserId: "", reservedRadiusM: "" });
   const newHarborNameRef = useRef("");
 
   // The admin read of /map (every mooring status): the server decides by the session.
   const { data, refetch: refetchMap } = useMapData();
-  // The map is created once, the first time the data is in; later edits never recreate it.
-  const { mapRef, ready: mapReady } = useBaseMap({ containerRef, start: data ? startView(data.settings) : null });
   const [users, setUsers] = useState<PickerUser[]>([]);
   const [harbors, setHarbors] = useState<Harbor[]>([]);
   const [newHarborName, setNewHarborName] = useState("");
@@ -248,10 +247,7 @@ export default function AdminHarbor() {
     if (editTarget) editPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [editTarget]);
 
-  // Draw the harbor's saved geometry, again after every edit (the refetch updates `data`).
-  useEffect(() => {
-    if (mapReady && mapRef.current && data) renderHarborLayers(mapRef.current, data, brand);
-  }, [mapReady, mapRef, data, brand]);
+
 
   function chooseTarget(t: Target) {
     editor.startDraw(t);
@@ -551,7 +547,16 @@ export default function AdminHarbor() {
 
   return (
     <div style={{ position: "absolute", inset: 0, display: "flex" }}>
-      <div ref={containerRef} style={{ position: "relative", flex: 1 }} />
+      <div style={{ position: "relative", flex: 1 }}>
+        <HarborMap
+          size="full"
+          data={data}
+          brand={brand}
+          admin
+          label="Harbor editor map"
+          onReady={onReady}
+        />
+      </div>
 
       <aside className="w-80 max-w-[40vw] h-full overflow-y-auto bg-white border-l p-4 space-y-4 text-sm">
         <h1 className="text-lg font-bold" style={{ color: brand }}>Manage harbor</h1>

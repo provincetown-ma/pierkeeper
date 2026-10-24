@@ -22,7 +22,11 @@ export function useBaseMap(opts: {
   // Read once, when the map is created.
   const startRef = useRef(start);
   startRef.current = start;
-  const created = start != null;
+  // Once there is a start view the map exists for good: a start that turns null later (data
+  // being read again) must not remove it.
+  const createdRef = useRef(false);
+  if (start != null) createdRef.current = true;
+  const created = createdRef.current;
 
   useEffect(() => {
     const s = startRef.current;

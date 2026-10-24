@@ -5,10 +5,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { geo, parsePoint, type Point } from "../lib/geojson";
-import { renderHarborLayers } from "../map/harborLayers";
-import { useBaseMap } from "../map/useBaseMap";
-import { startView } from "../map/startView";
-import { useMapPin } from "../map/useMapPin";
+import { HarborMap } from "../map/HarborMap";
 import type { MapData } from "../map/useMapData";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -47,7 +44,6 @@ export function AdminReview({
 }) {
   const id = detail.id;
   const flash = useFlash();
-  const containerRef = useRef<HTMLDivElement | null>(null);
   const [proposed, setProposed] = useState<{ lng: number; lat: number } | null>(() => parsePoint(detail.point));
   const [validity, setValidity] = useState<{ valid: boolean; reasons: string[] } | null>(null);
   const [permit, setPermit] = useState("");
@@ -63,15 +59,8 @@ export function AdminReview({
     if (data) setValidity(data as { valid: boolean; reasons: string[] });
   }, []);
 
-  // The mooring map, created once mapData is loaded; it starts at the requested point.
+  // The mooring map starts at the requested point.
   const requestedRef = useRef(proposed); // initial proposed = requested point (if any)
-  const start = mooring && mapData ? startView(mapData.settings, requestedRef.current) : null;
-  const { mapRef, ready } = useBaseMap({ containerRef, start, compact: true });
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !ready || !mapData) return;
-    renderHarborLayers(map, mapData, brand);
-  }, [mapRef, ready, mapData, brand]);
   // Check the requested point once, when the record opens.
   useEffect(() => {
     const r = requestedRef.current;
@@ -83,16 +72,10 @@ export function AdminReview({
   // Preview only — the server is authoritative at grant.
   const loaFt = detail.vessel?.lengthFt ?? detail.vesselSnapshot?.loaFt ?? null;
   const radiusM = loaFt != null ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null;
-  useMapPin({
-    mapRef,
-    ready,
-    pin: proposed ? { lng: proposed.lng, lat: proposed.lat, radiusM, valid: validity?.valid ?? null, draggable: true } : null,
-    brand,
-    onPinMove: (lng, lat) => {
-      setProposed({ lng, lat });
-      void validate(lng, lat);
-    },
-  });
+  const movePin = (lng: number, lat: number) => {
+    setProposed({ lng, lat });
+    void validate(lng, lat);
+  };
 
   // ── Actions ────────────────────────────────────────────────────────────────
   // Simple, empty-body transitions each map to their own typed endpoint. (Approve is
@@ -276,7 +259,16 @@ export function AdminReview({
               ? "Drag the pin to move the mooring before granting. Placement is re-checked on grant."
               : "This is a claim of an existing mooring; granting keeps its location."}
           </p>
-          <div ref={containerRef} className="h-[420px] w-full overflow-hidden rounded-lg border" />
+          <HarborMap
+            size="panel"
+            height={420}
+            data={mapData}
+            brand={brand}
+            admin
+            focus={requestedRef.current}
+            pin={proposed ? { lng: proposed.lng, lat: proposed.lat, radiusM, valid: validity?.valid ?? null } : null}
+            onPinMove={movePin}
+          />
           {requestedText && <p className="text-xs text-slate-500">Pin: {requestedText}</p>}
           {validity && (
             <div className={`text-xs ${validity.valid ? "text-green-600" : "text-red-600"}`}>
