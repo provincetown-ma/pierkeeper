@@ -298,7 +298,7 @@ export default function App() {
           <Route
             path="/checkout/return"
             element={
-              <RequireAuth>
+              <RequireAuth allowPurchaseToken>
                 <CheckoutReturn />
               </RequireAuth>
             }

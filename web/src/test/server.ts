@@ -114,7 +114,11 @@ export const handlers = [
   http.get(`${API}/admin/inbox`, () => HttpResponse.json({ items: [] })),
   http.get(`${API}/me/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
   http.get(`${API}/admin/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
-  http.get(`${API}/me/account`, () => HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, lines: [] })),
+  http.get(`${API}/me/account`, () =>
+    HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, accountAllowed: false, limitCents: null, lines: [] }),
+  ),
+  // The apply form reads the products sold online. None by default; the shop tests register theirs.
+  http.get(`${API}/shop/products`, () => HttpResponse.json([])),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

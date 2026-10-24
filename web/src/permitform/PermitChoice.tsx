@@ -25,6 +25,8 @@ export function PermitChoice({
   errorMessage,
   compact = false,
   hostMap = false,
+  heading,
+  afterTypes,
   children,
 }: {
   c: PermitChoiceState;
@@ -33,6 +35,8 @@ export function PermitChoice({
   errorMessage?: string | null; // the server's words for errorField, shown beside the place picker
   compact?: boolean;
   hostMap?: boolean;
+  heading?: string; // a label over the permit chips ("Permits"), when something else sits beside them
+  afterTypes?: ReactNode; // rendered right after the permit chips (the products sold online)
   children?: ReactNode;
 }) {
   const location = useLocation();
@@ -46,6 +50,7 @@ export function PermitChoice({
 
   return (
     <div className="space-y-4">
+      {heading && <p className="-mb-3 text-xs font-semibold uppercase tracking-wide text-slate-500">{heading}</p>}
       <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Permit type">
         {c.types.map((pt) => {
           // The harbormaster cannot issue beyond capacity; a person can join a waitlist.
@@ -69,6 +74,7 @@ export function PermitChoice({
           );
         })}
       </div>
+      {afterTypes}
 
       {t?.description && <p className="text-sm text-slate-500">{t.description}</p>}
       {t && c.mode === "personal" && t.state === "waitlist" && (

@@ -7,6 +7,7 @@ import { Button } from "../ui/Button";
 import { CheckoutResult } from "../ui/CheckoutResult";
 import { useCheckoutStatus } from "../lib/useCheckoutStatus";
 import { clearCheckoutReturn, readCheckoutReturn } from "../lib/checkoutReturn";
+import { clearPurchaseToken, getPurchaseToken } from "../auth/purchaseToken";
 
 type CancelView = "canceling" | "canceled" | "cancel_failed";
 
@@ -41,6 +42,12 @@ export default function CheckoutReturn() {
   const invoiceId = status.invoiceId ?? (invoiceParam || null);
   const done = () => {
     clearCheckoutReturn();
+    // A guest who bought online holds a purchase token and no account: Done goes home.
+    if (getPurchaseToken()) {
+      clearPurchaseToken();
+      navigate(returnTo ?? "/");
+      return;
+    }
     navigate(returnTo ?? (invoiceId ? `/invoices/${invoiceId}` : "/applications"));
   };
 

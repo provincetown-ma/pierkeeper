@@ -45,6 +45,16 @@ describe("Harbor map page", () => {
     expect(screen.queryByRole("link", { name: "My vessels" })).not.toBeInTheDocument();
   });
 
+  it("lists the products sold online beside the permits in the side box", async () => {
+    server.use(http.get("*/api/v1/shop/products", () => HttpResponse.json([{ id: "p-ice", name: "Ice", unit: "bag", priceCents: 500, buyers: "anyone" }])));
+    const { user } = renderWithProviders(<Harbor />);
+    const row = await screen.findByRole("radiogroup", { name: "Products" });
+    await user.click(screen.getByRole("radio", { name: "Ice · $5.00 / bag" }));
+    expect(screen.getByLabelText("Total")).toHaveTextContent("$5.00");
+    expect(screen.getByRole("button", { name: "Pay $5.00" })).toBeInTheDocument();
+    expect(row).toBeInTheDocument();
+  });
+
   it("renders the public status legend incl. the 'Expired – reserved' swatch (slice 3b)", async () => {
     renderWithProviders(<Harbor />);
     expect(await screen.findByText("Expired – reserved")).toBeInTheDocument();

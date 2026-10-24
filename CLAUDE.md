@@ -623,7 +623,7 @@ Key mechanics (`backend/internal/auth`):
   host-scoped session, `GET /auth/known-municipalities` (public chooser empty-state directory).
   The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
-- Guards: `RequireAuth`, `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
+- Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
   `RequireSuperAdmin` (`IsPlatformAdmin`, any host). Authorization is server-side on every route.
   The web guards (`web/src/auth/guards.tsx`) redirect an unauthenticated visitor to
   **`/login?next=<intended path>`**; `Login` returns them there after sign-in (`safeNext` rejects
@@ -4581,6 +4581,71 @@ reader, no stock count and no sales tax.
     Sell nav cases in `nav/AppLayout.test.tsx`, the on-account case in
     `pages/MyApplications.test.tsx`; `internal/webui` routeTable has `/admin/sell` +
     `/admin/products`.
+
+## Products sold online (built; migration 0088, `internal/sales/shop.go`, `web/src/permitform/`)
+
+A product the harbormaster marks **Sell online** shows under "What and where" beside the permits,
+on the harbor map's side box and on `/apply` (the shared `ApplyQuickForm`). A member pays now or
+puts it on their account; a guest pays now with only an email. Spec:
+`docs/superpowers/specs/2026-10-23-online-products-design.md`.
+
+- **The setting:** `products.online_sale` = `off` (default) | `members` (a signed-in member) |
+  `anyone` (anyone with an email). A product shows online only when it is ALSO active with a
+  usable GL code (the counter rule). `Product`/`ProductInput`/`ProductUpdate.onlineSale`; the
+  product form has a **Sell online** select and the list an **Online** badge.
+- **The shop read:** public **`GET /shop/products`** (tenant host, sign-in optional, apex 404) →
+  `[ShopProduct {id, name, unit, priceCents, buyers}]`. Never a GL code.
+- **The purchase is recorded first, then paid.** **`POST /shop/purchases {lines, settlement:
+  pay_now|account, email?}`** → 201 `PurchaseResult`. `sales.Service.RecordOnlinePurchase` runs
+  the counter sale's transaction core (`recordSaleTx`, shared with `RecordSale`; the feed write
+  stays with each caller): a `sales` row with settlement **`online`** (no seller) and an open
+  invoice (memo "Online purchase"), or `account` lines under the counter rules (allowed, within
+  the limit, the same 409 texts). A guest must give an email (400 `field: email`), may only pay
+  now (400 `field: settlement`), and may buy only `anyone` products (400 `lines[i].productId`,
+  "sign in to buy X" for a `members` one). The handler runs the cheap checks first, THEN mints
+  the guest's unclaimed membership (`auth.GetOrCreateMembershipCreated`; its `person.account_created`
+  row is written in its own tx by `RecordGuestAccount`, so a purchase refused later keeps it).
+  A signed-in identity with no membership here is auto-joined. Feed `sale.purchased_online`
+  (major, the resident as an explicit actor: `RecordActing` would name the system for a guest).
+- **A guest pays through a purchase token.** `purchase_tokens` (tenant-scoped, RLS; invoice,
+  holder, `token_hash`, `expires_at` = +2 h; the raw token lives only in the response and the
+  browser). The five holder payment routes — `GET /invoices/{id}`, `/payment-options`,
+  `POST /invoices/{id}/checkout`, `GET /checkout/status`, `POST /checkout/cancel` — sit in a
+  group under **`auth.RequireAuthOrPurchaseToken(store)`**: a session as before, else a live
+  **`X-Purchase-Token`** header puts a `PurchaseGrant {InvoiceID, HolderID, Email}` in the
+  context (401 `ErrorResponse` "This purchase expired. Start again." otherwise). The handlers
+  resolve the holder through ONE helper, `invoiceHolder(ctx, invoiceID)`: a grant acts for its
+  ONE invoice and answers **404** for any other; status and cancel check the grant's invoice
+  against the session's / the body's. Nothing else accepts the header. The web keeps the token
+  in `sessionStorage` (`auth/purchaseToken.ts`), sends it on those five routes from the api
+  client, and does not treat their 401 as a lost session.
+- **Abandoned purchases:** `SweepAbandonedPurchases` (every 10 min per tenant from `main.go`;
+  `ListAbandonedOnlinePurchases` + `InvoiceHasPendingCheckout`) voids an online purchase still
+  open after 2 hours with no payment made or clearing and no checkout pending, deletes its
+  tokens, feed `sale.purchase_abandoned` (minor, system). An account purchase is never swept.
+- **The receipt:** ONE email kind `purchase` (`applications/purchase_email.go`, pure
+  `purchaseEmailLines`): the lines, the total, "Paid by Visa •••• 4242" / the bank-clearing
+  line / "This is on your account…", **"Show this email to the harbormaster's staff to collect
+  your purchase."** and the invoice reference. An account purchase is emailed at once; a pay-now
+  purchase when its invoice becomes PAID (`finance.SetPurchaseNotifier` →
+  `SendPurchaseEmailForPayment`, called after the settlement commit and the card read, once per
+  flip; `GetOnlineSaleForPayment` answers only for a paid online purchase, so a permit fee or a
+  part-payment sends nothing). A holder with no password gets a claim link, untracked.
+- **Web:** `useShop` (the basket; pure `shopLines`/`shopTotal`/`purchaseBody`/`shopGap`),
+  `ShopSection` (`ProductsRow` under the permit chips via `PermitChoice.afterTypes` + `heading`
+  "Permits", `Basket` over the shared `sales/ProductQuantityList`, `PurchaseDone`). Picking a
+  product clears the permit and opens the basket; picking a permit clears the basket. Step 2
+  asks a guest for an email only. A member who may buy on account gets **Pay now · Put it on my
+  account** radios with their account line (`GET /me/account` now carries `accountAllowed` +
+  `limitCents`); the button says "Pay $10.00" or "Put $10.00 on my account". Pay opens the
+  `InvoicePayPanel` in place (`purchase` prop → the result adds "Show this to the harbormaster's
+  staff." + the reference and clears the token on dismiss). `/checkout/return` admits a guest
+  holding a token (`RequireAuth allowPurchaseToken`) and sends them home.
+- **Tests:** `db/migrate_online_products_test.go`, `sales/shop_test.go`,
+  `auth/purchase_token_test.go`, `applications/purchase_email_test.go`,
+  `api/shop_e2e_test.go` (the whole walk-through), the two kinds in `activity_feed_e2e_test.go`;
+  web `permitform/{Shop.test.tsx,useShop.test.ts}`, `auth/purchaseToken.test.ts`,
+  `sales/AdminProducts.test.tsx`, `pages/Harbor.test.tsx`.
 
 ## Payments page — one view of everything a person owes (built; `web/src/payments/`)
 
