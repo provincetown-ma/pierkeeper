@@ -8,7 +8,7 @@ export function filterVessels(vessels: AdminVessel[], q: string): AdminVessel[] 
   if (!needle) return vessels;
   return vessels.filter((v) => {
     const fv = (v.fieldValues ?? {}) as Record<string, unknown>;
-    const hay = [v.name, v.typeName, v.ownerName ?? "", v.ownerEmail, fv.registration_number, fv.town_permit_number]
+    const hay = [v.name, v.typeName, v.ownerName ?? "", v.ownerEmail || "Owner unknown", fv.registration_number, fv.town_permit_number]
       .filter((s): s is string => typeof s === "string")
       .join(" ")
       .toLowerCase();

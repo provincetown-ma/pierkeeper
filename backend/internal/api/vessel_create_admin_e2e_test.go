@@ -244,3 +244,176 @@ func TestAdminVesselCreateE2E(t *testing.T) {
 		t.Fatalf("partial registrations: %d %v", count, err)
 	}
 }
+
+// Discovered vessels are town records with no fabricated identity or customer account.
+func TestAdminUnknownOwnerVesselE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const base = "/api/v1/admin/vessels"
+	admin := e.client(t, "provincetown.localhost")
+	admin.ensureCSRF()
+	r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))
+	if r.StatusCode != 200 {
+		t.Fatalf("login: %d", r.StatusCode)
+	}
+	r.Body.Close()
+	var vt uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `SELECT id FROM vessel_types WHERE tenant_id=$1 AND slug='kayak'`, e.tenantID).Scan(&vt); err != nil {
+		t.Fatal(err)
+	}
+	// Discovery cannot require a document or policy from an unidentified person.
+	if _, err := e.superPool.Exec(ctx, `UPDATE vessel_types SET insurance_show='always',insurance_required='required' WHERE id=$1`, vt); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO vessel_type_fields (tenant_id,vessel_type_id,field_key,label,field_type,show,requirement) VALUES ($1,$2,'owner_doc','Owner document','document','always','required_to_submit')`, e.tenantID, vt); err != nil {
+		t.Fatal(err)
+	}
+	var before int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM identities`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	body := func(extra ...any) map[string]any {
+		b := obj("ownerUnknown", true, "vesselTypeId", vt, "name", "Discovered kayak", "lengthFt", 12, "commercial", false)
+		for i := 0; i < len(extra); i += 2 {
+			b[extra[i].(string)] = extra[i+1]
+		}
+		return b
+	}
+	expect := func(b any, field string) {
+		t.Helper()
+		r := admin.post(base, b)
+		defer r.Body.Close()
+		var refused struct{ Field string }
+		decodeBody, _ := io.ReadAll(r.Body)
+		if r.StatusCode != 400 || json.Unmarshal(decodeBody, &refused) != nil || refused.Field != field {
+			t.Fatalf("refusal %d: %s", r.StatusCode, decodeBody)
+		}
+	}
+	expect(obj("vesselTypeId", vt, "lengthFt", 12, "commercial", false), "customerUserId")
+	expect(body("customerUserId", e.ownerID), "customerUserId")
+	expect(body("ownerUnknown", false), "customerUserId")
+	expect(body("lengthFt", 0), "length")
+	expect(body("insurancePolicyId", uuid.New()), "insurance")
+	expect(body("fieldValues", obj("owner_doc", uuid.New())), "field.owner_doc")
+	var v struct {
+		ID            uuid.UUID
+		UserID        *uuid.UUID
+		OwnerMemberID *uuid.UUID
+		OwnerEmail    string
+	}
+	r = admin.post(base, body())
+	if r.StatusCode != 200 {
+		raw, _ := io.ReadAll(r.Body)
+		t.Fatalf("unknown owner create %d %s", r.StatusCode, raw)
+	}
+	decode(t, r, &v)
+	if v.ID == uuid.Nil || v.UserID != nil || v.OwnerMemberID != nil || v.OwnerEmail != "" {
+		t.Fatalf("fabricated owner: %+v", v)
+	}
+	var owner *uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `SELECT identity_id FROM vessels WHERE id=$1`, v.ID).Scan(&owner); err != nil || owner != nil {
+		t.Fatalf("database owner %v %v", owner, err)
+	}
+	var count int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM identities`).Scan(&count); err != nil || count != before {
+		t.Fatalf("created identity: %d %v", count, err)
+	}
+	for _, table := range []string{"permit_applications", "permits", "invoices", "vessel_threads"} {
+		if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil || count != 0 {
+			t.Fatalf("unwanted %s: %d %v", table, count, err)
+		}
+	}
+	var list []struct{ ID uuid.UUID }
+	decode(t, admin.get(base), &list)
+	if len(list) != 1 || list[0].ID != v.ID {
+		t.Fatalf("missing from list: %+v", list)
+	}
+	decode(t, admin.get("/api/v1/vessels/mine"), &list)
+	if len(list) != 0 {
+		t.Fatal("assigned to staff")
+	}
+	for _, suffix := range []string{"", "/photos", "/messages", "/timeline"} {
+		r := admin.get(base + "/" + v.ID.String() + suffix)
+		if r.StatusCode != 200 {
+			t.Fatalf("detail %s: %d", suffix, r.StatusCode)
+		}
+		r.Body.Close()
+	}
+	// The existing messaging service refuses staff sends when there is no owner membership.
+	r = admin.post(base+"/"+v.ID.String()+"/messages", obj("body", "Hello"))
+	if r.StatusCode != 409 {
+		raw, _ := io.ReadAll(r.Body)
+		t.Fatalf("message without owner %d %s", r.StatusCode, raw)
+	}
+	r.Body.Close()
+	// A crafted upload may not mark a photo as shared, even if the UI was bypassed.
+	url := base + "/" + v.ID.String() + "/photos"
+	r = uploadPhoto(admin, url, "image/png", pngBytes(t, 8, 8), map[string]string{"shared": "true"})
+	if r.StatusCode != 400 {
+		t.Fatalf("shared photo without owner %d", r.StatusCode)
+	}
+	r.Body.Close()
+	var photo struct {
+		ID              uuid.UUID
+		SharedWithOwner bool
+	}
+	decode(t, uploadPhoto(admin, url, "image/png", pngBytes(t, 8, 8), map[string]string{"shared": "false"}), &photo)
+	if photo.ID == uuid.Nil || photo.SharedWithOwner {
+		t.Fatalf("private photo: %+v", photo)
+	}
+	r = admin.patch(url+"/"+photo.ID.String(), obj("sharedWithOwner", true))
+	if r.StatusCode != 400 {
+		t.Fatalf("share existing photo without owner: %d", r.StatusCode)
+	}
+	r.Body.Close()
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE action='vessel.create' AND target_user_id IS NULL`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audit %d %v", count, err)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE vessel_id=$1 AND kind='vessel.added' AND subject_user_id IS NULL AND summary LIKE '%owner unknown%'`, v.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("feed %d %v", count, err)
+	}
+	// No resident, including the staff identity, owns this vessel.
+	r = admin.get("/api/v1/vessels/" + v.ID.String())
+	if r.StatusCode != 403 {
+		t.Fatalf("personal read of ownerless vessel: %d", r.StatusCode)
+	}
+	r.Body.Close()
+	// Another town's usage root stays empty, even though the vessel is global.
+	var otherTown uuid.UUID
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('unknown93','Other town') RETURNING id`).Scan(&otherTown); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.WithTenantTx(ctx, otherTown, func(q *gen.Queries) error {
+		rows, err := q.ListVesselsUsedAtTenant(ctx)
+		if err != nil {
+			return err
+		}
+		if len(rows) != 0 {
+			t.Fatal("ownerless vessel leaked across towns")
+		}
+		_, err = e.vessels.GetForTenant(ctx, otherTown, v.ID)
+		if err == nil {
+			t.Fatal("cross-town detail accessible")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Ownerless rows still require the explicit tenant registration, never origin alone.
+	if _, err := e.superPool.Exec(ctx, `DELETE FROM tenant_vessel_registrations WHERE vessel_id=$1`, v.ID); err != nil {
+		t.Fatal(err)
+	}
+	r = admin.get(base + "/" + v.ID.String())
+	if r.StatusCode != 404 {
+		t.Fatalf("origin grants access: %d", r.StatusCode)
+	}
+	r.Body.Close()
+	decode(t, admin.get(base), &list)
+	if len(list) != 0 {
+		t.Fatal("unregistered vessel leaked")
+	}
+	// Every refused create left no orphan global vessel.
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessels`).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("partial creates %d %v", count, err)
+	}
+}

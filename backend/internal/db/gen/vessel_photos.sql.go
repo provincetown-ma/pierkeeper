@@ -50,16 +50,16 @@ func (q *Queries) DeleteVesselPhoto(ctx context.Context, id uuid.UUID) (DeleteVe
 const getVesselForTenant = `-- name: GetVesselForTenant :one
 SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
        v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
-       i.email AS owner_email, i.display_name AS owner_name,
+       COALESCE(i.email, '')::text AS owner_email, i.display_name AS owner_name,
        u.id AS owner_member_id
-FROM vessels v JOIN identities i ON i.id = v.identity_id
+FROM vessels v LEFT JOIN identities i ON i.id = v.identity_id
 LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.id = $1
 `
 
 type GetVesselForTenantRow struct {
 	ID                uuid.UUID          `json:"id"`
-	IdentityID        uuid.UUID          `json:"identity_id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	TypeName          string             `json:"type_name"`
 	Name              string             `json:"name"`
@@ -509,8 +509,8 @@ WHERE id = $1 AND identity_id = $2 AND removed_at IS NULL
 `
 
 type RemoveVesselParams struct {
-	ID         uuid.UUID `json:"id"`
-	IdentityID uuid.UUID `json:"identity_id"`
+	ID         uuid.UUID   `json:"id"`
+	IdentityID pgtype.UUID `json:"identity_id"`
 }
 
 // The owner's soft remove. Guarded so a second remove updates 0 rows.

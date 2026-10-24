@@ -74,7 +74,7 @@ export default function AdminVessels() {
                       <VesselAvatar vessel={v} mode="admin" size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="font-medium text-slate-800 truncate">{v.name}</span>
+                          <span className="font-medium text-slate-800 truncate">{v.name || "(unnamed)"}</span>
                           {v.commercial && (
                             <span className="inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
                               commercial
@@ -86,7 +86,7 @@ export default function AdminVessels() {
                             </span>
                           )}
                         </div>
-                        <div className="text-sm text-slate-500 truncate">{v.ownerName || v.ownerEmail}</div>
+                        <div className="text-sm text-slate-500 truncate">{v.ownerName || v.ownerEmail || "Owner unknown"}</div>
                         {ref && <div className="text-xs text-slate-400">{ref}</div>}
                       </div>
                       <div className="shrink-0 text-right text-sm">

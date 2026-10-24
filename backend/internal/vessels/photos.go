@@ -42,6 +42,7 @@ var (
 	ErrTooManyPhotos    = errors.New("too many photos")
 	ErrCaptionTooLong   = errors.New("caption too long")
 	ErrHeroNotVisible   = errors.New("that photo is not one the owner can see")
+	ErrOwnerUnknown     = errors.New("The vessel owner is unknown. Photos must stay private.")
 	ErrNoPhotoStore     = errors.New("photo storage is not configured")
 )
 
@@ -465,6 +466,9 @@ func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Ac
 		if e != nil {
 			return e
 		}
+		if v.IdentityID == nil && u.Shared {
+			return ErrOwnerUnknown
+		}
 		n, e := q.CountVesselPhotos(ctx, gen.CountVesselPhotosParams{VesselID: vesselID, Source: SourceHarbormaster, TenantID: pgUUID(tid)})
 		if e != nil {
 			return e
@@ -541,6 +545,9 @@ func (s *Service) AddPhotosForTenant(ctx context.Context, tid uuid.UUID, actor A
 		if e != nil {
 			return e
 		}
+		if v.IdentityID == nil && shared {
+			return ErrOwnerUnknown
+		}
 		n, e := q.CountVesselPhotos(ctx, gen.CountVesselPhotosParams{VesselID: vesselID, Source: SourceHarbormaster, TenantID: pgUUID(tid)})
 		if e != nil {
 			return e
@@ -595,6 +602,9 @@ func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 		v, e := s.tenantVessel(ctx, q, vesselID)
 		if e != nil {
 			return e
+		}
+		if v.IdentityID == nil && shared != nil && *shared {
+			return ErrOwnerUnknown
 		}
 		p, e := s.getPhotoTx(ctx, q, ViewerTenant(tid), vesselID, photoID)
 		if e != nil {

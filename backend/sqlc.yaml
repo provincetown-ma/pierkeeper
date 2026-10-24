@@ -93,6 +93,7 @@ sql:
       - "migrations/0090_admin_navigation.up.sql"
       - "migrations/0091_admin_navigation_sections.up.sql"
       - "migrations/0092_tenant_vessel_registrations.up.sql"
+      - "migrations/0093_vessels_unknown_owner.up.sql"
     queries: "queries"
     gen:
       go:

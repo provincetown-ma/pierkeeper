@@ -3583,8 +3583,11 @@ export interface components {
         AdminVessel: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            userId: string;
+            /**
+             * Format: uuid
+             * @description The owner identity, or null when the owner is unknown.
+             */
+            userId: string | null;
             ownerEmail: string;
             ownerName?: string | null;
             /** Format: uuid */
@@ -3837,7 +3840,9 @@ export interface components {
              * Format: uuid
              * @description An active customer's membership at this municipality.
              */
-            customerUserId: string;
+            customerUserId?: string;
+            /** @description Record a discovered vessel without an owner. Insurance and owner documents cannot be supplied. */
+            ownerUnknown?: boolean;
         };
         VesselInput: {
             /** Format: uuid */

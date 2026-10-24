@@ -20,6 +20,7 @@ export default function AdminVesselCreate() {
   const brand = useBrand();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [types, setTypes] = useState<VesselType[]>([]);
+  const [ownerUnknown, setOwnerUnknown] = useState(false);
   const [customer, setCustomer] = useState<AdminUser | null>(null);
   const [policies, setPolicies] = useState<InsurancePolicy[] | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -69,15 +70,25 @@ export default function AdminVesselCreate() {
   return (
     <PageShell title="Add vessel" backLink={{ to: "/admin/vessels", label: "All vessels" }}>
       <div className="mt-5 space-y-5">
-        <p className="text-sm text-slate-600">Choose an existing customer. The vessel belongs to their account. This does not issue a permit.</p>
+        <p className="text-sm text-slate-600">Choose an existing customer, or record a vessel whose owner is unknown. This does not issue a permit.</p>
         {error ? <div role="alert" className="space-y-2 text-sm text-red-700">
           <p>{error}</p><Button variant="secondary" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>
         </div> : !loaded ? <p role="status" className="text-sm text-slate-500">Loading customers and vessel types…</p>
         : types.length === 0 ? <p className="text-sm text-slate-600">Add an active vessel type in Vessel types before you add a vessel.</p>
-        : users.length === 0 ? <p className="text-sm text-slate-600">There are no active customers at this municipality.</p>
-        : !customer ? <section className="rounded-xl border bg-white p-5 space-y-3" aria-label="Choose customer">
+        : ownerUnknown ? <>
+          <section className="rounded-xl border bg-white p-5 space-y-3" aria-label="Unknown owner">
+            <h2 className="font-medium text-slate-800">Owner unknown</h2>
+            <p className="text-sm text-slate-600">Record the vessel for this municipality. Insurance and owner documents need an identified owner.</p>
+            <Button variant="secondary" disabled={saving} onClick={() => setOwnerUnknown(false)}>Choose customer instead</Button>
+          </section>
+          <VesselForm key="owner-unknown" ownerUnknown types={types} policies={[]} editing={null}
+            brand={brand} onPolicyAdded={() => {}} reloadPolicies={async () => {}}
+            onBusyChange={setSaving} onCancel={() => navigate("/admin/vessels")} onSaved={() => navigate("/admin/vessels")} />
+        </> : !customer ? <section className="rounded-xl border bg-white p-5 space-y-3" aria-label="Choose customer">
           <h2 className="font-medium text-slate-800">Customer</h2>
-          <CustomerSearch users={users} brand={brand} onPick={(u) => { setPolicies(null); setCustomer(u); }} />
+          {users.length > 0 ? <CustomerSearch users={users} brand={brand} onPick={(u) => { setPolicies(null); setCustomer(u); }} />
+            : <p className="text-sm text-slate-600">There are no active customers at this municipality.</p>}
+          <Button variant="secondary" onClick={() => setOwnerUnknown(true)}>Owner unknown</Button>
         </section> : <>
           <section className="rounded-xl border bg-white p-5 flex items-center justify-between gap-3" aria-label="Selected customer">
             <div className="min-w-0 text-sm">

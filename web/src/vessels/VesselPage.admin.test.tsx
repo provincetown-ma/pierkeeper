@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import VesselPage from "./VesselPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
@@ -136,4 +136,30 @@ describe("VesselPage — admin", () => {
     await screen.findByRole("heading", { name: "Sea Breeze" });
     expect(screen.queryByRole("button", { name: /profile photo/ })).not.toBeInTheDocument();
   });
+});
+
+it("shows an unknown owner, keeps the timeline and uploads photos privately", async () => {
+  let form: FormData | undefined;
+  mountHandlers({ ...adminVessel, userId: null, ownerMemberId: null, ownerEmail: "", ownerName: null, insurance: null }, [
+    http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json({ vesselId: "v1", vesselName: "Sea Breeze", ownerEmail: "", ownerName: "", messages: [] })),
+    http.get("*/api/v1/admin/vessels/v1/timeline", () => HttpResponse.json([])),
+    http.post("*/api/v1/admin/vessels/v1/photos", () => HttpResponse.json(privatePhoto, { status: 201 })),
+  ]);
+  const { user } = renderPage();
+  await screen.findByText("Unknown");
+  expect(await screen.findByText("The owner is unknown. You cannot send owner messages.")).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Timeline" })).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: /Share.*owner/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Send to/ })).not.toBeInTheDocument();
+  // jsdom multipart bodies cannot be parsed back by undici. Capture the actual FormData.
+  const realFetch = globalThis.fetch;
+  const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+    if (init?.body instanceof FormData) form = init.body;
+    return realFetch(input, init);
+  });
+  try {
+    await user.upload(screen.getByLabelText("Add photos"), new File(["photo"], "discovery.jpg", { type: "image/jpeg" }));
+    await screen.findByText("Photo added.");
+    expect(form?.get("shared")).toBe("false");
+  } finally { spy.mockRestore(); }
 });

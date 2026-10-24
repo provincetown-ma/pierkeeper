@@ -40,6 +40,7 @@ export function VesselForm({
   onCancel,
   embedded,
   adminCustomerUserId,
+  ownerUnknown = false,
   onBusyChange,
 }: {
   types: VesselType[];
@@ -53,6 +54,7 @@ export function VesselForm({
   // invalid HTML and the inner submit never fires.
   embedded?: boolean;
   adminCustomerUserId?: string;
+  ownerUnknown?: boolean;
   onBusyChange?: (busy: boolean) => void;
   onCancel: () => void;
 }) {
@@ -86,11 +88,11 @@ export function VesselForm({
 
   // Only the fields that are effectively visible for the current commercial flag.
   const visibleFields = useMemo<VesselTypeField[]>(
-    () => (type?.fields ?? []).filter((f) => effVisible(f.show, commercial)),
-    [type, commercial],
+    () => (type?.fields ?? []).filter((f) => effVisible(f.show, commercial) && !(ownerUnknown && f.type === "document")),
+    [type, commercial, ownerUnknown],
   );
 
-  const insuranceVisible = !!type && effVisible(type.insuranceShow, commercial);
+  const insuranceVisible = !ownerUnknown && !!type && effVisible(type.insuranceShow, commercial);
   const insuranceRequired = !!type && effRequired(type.insuranceRequired, commercial);
 
   const setFieldValue = (key: string, v: unknown) => {
@@ -162,8 +164,8 @@ export function VesselForm({
     try {
       await apiCall(
         () =>
-          adminCustomerUserId
-            ? api.POST("/admin/vessels", { body: { ...body, customerUserId: adminCustomerUserId } })
+          adminCustomerUserId || ownerUnknown
+            ? api.POST("/admin/vessels", { body: { ...body, ...(ownerUnknown ? { ownerUnknown: true } : { customerUserId: adminCustomerUserId }) } })
             : editing
             ? api.PUT("/vessels/{id}", { params: { path: { id: editing.id } }, body })
             : api.POST("/vessels", { body }),

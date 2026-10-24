@@ -17,10 +17,12 @@ type TimelineEntry = components["schemas"]["TimelineEntry"];
 export function VesselConversation({
   vesselId,
   mode,
+  ownerUnknown = false,
   onPhotosChanged,
 }: {
   vesselId: string;
   mode: VesselMode;
+  ownerUnknown?: boolean;
   onPhotosChanged: () => void;
 }) {
   const asAdmin = mode === "admin";
@@ -68,7 +70,8 @@ export function VesselConversation({
       ) : (
         <VesselTimeline entries={entries} mode={mode} vesselId={vesselId} />
       )}
-      {thread && (
+      {ownerUnknown && <p className="text-sm text-slate-500">The owner is unknown. You cannot send owner messages.</p>}
+      {thread && !ownerUnknown && (
         <VesselComposer
           thread={thread}
           mode={mode}

@@ -20,9 +20,13 @@ func (s *Server) CreateAdminVessel(ctx context.Context, req CreateAdminVesselReq
 		return CreateAdminVessel400JSONResponse(apiError("Enter the customer and vessel details.", "customerUserId")), nil
 	}
 	b := req.Body
+	unknown := b.OwnerUnknown != nil && *b.OwnerUnknown
+	if (b.CustomerUserId == nil) != unknown {
+		return CreateAdminVessel400JSONResponse(apiError("Choose a customer or select Owner unknown.", "customerUserId")), nil
+	}
 	input := VesselInput{VesselTypeId: b.VesselTypeId, Name: b.Name, LengthFt: b.LengthFt, Commercial: b.Commercial,
 		InsurancePolicyId: b.InsurancePolicyId, FieldValues: b.FieldValues}
-	v, err := s.vessels.CreateForCustomer(ctx, actor.TenantID, b.CustomerUserId, vesselActor(actor), buildVesselWrite(input))
+	v, err := s.vessels.CreateForAdmin(ctx, actor.TenantID, b.CustomerUserId, vesselActor(actor), buildVesselWrite(input))
 	var invalid *vessels.ValidationError
 	switch {
 	case errors.Is(err, vessels.ErrCustomerUnavailable):

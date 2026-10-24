@@ -2898,7 +2898,8 @@ the Phase 1b HM reads; the Phase 2 configurator).
 
 > **GLOBAL (identity-owned) since migration 0053 (unified identity, Phase C):** `vessels` and
 > `insurance_policies` are **NOT tenant-scoped** — no `tenant_id`, no `user_id`, no RLS. They are
-> owned by the global **`identity_id`** and shared across every municipality the person uses. An HM
+> owned by the global **`identity_id`** and shared across every municipality the person uses.
+> Since migration **0093**, a discovered vessel can have a null owner identity; insurance stays identity-owned. An HM
 > sees them ONLY through a **usage link** — a vessel/policy referenced by an application/permit or an explicit vessel registration at
 > the HM's tenant (`ListVesselsUsedAtTenant` / `…ForIdentity` + the insurance variant, rooted in the
 > RLS-scoped `permit_applications`/`permits`). There is NO `tenant_id` backstop: every HM read MUST
@@ -3065,17 +3066,24 @@ the Phase 1b HM reads; the Phase 2 configurator).
   swing-circle section. Vessels being global means a boater's vessel is reusable across every
   municipality they apply at.
 
-### Add a customer's vessel (issue #14; migration 0092)
+### Add a vessel for a customer or unknown owner (issue #14; migrations 0092–0093)
 
 - **Web:** `/admin/vessels` has **Add vessel** → `/admin/vessels/new` (`vessels/AdminVesselCreate`).
-  Choose an active existing customer using `people/CustomerPicker`, then reuse `account/VesselForm`.
+  Choose an active existing customer using `people/CustomerPicker`, or select **Owner unknown**, then reuse `account/VesselForm`.
   Save returns to the list, where the vessel links to its existing admin detail page.
   Changing customers clears the vessel form and insurance selection. Creating customers is outside this flow.
-- **API:** `POST /admin/vessels` takes `AdminVesselInput` (`VesselInput` plus `customerUserId`, the membership HERE).
-  Requires a tenant admin and CSRF. `vessels.CreateForCustomer` resolves the active membership with RLS,
+- **API:** `POST /admin/vessels` takes `AdminVesselInput` (`VesselInput` plus either `customerUserId`, the membership HERE, or explicit `ownerUnknown: true`).
+  Requires a tenant admin and CSRF. `vessels.CreateForAdmin` resolves the active membership with RLS,
   validates the current town's active type, and uses the same `createTx`/`validateWrite` as personal creation.
   The customer owns the global vessel. No application, permit, charge, invoice or welcome email is created.
   Invalid fields return `ErrorResponse {message, field}`. Document references must belong to the owner on personal writes too.
+- **Unknown owners (0093):** `vessels.identity_id` is nullable; no identity or placeholder person is created.
+  `AdminVessel.userId` is null; owner email is empty and owner membership/name are null. Lists and detail use LEFT JOIN identities.
+  The town registration remains mandatory for staff visibility. Personal account reads/writes reject the null owner.
+  Discovery skips owner-document and insurance requirements, and rejects supplied references. Other vessel requirements still apply.
+  Staff can add private photos; single/batch uploads and share edits refuse owner sharing on the server.
+  The timeline remains readable; the composer and photo-share toggles are hidden. No owner email or thread is created.
+  Owner assignment after discovery is not part of this change. Rollback 0093 refuses while null owners exist; never fabricate owners or delete records to roll back.
 - **Visibility:** `tenant_vessel_registrations` has `(tenant_id, vessel_id)` as its primary key and forced RLS.
   The `tenant_vessel_usage` view combines application references and explicit registrations with
   **`security_invoker=true`**. Every underlying read applies the caller's RLS, including when the view owner is a superuser.

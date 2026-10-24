@@ -13,22 +13,26 @@ import (
 
 var ErrCustomerUnavailable = errors.New("Choose an active customer at this municipality.")
 
-// CreateForCustomer atomically creates the customer's vessel, its explicit town registration,
+// CreateForAdmin creates a vessel for an active customer, or with an unknown owner when memberID is nil.
+// It atomically writes the vessel, its explicit town registration,
 // the staff audit row and live activity. A membership from another town never resolves through RLS.
-func (s *Service) CreateForCustomer(ctx context.Context, tid, memberID uuid.UUID, actor Actor, in VesselWrite) (TenantVessel, error) {
+func (s *Service) CreateForAdmin(ctx context.Context, tid uuid.UUID, memberID *uuid.UUID, actor Actor, in VesselWrite) (TenantVessel, error) {
 	var out TenantVessel
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		customer, err := q.GetUserByID(ctx, memberID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrCustomerUnavailable
+		owner := uuid.Nil
+		if memberID != nil {
+			customer, err := q.GetUserByID(ctx, *memberID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrCustomerUnavailable
+			}
+			if err != nil {
+				return err
+			}
+			if customer.Status != "active" || customer.IdentityID == uuid.Nil {
+				return ErrCustomerUnavailable
+			}
+			owner = customer.IdentityID
 		}
-		if err != nil {
-			return err
-		}
-		if customer.Status != "active" || customer.IdentityID == uuid.Nil {
-			return ErrCustomerUnavailable
-		}
-		owner := customer.IdentityID
 		// The active catalog is town-scoped. Inactive types remain readable for old vessels only.
 		vt, err := q.GetVesselType(ctx, in.VesselTypeID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -40,7 +44,7 @@ func (s *Service) CreateForCustomer(ctx context.Context, tid, memberID uuid.UUID
 		if !vt.Active {
 			return ErrVesselTypeUnknown
 		}
-		if in.InsurancePolicyID != nil {
+		if memberID != nil && in.InsurancePolicyID != nil {
 			// Staff can select only policies already visible here, never the customer's private fleet elsewhere.
 			visible, err := q.ListInsuranceUsedAtTenantForIdentity(ctx, owner)
 			if err != nil {
@@ -61,7 +65,7 @@ func (s *Service) CreateForCustomer(ctx context.Context, tid, memberID uuid.UUID
 			return err
 		}
 		for _, f := range schema {
-			if f.Type != "document" {
+			if memberID == nil || f.Type != "document" {
 				continue
 			}
 			for _, ref := range fields.DocumentIDs(in.FieldValues[f.Key]) {
@@ -93,7 +97,11 @@ func (s *Service) CreateForCustomer(ctx context.Context, tid, memberID uuid.UUID
 		if err != nil {
 			return err
 		}
-		return s.auditVessel(ctx, q, tid, actor, out, "vessel.create", "vessel.added", "added the vessel "+in.Name+" for "+strOr(out.OwnerName, out.OwnerEmail),
+		sentence := "added the vessel " + in.Name + " (owner unknown)"
+		if memberID != nil {
+			sentence = "added the vessel " + in.Name + " for " + strOr(out.OwnerName, out.OwnerEmail)
+		}
+		return s.auditVessel(ctx, q, tid, actor, out, "vessel.create", "vessel.added", sentence,
 			map[string]any{"vesselId": id, "customerUserId": memberID, "type": out.TypeName, "lengthFt": in.LengthFt})
 	})
 	return out, err

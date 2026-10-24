@@ -18,9 +18,9 @@ const power: VesselType = { id: "power", name: "Powerboat", slug: "powerboat", i
   { key: "captain", label: "Captain", type: "text", show: "commercial", requirement: "required_to_submit" },
 ] };
 const saved = { id: "v14", userId: "owner-identity", ownerMemberId: "jane", ownerName: "Jane Owner", ownerEmail: "jane@test.local", vesselTypeId: "kayak", typeName: "Kayak", name: "Counter Kayak", lengthFt: 12, commercial: false, fieldValues: {} };
-function setup(types: VesselType[] = [kayak, power]) {
+function setup(types: VesselType[] = [kayak, power], people = customers) {
   server.use(
-    http.get("*/api/v1/admin/users", () => HttpResponse.json(customers)),
+    http.get("*/api/v1/admin/users", () => HttpResponse.json(people)),
     http.get("*/api/v1/vessel-types", () => HttpResponse.json(types)),
     http.get("*/api/v1/admin/users/:id/insurance", ({ params }) => HttpResponse.json(params.id === "jane" ? [{ id: "jane-policy", insuredName: "Jane's policy" }] : [])),
     http.get("*/api/v1/admin/vessels", () => HttpResponse.json([saved])),
@@ -153,4 +153,45 @@ describe("Add vessel for an existing customer", () => {
     await user.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("textbox", { name: "Search customers" })).toBeInTheDocument();
   });
+});
+
+it("records an unknown owner without customer insurance or personal document uploads", async () => {
+  let posted: Record<string, unknown> | undefined;
+  let policyRequests = 0;
+  server.use(
+    http.get("*/api/v1/admin/users/:id/insurance", () => { policyRequests++; return HttpResponse.json([]); }),
+    http.post("*/api/v1/admin/vessels", async ({ request }) => { posted = await request.json() as Record<string, unknown>; return HttpResponse.json({ ...saved, userId: null, ownerEmail: "", ownerName: null, ownerMemberId: null }); }),
+  );
+  const discoveryType: VesselType = { ...kayak, insuranceShow: "always", insuranceRequired: "required", fields: [
+    { key: "owner_doc", label: "Owner document", type: "document", show: "always", requirement: "required_to_submit" },
+  ] };
+  const { user } = setup([discoveryType]);
+  await user.click(await screen.findByRole("button", { name: "Owner unknown" }));
+  expect(screen.queryByRole("textbox", { name: "Search customers" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText(/Owner document/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("combobox", { name: "Insurance policy" })).not.toBeInTheDocument();
+  await user.type(screen.getByLabelText("Name", { exact: true }), "Discovered kayak");
+  await user.type(screen.getByLabelText(/Length \(ft\)/), "12");
+  await user.click(screen.getByRole("button", { name: "Save vessel" }));
+  await screen.findByRole("heading", { name: "All vessels" });
+  expect(posted).toMatchObject({ ownerUnknown: true, name: "Discovered kayak", lengthFt: 12, insurancePolicyId: null, fieldValues: {} });
+  expect(posted).not.toHaveProperty("customerUserId");
+  expect(policyRequests).toBe(0);
+});
+
+it("clears the unknown-owner draft before choosing a customer", async () => {
+  const { user } = setup();
+  await user.click(await screen.findByRole("button", { name: "Owner unknown" }));
+  await user.type(screen.getByLabelText("Name", { exact: true }), "Unsaved discovery");
+  await user.click(screen.getByRole("button", { name: "Choose customer instead" }));
+  await choose(user);
+  expect(screen.getByLabelText("Name", { exact: true })).toHaveValue("");
+});
+
+it("allows an unknown owner when the town has no customers", async () => {
+  const { user } = setup([kayak], []);
+  await screen.findByText("There are no active customers at this municipality.");
+  const button = screen.getByRole("button", { name: "Owner unknown" });
+  await user.click(button);
+  expect(await screen.findByRole("button", { name: "Save vessel" })).toBeInTheDocument();
 });

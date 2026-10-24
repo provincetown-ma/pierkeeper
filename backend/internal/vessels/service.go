@@ -119,8 +119,7 @@ func toPgUUID(p *uuid.UUID) pgtype.UUID {
 }
 
 // pgUUID wraps a (valid) uuid for queries whose param maps to a nullable column (identity_id on
-// users etc.). The vessels/insurance identity_id columns are NOT NULL but the gen params model
-// them as pgtype.UUID where they ride alongside other nullable identity references.
+// users and vessels). Insurance policies keep a required identity_id.
 func pgUUID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
 func fromPgUUID(u pgtype.UUID) *uuid.UUID {
@@ -240,7 +239,7 @@ func (s *Service) typeSchemaForVessel(ctx context.Context, q *gen.Queries, vesse
 // ListMine returns the identity's vessels (global; the denormalized type name needs no tenant
 // context). Reads on the plain pool — vessels carry no RLS.
 func (s *Service) ListMine(ctx context.Context, identityID uuid.UUID) ([]Vessel, error) {
-	rows, err := s.store.Queries().ListVesselsByIdentity(ctx, identityID)
+	rows, err := s.store.Queries().ListVesselsByIdentity(ctx, pgUUID(identityID))
 	if err != nil {
 		return nil, err
 	}
@@ -260,7 +259,7 @@ func (s *Service) ListMine(ctx context.Context, identityID uuid.UUID) ([]Vessel,
 // TenantVessel is a vessel with its owner, for the HM all-vessels table and the vessel page.
 type TenantVessel struct {
 	ID                uuid.UUID
-	IdentityID        uuid.UUID
+	IdentityID        *uuid.UUID
 	OwnerEmail        string
 	OwnerName         *string
 	OwnerMemberID     *uuid.UUID // the owner's membership at this municipality, nil for a non-member
@@ -287,7 +286,7 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 		}
 		for _, r := range rows {
 			out = append(out, TenantVessel{
-				ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+				ID: r.ID, IdentityID: fromPgUUID(r.IdentityID), OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
 				OwnerMemberID: fromPgUUID(r.OwnerMemberID),
 				VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 				LengthFt: r.LengthFt, Commercial: r.Commercial,
@@ -304,7 +303,7 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 // tenantVesselFromRow maps the single-vessel harbormaster read.
 func tenantVesselFromRow(r gen.GetVesselForTenantRow) TenantVessel {
 	return TenantVessel{
-		ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+		ID: r.ID, IdentityID: fromPgUUID(r.IdentityID), OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
 		OwnerMemberID: fromPgUUID(r.OwnerMemberID),
 		VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 		LengthFt: r.LengthFt, Commercial: r.Commercial,
@@ -351,7 +350,7 @@ func (s *Service) tenantVessel(ctx context.Context, q *gen.Queries, vesselID uui
 func (s *Service) ListForUser(ctx context.Context, tid, identityID uuid.UUID) ([]Vessel, error) {
 	var out []Vessel
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, e := q.ListVesselsUsedAtTenantForIdentity(ctx, identityID)
+		rows, e := q.ListVesselsUsedAtTenantForIdentity(ctx, pgUUID(identityID))
 		if e != nil {
 			return e
 		}
@@ -380,7 +379,7 @@ func (s *Service) Get(ctx context.Context, identityID, id uuid.UUID) (Vessel, er
 	if err != nil {
 		return Vessel{}, err
 	}
-	if r.IdentityID != identityID {
+	if !r.IdentityID.Valid || uuid.UUID(r.IdentityID.Bytes) != identityID {
 		return Vessel{}, ErrNotOwner
 	}
 	if r.RemovedAt.Valid {
@@ -402,6 +401,20 @@ func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, identityID
 	schema, vt, err := svc.typeSchemaForVessel(ctx, q, in.VesselTypeID)
 	if err != nil {
 		return nil, VesselType{}, err
+	}
+	if identityID == uuid.Nil {
+		if in.InsurancePolicyID != nil {
+			return nil, VesselType{}, &ValidationError{Field: "insurance", Message: "An owner is needed before you can link insurance."}
+		}
+		vt.InsuranceShow = "never"
+		for i := range schema {
+			if schema[i].Type == "document" {
+				if len(fields.DocumentIDs(in.FieldValues[schema[i].Key])) > 0 {
+					return nil, VesselType{}, &ValidationError{Field: "field." + schema[i].Key, Message: "An owner is needed before you can link documents."}
+				}
+				schema[i].Show = "never"
+			}
+		}
 	}
 	var polStr *string
 	if in.InsurancePolicyID != nil {
@@ -471,8 +484,12 @@ func (s *Service) createTx(ctx context.Context, q *gen.Queries, identityID, orig
 	if err != nil {
 		return uuid.Nil, err
 	}
+	owner := pgUUID(identityID)
+	if identityID == uuid.Nil {
+		owner.Valid = false
+	}
 	return q.CreateVessel(ctx, gen.CreateVesselParams{
-		IdentityID: identityID, OriginTenantID: originTenant, VesselTypeID: in.VesselTypeID,
+		IdentityID: owner, OriginTenantID: originTenant, VesselTypeID: in.VesselTypeID,
 		VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
 		Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
 		InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
@@ -490,7 +507,7 @@ func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in Vesse
 		}
 		return err
 	}
-	if v.IdentityID != identityID {
+	if !v.IdentityID.Valid || uuid.UUID(v.IdentityID.Bytes) != identityID {
 		return ErrNotOwner
 	}
 	if v.RemovedAt.Valid {
@@ -505,7 +522,7 @@ func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in Vesse
 			VesselTypeID: in.VesselTypeID, VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
 			Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
 			InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
-			ID: id, IdentityID: identityID,
+			ID: id, IdentityID: pgUUID(identityID),
 		})
 	})
 }
@@ -513,7 +530,7 @@ func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in Vesse
 // Delete is a soft remove: the vessel leaves the owner's account; every harbormaster read
 // still shows it with RemovedAt. 0 rows (already removed) → ErrRemoved.
 func (s *Service) Delete(ctx context.Context, identityID, id uuid.UUID) error {
-	n, err := s.store.Queries().RemoveVessel(ctx, gen.RemoveVesselParams{ID: id, IdentityID: identityID})
+	n, err := s.store.Queries().RemoveVessel(ctx, gen.RemoveVesselParams{ID: id, IdentityID: pgUUID(identityID)})
 	if err != nil {
 		return err
 	}

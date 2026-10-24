@@ -86,7 +86,7 @@ RETURNING id
 `
 
 type CreateVesselParams struct {
-	IdentityID        uuid.UUID   `json:"identity_id"`
+	IdentityID        pgtype.UUID `json:"identity_id"`
 	OriginTenantID    uuid.UUID   `json:"origin_tenant_id"`
 	VesselTypeID      uuid.UUID   `json:"vessel_type_id"`
 	VesselTypeName    string      `json:"vessel_type_name"`
@@ -200,7 +200,7 @@ FROM vessels WHERE id = $1
 
 type GetVesselRow struct {
 	ID                uuid.UUID          `json:"id"`
-	IdentityID        uuid.UUID          `json:"identity_id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	OriginTenantID    uuid.UUID          `json:"origin_tenant_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	VesselTypeName    string             `json:"vessel_type_name"`
@@ -285,13 +285,13 @@ FROM vessels v WHERE v.id = $1 AND v.identity_id = $2 AND v.removed_at IS NULL
 `
 
 type GetVesselForIdentityParams struct {
-	ID         uuid.UUID `json:"id"`
-	IdentityID uuid.UUID `json:"identity_id"`
+	ID         uuid.UUID   `json:"id"`
+	IdentityID pgtype.UUID `json:"identity_id"`
 }
 
 type GetVesselForIdentityRow struct {
 	ID                uuid.UUID          `json:"id"`
-	IdentityID        uuid.UUID          `json:"identity_id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	TypeName          string             `json:"type_name"`
 	Name              string             `json:"name"`
@@ -842,7 +842,7 @@ type ListVesselsByIdentityRow struct {
 // reads scope by identity_id and use the denormalized vessel_type_name/slug (so they never join
 // the RLS-scoped vessel_types). An HM sees them ONLY through the usage-link reads below, rooted
 // in the tenant-scoped permit_applications/permits — never a tenant_id on vessels.
-func (q *Queries) ListVesselsByIdentity(ctx context.Context, identityID uuid.UUID) ([]ListVesselsByIdentityRow, error) {
+func (q *Queries) ListVesselsByIdentity(ctx context.Context, identityID pgtype.UUID) ([]ListVesselsByIdentityRow, error) {
 	rows, err := q.db.Query(ctx, listVesselsByIdentity, identityID)
 	if err != nil {
 		return nil, err
@@ -878,10 +878,10 @@ const listVesselsUsedAtTenant = `-- name: ListVesselsUsedAtTenant :many
 SELECT DISTINCT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name,
        v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at,
        v.hero_photo_id, v.removed_at,
-       i.email AS owner_email, i.display_name AS owner_name,
+       COALESCE(i.email, '')::text AS owner_email, i.display_name AS owner_name,
        u.id AS owner_member_id
 FROM vessels v
-JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identities i ON i.id = v.identity_id
 LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.id IN (
   SELECT vessel_id FROM tenant_vessel_usage
@@ -891,7 +891,7 @@ ORDER BY owner_name
 
 type ListVesselsUsedAtTenantRow struct {
 	ID                uuid.UUID          `json:"id"`
-	IdentityID        uuid.UUID          `json:"identity_id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	TypeName          string             `json:"type_name"`
 	Name              string             `json:"name"`
@@ -972,7 +972,7 @@ type ListVesselsUsedAtTenantForIdentityRow struct {
 }
 
 // The same usage root, narrowed to one identity (the HM viewing a specific user's vessels).
-func (q *Queries) ListVesselsUsedAtTenantForIdentity(ctx context.Context, identityID uuid.UUID) ([]ListVesselsUsedAtTenantForIdentityRow, error) {
+func (q *Queries) ListVesselsUsedAtTenantForIdentity(ctx context.Context, identityID pgtype.UUID) ([]ListVesselsUsedAtTenantForIdentityRow, error) {
 	rows, err := q.db.Query(ctx, listVesselsUsedAtTenantForIdentity, identityID)
 	if err != nil {
 		return nil, err
@@ -1084,7 +1084,7 @@ type UpdateVesselParams struct {
 	InsurancePolicyID pgtype.UUID `json:"insurance_policy_id"`
 	FieldValues       []byte      `json:"field_values"`
 	ID                uuid.UUID   `json:"id"`
-	IdentityID        uuid.UUID   `json:"identity_id"`
+	IdentityID        pgtype.UUID `json:"identity_id"`
 }
 
 func (q *Queries) UpdateVessel(ctx context.Context, arg UpdateVesselParams) error {

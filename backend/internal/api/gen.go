@@ -2528,10 +2528,12 @@ type AdminVessel struct {
 	OwnerName     *string             `json:"ownerName,omitempty"`
 
 	// RemovedAt set when the owner removed the vessel
-	RemovedAt    *time.Time         `json:"removedAt,omitempty"`
-	TypeName     string             `json:"typeName"`
-	UserId       openapi_types.UUID `json:"userId"`
-	VesselTypeId openapi_types.UUID `json:"vesselTypeId"`
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
+	TypeName  string     `json:"typeName"`
+
+	// UserId The owner identity, or null when the owner is unknown.
+	UserId       *openapi_types.UUID `json:"userId"`
+	VesselTypeId openapi_types.UUID  `json:"vesselTypeId"`
 }
 
 // AdminVesselInput defines model for AdminVesselInput.
@@ -2539,12 +2541,15 @@ type AdminVesselInput struct {
 	Commercial bool `json:"commercial"`
 
 	// CustomerUserId An active customer's membership at this municipality.
-	CustomerUserId    openapi_types.UUID      `json:"customerUserId"`
+	CustomerUserId    *openapi_types.UUID     `json:"customerUserId,omitempty"`
 	FieldValues       *map[string]interface{} `json:"fieldValues,omitempty"`
 	InsurancePolicyId *openapi_types.UUID     `json:"insurancePolicyId,omitempty"`
 	LengthFt          float32                 `json:"lengthFt"`
 	Name              *string                 `json:"name,omitempty"`
-	VesselTypeId      openapi_types.UUID      `json:"vesselTypeId"`
+
+	// OwnerUnknown Record a discovered vessel without an owner. Insurance and owner documents cannot be supplied.
+	OwnerUnknown *bool              `json:"ownerUnknown,omitempty"`
+	VesselTypeId openapi_types.UUID `json:"vesselTypeId"`
 }
 
 // AdminVesselMessageInput defines model for AdminVesselMessageInput.

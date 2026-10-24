@@ -150,7 +150,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
                     {adminVessel.ownerName || adminVessel.ownerEmail}
                   </Link>
                 ) : (
-                  <span>{adminVessel.ownerName || adminVessel.ownerEmail}</span>
+                  <span>{adminVessel.ownerName || adminVessel.ownerEmail || "Unknown"}</span>
                 )}
               </div>
             )}
@@ -162,7 +162,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
           </div>
         </div>
 
-        <VesselConversation vesselId={id} mode={mode} onPhotosChanged={() => setPhotosKey((k) => k + 1)} />
+        <VesselConversation vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId} onPhotosChanged={() => setPhotosKey((k) => k + 1)} />
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-slate-800">Details</h2>
@@ -211,7 +211,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
 
         <section className="space-y-3">
           <h2 className="text-lg font-semibold text-slate-800">Photos</h2>
-          <VesselPhotos key={photosKey} vesselId={id} mode={mode} onChanged={() => void load()} />
+          <VesselPhotos key={photosKey} vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId} onChanged={() => void load()} />
         </section>
 
         {!asAdmin && (

@@ -2999,7 +2999,7 @@ components:
       required: [id, userId, ownerEmail, vesselTypeId, typeName, name, lengthFt, commercial, fieldValues]
       properties:
         id: { type: string, format: uuid }
-        userId: { type: string, format: uuid }
+        userId: { type: string, format: uuid, nullable: true, description: "The owner identity, or null when the owner is unknown." }
         ownerEmail: { type: string }
         ownerName: { type: string, nullable: true }
         vesselTypeId: { type: string, format: uuid }
@@ -3161,9 +3161,10 @@ components:
       allOf:
         - $ref: "#/components/schemas/VesselInput"
         - type: object
-          required: [customerUserId]
+          description: "Choose an active existing customer, or explicitly set ownerUnknown to true. These options are mutually exclusive."
           properties:
             customerUserId: { type: string, format: uuid, description: "An active customer's membership at this municipality." }
+            ownerUnknown: { type: boolean, description: "Record a discovered vessel without an owner. Insurance and owner documents cannot be supplied." }
     VesselInput:
       type: object
       required: [vesselTypeId, lengthFt, commercial]

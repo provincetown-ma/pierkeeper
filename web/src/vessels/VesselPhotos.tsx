@@ -37,17 +37,19 @@ function canEdit(p: VesselPhoto, mode: VesselMode): boolean {
 export function VesselPhotos({
   vesselId,
   mode,
+  ownerUnknown = false,
   onChanged,
 }: {
   vesselId: string;
   mode: VesselMode;
+  ownerUnknown?: boolean;
   onChanged: () => void;
 }) {
   const flash = useFlash();
   const [photos, setPhotos] = useState<VesselPhoto[] | null>(null);
   const [open, setOpen] = useState<VesselPhoto | null>(null);
   const [caption, setCaption] = useState("");
-  const [shared, setShared] = useState(true);
+  const [shared, setShared] = useState(!ownerUnknown);
   const [uploading, setUploading] = useState<{ done: number; total: number } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [editCaption, setEditCaption] = useState("");
@@ -84,7 +86,7 @@ export function VesselPhotos({
         // Several photos go up in batches: one conversation entry and one owner email per batch.
         for (let i = 0; i < files.length; i += BATCH_MAX) {
           setUploading({ done: i, total: files.length });
-          const up = await uploadAdminVesselPhotos(vesselId, files.slice(i, i + BATCH_MAX), { caption, shared });
+          const up = await uploadAdminVesselPhotos(vesselId, files.slice(i, i + BATCH_MAX), { caption, shared: !ownerUnknown && shared });
           if (!up.ok) {
             setUploadError(up.message);
             return;
@@ -93,7 +95,7 @@ export function VesselPhotos({
       } else {
         for (let i = 0; i < files.length; i++) {
           setUploading({ done: i, total: files.length });
-          const up = await uploadVesselPhoto(mode, vesselId, files[i], { caption, shared });
+          const up = await uploadVesselPhoto(mode, vesselId, files[i], { caption, shared: !ownerUnknown && shared });
           if (!up.ok) {
             setUploadError(up.message);
             return;
@@ -181,12 +183,13 @@ export function VesselPhotos({
             <input type="file" accept={ACCEPT} multiple onChange={(e) => void upload(e)} disabled={uploading !== null} aria-label="Add photos" />
           </label>
         </div>
-        {mode === "admin" && (
+        {mode === "admin" && !ownerUnknown && (
           <label className="flex items-center gap-2 text-sm text-slate-700">
             <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
             Share these with the owner
           </label>
         )}
+        {ownerUnknown && <p className="text-sm text-slate-500">Photos stay private to this municipality while the owner is unknown.</p>}
         <p className="text-xs text-slate-400">JPEG or PNG, up to 20 MB each.</p>
         {uploading && (
           <p className="text-sm text-slate-500" role="status">
@@ -262,7 +265,7 @@ export function VesselPhotos({
                   Make profile photo
                 </Button>
               ))}
-            {mode === "admin" && canEdit(open, mode) && (
+            {mode === "admin" && !ownerUnknown && canEdit(open, mode) && (
               <label className="flex items-center gap-2 text-sm text-slate-700">
                 <input type="checkbox" checked={open.sharedWithOwner} onChange={(e) => void shareWith(e.target.checked)} />
                 Share with the owner

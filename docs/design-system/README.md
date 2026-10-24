@@ -85,6 +85,10 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 The Vessels page uses a brand-colored **Add vessel** link above the search box.
 `/admin/vessels/new` uses PageShell with **All vessels** back navigation and one centered form.
 Choose an existing customer with CustomerSearch. A white card names the selected customer and offers **Change customer**.
+The **Owner unknown** secondary button sits below customer search. It opens the same form without a customer.
+The selected state says **Owner unknown**, explains the owner-document and insurance limits, and offers **Choose customer instead**.
+Switching clears the draft. The list and detail label unknown ownership explicitly; the timeline stays visible without a message composer.
+The photo gallery explains town-only visibility and omits sharing controls for unknown owners.
 The shared VesselForm supplies type-dependent fields, field errors, document uploads, insurance selection, Save vessel and Cancel.
 In the Management Panel, insurance controls refer to the selected customer. No personal account links appear.
 Save returns to the list and shows the new vessel. Loading and missing-setup states remain inline, with retry after a load failure.

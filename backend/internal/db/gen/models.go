@@ -720,7 +720,7 @@ type Vessel struct {
 	FieldValues       []byte             `json:"field_values"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
-	IdentityID        uuid.UUID          `json:"identity_id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	VesselTypeName    string             `json:"vessel_type_name"`
 	VesselTypeSlug    string             `json:"vessel_type_slug"`
 	RemovedAt         pgtype.Timestamptz `json:"removed_at"`

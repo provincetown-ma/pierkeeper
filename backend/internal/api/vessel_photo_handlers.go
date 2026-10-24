@@ -45,6 +45,8 @@ func photoRefusal(err error) (status int, msg, field string, ok bool) {
 		return 403, "This vessel is not yours.", "", true
 	case errors.Is(err, vessels.ErrRemoved), errors.Is(err, vessels.ErrNotFound), errors.Is(err, vessels.ErrPhotoNotFound):
 		return 404, "Not found.", "", true
+	case errors.Is(err, vessels.ErrOwnerUnknown):
+		return 400, err.Error(), "sharedWithOwner", true
 	case errors.Is(err, vessels.ErrPhotoNotYours):
 		return 403, "Only the person who added this photo can change it.", "", true
 	case errors.Is(err, vessels.ErrPhotoTooLarge):
