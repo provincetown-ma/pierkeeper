@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { buildTree, childrenOf, countsUnder, filterableTraits, heldUnder, pathLabel, pathTo, unitMatches, unitOpen } from "./tree";
+import { buildTree, canShareLocation, childrenOf, countsUnder, effectiveGps, filterableTraits, gpsMissing, gpsText, heldUnder, ownPoint, pathLabel, pathTo, unitMatches, unitOpen } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
   return {
     parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true,
-    traits: {}, openCount: 0, totalCount: 0, ...p,
+    traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, ...p,
   };
 }
 
@@ -102,5 +102,69 @@ describe("inventory tree helpers", () => {
     expect(heldUnder(held, "r1")).toBe(1);
     expect(heldUnder(held, "s2")).toBe(1);
     expect(heldUnder(held, "r2")).toBe(0);
+  });
+});
+
+
+describe("inventory GPS inheritance", () => {
+  const pt = (lng: number, lat: number) => ({ type: "Point", coordinates: [lng, lat] });
+  // A kayak location that shares one point with its spots; and a floating dock whose slips
+  // each carry their own point.
+  const g: InventoryNode[] = [
+    node({ id: "root", kind: "group", name: "Kayak racks" }),
+    node({ id: "wash", parentId: "root", kind: "group", name: "Washington Ave", geom: pt(-70.18, 42.05), markerPoint: [-70.18, 42.05], sharesLocation: true }),
+    node({ id: "k1", parentId: "wash", name: "001" }),
+    node({ id: "k2", parentId: "wash", name: "002" }),
+    node({ id: "gos", parentId: "root", kind: "group", name: "Gosnold St" }),
+    node({ id: "k50", parentId: "gos", name: "050" }),
+    node({ id: "dock", kind: "group", rootId: "dock", name: "Floating docks" }),
+    node({ id: "n1", parentId: "dock", rootId: "dock", name: "N. Floating 1", geom: pt(-70.1, 42.0), markerPoint: [-70.1, 42.0] }),
+    // a group with no own shape but a placed slip: located via its descendant.
+    node({ id: "grp", parentId: "dock", rootId: "dock", kind: "group", name: "N. Floating", markerPoint: [-70.1, 42.0] }),
+    node({ id: "n2", parentId: "grp", rootId: "dock", name: "N. Floating 2", geom: pt(-70.1, 42.0), markerPoint: [-70.1, 42.0] }),
+  ];
+
+  it("ownPoint is only from the node's own shape, not a derived marker", () => {
+    expect(ownPoint(g.find((n) => n.id === "n1")!)).toEqual([-70.1, 42.0]);
+    expect(ownPoint(g.find((n) => n.id === "grp")!)).toBeNull(); // markerPoint but no own geom
+    expect(ownPoint(g.find((n) => n.id === "k1")!)).toBeNull();
+  });
+
+  it("a spot inherits its sharing location's point", () => {
+    const eff = effectiveGps(g.find((n) => n.id === "k1")!, g);
+    expect(eff).toMatchObject({ source: "inherited", fromName: "Washington Ave", point: [-70.18, 42.05] });
+  });
+
+  it("a spot with its own point uses it, not an inherited one", () => {
+    expect(effectiveGps(g.find((n) => n.id === "n1")!, g)).toMatchObject({ source: "own" });
+  });
+
+  it("a spot under a non-sharing location has no GPS", () => {
+    expect(effectiveGps(g.find((n) => n.id === "k50")!, g)).toBeNull();
+  });
+
+  it("gpsMissing: units nag only when they have no effective GPS", () => {
+    expect(gpsMissing(g.find((n) => n.id === "k1")!, g)).toBe(false); // inherits
+    expect(gpsMissing(g.find((n) => n.id === "k50")!, g)).toBe(true); // nothing
+    expect(gpsMissing(g.find((n) => n.id === "n1")!, g)).toBe(false); // own
+  });
+
+  it("gpsMissing: a group nags only when nothing under it is placed and it inherits none", () => {
+    expect(gpsMissing(g.find((n) => n.id === "wash")!, g)).toBe(false); // own point
+    expect(gpsMissing(g.find((n) => n.id === "gos")!, g)).toBe(true); // empty location
+    expect(gpsMissing(g.find((n) => n.id === "grp")!, g)).toBe(false); // slip placed within
+  });
+
+  it("canShareLocation needs a group with its own point", () => {
+    expect(canShareLocation(g.find((n) => n.id === "wash")!)).toBe(true);
+    expect(canShareLocation(g.find((n) => n.id === "gos")!)).toBe(false); // no point
+    expect(canShareLocation(g.find((n) => n.id === "n1")!)).toBe(false); // a unit
+  });
+
+  it("gpsText reads lat, lng and names an inherited source", () => {
+    expect(gpsText(g.find((n) => n.id === "wash")!, g)).toEqual({ text: "42.0500, -70.1800", note: undefined });
+    expect(gpsText(g.find((n) => n.id === "k1")!, g)).toEqual({ text: "42.0500, -70.1800", note: "inherited from Washington Ave" });
+    expect(gpsText(g.find((n) => n.id === "k50")!, g)).toEqual({ text: "No location yet" });
+    expect(gpsText(g.find((n) => n.id === "grp")!, g)).toEqual({ text: "42.0000, -70.1000", note: "from the places within" });
   });
 });

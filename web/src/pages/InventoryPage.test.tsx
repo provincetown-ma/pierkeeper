@@ -8,7 +8,7 @@ import { server, loggedOutMeHandler } from "../test/server";
 type PublicInventory = components["schemas"]["PublicInventory"];
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
-  return { parentId: "lot", rootId: "lot", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
+  return { parentId: "lot", rootId: "lot", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, ...p };
 }
 
 // Ryder St. lot → North row (P1 open, P2 taken) and South row (P3 open). Residents may park in

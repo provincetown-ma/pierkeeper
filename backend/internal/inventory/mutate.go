@@ -77,6 +77,7 @@ type UpdateInput struct {
 	ClearGeom bool
 	Traits    *map[string]any
 	Active    *bool
+	SharesLocation *bool // a group shares its own point with the places beneath it
 	ParentID  *uuid.UUID
 }
 
@@ -556,13 +557,23 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 				return invalid("active", "Restore its parent first.")
 			}
 		}
+		// Sharing a location: a group hands its own point to every place beneath it. Only a
+		// group that has its own shape can share it; turning sharing off is always allowed.
+		if in.SharesLocation != nil && *in.SharesLocation {
+			if cur.Kind != KindGroup {
+				return invalid("sharesLocation", "Only a location can share its GPS with the places inside it.")
+			}
+			if cur.GeomJson == "" {
+				return invalid("sharesLocation", "Give this location a point on the map first, then share it.")
+			}
+		}
 		var pos *int32
 		if in.Position != nil {
 			p := int32(*in.Position)
 			pos = &p
 		}
 		if err := q.UpdateInventoryNode(ctx, gen.UpdateInventoryNodeParams{
-			ID: id, Name: in.Name, Code: in.Code, Slug: in.Slug, Position: pos, Active: in.Active, Traits: traits,
+			ID: id, Name: in.Name, Code: in.Code, Slug: in.Slug, Position: pos, Active: in.Active, SharesLocation: in.SharesLocation, Traits: traits,
 			ClearGeom: in.ClearGeom, Geom: geom,
 		}); err != nil {
 			if in.Slug != nil {
@@ -574,7 +585,7 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 			return err
 		}
 		detail := map[string]any{"id": id, "name": in.Name, "code": in.Code, "slug": in.Slug, "position": in.Position, "active": in.Active,
-			"traits": in.Traits, "parentId": in.ParentID, "clearGeom": in.ClearGeom, "geomChanged": geom != nil}
+			"traits": in.Traits, "parentId": in.ParentID, "clearGeom": in.ClearGeom, "geomChanged": geom != nil, "sharesLocation": in.SharesLocation}
 		if err := audit(ctx, q, tid, actor, "inventory.node.update", detail); err != nil {
 			return err
 		}
