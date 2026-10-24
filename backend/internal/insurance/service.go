@@ -89,7 +89,7 @@ func (s *Service) Extract(ctx context.Context, identityID uuid.UUID, up Upload) 
 	res := Result{DocumentID: doc.ID}
 
 	pctx, cancel := context.WithTimeout(ctx, prepareTimeout)
-	modelBytes, trimmed, prepErr := PrepareForModel(pctx, up.Bytes, ct)
+	modelBytes, trimmed, prepErr := safePrepare(pctx, up.Bytes, ct)
 	cancel()
 	if prepErr != nil {
 		s.finish(ctx, rowID, &doc.ID, "failed", Usage{}, 0, prepErr)
@@ -110,6 +110,24 @@ func (s *Service) Extract(ctx context.Context, identityID uuid.UUID, up Upload) 
 		res.Draft.Notes = append(res.Draft.Notes, fmt.Sprintf("Only the first %d pages were read.", MaxPages))
 	}
 	return res, nil
+}
+
+// prepareHook replaces PrepareForModel in tests only. It is nil in production.
+var prepareHook func(ctx context.Context, data []byte, contentType string) ([]byte, bool, error)
+
+// safePrepare calls PrepareForModel. A panic inside the PDF library becomes ErrUnreadable,
+// so the caller finishes the reserved row as failed.
+func safePrepare(ctx context.Context, data []byte, ct string) (out []byte, trimmed bool, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			out, trimmed = nil, false
+			err = fmt.Errorf("%w: pdf library panic", ErrUnreadable)
+		}
+	}()
+	if prepareHook != nil {
+		return prepareHook(ctx, data, ct)
+	}
+	return PrepareForModel(ctx, data, ct)
 }
 
 // detectType names the file from its bytes. The type the browser declared is not trusted.
@@ -137,6 +155,11 @@ func (s *Service) reserve(ctx context.Context, identityID uuid.UUID) (uuid.UUID,
 	var id uuid.UUID
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
 		if err := q.LockInsuranceExtractions(ctx, identityID.String()); err != nil {
+			return err
+		}
+		// Person lock first, then the global lock, in every reserver: no deadlock. The global
+		// lock makes the deployment count exact; it is held only for the counts and the insert.
+		if err := q.LockInsuranceExtractionsGlobal(ctx); err != nil {
 			return err
 		}
 		now := s.now()

@@ -79,6 +79,17 @@ func (q *Queries) LockInsuranceExtractions(ctx context.Context, identityID strin
 	return err
 }
 
+const lockInsuranceExtractionsGlobal = `-- name: LockInsuranceExtractionsGlobal :exec
+SELECT pg_advisory_xact_lock(hashtext('insurance_extractions'))
+`
+
+// Taken after the person lock. One reservation at a time in the whole deployment, so the
+// deployment count is exact.
+func (q *Queries) LockInsuranceExtractionsGlobal(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockInsuranceExtractionsGlobal)
+	return err
+}
+
 const reserveInsuranceExtraction = `-- name: ReserveInsuranceExtraction :one
 INSERT INTO insurance_extractions (identity_id, model, status) VALUES ($1, $2, 'pending') RETURNING id
 `

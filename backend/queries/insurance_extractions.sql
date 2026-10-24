@@ -2,6 +2,11 @@
 -- One reservation at a time per person, for the length of the transaction.
 SELECT pg_advisory_xact_lock(hashtext(sqlc.arg(identity_id)::text));
 
+-- name: LockInsuranceExtractionsGlobal :exec
+-- Taken after the person lock. One reservation at a time in the whole deployment, so the
+-- deployment count is exact.
+SELECT pg_advisory_xact_lock(hashtext('insurance_extractions'));
+
 -- name: ReserveInsuranceExtraction :one
 -- The pending row that holds the person's slot while the model is called.
 INSERT INTO insurance_extractions (identity_id, model, status) VALUES (sqlc.arg(identity_id), sqlc.arg(model), 'pending') RETURNING id;

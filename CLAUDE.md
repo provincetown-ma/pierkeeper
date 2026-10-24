@@ -57,6 +57,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/storage     durable upload staging (filesystem | S3) behind a Store interface
   internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
   internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
+  internal/insurance   reading a certificate of insurance into the policy form (Claude; limits; the pending row)
   internal/sales       products, counter sales, customer accounts, billing the accounts
   internal/feed        the live activity feed: the kind catalog, Record/RecordNow, the read
   migrations/          ordered golang-migrate *.sql (embedded)
@@ -518,7 +519,7 @@ Stripe's iframes — is NOT ours and needs no action.)*
 
 - Non-tenant-scoped (non-RLS) tables: `tenants`, `tenant_domains` (read before a tenant exists),
   **`identities`** (the global account), **`auth_handoff_tokens`** + **`identity_auth_tokens`**,
-  `platform_audit_log`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
+  `platform_audit_log`, and the global identity-owned `documents` + `insurance_extractions`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
   cross-tenant `users` read (the apex chooser) goes through the SECURITY DEFINER
   `identity_memberships()` function (the app role is NOBYPASSRLS). See **Auth (built)**.
 - `users` is **tenant-scoped (RLS) AND identity-linked** — a per-municipality membership
@@ -2648,6 +2649,26 @@ inventory; they keep their own model (see "Geospatial / maps").
   link for a taken unit; retiring a held unit warns first) and `InventoryTraitsEditor`; API
   helpers in `inventory/admin.ts`. The permit-type builder's **Sells from** tree is
   `InventoryTreePicker` (see "Permit types").
+- **Shared GPS + the missing-GPS flag (migration 0089, `shares_location`).** A node's
+  **effective GPS** is its own point, else the point of the nearest ancestor group whose
+  `inventory_nodes.shares_location` flag is on and that has its own point. The flag is a flag,
+  never a copy: the places beneath keep no point of their own, so moving the group's point moves
+  them with it, and a place with its own point overrides. A kayak rack (a group) places one
+  point and shares it with its spots; a floating dock leaves sharing off and each slip keeps its
+  own point. `UpdateInventoryNode` COALESCE-sets `shares_location`; `UpdateNode` allows turning
+  it **on** only for a **group that has its own geom** (else 400, field `sharesLocation`); it
+  rides the existing `inventory.node.update` audit (no new feed kind). `ListInventoryNodes`
+  selects it; the `Node`/`InventoryNode` contract carries `sharesLocation`. **Web:** the pure
+  `effectiveGps`/`gpsMissing`/`canShareLocation`/`gpsText` helpers (`inventory/tree.ts`); a small
+  amber **"GPS missing"** button on a tree row with no effective GPS (a **unit** nags when it has
+  no effective point; a **group** nags only when it has no own point, inherits none, **and** no
+  place beneath it is placed — so a dock whose slips are all placed never nags); the kebab
+  **"Spots inherit this location's GPS"** / **"Stop sharing GPS"** on a group that has its own
+  point (`InventoryNodeActions`); and the effective coordinates near the map in the detail pane
+  (`InventoryNodePanel` → `GpsLine`, e.g. `42.0506, -70.1831 (inherited from Washington Ave)`).
+  Spec: `docs/superpowers/specs/2026-10-23-inventory-gps-inheritance-design.md`. Tests:
+  `db/migrate_inventory_shares_location_test.go`, the share rule in `inventory/*_test.go`, web
+  `inventory/tree.test.ts` + the badge/toggle cases in `pages/AdminInventory.test.tsx`.
 - **Known limits:** the builder's Move is same-tree only (the API allows a move to another
   root); the builder map draws only the shape being edited, not the other nodes' shapes; the web
   suite under heavy parallel load runs 10–25× slower than alone (convention #17's wait budget
@@ -2702,7 +2723,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
     "intelligent expand" (effective-visible/required are pure functions of `(field, commercial)`).
   - `insurance_policies` — **GLOBAL, reusable**, identity-scoped (a fleet's business policy entered
     once, linked by many vessels): `identity_id, insured_name, provider, policy_number,
-    effective_date, expiry_date` (migration 0053 dropped `tenant_id`/`user_id`/RLS).
+    effective_date, expiry_date` (migration 0053 dropped `tenant_id`/`user_id`/RLS) + the 0087 certificate and coverage columns (see "Insurance certificate reading").
   - `vessels` — **GLOBAL**, identity-owned: `identity_id, origin_tenant_id, vessel_type_id,
     vessel_type_name, vessel_type_slug, name, length_ft (CHECK > 0), commercial,
     insurance_policy_id (FK, ON DELETE SET NULL), field_values jsonb` (migration 0053 dropped
@@ -3154,7 +3175,7 @@ then it's **finalized** (locked).
   `DeleteDocumentOwned` (owner-scoped + `finalized_at IS NULL` guard, `:execrows`),
   `FinalizeDocuments` (lock by id-array), `ListDocumentsByOwner`, and **`DocumentReferencedInTenant`**
   (the HM usage-link: true iff the doc-id is a value — single or in a multi-file array — in any of
-  the tenant's `permit_applications`/`permits` `field_values`; RLS-scoped, no cross-tenant leak).
+  the tenant's `permit_applications`/`permits` `field_values`, OR is the certificate of a policy linked to a vessel used at the tenant [0087, see "Insurance certificate reading"]; RLS-scoped, no cross-tenant leak).
 - **Service (`internal/documents/service.go`):** `Upload` (25 MB cap → `ErrTooLarge`/413; content-type
   allowlist pdf/jpeg/png/heic/webp → `ErrUnsupported`/415; stages into the Store + inserts the row),
   `Open`/`Meta` (read), `Delete` (owner + not-finalized → `ErrFinalized`/409), `Finalize`,
@@ -4304,6 +4325,95 @@ decisions" override the text above them).
   privacy on both sides, a second municipality), `api/inbox_e2e_test.go`,
   `api/vessel_photos_e2e_test.go` (the system entry + its email, no announcement).
 
+## Insurance certificate reading (built; migration 0087, `internal/insurance`, `web/src/account/`)
+
+A boater uploads their certificate of insurance (a PDF, or a photo of the card) and the
+server reads the policy details with Claude into the policy form. The boater checks the
+values and saves. The certificate stays linked to the policy. Spec:
+`docs/superpowers/specs/2026-10-22-insurance-certificate-extraction-design.md`.
+
+- **Credentials follow Anthropic's current guidance, and the code holds no key.** The Go
+  client is built with no arguments (`anthropic.NewClient()` in `insurance.NewClaudeReader`);
+  the SDK reads `ANTHROPIC_API_KEY` (a **service account key** with an expiration, scoped to
+  one workspace — the identity-backed form Anthropic recommends for a shared workload) or the
+  Workload Identity Federation variables. Railway issues no workload identity token, so
+  production uses the key. `config.ClaudeConfigured()` only checks that one of the variables
+  is set; it never reads the value. No credential ⇒ `main.go` does not build the service, the
+  route answers **503** and `Me.features.insuranceExtraction` is false, so the web hides the
+  picker. `ANTHROPIC_MODEL` (default `claude-opus-5-5`) is the model: effort `low`,
+  `max_tokens` 4096, structured outputs (a strict JSON schema, every field nullable, the
+  `required` list sorted so the request is byte-stable), no beta header, no citations
+  (incompatible with the schema). The system prompt is frozen (no dates or ids) and tells the
+  model the document is data, which liability figure to copy (the P&I each-occurrence limit,
+  never hull value, medical, towing, spill or pollution liability), and to add warnings.
+- **Cost and limits.** At most the first **4 pages** go to the model (`pdfcpu`, stateless configuration, counts and
+  trims under a cooperative 10 s timeout — pdfcpu checks the context only on reads, so a hostile PDF can run longer; a panic inside it is recovered and the row finished as `failed`; the stored file is whole). One read is a few thousand input
+  tokens per page and a few hundred output tokens — a few cents (the live fixture test prints
+  the exact counts). **`insurance_extractions`** (global, identity-owned, non-RLS like
+  `documents`) holds one row per reading: `pending` → `ok` | `failed`, the model, tokens,
+  duration and a cut error text (never the answer). **The slot is reserved before the model
+  call:** `Service.reserve` runs one tx with `pg_advisory_xact_lock(hashtext(identity))`,
+  counts this person's rows in 24 h and 30 days and everyone's in 24 h, refuses with a
+  `*LimitError` (→ **429** `ErrorResponse`, field `file`, the sentence from `LimitMessage`),
+  else inserts the `pending` row; `finish` updates it afterwards under
+  `context.WithoutCancel` + 5 s, so a client that disconnects mid-call still pays its slot. A
+  crashed server can leave a `pending` row, which counts for 24 h (accepted). Limits: **5 per
+  person per day, 15 per 30 days, 200 per deployment per day** (`INSURANCE_EXTRACTION_DAILY_CAP`,
+  0 or less = none) — the deployment cap is the spending ceiling (a global advisory lock after the person lock makes it exact). A request refused before
+  the call (type, size, a limit) writes no row and stores no file.
+- **The route** `POST /insurance-policies/extract` is IN the OpenAPI spec (`extractInsurance`)
+  but **hand-mounted** (multipart) like `/admin/depth-survey`; a stub `ExtractInsurance`
+  satisfies the strict interface. `RequireTenant` + `RequireAuth`; the session is checked
+  before the 503. The handler buffers the `file` part (≤ 10 MB, `insurance.MaxUploadBytes`)
+  and passes only the bytes: **the service detects the type from the bytes**
+  (`http.DetectContentType`, plus `%PDF-` anywhere in the first 1 KB) — PDF, JPEG, PNG, WebP
+  — and ignores the browser's header; anything else → **415** "Use a PDF, JPEG or PNG."
+  (HEIC on purpose: the web's `accept` list makes an iPhone send JPEG). The file is stored
+  through `documents.Service.Upload` as the boater's document (deletable until finalized; an
+  abandoned or failed read leaves it, the owner's delete is the only cleanup). The answer is
+  **200 `InsuranceExtraction {documentId, readable, fields, notes}`**; a field that was not
+  found is OMITTED from the JSON (treat absent and null alike). A failed read (a PDF pdfcpu
+  cannot open, a timeout, an API error, a refusal, an answer cut at `max_tokens`, bad JSON,
+  "not a certificate") is `readable: false` with one note and the document kept — never a
+  500. `Normalize` (pure) trims, bounds to 200 runes, parses seven date prints to
+  `YYYY-MM-DD`, converts dollars to cents (≤ 1e12, else dropped with a note), adds the
+  reversed-dates and expired notes, and keeps at most 5 of the model's warnings. **Nothing is
+  saved by the read**: the boater's Save goes through the normal policy routes.
+- **Schema (0087).** `insurance_policies` gains `document_id` (→ `documents`, SET NULL),
+  `liability_limit_cents`, `vessel_name`, `hull_id`, `agent_name`, `agent_phone`,
+  `agent_email`; `InsurancePolicy`/`InsurancePolicyInput` and `PermitInsurance` carry them
+  (strings ≤ 200 characters, counted in runes, `policyFieldRefusal`). `documentId` must be a
+  document the caller owns (`policyInputRefusal` → 400 `field: documentId`; a DB error there
+  is a logged 500, never a user error); absent or null = no certificate. The harbormaster
+  opens a certificate through the document usage-link, which gained the branch "the
+  certificate of a policy linked to a vessel used at this municipality"
+  (`DocumentReferencedInTenant`); another municipality gets 404. The 0087 down refuses while
+  any extraction row exists.
+- **Web.** `PolicyForm` shows **"Fill from your insurance certificate"** (`CertificatePicker`)
+  only when `me.features.insuranceExtraction`; the file input is visually hidden with the
+  label "Choose your insurance certificate"; `readCertificate` (`account/certificate.ts`)
+  posts through the shared **`lib/postForm.ts`** (moved out of `vessels/uploadPhoto.ts`; a
+  network or JSON failure is `{ok:false, message}`, never a throw). The draft fills every
+  found input and tags it "From your certificate" until the person edits it; the notes are a
+  persistent list; the certificate shows as "Certificate: {file} · ✕" (✕ detaches without
+  deleting the upload); an existing policy's certificate is a "View certificate" link and the
+  button reads "Replace certificate". New inputs: liability limit (dollars, `step 0.01`),
+  vessel name, hull ID, agent name/phone/email. `InsuranceSummary`/`InsuranceCard` take a
+  REQUIRED `mode` and build the certificate link for the viewer's area
+  (`certificateUrl`: personal → `/api/v1/documents/{id}`, admin → `/api/v1/admin/documents/{id}`).
+- **Feed:** `insurance.certificate_read` (minor, `CategoryVessels`, `recordPersonal`, detail
+  `{documentId, readable}`); `insurance.added`/`updated` detail carries `documentId`.
+- **Tests:** `db/migrate_insurance_certificates_test.go`; `insurance/*_test.go` (normalizer,
+  the trim proving pages 1–4 are kept, limits, the Claude request against a fake HTTP server,
+  the service incl. 10 parallel calls → exactly 5 rows and a canceled request that still
+  finishes its row); `api/insurance_extract_e2e_test.go` (the fake reader: refusals, the
+  draft, a failed read, saving with the certificate, foreign/unknown `documentId` on POST and
+  PUT, the owner/admin/second-municipality document access, the limits, 401/403, the off
+  state); `api/policy_input_test.go`; web `account/PolicyForm.test.tsx`, the PersonPage
+  cases. **`insurance/live_test.go` runs only with `HARBOR_CLAUDE_LIVE_TEST=1`** and a
+  credential, reads the fixtures in `docs/superpowers/specs/fixtures/coi/` (real personal
+  data, in `.gitignore`: **never commit them**), and prints the token counts.
+
 ## Products and counter sales (built; migration 0082, `internal/sales`)
 
 A town sells more than permits: ice, bait, a pump-out, shower tokens, a day-dock fee. Staff
@@ -4593,7 +4703,7 @@ nothing.
    for `harbor-db`. The secrets are: `DATABASE_URL` (the Postgres superuser), `APP_DATABASE_URL`
    + `HARBOR_APP_DB_PASSWORD` (the `harbor_app` role), the bucket keys (`ACCESS_KEY_ID` /
    `SECRET_ACCESS_KEY` on `web`, `WAL_ARCHIVE_KEY` / `WAL_ARCHIVE_SECRET` on the production
-   `harbor-db`), `POSTMARK_API_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, `STRIPE_SECRET_KEY`,
+   `harbor-db`), `POSTMARK_API_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`,
    `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`. `STRIPE_PUBLISHABLE_KEY` is not secret.
 2. **Audit before you rotate** (read-only): the deployment list (who triggered each), the
    `web` deploy logs (`logRefusals` lines), the database (`pg_roles`, `identities WHERE
@@ -4627,6 +4737,8 @@ nothing.
    server still holds the old secret.
 6. **Stripe.** See "Rotating the Stripe secrets (runbook)" under Finance. Nothing here can be
    done from the CLI; it is the Dashboard.
+   **`ANTHROPIC_API_KEY`:** rotate it in the Claude Console. Create the new service account key, set it
+   on `web`, redeploy, then delete the old key.
 7. **One redeploy per environment** (`railway redeploy` or the MCP `redeploy`; it reuses the
    build). On 2026-10-22, while Railway was recovering from its incident, every redeploy of
    an OLDER build FAILED at `BUILD_IMAGE` with no log at all. What worked was a FRESH build:
@@ -4719,7 +4831,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `ca-certificates`** (NOT distroless-static): the async raster-ingest worker shells out to the
   **GDAL CLI** (`gdalinfo`/`gdal_translate`) to window the large sonar mosaic, so the runtime needs
   those binaries on PATH; `ca-certificates` replaces the CA bundle distroless provided (Postmark/S3
-  HTTPS). The Go binaries are static (`CGO_ENABLED=0`). Deploy config is
+  HTTPS). The builder image is **`golang:1.26-alpine`** (Go 1.26 is required by pdfcpu). The Go binaries are static (`CGO_ENABLED=0`). Deploy config is
   **Infrastructure as Code: `.railway/railway.ts`** (migrated from the deprecated
   `railway.json` on 2026-09-18; the `railway` npm package is a root devDep so
   `railway config plan` can evaluate it): a `partial = "web"` managing ONLY the `web`
@@ -4765,6 +4877,8 @@ slice adds its checklist entries there in the same change (convention #12 applie
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),
   **`EMAIL_ALLOWLIST`** (bounds who this deployment may email; EMPTY in production, REQUIRED
   on any public non-production deployment — see the allowlist under Auth → Email),
+  **`ANTHROPIC_API_KEY`** (a service account key; empty ⇒ certificate reading is off), `ANTHROPIC_MODEL`,
+  `INSURANCE_EXTRACTION_DAILY_CAP` (see "Insurance certificate reading"),
   **`ENVIRONMENT_BANNER`** (names this deployment in a red bar on every page; EMPTY in
   production. The server injects it as the first element in `<body>` (`webui.injectBanner`), a
   normal block that pushes the app down, and sets `--env-banner-h`, which `AppLayout` subtracts

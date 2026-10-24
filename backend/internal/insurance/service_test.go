@@ -276,3 +276,20 @@ func TestExtractBOMPrefixedPDF(t *testing.T) {
 		t.Fatalf("readable=%v reader type=%q", res.Draft.Readable, r.got)
 	}
 }
+
+func TestExtractSurvivesAPdfLibraryPanic(t *testing.T) {
+	prepareHook = func(context.Context, []byte, string) ([]byte, bool, error) { panic("hostile") }
+	t.Cleanup(func() { prepareHook = nil })
+	fake := &FakeReader{Answer: RawAnswer{IsProofOfInsurance: true}}
+	svc, iid, pool := newTestService(t, fake)
+	ctx := context.Background()
+	res, err := svc.Extract(ctx, iid, Upload{Filename: "x.pdf", Bytes: minimalPDF(1)})
+	if err != nil || res.Draft.Readable || fake.Calls != 0 {
+		t.Fatalf("a panic must give an unreadable draft: %+v %v", res, err)
+	}
+	var pending, failed int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE status='pending'), count(*) FILTER (WHERE status='failed') FROM insurance_extractions WHERE identity_id=$1`, iid).Scan(&pending, &failed)
+	if pending != 0 || failed != 1 {
+		t.Fatalf("the row must be failed: pending=%d failed=%d", pending, failed)
+	}
+}

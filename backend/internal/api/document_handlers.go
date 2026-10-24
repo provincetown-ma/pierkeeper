@@ -131,6 +131,7 @@ func (s *Server) handleDocumentDownload(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Content-Type", doc.ContentType)
 	w.Header().Set("Content-Disposition", "inline; filename=\""+sanitizeFilename(doc.OriginalFilename)+"\"")
 	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, rc)
 }
 
@@ -169,6 +170,7 @@ func (s *Server) handleAdminDocumentDownload(w http.ResponseWriter, r *http.Requ
 	w.Header().Set("Content-Type", doc.ContentType)
 	w.Header().Set("Content-Disposition", "inline; filename=\""+sanitizeFilename(doc.OriginalFilename)+"\"")
 	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, rc)
 }
 

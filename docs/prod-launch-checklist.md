@@ -404,6 +404,19 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       Pay by card: the box reads "Payment received. $X." **Cancel payment** closes the form on
       the invoice.
 
+## E5. Insurance certificate reading
+
+- [ ] A Claude Console **service account key** exists with an expiration date, scoped to the
+      production workspace. It is set as `ANTHROPIC_API_KEY` on the production `web` service.
+      Staging uses a different key.
+- [ ] Open `/account/insurance`, then Add a policy. The "Fill from your insurance certificate"
+      picker shows.
+- [ ] On staging, read one real certificate. The form fills. A row in `insurance_extractions`
+      has status `ok` and its token counts.
+- [ ] On staging, a sixth read in one day answers 429 with a message.
+- [ ] On staging, upload a hostile PDF (thousands of tiny pages, or a decompression bomb) and confirm the read fails within seconds with `readable: false` and no row left `pending`.
+- [ ] The Go 1.26 builder image (`golang:1.26-alpine`) builds on Railway.
+
 ## F. Post-launch (first real money)
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout

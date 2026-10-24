@@ -13,6 +13,7 @@ const maxLen = 200
 // maxWarnings is the maximum number of model warnings to include in the draft notes.
 // Each warning is at most 200 characters. The draft notes also include any other issues
 // (bad dates, expiry check, invalid money), so the total notes may exceed maxWarnings.
+// The prompt asks for at most three; five is the hard bound.
 const maxWarnings = 5
 
 // dateLayouts are the prints a certificate uses; the first is what the schema asks for.

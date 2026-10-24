@@ -15,8 +15,11 @@ const MaxPages = 4
 
 // pdfConf is pdfcpu's relaxed configuration: a certificate from a carrier's print system is
 // often not a strict PDF, and we only count and copy pages.
+// It is stateless on purpose. The default configuration makes a folder in the user
+// configuration directory on first use, and it panics when it cannot. The server must never
+// write to disk here.
 func pdfConf() *model.Configuration {
-	c := model.NewDefaultConfiguration()
+	c := model.NewStatelessConfiguration()
 	c.ValidationMode = model.ValidationRelaxed
 	return c
 }

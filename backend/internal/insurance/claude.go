@@ -38,6 +38,7 @@ const maxOutputTokens = 4096
 // NewClaudeReader builds the production reader. baseURL and apiKey are for tests only:
 // pass "" for both in production so the SDK's own credential chain applies.
 func NewClaudeReader(model, baseURL, apiKey string) *ClaudeReader {
+	// A retry of a timed-out attempt can bill twice; the row then undercounts the spend. Accepted.
 	opts := []option.RequestOption{option.WithRequestTimeout(attemptTimeout), option.WithMaxRetries(1)}
 	if baseURL != "" {
 		opts = append(opts, option.WithBaseURL(baseURL))

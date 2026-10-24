@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 )
 
 // minimalPDF writes an uncompressed PDF with n blank pages and a correct xref table.
@@ -81,5 +82,11 @@ func TestPrepareForModelRefusesABrokenPDF(t *testing.T) {
 	_, _, err := PrepareForModel(context.Background(), []byte("%PDF-1.4 not really a pdf"), "application/pdf")
 	if !errors.Is(err, ErrUnreadable) {
 		t.Fatalf("want ErrUnreadable, got %v", err)
+	}
+}
+
+func TestPdfConfIsRelaxed(t *testing.T) {
+	if pdfConf().ValidationMode != model.ValidationRelaxed {
+		t.Fatal("the validation mode must be relaxed")
 	}
 }
