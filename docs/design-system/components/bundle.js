@@ -190,7 +190,7 @@
   // web/src/nav/ResidentBar.tsx (desktop width)
   function ResidentBar(p) {
     var links = p.links || ["Map", "Available", "Apply", "My permits"];
-    return h("header", { className: "hm-ocean-bar" }, h(OceanWaves), h("nav", { "aria-label": "Main", className: "hm-bar hm-bar-resident" },
+    return h("header", { className: "hm-ocean-bar hm-resident-bar" }, h(OceanWaves), h("nav", { "aria-label": "Main", className: "hm-bar hm-bar-resident" },
       h("a", { href: "#", className: "hm-bar-name" }, p.municipality),
       links.map(function (l) { return h("a", { key: l, href: "#", className: "hm-navlink", "aria-current": l === p.current ? "page" : null }, l); }),
       h("div", { className: "hm-bar-right" },

@@ -3,6 +3,10 @@
   box-shadow: 0 1px 0 rgb(10 48 73 / 16%), 0 2px 8px rgb(10 48 73 / 6%);
 }
 
+.ocean-bar.resident-bar {
+  background: linear-gradient(110deg, #164e43 0%, #1b5948 55%, #22624e 100%);
+}
+
 .ocean-bar__waves {
   position: absolute;
   inset: 0;

@@ -13,7 +13,7 @@ import { useInboxCount } from "./useInboxCount";
 import { OceanBar } from "./OceanBar";
 import { balanceButton } from "../payments/balanceText";
 
-// ResidentBar is the ocean blue top bar of the resident area. The links a person uses for
+// ResidentBar is the sea-green top bar of the resident area. The links a person uses for
 // themselves are on the left; the account menu is on the right. An admin also gets a
 // "Manage harbor" button, which is the only door into the admin area from here.
 export function ResidentBar() {

@@ -5,7 +5,7 @@ The ocean blue bar of the admin area: "{municipality} · Management Panel", the 
 - The two shortcuts are white buttons with `slate-900` text. "+ Sell" shows only with the `sales.record` permission. Neither shows on the apex.
 - Light-text links use `sky-50` (Exit admin) and `sky-100` (Sign out, the email). They hover to `admin-hover`. Focus is a 2px `sky-100` outline, offset 3px.
 - The bell lists the municipality's action items, with a `red-600` count (over 99 reads "99+"). Its icon is `sky-100` and it hovers to `admin-hover`, like the bar's other light buttons.
-- The Management Panel chip and side menu identify the admin area. Both areas share the ocean surface through `OceanBar`.
+- The Management Panel chip and side menu identify the admin area. The user banner is sea-green. Both areas share static waves through `OceanBar`.
 - On a phone the bar shows a menu button that opens the side menu as a drawer, the name drops to 14px with the chip under it, and the shortcuts and Sign out hide. This preview shows the desktop width.
 - The consumer provides the municipality name, the email, whether the person may sell, and the action-item count.
 

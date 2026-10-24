@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import "./AdminNav.css";
 
-// Both areas share the ocean surface. Their links and labels identify the current area.
+// Both areas share the waves. Each area has its own background color.
 export function OceanBar({ children, className }: { children: ReactNode; className: string }) {
   return (
     <header className={`ocean-bar relative z-30 text-white ${className}`}>

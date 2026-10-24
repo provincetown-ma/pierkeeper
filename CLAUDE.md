@@ -352,7 +352,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     structure directly — `expect(document.querySelectorAll("form form")).toHaveLength(0)` —
     which is the ONLY form of this check that fails on the bug.
 20. **Navigation lives in one place: `web/src/nav/`, in two separate areas.** `AppLayout` is
-    the layout route that frames EVERY page (`App.tsx`). The **resident area** has an ocean blue
+    the layout route that frames EVERY page (`App.tsx`). The **resident area** has a sea-green
     top bar (`ResidentBar`): the municipality name (→ the map), **Map · Available · Apply · My permits**,
     a **balance button** (what the person owes here, → `/account/payments`; see "Payments page"), and an account menu (**My account · Payments · Messages · My profile · My vessels · My insurance · Sign out**). A visitor
     sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
@@ -362,7 +362,8 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     a phone) grouped **Work** (Issue a permit, Sell, Live activity, Permits & applications, Messages [every admin: Conversations; the Sent to groups tab only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
     settings, Finances, Permit types, Inventory, Vessel types, Applicant fields), plus **Platform**
     (Municipalities) for a platform super-admin. The Management Panel chip and side menu identify the admin area.
-    `OceanBar` shares the blue gradient and waves between both bars, with styles in `AdminNav.css`.
+    `OceanBar` shares decorative waves between both bars, with styles in `AdminNav.css`.
+    The resident bar uses a sea-green gradient. The Management Panel keeps its ocean blue gradient.
     Resident links and the account button use light text. The active link has a translucent white background.
     Below 1024px, the resident links and account actions move into a labeled mobile menu.
     Decorative inline SVG waves scale across the 56px top row and ignore pointer input.
