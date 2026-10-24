@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
@@ -687,6 +688,23 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("void sale line: %d", r.StatusCode)
 	}
 	has("sale.line_voided", "major", "staff", "Boss Admin voided the purchase")
+	// Products sold online: Jane buys Ice from the home page, then a purchase nobody paid is
+	// voided by the sweep.
+	if r := admin.put("/api/v1/admin/products/"+ice.ID, obj("onlineSale", "anyone")); r.StatusCode != 200 {
+		t.Fatalf("sell Ice online: %d", r.StatusCode)
+	}
+	var bought struct {
+		SaleId string `json:"saleId"`
+	}
+	decode(t, res.post("/api/v1/shop/purchases", obj("settlement", "pay_now", "lines", []any{obj("productId", ice.ID, "quantity", 1)})), &bought)
+	has("sale.purchased_online", "major", "resident", "Jane Doe bought Ice × 1 (bag @ $5.00) online ($5.00, to pay)")
+	if _, err := e.superPool.Exec(ctx, `UPDATE sales SET created_at = now() - interval '3 hours' WHERE id=$1`, bought.SaleId); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.sales.SweepAbandonedPurchases(ctx, e.tenantID, time.Now().UTC()); err != nil || n != 1 {
+		t.Fatalf("sweep: %d %v", n, err)
+	}
+	has("sale.purchase_abandoned", "minor", "system", "Jane Doe's online purchase of $5.00 was not paid and was voided")
 	if r := admin.post("/api/v1/admin/messages", obj("subject", "Storm warning", "body", "Secure your boat.",
 		"channels", []string{"in_app"}, "audience", obj("everyone", true))); r.StatusCode != 202 {
 		t.Fatalf("broadcast: %d", r.StatusCode)

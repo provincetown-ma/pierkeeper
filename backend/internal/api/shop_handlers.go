@@ -65,7 +65,10 @@ func (s *Server) CreatePurchase(ctx context.Context, req CreatePurchaseRequestOb
 		if err != nil {
 			return nil, err
 		}
-		in.Buyer, in.SignedIn, in.NewAccount = member, true, created
+		if created {
+			s.recordShopAccount(ctx, t.ID, member)
+		}
+		in.Buyer, in.SignedIn = member, true
 	default:
 		email := strings.TrimSpace(strOrEmpty(b.Email))
 		if email == "" {
@@ -84,7 +87,10 @@ func (s *Server) CreatePurchase(ctx context.Context, req CreatePurchaseRequestOb
 		if err != nil {
 			return nil, err
 		}
-		in.Buyer, in.SignedIn, in.NewAccount = member, false, created
+		if created {
+			s.recordShopAccount(ctx, t.ID, member)
+		}
+		in.Buyer, in.SignedIn = member, false
 	}
 
 	res, err := s.sales.RecordOnlinePurchase(ctx, t.ID, in)
@@ -115,6 +121,15 @@ func (s *Server) CreatePurchase(ctx context.Context, req CreatePurchaseRequestOb
 		}
 	}
 	return CreatePurchase201JSONResponse(out), nil
+}
+
+// recordShopAccount writes the feed row for an account the shop made. The row is written in
+// its own transaction, after the account's: a purchase refused later keeps the row. A failure
+// is logged; the feed never blocks the purchase.
+func (s *Server) recordShopAccount(ctx context.Context, tid, member uuid.UUID) {
+	if err := s.sales.RecordGuestAccount(ctx, tid, member); err != nil {
+		log.Printf("shop: account-created feed row for %s: %v", member, err)
+	}
 }
 
 // purchaseRefusal maps a *sales.Error to the purchase's 400/409 response; any other error is

@@ -169,6 +169,25 @@ type client struct {
 	base string
 	http *http.Client
 	csrf string
+	hdr  map[string]string // extra headers on every request (a guest's X-Purchase-Token)
+}
+
+// header sets a header on every later request; an empty value removes it.
+func (c *client) header(k, v string) {
+	if c.hdr == nil {
+		c.hdr = map[string]string{}
+	}
+	if v == "" {
+		delete(c.hdr, k)
+		return
+	}
+	c.hdr[k] = v
+}
+
+func (c *client) extra(req *http.Request) {
+	for k, v := range c.hdr {
+		req.Header.Set(k, v)
+	}
 }
 
 func (e *env) client(t *testing.T, host string) *client {
@@ -185,6 +204,7 @@ func (e *env) client(t *testing.T, host string) *client {
 
 func (c *client) get(path string) *http.Response {
 	req, _ := http.NewRequest(http.MethodGet, c.base+path, nil)
+	c.extra(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.t.Fatalf("GET %s: %v", path, err)
@@ -202,6 +222,7 @@ func (c *client) post(path string, body any) *http.Response {
 	if c.csrf != "" {
 		req.Header.Set("X-CSRF-Token", c.csrf)
 	}
+	c.extra(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.t.Fatalf("POST %s: %v", path, err)

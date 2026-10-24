@@ -75,8 +75,15 @@ type PurchaseInput struct {
 	SignedIn   bool      // false for a guest: only OnlineAnyone products, pay_now only
 	Lines      []SaleLine
 	Settlement string // PurchasePayNow | PurchaseAccount
-	// NewAccount says the handler minted the membership for this purchase (the feed row).
-	NewAccount bool
+}
+
+// RecordGuestAccount writes the account-created feed row for a membership the shop made for a
+// guest. The account is minted in its own transaction (auth.GetOrCreateMembershipCreated), so
+// its row has its own too: a purchase refused later must not take the row with it.
+func (s *Service) RecordGuestAccount(ctx context.Context, tid, member uuid.UUID) error {
+	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		return recordAccountCreatedOnline(ctx, q, tid, member)
+	})
 }
 
 // PurchaseResult says what the purchase did. Token is a guest's raw purchase token ("" for a
@@ -154,11 +161,6 @@ func (s *Service) RecordOnlinePurchase(ctx context.Context, tid uuid.UUID, in Pu
 				TenantID: tid, InvoiceID: *res.InvoiceID, HolderUserID: in.Buyer,
 				TokenHash: auth.HashToken(raw), ExpiresAt: pgTime(res.TokenExpires),
 			}); e != nil {
-				return e
-			}
-		}
-		if in.NewAccount {
-			if e := recordAccountCreatedOnline(ctx, q, tid, in.Buyer); e != nil {
 				return e
 			}
 		}
