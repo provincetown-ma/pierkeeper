@@ -353,6 +353,11 @@ func TestAdminUnknownOwnerVesselE2E(t *testing.T) {
 		t.Fatalf("shared photo without owner %d", r.StatusCode)
 	}
 	r.Body.Close()
+	r = uploadPhotoBatch(admin, url+"/batch", pngBytes(t, 8, 8), 2, map[string]string{"shared": "true"})
+	if r.StatusCode != 400 {
+		t.Fatalf("shared batch without owner: %d", r.StatusCode)
+	}
+	r.Body.Close()
 	var photo struct {
 		ID              uuid.UUID
 		SharedWithOwner bool
@@ -371,6 +376,9 @@ func TestAdminUnknownOwnerVesselE2E(t *testing.T) {
 	}
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE vessel_id=$1 AND kind='vessel.added' AND subject_user_id IS NULL AND summary LIKE '%owner unknown%'`, v.ID).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("feed %d %v", count, err)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_threads WHERE vessel_id=$1`, v.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("private photo created an owner thread: %d %v", count, err)
 	}
 	// No resident, including the staff identity, owns this vessel.
 	r = admin.get("/api/v1/vessels/" + v.ID.String())
