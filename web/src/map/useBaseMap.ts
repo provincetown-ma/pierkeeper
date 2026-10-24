@@ -44,6 +44,11 @@ export function useBaseMap(opts: {
     if (interactive) map.addControl(new maplibregl.NavigationControl({}), "top-right");
     map.addControl(new maplibregl.AttributionControl({ compact }), "bottom-right");
     map.once("style.load", () => {
+      // Measure the container again. A container that had no size when the map was made (the
+      // map then falls back to 400×300) and had its real size by MapLibre's first resize check
+      // is never resized, because MapLibre skips that first check: the permit page's locator
+      // drew at 400 px in a 672 px box.
+      map.resize();
       addSatelliteToggle(map);
       setReady(true);
     });

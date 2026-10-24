@@ -129,6 +129,11 @@ describe("HarborMap sizes", () => {
     }
   });
 
+  it("measures the container again once the style has loaded", () => {
+    render(<HarborMap size="thumb" data={noSurvey} brand="#0f172a" />);
+    expect(mapMock.last().resizes).toBe(1);
+  });
+
   it("waits for the harbor data before it creates the map", () => {
     const { rerender } = render(<HarborMap size="panel" data={null} brand="#0f172a" />);
     expect(mapMock.maps).toHaveLength(0);

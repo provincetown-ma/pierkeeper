@@ -861,7 +861,10 @@ turns features on with props and never adds a source, a layer, a marker or a con
   start view is known), adds the navigation control (interactive maps only), the satellite toggle
   and the attribution, and removes the map on unmount; only `HarborMap` uses it. `ready` turns
   true on `style.load`, NOT `load`: `load` waits for every first basemap tile, and one stalled
-  tile (OpenStreetMap throttling) kept the harbor from ever drawing.
+  tile (OpenStreetMap throttling) kept the harbor from ever drawing. It also calls `map.resize()`
+  then: MapLibre skips its first resize check, so a container with no size at creation (the
+  400×300 fallback) that had its real size by that check never grew (the permit locator drew
+  at 400 px in a 672 px box).
   **`startView(settings, focus?)`** (pure, tested) — the focus point, else the harbor's center,
   else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), at least `FOCUS_ZOOM`
   (15) with a focus point. **`harborLayers.ts`** — `renderHarborLayers(map, data, brand,

@@ -106,6 +106,11 @@ export class FakeMap {
   isStyleLoaded() {
     return true;
   }
+  resizes = 0;
+  resize() {
+    this.resizes++;
+    return this;
+  }
   remove() {
     this.removed = true;
   }
