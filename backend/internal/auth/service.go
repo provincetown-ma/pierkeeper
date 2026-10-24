@@ -158,8 +158,16 @@ func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, host, email,
 // GetOrCreateMembership returns the membership user-id for (email, tenant), minting an unclaimed
 // global identity and/or a membership as needed. Used by seamless apply. Idempotent.
 func (s *Service) GetOrCreateMembership(ctx context.Context, tenantID uuid.UUID, email, displayName string) (uuid.UUID, error) {
+	id, _, err := s.GetOrCreateMembershipCreated(ctx, tenantID, email, displayName)
+	return id, err
+}
+
+// GetOrCreateMembershipCreated is GetOrCreateMembership that also says whether it made the
+// membership now (the caller then records the account-created feed row).
+func (s *Service) GetOrCreateMembershipCreated(ctx context.Context, tenantID uuid.UUID, email, displayName string) (uuid.UUID, bool, error) {
 	email = strings.ToLower(email)
 	var membershipID uuid.UUID
+	created := false
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		identityID, _, e := ensureIdentityID(ctx, q, email, displayName, nil)
 		if e != nil {
@@ -180,9 +188,10 @@ func (s *Service) GetOrCreateMembership(ctx context.Context, tenantID uuid.UUID,
 			return e
 		}
 		membershipID = cm.ID
+		created = true
 		return nil
 	})
-	return membershipID, err
+	return membershipID, created, err
 }
 
 // RequestSetPassword emails an identity-wide set-password link (claim or reset). The link
