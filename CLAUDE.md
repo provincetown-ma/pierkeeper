@@ -334,7 +334,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `/admin/profile-fields` (and `/map` for a mooring). Shared sections render once
     (`RecordHeader`, `RecordDetails`, `OutstandingRequirements` — editable only for the holder,
     and **`RecordHistory`**); each mode adds its own: personal → `ReviewYourInfo`,
-    `LocationMap`, `RenewPanel`, `RecordCost`; admin → `AdminReview` (decision + placement
+    `LocationMap` (a `HarborMap` thumb), `RenewPanel`, `RecordCost`; admin → `AdminReview` (decision + placement
     map), `RecordPermitPanel` (permit number, revoke/refund, invoices), `ApplicantCard`
     (profile via the shared `people/ProfileForm`), `VesselCard`.
     **`RecordHistory` is ONE section for the correspondence, the activity and the email
@@ -780,64 +780,68 @@ later platform-console deliverable.)
 
 PostGIS spatial domain + interactive maps.
 
-### One harbor map (in progress; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
+### One harbor map (built; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
 
-Every map in the web app draws through the same pieces in `web/src/map/`, so the same harbor
-looks and behaves the same on every page. Built so far (steps 1–4 of 5):
+**ONE component, `HarborMap` (`web/src/map/HarborMap.tsx`), draws every map in the app**, so the
+same harbor looks and behaves the same on every page: the harbor page, Apply, Issue a permit,
+What's available, the inventory page, the record's placement map and its locator, the harbor
+editor, the inventory shape editor, the area permit editor and the apex `LocationPicker`. A page
+turns features on with props and never adds a source, a layer, a marker or a control itself.
 
-- **`HarborMap`** (`map/HarborMap.tsx`) draws every map on the harbor page, Apply, Issue a
-  permit, What's available, the inventory page, the record's placement map, the harbor editor,
-  the inventory shape editor and the area permit editor. `MapView` and `PlacePicker` were
-  deleted. A page turns features on with props (`places`/`selectedId`/`onSelect`, `onPick`,
-  `pin`/`onPinMove`, the inventory clicks, `onViewChange`, `focus`, `admin`) and never adds a
-  source, layer, marker or control itself. **Sizes:** `full` fills its positioned parent and
-  the layer panel starts open; `panel` is an embedded rounded box (320 px, `height` to change)
-  and the panel starts folded; `thumb` (240 px) cannot be moved or clicked. **The raster rule:**
-  a map that draws the depth or sonar raster also draws its switch (the layer panel), the depth
-  legend (`DepthOverlays.tsx`) and the depth readout; `thumb` has no panel, so it draws no
-  raster (vector layers only). **One click order** (`clickTarget.ts`, pure, tested): an
-  inventory unit dot, then a group marker (not while placing), then a place's area, then placing
-  (`onPick`: a mooring, else the point; a survey block only shows its card), then the pop-up
-  (a mooring, then a block; none on a drawing page), then the depth at that point (touch).
-  **`onReady(map)`** is the ONLY way out to MapLibre, for a drawing page: `useEditorMap()`
-  (`map/useEditorMap.ts`) holds the handed map in the shape `useMapEditor` takes. The hooks it
-  composes: `useLayerPanel` (mounts `addLayerToggles` with `startOpen`, refreshes it on new data
-  or a new viewer, reports Depth on/off), `usePlaces` (the place dots, count pills and areas;
-  the `Place` type), `useDepthProbe` (it calls `GET /map/depth-at` itself, throttled, latest
-  wins; `Harbor.tsx` no longer passes a probe), `useMapPin`. Test: `map/HarborMap.test.tsx`.
-
-- **`useBaseMap`** is the ONLY place that calls `new maplibregl.Map`. It creates the map once
-  (the first time its `start` is not null), adds the navigation control (interactive maps only),
-  the satellite toggle and the attribution (compact on small maps; the OpenStreetMap license
-  requires it), and removes the map on unmount. `ready` turns true on `load`.
-- **`startView(settings, focus?)`** (pure, tested) is the one start rule: the focus point, else
-  the harbor's center, else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), and
-  at least `FOCUS_ZOOM` (15) with a focus point.
-- **`harborLayers.ts`** holds `renderHarborLayers(map, data, brand, {rasters})` (moved out of
-  `MapView`) and the pop-up HTML helpers. `rasters: false` skips the depth and sonar rasters.
-- **`useMapData()`** is the ONE source of map data: every caller mounted at the same time shares
-  one `GET /map`, `refetch()` (or `refetchMapData()`) updates every caller, and the data is
-  dropped when the last caller unmounts. `AdminHarbor`, `PermitRecord` and `usePermitChoice`
-  read it (they each had their own `GET /map`). The test server answers `/map` with 404 by
-  default, so a page test that does not look at a map never mounts one.
-- **`useMapPin`** is the ONE pin: `MapPin {lng, lat, radiusM?, valid?, draggable?}` → a marker
-  plus a swing circle (source `pin-circle`), green when valid, red when not, the brand while
-  unknown. While dragged the circle redraws every frame and `onPinMove` is called throttled
-  (120 ms), then once more with the exact position on drop. It replaced the harbor page's
-  candidate pin, the `PlacePicker` new-point pin and the `AdminReview` proposed pin, so Apply,
-  Issue a permit and the record's placement map now check the place while the pin is dragged.
-- **`useMapEditor`** is the ONE drawing controller (see "Reusable map editor" below). It gained
-  `clear()` (remove every shape, end the edit) and a per-feature `keepOnlyLatest` for a draft
-  the page saves with its own form: a finished shape stays on the map and removes every earlier
-  shape, and each drag of the edited shape reports at once through `onUpdate`.
-  `PermitMapEditor` (an area permit type) moved onto it and now draws the harbor under the area;
-  it was the second Terra Draw controller. Test: `map/useMapEditor.test.tsx` (a fake Terra Draw).
-- **Tests:** `test/maplibreMock.ts` is the ONE fake of maplibre-gl
+- **Props:** `brand`, `size`, `height`, `layers` (`"none"` = no harbor data, with `start`),
+  `data` (from `useMapData()`; the map waits for it), `focus`, `admin`, `places` / `selectedId` /
+  `onSelect` (choose an existing place), `onPick` (place something new; crosshair cursor),
+  `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `onViewChange`,
+  `onReady`, `children` (overlays), `label`.
+- **Sizes:** `full` fills its positioned parent and the layer panel starts open (folded on a
+  phone); `panel` is an embedded rounded box (320 px; `height` changes it) and the panel starts
+  folded; `thumb` (240 px) cannot be moved or clicked and has no navigation control.
+- **The raster rule:** a map that draws the depth or sonar raster also draws its switch (the layer
+  panel), the depth legend and the depth readout. `thumb` has no panel, so it draws the vector
+  layers only (`renderHarborLayers(…, {rasters: false})`).
+- **One click order** (`clickTarget.ts`, pure, tested): an inventory unit dot, then a group marker
+  (not while placing), then a place's area, then placing (`onPick`: a mooring, else the point; a
+  survey block only shows its card), then the pop-up (a mooring, then a block; none on a drawing
+  page), then the depth at that point (the touch way to read depth). A place's dot is a button.
+- **Every map shows the attribution** (compact on `panel` and `thumb`); the OpenStreetMap license
+  requires it.
+- **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
+  **`useBaseMap`** — the ONLY `new maplibregl.Map`; it creates the map once (the first time its
+  start view is known), adds the navigation control (interactive maps only), the satellite toggle
+  and the attribution, and removes the map on unmount; only `HarborMap` uses it.
+  **`startView(settings, focus?)`** (pure, tested) — the focus point, else the harbor's center,
+  else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), at least `FOCUS_ZOOM`
+  (15) with a focus point. **`harborLayers.ts`** — `renderHarborLayers(map, data, brand,
+  {rasters})` and the pop-up HTML helpers. **`useLayerPanel`** — mounts `addLayerToggles` with
+  `startOpen`, refreshes it on new data or a new viewer, reports Depth on/off for the legend.
+  **`useMapPin`** — the ONE pin (`MapPin {lng, lat, radiusM?, valid?, draggable?}`, source
+  `pin-circle`): green / red / brand; while dragged the circle redraws every frame and `onPinMove`
+  is called throttled (120 ms), then once with the exact position on drop. **`usePlaces`** — the
+  place dots, count pills and areas (the `Place` type). **`useDepthProbe`** — reads
+  `GET /map/depth-at` itself (throttled, latest wins). **`DepthOverlays.tsx`** — `DepthReadout`,
+  `DepthLegend`. **`useMapData()`** — the ONE source of map data: callers mounted at the same
+  time share one `GET /map`, `refetch()` / `refetchMapData()` updates every caller, and the data
+  is dropped when the last caller unmounts (the admin still gets the admin read: the server
+  decides by the session).
+- **Drawing:** `useMapEditor` is the ONE drawing controller (see "Reusable map editor" below). A
+  drawing page renders `<HarborMap onReady={m.onReady} …/>` with `m = useEditorMap()`
+  (`map/useEditorMap.ts`) and passes `m.mapRef` / `m.ready` to `useMapEditor`; `onReady` is the
+  ONLY way out to MapLibre. `useMapEditor` has `clear()` and a per-feature `keepOnlyLatest` for
+  a draft the page saves with its own form (a finished shape stays and removes every earlier
+  shape; each drag of the edited shape reports at once through `onUpdate`) — the area permit
+  editor uses it and draws the harbor under the area.
+- **Tests:** `map/HarborMap.test.tsx` (sizes, the raster rule, the attribution, the fixed pin,
+  the click order), `map/clickTarget.test.ts`, `map/startView.test.ts`, `map/useMapData.test.tsx`,
+  `map/useMapPin.test.tsx`, `map/useMapEditor.test.tsx` (a fake Terra Draw).
+  `test/maplibreMock.ts` is the ONE fake of maplibre-gl
   (`vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule)`);
-  it records each map's controls, sources, layers and handlers, and the markers. The guard
-  `map/oneMap.test.ts` fails on `new maplibregl.Map` outside `useBaseMap.ts`, a runtime
-  maplibre-gl import outside `map/`, or a terra-draw import outside `useMapEditor.ts`; its
-  `NOT_MOVED_YET` allow-list empties as the steps land.
+  it records each map's options, controls, sources, layers and handlers, the markers and the
+  pop-ups. **The guard `map/oneMap.test.ts`** reads every source file and fails on
+  `new maplibregl.Map` outside `useBaseMap.ts`, `useBaseMap` used outside `HarborMap.tsx`, a
+  runtime maplibre-gl import outside `map/` (`import type` is fine), or a terra-draw import
+  outside `useMapEditor.ts`. The test server answers `/map` with 404 by default, so a page test
+  that does not look at a map never mounts one. The MapLibre rendering itself stays the jsdom
+  carve-out (convention #17).
 
 - **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
   (per-tenant: default reserved radius, **`mooring_swing_allowance_m`** [swing-circle allowance,
@@ -1035,7 +1039,7 @@ looks and behaves the same on every page. Built so far (steps 1–4 of 5):
   (a `SonarTileHasContent` EXISTS guard); apex/no-survey → 404/204. Tiles are memoized in the shared
   **`tileCache`** (key generalized to **`tenantID|layer|z|x|y`** so depth + sonar coexist), cleared
   per-tenant on sonar ingest/delete. `GET /map` `settings` carries **`hasSonarSurvey`** (bool; drives
-  the toggle). **Web:** `MapView.addSonarRaster` adds a MapLibre raster source `sonar-tiles` + layer
+  the toggle). **Web:** `addSonarRaster` (`map/harborLayers.ts`) adds a MapLibre raster source `sonar-tiles` + layer
   `sonar-raster` at the **very bottom** (below `depth-raster` + all vectors, `raster-opacity 0.85`);
   a **"Sonar"** layer-toggle group (`layerToggles.ts`, present when `hasSonarSurvey`, persisted
   per-browser like the others, slate `fill` swatch — **off-able**, all-visible by default); the
@@ -1122,8 +1126,8 @@ looks and behaves the same on every page. Built so far (steps 1–4 of 5):
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
   (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings.
-- **Depth raster + survey layer toggles + legend (`map/MapView.tsx`):** when
-  `settings.hasDepthSurvey`, `applyData` adds a MapLibre raster source `depth-tiles`
+- **Depth raster + survey layer toggles + legend (`map/harborLayers.ts`, `map/HarborMap.tsx`):** when
+  `settings.hasDepthSurvey`, `renderHarborLayers` adds a MapLibre raster source `depth-tiles`
   (pointing at `${origin}/api/v1/map/depth-tiles/{z}/{x}/{y}.png`, `tileSize:256`) +
   layer `depth-raster` (`raster-opacity:0.6`) inserted **below** the lowest vector overlay
   via `beforeId` (`addDepthRaster`) so harbor/restricted/mooring markers stay on top;
@@ -1137,7 +1141,7 @@ looks and behaves the same on every page. Built so far (steps 1–4 of 5):
   `harbor.mapLayerVisibility`, default-visible when unset, per-origin so each tenant subdomain
   is naturally scoped): the control restores saved visibility at mount (applying it to the
   layers + seeding the depth legend via `onDepthToggle`, so a persisted "depth off" survives a
-  refresh — MapView no longer separately seeds `depthOn`) and re-saves on every toggle. The
+  refresh) and re-saves on every toggle. `HarborMap` mounts it through `useLayerPanel`. The
   **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp
   (the 6 `DEPTH_RAMP` palette-B stops / `depthRampGradient` in `featureStyles.ts`, matching the Go
   compositor's `depthPalette`) with **band ticks** at the 10% / 95% spectrum boundaries labeled by
@@ -1174,8 +1178,9 @@ looks and behaves the same on every page. Built so far (steps 1–4 of 5):
   parameterized per feature by an `EditableFeature` config (`{ kind, geometry: "polygon"|"point",
   onCreate, onUpdate }`) — the page passes closures that carry the feature-specific PUT/POST
   payload; the hook stays geometry-only. Exposed API: `startDraw(kind)`, `startEdit(kind, id,
-  geom)`, `exitEdit()`, `saveDragged()`, `applyCoordText()`, `coordText`/`setCoordText`, and the
-  current edit `target`. **All four features edit through it:** harbors, restricted areas, and
+  geom)`, `exitEdit()`, `clear()`, `saveDragged()`, `applyCoordText()`,
+  `coordText`/`setCoordText`, and the current edit `target`; a feature with `keepOnlyLatest`
+  is a draft (see "One harbor map"). It is the ONLY Terra Draw in the app (the guard test). **All four features edit through it:** harbors, restricted areas, and
   mooring fields are polygons (the full gesture set + a lat/long textarea Card); **moorings** edit
   as a **draggable point + a sidebar form** (status / reserved-radius / label, saved together in
   one `PUT /admin/moorings/{id}`; the holder is shown read-only — assigning a mooring to someone is
@@ -1191,7 +1196,7 @@ looks and behaves the same on every page. Built so far (steps 1–4 of 5):
   `#2563eb`, `inactive` slate `#94a3b8`, **plus the expiration statuses (slice 3b)**:
   `expired_reserved` orange `#f97316` (held in the renewal grace — public), `expired` muted gray
   `#9ca3af`, `removed` darker gray `#6b7280`, `derelict` dark red/brown `#7c2d12`, and `default`
-  slate `#64748b` for an absent status, e.g. under the `fully_hidden` ownership policy). `MapView`'s
+  slate `#64748b` for an absent status, e.g. under the `fully_hidden` ownership policy). `harborLayers`'s
   `moorings-pt` paints `circle-color` via
   a `["match", ["get","status"], …]` over those colors (white stroke; radius 7); the faint
   reserved-radius **swing circles stay brand-colored** (status-independent), but carry the
@@ -1236,7 +1241,7 @@ looks and behaves the same on every page. Built so far (steps 1–4 of 5):
   expiration feature** (slices 2a/2b/3a/3b).
 - **Color/border live once** in `web/src/map/featureStyles.ts` (`FEATURE_STYLES` — restricted
   red, mooring-field green dashed, + the select-mode handle styling; `MOORING_STATUS_COLORS` for
-  the status-coded mooring dots), shared by `useMapEditor` AND `MapView.renderHarborLayers` (the
+  the status-coded mooring dots), shared by `useMapEditor` AND `harborLayers.renderHarborLayers` (the
   per-tenant `brand` for harbor/approved-waters stays a parameter, not in the config). Pure
   geom↔text helpers are `web/src/map/geomText.ts` (`firstRing`/`ringToText`/`parseRingText`/
   `pointToText`/`parsePointText`, **unit-tested**). The MapLibre/Terra Draw orchestration is
@@ -1899,42 +1904,27 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
 - **Web:** the map's **"Get a mooring"** activates apply mode — click inside a **green mooring
   field** to place a new mooring at a validated `point`, or click an existing mooring to
   `claim_existing` it (the old `claim_box` kind was collapsed into `point` in migration 0030;
-  the contract no longer carries `claimBoxId`). **Swing-circle apply (built):** the public map
+  the contract no longer carries `claimBoxId`). **Swing-circle apply (built):** every harbor map
   renders **every existing mooring's faint swing circle** (a `mooring-circles` Turf-polygon layer
-  beneath `moorings-pt` in `MapView.applyData`, sized by each mooring's `reservedRadiusM ??
-  defaultReservedRadiusM`) so the field looks "full of boats." For a `point` pick the placed dot is
-  a **draggable candidate marker + live swing circle** (owned by `MapView` via `candidate` /
-  `onCandidateMove` props — created in an effect separate from the create-once map effect, handlers
-  read through refs so the map is never recreated). `Harbor`'s `validatePoint` posts
-  `/moorings/validate` with the picked `vesselId`; the circle is sized by the server-returned
-  `radiusM` (source of truth; a local `loaFt×0.3048+5` preview shows instantly before the response)
-  and **recolors green/red** from the two-sided `valid`. `ApplyPanel` shows a **vessel picker**
-  (`GET /vessels/mine`) for logged-in boaters — selecting a vessel drives the radius and submits
-  `vesselId` (the server snapshots the vessel + sizes R_c); **anonymous applicants keep the
-  free-text vessel fields** (name/type/LOA, no `vesselId`) so anonymous apply is unchanged. The HM
-  **`PermitRecord`** proposed pin gains the **same swing circle** (sized from the
-  application's `vessel.loaFt` + `settings.mooringSwingAllowanceM`, recolored by validity); the
-  admin **harbor-settings** panel (`AdminHarbor`) has a **"Swing allowance (m)"** input that
-  round-trips `mooringSwingAllowanceM` through `PUT /admin/harbor/settings`. Circle geometry is a
-  pure `web/src/lib/circle.ts` `circlePolygon(lng,lat,radiusM)` (`@turf/turf`, unit-tested); the
-  MapLibre drag itself is the jsdom carve-out (manual smoke), the vessel-picker + validate
-  round-trip are MSW-tested (`ApplyPanel.test.tsx`). **Deliberate-placement UX (built):** in apply
-  mode (`onPick` set) the map canvas shows a **crosshair cursor** (not the pan hand), and entering
-  apply mode **auto-drops the draggable pin at the map center** (`MapView` calls `onPick` with
-  `map.getCenter()` — no discrete click step; clicking elsewhere still moves it). **Dragging is
-  live:** the marker's `drag` handler redraws the swing circle locally every frame
-  (`circlePolygon` + the last `radiusM`) and emits a **throttled** (`web/src/lib/throttle.ts`
-  `trailingThrottle`, 120 ms) `onCandidateMove` so validity/radius/depth re-validate continuously;
-  a `draggingRef` guard stops the prop-driven `setLngLat` from fighting the pointer mid-drag, and
-  `dragend` emits the final exact position. The cursor + auto-drop effects depend on a
-  render-visible `ready` state (set on map `load`) so they fire even when the page mounts already
-  in apply mode (the `/apply` mooring deep-link). A **live depth-on-hover readout** (`DepthReadout`,
-  top-center) shows the surveyed depth under the pointer whenever `settings.hasDepthSurvey` —
-  `MapView` throttles `mousemove`, probes `GET /map/depth-at` via the `depthProbe` prop (latest-wins
-  via a sequence ref; `Harbor`'s probe catches failures → null), and renders `formatDepth` in the
-  per-municipality unit; "No depth data" off-coverage. The throttles are `cancel()`-ed on
-  teardown. (MapLibre cursor/drag/hover wiring is the jsdom carve-out; `trailingThrottle` is
-  unit-tested and the `DepthReadout`/`DepthLegend` rendering is RTL-tested.) `/applications`
+  beneath `moorings-pt`, drawn by `renderHarborLayers`, sized by each mooring's `reservedRadiusM ??
+  defaultReservedRadiusM`) so the field looks "full of boats." A new mooring is **the one pin**
+  (`HarborMap`'s `pin` + `onPinMove`, `useMapPin`): a draggable marker + live swing circle,
+  sized by the server-returned `radiusM` (a local `loaFt×0.3048+5` preview shows before the
+  response) and **recolored green/red** from the two-sided `valid`. The HM **`PermitRecord`**
+  proposed pin (`AdminReview`) is the same pin, sized from the application's `vessel.loaFt` +
+  `settings.mooringSwingAllowanceM`. The admin **harbor-settings** panel (`AdminHarbor`) has a
+  **"Swing allowance"** input that round-trips `mooringSwingAllowanceM` through
+  `PUT /admin/harbor/settings`. Circle geometry is a pure `web/src/lib/circle.ts`
+  `circlePolygon(lng,lat,radiusM)` (`@turf/turf`, unit-tested). **Placing:** with `onPick` set the
+  canvas shows a **crosshair cursor**; **dragging is live**: the circle redraws every frame and
+  `onPinMove` is called throttled (`web/src/lib/throttle.ts` `trailingThrottle`, 120 ms) so
+  validity/radius/depth re-check continuously, then once more with the exact position on drop.
+  A **live depth readout** (`DepthReadout`, top-center) shows the surveyed depth under the
+  pointer whenever `settings.hasDepthSurvey`: `useDepthProbe` throttles `mousemove` and reads
+  `GET /map/depth-at` itself (latest wins; a failure → null), and a tap or a pin drag reads it
+  too; "No depth data" off-coverage. (MapLibre cursor/drag/hover wiring is the jsdom carve-out;
+  `trailingThrottle` is unit-tested and the `DepthReadout`/`DepthLegend` rendering is
+  RTL-tested in `map/HarborMap.test.tsx`.) `/applications`
   (`pages/MyApplications.tsx`, the boater's **single lifecycle view "My permits & applications"** —
   ONE place to follow a permit from apply → review/Q&A → fees → granted → expired/revoked. It fetches
   `GET /applications/mine` + `GET /permits/mine` + `GET /charges/mine` and renders, top to bottom:
@@ -2014,7 +2004,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `hostMap`): with a mooring permit chosen, the big map is the picker — click a green mooring to
   claim it (a taken one flashes why), click the water to place a new one (draggable pin + swing
   circle, green/red). The old card-list Apply page, the "Get a mooring" apply mode, `ApplyPanel`
-  and MapView's auto-dropped pin are gone. Tests: `pages/Apply.test.tsx`,
+  and the old harbor page's auto-dropped pin are gone. Tests: `pages/Apply.test.tsx`,
   `pages/Harbor.test.tsx`, the public quote in `issue_e2e_test.go`.
 
 ## Issue a permit in person (built; `internal/applications/issue.go`, `web/src/issue/`)
@@ -2052,19 +2042,20 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
   Refusals are `ErrorResponse` with the `field` (convention #9): permit number used (409),
   missing number / customer / payment method / boat (400), type full, spot or mooring taken (409),
   placement (422).
-- **Where it goes — the ONE location picker, `web/src/map/PlacePicker.tsx`.** An embedded MapLibre
-  map drawn over the harbor's own layers, for anything with a specific location: `places` +
-  `onSelect` picks an existing one (a mooring, a dock spot, a kayak-rack slot; taken ones gray),
-  and `allowNew` + `onNewPoint` places a NEW one (click, drag the pin; with `radiusM` it draws the
-  swing circle colored by `valid`). The issue page uses it for a mooring (**Existing mooring** —
-  list + map, in sync — or **New location**, validated live by `POST /moorings/validate`). An
-  inventory type uses the shared `InventoryBrowser` (`mode="admin"`, which draws through
-  `PlacePicker`) and sends `IssueRequest.inventoryUnitId`; a taken unit → 409 `field:
-  inventoryUnitId`. `IssueRequest.point` issues a NEW mooring there: `Submit` runs the
-  `point` kind (validated like an application: inside a mooring field → else **422** with the
-  reason), and the grant creates the mooring, assigned and named by the permit number.
-  `PlacePicker` also draws polygons and count pills (a group's open count), and takes
-  `selectable` and `center`. Extend THIS component for any future location choice; do not write another map picker.
+- **Where it goes — the ONE harbor map, `web/src/map/HarborMap.tsx`** (`size="panel"`, see
+  "One harbor map"), drawn over the harbor's own layers, for anything with a specific location:
+  `places` + `onSelect` picks an existing one (a mooring, a dock spot, a kayak-rack slot; taken
+  ones gray; a place may carry a polygon or a count pill), and `onPick` + `pin` places a NEW one
+  (click, drag the pin; with `radiusM` it draws the swing circle colored by `valid`, checked
+  while dragged). The issue page uses it for a mooring (**Existing mooring** — list + map, in
+  sync — or **New location**, validated live by `POST /moorings/validate`; a click on an
+  available mooring while placing chooses that mooring). An inventory type uses the shared
+  `InventoryBrowser` (`mode="admin"`, which draws through `HarborMap`) and sends
+  `IssueRequest.inventoryUnitId`; a taken unit → 409 `field: inventoryUnitId`.
+  `IssueRequest.point` issues a NEW mooring there: `Submit` runs the `point` kind (validated
+  like an application: inside a mooring field → else **422** with the reason), and the grant
+  creates the mooring, assigned and named by the permit number. Extend `HarborMap` for any
+  future location choice; do not write another map.
 - **A welcome email, for anyone with no password yet** (new here, or signed up and never
   claimed — `customerUnclaimed`): ONE email instead of the granted and invoice emails, whose
   links would stop at a sign-in page they cannot pass (`AssignOpts.SkipStatusEmail` +
@@ -2164,11 +2155,12 @@ creation (`internal/platform`).
 - **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
   list + create + sign-out) and `pages/Municipality.tsx` (`/admin/municipalities/{slug}`,
   branding + **harbor location** + domains + admins; fetched by slug). Both screens use the
-  reusable `map/LocationPicker.tsx` (a center-pin MapLibre map → center+zoom). **Apex root
+  reusable `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
+  center+zoom). **Apex root
   behavior:** logged-out → the marketing `Landing`; a signed-in super-admin is redirected to
   `/admin/municipalities` (see `Root` in `App.tsx`). Tenant hosts' root is unchanged (map).
-- **MapLibre maps are created ONCE** (in `MapView`, `AdminHarbor`, `LocationPicker`): the
-  create-effect is keyed on data-readiness, not on `data`, and handlers read live values via
+- **MapLibre maps are created ONCE** (`map/useBaseMap.ts`, used only by `HarborMap`): the map is
+  created the first time its start view is known, never again, and handlers read live values via
   refs — recreating a map on every edit/refetch reset the view to its start position.
 - **Reachability is operational:** the console records `tenant_domains`; serving a new host
   still needs DNS + a Railway custom domain (in dev, a `*.localhost` host).
@@ -2694,7 +2686,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   it); a 409 shows under the field.
 - **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
   **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a
-  trait filter row, and a `PlacePicker` map; `mode public|apply|admin`) — the ONE browser, used by
+  trait filter row, and a `HarborMap` panel; `mode public|apply|admin`) — the ONE browser, used by
   `/available`, Apply and Issue a permit. **`/available`** (`pages/Available.tsx`, "What's
   available", resident bar) — permit-type chips + the browser; "Apply for this" →
   `/apply/{slug}?unit={id}`. **Apply** (`PermitChoice`) preselects `?unit=` and says so when the
@@ -2714,14 +2706,14 @@ inventory; they keep their own model (see "Geospatial / maps").
   (`inventoryLayerFilters`: `["!", ["in", ["get","rootId"], ["literal", hidden]]]`, combined with
   `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`). Every tree is on by
   default for everyone, admins included; each choice is saved per browser as `inventory:<rootId>`
-  in `layerPrefs` (a saved choice wins). MapView re-applies the filters from the saved choices on
+  in `layerPrefs` (a saved choice wins). `renderHarborLayers` re-applies the filters from the saved choices on
   every data change (`hiddenInventoryRoots`), and the panel re-applies its own on `refresh`. **Picking on the
   map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
   `inventory-units-pt`, green open / red taken, from zoom 16; the code label from zoom 17;
   `unitTitle` in `tree.ts` = the code, else the name). A group whose units ALL have points hides
   its marker from zoom 16 (`pointed`, from `pointedNodes`: one pass over the units with a parent
   index, linear in the units — the public map must not freeze on a 5000-unit tree; + a zoom filter); any other group keeps it. Each feature
-  carries `typeIds` (comma-joined; MapLibre returns arrays as text — `parseTypeIds`). MapView
+  carries `typeIds` (comma-joined; MapLibre returns arrays as text — `parseTypeIds`). `HarborMap`
   calls `onInventoryGroupClick(nodeId, typeIds)` / `onInventoryUnitClick(unitId, typeIds,
   status)`. `Harbor` opens the side box's form through `usePermitChoice.choose(typeId,
   {levelId|unitId})` (the browser remounts on `focus.seq` and opens at `initialLevelId`); two
@@ -2730,7 +2722,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   unit; `focus.seq` grows only when the type, level or unit changes (a repeat click keeps the
   filter). **While a mooring is being placed, the inventory layers do not answer** (no click,
   no pointer cursor), and `choose` to another type clears the mooring state. Test:
-  `pages/Harbor.inventory.test.tsx` (MapView stubbed). **Admin:**
+  `pages/Harbor.inventory.test.tsx` (HarborMap stubbed). **Admin:**
   `/admin/inventory` (`AdminInventory.tsx`, "Inventory", Setup) lists the trees;
   `/admin/inventory/:slug` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
   a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,

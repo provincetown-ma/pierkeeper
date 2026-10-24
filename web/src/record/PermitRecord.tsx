@@ -250,7 +250,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
       {!asAdmin && granted && locPoint && (
         <section className="mb-6">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 mb-2">Location</h2>
-          <LocationMap lng={locPoint.lng} lat={locPoint.lat} color={brand} />
+          <LocationMap lng={locPoint.lng} lat={locPoint.lat} brand={brand} data={mapData} />
         </section>
       )}
 

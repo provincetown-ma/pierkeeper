@@ -5,11 +5,12 @@ import { describe, it, expect } from "vitest";
 //   - `new maplibregl.Map` appears outside map/useBaseMap.ts (ONE place creates a map);
 //   - a runtime import of maplibre-gl appears outside map/ (`import type` is allowed), so pages
 //     never add a source, a layer, a marker or a control themselves;
-//   - terra-draw is imported outside map/useMapEditor.ts (ONE drawing controller).
+//   - terra-draw is imported outside map/useMapEditor.ts (ONE drawing controller);
+//   - useBaseMap is used outside map/HarborMap.tsx (ONE component draws every map).
 const sources = import.meta.glob("/src/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
-// Files not moved yet. Each step of the plan removes its files; the last step empties it.
-const NOT_MOVED_YET = new Set<string>(["record/RecordCost.tsx"]);
+// Files not moved yet. Every step of the plan removed its files; it stays empty.
+const NOT_MOVED_YET = new Set<string>([]);
 
 const CREATE = /new\s+maplibregl\.Map\s*\(/;
 const RUNTIME_MAPLIBRE = /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+["']maplibre-gl["']/m;
@@ -40,6 +41,11 @@ describe("one harbor map", () => {
 
   it("imports terra-draw only in map/useMapEditor.ts", () => {
     const bad = appFiles().filter(([p, t]) => TERRA_DRAW.test(t) && p !== "map/useMapEditor.ts" && !NOT_MOVED_YET.has(p));
+    expect(bad.map(([p]) => p)).toEqual([]);
+  });
+
+  it("draws every map through HarborMap (only it uses useBaseMap)", () => {
+    const bad = appFiles().filter(([p, t]) => /from\s+["'][./]*(map\/)?useBaseMap["']/.test(t) && p !== "map/HarborMap.tsx");
     expect(bad.map(([p]) => p)).toEqual([]);
   });
 

@@ -1,6 +1,6 @@
 # One harbor map component (design)
 
-Date: 2026-10-23. Status: approved. Web only: no migration, no API change, no OpenAPI change.
+Date: 2026-10-23. Status: built (2026-10-24, five commits on `staging`). Web only: no migration, no API change, no OpenAPI change.
 
 ## Why
 
@@ -190,3 +190,23 @@ statuses), because the server decides by the session.
 
 A nautical or keyed basemap (the OpenStreetMap and Esri sources stay), new layers, and any
 server change.
+
+## Built notes (2026-10-24)
+
+The build follows this design. These points differ from the text above:
+
+- **`start` prop.** A map with `layers="none"` (the apex `LocationPicker`) has no harbor
+  settings, and `startView` with a focus point forces zoom 15. `HarborMap` therefore takes an
+  explicit `start` view for that case.
+- **`label` prop.** Each map is a `role="region"` with a name for screen readers.
+- **No pop-ups on a drawing page.** A page that uses `onReady` draws shapes with its clicks, so
+  `clickTarget` takes a `drawing` flag and skips the mooring and block pop-ups there.
+- **`keepOnlyLatest` removes every earlier shape**, not only shapes of the same kind. The area
+  permit editor has two kinds (marker and zone), and a new marker must replace an old zone. A
+  drag of the edited draft shape also reports at once through `onUpdate`.
+- **`useEditorMap()`** (`map/useEditorMap.ts`) holds the map that `onReady` hands to a drawing
+  page, in the shape `useMapEditor` takes. Three pages use it.
+- **The guard also checks that only `HarborMap` uses `useBaseMap`.**
+- **Test setup.** Node 26 hides jsdom's `localStorage`; `src/test/setup.ts` puts it back. Two
+  map test files failed before this work because of it.
+
