@@ -425,7 +425,7 @@ describe("AdminInventoryTree (the builder)", () => {
     server.use(
       http.get("*/api/v1/admin/inventory/:rootId", () => {
         const t = makeTree();
-        const rack = t.nodes.find((n: { id: string }) => n.id === RACK1)!;
+        const rack = t.nodes.find((n) => (n as { id?: string }).id === RACK1)!;
         Object.assign(rack, { geom: { type: "Point", coordinates: [-70.2, 42.05] }, markerPoint: [-70.2, 42.05], sharesLocation: true });
         return HttpResponse.json(t);
       }),
@@ -442,7 +442,7 @@ describe("AdminInventoryTree (the builder)", () => {
     server.use(
       http.get("*/api/v1/admin/inventory/:rootId", () => {
         const t = makeTree();
-        const rack = t.nodes.find((n: { id: string }) => n.id === RACK1)!;
+        const rack = t.nodes.find((n) => (n as { id?: string }).id === RACK1)!;
         Object.assign(rack, { geom: { type: "Point", coordinates: [-70.2, 42.05] }, markerPoint: [-70.2, 42.05] });
         return HttpResponse.json(t);
       }),
