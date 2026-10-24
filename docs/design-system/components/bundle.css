@@ -120,7 +120,7 @@ body { margin: 0; font-family: var(--font-sans); color: var(--slate-900); backgr
 .hm-balance-account { background: var(--slate-100); color: var(--slate-700); }
 /* AdminBar: the ocean blue bar of the admin area (web/src/nav/AdminNav.tsx + AdminNav.css) */
 .hm-ocean-bar { position: relative; z-index: 3; color: var(--white); background: linear-gradient(110deg, var(--admin-ocean-start) 0%, var(--admin-ocean-mid) 55%, var(--admin-ocean-end) 100%); box-shadow: var(--shadow-admin-bar); }
-.hm-admin-waves { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
+.hm-admin-waves { position: absolute; inset: 0; width: 100%; height: var(--bar-height); overflow: hidden; pointer-events: none; }
 .hm-bar-admin { position: relative; gap: var(--space-3); }
 .hm-ocean-bar :is(a, button):focus-visible { outline: 2px solid var(--sky-100); outline-offset: 3px; }
 .hm-bar-admin .hm-bar-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: 16px; font-weight: 700; }

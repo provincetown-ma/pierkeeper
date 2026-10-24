@@ -319,7 +319,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `OceanBar` shares the blue gradient and waves between both bars, with styles in `AdminNav.css`.
     Resident links and the account button use light text. The active link has a translucent white background.
     Below 1024px, the resident links and account actions move into a labeled mobile menu.
-    Decorative inline SVG waves scale with the bar and ignore pointer input.
+    Decorative inline SVG waves scale across the 56px top row and ignore pointer input.
     The waves remain static and stay outside the accessibility tree. The header keeps notification menus visible.
     On phones, the Admin badge sits below the municipality name. Notifications anchor to the bar to stay inside the screen.
     The links are data in **`nav/navLinks.ts`** (`RESIDENT_LINKS`, `ACCOUNT_LINKS`,
