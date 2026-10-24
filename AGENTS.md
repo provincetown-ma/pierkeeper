@@ -31,7 +31,14 @@ Resolve municipalities from the domain. Keep tenant queries inside `WithTenantTx
 Use shared controls and helpers. The server controls authorization, spatial validation, and money.
 Write short, direct sentences, as specified in `CLAUDE.md`.
 
-## Local iteration on this Mac
+## Working environment
+
+Use the internet-accessible staging instance at https://staging.harbormaster.boats for testing and review.
+Do not start or use a local development environment unless the user explicitly asks.
+Source files may be edited in this checkout. Validate application behavior on the staging deployment.
+This is the user's standing project preference, saved October 24, 2026.
+
+## Local setup reference (only when explicitly requested)
 
 The optional `dev.local/` directory is ignored by Git. It contains this Mac's setup and local tools.
 
@@ -51,7 +58,8 @@ The local setup uses demo data. See `dev.local/README.md` for accounts and servi
 
 ## Finish each short task
 
-Run checks appropriate to the change. Inspect UI changes in the local browser at relevant screen sizes.
+Run checks appropriate to the change. Inspect UI changes on live staging at relevant screen sizes.
+Do not use the local application or database for validation unless the user explicitly asks.
 Update `CLAUDE.md` when architecture, conventions, setup, or feature behavior changes.
 Keep `dev.local/HANDOFF.md` short: current work, affected files, validation, and remaining work.
 Treat the handoff as a current snapshot, not a growing transcript.

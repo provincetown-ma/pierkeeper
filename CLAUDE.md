@@ -46,6 +46,11 @@ slices 2 to 4, tenant theming end to end, and the audit-log viewer.
 
 ## Git and release workflow
 
+**User preference (October 24, 2026):** use the internet-accessible staging instance at
+`https://staging.harbormaster.boats` for testing and review. Do not start or use a local
+development environment unless explicitly requested. Source edits may use the checkout;
+validate application behavior on the staging deployment.
+
 Harbor Master uses a **committed, staging-first** workflow. In-progress feature work is
 committed and pushed to the `staging` branch as it develops so Railway can deploy it to
 the isolated, production-like staging environment for realistic testing and so
