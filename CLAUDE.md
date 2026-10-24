@@ -860,13 +860,19 @@ turns features on with props and never adds a source, a layer, a marker or a con
   requires it.
 - **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
   **`useBaseMap`** — the ONLY `new maplibregl.Map`; it creates the map once (the first time its
-  start view is known), adds the navigation control (interactive maps only), the satellite toggle
+  start view is known), adds the navigation control (interactive maps only), the base map selector
   and the attribution, and removes the map on unmount; only `HarborMap` uses it. `ready` turns
   true on `style.load`, NOT `load`: `load` waits for every first basemap tile, and one stalled
   tile (OpenStreetMap throttling) kept the harbor from ever drawing. It also calls `map.resize()`
   then: MapLibre skips its first resize check, so a container with no size at creation (the
   400×300 fallback) that had its real size by that check never grew (the permit locator drew
   at 400 px in a 672 px box).
+  **`basemap.ts`** — every map offers Streets (OpenStreetMap), Satellite (Esri), MassGIS 2025,
+  MassGIS 2023 and US NAIP. The selector saves the choice in browser storage for the next map.
+  MassGIS uses public cached tiles in Web Mercator, at zooms 7–20. NAIP uses the USGS image
+  service with each tile's Web Mercator bounding box, capped at zoom 18. Deeper views enlarge existing tiles.
+  OSM stays underneath imagery as the fallback outside coverage. Switching bases only changes visibility;
+  harbor overlays, drawing state, pins and the view stay in place. Every provider supplies source attribution.
   **`startView(settings, focus?)`** (pure, tested) — the focus point, else the harbor's center,
   else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), at least `FOCUS_ZOOM`
   (15) with a focus point. **`harborLayers.ts`** — `renderHarborLayers(map, data, brand,

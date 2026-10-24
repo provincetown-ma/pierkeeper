@@ -75,6 +75,10 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 
 - Product screenshots (`Imagery` group) show the real pages with fictional data. The map screenshot shows Gloucester's inner harbor on an OpenStreetMap basemap: keep the OSM attribution when you show it.
 - Every map shows its basemap attribution.
+- Every map has a labeled native **Base map** selector in the upper right, including embedded and locator maps.
+  Choices are Streets (OpenStreetMap), Satellite (Esri), MassGIS 2025, MassGIS 2023 and US NAIP.
+  The selector uses slate text on white and supports keyboard input. The browser saves the choice for the next map.
+  Switching bases preserves the view, harbor overlays and drawing state. Streets remains underneath imagery outside its coverage.
 
 ## Images
 

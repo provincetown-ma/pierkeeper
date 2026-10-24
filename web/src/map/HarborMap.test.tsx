@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, waitFor, act } from "@testing-library/react";
+import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import type { MapData } from "./useMapData";
 
 // MapLibre can't render in jsdom (convention #17 carve-out). The shared fake map fires "load" at
@@ -32,10 +32,80 @@ function withSurvey(extra?: Partial<MapData["settings"]>): MapData {
 }
 const noSurvey: MapData = { settings: baseSettings, restrictedAreas: emptyFC, moorings: emptyFC, mooringFields: emptyFC };
 
+const baseMapSelect = () => within(controlEls().find((el) => el.querySelector('select[aria-label="Base map"]'))!)
+  .getByRole("combobox", { name: "Base map" });
+
 // The layer panel saves each choice per browser; start every test from nothing saved.
 beforeEach(() => {
   mapMock.reset();
   localStorage.clear();
+});
+
+describe("HarborMap base maps", () => {
+  it("offers all five base maps on full, panel, thumb and location-only maps", () => {
+    for (const size of ["full", "panel", "thumb"] as const) {
+      const { unmount } = render(<HarborMap size={size} data={noSurvey} brand="#0f172a" />);
+      expect(within(baseMapSelect()).getAllByRole("option").map((option) => option.textContent)).toEqual([
+        "Streets · OpenStreetMap", "Satellite · Esri", "MassGIS 2025", "MassGIS 2023", "US NAIP",
+      ]);
+      unmount();
+    }
+    render(<HarborMap size="panel" layers="none" brand="#0f172a" start={{ center: [-70, 42], zoom: 10 }} />);
+    expect(within(baseMapSelect()).getByRole("option", { name: "US NAIP" })).toBeTruthy();
+  });
+
+  it("switches imagery without rebuilding the map, moving the view or hiding harbor layers and the pin", () => {
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" pin={{ lng: -70, lat: 42 }} />);
+    const map = mapMock.last();
+    const center = map.getCenter();
+    const zoom = map.getZoom();
+    const pin = mapMock.markers[0];
+    const moorings = map.getLayer("moorings-pt");
+    const depth = map.getLayer("depth-raster");
+    for (const selected of ["massgis-2025", "massgis-2023", "us-naip", "satellite", "osm"]) {
+      fireEvent.change(baseMapSelect(), { target: { value: selected } });
+      for (const id of ["massgis-2025", "massgis-2023", "us-naip", "satellite"]) {
+        expect(map.layout.get(id)?.visibility).toBe(selected === id ? "visible" : "none");
+      }
+      expect(map.getLayer("moorings-pt")).toBe(moorings);
+      expect(map.getLayer("depth-raster")).toBe(depth);
+      expect(mapMock.markers[0]).toBe(pin);
+      expect(map.getCenter()).toEqual(center);
+      expect(map.getZoom()).toBe(zoom);
+    }
+    expect(mapMock.maps).toHaveLength(1);
+    // OSM remains underneath imagery as a fallback beyond coverage.
+    expect(map.layout.get("osm")?.visibility).not.toBe("none");
+  });
+
+  it("restores the selected base map when another map mounts", () => {
+    const { unmount } = render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    fireEvent.change(baseMapSelect(), { target: { value: "massgis-2025" } });
+    unmount();
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    expect(baseMapSelect()).toHaveValue("massgis-2025");
+    expect(mapMock.last().layout.get("massgis-2025")?.visibility).toBe("visible");
+  });
+
+  it("uses Streets when the saved base map is unknown", () => {
+    localStorage.setItem("harbor-basemap", "retired-provider");
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    expect(baseMapSelect()).toHaveValue("osm");
+  });
+
+  it("can select imagery when browser storage is unavailable", () => {
+    const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("Storage disabled"); });
+    const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage disabled"); });
+    try {
+      render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+      fireEvent.change(baseMapSelect(), { target: { value: "us-naip" } });
+      expect(baseMapSelect()).toHaveValue("us-naip");
+      expect(mapMock.last().layout.get("us-naip")?.visibility).toBe("visible");
+    } finally {
+      read.mockRestore();
+      write.mockRestore();
+    }
+  });
 });
 
 describe("HarborMap depth legend + layer panel (full)", () => {

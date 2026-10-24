@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import maplibregl from "maplibre-gl";
-import { osmStyle, addSatelliteToggle } from "./basemap";
+import { osmStyle, addBaseMapSelector } from "./basemap";
 import type { StartView } from "./startView";
 
 // useBaseMap is the ONLY place that creates a MapLibre map (a guard test, map/oneMap.test.ts,
 // fails on any other `new maplibregl.Map`). It creates the map ONCE, the first time `start` is
 // not null, so a prop change or a refetch never rebuilds it and never resets the view. It adds
-// the navigation control (interactive maps only), the satellite toggle and the attribution
+// the navigation control (interactive maps only), the base map selector and the attribution
 // (compact on small maps; the OpenStreetMap license requires it on every map), and removes the
 // map on unmount. `ready` turns true once the style is loaded (`style.load`), after the
-// satellite layer, so the caller's layers draw on top of it. Not `load`: that waits for every
+// base layers, so the caller's layers draw on top of them. Not `load`: that waits for every
 // first basemap tile, and one stalled tile (a throttled tile server) kept the harbor from
 // ever drawing.
 export function useBaseMap(opts: {
@@ -49,7 +49,7 @@ export function useBaseMap(opts: {
       // is never resized, because MapLibre skips that first check: the permit page's locator
       // drew at 400 px in a 672 px box.
       map.resize();
-      addSatelliteToggle(map);
+      addBaseMapSelector(map);
       setReady(true);
     });
     mapRef.current = map;
