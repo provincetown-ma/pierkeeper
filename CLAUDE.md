@@ -81,8 +81,8 @@ The backlog lives in **GitHub Issues** (`arelplane/harbormaster`) on the project
 feature note on 2026-10-24. A non-technical co-founder also works from this board, so write
 issues in plain words (Simplified Technical English, below).
 
-- **Columns** are the board's `Status` field: Backlog → Ready → In progress → In review →
-  **Staging** → **Done**. Put each new issue on the board and set its status. The board
+- **Columns** are the board's `Status` field: Backlog → Ready → In progress → **Staging** →
+  **Done**. (There is no review column; staging is where work is reviewed.) Put each new issue on the board and set its status. The board
   adds a new issue by itself, and it closes an issue that moves to Done (and moves a closed
   issue to Done).
 - **The column says where the work is deployed. All contributors follow this rule:**
@@ -91,18 +91,30 @@ issues in plain words (Simplified Technical English, below).
   - **Done** = deployed to production (promoted to `master`). Only then close the issue.
   - Never put work that is only on staging in Done. To check, compare the branches:
     `git log origin/master..origin/staging` lists the work that is not on production.
-- **Priority is a label:** `P1` (do first), `P2` (next), `P3` (later). The board's own
-  Priority field is an organization issue field and has no options, so do not use it.
+- **Priority is a label**, judged by what a town needs at launch:
+  - `P1` **Needed to launch**: data safety, security and compliance, and the gaps a town
+    hits in its first season (for example renewal notices, moving its existing records in).
+  - `P2` **Soon after launch**: real work for the harbormaster that has a workaround today.
+  - `P3` **Nice to have**.
+  The board's own Priority field is an organization issue field and has no options, so do
+  not use it. Every Backlog issue has exactly one priority label; work in Staging or Done
+  has none.
+- **Area labels** say what part of the product an issue touches (one or more): `security`,
+  `data`, `billing`, `permits`, `maps`, `messaging`, `vessels`, `inventory`, `accounts`,
+  `mobile`. Add one to each new issue.
+- **The Backlog column is sorted by priority** (P1 at the top, then P2, then P3; inside a
+  priority by issue number). Put a new issue in its place. Take work from the top.
 - **Triage as you go.** When you create or pick up an issue, check the request against the
   code on `staging` before you file or start it. Then:
   - Already built → say in the issue what does it (the page or the feature name). If it
     is on production, close it (Done). If it is only on staging, keep it open in Staging.
   - Partly built → keep it open, add the `partly built` label, and say what exists and
     what is left.
-  - Not built → Backlog, with any useful fact (for example a privacy concern).
+  - Not built → Backlog, with a priority label, an area label, and any useful fact (for
+    example a privacy concern).
   Merge duplicates into one issue and quote every original wording in it.
-- **Keep the board current with the work.** Move an issue to In progress when you start
-  and to In review while it waits for review. Write **`Fixes #12`** in the commit message:
+- **Keep the board current with the work.** Move an issue to In progress when you start.
+  Write **`Fixes #12`** in the commit message:
   `master` is the default branch, so GitHub closes the issue only when the commit reaches
   `master`, which moves it to Done at the right time. When the work deploys to staging,
   move the issue to Staging by hand. Say in the issue if a production step is still open
