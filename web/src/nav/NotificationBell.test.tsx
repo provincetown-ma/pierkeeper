@@ -84,6 +84,9 @@ describe("NotificationBell", () => {
     const { user } = app("/admin/users");
     const bar = await screen.findByRole("navigation", { name: "Admin" });
     const bell = await within(bar).findByRole("button", { name: "Notifications, 1 to do" });
+    // The bell uses the ocean blue bar's light text and hover, not the old slate dark bar's.
+    expect(bell).toHaveClass("text-sky-100", "hover:bg-white/10");
+    expect(bell).not.toHaveClass("hover:bg-slate-800");
     await user.click(bell);
     const list = screen.getByRole("region", { name: "Harbor action items" });
     const item = within(list).getByRole("link", { name: /Review the Canoe rack application/ });
