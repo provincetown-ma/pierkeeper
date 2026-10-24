@@ -180,10 +180,17 @@
       p.actions ? h("div", { className: "hm-record-actions" }, p.actions) : null);
   }
 
+  function OceanWaves() {
+    return h("svg", { className: "hm-admin-waves", viewBox: "0 0 1440 80", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" },
+      h("path", { d: "M0 50C180 82 330 12 540 40S850 84 1060 42S1300 12 1440 30V80H0Z", fill: "currentColor", opacity: ".05" }),
+      h("path", { d: "M0 68C210 22 350 84 570 58S920 20 1110 52S1320 76 1440 48V80H0Z", fill: "currentColor", opacity: ".04" }),
+      h("path", { d: "M0 50C180 82 330 12 540 40S850 84 1060 42S1300 12 1440 30", fill: "none", stroke: "currentColor", strokeWidth: 1, opacity: ".12", vectorEffect: "non-scaling-stroke" }));
+  }
+
   // web/src/nav/ResidentBar.tsx (desktop width)
   function ResidentBar(p) {
     var links = p.links || ["Map", "Available", "Apply", "My permits"];
-    return h("header", null, h("nav", { "aria-label": "Main", className: "hm-bar hm-bar-resident" },
+    return h("header", { className: "hm-ocean-bar" }, h(OceanWaves), h("nav", { "aria-label": "Main", className: "hm-bar hm-bar-resident" },
       h("a", { href: "#", className: "hm-bar-name" }, p.municipality),
       links.map(function (l) { return h("a", { key: l, href: "#", className: "hm-navlink", "aria-current": l === p.current ? "page" : null }, l); }),
       h("div", { className: "hm-bar-right" },
@@ -191,7 +198,7 @@
         p.dueCents > 0 ? h("a", { href: "#", className: "hm-balance hm-balance-due" }, money(p.dueCents) + " due") : null,
         p.signedIn === false
           ? [h("a", { key: "in", href: "#", className: "hm-navlink" }, "Sign in"),
-             h("a", { key: "up", href: "#", className: "hm-btn hm-btn-primary", style: { padding: "6px 12px", borderRadius: 6 } }, "Create account")]
+             h("a", { key: "up", href: "#", className: "hm-bar-btn-light" }, "Create account")]
           : h("a", { href: "#", className: "hm-navlink" }, "My account ▾"))));
   }
 
@@ -199,15 +206,11 @@
   function AdminBar(p) {
     var tenant = !p.platform;
     var n = p.actionCount || 0;
-    var waves = h("svg", { className: "hm-admin-waves", viewBox: "0 0 1440 80", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false" },
-      h("path", { d: "M0 50C180 82 330 12 540 40S850 84 1060 42S1300 12 1440 30V80H0Z", fill: "currentColor", opacity: ".05" }),
-      h("path", { d: "M0 68C210 22 350 84 570 58S920 20 1110 52S1320 76 1440 48V80H0Z", fill: "currentColor", opacity: ".04" }),
-      h("path", { d: "M0 50C180 82 330 12 540 40S850 84 1060 42S1300 12 1440 30", fill: "none", stroke: "currentColor", strokeWidth: 1, opacity: ".12", vectorEffect: "non-scaling-stroke" }));
     var bell = h("button", { type: "button", className: "hm-bell", "aria-label": n === 0 ? "Notifications, nothing to do" : "Notifications, " + n + " to do" },
       h("svg", { width: 20, height: 20, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
         h("path", { d: "M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" }), h("path", { d: "M13.7 21a2 2 0 0 1-3.4 0" })),
       n > 0 ? h("span", { className: "hm-bell-count", "aria-hidden": "true" }, n > 99 ? "99+" : n) : null);
-    return h("header", { className: "hm-admin-bar" }, waves,
+    return h("header", { className: "hm-admin-bar hm-ocean-bar" }, h(OceanWaves),
       h("nav", { "aria-label": "Admin", className: "hm-bar hm-bar-admin" },
         h("div", { className: "hm-bar-title" },
           h("span", null, tenant ? p.municipality : "HarborMaster"),

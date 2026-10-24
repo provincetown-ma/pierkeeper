@@ -108,20 +108,21 @@ body { margin: 0; font-family: var(--font-sans); color: var(--slate-900); backgr
 /* Bars */
 .hm-bar { display: flex; height: var(--bar-height); align-items: center; gap: var(--space-2); padding: 0 var(--space-4); font-size: 14px; }
 .hm-bar a { text-decoration: none; }
-.hm-bar-resident { background: var(--white); border-bottom: 1px solid var(--slate-200); }
-.hm-bar-name { margin-right: var(--space-2); font-size: 16px; font-weight: 700; color: var(--brand); }
-.hm-navlink { border-radius: var(--radius-md); padding: var(--space-1\.5) var(--space-3); font-weight: 500; color: var(--slate-600); }
-.hm-navlink[aria-current="page"] { background: var(--slate-100); color: var(--slate-900); }
+.hm-bar-resident { position: relative; }
+.hm-bar-name { margin-right: var(--space-2); font-size: 16px; font-weight: 700; color: var(--white); }
+.hm-navlink { border-radius: var(--radius-md); padding: var(--space-1\.5) var(--space-3); font-weight: 500; color: var(--sky-100); }
+.hm-navlink[aria-current="page"] { background: rgb(255 255 255 / 20%); color: var(--white); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 20%); }
+.hm-navlink:hover { background: var(--admin-hover); color: var(--white); }
 .hm-bar-right { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
-.hm-manage { display: inline-flex; align-items: center; gap: var(--space-2); border-radius: var(--radius-md); background: var(--slate-900); color: var(--white); padding: var(--space-1\.5) var(--space-3); font-weight: 500; }
+.hm-manage { display: inline-flex; align-items: center; gap: var(--space-2); border-radius: var(--radius-md); background: rgb(8 47 73 / 50%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 20%); color: var(--white); padding: var(--space-1\.5) var(--space-3); font-weight: 500; }
 .hm-balance { border-radius: var(--radius-full); padding: var(--space-1) var(--space-3); font-weight: 600; font-variant-numeric: tabular-nums; }
 .hm-balance-due { background: var(--amber-100); color: var(--amber-800); }
 .hm-balance-account { background: var(--slate-100); color: var(--slate-700); }
 /* AdminBar: the ocean blue bar of the admin area (web/src/nav/AdminNav.tsx + AdminNav.css) */
-.hm-admin-bar { position: relative; z-index: 3; color: var(--white); background: linear-gradient(110deg, var(--admin-ocean-start) 0%, var(--admin-ocean-mid) 55%, var(--admin-ocean-end) 100%); box-shadow: var(--shadow-admin-bar); }
+.hm-ocean-bar { position: relative; z-index: 3; color: var(--white); background: linear-gradient(110deg, var(--admin-ocean-start) 0%, var(--admin-ocean-mid) 55%, var(--admin-ocean-end) 100%); box-shadow: var(--shadow-admin-bar); }
 .hm-admin-waves { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .hm-bar-admin { position: relative; gap: var(--space-3); }
-.hm-bar-admin :is(a, button):focus-visible { outline: 2px solid var(--sky-100); outline-offset: 3px; }
+.hm-ocean-bar :is(a, button):focus-visible { outline: 2px solid var(--sky-100); outline-offset: 3px; }
 .hm-bar-admin .hm-bar-title { display: flex; align-items: center; gap: var(--space-2); min-width: 0; font-size: 16px; font-weight: 700; }
 .hm-chip-admin { flex-shrink: 0; border-radius: var(--radius-sm); background: var(--admin-chip); box-shadow: inset 0 0 0 1px var(--admin-chip); color: var(--sky-100); padding: 2px var(--space-1\.5); font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .025em; }
 .hm-bar-btn-light { border-radius: var(--radius-md); background: var(--white); color: var(--slate-900); padding: var(--space-1\.5) var(--space-3); font-weight: 500; }

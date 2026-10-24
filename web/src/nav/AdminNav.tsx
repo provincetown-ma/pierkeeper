@@ -8,7 +8,7 @@ import { useInboxCount } from "./useInboxCount";
 import { AdminMenu } from "./AdminMenu";
 import { MenuIcon } from "./ResidentBar";
 import { NotificationBell } from "./NotificationBell";
-import "./AdminNav.css";
+import { OceanBar } from "./OceanBar";
 
 // The ocean blue bar identifies the municipality's admin area.
 // "Exit admin" goes back to the resident area.
@@ -16,12 +16,7 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
   const tenant = useTenant();
   const { me, logout } = useAuth();
   return (
-    <header className="admin-bar relative z-30 text-white">
-      <svg className="admin-bar__waves" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-        <path d="M0 50C180 82 330 12 540 40S850 84 1060 42S1300 12 1440 30V80H0Z" fill="currentColor" opacity=".05" />
-        <path d="M0 68C210 22 350 84 570 58S920 20 1110 52S1320 76 1440 48V80H0Z" fill="currentColor" opacity=".04" />
-        <path d="M0 50C180 82 330 12 540 40S850 84 1060 42S1300 12 1440 30" fill="none" stroke="currentColor" strokeWidth="1" opacity=".12" vectorEffect="non-scaling-stroke" />
-      </svg>
+    <OceanBar className="admin-bar">
       <nav aria-label="Admin" className="relative flex h-14 items-center gap-3 px-4">
         <button
           type="button"
@@ -59,7 +54,7 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
           </button>
         </div>
       </nav>
-    </header>
+    </OceanBar>
   );
 }
 

@@ -1,8 +1,11 @@
-The white top bar of the resident area: the municipality name (to the map), the main links, the balance button and the account menu.
+The ocean blue top bar of the resident area: the municipality name (to the map), the main links, the balance button and the account menu.
 
-- The municipality name is set in `nav-brand` in `brand`. Links are Map · Available · Apply · My permits.
-- The balance button shows only when money is due ("$42.00 due", amber).
-- An admin also sees the dark **Manage harbor** button with the open-applications count: the only door into the admin area.
-- A visitor sees Sign in · Create account. Links are data in `web/src/nav/navLinks.ts`, never in a page.
+- `OceanBar` shares the admin gradient, static waves, shadow and focus outline. The municipality name is white.
+- Links are Map · Available · Apply · My permits, in `sky-100`. The active link has a translucent white ground and inset ring.
+- The balance button shows only when money is owed. Due balances stay amber.
+- An admin also sees the dark **Manage harbor** button with the open-applications count.
+- A visitor sees Sign in · Create account. Create account is a white button with dark text.
+- Below 1024px, links and account actions move into a labeled mobile menu. The bell stays visible and its menu fits the screen.
+- The account dropdown stays white with dark text. Links are data in `web/src/nav/navLinks.ts`.
 
-Hand-written from `web/src/nav/ResidentBar.tsx`.
+Hand-written from `web/src/nav/ResidentBar.tsx`, `web/src/nav/OceanBar.tsx` and `web/src/nav/AdminNav.css`.

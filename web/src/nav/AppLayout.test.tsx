@@ -106,6 +106,21 @@ describe("resident bar", () => {
     await waitFor(() => expect(within(messages).getByLabelText("2 unread conversations")).toBeInTheDocument());
   });
 
+  it("marks the current mobile link and closes the menu after navigating to an account page", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user" })));
+    const { user } = app("/applications");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    await within(bar).findByRole("link", { name: "My permits" });
+    await user.click(within(bar).getByRole("button", { name: "Open menu" }));
+    const mobile = screen.getByRole("navigation", { name: "Mobile" });
+    expect(within(bar).getByRole("button", { name: "Close menu" })).toHaveAttribute("aria-controls", mobile.id);
+    expect(within(mobile).getByRole("link", { name: "My permits" })).toHaveAttribute("aria-current", "page");
+    await user.click(within(mobile).getByRole("link", { name: "My vessels" }));
+    expect(await screen.findByRole("heading", { name: "Vessels page" })).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Mobile" })).not.toBeInTheDocument();
+    expect(within(bar).getByRole("button", { name: "Open menu" })).toHaveAttribute("aria-expanded", "false");
+  });
+
   it("gives an admin a Manage harbor door with the open count", async () => {
     app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });

@@ -50,7 +50,7 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
   const label = count === 0 ? "Notifications, nothing to do" : `Notifications, ${count} to do`;
 
   return (
-    <div ref={ref} className={area === "admin" ? "static sm:relative" : "relative"}>
+    <div ref={ref} className="static sm:relative">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -74,7 +74,7 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
         <div
           role="region"
           aria-label={area === "admin" ? "Harbor action items" : "Your action items"}
-          className={`absolute ${area === "admin" ? "right-4 top-full sm:right-0 sm:top-auto" : "right-0"} z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white text-slate-800 shadow-xl`}
+          className="absolute right-4 top-full sm:right-0 sm:top-auto z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white text-slate-800 shadow-xl"
         >
           <div className="border-b px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             {area === "admin" ? "Needs the harbormaster" : "Needs your attention"}

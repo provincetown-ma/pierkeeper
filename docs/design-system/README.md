@@ -31,11 +31,11 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 ### Color
 
 - **`brand` is data, never code.** It comes from the municipality (`tenants.primary_color`) and is set as `--brand` on the root at runtime. Never hardcode a municipality's color in a component. With no municipality the brand is `brand-fallback` (`slate-900`).
-- Use `brand` for exactly these: the primary button fill, the active tab text and underline, the selected Segmented choice, the PageShell title, the municipality name in the resident bar, and a RecordCard's "Next:" line when the harbormaster must act. Everything else is slate.
+- Use `brand` for exactly these: the primary button fill, the active tab text and underline, the selected Segmented choice, the PageShell title, person avatars, and a RecordCard's "Next:" line when the harbormaster must act. Other controls use slate or the navigation palette.
 - **Contrast caveat:** white text on the default Provincetown brand (`#0ea5e9`) is 2.8:1 and fails WCAG AA. When a municipality chooses a brand, recommend one at least as dark as `#0369a1`.
-- Page ground is `slate-50`; surfaces (cards, inputs, the resident bar, the admin sidebar) are `white` with a `border-default` hairline.
+- Page ground is `slate-50`; surfaces (cards, inputs, the admin sidebar) are `white` with a `border-default` hairline.
 - Text: `slate-900` for values and headings, `slate-700` for labels and body, `slate-500` for secondary text, `slate-400` for small labels and back links. `slate-400` on white is 2.6:1 and fails AA; it is exact from the source, so do not use it for anything a person must read to act.
-- **The two areas look different on purpose.** The resident area has a white bar (`white`, `slate-200` bottom border). The admin area has an ocean blue bar (the `admin-ocean-start` → `admin-ocean-end` gradient with faint waves, white and `sky-100` text, a "Management Panel" chip) and a white side menu. The side menu colors its section headings by intent: `admin-section-work`, `admin-section-setup`, `admin-section-platform`. An admin always knows whether they act for themselves or for the municipality.
+- **Both areas share the ocean blue bar.** `OceanBar` shares the gradient and static waves. The resident bar has white municipality text, light links and a translucent active link. Below 1024px, links and account actions move into the mobile menu. Both use the `admin-ocean-start` → `admin-ocean-end` gradient, white and `sky-100` text. The admin area adds its Management Panel chip and a white side menu. The side menu colors its section headings by intent: `admin-section-work`, `admin-section-setup`, `admin-section-platform`. An admin always knows whether they act for themselves or for the municipality.
 - **Status badges** are a 100-tint ground with 800 text (`amber-100`/`amber-800` money due or under review, `green-100`/`green-800` active, granted, paid, `red-100`/`red-700` rejected or revoked, `violet-100` waitlisted, `emerald-100` offered, `sky-100` proposed, `blue-100` approved, `slate-100` neutral). Every badge carries a word, so color is never the only signal.
 - **Counts** on nav links are `red-600` with white bold text, a full pill. Nothing shows for 0; over 999 reads "999+".
 - **Map colors live once** (`web/src/map/featureStyles.ts`): mooring status dots (`mooring-available`, `mooring-applied-for`, `mooring-assigned`, …), `map-restricted`, `map-mooring-field` (dashed), `map-eelgrass`, and the 6-stop depth ramp `depth-1` (shallow, red) to `depth-6` (deep, indigo) with an `intertidal` crosshatch. The map legend, the popup pill and the dots read from the same values.
@@ -58,7 +58,7 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 
 - Radii: `radius-lg` (8px) for buttons, inputs, notices and menus; `radius-xl` (12px) for cards; `radius-full` for badges and pills; `radius-md` (6px) for nav links.
 - Borders do most of the work. Cards are a 1px `border-default` hairline on white. Shadows are rare: `shadow-sm` on a RecordCard and a FormStep, `shadow-md` on RecordCard hover, `shadow-lg` on flashes, `shadow-xl` on the sign-in card.
-- Gradients appear in two places only: the app icon and the admin bar. Do not add others.
+- Gradients appear in the app icon and both navigation bars. Do not add others.
 
 ### States and feedback
 
@@ -67,7 +67,7 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 - **Field errors** turn the input border `red-400` and put a `caption` message in `red-600` under it. On submit, scroll to the first error and also flash a summary.
 - **A saved form must show it.** An edit-in-place form uses SaveButton: disabled while it matches what was saved, "Saving…" in flight, "Saved ✓" for a moment after. A create form collapses and shows the new item.
 - **Consequential money and permit actions** (refund, revoke) open an `ActionMenu` in the page flow, never a floating popover, and each choice says what it will do.
-- Focus: inputs show a 2px `slate-400` ring. On the admin bar, links and buttons show a 2px `sky-100` outline offset 3px. Elsewhere buttons use the browser default focus outline. The marketing page uses a 3px `marketing-focus` outline offset 5px.
+- Focus: inputs show a 2px `slate-400` ring. On both navigation bars, links and buttons show a 2px `sky-100` outline offset 3px. Elsewhere buttons use the browser default focus outline. The marketing page uses a 3px `marketing-focus` outline offset 5px.
 - Disabled controls drop to 50% opacity.
 - No motion beyond hover color changes.
 
@@ -87,7 +87,7 @@ The images are in `web/public/`. This folder does not copy them.
 ## Iconography
 
 - There is no icon library. The app uses words, a few text glyphs (`✓ × ← → ·`), the bell for action items, and three small line icons (16px, 1.7 stroke) beside the admin side menu's Work, Setup and Platform headings.
-- The wave from the app icon returns as faint wave lines across the admin bar.
+- The wave from the app icon returns as faint wave lines across both navigation bars.
 - The app icon (`Logos/favicon.svg`) is a white location pin over two white waves on a rounded sky-blue square (`logo-sky-top` → `logo-sky-bottom`). There is no separate wordmark: set "HarborMaster" (apex) or the municipality name in `nav-brand`.
 - The per-municipality link-preview image is generated at request time (name + brand color); `Logos/og-image.png` is the apex version.
 

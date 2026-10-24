@@ -306,7 +306,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     structure directly — `expect(document.querySelectorAll("form form")).toHaveLength(0)` —
     which is the ONLY form of this check that fails on the bug.
 20. **Navigation lives in one place: `web/src/nav/`, in two separate areas.** `AppLayout` is
-    the layout route that frames EVERY page (`App.tsx`). The **resident area** has a white
+    the layout route that frames EVERY page (`App.tsx`). The **resident area** has an ocean blue
     top bar (`ResidentBar`): the municipality name (→ the map), **Map · Available · Apply · My permits**,
     a **balance button** (what the person owes here, → `/account/payments`; see "Payments page"), and an account menu (**My account · Payments · Messages · My profile · My vessels · My insurance · Sign out**). A visitor
     sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
@@ -315,9 +315,11 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
     a phone) grouped **Work** (Issue a permit, Sell, Live activity, Permits & applications, Messages [every admin: Conversations; the Sent to groups tab only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
     settings, Finances, Permit types, Inventory, Vessel types, Applicant fields), plus **Platform**
-    (Municipalities) for a platform super-admin. The two areas look different on purpose,
-    so an admin always knows whether they act for themselves or for the municipality.
-    `AdminNav.css` defines the blue gradient. Decorative inline SVG waves scale with the bar and ignore pointer input.
+    (Municipalities) for a platform super-admin. The Management Panel chip and side menu identify the admin area.
+    `OceanBar` shares the blue gradient and waves between both bars, with styles in `AdminNav.css`.
+    Resident links and the account button use light text. The active link has a translucent white background.
+    Below 1024px, the resident links and account actions move into a labeled mobile menu.
+    Decorative inline SVG waves scale with the bar and ignore pointer input.
     The waves remain static and stay outside the accessibility tree. The header keeps notification menus visible.
     On phones, the Admin badge sits below the municipality name. Notifications anchor to the bar to stay inside the screen.
     The links are data in **`nav/navLinks.ts`** (`RESIDENT_LINKS`, `ACCOUNT_LINKS`,
@@ -2151,8 +2153,8 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
 ## Action items — the notification bells (built; migration 0076, `internal/applications/action_items.go`)
 
 A person must see what needs them, click one item, and act. Each bar has a **bell with a red
-count** (`web/src/nav/NotificationBell.tsx`): the white resident bar lists the person's OWN items
-(`GET /me/action-items`, personal URLs), the dark admin bar lists the municipality's
+count** (`web/src/nav/NotificationBell.tsx`): the resident bar lists the person's OWN items
+(`GET /me/action-items`, personal URLs), the admin bar lists the municipality's
 (`GET /admin/action-items`, admin URLs) — convention #20, the two never mix. The list is a
 drop-down; each item is a link to where the person acts.
 

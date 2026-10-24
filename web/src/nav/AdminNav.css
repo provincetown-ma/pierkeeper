@@ -1,9 +1,9 @@
-.admin-bar {
+.ocean-bar {
   background: linear-gradient(110deg, #17466b 0%, #185a80 55%, #1b698c 100%);
   box-shadow: 0 1px 0 rgb(10 48 73 / 16%), 0 2px 8px rgb(10 48 73 / 6%);
 }
 
-.admin-bar__waves {
+.ocean-bar__waves {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -12,7 +12,7 @@
   pointer-events: none;
 }
 
-.admin-bar :is(a, button):focus-visible {
+.ocean-bar :is(a, button):focus-visible {
   outline: 2px solid #e0f2fe;
   outline-offset: 3px;
 }
