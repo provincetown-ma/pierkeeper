@@ -2,8 +2,10 @@
 
 Multi-tenant SaaS platform for municipal harbor management. The first module is
 **moorings**; tenancy, users, billing, and admin are reusable platform
-infrastructure. Each tenant is a municipality served on its own domain
-(`harbormaster.provincetown.com`) or via the shared apex (`harbor.app`).
+infrastructure. Each tenant is a municipality served on its own hostname — today a
+subdomain of the apex, such as `provincetown.harbormaster.boats`. The shared apex is
+`harbormaster.boats`. A hostname is data (a `tenant_domains` row), so a municipality
+can also use a domain of its own.
 
 > **Keep this file up to date as the app evolves** — it is the contract for how we
 > build. Treat updating it as part of every change, not an afterthought (see
@@ -11,8 +13,31 @@ infrastructure. Each tenant is a municipality served on its own domain
 
 ## Current status
 
-**Delivered:** project scaffold + the multi-tenancy spine, proven by a passing
-cross-tenant isolation test. This is the foundation; feature work builds on top.
+The product is **live in production** at `harbormaster.boats`, with a staging
+environment at `staging.harbormaster.boats`. See "Deployment (Railway)".
+
+**Delivered.** Each area has its own section in this file, marked "(built)". That
+section is the detail; this list is only the map.
+
+- The **multi-tenancy spine**, proven by the cross-tenant isolation test.
+- **Auth** — one global identity per email, a membership per municipality, roles
+  and permissions.
+- **Geospatial** — harbors, restricted areas, mooring fields, moorings, depth
+  surveys and sonar imagery.
+- **Applications and permits** — apply, review, grant, waitlists, renewal,
+  expiration, and issue a permit in person.
+- **What a town sells** — permit types, inventory trees, vessels, applicant
+  profiles and document requirements.
+- **Money** — the charges ledger, invoices, Stripe Connect, card and bank
+  payments, refunds, counter sales and the accounting reports.
+- **Talking to people** — messages to customers, vessel conversations, the inbox
+  and the action-item bells.
+- **Running the platform** — the platform console, the admin audit log and the
+  live activity feed.
+
+**Not built yet.** The "Roadmap" section at the end of this file is the full list.
+The largest items are finance slice 3b (cart and instant purchase), inventory
+slices 2 to 4, tenant theming end to end, and the audit-log viewer.
 
 **Specs/plans live in** `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 
@@ -5013,11 +5038,10 @@ slice adds its checklist entries there in the same change (convention #12 applie
 - ~~Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings, approved
   waters, authoritative validation.~~ **Done** — see "Geospatial / maps" above.
 - ~~Moorings UX (map view, ownership display, admin editor, apply flow).~~ **Done** —
-  see "Applications / lifecycle". The "Get a mooring" CTA is live (point /
-  claim-existing; the old claim-box kind was collapsed into point in migration 0030).
+  see "Applications / lifecycle". A person applies from the map's side box or from
+  `/apply` (point / claim-existing; the old claim-box kind was collapsed into point
+  in migration 0030). The old "Get a mooring" apply mode is gone.
 - ~~Application lifecycle state machine + review queue.~~ **Done** — see above.
-- Application lifecycle state machine (`submitted → under_review → approved →
-  granted`, with `rejected`/`withdrawn`) + admin review queue.
 - ~~**Permit-type builder** — the HM defines permit types (price, frequency, typed custom
   fields, spatial mode: none/area/spots — now none/area/inventory) by extending the catalog.~~ **Done** — see "Permit
   types (built)" above. Boater apply→grant, HM issue→permit instance, and folding moorings
