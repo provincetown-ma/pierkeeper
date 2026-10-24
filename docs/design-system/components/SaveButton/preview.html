@@ -1,0 +1,12 @@
+<!-- @dsCard group="Actions" height=80 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>SaveButton — preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var D = window.HarborMaster, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{className:'hm-row hm-pad'},h(D.SaveButton,{dirty:false}),h(D.SaveButton,{dirty:true}),h(D.SaveButton,{dirty:true,busy:true}),h(D.SaveButton,{dirty:false,saved:true})));
+</script>
+</body>
+</html>

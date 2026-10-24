@@ -15,6 +15,7 @@ The app uses Go, PostgreSQL with PostGIS, React, TypeScript, and pnpm workspaces
 Read its release workflow and non-negotiable conventions before code changes.
 Read feature sections as the task requires. Avoid loading the entire file for each short task.
 Specs and plans live under `docs/superpowers/`.
+Read `docs/design-system/README.md` before you change UI. Update it in the same change when the look changes.
 
 ## Main code paths
 

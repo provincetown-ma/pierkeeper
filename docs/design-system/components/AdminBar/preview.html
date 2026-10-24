@@ -1,0 +1,14 @@
+<!-- @dsCard group="Navigation" height=140 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>AdminBar — preview</title></head>
+<body>
+<div id="root" class="hm-stack" style="gap:12px"></div>
+<script>
+  var D = window.HarborMaster, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h(React.Fragment, null,
+    h(D.AdminBar, { municipality: 'Provincetown Harbor', email: 'harbormaster@ptown.example.gov', canSell: true, actionCount: 4 }),
+    h(D.AdminBar, { municipality: 'HarborMaster', platform: true, email: 'platform@harbormaster.example' })));
+</script>
+</body>
+</html>

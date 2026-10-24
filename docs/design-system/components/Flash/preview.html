@@ -1,0 +1,12 @@
+<!-- @dsCard group="Feedback" height=160 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Flash — preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var D = window.HarborMaster, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{className:'hm-pad'},h(D.Flash,{flashes:[{kind:'success',text:'Saved.'},{kind:'info',text:'Renewed — your harbormaster will assign your new permit number.'},{kind:'error',text:'That spot was just taken. Choose another.'}]})));
+</script>
+</body>
+</html>

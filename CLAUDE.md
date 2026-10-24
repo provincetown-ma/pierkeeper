@@ -42,7 +42,9 @@ section is the detail; this list is only the map.
 The largest items are finance slice 3b (cart and instant purchase), inventory
 slices 2 to 4, tenant theming end to end, and the audit-log viewer.
 
-**Specs/plans live in** `docs/superpowers/specs/` and `docs/superpowers/plans/`.
+**Specs/plans live in** `docs/superpowers/specs/` and `docs/superpowers/plans/`. **The design
+system** (how the UI looks, reads and behaves) lives in `docs/design-system/`; read its
+`README.md` before you change UI.
 
 ## Git and release workflow
 
@@ -102,6 +104,7 @@ web/                   React + Vite + TS + React Router + Tailwind
   src/inventory        the inventory browser, tree picker and admin builder parts
   src/lib              shared helpers (format, geojson+geo(), apiCall, slugify, formErrors)
   src/test             Vitest+RTL+MSW harness (renderWithProviders + MSW server)
+docs/design-system/    the design system: brand book, tokens, component guides (convention #22)
 ```
 
 `packages/core` is the framework-agnostic shared layer (generated types + client +
@@ -438,6 +441,17 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     (`feed.Guard`), and a failed row is logged and dropped. Put the reads that only the row
     needs inside `feed.Guard` too. In tests a dropped row fails the test (the hook in
     `internal/testutil`).
+22. **The design system follows the UI.** `docs/design-system/` records how Harbor Master
+    looks, reads and behaves: `README.md` (the rules), `tokens.json` (every color, type
+    style, spacing step, radius, shadow and size, each with a usage note) and
+    `components/<Name>/README.md` (when to use each shared control). Read the README before
+    you change UI. The code is the source of truth: the folder copies values from
+    `web/src/ui/`, `web/src/nav/`, `web/src/auth/ui.tsx`, `web/src/map/featureStyles.ts` and
+    `web/src/pages/Landing.css`. A change to how one of those looks (a color, a size, a new
+    shared control, new copy rules) updates the matching token, component README or rule in
+    the SAME change. The `components/*/preview.html` files and `components/bundle.*` are
+    hand-written copies for the published artifact's live previews
+    (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D); never import them into `web/`.
 
 ## Live activity feed (built; migration 0083, `internal/feed`, `web/src/activity/`)
 

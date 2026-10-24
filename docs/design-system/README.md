@@ -1,0 +1,103 @@
+# Harbor Master design system
+
+Read this file before you change any UI. It says how Harbor Master looks, reads and behaves.
+
+## How to use this folder
+
+- **The code is the source of truth.** This folder copies values from `web/src/ui/`, `web/src/nav/`, `web/src/map/featureStyles.ts` and `web/src/pages/Landing.css`. When the code and this folder differ, the code wins. Then fix this folder.
+- **Keep it current.** A change to the look of a shared control (`web/src/ui/`, `web/src/nav/`, `web/src/auth/ui.tsx`, the map colors or the marketing page) updates this folder in the same change. See convention #12 in `CLAUDE.md`.
+- **Files:**
+  - `README.md` (this file): the rules for words, color, type, spacing, states and icons.
+  - `tokens.json`: every color, type style, spacing step, radius, shadow and size, each with a note that says where it is used.
+  - `components/<Name>/README.md`: when to use each shared control and what the caller provides. Each one names its source file.
+  - `components/<Name>/preview.html`, `components/bundle.js`, `components/bundle.css`, `components/index.d.ts`: hand-written copies of the controls, used for the live previews. They are not the app's code. Do not import them into `web/`.
+- **The live previews** run in the published design system artifact: https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D (private: the owner shares it). The preview files expect the artifact's runtime, which supplies the token CSS and React. They do not open on their own in a browser.
+- **The app uses Tailwind classes, not these tokens.** Use the token names in this folder to choose and discuss values. In code, use the Tailwind class or the shared control that carries the value.
+
+Harbor Master is municipal software for moorings, permits and payments. Each municipality is a tenant on its own hostname, with its own name and brand color. The interface is quiet and plain: slate neutrals, white cards on a `slate-50` ground, one brand color, and small pastel status badges. It must read clearly for municipal staff and residents, not only for engineers.
+
+## Content fundamentals
+
+- **Write in Simplified Technical English.** Short sentences (at most 20 words in a step, 25 in a description). Active voice, simple present tense. One word for one meaning: "vessel" stays "vessel", never "boat" in the same view.
+- **Say what happened and what to do next.** A refusal names the field and the reason: "Line 2: 9500-OFF is not an active GL code. Choose another one." Never "Something went wrong" when the server gave a reason.
+- **Address the reader as "you"; the municipality's staff are "the harbormaster".** "The harbormaster raises this fee when your application is approved." Use "You" for the viewer's own actions in a history.
+- **Buttons say what they do, with the amount.** "Issue permit · collect $40.00", "Put $10.00 on account", "Send to 42 people", "Pay $720.00". Not "Submit" or "OK".
+- **Sentence case** for headings, buttons and nav ("Permits & applications", "Make payment"). Section labels in DetailGrid and FormStep are set uppercase by style (`section-label`), but are written in sentence case.
+- **Money as `$1,234.56`; dates as "Sep 29, 2026".** Never raw ISO dates or seconds. Never show a GL code to a resident.
+- **No emoji** as decoration. The only glyphs in use are `✓` ("Saved ✓", "Paid ✓"), `×` (dismiss), `←`/`→` in links ("← Back", "Open it in the admin view →") and `·` as a separator between facts.
+
+## Visual foundations
+
+### Color
+
+- **`brand` is data, never code.** It comes from the municipality (`tenants.primary_color`) and is set as `--brand` on the root at runtime. Never hardcode a municipality's color in a component. With no municipality the brand is `brand-fallback` (`slate-900`).
+- Use `brand` for exactly these: the primary button fill, the active tab text and underline, the selected Segmented choice, the PageShell title, the municipality name in the resident bar, and a RecordCard's "Next:" line when the harbormaster must act. Everything else is slate.
+- **Contrast caveat:** white text on the default Provincetown brand (`#0ea5e9`) is 2.8:1 and fails WCAG AA. When a municipality chooses a brand, recommend one at least as dark as `#0369a1`.
+- Page ground is `slate-50`; surfaces (cards, inputs, the resident bar, the admin sidebar) are `white` with a `border-default` hairline.
+- Text: `slate-900` for values and headings, `slate-700` for labels and body, `slate-500` for secondary text, `slate-400` for small labels and back links. `slate-400` on white is 2.6:1 and fails AA; it is exact from the source, so do not use it for anything a person must read to act.
+- **The two areas look different on purpose.** The resident area has a white bar (`white`, `slate-200` bottom border). The admin area has an ocean blue bar (the `admin-ocean-start` → `admin-ocean-end` gradient with faint waves, white and `sky-100` text, a "Management Panel" chip) and a white side menu. The side menu colors its section headings by intent: `admin-section-work`, `admin-section-setup`, `admin-section-platform`. An admin always knows whether they act for themselves or for the municipality.
+- **Status badges** are a 100-tint ground with 800 text (`amber-100`/`amber-800` money due or under review, `green-100`/`green-800` active, granted, paid, `red-100`/`red-700` rejected or revoked, `violet-100` waitlisted, `emerald-100` offered, `sky-100` proposed, `blue-100` approved, `slate-100` neutral). Every badge carries a word, so color is never the only signal.
+- **Counts** on nav links are `red-600` with white bold text, a full pill. Nothing shows for 0; over 999 reads "999+".
+- **Map colors live once** (`web/src/map/featureStyles.ts`): mooring status dots (`mooring-available`, `mooring-applied-for`, `mooring-assigned`, …), `map-restricted`, `map-mooring-field` (dashed), `map-eelgrass`, and the 6-stop depth ramp `depth-1` (shallow, red) to `depth-6` (deep, indigo) with an `intertidal` crosshatch. The map legend, the popup pill and the dots read from the same values.
+- **The marketing page** (the logged-out apex) has its own small palette: `marketing-ink` on `marketing-paper`, `marketing-muted`, and `marketing-accent` for one italic serif word. Do not use it inside the app.
+
+### Type
+
+- The app uses the system sans stack (`sans`, Tailwind's default). There are no web-font files in the app. The map labels use self-hosted Noto Sans glyph ranges (PBF), which are not a CSS font.
+- Default size is `body` (14px/20px). Page titles are `page-title` (24px bold, brand color). Facts use `detail-label` above a `body-strong` value.
+- Use `tabular-nums` for money columns and fee lines.
+- The marketing page sets `hero` in `marketing` (Inter, with system fallback) and one accent word in `hero-accent` (Georgia italic).
+
+### Spacing and layout
+
+- A 4px scale (`space-1` … `space-12`). Buttons pad `space-2` × `space-4` (small: `space-1` × `space-2.5`). Cards pad `space-4` (RecordCard) or `space-5` (DetailGrid, FormStep). Pages pad `space-6`.
+- Content sits in one centered column, `content-width` (672px) by default, `content-width-wide` (768px) for wide forms. Bars are `bar-height` (56px). The admin side menu is `sidebar-width` (240px) and becomes a drawer on a phone.
+- The map page fills the space under the bar. Maps have no page padding.
+
+### Shape, borders and shadows
+
+- Radii: `radius-lg` (8px) for buttons, inputs, notices and menus; `radius-xl` (12px) for cards; `radius-full` for badges and pills; `radius-md` (6px) for nav links.
+- Borders do most of the work. Cards are a 1px `border-default` hairline on white. Shadows are rare: `shadow-sm` on a RecordCard and a FormStep, `shadow-md` on RecordCard hover, `shadow-lg` on flashes, `shadow-xl` on the sign-in card.
+- Gradients appear in two places only: the app icon and the admin bar. Do not add others.
+
+### States and feedback
+
+- **Transient results flash** (top center): success and info disappear after about 4 seconds; errors stay until dismissed.
+- **Persistent states stay inline** (`Notice`): confirmations that replace a form, not-found bodies, drawing instructions.
+- **Field errors** turn the input border `red-400` and put a `caption` message in `red-600` under it. On submit, scroll to the first error and also flash a summary.
+- **A saved form must show it.** An edit-in-place form uses SaveButton: disabled while it matches what was saved, "Saving…" in flight, "Saved ✓" for a moment after. A create form collapses and shows the new item.
+- **Consequential money and permit actions** (refund, revoke) open an `ActionMenu` in the page flow, never a floating popover, and each choice says what it will do.
+- Focus: inputs show a 2px `slate-400` ring. On the admin bar, links and buttons show a 2px `sky-100` outline offset 3px. Elsewhere buttons use the browser default focus outline. The marketing page uses a 3px `marketing-focus` outline offset 5px.
+- Disabled controls drop to 50% opacity.
+- No motion beyond hover color changes.
+
+### Imagery
+
+- Product screenshots (`Imagery` group) show the real pages with fictional data. The map screenshot shows Gloucester's inner harbor on an OpenStreetMap basemap: keep the OSM attribution when you show it.
+- Every map shows its basemap attribution.
+
+## Images
+
+The images are in `web/public/`. This folder does not copy them.
+
+- `web/public/favicon.svg`: the app icon. Use it as it is. Do not recolor it to a municipality's brand.
+- `web/public/og-image.png`: the 1200 × 630 link preview for the apex. Each municipality's preview is generated at request time from its name and brand color.
+- `web/public/product/*.jpg`: product screenshots for the marketing page, with fictional data. `harbor.jpg` shows an OpenStreetMap basemap: keep its attribution visible. Refresh them with `scripts/capture-product.cjs`.
+
+## Iconography
+
+- There is no icon library. The app uses words, a few text glyphs (`✓ × ← → ·`), the bell for action items, and three small line icons (16px, 1.7 stroke) beside the admin side menu's Work, Setup and Platform headings.
+- The wave from the app icon returns as faint wave lines across the admin bar.
+- The app icon (`Logos/favicon.svg`) is a white location pin over two white waves on a rounded sky-blue square (`logo-sky-top` → `logo-sky-bottom`). There is no separate wordmark: set "HarborMaster" (apex) or the municipality name in `nav-brand`.
+- The per-municipality link-preview image is generated at request time (name + brand color); `Logos/og-image.png` is the apex version.
+
+## Components
+
+Every component here is hand-written from the matching file in `web/src/ui/`, `web/src/nav/` or `web/src/auth/ui.tsx`, with the Tailwind classes turned into token-based CSS (`components/bundle.css`). The props match the source. Components read the brand from `var(--brand)`; set it on the root for a municipality.
+
+## Not synced
+
+- **Components were hand-written, not built.** The repository's own build was not run. Each component README names its source file. Router `Link`s are plain `<a href>` here.
+- Not included: map components (`HarborMap` and its hooks need MapLibre), Stripe payment components, form helpers that need the API (`GLCodeSelect`, `DocumentField`, `DynamicField`, `PhotoPicker`), and page-level views.
+- The default border color `border-default` (`#e5e7eb`, Tailwind's gray-200) is not written in the code; it comes from Tailwind's defaults behind the bare `border` class.
+- No dark theme: the app has none.
