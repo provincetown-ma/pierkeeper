@@ -92,6 +92,11 @@ func (s *Service) MyAccount(ctx context.Context, tid, holder uuid.UUID) (Account
 		if out, e = loadAccount(ctx, q, holder); e != nil {
 			return e
 		}
+		m, e := q.GetMemberAccount(ctx, holder)
+		if e != nil {
+			return e
+		}
+		out.Allowed, out.LimitCents = m.AccountAllowed, intPtr(m.AccountLimitCents)
 		d, e := q.HolderDueTotals(ctx, holder)
 		out.DueCents, out.OpenInvoiceCount = int(d.DueCents), int(d.OpenInvoiceCount)
 		return e

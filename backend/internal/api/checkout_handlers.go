@@ -5,6 +5,8 @@ import (
 	"errors"
 	"log"
 
+	"github.com/google/uuid"
+
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
@@ -14,12 +16,34 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
+// invoiceHolder is who acts for an invoice on the holder payment routes: the signed-in member,
+// or a purchase token's holder for the token's ONE invoice (a guest who bought online). For a
+// token on another invoice, forOther is true and the handler answers 404, the no-leak rule.
+func invoiceHolder(ctx context.Context, invoiceID uuid.UUID) (holder uuid.UUID, email string, ok, forOther bool) {
+	if id, has := auth.IdentityFrom(ctx); has {
+		if !id.IsTenantMember() {
+			return uuid.Nil, "", false, false
+		}
+		return id.MembershipID, id.Email, true, false
+	}
+	if g, has := auth.PurchaseGrantFrom(ctx); has {
+		if g.InvoiceID != invoiceID {
+			return uuid.Nil, "", false, true
+		}
+		return g.HolderID, g.Email, true, false
+	}
+	return uuid.Nil, "", false, false
+}
+
 // StartInvoiceCheckout opens an in-app Stripe Elements session for the holder's invoice,
 // for the method the payer chose (card when omitted).
 func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheckoutRequestObject) (StartInvoiceCheckoutResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
-	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	holder, email, okH, other := invoiceHolder(ctx, req.Id)
+	if other {
+		return StartInvoiceCheckout404Response{}, nil
+	}
+	if !okT || !okH {
 		return StartInvoiceCheckout401Response{}, nil
 	}
 	amount, method := 0, ""
@@ -29,7 +53,7 @@ func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheck
 	if req.Body != nil && req.Body.Method != nil {
 		method = string(*req.Body.Method)
 	}
-	start, err := s.finance.StartInvoiceCheckout(ctx, t.ID, req.Id, id.MembershipID, id.Email, webOrigin(hostFrom(ctx)), method, amount)
+	start, err := s.finance.StartInvoiceCheckout(ctx, t.ID, req.Id, holder, email, webOrigin(hostFrom(ctx)), method, amount)
 	if resp := paymentAmountError(err); resp != nil {
 		return StartInvoiceCheckout400JSONResponse(*resp), nil
 	}
@@ -59,15 +83,18 @@ func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheck
 // Read-only: it creates no payment attempt and makes no Stripe call.
 func (s *Server) GetInvoicePaymentOptions(ctx context.Context, req GetInvoicePaymentOptionsRequestObject) (GetInvoicePaymentOptionsResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
-	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	holder, _, okH, other := invoiceHolder(ctx, req.Id)
+	if other {
+		return GetInvoicePaymentOptions404Response{}, nil
+	}
+	if !okT || !okH {
 		return GetInvoicePaymentOptions401Response{}, nil
 	}
 	amount := 0
 	if req.Params.AmountCents != nil {
 		amount = *req.Params.AmountCents
 	}
-	opts, err := s.finance.PaymentOptions(ctx, t.ID, req.Id, id.MembershipID, amount)
+	opts, err := s.finance.PaymentOptions(ctx, t.ID, req.Id, holder, amount)
 	if resp := paymentAmountError(err); resp != nil {
 		return GetInvoicePaymentOptions400JSONResponse(*resp), nil
 	}
@@ -131,16 +158,24 @@ func checkoutRefusal(err error) string {
 // GetCheckoutStatus is the return page's poll (holder-scoped, no PII).
 func (s *Server) GetCheckoutStatus(ctx context.Context, req GetCheckoutStatusRequestObject) (GetCheckoutStatusResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
-	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	// The invoice is known only after the read, so a grant is checked against the result.
+	holder, _, okH, _ := invoiceHolder(ctx, uuid.Nil)
+	grant, byToken := auth.PurchaseGrantFrom(ctx)
+	if byToken {
+		holder, okH = grant.HolderID, true
+	}
+	if !okT || !okH {
 		return GetCheckoutStatus401Response{}, nil
 	}
-	st, err := s.finance.CheckoutStatusFor(ctx, t.ID, id.MembershipID, req.Params.Session)
+	st, err := s.finance.CheckoutStatusFor(ctx, t.ID, holder, req.Params.Session)
 	if errors.Is(err, billing.ErrInvoiceNotFound) {
 		return GetCheckoutStatus404Response{}, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if byToken && (st.InvoiceID == nil || *st.InvoiceID != grant.InvoiceID) {
+		return GetCheckoutStatus404Response{}, nil
 	}
 	out := CheckoutStatus{Status: CheckoutStatusStatus(st.Status), AmountCents: st.AmountCents}
 	if st.InvoiceID != nil {
@@ -153,11 +188,17 @@ func (s *Server) GetCheckoutStatus(ctx context.Context, req GetCheckoutStatusReq
 // CancelCheckout tears down an abandoned session (Stripe emits no webhook on cancel).
 func (s *Server) CancelCheckout(ctx context.Context, req CancelCheckoutRequestObject) (CancelCheckoutResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
-	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() || req.Body == nil {
+	if req.Body == nil {
 		return CancelCheckout401Response{}, nil
 	}
-	err := s.finance.CancelCheckout(ctx, t.ID, id.MembershipID, req.Body.InvoiceId)
+	holder, _, okH, other := invoiceHolder(ctx, req.Body.InvoiceId)
+	if other {
+		return CancelCheckout404Response{}, nil
+	}
+	if !okT || !okH {
+		return CancelCheckout401Response{}, nil
+	}
+	err := s.finance.CancelCheckout(ctx, t.ID, holder, req.Body.InvoiceId)
 	if errors.Is(err, billing.ErrInvoiceNotFound) {
 		return CancelCheckout404Response{}, nil
 	}

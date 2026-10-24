@@ -133,6 +133,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	appsvc := applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store))
 	financesvc := finance.NewService(store, fakeStripe)
 	financesvc.SetRefundNotifier(appsvc.SendRefundEmail)
+	financesvc.SetPurchaseNotifier(appsvc.SendPurchaseEmailForPayment)
 	appsvc.SetClaimLinker(authsvc.ClaimLink)
 	financesvc.SetBankFailureNotifier(appsvc.SendBankPaymentFailedEmails)
 	vesselsvc.SetChatNotifier(appsvc)

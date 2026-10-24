@@ -61,7 +61,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token", auth.PurchaseTokenHeader},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
@@ -123,6 +123,20 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
 			r.Get("/profile-fields", si.GetPublicProfileFields)                      // applicant profile field defs (auth optional)
 			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
+			r.Get("/shop/products", si.ListShopProducts)                             // products sold online (auth optional)
+			r.Post("/shop/purchases", si.CreatePurchase)                             // buy online (a guest gives an email)
+		})
+
+		// The holder payment routes: a signed-in member, OR a guest's purchase token, which
+		// opens exactly one invoice (auth.RequireAuthOrPurchaseToken; the handlers check the
+		// invoice against the grant).
+		r.Group(func(r chi.Router) {
+			r.Use(tenancy.RequireTenant, auth.RequireAuthOrPurchaseToken(store))
+			r.Get("/invoices/{id}", si.GetInvoice)
+			r.Get("/invoices/{id}/payment-options", si.GetInvoicePaymentOptions)
+			r.With(noStore).Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
+			r.Get("/checkout/status", si.GetCheckoutStatus)
+			r.Post("/checkout/cancel", si.CancelCheckout)
 		})
 
 		// Applicant's own applications (require auth).
@@ -139,12 +153,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/permits/{id}/renew", si.RenewPermit)
 			r.Get("/charges/mine", si.GetMyCharges)
 			r.Get("/invoices/mine", si.ListMyInvoices)
-			r.Get("/invoices/{id}", si.GetInvoice)
-			// Online payment: open a hosted Checkout session, poll it, tear it down.
-			r.Get("/invoices/{id}/payment-options", si.GetInvoicePaymentOptions)
-			r.With(noStore).Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
-			r.Get("/checkout/status", si.GetCheckoutStatus)
-			r.Post("/checkout/cancel", si.CancelCheckout)
+			// The invoice read and the online payment routes are in the group above (a
+			// purchase token may open them too).
 			r.Get("/me/action-items", si.ListMyActionItems)
 			r.Get("/me/messages", si.ListMyMessages)
 			r.Get("/me/account", si.GetMyAccount)

@@ -27,6 +27,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
+	"github.com/arelenglish/harbor_master/backend/internal/sales"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -122,6 +123,7 @@ func main() {
 	// A payment that comes back in full emails the holder. Fires after the commit, never
 	// inside it. A refund from the Stripe dashboard takes this path too (via the webhook).
 	financesvc.SetRefundNotifier(appsvc.SendRefundEmail)
+	financesvc.SetPurchaseNotifier(appsvc.SendPurchaseEmailForPayment)
 	// A customer signed up in person gets a welcome email with a set-password link.
 	appsvc.SetClaimLinker(authsvc.ClaimLink)
 	// A bank payment that counted as paid and was then returned by the bank emails the
@@ -187,6 +189,19 @@ func main() {
 		defer ticker.Stop()
 		for {
 			financesvc.SweepBankFailures(context.Background())
+			<-ticker.C
+		}
+	}()
+
+	// Abandoned-purchase sweep: an online purchase nobody paid within 2 hours is voided, so
+	// "Money owed" never fills with abandoned ice. Every 10 minutes; idempotent.
+	// Untested-by-design here (the tested logic is in the sales service).
+	salessvc := sales.NewService(store)
+	go func() {
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for {
+			salessvc.SweepAllAbandonedPurchases(context.Background())
 			<-ticker.C
 		}
 	}()
