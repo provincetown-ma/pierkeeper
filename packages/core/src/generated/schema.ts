@@ -126,6 +126,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/navigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the signed-in administrator's personal menu order */
+        put: operations["saveAdminNavigation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/verify-email": {
         parameters: {
             query?: never;
@@ -3134,11 +3151,17 @@ export interface components {
             isPlatformAdmin: boolean;
             /** @description the permissions held at this host (a super-admin holds all), e.g. messages.send */
             permissions?: string[];
+            /** @description Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections. */
+            adminNavigationOrder?: string[];
             /**
              * Format: date-time
              * @description when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full
              */
             photoUpdatedAt?: string | null;
+        };
+        AdminNavigation: {
+            /** @description Ordered section markers (section:work, section:setup, section:platform) and admin link destinations. Include all three markers when using sections. Legacy link-only orders remain accepted. Empty restores defaults. Hidden links remain subject to authorization. */
+            order: string[];
         };
         Membership: {
             /** Format: uuid */
@@ -5993,6 +6016,53 @@ export interface operations {
             };
             /** @description not authenticated */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    saveAdminNavigation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminNavigation"];
+            };
+        };
+        responses: {
+            /** @description saved menu order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNavigation"];
+                };
+            };
+            /** @description invalid menu order */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description administrator required */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

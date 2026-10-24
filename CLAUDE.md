@@ -11,6 +11,9 @@ infrastructure. Each tenant is a municipality served on its own domain
 
 ## Current status
 
+For fresh Codex chats, start with `AGENTS.md`. This file remains the detailed architecture and conventions reference.
+This Mac's optional `dev.local/HANDOFF.md` records the current local work. Verify that snapshot against Git and the running services.
+
 **Delivered:** project scaffold + the multi-tenancy spine, proven by a passing
 cross-tenant isolation test. This is the foundation; feature work builds on top.
 
@@ -103,6 +106,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
 1. **OpenAPI spec first.** Change `openapi/openapi.yaml`, then regenerate BOTH ends
    (`make generate`). The contract never drifts. Go: oapi-codegen → `internal/api/gen.go`.
    TS: openapi-typescript → `packages/core/src/generated/schema.ts`.
+   Go generation pins oapi-codegen v2.7.0 to match the runtime dependency.
 2. **sqlc is the DB boundary.** Write raw SQL in `queries/`, run `sqlc generate`. No
    ad-hoc stringly-typed SQL in handlers.
 3. **Every tenant-scoped table carries `tenant_id`** and has RLS enabled + forced.
@@ -273,13 +277,16 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     a **balance button** (what the person owes here, → `/account/payments`; see "Payments page"), and an account menu (**My account · Payments · Messages · My profile · My vessels · My insurance · Sign out**). A visitor
     sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
     with the open-applications count; it is the only door into the admin area. The **admin
-    area** (every `/admin/*` path) has a dark bar (`AdminBar`, "{municipality} · Admin",
+    area** (every `/admin/*` path) has an ocean blue bar (`AdminBar`, "{municipality} · Admin",
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
     a phone) grouped **Work** (Issue a permit, Sell, Live activity, Permits & applications, Messages [every admin: Conversations; the Sent to groups tab only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
     settings, Finances, Permit types, Inventory, Vessel types, Applicant fields), plus **Platform**
     (Municipalities) for a platform super-admin. The two areas look different on purpose,
-    so an admin always knows whether they act for themselves or for the municipality. The
-    links are data in **`nav/navLinks.ts`** (`RESIDENT_LINKS`, `ACCOUNT_LINKS`,
+    so an admin always knows whether they act for themselves or for the municipality.
+    `AdminNav.css` defines the blue gradient. Decorative inline SVG waves scale with the bar and ignore pointer input.
+    The waves remain static and stay outside the accessibility tree. The header keeps notification menus visible.
+    On phones, the Admin badge sits below the municipality name. Notifications anchor to the bar to stay inside the screen.
+    The links are data in **`nav/navLinks.ts`** (`RESIDENT_LINKS`, `ACCOUNT_LINKS`,
     `ADMIN_GROUPS`, `PLATFORM_GROUP`); add a page's link there, never in a page.
     **The URL decides the context, never who the viewer is.** If you are in the admin area
     you get admin data; if you are in your personal area you get your own data; a click
@@ -300,6 +307,26 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     layout's `relative flex-1` content box); its floating panel keeps only the map actions.
     Older sections below that say "the Harbor admin overlay" or "the boater overlay" now
     mean the admin side menu and the resident bar. Test: `nav/AppLayout.test.tsx`.
+    Admins select **Arrange menu** in the side menu footer to reorder all visible links across sections.
+    `nav/AdminMenu.tsx` supports mouse and touch dragging, arrow keys, Home/End, Cancel, and Restore default.
+    Arrange menu and the editing controls share a fixed footer. The links scroll above the footer.
+    Save order stores the preference on the current global identity through `PUT /admin/navigation`.
+    Work, Setup, and Platform headings remain visible in saved layouts and during arrangement.
+    Each heading has a drag handle that moves the entire section. Links can move within or between sections.
+    Empty sections remain as drop targets. Arrow keys and Home/End move headings and links.
+    `nav/adminMenuLayout.ts` reads and writes the layout. Section markers precede the links in each section.
+    Migration 0088 raises the stored order limit to 19 entries (three headings and sixteen links).
+    The API requires all three unique markers for section layouts. Legacy link-only orders remain accepted.
+    Legacy orders retain link order within each original section and section order by first appearance.
+    Work headings use navy briefcase icons; Setup uses teal sliders; Platform uses purple building icons and a divider.
+    Links moved between sections and all links during arrangement retain their original section icon and color.
+    `nav/AdminSection.tsx` defines these shared styles. Descriptions identify mixed links for screen readers without changing their names.
+    Section and link placement persist on the profile. An empty order restores the default sections and link placement.
+    The server stores `identities.admin_navigation_order` (migration 0087); `/auth/me` returns `adminNavigationOrder`.
+    Preferences follow the admin across sessions and municipalities. Permission and host filters still apply.
+    New links append to their original section in catalog order. Hidden links and sections remain in the stored layout.
+    Changes write an audit entry and `person.navigation_updated` feed activity at the current municipality.
+    Apex changes write the platform audit log. The API validates known, unique destinations and requires an admin session and CSRF.
     **One page per kind of record, with a `mode`.** The permit record is ONE page,
     **`web/src/record/PermitRecord.tsx`** (`mode="personal" | "admin"`), not a boater page
     plus an admin page: routes `/permits/:key` (personal), `/admin/permits/:key` and
@@ -459,8 +486,8 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   new rows wait ("Paused — N new · Show"); a hidden tab stops polling; a past range or oldest
   first is a paused reading view. Range All (default) · Today · Yesterday · Last 7 days ·
   Custom; category chips with counts; person (`CustomerSearch`); vessel (picker + click a
-  vessel name in a row); text search; Hide minor; newest/oldest; Load older. Minor rows are
-  small and gray. Filters live in the URL.
+  vessel name in a row); text search; Hide minor; newest/oldest; Load older. All activity rows use the same text size. Minor rows use a slightly lighter text color.
+  Filters live in the URL.
 - **Tests:** `db/migrate_activity_feed_test.go`, `feed/*_test.go` (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
   `api/activity_feed_read_e2e_test.go` (filters, paging, out-of-order commit, > 500 burst),
   `api/activity_feed_core_e2e_test.go`, `api/activity_feed_e2e_test.go` (the walk-through and

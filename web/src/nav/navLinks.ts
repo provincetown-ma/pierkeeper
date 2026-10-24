@@ -33,7 +33,10 @@ export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account/insurance", label: "My insurance" },
 ];
 
-export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
+export type AdminSection = "Work" | "Setup" | "Platform";
+export type AdminNavGroup = { heading: AdminSection; links: NavItem[] };
+
+export const ADMIN_GROUPS: AdminNavGroup[] = [
   {
     heading: "Work",
     links: [
@@ -70,7 +73,7 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
   },
 ];
 
-export const PLATFORM_GROUP: { heading: string; links: NavItem[] } = {
+export const PLATFORM_GROUP: AdminNavGroup = {
   heading: "Platform",
   links: [{ to: "/admin/municipalities", label: "Municipalities" }],
 };

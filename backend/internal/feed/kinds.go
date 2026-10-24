@@ -27,7 +27,7 @@ var Categories = []string{
 	CategoryVessels, CategoryPeople, CategoryEmail, CategorySetup, CategorySystem,
 }
 
-// Prominence: major is what a person does; minor is shown smaller and muted.
+// Prominence: major is what a person does; minor uses muted text.
 const (
 	Major = "major"
 	Minor = "minor"
@@ -106,18 +106,19 @@ var Kinds = map[string]Kind{
 	"document.removed":     major(CategoryVessels),
 
 	// people
-	"person.signed_in":       minor(CategoryPeople),
-	"person.signed_up":       major(CategoryPeople),
-	"person.account_created": major(CategoryPeople), // an unclaimed account
-	"person.claimed":         major(CategoryPeople), // password set
-	"person.profile_updated": major(CategoryPeople),
-	"person.photo_updated":   minor(CategoryPeople), // their profile photo set or removed
-	"member.created":         major(CategoryPeople),
-	"member.role":            major(CategoryPeople),
-	"member.permissions":     major(CategoryPeople),
-	"member.account":         major(CategoryPeople),
-	"member.deactivated":     major(CategoryPeople),
-	"member.reactivated":     major(CategoryPeople),
+	"person.signed_in":          minor(CategoryPeople),
+	"person.signed_up":          major(CategoryPeople),
+	"person.account_created":    major(CategoryPeople), // an unclaimed account
+	"person.claimed":            major(CategoryPeople), // password set
+	"person.profile_updated":    major(CategoryPeople),
+	"person.navigation_updated": major(CategoryPeople), // personal admin menu preferences
+	"person.photo_updated":      minor(CategoryPeople), // their profile photo set or removed
+	"member.created":            major(CategoryPeople),
+	"member.role":               major(CategoryPeople),
+	"member.permissions":        major(CategoryPeople),
+	"member.account":            major(CategoryPeople),
+	"member.deactivated":        major(CategoryPeople),
+	"member.reactivated":        major(CategoryPeople),
 
 	// email delivery (all minor)
 	"email.sent":           minor(CategoryEmail),

@@ -2412,6 +2412,12 @@ type AdminApplicationDetail struct {
 	WaitlistSize     *int           `json:"waitlistSize,omitempty"`
 }
 
+// AdminNavigation defines model for AdminNavigation.
+type AdminNavigation struct {
+	// Order Ordered section markers (section:work, section:setup, section:platform) and admin link destinations. Include all three markers when using sections. Legacy link-only orders remain accepted. Empty restores defaults. Hidden links remain subject to authorization.
+	Order []string `json:"order"`
+}
+
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
 	DisplayName   *string            `json:"displayName,omitempty"`
@@ -3971,9 +3977,11 @@ type MapSettingsDepthUnit string
 
 // Me defines model for Me.
 type Me struct {
-	DisplayName   *string `json:"displayName,omitempty"`
-	Email         string  `json:"email"`
-	EmailVerified bool    `json:"emailVerified"`
+	// AdminNavigationOrder Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections.
+	AdminNavigationOrder *[]string `json:"adminNavigationOrder,omitempty"`
+	DisplayName          *string   `json:"displayName,omitempty"`
+	Email                string    `json:"email"`
+	EmailVerified        bool      `json:"emailVerified"`
 
 	// Id membership user-id at this host, else the global identity id
 	Id openapi_types.UUID `json:"id"`
@@ -5764,6 +5772,9 @@ type CreateMooringJSONRequestBody = MooringInput
 // UpdateMooringJSONRequestBody defines body for UpdateMooring for application/json ContentType.
 type UpdateMooringJSONRequestBody = MooringUpdate
 
+// SaveAdminNavigationJSONRequestBody defines body for SaveAdminNavigation for application/json ContentType.
+type SaveAdminNavigationJSONRequestBody = AdminNavigation
+
 // RefundPaymentJSONRequestBody defines body for RefundPayment for application/json ContentType.
 type RefundPaymentJSONRequestBody = RefundRequest
 
@@ -6132,6 +6143,9 @@ type ServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Save the signed-in administrator's personal menu order
+	// (PUT /admin/navigation)
+	SaveAdminNavigation(w http.ResponseWriter, r *http.Request)
 	// Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -6989,6 +7003,12 @@ func (_ Unimplemented) DeleteMooring(w http.ResponseWriter, r *http.Request, id 
 
 // (PUT /admin/moorings/{id})
 func (_ Unimplemented) UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Save the signed-in administrator's personal menu order
+// (PUT /admin/navigation)
+func (_ Unimplemented) SaveAdminNavigation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9686,6 +9706,20 @@ func (siw *ServerInterfaceWrapper) UpdateMooring(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMooring(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveAdminNavigation operation middleware
+func (siw *ServerInterfaceWrapper) SaveAdminNavigation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveAdminNavigation(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13412,6 +13446,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/moorings/{id}", wrapper.UpdateMooring)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/navigation", wrapper.SaveAdminNavigation)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/payments/{id}/refund", wrapper.RefundPayment)
@@ -17167,6 +17204,58 @@ type UpdateMooring204Response struct {
 
 func (response UpdateMooring204Response) VisitUpdateMooringResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
+	return nil
+}
+
+type SaveAdminNavigationRequestObject struct {
+	Body *SaveAdminNavigationJSONRequestBody
+}
+
+type SaveAdminNavigationResponseObject interface {
+	VisitSaveAdminNavigationResponse(w http.ResponseWriter) error
+}
+
+type SaveAdminNavigation200JSONResponse AdminNavigation
+
+func (response SaveAdminNavigation200JSONResponse) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveAdminNavigation400JSONResponse ErrorResponse
+
+func (response SaveAdminNavigation400JSONResponse) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveAdminNavigation401Response struct {
+}
+
+func (response SaveAdminNavigation401Response) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SaveAdminNavigation403Response struct {
+}
+
+func (response SaveAdminNavigation403Response) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
 	return nil
 }
 
@@ -23687,6 +23776,9 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(ctx context.Context, request UpdateMooringRequestObject) (UpdateMooringResponseObject, error)
+	// Save the signed-in administrator's personal menu order
+	// (PUT /admin/navigation)
+	SaveAdminNavigation(ctx context.Context, request SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error)
 	// Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(ctx context.Context, request RefundPaymentRequestObject) (RefundPaymentResponseObject, error)
@@ -26209,6 +26301,37 @@ func (sh *strictHandler) UpdateMooring(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMooringResponseObject); ok {
 		if err := validResponse.VisitUpdateMooringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveAdminNavigation operation middleware
+func (sh *strictHandler) SaveAdminNavigation(w http.ResponseWriter, r *http.Request) {
+	var request SaveAdminNavigationRequestObject
+
+	var body SaveAdminNavigationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SaveAdminNavigation(ctx, request.(SaveAdminNavigationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveAdminNavigation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveAdminNavigationResponseObject); ok {
+		if err := validResponse.VisitSaveAdminNavigationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -124,6 +124,11 @@ func TestActivityFeedE2E(t *testing.T) {
 	check("admin sign-in", newest("person.signed_in"), "minor", "staff", "Boss Admin", boss, "Boss Admin",
 		"/admin/users/"+boss, "Boss Admin signed in")
 
+	if r := putJSON(admin, "/api/v1/admin/navigation", obj("order", []string{"/admin/activity"})); r.StatusCode != 200 {
+		t.Fatalf("save personal menu: %d", r.StatusCode)
+	}
+	check("admin menu", newest("person.navigation_updated"), "major", "staff", "Boss Admin", boss, "Boss Admin", "", "updated their admin menu order")
+
 	var pt struct {
 		ID string `json:"id"`
 	}

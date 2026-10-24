@@ -86,6 +86,16 @@ paths:
       responses:
         "200": { description: identity, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
         "401": { description: not authenticated }
+  /admin/navigation:
+    put:
+      operationId: saveAdminNavigation
+      summary: Save the signed-in administrator's personal menu order
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminNavigation" } } } }
+      responses:
+        "200": { description: saved menu order, content: { application/json: { schema: { $ref: "#/components/schemas/AdminNavigation" } } } }
+        "400": { description: invalid menu order, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: administrator required }
   /auth/verify-email:
     post:
       operationId: verifyEmail
@@ -2600,7 +2610,18 @@ components:
         emailVerified: { type: boolean }
         isPlatformAdmin: { type: boolean, description: "global super-admin capability" }
         permissions: { type: array, items: { type: string }, description: "the permissions held at this host (a super-admin holds all), e.g. messages.send" }
+        adminNavigationOrder: { type: array, items: { type: string }, description: "Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections." }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full" }
+    AdminNavigation:
+      type: object
+      required: [order]
+      properties:
+        order:
+          type: array
+          maxItems: 19
+          uniqueItems: true
+          description: "Ordered section markers (section:work, section:setup, section:platform) and admin link destinations. Include all three markers when using sections. Legacy link-only orders remain accepted. Empty restores defaults. Hidden links remain subject to authorization."
+          items: { type: string, maxLength: 80 }
     Membership:
       type: object
       required: [tenantId, slug, name, role, host]

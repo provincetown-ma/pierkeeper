@@ -249,19 +249,20 @@ type HarborSetting struct {
 }
 
 type Identity struct {
-	ID               uuid.UUID          `json:"id"`
-	Email            string             `json:"email"`
-	PasswordHash     *string            `json:"password_hash"`
-	EmailVerifiedAt  pgtype.Timestamptz `json:"email_verified_at"`
-	DisplayName      *string            `json:"display_name"`
-	Status           string             `json:"status"`
-	IsPlatformAdmin  bool               `json:"is_platform_admin"`
-	ProfileValues    []byte             `json:"profile_values"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	PhotoKey         string             `json:"photo_key"`
-	PhotoThumbKey    string             `json:"photo_thumb_key"`
-	PhotoContentType string             `json:"photo_content_type"`
-	PhotoUpdatedAt   pgtype.Timestamptz `json:"photo_updated_at"`
+	ID                   uuid.UUID          `json:"id"`
+	Email                string             `json:"email"`
+	PasswordHash         *string            `json:"password_hash"`
+	EmailVerifiedAt      pgtype.Timestamptz `json:"email_verified_at"`
+	DisplayName          *string            `json:"display_name"`
+	Status               string             `json:"status"`
+	IsPlatformAdmin      bool               `json:"is_platform_admin"`
+	ProfileValues        []byte             `json:"profile_values"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	PhotoKey             string             `json:"photo_key"`
+	PhotoThumbKey        string             `json:"photo_thumb_key"`
+	PhotoContentType     string             `json:"photo_content_type"`
+	PhotoUpdatedAt       pgtype.Timestamptz `json:"photo_updated_at"`
+	AdminNavigationOrder []string           `json:"admin_navigation_order"`
 }
 
 type IdentityAuthToken struct {

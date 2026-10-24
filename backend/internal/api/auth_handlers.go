@@ -27,17 +27,19 @@ func meFrom(id *auth.Identity) Me {
 	if id.IsTenantMember() {
 		realm = "tenant"
 	}
+	order := append([]string{}, id.AdminNavigationOrder...)
 	perms := id.EffectivePermissions()
 	return Me{
-		PhotoUpdatedAt:  id.PhotoUpdatedAt,
-		Permissions:     &perms,
-		Id:              who,
-		Email:           id.Email,
-		Role:            id.Role,
-		Realm:           realm,
-		DisplayName:     dn,
-		EmailVerified:   id.EmailVerified,
-		IsPlatformAdmin: id.IsPlatformAdmin,
+		AdminNavigationOrder: &order,
+		PhotoUpdatedAt:       id.PhotoUpdatedAt,
+		Permissions:          &perms,
+		Id:                   who,
+		Email:                id.Email,
+		Role:                 id.Role,
+		Realm:                realm,
+		DisplayName:          dn,
+		EmailVerified:        id.EmailVerified,
+		IsPlatformAdmin:      id.IsPlatformAdmin,
 	}
 }
 

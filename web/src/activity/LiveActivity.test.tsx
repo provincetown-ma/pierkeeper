@@ -124,8 +124,8 @@ describe("Live activity", () => {
 
     const minor = screen.getByTestId("activity-2");
     expect(minor).toHaveAttribute("data-prominence", "minor");
-    expect(minor.className).toContain("text-xs");
-    expect(minor.className).toContain("text-slate-400");
+    expect(minor.className).toContain("text-sm");
+    expect(minor.className).toContain("text-slate-500");
     expect(screen.getByTestId("activity-3").className).toContain("text-sm");
 
     // Names link to the person; Open links to the record; the status says Live.

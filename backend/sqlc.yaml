@@ -87,6 +87,8 @@ sql:
       - "migrations/0084_vessel_photos.up.sql"
       - "migrations/0085_identity_photo.up.sql"
       - "migrations/0086_vessel_conversations.up.sql"
+      - "migrations/0087_admin_navigation.up.sql"
+      - "migrations/0088_admin_navigation_sections.up.sql"
     queries: "queries"
     gen:
       go:
