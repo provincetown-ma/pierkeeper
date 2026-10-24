@@ -808,14 +808,18 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
   **`useBaseMap`** — the ONLY `new maplibregl.Map`; it creates the map once (the first time its
   start view is known), adds the navigation control (interactive maps only), the satellite toggle
-  and the attribution, and removes the map on unmount; only `HarborMap` uses it.
+  and the attribution, and removes the map on unmount; only `HarborMap` uses it. `ready` turns
+  true on `style.load`, NOT `load`: `load` waits for every first basemap tile, and one stalled
+  tile (OpenStreetMap throttling) kept the harbor from ever drawing.
   **`startView(settings, focus?)`** (pure, tested) — the focus point, else the harbor's center,
   else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), at least `FOCUS_ZOOM`
   (15) with a focus point. **`harborLayers.ts`** — `renderHarborLayers(map, data, brand,
   {rasters})` and the pop-up HTML helpers. **`useLayerPanel`** — mounts `addLayerToggles` with
   `startOpen`, refreshes it on new data or a new viewer, reports Depth on/off for the legend.
   **`useMapPin`** — the ONE pin (`MapPin {lng, lat, radiusM?, valid?, draggable?}`, source
-  `pin-circle`): green / red / brand; while dragged the circle redraws every frame and `onPinMove`
+  `pin-circle`): green / red / brand (`recolorMarker` repaints the marker in place: MapLibre 5
+  carries the color on a `<g fill>`, so the old `path[fill]` recolor never changed the pin);
+  while dragged the circle redraws every frame and `onPinMove`
   is called throttled (120 ms), then once with the exact position on drop. **`usePlaces`** — the
   place dots, count pills and areas (the `Place` type). **`useDepthProbe`** — reads
   `GET /map/depth-at` itself (throttled, latest wins). **`DepthOverlays.tsx`** — `DepthReadout`,

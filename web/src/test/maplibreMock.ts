@@ -3,7 +3,7 @@
 //
 //   vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 //
-// The fake map fires "load" as soon as a handler is added and records what the code drew:
+// The fake map fires "load" and "style.load" as soon as a handler is added, and records what the code drew:
 // `mapMock.maps` (each map's options, controls, sources, layers, handlers), `mapMock.markers`
 // and `mapMock.popups`. A test asserts on them, or clicks a recorded handler. Call
 // `mapMock.reset()` in beforeEach.
@@ -34,8 +34,11 @@ export class FakeMap {
     const fn = (typeof a === "function" ? a : b) as Handler;
     const layer = typeof a === "string" ? a : undefined;
     this.handlers.push({ event, layer, fn });
-    if (event === "load") fn();
+    if (event === "load" || event === "style.load") fn();
     return this;
+  }
+  once(event: string, fn: Handler) {
+    return this.on(event, fn);
   }
   off(event: string, a: string | Handler, b?: Handler) {
     const fn = typeof a === "function" ? a : b;

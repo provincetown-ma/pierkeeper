@@ -15,6 +15,16 @@ export function pinColor(valid: boolean | null | undefined, brand: string): stri
   return brand;
 }
 
+// recolorMarker repaints a default MapLibre marker in place (a new marker would end a drag). The
+// marker SVG carries its color as a `fill` on an inner element (a <g> in MapLibre 5, a <path>
+// before), so the element whose fill is the old color gets the new one.
+export function recolorMarker(el: HTMLElement, from: string, to: string) {
+  if (from === to) return;
+  el.querySelectorAll("svg [fill]").forEach((n) => {
+    if (n.getAttribute("fill")?.toLowerCase() === from.toLowerCase()) n.setAttribute("fill", to);
+  });
+}
+
 // The source and layers of the swing circle.
 export const PIN_CIRCLE = "pin-circle";
 
@@ -34,6 +44,8 @@ export function useMapPin(opts: {
   const { mapRef, ready, pin, brand } = opts;
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const markerDraggableRef = useRef(false);
+  // The color the marker is drawn in now, so a new color can replace it.
+  const markerColorRef = useRef("");
   const throttleRef = useRef<{ cancel: () => void } | null>(null);
   // True while the pointer moves the pin: the props must not move it back mid-drag.
   const draggingRef = useRef(false);
@@ -68,6 +80,7 @@ export function useMapPin(opts: {
       if (!m) {
         m = new maplibregl.Marker({ draggable, color }).setLngLat([lng, lat]).addTo(map);
         markerDraggableRef.current = draggable;
+        markerColorRef.current = color;
         if (draggable) {
           const throttled = trailingThrottle((x: number, y: number) => onPinMoveRef.current?.(x, y), 120);
           throttleRef.current = throttled;
@@ -92,7 +105,8 @@ export function useMapPin(opts: {
         markerRef.current = m;
       } else {
         if (!draggingRef.current) m.setLngLat([lng, lat]);
-        m.getElement().querySelectorAll("svg path[fill]").forEach((p) => p.setAttribute("fill", color));
+        recolorMarker(m.getElement(), markerColorRef.current, color);
+        markerColorRef.current = color;
       }
     }
 

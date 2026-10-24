@@ -8,8 +8,10 @@ import type { StartView } from "./startView";
 // not null, so a prop change or a refetch never rebuilds it and never resets the view. It adds
 // the navigation control (interactive maps only), the satellite toggle and the attribution
 // (compact on small maps; the OpenStreetMap license requires it on every map), and removes the
-// map on unmount. `ready` turns true on the map's `load`, after the satellite layer, so the
-// caller's layers draw on top of it.
+// map on unmount. `ready` turns true once the style is loaded (`style.load`), after the
+// satellite layer, so the caller's layers draw on top of it. Not `load`: that waits for every
+// first basemap tile, and one stalled tile (a throttled tile server) kept the harbor from
+// ever drawing.
 export function useBaseMap(opts: {
   containerRef: RefObject<HTMLDivElement | null>;
   start: StartView | null;
@@ -41,7 +43,7 @@ export function useBaseMap(opts: {
     });
     if (interactive) map.addControl(new maplibregl.NavigationControl({}), "top-right");
     map.addControl(new maplibregl.AttributionControl({ compact }), "bottom-right");
-    map.on("load", () => {
+    map.once("style.load", () => {
       addSatelliteToggle(map);
       setReady(true);
     });

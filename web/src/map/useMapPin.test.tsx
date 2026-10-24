@@ -5,7 +5,7 @@ import type maplibregl from "maplibre-gl";
 
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
-import { useMapPin, pinColor, PIN_CIRCLE, type MapPin } from "./useMapPin";
+import { useMapPin, pinColor, recolorMarker, PIN_CIRCLE, type MapPin } from "./useMapPin";
 import { mapMock, FakeMap } from "../test/maplibreMock";
 
 function usePinOn(map: FakeMap, pin: MapPin | null, onPinMove?: (lng: number, lat: number) => void) {
@@ -20,6 +20,13 @@ describe("useMapPin", () => {
     expect(pinColor(true, "#000")).toBe("#16a34a");
     expect(pinColor(false, "#000")).toBe("#dc2626");
     expect(pinColor(null, "#000")).toBe("#000");
+  });
+
+  it("repaints the marker's color element (a <g> in MapLibre 5), not its outline", () => {
+    const el = document.createElement("div");
+    el.innerHTML = '<svg><g fill="#000000"></g><g fill="#0ea5e9"></g><circle fill="#FFFFFF"></circle></svg>';
+    recolorMarker(el, "#0EA5E9", "#16a34a");
+    expect(Array.from(el.querySelectorAll("[fill]")).map((n) => n.getAttribute("fill"))).toEqual(["#000000", "#16a34a", "#FFFFFF"]);
   });
 
   it("draws a draggable pin with its swing circle, and reports the drop", () => {
