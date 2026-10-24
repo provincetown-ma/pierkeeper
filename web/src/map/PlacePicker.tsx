@@ -4,7 +4,7 @@ import { renderHarborLayers } from "./harborLayers";
 import { useBaseMap } from "./useBaseMap";
 import { startView } from "./startView";
 import type { MapData } from "./useMapData";
-import { circlePolygon } from "../lib/circle";
+import { useMapPin } from "./useMapPin";
 
 // A place on the harbor that can be chosen: a mooring, a dock spot, a kayak-rack slot — anything
 // with a specific location. A place with `polygon` also draws its area (green when available,
@@ -72,7 +72,6 @@ export function PlacePicker({
   });
   const { mapRef, ready: loaded } = useBaseMap({ containerRef, start, compact: true });
   const markersRef = useRef<maplibregl.Marker[]>([]);
-  const pinRef = useRef<maplibregl.Marker | null>(null);
   // Handlers read through refs, so the map is created ONCE (recreating it resets the view).
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
@@ -102,7 +101,6 @@ export function PlacePicker({
     });
     return () => {
       markersRef.current = [];
-      pinRef.current = null;
       areaClickRef.current = false;
     };
     // Runs once per map: the handlers read through refs.
@@ -163,37 +161,14 @@ export function PlacePicker({
     });
   }, [places, selectedId, loaded, brand]);
 
-  // The new-place pin and its swing circle.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !loaded) return;
-    if (!newPoint) {
-      pinRef.current?.remove();
-      pinRef.current = null;
-    } else if (!pinRef.current) {
-      const pin = new maplibregl.Marker({ color: brand, draggable: true }).setLngLat([newPoint.lng, newPoint.lat]).addTo(map);
-      pin.on("dragend", () => {
-        const ll = pin.getLngLat();
-        onNewRef.current?.(ll.lng, ll.lat);
-      });
-      pinRef.current = pin;
-    } else {
-      pinRef.current.setLngLat([newPoint.lng, newPoint.lat]);
-    }
-    const color = valid == null ? brand : valid ? "#16a34a" : "#dc2626";
-    const circle = newPoint && radiusM ? circlePolygon(newPoint.lng, newPoint.lat, radiusM) : null;
-    const fc = { type: "FeatureCollection", features: circle ? [circle] : [] } as GeoJSON.FeatureCollection;
-    const src = map.getSource("place-circle") as maplibregl.GeoJSONSource | undefined;
-    if (src) src.setData(fc);
-    else map.addSource("place-circle", { type: "geojson", data: fc });
-    if (!map.getLayer("place-circle-fill")) {
-      map.addLayer({ id: "place-circle-fill", type: "fill", source: "place-circle", paint: { "fill-color": color, "fill-opacity": 0.15 } });
-      map.addLayer({ id: "place-circle-line", type: "line", source: "place-circle", paint: { "line-color": color, "line-width": 2 } });
-    } else {
-      map.setPaintProperty("place-circle-fill", "fill-color", color);
-      map.setPaintProperty("place-circle-line", "line-color", color);
-    }
-  }, [newPoint, radiusM, valid, loaded, brand]);
+  // The new place: the one pin and its swing circle (map/useMapPin.ts). It validates while dragged.
+  useMapPin({
+    mapRef,
+    ready: loaded,
+    pin: newPoint ? { lng: newPoint.lng, lat: newPoint.lat, radiusM, valid, draggable: true } : null,
+    brand,
+    onPinMove: onNewPoint,
+  });
 
   return (
     <div

@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import { depthRampGradient, INTERTIDAL_CROSSHATCH, DEPTH_BAND_M } from "./featureStyles";
 import { addLayerToggles, type LayerToggles } from "./layerToggles";
-import { circlePolygon } from "../lib/circle";
 import { depthUnitOf, metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
 import { trailingThrottle } from "../lib/throttle";
 import type { MapData } from "./useMapData";
 import { parseTypeIds } from "../inventory/mapLayer";
 import { useBaseMap } from "./useBaseMap";
 import { startView } from "./startView";
-import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, upsertSource, mooringPopupHTML, blockPopupHTML } from "./harborLayers";
+import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML } from "./harborLayers";
+import { useMapPin } from "./useMapPin";
 
 // MapPick is what the apply flow gets when the user clicks the map.
 export type MapPick =
@@ -77,19 +77,6 @@ export function MapView({
   onInventoryGroupClickRef.current = onInventoryGroupClick;
   const onInventoryUnitClickRef = useRef(onInventoryUnitClick);
   onInventoryUnitClickRef.current = onInventoryUnitClick;
-  // Refs so the create-once map effect never depends on the candidate/callback.
-  const onCandidateMoveRef = useRef(onCandidateMove);
-  onCandidateMoveRef.current = onCandidateMove;
-  const candidateMarkerRef = useRef<maplibregl.Marker | null>(null);
-  // The candidate marker's drag re-validate throttle — held so we can cancel a pending trailing
-  // fire when the marker is removed / the map unmounts (else it'd call onCandidateMove after).
-  const dragThrottleRef = useRef<{ cancel: () => void } | null>(null);
-  // True while the user is actively dragging the candidate pin — suppresses the effect's
-  // setLngLat (the pointer owns the marker position) and lets the drag handler drive the circle.
-  const draggingRef = useRef(false);
-  // Latest radius for live circle redraws during a drag (the throttled validate updates it).
-  const candidateRadiusRef = useRef<number | undefined>(undefined);
-  candidateRadiusRef.current = candidate?.radiusM;
   // Latest data for the create-once load handler (which can't depend on `data`).
   const dataRef = useRef(data);
   dataRef.current = data;
@@ -224,75 +211,15 @@ export function MapView({
     };
   }, [applyMode, ready]);
 
-  // Maintain the draggable candidate dot + its swing circle. Keyed on `candidate` (not
-  // the callbacks, which live in refs) so dragging never recreates the map.
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !readyRef.current) return;
-    const color = candidateColor(candidate?.valid, brand);
-
-    if (candidate) {
-      // One reused draggable marker; create on first appearance, else reposition.
-      let m = candidateMarkerRef.current;
-      if (!m) {
-        m = new maplibregl.Marker({ draggable: true, color }).setLngLat([candidate.lng, candidate.lat]).addTo(map);
-        m.on("dragstart", () => { draggingRef.current = true; });
-        // Live throttled re-validate as the pin moves (server validity/radius/depth catch up).
-        const throttledMove = trailingThrottle((lng: number, lat: number) => {
-          onCandidateMoveRef.current?.(lng, lat);
-        }, 120);
-        dragThrottleRef.current = throttledMove;
-        m.on("drag", () => {
-          const ll = m!.getLngLat();
-          // Smooth: redraw the swing circle locally every frame from the last known radius.
-          const r = candidateRadiusRef.current;
-          const circle = r ? circlePolygon(ll.lng, ll.lat, r) : null;
-          upsertSource(map, "candidate-circle", { type: "FeatureCollection", features: circle ? [circle] : [] });
-          throttledMove(ll.lng, ll.lat);
-          // Keep the top-center hover readout live on the pin (marker drag suppresses map mousemove).
-          probeDepthRef.current?.(ll.lng, ll.lat);
-        });
-        m.on("dragend", () => {
-          draggingRef.current = false;
-          const ll = m!.getLngLat();
-          onCandidateMoveRef.current?.(ll.lng, ll.lat); // final exact position
-        });
-        candidateMarkerRef.current = m;
-      } else {
-        // Don't fight the pointer mid-drag: only reposition from props when NOT dragging.
-        if (!draggingRef.current) m.setLngLat([candidate.lng, candidate.lat]);
-        m.getElement().querySelectorAll("svg path[fill]").forEach((p) => p.setAttribute("fill", color));
-      }
-    } else if (candidateMarkerRef.current) {
-      dragThrottleRef.current?.cancel();
-      dragThrottleRef.current = null;
-      candidateMarkerRef.current.remove();
-      candidateMarkerRef.current = null;
-    }
-
-    // The swing circle (only when a radius is known). This is the authoritative prop-driven
-    // upsert (create / recolor / reposition); the drag handler above also upserts this same
-    // source mid-drag as a transient local override for smoothness — don't "dedupe" them.
-    const circle = candidate && candidate.radiusM ? circlePolygon(candidate.lng, candidate.lat, candidate.radiusM) : null;
-    const fc: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: circle ? [circle] : [] };
-    upsertSource(map, "candidate-circle", fc);
-    if (!map.getLayer("candidate-circle-fill"))
-      map.addLayer({ id: "candidate-circle-fill", type: "fill", source: "candidate-circle", paint: { "fill-color": color, "fill-opacity": 0.15 } });
-    else map.setPaintProperty("candidate-circle-fill", "fill-color", color);
-    if (!map.getLayer("candidate-circle-line"))
-      map.addLayer({ id: "candidate-circle-line", type: "line", source: "candidate-circle", paint: { "line-color": color, "line-width": 2 } });
-    else map.setPaintProperty("candidate-circle-line", "line-color", color);
-  }, [candidate, brand]);
-
-  // Tidy the candidate marker on unmount (the map's own cleanup drops its sources/layers).
-  useEffect(() => {
-    return () => {
-      dragThrottleRef.current?.cancel();
-      dragThrottleRef.current = null;
-      candidateMarkerRef.current?.remove();
-      candidateMarkerRef.current = null;
-    };
-  }, []);
+  // The one pin: the candidate mooring and its swing circle (map/useMapPin.ts).
+  useMapPin({
+    mapRef,
+    ready,
+    pin: candidate ? { ...candidate, draggable: true } : null,
+    brand,
+    onPinMove: onCandidateMove,
+    onDrag: (lng, lat) => probeDepthRef.current?.(lng, lat),
+  });
 
   return (
     <div style={{ position: "absolute", inset: 0 }}>
@@ -355,11 +282,3 @@ function DepthLegend({ range, unit }: { range: { minM: number; maxM: number } | 
     </div>
   );
 }
-
-// Candidate marker/circle color: green when valid, red when invalid, brand while unknown.
-function candidateColor(valid: boolean | undefined, brand: string): string {
-  if (valid === true) return "#16a34a";
-  if (valid === false) return "#dc2626";
-  return brand;
-}
-

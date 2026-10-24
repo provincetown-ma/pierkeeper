@@ -783,7 +783,7 @@ PostGIS spatial domain + interactive maps.
 ### One harbor map (in progress; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
 
 Every map in the web app draws through the same pieces in `web/src/map/`, so the same harbor
-looks and behaves the same on every page. Built so far (step 1 of 5):
+looks and behaves the same on every page. Built so far (steps 1–2 of 5):
 
 - **`useBaseMap`** is the ONLY place that calls `new maplibregl.Map`. It creates the map once
   (the first time its `start` is not null), adds the navigation control (interactive maps only),
@@ -799,6 +799,12 @@ looks and behaves the same on every page. Built so far (step 1 of 5):
   dropped when the last caller unmounts. `AdminHarbor`, `PermitRecord` and `usePermitChoice`
   read it (they each had their own `GET /map`). The test server answers `/map` with 404 by
   default, so a page test that does not look at a map never mounts one.
+- **`useMapPin`** is the ONE pin: `MapPin {lng, lat, radiusM?, valid?, draggable?}` → a marker
+  plus a swing circle (source `pin-circle`), green when valid, red when not, the brand while
+  unknown. While dragged the circle redraws every frame and `onPinMove` is called throttled
+  (120 ms), then once more with the exact position on drop. It replaced the harbor page's
+  candidate pin, the `PlacePicker` new-point pin and the `AdminReview` proposed pin, so Apply,
+  Issue a permit and the record's placement map now check the place while the pin is dragged.
 - **Tests:** `test/maplibreMock.ts` is the ONE fake of maplibre-gl
   (`vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule)`);
   it records each map's controls, sources, layers and handlers, and the markers. The guard

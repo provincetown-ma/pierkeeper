@@ -9,7 +9,7 @@ import { describe, it, expect } from "vitest";
 const sources = import.meta.glob("/src/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 // Files not moved yet. Each step of the plan removes its files; the last step empties it.
-const NOT_MOVED_YET = new Set<string>(["record/AdminReview.tsx", "record/RecordCost.tsx", "map/PermitMapEditor.tsx"]);
+const NOT_MOVED_YET = new Set<string>(["record/RecordCost.tsx", "map/PermitMapEditor.tsx"]);
 
 const CREATE = /new\s+maplibregl\.Map\s*\(/;
 const RUNTIME_MAPLIBRE = /^\s*import\s+(?!type\b)[^;]*?\bfrom\s+["']maplibre-gl["']/m;
