@@ -115,7 +115,7 @@ export function VesselCard({
             <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Insurance</div>
             {insurance ? (
               <div className="mt-1.5">
-                <InsuranceSummary ins={insurance} />
+                <InsuranceSummary ins={insurance} mode={mode} />
               </div>
             ) : (
               <div className="mt-1 text-sm text-slate-400">No insurance policy linked.</div>

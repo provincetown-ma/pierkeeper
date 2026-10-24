@@ -727,6 +727,20 @@ func (q *Queries) InsertPaidPortion(ctx context.Context, arg InsertPaidPortionPa
 	return err
 }
 
+const invoiceHasPendingCheckout = `-- name: InvoiceHasPendingCheckout :one
+SELECT EXISTS (
+  SELECT 1 FROM payments WHERE checkout_invoice_id = $1 AND channel = 'online' AND status = 'pending'
+)
+`
+
+// True while an online attempt is open on the invoice; its lines are frozen then.
+func (q *Queries) InvoiceHasPendingCheckout(ctx context.Context, checkoutInvoiceID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, invoiceHasPendingCheckout, checkoutInvoiceID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const listChargesForPayment = `-- name: ListChargesForPayment :many
 SELECT c.description, c.amount_cents, c.invoice_id, c.permit_id, c.application_id,
        c.status, c.kind,

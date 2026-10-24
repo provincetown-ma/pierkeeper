@@ -30,7 +30,7 @@ const aPermitType = {
   inventoryNodeIds: [],
 };
 
-// The page fetches GET /map on mount (for the editor center); answer it so MSW
+// The page reads GET /map (useMapData) for the area editor; answer it so MSW
 // reports no unhandled requests.
 const mapHandler = http.get("*/api/v1/map", () => HttpResponse.json({ settings: {} }));
 

@@ -466,7 +466,7 @@ func (q *Queries) ListInventoryLinksForRoot(ctx context.Context, rootID uuid.UUI
 
 const listInventoryNodes = `-- name: ListInventoryNodes :many
 
-SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.position, n.active,
+SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.position, n.active, n.shares_location,
        COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
        COALESCE(ST_AsGeoJSON(
          COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
@@ -484,23 +484,24 @@ ORDER BY n.root_id, array_length(n.path, 1), n.position, n.name, n.id
 `
 
 type ListInventoryNodesRow struct {
-	ID           uuid.UUID   `json:"id"`
-	ParentID     pgtype.UUID `json:"parent_id"`
-	RootID       uuid.UUID   `json:"root_id"`
-	Path         []uuid.UUID `json:"path"`
-	Kind         string      `json:"kind"`
-	Name         string      `json:"name"`
-	Code         string      `json:"code"`
-	Slug         string      `json:"slug"`
-	Position     int32       `json:"position"`
-	Active       bool        `json:"active"`
-	GeomJson     string      `json:"geom_json"`
-	MarkerJson   string      `json:"marker_json"`
-	Traits       []byte      `json:"traits"`
-	PermitID     pgtype.UUID `json:"permit_id"`
-	PermitNumber string      `json:"permit_number"`
-	PeriodEnd    pgtype.Date `json:"period_end"`
-	HolderName   string      `json:"holder_name"`
+	ID             uuid.UUID   `json:"id"`
+	ParentID       pgtype.UUID `json:"parent_id"`
+	RootID         uuid.UUID   `json:"root_id"`
+	Path           []uuid.UUID `json:"path"`
+	Kind           string      `json:"kind"`
+	Name           string      `json:"name"`
+	Code           string      `json:"code"`
+	Slug           string      `json:"slug"`
+	Position       int32       `json:"position"`
+	Active         bool        `json:"active"`
+	SharesLocation bool        `json:"shares_location"`
+	GeomJson       string      `json:"geom_json"`
+	MarkerJson     string      `json:"marker_json"`
+	Traits         []byte      `json:"traits"`
+	PermitID       pgtype.UUID `json:"permit_id"`
+	PermitNumber   string      `json:"permit_number"`
+	PeriodEnd      pgtype.Date `json:"period_end"`
+	HolderName     string      `json:"holder_name"`
 }
 
 // ---------------------------------------------------------------------------------------
@@ -529,6 +530,7 @@ func (q *Queries) ListInventoryNodes(ctx context.Context, rootID pgtype.UUID) ([
 			&i.Slug,
 			&i.Position,
 			&i.Active,
+			&i.SharesLocation,
 			&i.GeomJson,
 			&i.MarkerJson,
 			&i.Traits,
@@ -981,23 +983,25 @@ UPDATE inventory_nodes SET
   slug     = COALESCE($3, slug),
   position = COALESCE($4, position),
   active   = COALESCE($5, active),
-  traits   = COALESCE($6, traits),
-  geom     = CASE WHEN $7::bool THEN NULL
-                  WHEN $8::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON($8::text), 4326)
+  shares_location = COALESCE($6, shares_location),
+  traits   = COALESCE($7, traits),
+  geom     = CASE WHEN $8::bool THEN NULL
+                  WHEN $9::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON($9::text), 4326)
                   ELSE geom END
-WHERE id = $9
+WHERE id = $10
 `
 
 type UpdateInventoryNodeParams struct {
-	Name      *string   `json:"name"`
-	Code      *string   `json:"code"`
-	Slug      *string   `json:"slug"`
-	Position  *int32    `json:"position"`
-	Active    *bool     `json:"active"`
-	Traits    []byte    `json:"traits"`
-	ClearGeom bool      `json:"clear_geom"`
-	Geom      *string   `json:"geom"`
-	ID        uuid.UUID `json:"id"`
+	Name           *string   `json:"name"`
+	Code           *string   `json:"code"`
+	Slug           *string   `json:"slug"`
+	Position       *int32    `json:"position"`
+	Active         *bool     `json:"active"`
+	SharesLocation *bool     `json:"shares_location"`
+	Traits         []byte    `json:"traits"`
+	ClearGeom      bool      `json:"clear_geom"`
+	Geom           *string   `json:"geom"`
+	ID             uuid.UUID `json:"id"`
 }
 
 // Partial update: a NULL argument leaves the column as it is. clear_geom removes the shape.
@@ -1008,6 +1012,7 @@ func (q *Queries) UpdateInventoryNode(ctx context.Context, arg UpdateInventoryNo
 		arg.Slug,
 		arg.Position,
 		arg.Active,
+		arg.SharesLocation,
 		arg.Traits,
 		arg.ClearGeom,
 		arg.Geom,

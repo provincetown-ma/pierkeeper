@@ -14,7 +14,7 @@ func TestAdminNavigationMigration(t *testing.T) {
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()
-	if err := m.Migrate(87); err != nil && err != migrate.ErrNoChange {
+	if err := m.Migrate(90); err != nil && err != migrate.ErrNoChange {
 		t.Fatal(err)
 	}
 	pool, err := pgxpool.New(ctx, dsn)
@@ -23,7 +23,7 @@ func TestAdminNavigationMigration(t *testing.T) {
 	}
 	defer pool.Close()
 	var order []string
-	if err := pool.QueryRow(ctx, `INSERT INTO identities (email) VALUES ('nav87@test.local') RETURNING admin_navigation_order`).Scan(&order); err != nil || order == nil || len(order) != 0 {
+	if err := pool.QueryRow(ctx, `INSERT INTO identities (email) VALUES ('nav90@test.local') RETURNING admin_navigation_order`).Scan(&order); err != nil || order == nil || len(order) != 0 {
 		t.Fatalf("default: %v %v", order, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE identities SET admin_navigation_order=ARRAY['/admin/activity']`); err != nil {
@@ -39,7 +39,7 @@ func TestAdminNavigationMigration(t *testing.T) {
 	if err := m.Steps(1); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT admin_navigation_order FROM identities WHERE email='nav87@test.local'`).Scan(&order); err != nil || order == nil || len(order) != 0 {
+	if err := pool.QueryRow(ctx, `SELECT admin_navigation_order FROM identities WHERE email='nav90@test.local'`).Scan(&order); err != nil || order == nil || len(order) != 0 {
 		t.Fatalf("up again: %v %v", order, err)
 	}
 }

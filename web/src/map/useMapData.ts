@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 import { api } from "../auth/csrf";
 
 export type MapSettings = {
@@ -43,22 +43,62 @@ export type MapData = {
   inventoryTrees?: { rootId: string; name: string }[];
 };
 
-export function useMapData() {
-  const [data, setData] = useState<MapData | null>(null);
-  const [loading, setLoading] = useState(true);
+// The ONE source of map data. Every caller mounted at the same time shares one GET /map, and a
+// refetch updates every caller. The data is dropped when the last caller unmounts, so the next
+// page reads it fresh (an admin and a resident get different reads, and the server decides by
+// the session).
+type State = { data: MapData | null; loading: boolean };
+type Store = { state: State; listeners: Set<() => void>; seq: number };
 
-  useEffect(() => {
-    let alive = true;
-    api.GET("/map").then(({ data }) => {
-      if (alive) {
-        setData((data as MapData) ?? null);
-        setLoading(false);
+const INITIAL: State = { data: null, loading: true };
+let store: Store | null = null;
+
+function notify(s: Store) {
+  for (const l of s.listeners) l();
+}
+
+// load reads /map into the store. A newer read wins over an older one; a read that comes back
+// after the store was dropped changes nothing.
+function load(s: Store): Promise<MapData | null> {
+  const seq = ++s.seq;
+  return api
+    .GET("/map")
+    .then(({ data }) => (data as MapData) ?? null)
+    .catch(() => null)
+    .then((data) => {
+      if (store === s && seq === s.seq) {
+        s.state = { data: data ?? s.state.data, loading: false };
+        notify(s);
       }
+      return data;
     });
-    return () => {
-      alive = false;
-    };
-  }, []);
+}
 
-  return { data, loading };
+function subscribe(listener: () => void): () => void {
+  if (!store) {
+    store = { state: INITIAL, listeners: new Set(), seq: 0 };
+    void load(store);
+  }
+  const s = store;
+  s.listeners.add(listener);
+  return () => {
+    s.listeners.delete(listener);
+    if (s.listeners.size === 0 && store === s) store = null;
+  };
+}
+
+function getSnapshot(): State {
+  return store?.state ?? INITIAL;
+}
+
+// refetchMapData reads /map again for every caller (after an admin edit). The old data stays
+// shown until the new data arrives.
+export function refetchMapData(): Promise<MapData | null> {
+  return store ? load(store) : Promise.resolve(null);
+}
+
+export function useMapData() {
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const refetch = useCallback(() => refetchMapData(), []);
+  return { data: state.data, loading: state.loading, refetch };
 }

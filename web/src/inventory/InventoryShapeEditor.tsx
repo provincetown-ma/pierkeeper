@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import maplibregl from "maplibre-gl";
 import type { InventoryNode } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { geo, type Geometry } from "../lib/geojson";
-import { osmStyle, addSatelliteToggle } from "../map/basemap";
-import { renderHarborLayers } from "../map/MapView";
+import { HarborMap } from "../map/HarborMap";
 import { useMapData } from "../map/useMapData";
 import { useMapEditor } from "../map/useMapEditor";
+import { useEditorMap } from "../map/useEditorMap";
 import { Button } from "../ui/Button";
 import { multiPart, shapeKind as shapeOf, type ShapeKind } from "./admin";
 
@@ -24,9 +23,7 @@ const KIND: Record<Shape, string> = { point: "inv-point", area: "inv-area" };
 export function InventoryShapeEditor({ node, brand, onChanged }: { node: InventoryNode; brand: string; onChanged: () => void }) {
   const flash = useFlash();
   const { data: mapData } = useMapData();
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const [ready, setReady] = useState(false);
+  const { mapRef, ready, onReady } = useEditorMap();
   const current = shapeOf(node.geom);
   const multi = multiPart(node.geom);
   const isUnit = node.kind === "unit";
@@ -67,29 +64,7 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
     },
   });
 
-  // Create the map ONCE, when the harbor data is in (recreating it resets the view).
-  const dataReady = mapData != null;
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current || !dataReady || !mapData) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: osmStyle,
-      center: [mapData.settings.centerLng ?? -70.5, mapData.settings.centerLat ?? 42.3],
-      zoom: mapData.settings.defaultZoom ?? 14,
-    });
-    mapRef.current = map;
-    map.on("load", () => {
-      addSatelliteToggle(map);
-      renderHarborLayers(map, mapData, brand);
-      setReady(true);
-    });
-    return () => {
-      map.remove();
-      mapRef.current = null;
-    };
-    // The map is built once; brand and data are read at load time.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dataReady]);
+
 
   // Show the selected node's shape, ready to drag, and move the map to it.
   const geomKey = JSON.stringify(node.geom ?? null);
@@ -147,7 +122,7 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
           </label>
         )}
       </div>
-      <div ref={containerRef} className="h-64 w-full rounded-lg border bg-slate-100" />
+      <HarborMap size="panel" height={256} data={mapData} brand={brand} admin label="Map shape editor" onReady={onReady} />
       {multi && !drawing && (
         <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
           This area has several parts; draw a new area to replace it.

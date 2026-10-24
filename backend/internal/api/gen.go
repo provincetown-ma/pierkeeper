@@ -1090,6 +1090,27 @@ func (e MessageChannelKey) Valid() bool {
 	}
 }
 
+// Defines values for OnlineSale.
+const (
+	OnlineSaleAnyone  OnlineSale = "anyone"
+	OnlineSaleMembers OnlineSale = "members"
+	OnlineSaleOff     OnlineSale = "off"
+)
+
+// Valid indicates whether the value is a known member of the OnlineSale enum.
+func (e OnlineSale) Valid() bool {
+	switch e {
+	case OnlineSaleAnyone:
+		return true
+	case OnlineSaleMembers:
+		return true
+	case OnlineSaleOff:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PaymentCoverageChargeStatus.
 const (
 	PaymentCoverageChargeStatusOwed     PaymentCoverageChargeStatus = "owed"
@@ -1630,6 +1651,42 @@ func (e ProfileFieldInputType) Valid() bool {
 	}
 }
 
+// Defines values for PurchaseRequestSettlement.
+const (
+	PurchaseRequestSettlementAccount PurchaseRequestSettlement = "account"
+	PurchaseRequestSettlementPayNow  PurchaseRequestSettlement = "pay_now"
+)
+
+// Valid indicates whether the value is a known member of the PurchaseRequestSettlement enum.
+func (e PurchaseRequestSettlement) Valid() bool {
+	switch e {
+	case PurchaseRequestSettlementAccount:
+		return true
+	case PurchaseRequestSettlementPayNow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PurchaseResultSettlement.
+const (
+	PurchaseResultSettlementAccount PurchaseResultSettlement = "account"
+	PurchaseResultSettlementPayNow  PurchaseResultSettlement = "pay_now"
+)
+
+// Valid indicates whether the value is a known member of the PurchaseResultSettlement enum.
+func (e PurchaseResultSettlement) Valid() bool {
+	switch e {
+	case PurchaseResultSettlementAccount:
+		return true
+	case PurchaseResultSettlementPayNow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueueApplicationPaymentState.
 const (
 	QueueApplicationPaymentStateOpen     QueueApplicationPaymentState = "open"
@@ -1765,6 +1822,24 @@ func (e SettingsInputDepthUnit) Valid() bool {
 	case SettingsInputDepthUnitFt:
 		return true
 	case SettingsInputDepthUnitM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ShopProductBuyers.
+const (
+	ShopProductBuyersAnyone  ShopProductBuyers = "anyone"
+	ShopProductBuyersMembers ShopProductBuyers = "members"
+)
+
+// Valid indicates whether the value is a known member of the ShopProductBuyers enum.
+func (e ShopProductBuyers) Valid() bool {
+	switch e {
+	case ShopProductBuyersAnyone:
+		return true
+	case ShopProductBuyersMembers:
 		return true
 	default:
 		return false
@@ -3457,26 +3532,85 @@ type InsuranceDetail struct {
 	Provider     *string            `json:"provider,omitempty"`
 }
 
-// InsurancePolicy defines model for InsurancePolicy.
-type InsurancePolicy struct {
+// InsuranceExtraction The draft read from an uploaded certificate (POST /insurance-policies/extract, multipart, hand-mounted). Nothing is saved: the person confirms with the policy routes.
+type InsuranceExtraction struct {
+	// DocumentId the stored certificate, always set
+	DocumentId openapi_types.UUID `json:"documentId"`
+
+	// Fields What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same).
+	Fields InsuranceExtractionFields `json:"fields"`
+
+	// Notes plain sentences for the person
+	Notes []string `json:"notes"`
+
+	// Readable false = the model could not read it; every field is null
+	Readable bool `json:"readable"`
+}
+
+// InsuranceExtractionFields What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same).
+type InsuranceExtractionFields struct {
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
 	// EffectiveDate YYYY-MM-DD
 	EffectiveDate *string `json:"effectiveDate,omitempty"`
 
 	// ExpiryDate YYYY-MM-DD
-	ExpiryDate   *string            `json:"expiryDate,omitempty"`
-	Id           openapi_types.UUID `json:"id"`
-	InsuredName  string             `json:"insuredName"`
-	PolicyNumber *string            `json:"policyNumber,omitempty"`
-	Provider     *string            `json:"provider,omitempty"`
+	ExpiryDate          *string `json:"expiryDate,omitempty"`
+	HullId              *string `json:"hullId,omitempty"`
+	InsuredName         *string `json:"insuredName,omitempty"`
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+	VesselName          *string `json:"vesselName,omitempty"`
+}
+
+// InsurancePolicy defines model for InsurancePolicy.
+type InsurancePolicy struct {
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
+	// DocumentId the certificate the policy was read from; the owner opens GET /documents/{id}, the harbormaster GET /admin/documents/{id}
+	DocumentId *openapi_types.UUID `json:"documentId,omitempty"`
+
+	// EffectiveDate YYYY-MM-DD
+	EffectiveDate *string `json:"effectiveDate,omitempty"`
+
+	// ExpiryDate YYYY-MM-DD
+	ExpiryDate  *string            `json:"expiryDate,omitempty"`
+	HullId      *string            `json:"hullId,omitempty"`
+	Id          openapi_types.UUID `json:"id"`
+	InsuredName string             `json:"insuredName"`
+
+	// LiabilityLimitCents liability (P&I) limit each occurrence
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+
+	// VesselName the insured vessel as the certificate names it
+	VesselName *string `json:"vesselName,omitempty"`
 }
 
 // InsurancePolicyInput defines model for InsurancePolicyInput.
 type InsurancePolicyInput struct {
-	EffectiveDate *string `json:"effectiveDate,omitempty"`
-	ExpiryDate    *string `json:"expiryDate,omitempty"`
-	InsuredName   string  `json:"insuredName"`
-	PolicyNumber  *string `json:"policyNumber,omitempty"`
-	Provider      *string `json:"provider,omitempty"`
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
+	// DocumentId a document the caller owns; absent or null = no certificate
+	DocumentId    *openapi_types.UUID `json:"documentId,omitempty"`
+	EffectiveDate *string             `json:"effectiveDate,omitempty"`
+	ExpiryDate    *string             `json:"expiryDate,omitempty"`
+	HullId        *string             `json:"hullId,omitempty"`
+	InsuredName   string              `json:"insuredName"`
+
+	// LiabilityLimitCents liability (P&I) limit each occurrence
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+	VesselName          *string `json:"vesselName,omitempty"`
 }
 
 // InventoryBulkInput Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored.
@@ -3610,6 +3744,9 @@ type InventoryNode struct {
 	Position  int                 `json:"position"`
 	RootId    openapi_types.UUID  `json:"rootId"`
 
+	// SharesLocation a group whose own point every place beneath it inherits as its GPS (nearest sharing ancestor wins)
+	SharesLocation bool `json:"sharesLocation"`
+
 	// Slug a root's URL slug (kayak-racks); '' for a group or a unit. The server always sends it.
 	Slug string `json:"slug"`
 
@@ -3663,6 +3800,9 @@ type InventoryNodeUpdate struct {
 	Name     *string                 `json:"name,omitempty"`
 	ParentId *openapi_types.UUID     `json:"parentId,omitempty"`
 	Position *int                    `json:"position,omitempty"`
+
+	// SharesLocation true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing.
+	SharesLocation *bool `json:"sharesLocation,omitempty"`
 
 	// Slug roots only: a new URL slug. Renaming a root never changes its slug.
 	Slug   *string                 `json:"slug,omitempty"`
@@ -3978,10 +4118,11 @@ type MapSettingsDepthUnit string
 // Me defines model for Me.
 type Me struct {
 	// AdminNavigationOrder Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections.
-	AdminNavigationOrder *[]string `json:"adminNavigationOrder,omitempty"`
-	DisplayName          *string   `json:"displayName,omitempty"`
-	Email                string    `json:"email"`
-	EmailVerified        bool      `json:"emailVerified"`
+	AdminNavigationOrder *[]string  `json:"adminNavigationOrder,omitempty"`
+	DisplayName          *string    `json:"displayName,omitempty"`
+	Email                string     `json:"email"`
+	EmailVerified        bool       `json:"emailVerified"`
+	Features             MeFeatures `json:"features"`
 
 	// Id membership user-id at this host, else the global identity id
 	Id openapi_types.UUID `json:"id"`
@@ -4000,6 +4141,12 @@ type Me struct {
 
 	// Role admin | user | '' (role-less visitor at this host)
 	Role string `json:"role"`
+}
+
+// MeFeatures defines model for MeFeatures.
+type MeFeatures struct {
+	// InsuranceExtraction the policy form can read a certificate of insurance (a Claude credential is configured)
+	InsuranceExtraction bool `json:"insuranceExtraction"`
 }
 
 // MemberPermissions defines model for MemberPermissions.
@@ -4118,9 +4265,15 @@ type MunicipalityDetail struct {
 
 // MyAccount defines model for MyAccount.
 type MyAccount struct {
+	// AccountAllowed the member may put a purchase on account
+	AccountAllowed bool `json:"accountAllowed"`
+
 	// DueCents what is due now: every owed line except an unbilled account purchase (the same rule as GET /charges/mine balanceCents)
-	DueCents int             `json:"dueCents"`
-	Lines    []MyAccountLine `json:"lines"`
+	DueCents int `json:"dueCents"`
+
+	// LimitCents the most the unpaid account may reach; null = no limit
+	LimitCents *int            `json:"limitCents"`
+	Lines      []MyAccountLine `json:"lines"`
 
 	// OpenInvoiceCount the invoices that carry the money due now
 	OpenInvoiceCount int `json:"openInvoiceCount"`
@@ -4140,6 +4293,9 @@ type MyProfile struct {
 	Fields []ProfileField         `json:"fields"`
 	Values map[string]interface{} `json:"values"`
 }
+
+// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+type OnlineSale string
 
 // OpenCount defines model for OpenCount.
 type OpenCount struct {
@@ -4332,14 +4488,19 @@ type PermitFieldType string
 
 // PermitInsurance defines model for PermitInsurance.
 type PermitInsurance struct {
+	DocumentId *openapi_types.UUID `json:"documentId,omitempty"`
+
 	// EffectiveDate YYYY-MM-DD or empty
 	EffectiveDate string `json:"effectiveDate"`
 
 	// ExpiryDate YYYY-MM-DD or empty
-	ExpiryDate   string `json:"expiryDate"`
-	InsuredName  string `json:"insuredName"`
-	PolicyNumber string `json:"policyNumber"`
-	Provider     string `json:"provider"`
+	ExpiryDate          string  `json:"expiryDate"`
+	HullId              *string `json:"hullId,omitempty"`
+	InsuredName         string  `json:"insuredName"`
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        string  `json:"policyNumber"`
+	Provider            string  `json:"provider"`
+	VesselName          *string `json:"vesselName,omitempty"`
 }
 
 // PermitLocation defines model for PermitLocation.
@@ -4635,7 +4796,10 @@ type Product struct {
 	GlCodeUsable bool               `json:"glCodeUsable"`
 	Id           openapi_types.UUID `json:"id"`
 	Name         string             `json:"name"`
-	Position     int                `json:"position"`
+
+	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	OnlineSale OnlineSale `json:"onlineSale"`
+	Position   int        `json:"position"`
 
 	// PriceCents the price of one unit
 	PriceCents int `json:"priceCents"`
@@ -4650,22 +4814,28 @@ type Product struct {
 // ProductInput defines model for ProductInput.
 type ProductInput struct {
 	// Active default true
-	Active     *bool              `json:"active,omitempty"`
-	GlCodeId   openapi_types.UUID `json:"glCodeId"`
-	Name       string             `json:"name"`
-	Position   *int               `json:"position,omitempty"`
-	PriceCents int                `json:"priceCents"`
-	Unit       *string            `json:"unit,omitempty"`
+	Active   *bool              `json:"active,omitempty"`
+	GlCodeId openapi_types.UUID `json:"glCodeId"`
+	Name     string             `json:"name"`
+
+	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	OnlineSale *OnlineSale `json:"onlineSale,omitempty"`
+	Position   *int        `json:"position,omitempty"`
+	PriceCents int         `json:"priceCents"`
+	Unit       *string     `json:"unit,omitempty"`
 }
 
 // ProductUpdate defines model for ProductUpdate.
 type ProductUpdate struct {
-	Active     *bool               `json:"active,omitempty"`
-	GlCodeId   *openapi_types.UUID `json:"glCodeId,omitempty"`
-	Name       *string             `json:"name,omitempty"`
-	Position   *int                `json:"position,omitempty"`
-	PriceCents *int                `json:"priceCents,omitempty"`
-	Unit       *string             `json:"unit,omitempty"`
+	Active   *bool               `json:"active,omitempty"`
+	GlCodeId *openapi_types.UUID `json:"glCodeId,omitempty"`
+	Name     *string             `json:"name,omitempty"`
+
+	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	OnlineSale *OnlineSale `json:"onlineSale,omitempty"`
+	Position   *int        `json:"position,omitempty"`
+	PriceCents *int        `json:"priceCents,omitempty"`
+	Unit       *string     `json:"unit,omitempty"`
 }
 
 // ProfileField defines model for ProfileField.
@@ -4744,6 +4914,39 @@ type PublicInventoryRoot struct {
 	Name string             `json:"name"`
 	Slug string             `json:"slug"`
 }
+
+// PurchaseRequest defines model for PurchaseRequest.
+type PurchaseRequest struct {
+	// Email a guest's email, for the receipt (required when not signed in)
+	Email *string         `json:"email,omitempty"`
+	Lines []SaleLineInput `json:"lines"`
+
+	// Settlement pay_now opens an invoice to pay in place; account puts it on a member's account
+	Settlement PurchaseRequestSettlement `json:"settlement"`
+}
+
+// PurchaseRequestSettlement pay_now opens an invoice to pay in place; account puts it on a member's account
+type PurchaseRequestSettlement string
+
+// PurchaseResult defines model for PurchaseResult.
+type PurchaseResult struct {
+	// InvoiceId pay_now only
+	InvoiceId *openapi_types.UUID `json:"invoiceId,omitempty"`
+	Lines     []SoldLine          `json:"lines"`
+
+	// PurchaseToken a guest's key to pay this one invoice, sent as X-Purchase-Token on the invoice payment routes; expires in 2 hours
+	PurchaseToken *string `json:"purchaseToken,omitempty"`
+
+	// Reference the invoice reference, pay_now only
+	Reference      *string                  `json:"reference,omitempty"`
+	SaleId         openapi_types.UUID       `json:"saleId"`
+	Settlement     PurchaseResultSettlement `json:"settlement"`
+	TokenExpiresAt *time.Time               `json:"tokenExpiresAt,omitempty"`
+	TotalCents     int                      `json:"totalCents"`
+}
+
+// PurchaseResultSettlement defines model for PurchaseResult.Settlement.
+type PurchaseResultSettlement string
 
 // QueueApplication defines model for QueueApplication.
 type QueueApplication struct {
@@ -4969,6 +5172,19 @@ type SettingsInput struct {
 
 // SettingsInputDepthUnit Per-municipality depth display unit (ft default); omit to keep the current value.
 type SettingsInputDepthUnit string
+
+// ShopProduct defines model for ShopProduct.
+type ShopProduct struct {
+	// Buyers who may buy it online
+	Buyers     ShopProductBuyers  `json:"buyers"`
+	Id         openapi_types.UUID `json:"id"`
+	Name       string             `json:"name"`
+	PriceCents int                `json:"priceCents"`
+	Unit       string             `json:"unit"`
+}
+
+// ShopProductBuyers who may buy it online
+type ShopProductBuyers string
 
 // SoldLine defines model for SoldLine.
 type SoldLine struct {
@@ -5609,6 +5825,12 @@ type GetCheckoutStatusParams struct {
 	Session string `form:"session" json:"session"`
 }
 
+// ExtractInsuranceMultipartBody defines parameters for ExtractInsurance.
+type ExtractInsuranceMultipartBody struct {
+	// File A PDF, JPEG, PNG or WebP of the certificate (10 MB at most); the type is detected from the bytes.
+	File openapi_types.File `json:"file"`
+}
+
 // ListAvailableInventoryParams defines parameters for ListAvailableInventory.
 type ListAvailableInventoryParams struct {
 	PermitTypeId *openapi_types.UUID `form:"permitTypeId,omitempty" json:"permitTypeId,omitempty"`
@@ -5898,6 +6120,9 @@ type CancelCheckoutJSONRequestBody CancelCheckoutJSONBody
 // CreateInsuranceJSONRequestBody defines body for CreateInsurance for application/json ContentType.
 type CreateInsuranceJSONRequestBody = InsurancePolicyInput
 
+// ExtractInsuranceMultipartRequestBody defines body for ExtractInsurance for multipart/form-data ContentType.
+type ExtractInsuranceMultipartRequestBody ExtractInsuranceMultipartBody
+
 // UpdateInsuranceJSONRequestBody defines body for UpdateInsurance for application/json ContentType.
 type UpdateInsuranceJSONRequestBody = InsurancePolicyInput
 
@@ -5909,6 +6134,9 @@ type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
 
 // ValidateMooringJSONRequestBody defines body for ValidateMooring for application/json ContentType.
 type ValidateMooringJSONRequestBody = ValidateRequest
+
+// CreatePurchaseJSONRequestBody defines body for CreatePurchase for application/json ContentType.
+type CreatePurchaseJSONRequestBody = PurchaseRequest
 
 // CreateVesselJSONRequestBody defines body for CreateVessel for application/json ContentType.
 type CreateVesselJSONRequestBody = VesselInput
@@ -6455,6 +6683,9 @@ type ServerInterface interface {
 	// Create an insurance policy for the authenticated user
 	// (POST /insurance-policies)
 	CreateInsurance(w http.ResponseWriter, r *http.Request)
+	// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+	// (POST /insurance-policies/extract)
+	ExtractInsurance(w http.ResponseWriter, r *http.Request)
 	// The authenticated user's insurance policies
 	// (GET /insurance-policies/mine)
 	ListMyInsurance(w http.ResponseWriter, r *http.Request)
@@ -6476,7 +6707,7 @@ type ServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
 	// (POST /invoices/{id}/checkout)
 	StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The ways the holder can pay this invoice online, each with its fee (holder)
@@ -6536,6 +6767,12 @@ type ServerInterface interface {
 	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(w http.ResponseWriter, r *http.Request)
+	// The products a person may buy online (public; tenant required; sign-in optional)
+	// (GET /shop/products)
+	ListShopProducts(w http.ResponseWriter, r *http.Request)
+	// Buy products online (tenant required; sign-in optional)
+	// (POST /shop/purchases)
+	CreatePurchase(w http.ResponseWriter, r *http.Request)
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
@@ -7616,6 +7853,12 @@ func (_ Unimplemented) CreateInsurance(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+// (POST /insurance-policies/extract)
+func (_ Unimplemented) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // The authenticated user's insurance policies
 // (GET /insurance-policies/mine)
 func (_ Unimplemented) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
@@ -7658,7 +7901,7 @@ func (_ Unimplemented) GetInvoice(w http.ResponseWriter, r *http.Request, id ope
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
 // (POST /invoices/{id}/checkout)
 func (_ Unimplemented) StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -7775,6 +8018,18 @@ func (_ Unimplemented) RenewPermit(w http.ResponseWriter, r *http.Request, id op
 // The tenant's applicant profile-field defs (public; tenant required; auth optional)
 // (GET /profile-fields)
 func (_ Unimplemented) GetPublicProfileFields(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The products a person may buy online (public; tenant required; sign-in optional)
+// (GET /shop/products)
+func (_ Unimplemented) ListShopProducts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Buy products online (tenant required; sign-in optional)
+// (POST /shop/purchases)
+func (_ Unimplemented) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12036,6 +12291,20 @@ func (siw *ServerInterfaceWrapper) CreateInsurance(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ExtractInsurance operation middleware
+func (siw *ServerInterfaceWrapper) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExtractInsurance(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyInsurance operation middleware
 func (siw *ServerInterfaceWrapper) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
 
@@ -12749,6 +13018,34 @@ func (siw *ServerInterfaceWrapper) GetPublicProfileFields(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetPublicProfileFields(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListShopProducts operation middleware
+func (siw *ServerInterfaceWrapper) ListShopProducts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListShopProducts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePurchase operation middleware
+func (siw *ServerInterfaceWrapper) CreatePurchase(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePurchase(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13760,6 +14057,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/insurance-policies", wrapper.CreateInsurance)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/insurance-policies/extract", wrapper.ExtractInsurance)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/insurance-policies/mine", wrapper.ListMyInsurance)
 	})
 	r.Group(func(r chi.Router) {
@@ -13839,6 +14139,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/profile-fields", wrapper.GetPublicProfileFields)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/shop/products", wrapper.ListShopProducts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/shop/purchases", wrapper.CreatePurchase)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tenant", wrapper.GetTenant)
@@ -21834,12 +22140,18 @@ func (response CreateInsurance200JSONResponse) VisitCreateInsuranceResponse(w ht
 	return err
 }
 
-type CreateInsurance400Response struct {
-}
+type CreateInsurance400JSONResponse ErrorResponse
 
-func (response CreateInsurance400Response) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+func (response CreateInsurance400JSONResponse) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreateInsurance401Response struct {
@@ -21848,6 +22160,106 @@ type CreateInsurance401Response struct {
 func (response CreateInsurance401Response) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type ExtractInsuranceRequestObject struct {
+	Body *multipart.Reader
+}
+
+type ExtractInsuranceResponseObject interface {
+	VisitExtractInsuranceResponse(w http.ResponseWriter) error
+}
+
+type ExtractInsurance200JSONResponse InsuranceExtraction
+
+func (response ExtractInsurance200JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance400JSONResponse ErrorResponse
+
+func (response ExtractInsurance400JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance401Response struct {
+}
+
+func (response ExtractInsurance401Response) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ExtractInsurance413JSONResponse ErrorResponse
+
+func (response ExtractInsurance413JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance415JSONResponse ErrorResponse
+
+func (response ExtractInsurance415JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance429JSONResponse ErrorResponse
+
+func (response ExtractInsurance429JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance503JSONResponse ErrorResponse
+
+func (response ExtractInsurance503JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListMyInsuranceRequestObject struct {
@@ -21942,12 +22354,18 @@ func (response UpdateInsurance200JSONResponse) VisitUpdateInsuranceResponse(w ht
 	return err
 }
 
-type UpdateInsurance400Response struct {
-}
+type UpdateInsurance400JSONResponse ErrorResponse
 
-func (response UpdateInsurance400Response) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+func (response UpdateInsurance400JSONResponse) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdateInsurance401Response struct {
@@ -22867,6 +23285,93 @@ type GetPublicProfileFields404Response struct {
 func (response GetPublicProfileFields404Response) VisitGetPublicProfileFieldsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type ListShopProductsRequestObject struct {
+}
+
+type ListShopProductsResponseObject interface {
+	VisitListShopProductsResponse(w http.ResponseWriter) error
+}
+
+type ListShopProducts200JSONResponse []ShopProduct
+
+func (response ListShopProducts200JSONResponse) VisitListShopProductsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListShopProducts404Response struct {
+}
+
+func (response ListShopProducts404Response) VisitListShopProductsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CreatePurchaseRequestObject struct {
+	Body *CreatePurchaseJSONRequestBody
+}
+
+type CreatePurchaseResponseObject interface {
+	VisitCreatePurchaseResponse(w http.ResponseWriter) error
+}
+
+type CreatePurchase201JSONResponse PurchaseResult
+
+func (response CreatePurchase201JSONResponse) VisitCreatePurchaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePurchase400JSONResponse ErrorResponse
+
+func (response CreatePurchase400JSONResponse) VisitCreatePurchaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePurchase404Response struct {
+}
+
+func (response CreatePurchase404Response) VisitCreatePurchaseResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CreatePurchase409JSONResponse ErrorResponse
+
+func (response CreatePurchase409JSONResponse) VisitCreatePurchaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetTenantRequestObject struct {
@@ -24088,6 +24593,9 @@ type StrictServerInterface interface {
 	// Create an insurance policy for the authenticated user
 	// (POST /insurance-policies)
 	CreateInsurance(ctx context.Context, request CreateInsuranceRequestObject) (CreateInsuranceResponseObject, error)
+	// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+	// (POST /insurance-policies/extract)
+	ExtractInsurance(ctx context.Context, request ExtractInsuranceRequestObject) (ExtractInsuranceResponseObject, error)
 	// The authenticated user's insurance policies
 	// (GET /insurance-policies/mine)
 	ListMyInsurance(ctx context.Context, request ListMyInsuranceRequestObject) (ListMyInsuranceResponseObject, error)
@@ -24109,7 +24617,7 @@ type StrictServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(ctx context.Context, request GetInvoiceRequestObject) (GetInvoiceResponseObject, error)
-	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
 	// (POST /invoices/{id}/checkout)
 	StartInvoiceCheckout(ctx context.Context, request StartInvoiceCheckoutRequestObject) (StartInvoiceCheckoutResponseObject, error)
 	// The ways the holder can pay this invoice online, each with its fee (holder)
@@ -24169,6 +24677,12 @@ type StrictServerInterface interface {
 	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(ctx context.Context, request GetPublicProfileFieldsRequestObject) (GetPublicProfileFieldsResponseObject, error)
+	// The products a person may buy online (public; tenant required; sign-in optional)
+	// (GET /shop/products)
+	ListShopProducts(ctx context.Context, request ListShopProductsRequestObject) (ListShopProductsResponseObject, error)
+	// Buy products online (tenant required; sign-in optional)
+	// (POST /shop/purchases)
+	CreatePurchase(ctx context.Context, request CreatePurchaseRequestObject) (CreatePurchaseResponseObject, error)
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
@@ -29237,6 +29751,37 @@ func (sh *strictHandler) CreateInsurance(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// ExtractInsurance operation middleware
+func (sh *strictHandler) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
+	var request ExtractInsuranceRequestObject
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ExtractInsurance(ctx, request.(ExtractInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExtractInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExtractInsuranceResponseObject); ok {
+		if err := validResponse.VisitExtractInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListMyInsurance operation middleware
 func (sh *strictHandler) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
 	var request ListMyInsuranceRequestObject
@@ -29944,6 +30489,61 @@ func (sh *strictHandler) GetPublicProfileFields(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPublicProfileFieldsResponseObject); ok {
 		if err := validResponse.VisitGetPublicProfileFieldsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListShopProducts operation middleware
+func (sh *strictHandler) ListShopProducts(w http.ResponseWriter, r *http.Request) {
+	var request ListShopProductsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListShopProducts(ctx, request.(ListShopProductsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListShopProducts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListShopProductsResponseObject); ok {
+		if err := validResponse.VisitListShopProductsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePurchase operation middleware
+func (sh *strictHandler) CreatePurchase(w http.ResponseWriter, r *http.Request) {
+	var request CreatePurchaseRequestObject
+
+	var body CreatePurchaseJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreatePurchase(ctx, request.(CreatePurchaseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePurchase")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePurchaseResponseObject); ok {
+		if err := validResponse.VisitCreatePurchaseResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

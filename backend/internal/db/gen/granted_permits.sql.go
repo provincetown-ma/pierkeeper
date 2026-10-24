@@ -397,7 +397,9 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -417,39 +419,43 @@ LIMIT 1
 `
 
 type GetPermitViewByApplicationIDRow struct {
-	ID                     uuid.UUID          `json:"id"`
-	ApplicationID          pgtype.UUID        `json:"application_id"`
-	HolderUserID           uuid.UUID          `json:"holder_user_id"`
-	PermitNumber           string             `json:"permit_number"`
-	Status                 string             `json:"status"`
-	PeriodStart            pgtype.Date        `json:"period_start"`
-	PeriodEnd              pgtype.Date        `json:"period_end"`
-	FieldValues            []byte             `json:"field_values"`
-	MooringID              pgtype.UUID        `json:"mooring_id"`
-	InventoryUnitID        pgtype.UUID        `json:"inventory_unit_id"`
-	Conditional            bool               `json:"conditional"`
-	CreatedAt              pgtype.Timestamptz `json:"created_at"`
-	PermitTypeName         string             `json:"permit_type_name"`
-	PriceCents             int32              `json:"price_cents"`
-	BillingPeriod          string             `json:"billing_period"`
-	PricingMode            string             `json:"pricing_mode"`
-	MinimumChargeCents     int32              `json:"minimum_charge_cents"`
-	Renewable              bool               `json:"renewable"`
-	RenewalGraceDays       int32              `json:"renewal_grace_days"`
-	HolderEmail            *string            `json:"holder_email"`
-	HolderName             *string            `json:"holder_name"`
-	UnitLabel              string             `json:"unit_label"`
-	MooringLabel           string             `json:"mooring_label"`
-	MooringPointJson       string             `json:"mooring_point_json"`
-	VesselName             *string            `json:"vessel_name"`
-	VesselType             *string            `json:"vessel_type"`
-	VesselLoaFt            *float64           `json:"vessel_loa_ft"`
-	AppliedAt              pgtype.Timestamptz `json:"applied_at"`
-	InsuranceInsuredName   *string            `json:"insurance_insured_name"`
-	InsuranceProvider      *string            `json:"insurance_provider"`
-	InsurancePolicyNumber  *string            `json:"insurance_policy_number"`
-	InsuranceEffectiveDate pgtype.Date        `json:"insurance_effective_date"`
-	InsuranceExpiryDate    pgtype.Date        `json:"insurance_expiry_date"`
+	ID                           uuid.UUID          `json:"id"`
+	ApplicationID                pgtype.UUID        `json:"application_id"`
+	HolderUserID                 uuid.UUID          `json:"holder_user_id"`
+	PermitNumber                 string             `json:"permit_number"`
+	Status                       string             `json:"status"`
+	PeriodStart                  pgtype.Date        `json:"period_start"`
+	PeriodEnd                    pgtype.Date        `json:"period_end"`
+	FieldValues                  []byte             `json:"field_values"`
+	MooringID                    pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID              pgtype.UUID        `json:"inventory_unit_id"`
+	Conditional                  bool               `json:"conditional"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName               string             `json:"permit_type_name"`
+	PriceCents                   int32              `json:"price_cents"`
+	BillingPeriod                string             `json:"billing_period"`
+	PricingMode                  string             `json:"pricing_mode"`
+	MinimumChargeCents           int32              `json:"minimum_charge_cents"`
+	Renewable                    bool               `json:"renewable"`
+	RenewalGraceDays             int32              `json:"renewal_grace_days"`
+	HolderEmail                  *string            `json:"holder_email"`
+	HolderName                   *string            `json:"holder_name"`
+	UnitLabel                    string             `json:"unit_label"`
+	MooringLabel                 string             `json:"mooring_label"`
+	MooringPointJson             string             `json:"mooring_point_json"`
+	VesselName                   *string            `json:"vessel_name"`
+	VesselType                   *string            `json:"vessel_type"`
+	VesselLoaFt                  *float64           `json:"vessel_loa_ft"`
+	AppliedAt                    pgtype.Timestamptz `json:"applied_at"`
+	InsuranceInsuredName         *string            `json:"insurance_insured_name"`
+	InsuranceProvider            *string            `json:"insurance_provider"`
+	InsurancePolicyNumber        *string            `json:"insurance_policy_number"`
+	InsuranceEffectiveDate       pgtype.Date        `json:"insurance_effective_date"`
+	InsuranceExpiryDate          pgtype.Date        `json:"insurance_expiry_date"`
+	InsuranceDocumentID          pgtype.UUID        `json:"insurance_document_id"`
+	InsuranceLiabilityLimitCents *int64             `json:"insurance_liability_limit_cents"`
+	InsuranceVesselName          *string            `json:"insurance_vessel_name"`
+	InsuranceHullID              *string            `json:"insurance_hull_id"`
 }
 
 // Resolve a granted permit from its source application id (so a /permits/{application-uuid} URL
@@ -492,6 +498,10 @@ func (q *Queries) GetPermitViewByApplicationID(ctx context.Context, applicationI
 		&i.InsurancePolicyNumber,
 		&i.InsuranceEffectiveDate,
 		&i.InsuranceExpiryDate,
+		&i.InsuranceDocumentID,
+		&i.InsuranceLiabilityLimitCents,
+		&i.InsuranceVesselName,
+		&i.InsuranceHullID,
 	)
 	return i, err
 }
@@ -510,7 +520,9 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -528,39 +540,43 @@ WHERE pm.id = $1
 `
 
 type GetPermitViewByIDRow struct {
-	ID                     uuid.UUID          `json:"id"`
-	ApplicationID          pgtype.UUID        `json:"application_id"`
-	HolderUserID           uuid.UUID          `json:"holder_user_id"`
-	PermitNumber           string             `json:"permit_number"`
-	Status                 string             `json:"status"`
-	PeriodStart            pgtype.Date        `json:"period_start"`
-	PeriodEnd              pgtype.Date        `json:"period_end"`
-	FieldValues            []byte             `json:"field_values"`
-	MooringID              pgtype.UUID        `json:"mooring_id"`
-	InventoryUnitID        pgtype.UUID        `json:"inventory_unit_id"`
-	Conditional            bool               `json:"conditional"`
-	CreatedAt              pgtype.Timestamptz `json:"created_at"`
-	PermitTypeName         string             `json:"permit_type_name"`
-	PriceCents             int32              `json:"price_cents"`
-	BillingPeriod          string             `json:"billing_period"`
-	PricingMode            string             `json:"pricing_mode"`
-	MinimumChargeCents     int32              `json:"minimum_charge_cents"`
-	Renewable              bool               `json:"renewable"`
-	RenewalGraceDays       int32              `json:"renewal_grace_days"`
-	HolderEmail            *string            `json:"holder_email"`
-	HolderName             *string            `json:"holder_name"`
-	UnitLabel              string             `json:"unit_label"`
-	MooringLabel           string             `json:"mooring_label"`
-	MooringPointJson       string             `json:"mooring_point_json"`
-	VesselName             *string            `json:"vessel_name"`
-	VesselType             *string            `json:"vessel_type"`
-	VesselLoaFt            *float64           `json:"vessel_loa_ft"`
-	AppliedAt              pgtype.Timestamptz `json:"applied_at"`
-	InsuranceInsuredName   *string            `json:"insurance_insured_name"`
-	InsuranceProvider      *string            `json:"insurance_provider"`
-	InsurancePolicyNumber  *string            `json:"insurance_policy_number"`
-	InsuranceEffectiveDate pgtype.Date        `json:"insurance_effective_date"`
-	InsuranceExpiryDate    pgtype.Date        `json:"insurance_expiry_date"`
+	ID                           uuid.UUID          `json:"id"`
+	ApplicationID                pgtype.UUID        `json:"application_id"`
+	HolderUserID                 uuid.UUID          `json:"holder_user_id"`
+	PermitNumber                 string             `json:"permit_number"`
+	Status                       string             `json:"status"`
+	PeriodStart                  pgtype.Date        `json:"period_start"`
+	PeriodEnd                    pgtype.Date        `json:"period_end"`
+	FieldValues                  []byte             `json:"field_values"`
+	MooringID                    pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID              pgtype.UUID        `json:"inventory_unit_id"`
+	Conditional                  bool               `json:"conditional"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName               string             `json:"permit_type_name"`
+	PriceCents                   int32              `json:"price_cents"`
+	BillingPeriod                string             `json:"billing_period"`
+	PricingMode                  string             `json:"pricing_mode"`
+	MinimumChargeCents           int32              `json:"minimum_charge_cents"`
+	Renewable                    bool               `json:"renewable"`
+	RenewalGraceDays             int32              `json:"renewal_grace_days"`
+	HolderEmail                  *string            `json:"holder_email"`
+	HolderName                   *string            `json:"holder_name"`
+	UnitLabel                    string             `json:"unit_label"`
+	MooringLabel                 string             `json:"mooring_label"`
+	MooringPointJson             string             `json:"mooring_point_json"`
+	VesselName                   *string            `json:"vessel_name"`
+	VesselType                   *string            `json:"vessel_type"`
+	VesselLoaFt                  *float64           `json:"vessel_loa_ft"`
+	AppliedAt                    pgtype.Timestamptz `json:"applied_at"`
+	InsuranceInsuredName         *string            `json:"insurance_insured_name"`
+	InsuranceProvider            *string            `json:"insurance_provider"`
+	InsurancePolicyNumber        *string            `json:"insurance_policy_number"`
+	InsuranceEffectiveDate       pgtype.Date        `json:"insurance_effective_date"`
+	InsuranceExpiryDate          pgtype.Date        `json:"insurance_expiry_date"`
+	InsuranceDocumentID          pgtype.UUID        `json:"insurance_document_id"`
+	InsuranceLiabilityLimitCents *int64             `json:"insurance_liability_limit_cents"`
+	InsuranceVesselName          *string            `json:"insurance_vessel_name"`
+	InsuranceHullID              *string            `json:"insurance_hull_id"`
 }
 
 // The full granted-permit record for the read-only permit show page (PermitView). No holder
@@ -604,6 +620,10 @@ func (q *Queries) GetPermitViewByID(ctx context.Context, id uuid.UUID) (GetPermi
 		&i.InsurancePolicyNumber,
 		&i.InsuranceEffectiveDate,
 		&i.InsuranceExpiryDate,
+		&i.InsuranceDocumentID,
+		&i.InsuranceLiabilityLimitCents,
+		&i.InsuranceVesselName,
+		&i.InsuranceHullID,
 	)
 	return i, err
 }
@@ -622,7 +642,9 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -640,39 +662,43 @@ WHERE pm.permit_number = $1 AND pm.permit_number <> ''
 `
 
 type GetPermitViewByNumberRow struct {
-	ID                     uuid.UUID          `json:"id"`
-	ApplicationID          pgtype.UUID        `json:"application_id"`
-	HolderUserID           uuid.UUID          `json:"holder_user_id"`
-	PermitNumber           string             `json:"permit_number"`
-	Status                 string             `json:"status"`
-	PeriodStart            pgtype.Date        `json:"period_start"`
-	PeriodEnd              pgtype.Date        `json:"period_end"`
-	FieldValues            []byte             `json:"field_values"`
-	MooringID              pgtype.UUID        `json:"mooring_id"`
-	InventoryUnitID        pgtype.UUID        `json:"inventory_unit_id"`
-	Conditional            bool               `json:"conditional"`
-	CreatedAt              pgtype.Timestamptz `json:"created_at"`
-	PermitTypeName         string             `json:"permit_type_name"`
-	PriceCents             int32              `json:"price_cents"`
-	BillingPeriod          string             `json:"billing_period"`
-	PricingMode            string             `json:"pricing_mode"`
-	MinimumChargeCents     int32              `json:"minimum_charge_cents"`
-	Renewable              bool               `json:"renewable"`
-	RenewalGraceDays       int32              `json:"renewal_grace_days"`
-	HolderEmail            *string            `json:"holder_email"`
-	HolderName             *string            `json:"holder_name"`
-	UnitLabel              string             `json:"unit_label"`
-	MooringLabel           string             `json:"mooring_label"`
-	MooringPointJson       string             `json:"mooring_point_json"`
-	VesselName             *string            `json:"vessel_name"`
-	VesselType             *string            `json:"vessel_type"`
-	VesselLoaFt            *float64           `json:"vessel_loa_ft"`
-	AppliedAt              pgtype.Timestamptz `json:"applied_at"`
-	InsuranceInsuredName   *string            `json:"insurance_insured_name"`
-	InsuranceProvider      *string            `json:"insurance_provider"`
-	InsurancePolicyNumber  *string            `json:"insurance_policy_number"`
-	InsuranceEffectiveDate pgtype.Date        `json:"insurance_effective_date"`
-	InsuranceExpiryDate    pgtype.Date        `json:"insurance_expiry_date"`
+	ID                           uuid.UUID          `json:"id"`
+	ApplicationID                pgtype.UUID        `json:"application_id"`
+	HolderUserID                 uuid.UUID          `json:"holder_user_id"`
+	PermitNumber                 string             `json:"permit_number"`
+	Status                       string             `json:"status"`
+	PeriodStart                  pgtype.Date        `json:"period_start"`
+	PeriodEnd                    pgtype.Date        `json:"period_end"`
+	FieldValues                  []byte             `json:"field_values"`
+	MooringID                    pgtype.UUID        `json:"mooring_id"`
+	InventoryUnitID              pgtype.UUID        `json:"inventory_unit_id"`
+	Conditional                  bool               `json:"conditional"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	PermitTypeName               string             `json:"permit_type_name"`
+	PriceCents                   int32              `json:"price_cents"`
+	BillingPeriod                string             `json:"billing_period"`
+	PricingMode                  string             `json:"pricing_mode"`
+	MinimumChargeCents           int32              `json:"minimum_charge_cents"`
+	Renewable                    bool               `json:"renewable"`
+	RenewalGraceDays             int32              `json:"renewal_grace_days"`
+	HolderEmail                  *string            `json:"holder_email"`
+	HolderName                   *string            `json:"holder_name"`
+	UnitLabel                    string             `json:"unit_label"`
+	MooringLabel                 string             `json:"mooring_label"`
+	MooringPointJson             string             `json:"mooring_point_json"`
+	VesselName                   *string            `json:"vessel_name"`
+	VesselType                   *string            `json:"vessel_type"`
+	VesselLoaFt                  *float64           `json:"vessel_loa_ft"`
+	AppliedAt                    pgtype.Timestamptz `json:"applied_at"`
+	InsuranceInsuredName         *string            `json:"insurance_insured_name"`
+	InsuranceProvider            *string            `json:"insurance_provider"`
+	InsurancePolicyNumber        *string            `json:"insurance_policy_number"`
+	InsuranceEffectiveDate       pgtype.Date        `json:"insurance_effective_date"`
+	InsuranceExpiryDate          pgtype.Date        `json:"insurance_expiry_date"`
+	InsuranceDocumentID          pgtype.UUID        `json:"insurance_document_id"`
+	InsuranceLiabilityLimitCents *int64             `json:"insurance_liability_limit_cents"`
+	InsuranceVesselName          *string            `json:"insurance_vessel_name"`
+	InsuranceHullID              *string            `json:"insurance_hull_id"`
 }
 
 // Same as GetPermitViewByID but resolves a non-blank permit number (the pretty /permits/{number}
@@ -714,6 +740,10 @@ func (q *Queries) GetPermitViewByNumber(ctx context.Context, permitNumber string
 		&i.InsurancePolicyNumber,
 		&i.InsuranceEffectiveDate,
 		&i.InsuranceExpiryDate,
+		&i.InsuranceDocumentID,
+		&i.InsuranceLiabilityLimitCents,
+		&i.InsuranceVesselName,
+		&i.InsuranceHullID,
 	)
 	return i, err
 }

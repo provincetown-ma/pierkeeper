@@ -15,7 +15,7 @@ func TestAdminNavigationSectionsMigration(t *testing.T) {
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()
-	if err := m.Migrate(88); err != nil && err != migrate.ErrNoChange {
+	if err := m.Migrate(91); err != nil && err != migrate.ErrNoChange {
 		t.Fatal(err)
 	}
 	pool, err := pgxpool.New(ctx, dsn)
@@ -24,14 +24,14 @@ func TestAdminNavigationSectionsMigration(t *testing.T) {
 	}
 	defer pool.Close()
 	order := []string{"section:setup", "/admin/inventory", "section:work", "/admin/activity", "section:platform", "/admin/municipalities"}
-	if _, err := pool.Exec(ctx, `INSERT INTO identities (email,admin_navigation_order) VALUES ('nav88@test.local',$1)`, order); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO identities (email,admin_navigation_order) VALUES ('nav91@test.local',$1)`, order); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Steps(-1); err != nil {
 		t.Fatal(err)
 	}
 	var stored []string
-	if err := pool.QueryRow(ctx, `SELECT admin_navigation_order FROM identities WHERE email='nav88@test.local'`).Scan(&stored); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT admin_navigation_order FROM identities WHERE email='nav91@test.local'`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(stored, []string{"/admin/inventory", "/admin/activity", "/admin/municipalities"}) {
@@ -40,18 +40,18 @@ func TestAdminNavigationSectionsMigration(t *testing.T) {
 	if err := m.Steps(1); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT admin_navigation_order FROM identities WHERE email='nav88@test.local'`).Scan(&stored); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT admin_navigation_order FROM identities WHERE email='nav91@test.local'`).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	if len(stored) != 3 {
 		t.Fatal("up must preserve the legacy order")
 	}
 	var count int
-	// Nineteen entries fit after 0088; twenty remain bounded.
-	if err := pool.QueryRow(ctx, `UPDATE identities SET admin_navigation_order=array_fill('/admin/activity'::text,ARRAY[19]) WHERE email='nav88@test.local' RETURNING cardinality(admin_navigation_order)`).Scan(&count); err != nil || count != 19 {
+	// Nineteen entries fit after 0091; twenty remain bounded.
+	if err := pool.QueryRow(ctx, `UPDATE identities SET admin_navigation_order=array_fill('/admin/activity'::text,ARRAY[19]) WHERE email='nav91@test.local' RETURNING cardinality(admin_navigation_order)`).Scan(&count); err != nil || count != 19 {
 		t.Fatalf("19 entries: %v %d", err, count)
 	}
-	if _, err := pool.Exec(ctx, `UPDATE identities SET admin_navigation_order=array_fill('/admin/activity'::text,ARRAY[20]) WHERE email='nav88@test.local'`); err == nil {
+	if _, err := pool.Exec(ctx, `UPDATE identities SET admin_navigation_order=array_fill('/admin/activity'::text,ARRAY[20]) WHERE email='nav91@test.local'`); err == nil {
 		t.Fatal("20 entries must be refused")
 	}
 }

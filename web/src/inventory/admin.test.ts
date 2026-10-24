@@ -15,6 +15,7 @@ const n = (id: string, parentId: string | null, kind: "group" | "unit", o: Parti
   traits: {},
   openCount: 0,
   totalCount: 0,
+  sharesLocation: false,
   ...o,
 });
 

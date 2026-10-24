@@ -32,6 +32,7 @@ export const defaultMe: Me = {
   displayName: "Test Admin",
   emailVerified: true,
   isPlatformAdmin: false,
+  features: { insuranceExtraction: false },
 };
 
 // ── Default handlers ───────────────────────────────────────────────────────
@@ -45,6 +46,9 @@ export const handlers = [
   // lives in the global set (survives resetHandlers) so a late mount-fetch can't race teardown
   // into an onUnhandledRequest error; tests that exercise sonar override per-test.
   http.get(`${API}/admin/sonar-survey`, () => new HttpResponse(null, { status: 404 })),
+  // Many pages read the harbor (useMapData) for a map a test does not look at. A 404 by default
+  // keeps the map unmounted (it waits for the data); tests that exercise a map supply /map.
+  http.get(`${API}/map`, () => new HttpResponse(null, { status: 404 })),
   // The admin person page reads an admin member's permissions on mount (fire-and-forget).
   // Benign default: no permissions; tests that exercise them override per-test.
   http.get(`${API}/admin/users/:id/permissions`, () =>
@@ -113,7 +117,11 @@ export const handlers = [
   http.get(`${API}/admin/inbox`, () => HttpResponse.json({ items: [] })),
   http.get(`${API}/me/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
   http.get(`${API}/admin/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
-  http.get(`${API}/me/account`, () => HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, lines: [] })),
+  http.get(`${API}/me/account`, () =>
+    HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, accountAllowed: false, limitCents: null, lines: [] }),
+  ),
+  // The apply form reads the products sold online. None by default; the shop tests register theirs.
+  http.get(`${API}/shop/products`, () => HttpResponse.json([])),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mooringPopupHTML } from "./MapView";
+import { mooringPopupHTML } from "./harborLayers";
 import { MOORING_STATUS_COLORS } from "./featureStyles";
 
 describe("mooringPopupHTML", () => {

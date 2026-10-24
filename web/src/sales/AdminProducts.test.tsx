@@ -8,8 +8,8 @@ const codes = [
   { id: "gl-ice", code: "4100-ICE", description: "Ice", active: true, permitTypeCount: 0, usedByFee: false, chargeCount: 0 },
   { id: "gl-off", code: "9500-OFF", description: "Old", active: false, permitTypeCount: 0, usedByFee: false, chargeCount: 0 },
 ];
-const ice = { id: "p-ice", name: "Ice", unit: "bag", priceCents: 500, glCodeId: "gl-ice", glCode: "4100-ICE", glCodeUsable: true, active: true, position: 0, saleCount: 3 };
-const bait = { id: "p-bait", name: "Bait", unit: "each", priceCents: 300, glCodeId: "gl-ice", glCode: "4100-ICE", glCodeUsable: true, active: true, position: 1, saleCount: 0 };
+const ice = { id: "p-ice", name: "Ice", unit: "bag", priceCents: 500, glCodeId: "gl-ice", glCode: "4100-ICE", glCodeUsable: true, active: true, position: 0, saleCount: 3, onlineSale: "off" };
+const bait = { id: "p-bait", name: "Bait", unit: "each", priceCents: 300, glCodeId: "gl-ice", glCode: "4100-ICE", glCodeUsable: true, active: true, position: 1, saleCount: 0, onlineSale: "off" };
 
 function mount(products: object[], extra: Parameters<typeof server.use> = []) {
   let list = products;
@@ -23,10 +23,11 @@ function mount(products: object[], extra: Parameters<typeof server.use> = []) {
 }
 
 describe("Products", () => {
-  it("lists products; a sold one has no Delete", async () => {
-    mount([ice, bait]);
+  it("lists products; a sold one has no Delete; an online product says so", async () => {
+    mount([{ ...ice, onlineSale: "anyone" }, bait]);
     const list = await screen.findByRole("list", { name: "Products" });
     expect(within(list).getByText("Ice")).toBeInTheDocument();
+    expect(within(list).getAllByText("Online")).toHaveLength(1);
     expect(within(list).getByText(/\$5\.00 \/ bag · GL 4100-ICE · sold 3 times/)).toBeInTheDocument();
     expect(within(list).getAllByRole("button", { name: "Delete" })).toHaveLength(1);
   });
@@ -50,12 +51,16 @@ describe("Products", () => {
     const active = within(form).getByRole("checkbox", { name: /Active/ });
     expect(active).toBeDisabled();
     expect(within(form).getByText("Choose a GL code first.")).toBeInTheDocument();
-    await user.click(within(form).getByRole("combobox"));
+    await user.click(within(form).getByRole("combobox", { name: "GL code" }));
     await user.click(within(form).getByRole("button", { name: /4100-ICE/ }));
     expect(active).toBeEnabled();
     expect(active).toBeChecked();
+    // Sell online: off by default; the admin picks who may buy it from the home page.
+    const online = within(form).getByRole("combobox", { name: "Sell online" });
+    expect(online).toHaveValue("off");
+    await user.selectOptions(online, "anyone");
     await user.click(within(form).getByRole("button", { name: "Add product" }));
-    await waitFor(() => expect(body).toEqual({ name: "Ice", unit: "bag", priceCents: 500, glCodeId: "gl-ice", active: true }));
+    await waitFor(() => expect(body).toEqual({ name: "Ice", unit: "bag", priceCents: 500, glCodeId: "gl-ice", active: true, onlineSale: "anyone" }));
     await waitFor(() => expect(screen.queryByRole("form", { name: "New product" })).toBeNull());
     expect(await within(await screen.findByRole("list", { name: "Products" })).findByText("Ice")).toBeInTheDocument();
   });
@@ -68,7 +73,7 @@ describe("Products", () => {
     const form = screen.getByRole("form", { name: "New product" });
     await user.type(within(form).getByLabelText("Name"), "Ice");
     await user.type(within(form).getByLabelText("Price"), "5");
-    await user.click(within(form).getByRole("combobox"));
+    await user.click(within(form).getByRole("combobox", { name: "GL code" }));
     await user.click(within(form).getByRole("button", { name: /4100-ICE/ }));
     await user.click(within(form).getByRole("button", { name: "Add product" }));
     expect(await within(form).findByText("A product named Ice already exists.")).toBeInTheDocument();
@@ -87,7 +92,7 @@ describe("Products", () => {
     const form = screen.getByRole("form", { name: "New product" });
     await user.type(within(form).getByLabelText("Name"), "Ice");
     await user.type(within(form).getByLabelText("Price"), "5");
-    await user.click(within(form).getByRole("combobox"));
+    await user.click(within(form).getByRole("combobox", { name: "GL code" }));
     await user.click(within(form).getByRole("button", { name: /4100-ICE/ }));
     await user.click(within(form).getByRole("button", { name: "Add product" }));
     expect(await within(form).findByText("A unit is at most 30 characters.")).toBeInTheDocument();

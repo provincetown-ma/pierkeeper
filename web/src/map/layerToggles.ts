@@ -189,7 +189,7 @@ export type LayerToggles = { refresh: (data: MapData, admin?: boolean) => void }
 
 export function addLayerToggles(
   map: maplibregl.Map,
-  opts: { data: MapData; brand?: string; admin?: boolean; onDepthToggle?: (visible: boolean) => void } = { data: {} as MapData },
+  opts: { data: MapData; brand?: string; admin?: boolean; startOpen?: boolean; onDepthToggle?: (visible: boolean) => void } = { data: {} as MapData },
 ): LayerToggles {
   const groups = presentToggleGroups(opts.data);
   // The "show expired & derelict" toggle is data-driven: only when the read actually contains a
@@ -257,7 +257,8 @@ export function addLayerToggles(
   header.appendChild(chevron);
   wrap.appendChild(header);
 
-  // Collapse/expand wiring. Starts collapsed on narrow (mobile) viewports.
+  // Collapse/expand wiring. Starts collapsed on narrow (mobile) viewports, and on an embedded
+  // map (startOpen false), where the open panel would cover the map.
   const setCollapsed = (c: boolean) => {
     collapsed.style.display = c ? "" : "none";
     wrap.style.display = c ? "none" : "block";
@@ -265,7 +266,7 @@ export function addLayerToggles(
   iconBtn.onclick = () => setCollapsed(false);
   header.onclick = () => setCollapsed(true);
   const isMobile = typeof window !== "undefined" && window.innerWidth < 768;
-  setCollapsed(isMobile);
+  setCollapsed(isMobile || opts.startOpen === false);
 
   // The group rows go in their own box, so a row added later stays above the
   // "show expired" row.
@@ -340,7 +341,7 @@ export function addLayerToggles(
   };
   const addTreeRows = (data: MapData) => {
     for (const t of inventoryTreeRows(data)) if (!shown.has(t.key)) addTreeRow(t);
-    // Apply after every data change: MapView re-applies its own filters when the data changes.
+    // Apply after every data change: harborLayers re-applies its own filters when the data changes.
     if (hasTrees) applyInventoryFilters(map, [...hiddenRoots]);
   };
 

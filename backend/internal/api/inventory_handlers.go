@@ -72,7 +72,7 @@ func intOr(p *int) int {
 func inventoryNodeToAPI(n inventory.Node) InventoryNode {
 	out := InventoryNode{
 		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name, Code: n.Code, Slug: n.Slug,
-		Position: n.Position, Active: n.Active, Traits: n.Traits,
+		Position: n.Position, Active: n.Active, SharesLocation: n.SharesLocation, Traits: n.Traits,
 		OpenCount: n.OpenCount, TotalCount: n.TotalCount,
 	}
 	if out.Traits == nil {
@@ -341,7 +341,7 @@ func (s *Server) UpdateInventoryNode(ctx context.Context, req UpdateInventoryNod
 		return UpdateInventoryNode400JSONResponse(msgNoBody), nil
 	}
 	b := req.Body
-	in := inventory.UpdateInput{Name: b.Name, Code: b.Code, Slug: b.Slug, Position: b.Position, Traits: b.Traits, Active: b.Active, ParentID: b.ParentId}
+	in := inventory.UpdateInput{Name: b.Name, Code: b.Code, Slug: b.Slug, Position: b.Position, Traits: b.Traits, Active: b.Active, SharesLocation: b.SharesLocation, ParentID: b.ParentId}
 	if b.ClearGeom != nil {
 		in.ClearGeom = *b.ClearGeom
 	}

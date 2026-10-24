@@ -9,19 +9,7 @@ import { server } from "../test/server";
 // EditableFeature config (so saveDragged can invoke the REAL mooring onUpdate, which PUTs), and
 // exposes a `target` that startEdit sets — so the pinned edit panel (incl. the status selector)
 // renders for the chosen mooring.
-vi.mock("maplibre-gl", () => {
-  class FakeMap {
-    on() {}
-    addControl() {}
-    remove() {}
-    getCenter() { return { lng: 0, lat: 0 }; }
-    getZoom() { return 12; }
-    isStyleLoaded() { return false; }
-  }
-  return { default: { Map: FakeMap, NavigationControl: class {} } };
-});
-vi.mock("../map/basemap", () => ({ osmStyle: {}, addSatelliteToggle: () => {} }));
-vi.mock("../map/MapView", () => ({ renderHarborLayers: () => {} }));
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
 // A tiny external store so the mock's startEdit can trigger a React re-render with a target.
 let editorTarget: { kind: string; id: string } | null = null;

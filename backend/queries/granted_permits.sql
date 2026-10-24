@@ -188,7 +188,9 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -220,7 +222,9 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -253,7 +257,9 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id

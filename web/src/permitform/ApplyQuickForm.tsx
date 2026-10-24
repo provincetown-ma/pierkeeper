@@ -1,22 +1,36 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
+import { clearPurchaseToken, setPurchaseToken } from "../auth/purchaseToken";
 import { useFlash } from "../flash/FlashProvider";
 import { serverField, serverMessage } from "../lib/apiCall";
 import { money } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
 import { FormStep } from "../ui/FormStep";
+import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
+import { accountLine } from "../sales/accountText";
 import { useProfileCapture, ProfileCapture } from "../pages/ProfileCapture";
 import { PermitChoice } from "./PermitChoice";
 import type { PermitChoiceState } from "./usePermitChoice";
+import { Basket, ProductsRow, PurchaseDone } from "./ShopSection";
+import { purchaseBody, shopGap, useShop, type PurchaseSettlement } from "./useShop";
+
+type MyAccount = components["schemas"]["MyAccount"];
+
+// A purchase in progress: pay now opens the invoice pay panel; on account is done at once.
+type Purchase = { kind: "pay"; invoiceId: string; reference: string } | { kind: "account"; totalCents: number };
 
 // ApplyQuickForm is the person's own apply form: the same quick form the harbormaster uses to
 // issue a permit in the office (PermitChoice), then who you are, the estimated fee, and Submit.
 // The /apply page shows it in full; the harbor map shows it `compact` in its side box, where the
 // map itself places the mooring (`hostMap`). The caller owns the choice state (usePermitChoice),
 // so the harbor map can drive it.
+// The products sold online sit beside the permits in "What and where" (useShop): picking one
+// opens the basket in place of the permit's fields; a member pays now or puts it on account, a
+// guest pays now with only an email, through a purchase token. The invoice is paid in place with
+// the ONE pay panel (InvoicePayPanel).
 export function ApplyQuickForm({
   c,
   brand,
@@ -33,6 +47,7 @@ export function ApplyQuickForm({
   hostMap?: boolean;
 }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const flash = useFlash();
   const fe = useFormErrors();
   const cap = useProfileCapture(loggedIn, authReady);
@@ -43,9 +58,91 @@ export function ApplyQuickForm({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fee, setFee] = useState<number | null>(null);
 
+  // The shop: the basket, the member's account (may they buy on account), the settlement, and
+  // the purchase in progress.
+  const shop = useShop();
+  const [account, setAccount] = useState<MyAccount | null>(null);
+  const [settlement, setSettlement] = useState<PurchaseSettlement>("pay_now");
+  const [purchase, setPurchase] = useState<Purchase | null>(null);
+
   const t = c.type;
   const waitlist = t?.state === "waitlist";
   const loaFt = c.loaFt;
+  const shopping = shop.active && !t;
+
+  // A permit and a basket are never both open: choosing a permit clears the basket.
+  useEffect(() => {
+    if (c.typeId) {
+      shop.clear();
+      setPurchase(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [c.typeId]);
+
+  // A member's account, read once the basket opens: may they put it on account, and the limit.
+  useEffect(() => {
+    if (!loggedIn || !shopping || account) return;
+    void api.GET("/me/account").then(({ data }) => {
+      if (data) setAccount(data);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loggedIn, shopping]);
+
+  function pickProduct(id: string) {
+    c.chooseType("");
+    setPurchase(null);
+    setErrorField(null);
+    setErrorMessage(null);
+    shop.pick(id);
+  }
+
+  function shopAgain() {
+    clearPurchaseToken();
+    setPurchase(null);
+    shop.clear();
+  }
+
+  async function buy() {
+    if (busy) return;
+    fe.clearAll();
+    setErrorField(null);
+    setErrorMessage(null);
+    const gap = shopGap(shop.lines, loggedIn, email);
+    if (gap) {
+      flash.error(gap);
+      return;
+    }
+    const chosen: PurchaseSettlement = loggedIn && account?.accountAllowed ? settlement : "pay_now";
+    setBusy(true);
+    const { data, error, response } = await api.POST("/shop/purchases", { body: purchaseBody(shop.products ?? [], shop.qty, chosen, loggedIn ? undefined : email) });
+    setBusy(false);
+    if (!response.ok || !data) {
+      const msg = serverMessage(error) ?? "Couldn't record the purchase. Please try again.";
+      const field = serverField(error) ?? null;
+      if (field === "email") {
+        fe.setFieldError("email", msg);
+      } else {
+        setErrorField(field);
+        setErrorMessage(msg);
+      }
+      if (!field?.startsWith("lines")) flash.error(msg);
+      // A product that went off sale: read the list again so it leaves the basket.
+      if (field?.startsWith("lines")) void shop.reload();
+      return;
+    }
+    if (data.settlement === "account") {
+      setPurchase({ kind: "account", totalCents: data.totalCents });
+      return;
+    }
+    if (!data.invoiceId) {
+      flash.error("The purchase was recorded, but its invoice is missing. Contact the harbormaster.");
+      return;
+    }
+    // A guest's token opens this one invoice on the payment routes; it is set BEFORE the pay
+    // panel reads the invoice.
+    if (data.purchaseToken) setPurchaseToken({ token: data.purchaseToken, invoiceId: data.invoiceId });
+    setPurchase({ kind: "pay", invoiceId: data.invoiceId, reference: data.reference ?? "" });
+  }
 
   // A refused spot stays marked until the person chooses another.
   useEffect(() => {
@@ -142,14 +239,26 @@ export function ApplyQuickForm({
   }
 
   const gap = c.loaded ? c.missing() : null;
+  const hasShop = (shop.products?.length ?? 0) > 0;
+  const shopGapNow = shopping ? shopGap(shop.lines, loggedIn, email) : null;
 
   return (
     <form onSubmit={submit} className={compact ? "space-y-4" : "space-y-4"} noValidate>
       <FormStep n={1} title="What and where" compact={compact}>
-        <PermitChoice c={c} brand={brand} errorField={errorField} errorMessage={errorMessage} compact={compact} hostMap={hostMap} />
+        <PermitChoice
+          c={c}
+          brand={brand}
+          errorField={errorField}
+          errorMessage={errorMessage}
+          compact={compact}
+          hostMap={hostMap}
+          heading={hasShop ? "Permits" : undefined}
+          afterTypes={hasShop ? <ProductsRow shop={shop} loggedIn={loggedIn} brand={brand} onPick={pickProduct} /> : null}
+        />
+        {shopping && !purchase && <Basket shop={shop} loggedIn={loggedIn} errorField={errorField} errorMessage={errorMessage} />}
       </FormStep>
 
-      {t && (
+      {(t || shopping) && !purchase && (
         <FormStep n={2} title="You" compact={compact}>
           <div className="space-y-3 text-sm">
             {!loggedIn && (
@@ -181,9 +290,52 @@ export function ApplyQuickForm({
                 </p>
               </>
             )}
-            <ProfileCapture cap={cap} fe={fe} />
+            {t && <ProfileCapture cap={cap} fe={fe} />}
+            {shopping && loggedIn && <p className="text-slate-500">The receipt goes to your email.</p>}
           </div>
         </FormStep>
+      )}
+
+      {shopping && purchase?.kind === "account" && <PurchaseDone totalCents={purchase.totalCents} onAgain={shopAgain} />}
+
+      {shopping && purchase?.kind === "pay" && (
+        <div className="space-y-2">
+          <InvoicePayPanel invoiceId={purchase.invoiceId} returnTo={location.pathname} purchase={{ reference: purchase.reference }} />
+          <button type="button" className="text-sm underline text-slate-500" onClick={shopAgain}>
+            Buy something else
+          </button>
+        </div>
+      )}
+
+      {shopping && !purchase && (
+        <div className={compact ? "space-y-2" : "space-y-3 rounded-xl border bg-white p-5 shadow-sm"}>
+          {loggedIn && account?.accountAllowed && (
+            <div className="space-y-1 text-sm" role="radiogroup" aria-label="How to pay">
+              <label className="flex items-center gap-2">
+                <input type="radio" name="shop-settlement" checked={settlement === "pay_now"} onChange={() => setSettlement("pay_now")} />
+                Pay now
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="shop-settlement" checked={settlement === "account"} onChange={() => setSettlement("account")} />
+                Put it on my account
+              </label>
+              <p className="text-xs text-slate-500">{accountLine({ allowed: true, limitCents: account.limitCents, unpaidCents: account.unbilledCents })}</p>
+              {errorField === "settlement" && errorMessage && (
+                <p role="alert" className="text-xs text-red-600">
+                  {errorMessage}
+                </p>
+              )}
+            </div>
+          )}
+          <Button type="button" onClick={() => void buy()} disabled={busy || !!shopGapNow} style={{ background: brand }} className={compact ? "w-full" : ""}>
+            {busy
+              ? "Sending…"
+              : loggedIn && account?.accountAllowed && settlement === "account"
+                ? `Put ${money(shop.totalCents)} on my account`
+                : `Pay ${money(shop.totalCents)}`}
+          </Button>
+          {shopGapNow && <p className="w-full text-xs text-slate-500">{shopGapNow}</p>}
+        </div>
       )}
 
       {t && (

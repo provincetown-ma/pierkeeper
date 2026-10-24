@@ -16,8 +16,9 @@ COPY packages/ packages/
 COPY web/ web/
 RUN pnpm --filter @harbor/core build && pnpm --filter web build
 
-# 2. Build the Go binaries with the SPA embedded (match go.mod's `go 1.25.0`)
-FROM golang:1.25-alpine AS build
+# 2. Build the Go binaries with the SPA embedded
+# Go 1.26: pdfcpu (the certificate page trim) needs it.
+FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download

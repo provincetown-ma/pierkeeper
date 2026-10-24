@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Navigate, useLocation, type Location } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
+import { getPurchaseToken } from "./purchaseToken";
 import { can } from "./permissions";
 
 function Loading() {
@@ -15,11 +16,13 @@ function loginRedirect(location: Location) {
   return <Navigate to={`/login?next=${next}`} replace />;
 }
 
-export function RequireAuth({ children }: { children: ReactNode }) {
+// `allowPurchaseToken` also lets in a guest who holds a purchase token (a product bought online
+// with only an email): the checkout return page, which they reach after a bank sign-in.
+export function RequireAuth({ children, allowPurchaseToken = false }: { children: ReactNode; allowPurchaseToken?: boolean }) {
   const { me, loading } = useAuth();
   const location = useLocation();
   if (loading) return <Loading />;
-  if (!me) return loginRedirect(location);
+  if (!me && !(allowPurchaseToken && getPurchaseToken())) return loginRedirect(location);
   return <>{children}</>;
 }
 

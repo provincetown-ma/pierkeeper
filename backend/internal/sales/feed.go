@@ -160,3 +160,78 @@ func recordAccountsBilledRow(ctx context.Context, q *gen.Queries, tid uuid.UUID,
 		Detail:  map[string]any{"invoices": res.Invoices, "customers": res.Customers, "totalCents": res.TotalCents},
 	})
 }
+
+// purchaseSentence is the feed sentence of an online purchase. Pure.
+func purchaseSentence(buyer string, items []string, total int, settlement string) string {
+	how := "to pay"
+	if settlement == SettleAccount {
+		how = "on account"
+	}
+	return fmt.Sprintf("%s bought %s online (%s, %s)", buyer, strings.Join(items, ", "), feed.Money(total), how)
+}
+
+// recordPurchase writes sale.purchased_online: the buyer is the actor (a resident), named now.
+// It is written with an explicit actor, not RecordActing: a guest has no request actor, and
+// RecordActing would name the system.
+func recordPurchase(ctx context.Context, q *gen.Queries, tid uuid.UUID, res SaleResult) error {
+	return feed.Guard(ctx, q, "sale.purchased_online", func() error { return recordPurchaseRow(ctx, q, tid, res) })
+}
+
+// recordPurchaseRow is the body of recordPurchase; recordPurchase runs it inside a feed savepoint.
+func recordPurchaseRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, res SaleResult) error {
+	buyer := res.CustomerID
+	id, name, err := feed.MemberAndName(ctx, q, &buyer, "A resident")
+	if err != nil {
+		return err
+	}
+	items := make([]string, 0, len(res.Lines))
+	for _, l := range res.Lines {
+		items = append(items, l.Description)
+	}
+	link := "/admin/users/" + buyer.String()
+	if res.InvoiceID != nil {
+		link = "/admin/invoices/" + res.InvoiceID.String()
+	}
+	return feed.Record(ctx, q, tid, feed.Event{
+		Kind: "sale.purchased_online", ActorKind: feed.ActorResident, ActorUserID: id, ActorName: name,
+		SubjectUserID: id, SubjectName: name, InvoiceID: res.InvoiceID,
+		Summary: purchaseSentence(name, items, res.TotalCents, res.Settlement),
+		Link:    link,
+		Detail:  map[string]any{"saleId": res.SaleID, "totalCents": res.TotalCents, "settlement": res.Settlement},
+	})
+}
+
+// recordPurchaseAbandoned writes sale.purchase_abandoned (minor, the system) when the sweep
+// voids an unpaid online purchase.
+func recordPurchaseAbandoned(ctx context.Context, q *gen.Queries, tid, holder, invoiceID uuid.UUID, total int) error {
+	return feed.Guard(ctx, q, "sale.purchase_abandoned", func() error {
+		id, name, err := feed.MemberAndName(ctx, q, &holder, "A resident")
+		if err != nil {
+			return err
+		}
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind: "sale.purchase_abandoned", ActorKind: feed.ActorSystem, ActorName: feed.SystemName,
+			SubjectUserID: id, SubjectName: name, InvoiceID: &invoiceID,
+			Summary: fmt.Sprintf("%s's online purchase of %s was not paid and was voided", name, feed.Money(total)),
+			Link:    "/admin/invoices/" + invoiceID.String(),
+			Detail:  map[string]any{"totalCents": total},
+		})
+	})
+}
+
+// recordAccountCreatedOnline writes person.account_created for a guest whose account the shop
+// made (no password yet), the row apply writes for an anonymous applicant.
+func recordAccountCreatedOnline(ctx context.Context, q *gen.Queries, tid, userID uuid.UUID) error {
+	return feed.Guard(ctx, q, "person.account_created", func() error {
+		name, err := feed.Name(ctx, q, &userID, "a resident")
+		if err != nil {
+			return err
+		}
+		return feed.Record(ctx, q, tid, feed.Event{
+			Kind: "person.account_created", ActorKind: feed.ActorResident, ActorUserID: &userID, ActorName: name,
+			SubjectUserID: &userID, SubjectName: name,
+			Summary: "An account was made for " + name + " when they bought online (no password yet)",
+			Link:    "/admin/users/" + userID.String(), Detail: map[string]any{"joined": false, "shop": true},
+		})
+	})
+}

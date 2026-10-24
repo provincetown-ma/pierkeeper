@@ -5,14 +5,19 @@ municipality, served on its own domain with fully isolated data and branding. Th
 first module is moorings; tenancy, users, billing, and admin are reusable platform
 infrastructure.
 
-This repository currently contains the **project scaffold and the multi-tenancy
-spine**, proven by a cross-tenant isolation test. See `docs/superpowers/` for the
-design spec and implementation plan, and [CLAUDE.md](CLAUDE.md) for architecture and
-conventions.
+Harbor Master is **live in production** at `harbormaster.boats`. A staging
+environment runs at `staging.harbormaster.boats`.
+
+It covers auth and identity, the harbor map and its survey layers, applications and
+permits, inventory and vessels. It also covers invoices, Stripe payments, counter
+sales, messages to customers, and the accounting reports.
+
+See [CLAUDE.md](CLAUDE.md) for the architecture, the conventions, and what each area
+does. See `docs/superpowers/` for the specs and plans.
 
 ## Stack
 
-- **Backend:** Go 1.23+ · chi · pgx · sqlc · golang-migrate
+- **Backend:** Go 1.25+ · chi · pgx · sqlc · golang-migrate
 - **Database:** PostgreSQL 16 + PostGIS (SRID 4326)
 - **Contract:** OpenAPI (spec-first) → Go types (oapi-codegen) + TS client (openapi-typescript/openapi-fetch)
 - **Frontend:** React + Vite + TypeScript + React Router + Tailwind
@@ -21,7 +26,7 @@ conventions.
 
 ## Prerequisites
 
-- Go ≥ 1.22
+- Go ≥ 1.25 (`backend/go.mod`)
 - Docker (for the local database and hermetic integration tests)
 - Node ≥ 20 and pnpm ≥ 8
 - `sqlc` and `oapi-codegen` (for regenerating from SQL / the OpenAPI spec):
@@ -66,7 +71,7 @@ make seed        # seeds provincetown.localhost and gloucester.localhost
 
 # 2. Backend API (connects as the non-superuser app role)
 export APP_DATABASE_URL='postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable'
-export PLATFORM_HOST='harbor.app'
+export PLATFORM_HOST='localhost'   # the apex; see "The apex host in dev" below
 export ALLOWED_ORIGINS='http://provincetown.localhost:5173,http://gloucester.localhost:5173'
 make dev-api     # http://localhost:8080
 
@@ -90,6 +95,7 @@ Then open the two demo tenants — same code, different data and branding:
   seamless), and their profile/vessels/insurance are visible to each municipality they use.
   `users` is a per-municipality **membership** linking a global `identities` row to a tenant
   with a role (`admin`/`user`). Cross-host sign-in uses a one-time handoff token.
+- **Insurance certificate reading** in the policy form needs `ANTHROPIC_API_KEY` (a service account key from the Claude Console). Without it the form has no picker.
 - **Email** (verification, claim, password reset) is sent via **Postmark** when
   `POSTMARK_API_TOKEN` is set; otherwise links are printed to the server log
   (`harbor logs`) so dev works without a provider. Applicant notices carry **open/click
@@ -125,52 +131,74 @@ Then open the two demo tenants — same code, different data and branding:
   INSERT INTO identities (email, is_platform_admin, status)
   VALUES ('you@example.com', true, 'active');
   ```
-  Then open `http://harbor.app/reset` (or your apex host), request a link, and set a
-  password — grab the link from `harbor logs` in dev. A super-admin then creates each
-  municipality's first admin, who manages their own admins from the "Manage admins" page.
+  Then open `<your apex>/reset`, request a link, and set a password. In dev the link
+  is printed to the server log (`harbor logs`). A super-admin then creates each
+  municipality's first admin, who manages their own admins from the "Manage admins"
+  page.
+- **The apex host in dev.** `harbor start` sets `PLATFORM_HOST` to `harbor.app`. That
+  is not an address on your machine, so a browser sends it to the internet instead of
+  to your server. Run `HARBOR_PLATFORM_HOST=localhost ./harbor start` and the apex is
+  `http://localhost:5173`. The `*.localhost` tenant hosts work either way.
 
 ## Harbor map
 
 The tenant root (e.g. `http://provincetown.localhost:5173`) is a full-bleed
-interactive map of the town's waters — boundary, restricted areas, moorings
-(occupied/available per the tenant's ownership-visibility policy), and claim zones.
-It's public, so visitors see the harbor before signing up.
+interactive map of the town's waters. It shows the harbor boundaries, the restricted
+areas, the mooring fields, and each mooring with its status and swing circle. A
+municipality can add a depth survey and sonar imagery as further layers. The map is
+public, so a visitor sees the harbor before they sign up.
 
-Harbor masters define their harbor at `/admin/harbor` (admin only): draw the boundary,
-restricted areas, claim boxes, and moorings on the map or by lat/long. Changes show up
-on the public map on reload. The seeded demo towns (Provincetown, Gloucester) come with
-real-ish geometry.
+The harbormaster defines the harbor at `/admin/harbor` ("Harbor Settings", admin
+only): draw the harbor boundaries, the restricted areas, the mooring fields and the
+moorings on the map or by lat/long. A change shows on the public map on reload. The
+seeded demo towns (Provincetown, Gloucester) come with real-ish geometry.
 
 ## Applying for a mooring
 
-On the harbor map, **Get a mooring** starts an application: click open water to propose
-a new spot (validated live against the harbor rules), click an available mooring to
-claim it, or click a pre-approved zone. Visitors can apply with just an email — an
-account is created on the fly and they get a link to set a password and track it.
-Harbor masters review the queue at `/admin/applications` (approve → assign); an
-assigned application puts a mooring on the map owned by the applicant.
+A person applies at `/apply`, or from the side box on the harbor map. With a mooring
+permit chosen, the map itself is the picker: click an available mooring to claim it,
+or click open water to place a new one. The server checks the placement live against
+the harbor rules, and sizes the swing circle from the chosen boat.
+
+A visitor can apply with only an email. The app creates an account for them and sends
+a link to set a password.
+
+The harbormaster reviews the queue in the admin console at
+`/admin/permits?tab=queue`. **Approve** grants the permit in one step: it places or
+assigns the mooring, puts the permit number on it, and raises the fee as an
+invoice.
 
 ## My vessels
 
-Any logged-in tenant user manages their boats at **`/account/vessels`** (linked from the
-harbor map overlay). Pick a vessel **type** (kayak, powerboat, sailboat, …) and a smart
-form shows exactly the right fields, expanding further when you flag the vessel
-**commercial** (e.g. requiring commercial-use details + insurance). Insurance policies are
-reusable account records — enter a fleet's business policy once and link it from many
-vessels. Each municipality gets its own seeded vessel types automatically.
+A signed-in person manages their boats at **`/account/vessels`** (in the account
+menu). Pick a vessel **type** (kayak, powerboat, sailboat, …) and a smart form shows
+exactly the right fields. The form expands when you flag the vessel **commercial**:
+it then asks for the commercial-use details and insurance. Insurance policies are
+reusable records, so you enter a fleet's business policy once and link it from many
+vessels.
+
+A vessel belongs to the person, not to one municipality, so it follows them to every
+municipality they use. A harbormaster sees a vessel only where an application or a
+permit in that municipality refers to it. Each municipality seeds its own vessel
+types.
 
 ## Testing
 
 ```bash
-cd backend && go test ./... -timeout 300s
+cd backend && go test ./... -timeout 1500s   # unit + integration
+pnpm --filter web test                       # web integration tests (Vitest)
+pnpm --filter web build                      # the web type-check and build
 ```
+
+Those three commands are the gate. Do not shorten the Go timeout: the `api` package
+alone runs more than ten minutes of container-backed end-to-end tests.
 
 Integration tests run against real PostgreSQL+PostGIS via testcontainers (Docker
 required). If Docker is unavailable, point them at an external server:
 
 ```bash
 HARBOR_TEST_DATABASE_URL='postgres://user@localhost:5432/postgres?sslmode=disable' \
-  go test ./... -timeout 300s
+  go test ./... -timeout 1500s
 ```
 
 The cross-tenant isolation test (`backend/internal/db/isolation_test.go`) is the

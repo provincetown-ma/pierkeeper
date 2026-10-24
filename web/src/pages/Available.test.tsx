@@ -6,7 +6,7 @@ import { renderWithProviders, screen, waitFor, within } from "../test/renderWith
 import { server, loggedOutMeHandler } from "../test/server";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
-  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
+  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, ...p };
 }
 
 // Town Beach → Rack 1 (4 slots, one taken) and Rack 2 (1 slot). Level is a select trait.

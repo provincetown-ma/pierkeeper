@@ -362,7 +362,7 @@ func loadNodes(ctx context.Context, q *gen.Queries, rootID *uuid.UUID, withHolde
 	for _, r := range rows {
 		n := Node{
 			ID: r.ID, RootID: r.RootID, ParentID: uuidPtr(r.ParentID), Path: r.Path, Kind: r.Kind,
-			Name: r.Name, Code: r.Code, Slug: r.Slug, Position: int(r.Position), Active: r.Active, GeomJSON: r.GeomJson,
+			Name: r.Name, Code: r.Code, Slug: r.Slug, Position: int(r.Position), Active: r.Active, SharesLocation: r.SharesLocation, GeomJSON: r.GeomJson,
 			Traits: decodeTraits(r.Traits), Taken: r.PermitID.Valid, MarkerPoint: pointOf(r.MarkerJson),
 		}
 		if withHolder && r.PermitID.Valid {

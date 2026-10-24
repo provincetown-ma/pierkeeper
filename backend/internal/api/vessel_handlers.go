@@ -3,11 +3,14 @@ package api
 import (
 	"context"
 	"errors"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
@@ -65,13 +68,22 @@ func vesselTypeToAPI(t vessels.VesselType) VesselType {
 
 func policyToAPI(p vessels.Policy) InsurancePolicy {
 	provider, number := p.Provider, p.PolicyNumber
+	vessel, hull := p.VesselName, p.HullID
+	an, ap, ae := p.AgentName, p.AgentPhone, p.AgentEmail
 	return InsurancePolicy{
-		Id:            p.ID,
-		InsuredName:   p.InsuredName,
-		Provider:      &provider,
-		PolicyNumber:  &number,
-		EffectiveDate: p.EffectiveDate,
-		ExpiryDate:    p.ExpiryDate,
+		Id:                  p.ID,
+		InsuredName:         p.InsuredName,
+		Provider:            &provider,
+		PolicyNumber:        &number,
+		EffectiveDate:       p.EffectiveDate,
+		ExpiryDate:          p.ExpiryDate,
+		DocumentId:          p.DocumentID,
+		LiabilityLimitCents: p.LiabilityLimitCents,
+		VesselName:          &vessel,
+		HullId:              &hull,
+		AgentName:           &an,
+		AgentPhone:          &ap,
+		AgentEmail:          &ae,
 	}
 }
 
@@ -97,14 +109,60 @@ func buildVesselWrite(b VesselInput) vessels.VesselWrite {
 }
 
 func policyFromInput(b InsurancePolicyInput) vessels.Policy {
-	p := vessels.Policy{InsuredName: b.InsuredName, EffectiveDate: b.EffectiveDate, ExpiryDate: b.ExpiryDate}
-	if b.Provider != nil {
-		p.Provider = *b.Provider
+	p := vessels.Policy{InsuredName: b.InsuredName, EffectiveDate: b.EffectiveDate, ExpiryDate: b.ExpiryDate,
+		DocumentID: b.DocumentId, LiabilityLimitCents: b.LiabilityLimitCents}
+	str := func(dst *string, src *string) {
+		if src != nil {
+			*dst = strings.TrimSpace(*src)
+		}
 	}
-	if b.PolicyNumber != nil {
-		p.PolicyNumber = *b.PolicyNumber
-	}
+	str(&p.Provider, b.Provider)
+	str(&p.PolicyNumber, b.PolicyNumber)
+	str(&p.VesselName, b.VesselName)
+	str(&p.HullID, b.HullId)
+	str(&p.AgentName, b.AgentName)
+	str(&p.AgentPhone, b.AgentPhone)
+	str(&p.AgentEmail, b.AgentEmail)
 	return p
+}
+
+// policyFieldRefusal names the first bad value of a policy body that needs no database, or ""
+// when all are fine. Lengths count characters, as the contract's maxLength does.
+func policyFieldRefusal(b InsurancePolicyInput) (message, field string) {
+	if strings.TrimSpace(b.InsuredName) == "" {
+		return "Insured name is required.", "insuredName"
+	}
+	if b.LiabilityLimitCents != nil && *b.LiabilityLimitCents < 0 {
+		return "The liability limit cannot be negative.", "liabilityLimitCents"
+	}
+	for _, f := range []struct {
+		v    *string
+		name string
+	}{{b.Provider, "provider"}, {b.PolicyNumber, "policyNumber"}, {b.VesselName, "vesselName"}, {b.HullId, "hullId"}, {b.AgentName, "agentName"}, {b.AgentPhone, "agentPhone"}, {b.AgentEmail, "agentEmail"}} {
+		if f.v != nil && utf8.RuneCountInString(strings.TrimSpace(*f.v)) > 200 {
+			return "This value is too long (200 characters at most).", f.name
+		}
+	}
+	return "", ""
+}
+
+// policyInputRefusal runs the pure checks, then checks that the certificate is a document the
+// caller owns (convention #6: the client never decides). A database error is returned as err,
+// never as a refusal.
+func (s *Server) policyInputRefusal(ctx context.Context, identityID uuid.UUID, b InsurancePolicyInput) (message, field string, err error) {
+	if msg, f := policyFieldRefusal(b); msg != "" {
+		return msg, f, nil
+	}
+	if b.DocumentId != nil {
+		meta, err := s.documents.Meta(ctx, *b.DocumentId)
+		if errors.Is(err, documents.ErrNotFound) || (err == nil && meta.IdentityID != identityID) {
+			return "That certificate is not one of your documents.", "documentId", nil
+		}
+		if err != nil {
+			return "", "", err
+		}
+	}
+	return "", "", nil
 }
 
 // isVesselBadRequest reports whether a service sentinel is a client error (400).
@@ -298,8 +356,15 @@ func (s *Server) CreateInsurance(ctx context.Context, req CreateInsuranceRequest
 	if !ok {
 		return CreateInsurance401Response{}, nil
 	}
-	if req.Body == nil || req.Body.InsuredName == "" {
-		return CreateInsurance400Response{}, nil
+	if req.Body == nil {
+		return CreateInsurance400JSONResponse(ErrorResponse{Message: "A policy is required."}), nil
+	}
+	msg, field, err := s.policyInputRefusal(ctx, id.IdentityID, *req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if msg != "" {
+		return CreateInsurance400JSONResponse(ErrorResponse{Message: msg, Field: &field}), nil
 	}
 	newID, err := s.vessels.CreatePolicy(ctx, id.IdentityID, policyFromInput(*req.Body))
 	if err != nil {
@@ -313,7 +378,7 @@ func (s *Server) CreateInsurance(ctx context.Context, req CreateInsuranceRequest
 		if p.ID == newID {
 			out := policyToAPI(p)
 			s.recordPersonal(ctx, "insurance.added", nil, "", "added an insurance policy for "+out.InsuredName,
-				map[string]any{"policyId": newID, "provider": out.Provider})
+				map[string]any{"policyId": newID, "provider": out.Provider, "documentId": out.DocumentId})
 			return CreateInsurance200JSONResponse(out), nil
 		}
 	}
@@ -325,8 +390,15 @@ func (s *Server) UpdateInsurance(ctx context.Context, req UpdateInsuranceRequest
 	if !ok {
 		return UpdateInsurance401Response{}, nil
 	}
-	if req.Body == nil || req.Body.InsuredName == "" {
-		return UpdateInsurance400Response{}, nil
+	if req.Body == nil {
+		return UpdateInsurance400JSONResponse(ErrorResponse{Message: "A policy is required."}), nil
+	}
+	msg, field, err := s.policyInputRefusal(ctx, id.IdentityID, *req.Body)
+	if err != nil {
+		return nil, err
+	}
+	if msg != "" {
+		return UpdateInsurance400JSONResponse(ErrorResponse{Message: msg, Field: &field}), nil
 	}
 	// Resolve ownership first for a precise 404/403.
 	ps, err := s.vessels.ListPolicies(ctx, id.IdentityID)
@@ -354,7 +426,7 @@ func (s *Server) UpdateInsurance(ctx context.Context, req UpdateInsuranceRequest
 		if p.ID == req.Id {
 			out := policyToAPI(p)
 			s.recordPersonal(ctx, "insurance.updated", nil, "", "updated the insurance policy for "+out.InsuredName,
-				map[string]any{"policyId": req.Id, "expiryDate": out.ExpiryDate})
+				map[string]any{"policyId": req.Id, "expiryDate": out.ExpiryDate, "documentId": out.DocumentId})
 			return UpdateInsurance200JSONResponse(out), nil
 		}
 	}

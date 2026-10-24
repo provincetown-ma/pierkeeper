@@ -132,3 +132,75 @@ export function typesForUnit<T extends { nodeIds: string[] }>(nodes: InventoryNo
   const path = new Set(pathTo(nodes, unitId).map((n) => n.id));
   return types.filter((t) => t.nodeIds.some((id) => path.has(id)));
 }
+
+// --- GPS: own point, inheritance, and the "missing" rule ---------------------------------
+//
+// A node's EFFECTIVE GPS is its own point, else the point of the nearest ancestor group that
+// shares its location (sharesLocation) and has its own point. A place a map can draw is
+// "located"; one with no effective GPS (and, for a group, no placed place beneath it) is
+// "missing".
+
+// ownPoint is the node's OWN map point [lng, lat], or null. markerPoint is the surface of the
+// node's own shape when it has one; for a group with no own shape it is the centroid of the
+// places within, which is NOT the node's own point — so an own point exists only with own geom.
+export function ownPoint(n: Pick<InventoryNode, "geom" | "markerPoint">): [number, number] | null {
+  if (!n.geom) return null;
+  const mp = n.markerPoint;
+  return mp && mp.length >= 2 ? [mp[0], mp[1]] : null;
+}
+
+// isAreaGeom tells whether a node's own shape is a polygon (an area) rather than a point.
+export function isAreaGeom(geom: InventoryNode["geom"]): boolean {
+  const t = (geom as { type?: string } | null | undefined)?.type ?? "";
+  return /polygon/i.test(t);
+}
+
+export type EffectiveGps = { point: [number, number]; source: "own" | "inherited"; fromId?: string; fromName?: string };
+
+// effectiveGps resolves a node's GPS: its own point, else the nearest ancestor that shares its
+// location and has its own point. null when neither.
+export function effectiveGps(node: InventoryNode, nodes: InventoryNode[]): EffectiveGps | null {
+  const own = ownPoint(node);
+  if (own) return { point: own, source: "own" };
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  let cur = node.parentId ? byId.get(node.parentId) : undefined;
+  while (cur) {
+    if (cur.sharesLocation) {
+      const p = ownPoint(cur);
+      if (p) return { point: p, source: "inherited", fromId: cur.id, fromName: cur.name };
+    }
+    cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+  }
+  return null;
+}
+
+// gpsMissing tells whether a node has no location to show on the map. A unit is missing when
+// it has no effective GPS. A group is missing only when it has no marker of its own, no place
+// beneath it is placed (markerPoint covers both), and it inherits none — so a dock whose slips
+// are all placed never nags, but an empty kayak location does.
+export function gpsMissing(node: InventoryNode, nodes: InventoryNode[]): boolean {
+  if (node.kind === "unit") return effectiveGps(node, nodes) === null;
+  if (node.markerPoint && node.markerPoint.length >= 2) return false;
+  return effectiveGps(node, nodes) === null;
+}
+
+// canShareLocation tells whether a node may share its GPS with the places beneath it: a group
+// that has its own point.
+export function canShareLocation(node: Pick<InventoryNode, "kind" | "geom" | "markerPoint">): boolean {
+  return node.kind === "group" && ownPoint(node) !== null;
+}
+
+// gpsText is the coordinate line the detail pane shows near the map. note explains an inherited
+// or area or derived point. 42.0506, -70.1831 reads latitude, then longitude.
+export function gpsText(node: InventoryNode, nodes: InventoryNode[]): { text: string; note?: string } {
+  const fmt = ([lng, lat]: [number, number]) => `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+  const eff = effectiveGps(node, nodes);
+  if (eff) {
+    if (eff.source === "inherited") return { text: fmt(eff.point), note: `inherited from ${eff.fromName}` };
+    return { text: fmt(eff.point), note: isAreaGeom(node.geom) ? "area center" : undefined };
+  }
+  if (node.markerPoint && node.markerPoint.length >= 2) {
+    return { text: fmt([node.markerPoint[0], node.markerPoint[1]]), note: "from the places within" };
+  }
+  return { text: "No location yet" };
+}

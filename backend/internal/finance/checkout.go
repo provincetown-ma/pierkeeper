@@ -807,6 +807,9 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 			// Link or a card. It settles like a card; this line makes that visible.
 			log.Printf("payment %s: a bank attempt was paid by %q, not a bank account", settled, brand)
 		}
+		if s.onSettled != nil {
+			s.onSettled(ctx, tid, settled)
+		}
 	}
 	return err
 }

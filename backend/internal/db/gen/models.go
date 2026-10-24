@@ -290,33 +290,55 @@ type IngestJob struct {
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 }
 
+// One row per certificate read. A row is reserved as pending before the model call and finished afterwards; a pending row counts toward the limits.
+type InsuranceExtraction struct {
+	ID           uuid.UUID          `json:"id"`
+	IdentityID   uuid.UUID          `json:"identity_id"`
+	DocumentID   pgtype.UUID        `json:"document_id"`
+	Model        string             `json:"model"`
+	Status       string             `json:"status"`
+	InputTokens  int32              `json:"input_tokens"`
+	OutputTokens int32              `json:"output_tokens"`
+	DurationMs   int32              `json:"duration_ms"`
+	Error        string             `json:"error"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type InsurancePolicy struct {
-	ID            uuid.UUID          `json:"id"`
-	InsuredName   string             `json:"insured_name"`
-	Provider      string             `json:"provider"`
-	PolicyNumber  string             `json:"policy_number"`
-	EffectiveDate pgtype.Date        `json:"effective_date"`
-	ExpiryDate    pgtype.Date        `json:"expiry_date"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	IdentityID    uuid.UUID          `json:"identity_id"`
+	ID                  uuid.UUID          `json:"id"`
+	InsuredName         string             `json:"insured_name"`
+	Provider            string             `json:"provider"`
+	PolicyNumber        string             `json:"policy_number"`
+	EffectiveDate       pgtype.Date        `json:"effective_date"`
+	ExpiryDate          pgtype.Date        `json:"expiry_date"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
+	IdentityID          uuid.UUID          `json:"identity_id"`
+	DocumentID          pgtype.UUID        `json:"document_id"`
+	LiabilityLimitCents *int64             `json:"liability_limit_cents"`
+	VesselName          string             `json:"vessel_name"`
+	HullID              string             `json:"hull_id"`
+	AgentName           string             `json:"agent_name"`
+	AgentPhone          string             `json:"agent_phone"`
+	AgentEmail          string             `json:"agent_email"`
 }
 
 type InventoryNode struct {
-	ID        uuid.UUID          `json:"id"`
-	TenantID  uuid.UUID          `json:"tenant_id"`
-	ParentID  pgtype.UUID        `json:"parent_id"`
-	RootID    uuid.UUID          `json:"root_id"`
-	Path      []uuid.UUID        `json:"path"`
-	Kind      string             `json:"kind"`
-	Name      string             `json:"name"`
-	Position  int32              `json:"position"`
-	Active    bool               `json:"active"`
-	Geom      interface{}        `json:"geom"`
-	Traits    []byte             `json:"traits"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	Code      string             `json:"code"`
-	Slug      string             `json:"slug"`
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	ParentID       pgtype.UUID        `json:"parent_id"`
+	RootID         uuid.UUID          `json:"root_id"`
+	Path           []uuid.UUID        `json:"path"`
+	Kind           string             `json:"kind"`
+	Name           string             `json:"name"`
+	Position       int32              `json:"position"`
+	Active         bool               `json:"active"`
+	Geom           interface{}        `json:"geom"`
+	Traits         []byte             `json:"traits"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	Code           string             `json:"code"`
+	Slug           string             `json:"slug"`
+	SharesLocation bool               `json:"shares_location"`
 }
 
 type InventoryTraitDef struct {
@@ -534,6 +556,7 @@ type Product struct {
 	Position   int32              `json:"position"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt  pgtype.Timestamptz `json:"updated_at"`
+	OnlineSale string             `json:"online_sale"`
 }
 
 type ProfileField struct {
@@ -548,6 +571,16 @@ type ProfileField struct {
 	BuiltIn     bool               `json:"built_in"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	Config      []byte             `json:"config"`
+}
+
+type PurchaseToken struct {
+	ID           uuid.UUID          `json:"id"`
+	TenantID     uuid.UUID          `json:"tenant_id"`
+	InvoiceID    uuid.UUID          `json:"invoice_id"`
+	HolderUserID uuid.UUID          `json:"holder_user_id"`
+	TokenHash    string             `json:"token_hash"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
 type RestrictedArea struct {

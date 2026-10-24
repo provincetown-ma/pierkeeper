@@ -61,6 +61,9 @@ type Service struct {
 	// The service calls onBankFailed after the transaction that reversed a returned bank
 	// debit commits, once per reversal (the holder and harbormaster emails). Nil means no-op.
 	onBankFailed func(ctx context.Context, tenantID, paymentID uuid.UUID)
+	// The service calls onSettled after a checkout settles (succeeded or processing) and the
+	// card details were read, once per flip (the online-purchase receipt). Nil means no-op.
+	onSettled func(ctx context.Context, tenantID, paymentID uuid.UUID)
 }
 
 func NewService(store *db.Store, provider PaymentProvider) *Service {
@@ -78,6 +81,13 @@ func (s *Service) SetRefundNotifier(fn func(ctx context.Context, tenantID, payme
 // best-effort, and only for the event that made the change, never for a re-delivery.
 func (s *Service) SetBankFailureNotifier(fn func(ctx context.Context, tenantID, paymentID uuid.UUID)) {
 	s.onBankFailed = fn
+}
+
+// SetPurchaseNotifier wires what happens after a checkout settles: the online-purchase
+// receipt, which decides itself whether the payment paid a purchase. It runs post-commit,
+// after the card read, and only for the event that flipped the payment.
+func (s *Service) SetPurchaseNotifier(fn func(ctx context.Context, tenantID, paymentID uuid.UUID)) {
+	s.onSettled = fn
 }
 
 // notifyRefunded is the nil-safe, applied-gated call. Callers pass the `applied` result of

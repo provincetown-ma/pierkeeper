@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import maplibregl from "maplibre-gl";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { geo, parsePoint, type Point } from "../lib/geojson";
-import { circlePolygon } from "../lib/circle";
-import { osmStyle, addSatelliteToggle } from "../map/basemap";
-import { renderHarborLayers } from "../map/MapView";
+import { HarborMap } from "../map/HarborMap";
 import type { MapData } from "../map/useMapData";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
@@ -47,9 +44,6 @@ export function AdminReview({
 }) {
   const id = detail.id;
   const flash = useFlash();
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const proposedMarkerRef = useRef<maplibregl.Marker | null>(null);
   const [proposed, setProposed] = useState<{ lng: number; lat: number } | null>(() => parsePoint(detail.point));
   const [validity, setValidity] = useState<{ valid: boolean; reasons: string[] } | null>(null);
   const [permit, setPermit] = useState("");
@@ -65,63 +59,23 @@ export function AdminReview({
     if (data) setValidity(data as { valid: boolean; reasons: string[] });
   }, []);
 
-  // Create the mooring map once, after mapData is loaded.
-  const ready = mooring && mapData != null;
+  // The mooring map starts at the requested point.
+  const requestedRef = useRef(proposed); // initial proposed = requested point (if any)
+  // Check the requested point once, when the record opens.
   useEffect(() => {
-    if (!containerRef.current || mapRef.current || !ready) return;
-    const requested = proposed; // initial proposed = requested point (if any)
-    const center: [number, number] = requested
-      ? [requested.lng, requested.lat]
-      : [mapData!.settings.centerLng ?? -70.5, mapData!.settings.centerLat ?? 42.3];
-    const map = new maplibregl.Map({ container: containerRef.current, style: osmStyle, center, zoom: mapData!.settings.defaultZoom ?? 14 });
-    map.addControl(new maplibregl.NavigationControl({}), "top-right");
-    mapRef.current = map;
-    map.on("load", () => {
-      addSatelliteToggle(map);
-      renderHarborLayers(map, mapData!, brand);
-      if (requested) {
-        const m = new maplibregl.Marker({ color: brand, draggable: true }).setLngLat([requested.lng, requested.lat]).addTo(map);
-        m.on("dragend", () => {
-          const ll = m.getLngLat();
-          setProposed({ lng: ll.lng, lat: ll.lat });
-          void validate(ll.lng, ll.lat);
-        });
-        proposedMarkerRef.current = m;
-        void validate(requested.lng, requested.lat);
-      }
-    });
-    return () => {
-      map.remove();
-      mapRef.current = null;
-      proposedMarkerRef.current = null;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready]);
+    const r = requestedRef.current;
+    if (mooring && r) void validate(r.lng, r.lat);
+  }, [mooring, validate]);
 
-  // The candidate/proposed swing circle: a preview sized by the application's vessel LOA +
-  // the harbor's swing allowance, recolored by the live placement validity. Preview only —
-  // the server is authoritative at grant.
+  // The proposed pin + swing circle: a preview sized by the application's vessel LOA + the
+  // harbor's swing allowance, recolored by the live placement validity, checked while dragged.
+  // Preview only — the server is authoritative at grant.
   const loaFt = detail.vessel?.lengthFt ?? detail.vesselSnapshot?.loaFt ?? null;
   const radiusM = loaFt != null ? loaFt * 0.3048 + (mapData?.settings.mooringSwingAllowanceM ?? 5) : null;
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    const color = validity == null ? brand : validity.valid ? "#16a34a" : "#dc2626";
-    const circle = proposed && radiusM ? circlePolygon(proposed.lng, proposed.lat, radiusM) : null;
-    const fc: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: circle ? [circle] : [] };
-
-    const src = map.getSource("proposed-circle") as maplibregl.GeoJSONSource | undefined;
-    if (src) src.setData(fc as GeoJSON.GeoJSON);
-    else map.addSource("proposed-circle", { type: "geojson", data: fc as GeoJSON.GeoJSON });
-
-    if (!map.getLayer("proposed-circle-fill"))
-      map.addLayer({ id: "proposed-circle-fill", type: "fill", source: "proposed-circle", paint: { "fill-color": color, "fill-opacity": 0.15 } });
-    else map.setPaintProperty("proposed-circle-fill", "fill-color", color);
-    if (!map.getLayer("proposed-circle-line"))
-      map.addLayer({ id: "proposed-circle-line", type: "line", source: "proposed-circle", paint: { "line-color": color, "line-width": 2 } });
-    else map.setPaintProperty("proposed-circle-line", "line-color", color);
-  }, [proposed, validity, radiusM, brand]);
+  const movePin = (lng: number, lat: number) => {
+    setProposed({ lng, lat });
+    void validate(lng, lat);
+  };
 
   // ── Actions ────────────────────────────────────────────────────────────────
   // Simple, empty-body transitions each map to their own typed endpoint. (Approve is
@@ -305,7 +259,16 @@ export function AdminReview({
               ? "Drag the pin to move the mooring before granting. Placement is re-checked on grant."
               : "This is a claim of an existing mooring; granting keeps its location."}
           </p>
-          <div ref={containerRef} className="h-[420px] w-full overflow-hidden rounded-lg border" />
+          <HarborMap
+            size="panel"
+            height={420}
+            data={mapData}
+            brand={brand}
+            admin
+            focus={requestedRef.current}
+            pin={proposed ? { lng: proposed.lng, lat: proposed.lat, radiusM, valid: validity?.valid ?? null } : null}
+            onPinMove={movePin}
+          />
           {requestedText && <p className="text-xs text-slate-500">Pin: {requestedText}</p>}
           {validity && (
             <div className={`text-xs ${validity.valid ? "text-green-600" : "text-red-600"}`}>

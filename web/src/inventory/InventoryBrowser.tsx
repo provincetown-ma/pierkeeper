@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
 import type { MapData } from "../map/useMapData";
-import { PlacePicker, type Place } from "../map/PlacePicker";
+import { HarborMap, type Place } from "../map/HarborMap";
 import { BrowserList } from "./BrowserList";
 import { childrenOf, countsUnder, filterableTraits, pathTo, unitMatches, unitOpen, type TraitFilter } from "./tree";
 
@@ -177,7 +177,7 @@ export function InventoryBrowser({
       />
 
       {mapData && places.length > 0 && (
-        <PlacePicker key={level ?? "top"} mapData={mapData} brand={brand} places={places} selectedId={selectedUnitId} onSelect={onMapSelect} center={center} />
+        <HarborMap key={level ?? "top"} size="panel" data={mapData} brand={brand} places={places} selectedId={selectedUnitId} onSelect={onMapSelect} focus={center} />
       )}
     </div>
   );

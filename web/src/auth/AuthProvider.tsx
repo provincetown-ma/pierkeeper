@@ -11,7 +11,9 @@ import type { components } from "@harbor/core";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
 import { api, onUnauthorized, resetCsrf } from "./csrf";
 
-export type Me = components["schemas"]["Me"];
+export type Me = Omit<components["schemas"]["Me"], "features"> & {
+  features?: components["schemas"]["MeFeatures"];
+};
 
 export type Membership = {
   tenantId: string;

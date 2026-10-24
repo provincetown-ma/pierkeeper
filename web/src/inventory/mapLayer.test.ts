@@ -4,7 +4,7 @@ import { inventoryGroupFeatures, inventoryTrees, inventoryUnitFeatures, parseTyp
 import { unitTitle } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
-  return { parentId: null, rootId: "beach", kind: "group", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
+  return { parentId: null, rootId: "beach", kind: "group", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, ...p };
 }
 function type(name: string, nodes: InventoryNode[]): AvailableInventory {
   return { permitTypeId: name, permitTypeName: name, slug: name.toLowerCase(), traitDefs: [], nodes };

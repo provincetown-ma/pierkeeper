@@ -2,8 +2,10 @@
 
 Multi-tenant SaaS platform for municipal harbor management. The first module is
 **moorings**; tenancy, users, billing, and admin are reusable platform
-infrastructure. Each tenant is a municipality served on its own domain
-(`harbormaster.provincetown.com`) or via the shared apex (`harbor.app`).
+infrastructure. Each tenant is a municipality served on its own hostname — today a
+subdomain of the apex, such as `provincetown.harbormaster.boats`. The shared apex is
+`harbormaster.boats`. A hostname is data (a `tenant_domains` row), so a municipality
+can also use a domain of its own.
 
 > **Keep this file up to date as the app evolves** — it is the contract for how we
 > build. Treat updating it as part of every change, not an afterthought (see
@@ -14,8 +16,31 @@ infrastructure. Each tenant is a municipality served on its own domain
 For fresh Codex chats, start with `AGENTS.md`. This file remains the detailed architecture and conventions reference.
 This Mac's optional `dev.local/HANDOFF.md` records the current local work. Verify that snapshot against Git and the running services.
 
-**Delivered:** project scaffold + the multi-tenancy spine, proven by a passing
-cross-tenant isolation test. This is the foundation; feature work builds on top.
+The product is **live in production** at `harbormaster.boats`, with a staging
+environment at `staging.harbormaster.boats`. See "Deployment (Railway)".
+
+**Delivered.** Each area has its own section in this file, marked "(built)". That
+section is the detail; this list is only the map.
+
+- The **multi-tenancy spine**, proven by the cross-tenant isolation test.
+- **Auth** — one global identity per email, a membership per municipality, roles
+  and permissions.
+- **Geospatial** — harbors, restricted areas, mooring fields, moorings, depth
+  surveys and sonar imagery.
+- **Applications and permits** — apply, review, grant, waitlists, renewal,
+  expiration, and issue a permit in person.
+- **What a town sells** — permit types, inventory trees, vessels, applicant
+  profiles and document requirements.
+- **Money** — the charges ledger, invoices, Stripe Connect, card and bank
+  payments, refunds, counter sales and the accounting reports.
+- **Talking to people** — messages to customers, vessel conversations, the inbox
+  and the action-item bells.
+- **Running the platform** — the platform console, the admin audit log and the
+  live activity feed.
+
+**Not built yet.** The "Roadmap" section at the end of this file is the full list.
+The largest items are finance slice 3b (cart and instant purchase), inventory
+slices 2 to 4, tenant theming end to end, and the audit-log viewer.
 
 **Specs/plans live in** `docs/superpowers/specs/` and `docs/superpowers/plans/`.
 
@@ -60,6 +85,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/storage     durable upload staging (filesystem | S3) behind a Store interface
   internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
   internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
+  internal/insurance   reading a certificate of insurance into the policy form (Claude; limits; the pending row)
   internal/sales       products, counter sales, customer accounts, billing the accounts
   internal/feed        the live activity feed: the kind catalog, Record/RecordNow, the read
   migrations/          ordered golang-migrate *.sql (embedded)
@@ -315,14 +341,14 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     Each heading has a drag handle that moves the entire section. Links can move within or between sections.
     Empty sections remain as drop targets. Arrow keys and Home/End move headings and links.
     `nav/adminMenuLayout.ts` reads and writes the layout. Section markers precede the links in each section.
-    Migration 0088 raises the stored order limit to 19 entries (three headings and sixteen links).
+    Migration 0091 raises the stored order limit to 19 entries (three headings and sixteen links).
     The API requires all three unique markers for section layouts. Legacy link-only orders remain accepted.
     Legacy orders retain link order within each original section and section order by first appearance.
     Work headings use navy briefcase icons; Setup uses teal sliders; Platform uses purple building icons and a divider.
     Links moved between sections and all links during arrangement retain their original section icon and color.
     `nav/AdminSection.tsx` defines these shared styles. Descriptions identify mixed links for screen readers without changing their names.
     Section and link placement persist on the profile. An empty order restores the default sections and link placement.
-    The server stores `identities.admin_navigation_order` (migration 0087); `/auth/me` returns `adminNavigationOrder`.
+    The server stores `identities.admin_navigation_order` (migration 0090); `/auth/me` returns `adminNavigationOrder`.
     Preferences follow the admin across sessions and municipalities. Permission and host filters still apply.
     New links append to their original section in catalog order. Hidden links and sections remain in the stored layout.
     Changes write an audit entry and `person.navigation_updated` feed activity at the current municipality.
@@ -335,7 +361,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `/admin/profile-fields` (and `/map` for a mooring). Shared sections render once
     (`RecordHeader`, `RecordDetails`, `OutstandingRequirements` — editable only for the holder,
     and **`RecordHistory`**); each mode adds its own: personal → `ReviewYourInfo`,
-    `LocationMap`, `RenewPanel`, `RecordCost`; admin → `AdminReview` (decision + placement
+    `LocationMap` (a `HarborMap` thumb), `RenewPanel`, `RecordCost`; admin → `AdminReview` (decision + placement
     map), `RecordPermitPanel` (permit number, revoke/refund, invoices), `ApplicantCard`
     (profile via the shared `people/ProfileForm`), `VesselCard`.
     **`RecordHistory` is ONE section for the correspondence, the activity and the email
@@ -545,7 +571,7 @@ Stripe's iframes — is NOT ours and needs no action.)*
 
 - Non-tenant-scoped (non-RLS) tables: `tenants`, `tenant_domains` (read before a tenant exists),
   **`identities`** (the global account), **`auth_handoff_tokens`** + **`identity_auth_tokens`**,
-  `platform_audit_log`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
+  `platform_audit_log`, and the global identity-owned `documents` + `insurance_extractions`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
   cross-tenant `users` read (the apex chooser) goes through the SECURITY DEFINER
   `identity_memberships()` function (the app role is NOBYPASSRLS). See **Auth (built)**.
 - `users` is **tenant-scoped (RLS) AND identity-linked** — a per-municipality membership
@@ -614,6 +640,11 @@ The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gat
 unscoped SELECT returns only the current tenant's rows; `WITH CHECK` rejects
 cross-tenant writes. Keep it green.
 
+**Web tests under Node 26:** Node 26 defines its own global `localStorage`/`sessionStorage`,
+which are undefined unless Node starts with `--localstorage-file`. Vitest does not copy jsdom's
+storage over a global that exists, so `src/test/setup.ts` puts jsdom's storage back. Node prints
+an `ExperimentalWarning` about it on each worker; the warning is harmless.
+
 ## Auth (built — unified cross-municipality identity)
 
 Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque host-scoped cookie)
@@ -649,7 +680,7 @@ Key mechanics (`backend/internal/auth`):
   host-scoped session, `GET /auth/known-municipalities` (public chooser empty-state directory).
   The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
-- Guards: `RequireAuth`, `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
+- Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
   `RequireSuperAdmin` (`IsPlatformAdmin`, any host). Authorization is server-side on every route.
   The web guards (`web/src/auth/guards.tsx`) redirect an unauthenticated visitor to
   **`/login?next=<intended path>`**; `Login` returns them there after sign-in (`safeNext` rejects
@@ -775,6 +806,73 @@ later platform-console deliverable.)
 ## Geospatial / maps (built)
 
 PostGIS spatial domain + interactive maps.
+
+### One harbor map (built; spec `docs/superpowers/specs/2026-10-23-one-harbor-map-design.md`)
+
+**ONE component, `HarborMap` (`web/src/map/HarborMap.tsx`), draws every map in the app**, so the
+same harbor looks and behaves the same on every page: the harbor page, Apply, Issue a permit,
+What's available, the inventory page, the record's placement map and its locator, the harbor
+editor, the inventory shape editor, the area permit editor and the apex `LocationPicker`. A page
+turns features on with props and never adds a source, a layer, a marker or a control itself.
+
+- **Props:** `brand`, `size`, `height`, `layers` (`"none"` = no harbor data, with `start`),
+  `data` (from `useMapData()`; the map waits for it), `focus`, `admin`, `places` / `selectedId` /
+  `onSelect` (choose an existing place), `onPick` (place something new; crosshair cursor),
+  `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `onViewChange`,
+  `onReady`, `children` (overlays), `label`.
+- **Sizes:** `full` fills its positioned parent and the layer panel starts open (folded on a
+  phone); `panel` is an embedded rounded box (320 px; `height` changes it) and the panel starts
+  folded; `thumb` (240 px) cannot be moved or clicked and has no navigation control.
+- **The raster rule:** a map that draws the depth or sonar raster also draws its switch (the layer
+  panel), the depth legend and the depth readout. `thumb` has no panel, so it draws the vector
+  layers only (`renderHarborLayers(…, {rasters: false})`).
+- **One click order** (`clickTarget.ts`, pure, tested): an inventory unit dot, then a group marker
+  (not while placing), then a place's area, then placing (`onPick`: a mooring, else the point; a
+  survey block only shows its card), then the pop-up (a mooring, then a block; none on a drawing
+  page), then the depth at that point (the touch way to read depth). A place's dot is a button.
+- **Every map shows the attribution** (compact on `panel` and `thumb`); the OpenStreetMap license
+  requires it.
+- **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
+  **`useBaseMap`** — the ONLY `new maplibregl.Map`; it creates the map once (the first time its
+  start view is known), adds the navigation control (interactive maps only), the satellite toggle
+  and the attribution, and removes the map on unmount; only `HarborMap` uses it. `ready` turns
+  true on `style.load`, NOT `load`: `load` waits for every first basemap tile, and one stalled
+  tile (OpenStreetMap throttling) kept the harbor from ever drawing.
+  **`startView(settings, focus?)`** (pure, tested) — the focus point, else the harbor's center,
+  else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), at least `FOCUS_ZOOM`
+  (15) with a focus point. **`harborLayers.ts`** — `renderHarborLayers(map, data, brand,
+  {rasters})` and the pop-up HTML helpers. **`useLayerPanel`** — mounts `addLayerToggles` with
+  `startOpen`, refreshes it on new data or a new viewer, reports Depth on/off for the legend.
+  **`useMapPin`** — the ONE pin (`MapPin {lng, lat, radiusM?, valid?, draggable?}`, source
+  `pin-circle`): green / red / brand (`recolorMarker` repaints the marker in place: MapLibre 5
+  carries the color on a `<g fill>`, so the old `path[fill]` recolor never changed the pin);
+  while dragged the circle redraws every frame and `onPinMove`
+  is called throttled (120 ms), then once with the exact position on drop. **`usePlaces`** — the
+  place dots, count pills and areas (the `Place` type). **`useDepthProbe`** — reads
+  `GET /map/depth-at` itself (throttled, latest wins). **`DepthOverlays.tsx`** — `DepthReadout`,
+  `DepthLegend`. **`useMapData()`** — the ONE source of map data: callers mounted at the same
+  time share one `GET /map`, `refetch()` / `refetchMapData()` updates every caller, and the data
+  is dropped when the last caller unmounts (the admin still gets the admin read: the server
+  decides by the session).
+- **Drawing:** `useMapEditor` is the ONE drawing controller (see "Reusable map editor" below). A
+  drawing page renders `<HarborMap onReady={m.onReady} …/>` with `m = useEditorMap()`
+  (`map/useEditorMap.ts`) and passes `m.mapRef` / `m.ready` to `useMapEditor`; `onReady` is the
+  ONLY way out to MapLibre. `useMapEditor` has `clear()` and a per-feature `keepOnlyLatest` for
+  a draft the page saves with its own form (a finished shape stays and removes every earlier
+  shape; each drag of the edited shape reports at once through `onUpdate`) — the area permit
+  editor uses it and draws the harbor under the area.
+- **Tests:** `map/HarborMap.test.tsx` (sizes, the raster rule, the attribution, the fixed pin,
+  the click order), `map/clickTarget.test.ts`, `map/startView.test.ts`, `map/useMapData.test.tsx`,
+  `map/useMapPin.test.tsx`, `map/useMapEditor.test.tsx` (a fake Terra Draw).
+  `test/maplibreMock.ts` is the ONE fake of maplibre-gl
+  (`vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule)`);
+  it records each map's options, controls, sources, layers and handlers, the markers and the
+  pop-ups. **The guard `map/oneMap.test.ts`** reads every source file and fails on
+  `new maplibregl.Map` outside `useBaseMap.ts`, `useBaseMap` used outside `HarborMap.tsx`, a
+  runtime maplibre-gl import outside `map/` (`import type` is fine), or a terra-draw import
+  outside `useMapEditor.ts`. The test server answers `/map` with 404 by default, so a page test
+  that does not look at a map never mounts one. The MapLibre rendering itself stays the jsdom
+  carve-out (convention #17).
 
 - **Tables** (tenant-scoped, RLS forced, GiST-indexed, SRID 4326): `harbor_settings`
   (per-tenant: default reserved radius, **`mooring_swing_allowance_m`** [swing-circle allowance,
@@ -972,7 +1070,7 @@ PostGIS spatial domain + interactive maps.
   (a `SonarTileHasContent` EXISTS guard); apex/no-survey → 404/204. Tiles are memoized in the shared
   **`tileCache`** (key generalized to **`tenantID|layer|z|x|y`** so depth + sonar coexist), cleared
   per-tenant on sonar ingest/delete. `GET /map` `settings` carries **`hasSonarSurvey`** (bool; drives
-  the toggle). **Web:** `MapView.addSonarRaster` adds a MapLibre raster source `sonar-tiles` + layer
+  the toggle). **Web:** `addSonarRaster` (`map/harborLayers.ts`) adds a MapLibre raster source `sonar-tiles` + layer
   `sonar-raster` at the **very bottom** (below `depth-raster` + all vectors, `raster-opacity 0.85`);
   a **"Sonar"** layer-toggle group (`layerToggles.ts`, present when `hasSonarSurvey`, persisted
   per-browser like the others, slate `fill` swatch — **off-able**, all-visible by default); the
@@ -1059,8 +1157,8 @@ PostGIS spatial domain + interactive maps.
   in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
   (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings.
-- **Depth raster + survey layer toggles + legend (`map/MapView.tsx`):** when
-  `settings.hasDepthSurvey`, `applyData` adds a MapLibre raster source `depth-tiles`
+- **Depth raster + survey layer toggles + legend (`map/harborLayers.ts`, `map/HarborMap.tsx`):** when
+  `settings.hasDepthSurvey`, `renderHarborLayers` adds a MapLibre raster source `depth-tiles`
   (pointing at `${origin}/api/v1/map/depth-tiles/{z}/{x}/{y}.png`, `tileSize:256`) +
   layer `depth-raster` (`raster-opacity:0.6`) inserted **below** the lowest vector overlay
   via `beforeId` (`addDepthRaster`) so harbor/restricted/mooring markers stay on top;
@@ -1074,7 +1172,7 @@ PostGIS spatial domain + interactive maps.
   `harbor.mapLayerVisibility`, default-visible when unset, per-origin so each tenant subdomain
   is naturally scoped): the control restores saved visibility at mount (applying it to the
   layers + seeding the depth legend via `onDepthToggle`, so a persisted "depth off" survives a
-  refresh — MapView no longer separately seeds `depthOn`) and re-saves on every toggle. The
+  refresh) and re-saves on every toggle. `HarborMap` mounts it through `useLayerPanel`. The
   **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp
   (the 6 `DEPTH_RAMP` palette-B stops / `depthRampGradient` in `featureStyles.ts`, matching the Go
   compositor's `depthPalette`) with **band ticks** at the 10% / 95% spectrum boundaries labeled by
@@ -1111,8 +1209,9 @@ PostGIS spatial domain + interactive maps.
   parameterized per feature by an `EditableFeature` config (`{ kind, geometry: "polygon"|"point",
   onCreate, onUpdate }`) — the page passes closures that carry the feature-specific PUT/POST
   payload; the hook stays geometry-only. Exposed API: `startDraw(kind)`, `startEdit(kind, id,
-  geom)`, `exitEdit()`, `saveDragged()`, `applyCoordText()`, `coordText`/`setCoordText`, and the
-  current edit `target`. **All four features edit through it:** harbors, restricted areas, and
+  geom)`, `exitEdit()`, `clear()`, `saveDragged()`, `applyCoordText()`,
+  `coordText`/`setCoordText`, and the current edit `target`; a feature with `keepOnlyLatest`
+  is a draft (see "One harbor map"). It is the ONLY Terra Draw in the app (the guard test). **All four features edit through it:** harbors, restricted areas, and
   mooring fields are polygons (the full gesture set + a lat/long textarea Card); **moorings** edit
   as a **draggable point + a sidebar form** (status / reserved-radius / label, saved together in
   one `PUT /admin/moorings/{id}`; the holder is shown read-only — assigning a mooring to someone is
@@ -1128,7 +1227,7 @@ PostGIS spatial domain + interactive maps.
   `#2563eb`, `inactive` slate `#94a3b8`, **plus the expiration statuses (slice 3b)**:
   `expired_reserved` orange `#f97316` (held in the renewal grace — public), `expired` muted gray
   `#9ca3af`, `removed` darker gray `#6b7280`, `derelict` dark red/brown `#7c2d12`, and `default`
-  slate `#64748b` for an absent status, e.g. under the `fully_hidden` ownership policy). `MapView`'s
+  slate `#64748b` for an absent status, e.g. under the `fully_hidden` ownership policy). `harborLayers`'s
   `moorings-pt` paints `circle-color` via
   a `["match", ["get","status"], …]` over those colors (white stroke; radius 7); the faint
   reserved-radius **swing circles stay brand-colored** (status-independent), but carry the
@@ -1173,7 +1272,7 @@ PostGIS spatial domain + interactive maps.
   expiration feature** (slices 2a/2b/3a/3b).
 - **Color/border live once** in `web/src/map/featureStyles.ts` (`FEATURE_STYLES` — restricted
   red, mooring-field green dashed, + the select-mode handle styling; `MOORING_STATUS_COLORS` for
-  the status-coded mooring dots), shared by `useMapEditor` AND `MapView.renderHarborLayers` (the
+  the status-coded mooring dots), shared by `useMapEditor` AND `harborLayers.renderHarborLayers` (the
   per-tenant `brand` for harbor/approved-waters stays a parameter, not in the config). Pure
   geom↔text helpers are `web/src/map/geomText.ts` (`firstRing`/`ringToText`/`parseRingText`/
   `pointToText`/`parsePointText`, **unit-tested**). The MapLibre/Terra Draw orchestration is
@@ -1836,42 +1935,27 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
 - **Web:** the map's **"Get a mooring"** activates apply mode — click inside a **green mooring
   field** to place a new mooring at a validated `point`, or click an existing mooring to
   `claim_existing` it (the old `claim_box` kind was collapsed into `point` in migration 0030;
-  the contract no longer carries `claimBoxId`). **Swing-circle apply (built):** the public map
+  the contract no longer carries `claimBoxId`). **Swing-circle apply (built):** every harbor map
   renders **every existing mooring's faint swing circle** (a `mooring-circles` Turf-polygon layer
-  beneath `moorings-pt` in `MapView.applyData`, sized by each mooring's `reservedRadiusM ??
-  defaultReservedRadiusM`) so the field looks "full of boats." For a `point` pick the placed dot is
-  a **draggable candidate marker + live swing circle** (owned by `MapView` via `candidate` /
-  `onCandidateMove` props — created in an effect separate from the create-once map effect, handlers
-  read through refs so the map is never recreated). `Harbor`'s `validatePoint` posts
-  `/moorings/validate` with the picked `vesselId`; the circle is sized by the server-returned
-  `radiusM` (source of truth; a local `loaFt×0.3048+5` preview shows instantly before the response)
-  and **recolors green/red** from the two-sided `valid`. `ApplyPanel` shows a **vessel picker**
-  (`GET /vessels/mine`) for logged-in boaters — selecting a vessel drives the radius and submits
-  `vesselId` (the server snapshots the vessel + sizes R_c); **anonymous applicants keep the
-  free-text vessel fields** (name/type/LOA, no `vesselId`) so anonymous apply is unchanged. The HM
-  **`PermitRecord`** proposed pin gains the **same swing circle** (sized from the
-  application's `vessel.loaFt` + `settings.mooringSwingAllowanceM`, recolored by validity); the
-  admin **harbor-settings** panel (`AdminHarbor`) has a **"Swing allowance (m)"** input that
-  round-trips `mooringSwingAllowanceM` through `PUT /admin/harbor/settings`. Circle geometry is a
-  pure `web/src/lib/circle.ts` `circlePolygon(lng,lat,radiusM)` (`@turf/turf`, unit-tested); the
-  MapLibre drag itself is the jsdom carve-out (manual smoke), the vessel-picker + validate
-  round-trip are MSW-tested (`ApplyPanel.test.tsx`). **Deliberate-placement UX (built):** in apply
-  mode (`onPick` set) the map canvas shows a **crosshair cursor** (not the pan hand), and entering
-  apply mode **auto-drops the draggable pin at the map center** (`MapView` calls `onPick` with
-  `map.getCenter()` — no discrete click step; clicking elsewhere still moves it). **Dragging is
-  live:** the marker's `drag` handler redraws the swing circle locally every frame
-  (`circlePolygon` + the last `radiusM`) and emits a **throttled** (`web/src/lib/throttle.ts`
-  `trailingThrottle`, 120 ms) `onCandidateMove` so validity/radius/depth re-validate continuously;
-  a `draggingRef` guard stops the prop-driven `setLngLat` from fighting the pointer mid-drag, and
-  `dragend` emits the final exact position. The cursor + auto-drop effects depend on a
-  render-visible `ready` state (set on map `load`) so they fire even when the page mounts already
-  in apply mode (the `/apply` mooring deep-link). A **live depth-on-hover readout** (`DepthReadout`,
-  top-center) shows the surveyed depth under the pointer whenever `settings.hasDepthSurvey` —
-  `MapView` throttles `mousemove`, probes `GET /map/depth-at` via the `depthProbe` prop (latest-wins
-  via a sequence ref; `Harbor`'s probe catches failures → null), and renders `formatDepth` in the
-  per-municipality unit; "No depth data" off-coverage. The throttles are `cancel()`-ed on
-  teardown. (MapLibre cursor/drag/hover wiring is the jsdom carve-out; `trailingThrottle` is
-  unit-tested and the `DepthReadout`/`DepthLegend` rendering is RTL-tested.) `/applications`
+  beneath `moorings-pt`, drawn by `renderHarborLayers`, sized by each mooring's `reservedRadiusM ??
+  defaultReservedRadiusM`) so the field looks "full of boats." A new mooring is **the one pin**
+  (`HarborMap`'s `pin` + `onPinMove`, `useMapPin`): a draggable marker + live swing circle,
+  sized by the server-returned `radiusM` (a local `loaFt×0.3048+5` preview shows before the
+  response) and **recolored green/red** from the two-sided `valid`. The HM **`PermitRecord`**
+  proposed pin (`AdminReview`) is the same pin, sized from the application's `vessel.loaFt` +
+  `settings.mooringSwingAllowanceM`. The admin **harbor-settings** panel (`AdminHarbor`) has a
+  **"Swing allowance"** input that round-trips `mooringSwingAllowanceM` through
+  `PUT /admin/harbor/settings`. Circle geometry is a pure `web/src/lib/circle.ts`
+  `circlePolygon(lng,lat,radiusM)` (`@turf/turf`, unit-tested). **Placing:** with `onPick` set the
+  canvas shows a **crosshair cursor**; **dragging is live**: the circle redraws every frame and
+  `onPinMove` is called throttled (`web/src/lib/throttle.ts` `trailingThrottle`, 120 ms) so
+  validity/radius/depth re-check continuously, then once more with the exact position on drop.
+  A **live depth readout** (`DepthReadout`, top-center) shows the surveyed depth under the
+  pointer whenever `settings.hasDepthSurvey`: `useDepthProbe` throttles `mousemove` and reads
+  `GET /map/depth-at` itself (latest wins; a failure → null), and a tap or a pin drag reads it
+  too; "No depth data" off-coverage. (MapLibre cursor/drag/hover wiring is the jsdom carve-out;
+  `trailingThrottle` is unit-tested and the `DepthReadout`/`DepthLegend` rendering is
+  RTL-tested in `map/HarborMap.test.tsx`.) `/applications`
   (`pages/MyApplications.tsx`, the boater's **single lifecycle view "My permits & applications"** —
   ONE place to follow a permit from apply → review/Q&A → fees → granted → expired/revoked. It fetches
   `GET /applications/mine` + `GET /permits/mine` + `GET /charges/mine` and renders, top to bottom:
@@ -1951,7 +2035,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `hostMap`): with a mooring permit chosen, the big map is the picker — click a green mooring to
   claim it (a taken one flashes why), click the water to place a new one (draggable pin + swing
   circle, green/red). The old card-list Apply page, the "Get a mooring" apply mode, `ApplyPanel`
-  and MapView's auto-dropped pin are gone. Tests: `pages/Apply.test.tsx`,
+  and the old harbor page's auto-dropped pin are gone. Tests: `pages/Apply.test.tsx`,
   `pages/Harbor.test.tsx`, the public quote in `issue_e2e_test.go`.
 
 ## Issue a permit in person (built; `internal/applications/issue.go`, `web/src/issue/`)
@@ -1989,19 +2073,20 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
   Refusals are `ErrorResponse` with the `field` (convention #9): permit number used (409),
   missing number / customer / payment method / boat (400), type full, spot or mooring taken (409),
   placement (422).
-- **Where it goes — the ONE location picker, `web/src/map/PlacePicker.tsx`.** An embedded MapLibre
-  map drawn over the harbor's own layers, for anything with a specific location: `places` +
-  `onSelect` picks an existing one (a mooring, a dock spot, a kayak-rack slot; taken ones gray),
-  and `allowNew` + `onNewPoint` places a NEW one (click, drag the pin; with `radiusM` it draws the
-  swing circle colored by `valid`). The issue page uses it for a mooring (**Existing mooring** —
-  list + map, in sync — or **New location**, validated live by `POST /moorings/validate`). An
-  inventory type uses the shared `InventoryBrowser` (`mode="admin"`, which draws through
-  `PlacePicker`) and sends `IssueRequest.inventoryUnitId`; a taken unit → 409 `field:
-  inventoryUnitId`. `IssueRequest.point` issues a NEW mooring there: `Submit` runs the
-  `point` kind (validated like an application: inside a mooring field → else **422** with the
-  reason), and the grant creates the mooring, assigned and named by the permit number.
-  `PlacePicker` also draws polygons and count pills (a group's open count), and takes
-  `selectable` and `center`. Extend THIS component for any future location choice; do not write another map picker.
+- **Where it goes — the ONE harbor map, `web/src/map/HarborMap.tsx`** (`size="panel"`, see
+  "One harbor map"), drawn over the harbor's own layers, for anything with a specific location:
+  `places` + `onSelect` picks an existing one (a mooring, a dock spot, a kayak-rack slot; taken
+  ones gray; a place may carry a polygon or a count pill), and `onPick` + `pin` places a NEW one
+  (click, drag the pin; with `radiusM` it draws the swing circle colored by `valid`, checked
+  while dragged). The issue page uses it for a mooring (**Existing mooring** — list + map, in
+  sync — or **New location**, validated live by `POST /moorings/validate`; a click on an
+  available mooring while placing chooses that mooring). An inventory type uses the shared
+  `InventoryBrowser` (`mode="admin"`, which draws through `HarborMap`) and sends
+  `IssueRequest.inventoryUnitId`; a taken unit → 409 `field: inventoryUnitId`.
+  `IssueRequest.point` issues a NEW mooring there: `Submit` runs the `point` kind (validated
+  like an application: inside a mooring field → else **422** with the reason), and the grant
+  creates the mooring, assigned and named by the permit number. Extend `HarborMap` for any
+  future location choice; do not write another map.
 - **A welcome email, for anyone with no password yet** (new here, or signed up and never
   claimed — `customerUnclaimed`): ONE email instead of the granted and invoice emails, whose
   links would stop at a sign-in page they cannot pass (`AssignOpts.SkipStatusEmail` +
@@ -2101,11 +2186,12 @@ creation (`internal/platform`).
 - **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
   list + create + sign-out) and `pages/Municipality.tsx` (`/admin/municipalities/{slug}`,
   branding + **harbor location** + domains + admins; fetched by slug). Both screens use the
-  reusable `map/LocationPicker.tsx` (a center-pin MapLibre map → center+zoom). **Apex root
+  reusable `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
+  center+zoom). **Apex root
   behavior:** logged-out → the marketing `Landing`; a signed-in super-admin is redirected to
   `/admin/municipalities` (see `Root` in `App.tsx`). Tenant hosts' root is unchanged (map).
-- **MapLibre maps are created ONCE** (in `MapView`, `AdminHarbor`, `LocationPicker`): the
-  create-effect is keyed on data-readiness, not on `data`, and handlers read live values via
+- **MapLibre maps are created ONCE** (`map/useBaseMap.ts`, used only by `HarborMap`): the map is
+  created the first time its start view is known, never again, and handlers read live values via
   refs — recreating a map on every edit/refetch reset the view to its start position.
 - **Reachability is operational:** the console records `tenant_domains`; serving a new host
   still needs DNS + a Railway custom domain (in dev, a `*.localhost` host).
@@ -2369,8 +2455,9 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
 - **Web (tenant admin):** `pages/AdminPermitTypes.tsx` (`/admin/permit-types`, `RequireAdmin`)
   — list + a full builder: identity/price/GL/active, frequency, a **custom-fields editor**
   (add/remove/reorder; label, type, required, dropdown options), and a **spatial-mode**
-  selector. The `area` map uses `map/PermitMapEditor.tsx` (MapLibre + Terra Draw: one marker or
-  zone; its spots mode is gone). An `inventory` type shows **"Places from inventory"**: the
+  selector. The `area` map uses `map/PermitMapEditor.tsx` (one marker or zone over the harbor,
+  drawn with the shared `useMapEditor` and `keepOnlyLatest`; it reads the shared
+  `useMapData()`; its spots mode is gone). An `inventory` type shows **"Places from inventory"**: the
   **Sells from** checkbox tree (`inventory/InventoryTreePicker.tsx`; a node under a checked node
   shows checked + locked). Unchecking a saved node that holds permits warns that those permits
   stay valid and new sales stop; a saved id whose node no longer exists is listed with
@@ -2630,7 +2717,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   it); a 409 shows under the field.
 - **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
   **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a
-  trait filter row, and a `PlacePicker` map; `mode public|apply|admin`) — the ONE browser, used by
+  trait filter row, and a `HarborMap` panel; `mode public|apply|admin`) — the ONE browser, used by
   `/available`, Apply and Issue a permit. **`/available`** (`pages/Available.tsx`, "What's
   available", resident bar) — permit-type chips + the browser; "Apply for this" →
   `/apply/{slug}?unit={id}`. **Apply** (`PermitChoice`) preselects `?unit=` and says so when the
@@ -2650,14 +2737,14 @@ inventory; they keep their own model (see "Geospatial / maps").
   (`inventoryLayerFilters`: `["!", ["in", ["get","rootId"], ["literal", hidden]]]`, combined with
   `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`). Every tree is on by
   default for everyone, admins included; each choice is saved per browser as `inventory:<rootId>`
-  in `layerPrefs` (a saved choice wins). MapView re-applies the filters from the saved choices on
+  in `layerPrefs` (a saved choice wins). `renderHarborLayers` re-applies the filters from the saved choices on
   every data change (`hiddenInventoryRoots`), and the panel re-applies its own on `refresh`. **Picking on the
   map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
   `inventory-units-pt`, green open / red taken, from zoom 16; the code label from zoom 17;
   `unitTitle` in `tree.ts` = the code, else the name). A group whose units ALL have points hides
   its marker from zoom 16 (`pointed`, from `pointedNodes`: one pass over the units with a parent
   index, linear in the units — the public map must not freeze on a 5000-unit tree; + a zoom filter); any other group keeps it. Each feature
-  carries `typeIds` (comma-joined; MapLibre returns arrays as text — `parseTypeIds`). MapView
+  carries `typeIds` (comma-joined; MapLibre returns arrays as text — `parseTypeIds`). `HarborMap`
   calls `onInventoryGroupClick(nodeId, typeIds)` / `onInventoryUnitClick(unitId, typeIds,
   status)`. `Harbor` opens the side box's form through `usePermitChoice.choose(typeId,
   {levelId|unitId})` (the browser remounts on `focus.seq` and opens at `initialLevelId`); two
@@ -2666,7 +2753,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   unit; `focus.seq` grows only when the type, level or unit changes (a repeat click keeps the
   filter). **While a mooring is being placed, the inventory layers do not answer** (no click,
   no pointer cursor), and `choose` to another type clears the mooring state. Test:
-  `pages/Harbor.inventory.test.tsx` (MapView stubbed). **Admin:**
+  `pages/Harbor.inventory.test.tsx` (HarborMap stubbed). **Admin:**
   `/admin/inventory` (`AdminInventory.tsx`, "Inventory", Setup) lists the trees;
   `/admin/inventory/:slug` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
   a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,
@@ -2675,6 +2762,26 @@ inventory; they keep their own model (see "Geospatial / maps").
   link for a taken unit; retiring a held unit warns first) and `InventoryTraitsEditor`; API
   helpers in `inventory/admin.ts`. The permit-type builder's **Sells from** tree is
   `InventoryTreePicker` (see "Permit types").
+- **Shared GPS + the missing-GPS flag (migration 0089, `shares_location`).** A node's
+  **effective GPS** is its own point, else the point of the nearest ancestor group whose
+  `inventory_nodes.shares_location` flag is on and that has its own point. The flag is a flag,
+  never a copy: the places beneath keep no point of their own, so moving the group's point moves
+  them with it, and a place with its own point overrides. A kayak rack (a group) places one
+  point and shares it with its spots; a floating dock leaves sharing off and each slip keeps its
+  own point. `UpdateInventoryNode` COALESCE-sets `shares_location`; `UpdateNode` allows turning
+  it **on** only for a **group that has its own geom** (else 400, field `sharesLocation`); it
+  rides the existing `inventory.node.update` audit (no new feed kind). `ListInventoryNodes`
+  selects it; the `Node`/`InventoryNode` contract carries `sharesLocation`. **Web:** the pure
+  `effectiveGps`/`gpsMissing`/`canShareLocation`/`gpsText` helpers (`inventory/tree.ts`); a small
+  amber **"GPS missing"** button on a tree row with no effective GPS (a **unit** nags when it has
+  no effective point; a **group** nags only when it has no own point, inherits none, **and** no
+  place beneath it is placed — so a dock whose slips are all placed never nags); the kebab
+  **"Spots inherit this location's GPS"** / **"Stop sharing GPS"** on a group that has its own
+  point (`InventoryNodeActions`); and the effective coordinates near the map in the detail pane
+  (`InventoryNodePanel` → `GpsLine`, e.g. `42.0506, -70.1831 (inherited from Washington Ave)`).
+  Spec: `docs/superpowers/specs/2026-10-23-inventory-gps-inheritance-design.md`. Tests:
+  `db/migrate_inventory_shares_location_test.go`, the share rule in `inventory/*_test.go`, web
+  `inventory/tree.test.ts` + the badge/toggle cases in `pages/AdminInventory.test.tsx`.
 - **Known limits:** the builder's Move is same-tree only (the API allows a move to another
   root); the builder map draws only the shape being edited, not the other nodes' shapes; the web
   suite under heavy parallel load runs 10–25× slower than alone (convention #17's wait budget
@@ -2729,7 +2836,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
     "intelligent expand" (effective-visible/required are pure functions of `(field, commercial)`).
   - `insurance_policies` — **GLOBAL, reusable**, identity-scoped (a fleet's business policy entered
     once, linked by many vessels): `identity_id, insured_name, provider, policy_number,
-    effective_date, expiry_date` (migration 0053 dropped `tenant_id`/`user_id`/RLS).
+    effective_date, expiry_date` (migration 0053 dropped `tenant_id`/`user_id`/RLS) + the 0087 certificate and coverage columns (see "Insurance certificate reading").
   - `vessels` — **GLOBAL**, identity-owned: `identity_id, origin_tenant_id, vessel_type_id,
     vessel_type_name, vessel_type_slug, name, length_ft (CHECK > 0), commercial,
     insurance_policy_id (FK, ON DELETE SET NULL), field_values jsonb` (migration 0053 dropped
@@ -3181,7 +3288,7 @@ then it's **finalized** (locked).
   `DeleteDocumentOwned` (owner-scoped + `finalized_at IS NULL` guard, `:execrows`),
   `FinalizeDocuments` (lock by id-array), `ListDocumentsByOwner`, and **`DocumentReferencedInTenant`**
   (the HM usage-link: true iff the doc-id is a value — single or in a multi-file array — in any of
-  the tenant's `permit_applications`/`permits` `field_values`; RLS-scoped, no cross-tenant leak).
+  the tenant's `permit_applications`/`permits` `field_values`, OR is the certificate of a policy linked to a vessel used at the tenant [0087, see "Insurance certificate reading"]; RLS-scoped, no cross-tenant leak).
 - **Service (`internal/documents/service.go`):** `Upload` (25 MB cap → `ErrTooLarge`/413; content-type
   allowlist pdf/jpeg/png/heic/webp → `ErrUnsupported`/415; stages into the Store + inserts the row),
   `Open`/`Meta` (read), `Delete` (owner + not-finalized → `ErrFinalized`/409), `Finalize`,
@@ -4331,6 +4438,95 @@ decisions" override the text above them).
   privacy on both sides, a second municipality), `api/inbox_e2e_test.go`,
   `api/vessel_photos_e2e_test.go` (the system entry + its email, no announcement).
 
+## Insurance certificate reading (built; migration 0087, `internal/insurance`, `web/src/account/`)
+
+A boater uploads their certificate of insurance (a PDF, or a photo of the card) and the
+server reads the policy details with Claude into the policy form. The boater checks the
+values and saves. The certificate stays linked to the policy. Spec:
+`docs/superpowers/specs/2026-10-22-insurance-certificate-extraction-design.md`.
+
+- **Credentials follow Anthropic's current guidance, and the code holds no key.** The Go
+  client is built with no arguments (`anthropic.NewClient()` in `insurance.NewClaudeReader`);
+  the SDK reads `ANTHROPIC_API_KEY` (a **service account key** with an expiration, scoped to
+  one workspace — the identity-backed form Anthropic recommends for a shared workload) or the
+  Workload Identity Federation variables. Railway issues no workload identity token, so
+  production uses the key. `config.ClaudeConfigured()` only checks that one of the variables
+  is set; it never reads the value. No credential ⇒ `main.go` does not build the service, the
+  route answers **503** and `Me.features.insuranceExtraction` is false, so the web hides the
+  picker. `ANTHROPIC_MODEL` (default `claude-opus-5-5`) is the model: effort `low`,
+  `max_tokens` 4096, structured outputs (a strict JSON schema, every field nullable, the
+  `required` list sorted so the request is byte-stable), no beta header, no citations
+  (incompatible with the schema). The system prompt is frozen (no dates or ids) and tells the
+  model the document is data, which liability figure to copy (the P&I each-occurrence limit,
+  never hull value, medical, towing, spill or pollution liability), and to add warnings.
+- **Cost and limits.** At most the first **4 pages** go to the model (`pdfcpu`, stateless configuration, counts and
+  trims under a cooperative 10 s timeout — pdfcpu checks the context only on reads, so a hostile PDF can run longer; a panic inside it is recovered and the row finished as `failed`; the stored file is whole). One read is a few thousand input
+  tokens per page and a few hundred output tokens — a few cents (the live fixture test prints
+  the exact counts). **`insurance_extractions`** (global, identity-owned, non-RLS like
+  `documents`) holds one row per reading: `pending` → `ok` | `failed`, the model, tokens,
+  duration and a cut error text (never the answer). **The slot is reserved before the model
+  call:** `Service.reserve` runs one tx with `pg_advisory_xact_lock(hashtext(identity))`,
+  counts this person's rows in 24 h and 30 days and everyone's in 24 h, refuses with a
+  `*LimitError` (→ **429** `ErrorResponse`, field `file`, the sentence from `LimitMessage`),
+  else inserts the `pending` row; `finish` updates it afterwards under
+  `context.WithoutCancel` + 5 s, so a client that disconnects mid-call still pays its slot. A
+  crashed server can leave a `pending` row, which counts for 24 h (accepted). Limits: **5 per
+  person per day, 15 per 30 days, 200 per deployment per day** (`INSURANCE_EXTRACTION_DAILY_CAP`,
+  0 or less = none) — the deployment cap is the spending ceiling (a global advisory lock after the person lock makes it exact). A request refused before
+  the call (type, size, a limit) writes no row and stores no file.
+- **The route** `POST /insurance-policies/extract` is IN the OpenAPI spec (`extractInsurance`)
+  but **hand-mounted** (multipart) like `/admin/depth-survey`; a stub `ExtractInsurance`
+  satisfies the strict interface. `RequireTenant` + `RequireAuth`; the session is checked
+  before the 503. The handler buffers the `file` part (≤ 10 MB, `insurance.MaxUploadBytes`)
+  and passes only the bytes: **the service detects the type from the bytes**
+  (`http.DetectContentType`, plus `%PDF-` anywhere in the first 1 KB) — PDF, JPEG, PNG, WebP
+  — and ignores the browser's header; anything else → **415** "Use a PDF, JPEG or PNG."
+  (HEIC on purpose: the web's `accept` list makes an iPhone send JPEG). The file is stored
+  through `documents.Service.Upload` as the boater's document (deletable until finalized; an
+  abandoned or failed read leaves it, the owner's delete is the only cleanup). The answer is
+  **200 `InsuranceExtraction {documentId, readable, fields, notes}`**; a field that was not
+  found is OMITTED from the JSON (treat absent and null alike). A failed read (a PDF pdfcpu
+  cannot open, a timeout, an API error, a refusal, an answer cut at `max_tokens`, bad JSON,
+  "not a certificate") is `readable: false` with one note and the document kept — never a
+  500. `Normalize` (pure) trims, bounds to 200 runes, parses seven date prints to
+  `YYYY-MM-DD`, converts dollars to cents (≤ 1e12, else dropped with a note), adds the
+  reversed-dates and expired notes, and keeps at most 5 of the model's warnings. **Nothing is
+  saved by the read**: the boater's Save goes through the normal policy routes.
+- **Schema (0087).** `insurance_policies` gains `document_id` (→ `documents`, SET NULL),
+  `liability_limit_cents`, `vessel_name`, `hull_id`, `agent_name`, `agent_phone`,
+  `agent_email`; `InsurancePolicy`/`InsurancePolicyInput` and `PermitInsurance` carry them
+  (strings ≤ 200 characters, counted in runes, `policyFieldRefusal`). `documentId` must be a
+  document the caller owns (`policyInputRefusal` → 400 `field: documentId`; a DB error there
+  is a logged 500, never a user error); absent or null = no certificate. The harbormaster
+  opens a certificate through the document usage-link, which gained the branch "the
+  certificate of a policy linked to a vessel used at this municipality"
+  (`DocumentReferencedInTenant`); another municipality gets 404. The 0087 down refuses while
+  any extraction row exists.
+- **Web.** `PolicyForm` shows **"Fill from your insurance certificate"** (`CertificatePicker`)
+  only when `me.features.insuranceExtraction`; the file input is visually hidden with the
+  label "Choose your insurance certificate"; `readCertificate` (`account/certificate.ts`)
+  posts through the shared **`lib/postForm.ts`** (moved out of `vessels/uploadPhoto.ts`; a
+  network or JSON failure is `{ok:false, message}`, never a throw). The draft fills every
+  found input and tags it "From your certificate" until the person edits it; the notes are a
+  persistent list; the certificate shows as "Certificate: {file} · ✕" (✕ detaches without
+  deleting the upload); an existing policy's certificate is a "View certificate" link and the
+  button reads "Replace certificate". New inputs: liability limit (dollars, `step 0.01`),
+  vessel name, hull ID, agent name/phone/email. `InsuranceSummary`/`InsuranceCard` take a
+  REQUIRED `mode` and build the certificate link for the viewer's area
+  (`certificateUrl`: personal → `/api/v1/documents/{id}`, admin → `/api/v1/admin/documents/{id}`).
+- **Feed:** `insurance.certificate_read` (minor, `CategoryVessels`, `recordPersonal`, detail
+  `{documentId, readable}`); `insurance.added`/`updated` detail carries `documentId`.
+- **Tests:** `db/migrate_insurance_certificates_test.go`; `insurance/*_test.go` (normalizer,
+  the trim proving pages 1–4 are kept, limits, the Claude request against a fake HTTP server,
+  the service incl. 10 parallel calls → exactly 5 rows and a canceled request that still
+  finishes its row); `api/insurance_extract_e2e_test.go` (the fake reader: refusals, the
+  draft, a failed read, saving with the certificate, foreign/unknown `documentId` on POST and
+  PUT, the owner/admin/second-municipality document access, the limits, 401/403, the off
+  state); `api/policy_input_test.go`; web `account/PolicyForm.test.tsx`, the PersonPage
+  cases. **`insurance/live_test.go` runs only with `HARBOR_CLAUDE_LIVE_TEST=1`** and a
+  credential, reads the fixtures in `docs/superpowers/specs/fixtures/coi/` (real personal
+  data, in `.gitignore`: **never commit them**), and prints the token counts.
+
 ## Products and counter sales (built; migration 0082, `internal/sales`)
 
 A town sells more than permits: ice, bait, a pump-out, shower tokens, a day-dock fee. Staff
@@ -4499,6 +4695,71 @@ reader, no stock count and no sales tax.
     `pages/MyApplications.test.tsx`; `internal/webui` routeTable has `/admin/sell` +
     `/admin/products`.
 
+## Products sold online (built; migration 0088, `internal/sales/shop.go`, `web/src/permitform/`)
+
+A product the harbormaster marks **Sell online** shows under "What and where" beside the permits,
+on the harbor map's side box and on `/apply` (the shared `ApplyQuickForm`). A member pays now or
+puts it on their account; a guest pays now with only an email. Spec:
+`docs/superpowers/specs/2026-10-23-online-products-design.md`.
+
+- **The setting:** `products.online_sale` = `off` (default) | `members` (a signed-in member) |
+  `anyone` (anyone with an email). A product shows online only when it is ALSO active with a
+  usable GL code (the counter rule). `Product`/`ProductInput`/`ProductUpdate.onlineSale`; the
+  product form has a **Sell online** select and the list an **Online** badge.
+- **The shop read:** public **`GET /shop/products`** (tenant host, sign-in optional, apex 404) →
+  `[ShopProduct {id, name, unit, priceCents, buyers}]`. Never a GL code.
+- **The purchase is recorded first, then paid.** **`POST /shop/purchases {lines, settlement:
+  pay_now|account, email?}`** → 201 `PurchaseResult`. `sales.Service.RecordOnlinePurchase` runs
+  the counter sale's transaction core (`recordSaleTx`, shared with `RecordSale`; the feed write
+  stays with each caller): a `sales` row with settlement **`online`** (no seller) and an open
+  invoice (memo "Online purchase"), or `account` lines under the counter rules (allowed, within
+  the limit, the same 409 texts). A guest must give an email (400 `field: email`), may only pay
+  now (400 `field: settlement`), and may buy only `anyone` products (400 `lines[i].productId`,
+  "sign in to buy X" for a `members` one). The handler runs the cheap checks first, THEN mints
+  the guest's unclaimed membership (`auth.GetOrCreateMembershipCreated`; its `person.account_created`
+  row is written in its own tx by `RecordGuestAccount`, so a purchase refused later keeps it).
+  A signed-in identity with no membership here is auto-joined. Feed `sale.purchased_online`
+  (major, the resident as an explicit actor: `RecordActing` would name the system for a guest).
+- **A guest pays through a purchase token.** `purchase_tokens` (tenant-scoped, RLS; invoice,
+  holder, `token_hash`, `expires_at` = +2 h; the raw token lives only in the response and the
+  browser). The five holder payment routes — `GET /invoices/{id}`, `/payment-options`,
+  `POST /invoices/{id}/checkout`, `GET /checkout/status`, `POST /checkout/cancel` — sit in a
+  group under **`auth.RequireAuthOrPurchaseToken(store)`**: a session as before, else a live
+  **`X-Purchase-Token`** header puts a `PurchaseGrant {InvoiceID, HolderID, Email}` in the
+  context (401 `ErrorResponse` "This purchase expired. Start again." otherwise). The handlers
+  resolve the holder through ONE helper, `invoiceHolder(ctx, invoiceID)`: a grant acts for its
+  ONE invoice and answers **404** for any other; status and cancel check the grant's invoice
+  against the session's / the body's. Nothing else accepts the header. The web keeps the token
+  in `sessionStorage` (`auth/purchaseToken.ts`), sends it on those five routes from the api
+  client, and does not treat their 401 as a lost session.
+- **Abandoned purchases:** `SweepAbandonedPurchases` (every 10 min per tenant from `main.go`;
+  `ListAbandonedOnlinePurchases` + `InvoiceHasPendingCheckout`) voids an online purchase still
+  open after 2 hours with no payment made or clearing and no checkout pending, deletes its
+  tokens, feed `sale.purchase_abandoned` (minor, system). An account purchase is never swept.
+- **The receipt:** ONE email kind `purchase` (`applications/purchase_email.go`, pure
+  `purchaseEmailLines`): the lines, the total, "Paid by Visa •••• 4242" / the bank-clearing
+  line / "This is on your account…", **"Show this email to the harbormaster's staff to collect
+  your purchase."** and the invoice reference. An account purchase is emailed at once; a pay-now
+  purchase when its invoice becomes PAID (`finance.SetPurchaseNotifier` →
+  `SendPurchaseEmailForPayment`, called after the settlement commit and the card read, once per
+  flip; `GetOnlineSaleForPayment` answers only for a paid online purchase, so a permit fee or a
+  part-payment sends nothing). A holder with no password gets a claim link, untracked.
+- **Web:** `useShop` (the basket; pure `shopLines`/`shopTotal`/`purchaseBody`/`shopGap`),
+  `ShopSection` (`ProductsRow` under the permit chips via `PermitChoice.afterTypes` + `heading`
+  "Permits", `Basket` over the shared `sales/ProductQuantityList`, `PurchaseDone`). Picking a
+  product clears the permit and opens the basket; picking a permit clears the basket. Step 2
+  asks a guest for an email only. A member who may buy on account gets **Pay now · Put it on my
+  account** radios with their account line (`GET /me/account` now carries `accountAllowed` +
+  `limitCents`); the button says "Pay $10.00" or "Put $10.00 on my account". Pay opens the
+  `InvoicePayPanel` in place (`purchase` prop → the result adds "Show this to the harbormaster's
+  staff." + the reference and clears the token on dismiss). `/checkout/return` admits a guest
+  holding a token (`RequireAuth allowPurchaseToken`) and sends them home.
+- **Tests:** `db/migrate_online_products_test.go`, `sales/shop_test.go`,
+  `auth/purchase_token_test.go`, `applications/purchase_email_test.go`,
+  `api/shop_e2e_test.go` (the whole walk-through), the two kinds in `activity_feed_e2e_test.go`;
+  web `permitform/{Shop.test.tsx,useShop.test.ts}`, `auth/purchaseToken.test.ts`,
+  `sales/AdminProducts.test.tsx`, `pages/Harbor.test.tsx`.
+
 ## Payments page — one view of everything a person owes (built; `web/src/payments/`)
 
 A resident sees what they owe here in ONE place, whatever it is for: permit fees, counter
@@ -4620,7 +4881,7 @@ nothing.
    for `harbor-db`. The secrets are: `DATABASE_URL` (the Postgres superuser), `APP_DATABASE_URL`
    + `HARBOR_APP_DB_PASSWORD` (the `harbor_app` role), the bucket keys (`ACCESS_KEY_ID` /
    `SECRET_ACCESS_KEY` on `web`, `WAL_ARCHIVE_KEY` / `WAL_ARCHIVE_SECRET` on the production
-   `harbor-db`), `POSTMARK_API_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, `STRIPE_SECRET_KEY`,
+   `harbor-db`), `POSTMARK_API_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`,
    `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`. `STRIPE_PUBLISHABLE_KEY` is not secret.
 2. **Audit before you rotate** (read-only): the deployment list (who triggered each), the
    `web` deploy logs (`logRefusals` lines), the database (`pg_roles`, `identities WHERE
@@ -4654,6 +4915,8 @@ nothing.
    server still holds the old secret.
 6. **Stripe.** See "Rotating the Stripe secrets (runbook)" under Finance. Nothing here can be
    done from the CLI; it is the Dashboard.
+   **`ANTHROPIC_API_KEY`:** rotate it in the Claude Console. Create the new service account key, set it
+   on `web`, redeploy, then delete the old key.
 7. **One redeploy per environment** (`railway redeploy` or the MCP `redeploy`; it reuses the
    build). On 2026-10-22, while Railway was recovering from its incident, every redeploy of
    an OLDER build FAILED at `BUILD_IMAGE` with no log at all. What worked was a FRESH build:
@@ -4746,7 +5009,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `ca-certificates`** (NOT distroless-static): the async raster-ingest worker shells out to the
   **GDAL CLI** (`gdalinfo`/`gdal_translate`) to window the large sonar mosaic, so the runtime needs
   those binaries on PATH; `ca-certificates` replaces the CA bundle distroless provided (Postmark/S3
-  HTTPS). The Go binaries are static (`CGO_ENABLED=0`). Deploy config is
+  HTTPS). The builder image is **`golang:1.26-alpine`** (Go 1.26 is required by pdfcpu). The Go binaries are static (`CGO_ENABLED=0`). Deploy config is
   **Infrastructure as Code: `.railway/railway.ts`** (migrated from the deprecated
   `railway.json` on 2026-09-18; the `railway` npm package is a root devDep so
   `railway config plan` can evaluate it): a `partial = "web"` managing ONLY the `web`
@@ -4792,6 +5055,8 @@ slice adds its checklist entries there in the same change (convention #12 applie
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),
   **`EMAIL_ALLOWLIST`** (bounds who this deployment may email; EMPTY in production, REQUIRED
   on any public non-production deployment — see the allowlist under Auth → Email),
+  **`ANTHROPIC_API_KEY`** (a service account key; empty ⇒ certificate reading is off), `ANTHROPIC_MODEL`,
+  `INSURANCE_EXTRACTION_DAILY_CAP` (see "Insurance certificate reading"),
   **`ENVIRONMENT_BANNER`** (names this deployment in a red bar on every page; EMPTY in
   production. The server injects it as the first element in `<body>` (`webui.injectBanner`), a
   normal block that pushes the app down, and sets `--env-banner-h`, which `AppLayout` subtracts
@@ -4861,11 +5126,10 @@ slice adds its checklist entries there in the same change (convention #12 applie
 - ~~Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings, approved
   waters, authoritative validation.~~ **Done** — see "Geospatial / maps" above.
 - ~~Moorings UX (map view, ownership display, admin editor, apply flow).~~ **Done** —
-  see "Applications / lifecycle". The "Get a mooring" CTA is live (point /
-  claim-existing; the old claim-box kind was collapsed into point in migration 0030).
+  see "Applications / lifecycle". A person applies from the map's side box or from
+  `/apply` (point / claim-existing; the old claim-box kind was collapsed into point
+  in migration 0030). The old "Get a mooring" apply mode is gone.
 - ~~Application lifecycle state machine + review queue.~~ **Done** — see above.
-- Application lifecycle state machine (`submitted → under_review → approved →
-  granted`, with `rejected`/`withdrawn`) + admin review queue.
 - ~~**Permit-type builder** — the HM defines permit types (price, frequency, typed custom
   fields, spatial mode: none/area/spots — now none/area/inventory) by extending the catalog.~~ **Done** — see "Permit
   types (built)" above. Boater apply→grant, HM issue→permit instance, and folding moorings

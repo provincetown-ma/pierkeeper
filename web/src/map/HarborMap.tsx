@@ -1,0 +1,247 @@
+import { useEffect, useRef, type ReactNode } from "react";
+import maplibregl from "maplibre-gl";
+import { useBaseMap } from "./useBaseMap";
+import { startView, type StartView } from "./startView";
+import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML } from "./harborLayers";
+import { useLayerPanel } from "./useLayerPanel";
+import { useMapPin, type MapPin } from "./useMapPin";
+import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlaces";
+import { useDepthProbe } from "./useDepthProbe";
+import { clickTarget } from "./clickTarget";
+import { DepthReadout, DepthLegend } from "./DepthOverlays";
+import { depthUnitOf } from "../lib/depthUnits";
+import { parseTypeIds } from "../inventory/mapLayer";
+import type { MapData } from "./useMapData";
+
+export type { MapPin } from "./useMapPin";
+export type { Place } from "./usePlaces";
+
+// MapPick is what a page gets when a person clicks the map while placing (onPick): an existing
+// mooring, or a point in the water.
+export type MapPick =
+  | { kind: "mooring"; mooringId: string; status: string }
+  | { kind: "point"; lng: number; lat: number };
+
+export type HarborMapSize = "full" | "panel" | "thumb";
+
+export type HarborMapProps = {
+  brand: string;
+  // full: fills its positioned parent (the harbor page, the harbor editor); the layer panel
+  // starts open. panel: an embedded map in a form or a record, a rounded box `height` high
+  // (320 px); the layer panel starts folded. thumb: the small locator (240 px); it cannot be
+  // moved or clicked, and draws the vector layers only.
+  size: HarborMapSize;
+  height?: number;
+  // "none": no harbor data (the apex LocationPicker); `start` then says where it starts.
+  layers?: "harbor" | "none";
+  // The harbor (useMapData). Required for "harbor": the map waits for it.
+  data?: MapData | null;
+  // Where it starts (startView): this point, at FOCUS_ZOOM or closer.
+  focus?: { lng: number; lat: number } | null;
+  // An explicit start view, for a map with no harbor data (layers "none").
+  start?: StartView | null;
+  // The viewer manages this harbor: some layer groups start off.
+  admin?: boolean;
+  // Choose an existing place.
+  places?: Place[];
+  selectedId?: string;
+  onSelect?: (id: string) => void;
+  // Place something new: a mooring click, or a point in the water. Sets the crosshair cursor.
+  onPick?: (p: MapPick) => void;
+  // The one pin (and its swing circle).
+  pin?: MapPin | null;
+  onPinMove?: (lng: number, lat: number) => void;
+  // The inventory layers (the harbor page adds their data to `data`).
+  onInventoryGroupClick?: (nodeId: string, typeIds: string[]) => void;
+  onInventoryUnitClick?: (unitId: string, typeIds: string[], status: "open" | "taken") => void;
+  // Reports the view after each move (LocationPicker).
+  onViewChange?: (v: { lng: number; lat: number; zoom: number }) => void;
+  // The ONLY way out to MapLibre, and only to connect useMapEditor (a drawing page). A drawing
+  // page gets no information pop-ups: its clicks draw shapes.
+  onReady?: (map: maplibregl.Map) => void;
+  // Overlays drawn over the map (LocationPicker's center pin).
+  children?: ReactNode;
+  // A name for the map region (screen readers).
+  label?: string;
+};
+
+// HarborMap draws EVERY map in the app (docs/superpowers/specs/2026-10-23-one-harbor-map-design.md).
+// A page turns features on with props; a page never adds a source, a layer, a marker or a
+// control itself. It composes the map hooks: useBaseMap (create once), renderHarborLayers,
+// useLayerPanel, usePlaces, useMapPin and useDepthProbe, and owns the ONE click order
+// (clickTarget). Every callback is read through a ref, so a prop change never rebuilds the map.
+// The raster rule: a map that draws the depth or sonar raster also draws its switch (the layer
+// panel), the depth legend and the depth readout; a thumb has no panel, so it draws no raster.
+// MapLibre rendering is the jsdom carve-out (convention #17): tests use test/maplibreMock.ts.
+export function HarborMap(props: HarborMapProps) {
+  const { brand, size, layers = "harbor", data, focus, admin = false, children } = props;
+  const thumb = size === "thumb";
+  const interactive = !thumb;
+  const harbor = layers === "harbor";
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  // Where it starts (read once: the map is created once).
+  const start = harbor ? (data ? startView(data.settings, focus) : null) : (props.start ?? startView(null, focus));
+
+  const { mapRef, ready } = useBaseMap({ containerRef, start, interactive, compact: size !== "full" });
+
+  // The harbor, drawn again when the data changes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && ready && harbor && data) renderHarborLayers(map, data, brand, { rasters: !thumb });
+  }, [mapRef, ready, harbor, data, brand, thumb]);
+
+  const { depthOn } = useLayerPanel({ mapRef, ready, enabled: harbor && !thumb, data, brand, admin, startOpen: size === "full" });
+  const hasDepth = harbor && !thumb && data?.settings.hasDepthSurvey === true;
+  const { depthM, probe } = useDepthProbe({ mapRef, ready, enabled: hasDepth });
+
+  usePlaces({ mapRef, ready, places: interactive ? props.places : undefined, selectedId: props.selectedId, onSelect: props.onSelect, brand });
+  useMapPin({
+    mapRef,
+    ready,
+    pin: props.pin ? { ...props.pin, draggable: interactive && (props.pin.draggable ?? true) } : null,
+    brand,
+    onPinMove: props.onPinMove,
+    onDrag: probe,
+  });
+
+  // The callbacks, read by the map's handlers.
+  const propsRef = useRef(props);
+  propsRef.current = props;
+  const probeRef = useRef(probe);
+  probeRef.current = probe;
+
+  // The ONE click order (map/clickTarget.ts), and the pointer over a clickable inventory feature.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !interactive) return;
+    const onClick = (ev: maplibregl.MapMouseEvent) => {
+      const p = propsRef.current;
+      const ids = presentLayers(map, [...INVENTORY_CLICK_LAYERS, PLACE_AREA_LAYER, "moorings-pt", "mooring-blocks-pt"]);
+      const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
+      const find = (id: string) => hits.find((h) => h.layer.id === id);
+      const unit = find("inventory-units-pt");
+      const group = find("inventory-groups-pt");
+      const area = find(PLACE_AREA_LAYER);
+      const place = area ? (p.places ?? []).find((x) => x.id === area.properties?.id && isSelectable(x)) : undefined;
+      const mooring = find("moorings-pt");
+      const block = find("mooring-blocks-pt");
+      const target = clickTarget({
+        inventoryUnit: !!unit && !!p.onInventoryUnitClick,
+        inventoryGroup: !!group && !!p.onInventoryGroupClick,
+        place: !!place && !!p.onSelect,
+        mooring: !!mooring,
+        block: !!block,
+        picking: !!p.onPick,
+        drawing: !!p.onReady,
+      });
+      const popup = (html: string) => new maplibregl.Popup({ closeButton: true, maxWidth: "260px" }).setLngLat(ev.lngLat).setHTML(html).addTo(map);
+      switch (target) {
+        case "inventory-unit": {
+          const q = unit!.properties ?? {};
+          p.onInventoryUnitClick?.(String(q.id), parseTypeIds(q.typeIds), q.status === "open" ? "open" : "taken");
+          return;
+        }
+        case "inventory-group": {
+          const q = group!.properties ?? {};
+          p.onInventoryGroupClick?.(String(q.id), parseTypeIds(q.typeIds));
+          return;
+        }
+        case "place":
+          p.onSelect?.(place!.id);
+          return;
+        case "pick-mooring": {
+          const q = mooring!.properties ?? {};
+          p.onPick?.({ kind: "mooring", mooringId: String(q.id), status: String(q.status ?? "") });
+          return;
+        }
+        case "pick-point":
+          p.onPick?.({ kind: "point", lng: ev.lngLat.lng, lat: ev.lngLat.lat });
+          // A tap places the pin and reads the depth there (a phone has no hover).
+          probeRef.current(ev.lngLat.lng, ev.lngLat.lat);
+          return;
+        case "popup-mooring":
+          popup(mooringPopupHTML(mooring!.properties ?? {}));
+          return;
+        case "popup-block":
+          popup(blockPopupHTML(block!.properties ?? {}));
+          return;
+        case "depth":
+          probeRef.current(ev.lngLat.lng, ev.lngLat.lat);
+      }
+    };
+    map.on("click", onClick);
+    // A pointer over an inventory dot or group marker says it can be clicked. MapLibre checks
+    // the layers when the event fires, so this works for layers added later. While placing a
+    // mooring the crosshair stays.
+    const enter = () => {
+      if (!propsRef.current.onPick) map.getCanvas().style.cursor = "pointer";
+    };
+    const leave = () => {
+      map.getCanvas().style.cursor = propsRef.current.onPick ? "crosshair" : "";
+    };
+    for (const id of INVENTORY_CLICK_LAYERS) {
+      map.on("mouseenter", id, enter);
+      map.on("mouseleave", id, leave);
+    }
+    const moved = () => {
+      const c = map.getCenter();
+      propsRef.current.onViewChange?.({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
+    };
+    map.on("moveend", moved);
+    return () => {
+      map.off("click", onClick);
+      map.off("moveend", moved);
+      for (const id of INVENTORY_CLICK_LAYERS) {
+        map.off("mouseenter", id, enter);
+        map.off("mouseleave", id, leave);
+      }
+    };
+  }, [mapRef, ready, interactive]);
+
+  // Placing reads as "placing": a crosshair instead of the pan hand.
+  const picking = interactive && !!props.onPick;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    map.getCanvas().style.cursor = picking ? "crosshair" : "";
+  }, [mapRef, ready, picking]);
+
+  // Hand the map to a drawing page, once.
+  const handedRef = useRef(false);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || handedRef.current) return;
+    handedRef.current = true;
+    propsRef.current.onReady?.(map);
+  }, [mapRef, ready]);
+
+  const unit = depthUnitOf(data?.settings.depthUnit);
+  const overlays = (
+    <>
+      <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
+      {hasDepth && <DepthReadout depthM={depthM} unit={unit} />}
+      {hasDepth && depthOn && <DepthLegend range={data?.settings.depthRange ?? null} unit={unit} />}
+      {children}
+    </>
+  );
+  const label = props.label ?? (props.onPick ? "Map: click where the new one goes" : props.onSelect ? "Map: click a place to choose it" : "Harbor map");
+  if (size === "full") {
+    return (
+      <div role="region" aria-label={label} style={{ position: "absolute", inset: 0 }}>
+        {overlays}
+      </div>
+    );
+  }
+  const height = props.height ?? (thumb ? 240 : 320);
+  return (
+    <div
+      role="region"
+      aria-label={label}
+      className={`relative w-full overflow-hidden border ${thumb ? "rounded-xl" : "rounded-lg"}`}
+      style={{ height }}
+    >
+      {overlays}
+    </div>
+  );
+}

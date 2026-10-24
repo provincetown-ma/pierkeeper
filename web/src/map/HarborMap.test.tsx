@@ -1,0 +1,219 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor, act } from "@testing-library/react";
+import type { MapData } from "./useMapData";
+
+// MapLibre can't render in jsdom (convention #17 carve-out). The shared fake map fires "load" at
+// once and records what HarborMap drew: controls, sources, layers, markers and pop-ups. The
+// actual tile rendering is the carve-out.
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+
+import { HarborMap } from "./HarborMap";
+import { DepthReadout } from "./DepthOverlays";
+import { mapMock, FakeAttributionControl, FakeNavigationControl } from "../test/maplibreMock";
+
+// The DOM elements of the controls the last map added (the layer panel is one of them).
+const controlEls = () => mapMock.last().controls.map((c) => c.element).filter((e): e is HTMLElement => e != null);
+const layerPanel = () => controlEls().find((el) => el.querySelector('[aria-label="Show map layers"]'));
+// The open panel (its header hides it); display "none" while folded to the icon button.
+const panelCard = () => layerPanel()!.querySelector('[aria-label="Hide map layers"]')!.parentElement as HTMLElement;
+
+const baseSettings: MapData["settings"] = {
+  defaultZoom: 12,
+  defaultReservedRadiusM: 15,
+  ownershipVisibility: "occupancy_only",
+};
+
+const emptyFC = { type: "FeatureCollection", features: [] };
+function withSurvey(extra?: Partial<MapData["settings"]>): MapData {
+  return {
+    settings: { ...baseSettings, hasDepthSurvey: true, depthRange: { minM: 0.8, maxM: 12.3 }, ...extra },
+    restrictedAreas: emptyFC, moorings: emptyFC, mooringFields: emptyFC,
+  };
+}
+const noSurvey: MapData = { settings: baseSettings, restrictedAreas: emptyFC, moorings: emptyFC, mooringFields: emptyFC };
+
+// The layer panel saves each choice per browser; start every test from nothing saved.
+beforeEach(() => {
+  mapMock.reset();
+  localStorage.clear();
+});
+
+describe("HarborMap depth legend + layer panel (full)", () => {
+  it("renders the depth legend (band ticks + intertidal swatch) when a survey exists and Depth is on", async () => {
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    // The legend is identified by its intertidal swatch label (the "Depth at low tide" phrase is
+    // shared with the always-on depth readout, so it can't disambiguate).
+    await waitFor(() => expect(screen.getByText(/Intertidal — dries at low tide/)).toBeInTheDocument());
+    // Feet by default: fixed mooring-band ticks 1/5/25 ft + the survey deep end (12.3 m → 40 ft).
+    expect(screen.getByText("Depth at low tide (ft)")).toBeInTheDocument();
+    expect(screen.getByText("5")).toBeInTheDocument();
+    expect(screen.getByText("25")).toBeInTheDocument();
+    expect(screen.getByText("40")).toBeInTheDocument();
+  });
+
+  it("renders the legend ticks in meters when the municipality unit is metric", async () => {
+    render(<HarborMap size="full" data={withSurvey({ depthUnit: "m" })} brand="#0f172a" />);
+    await waitFor(() => expect(screen.getByText("Depth at low tide (m)")).toBeInTheDocument());
+    // 7.62 m mooring-band tick rounds to 8; the survey deep end 12.3 m rounds to 12.
+    expect(screen.getByText("8")).toBeInTheDocument();
+    expect(screen.getByText("12")).toBeInTheDocument();
+  });
+
+  it("renders no depth legend or readout when there's no survey", () => {
+    render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
+    expect(screen.queryByText(/Intertidal — dries at low tide/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Depth at low tide/i)).not.toBeInTheDocument();
+  });
+
+  it("mounts the layer panel open, with a Depth checkbox, when a survey exists", () => {
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    expect(panelCard().style.display).toBe("block");
+    const checkboxes = layerPanel()!.querySelectorAll('input[type="checkbox"]');
+    expect(checkboxes.length).toBe(1); // only Depth has data here
+    expect((checkboxes[0] as HTMLInputElement).checked).toBe(true);
+  });
+
+  it("hides the legend when the Depth checkbox is unchecked", async () => {
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    await waitFor(() => expect(screen.getByText(/Intertidal — dries at low tide/)).toBeInTheDocument());
+    const cb = layerPanel()!.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    act(() => {
+      cb.checked = false;
+      cb.dispatchEvent(new Event("change"));
+    });
+    await waitFor(() => expect(screen.queryByText(/Intertidal — dries at low tide/)).not.toBeInTheDocument());
+  });
+});
+
+describe("HarborMap sizes", () => {
+  it("a panel map with a depth survey has the folded layer panel, the legend and the readout", async () => {
+    render(<HarborMap size="panel" data={withSurvey()} brand="#0f172a" />);
+    expect(layerPanel()).toBeTruthy();
+    expect(panelCard().style.display).toBe("none"); // folded to the icon button
+    await waitFor(() => expect(screen.getByText(/Intertidal — dries at low tide/)).toBeInTheDocument());
+    expect(screen.getByText(/Tap the water to read depth/)).toBeInTheDocument();
+    expect(mapMock.last().getLayer("depth-raster")).toBeTruthy();
+    expect(mapMock.last().controlsOf(FakeNavigationControl)).toHaveLength(1);
+    expect(screen.getByRole("region").style.height).toBe("320px");
+  });
+
+  it("a thumb map has no panel, no legend, no raster and no navigation control, and cannot be moved", () => {
+    render(<HarborMap size="thumb" data={withSurvey()} brand="#0f172a" pin={{ lng: -70, lat: 42 }} />);
+    const map = mapMock.last();
+    expect(layerPanel()).toBeUndefined();
+    expect(screen.queryByText(/Intertidal — dries at low tide/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Depth at low tide/)).not.toBeInTheDocument();
+    expect(map.getLayer("depth-raster")).toBeUndefined();
+    expect(map.getLayer("moorings-pt")).toBeTruthy(); // it still draws the harbor
+    expect(map.controlsOf(FakeNavigationControl)).toHaveLength(0);
+    expect(map.options.interactive).toBe(false);
+    expect(map.handlers.some((h) => h.event === "click")).toBe(false);
+    // The pin is fixed, even though a pin drags by default.
+    expect(mapMock.markers[0].draggable).toBe(false);
+  });
+
+  it("a pin with draggable false makes a fixed marker", () => {
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" pin={{ lng: -70, lat: 42, draggable: false }} />);
+    expect(mapMock.markers).toHaveLength(1);
+    expect(mapMock.markers[0].draggable).toBe(false);
+  });
+
+  it("every size adds the attribution, compact on the small maps", () => {
+    for (const size of ["full", "panel", "thumb"] as const) {
+      mapMock.reset();
+      const { unmount } = render(<HarborMap size={size} data={noSurvey} brand="#0f172a" />);
+      const [attr] = mapMock.last().controlsOf(FakeAttributionControl);
+      expect(attr).toBeTruthy();
+      expect(attr.options.compact).toBe(size !== "full");
+      unmount();
+    }
+  });
+
+  it("waits for the harbor data before it creates the map", () => {
+    const { rerender } = render(<HarborMap size="panel" data={null} brand="#0f172a" />);
+    expect(mapMock.maps).toHaveLength(0);
+    rerender(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    expect(mapMock.maps).toHaveLength(1);
+    // New data never makes a second map.
+    rerender(<HarborMap size="panel" data={{ ...noSurvey }} brand="#0f172a" />);
+    expect(mapMock.maps).toHaveLength(1);
+  });
+
+  it("starts at the focus point (startView)", () => {
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" focus={{ lng: -70.2, lat: 42.1 }} />);
+    expect(mapMock.last().options.center).toEqual([-70.2, 42.1]);
+    expect(mapMock.last().options.zoom).toBe(15);
+  });
+
+  it("with no harbor data starts where it is told and draws no harbor", () => {
+    render(<HarborMap size="panel" layers="none" brand="#0f172a" start={{ center: [-70.5, 42.3], zoom: 8 }} />);
+    const map = mapMock.last();
+    expect(map.options.zoom).toBe(8);
+    expect(map.getLayer("moorings-pt")).toBeUndefined();
+    expect(layerPanel()).toBeUndefined();
+  });
+});
+
+describe("HarborMap clicks", () => {
+  const mooringHit = [{ layer: { id: "moorings-pt" }, properties: { id: "m1", status: "available", label: "M-1" } }];
+  const click = (hits: unknown[]) => {
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => hits) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.1, lat: 42.1 } }));
+  };
+
+  it("claims a mooring or places a point while placing", () => {
+    const picks: unknown[] = [];
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" onPick={(p) => picks.push(p)} />);
+    click(mooringHit);
+    click([]);
+    expect(picks).toEqual([
+      { kind: "mooring", mooringId: "m1", status: "available" },
+      { kind: "point", lng: -70.1, lat: 42.1 },
+    ]);
+    expect(mapMock.last().getCanvas().style.cursor).toBe("crosshair");
+  });
+
+  it("shows the mooring card when not placing, but not on a drawing page", () => {
+    const { unmount } = render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    click(mooringHit);
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain("M-1");
+    unmount();
+    mapMock.reset();
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" onReady={() => {}} />);
+    click(mooringHit);
+    expect(mapMock.popups).toHaveLength(0);
+  });
+
+  it("gives an inventory unit dot the click before anything else", () => {
+    const units: unknown[] = [];
+    render(<HarborMap size="full" data={noSurvey} brand="#0f172a" onInventoryUnitClick={(id, types, status) => units.push([id, types, status])} />);
+    click([{ layer: { id: "inventory-units-pt" }, properties: { id: "u1", typeIds: "t1,t2", status: "open" } }, ...mooringHit]);
+    expect(units).toEqual([["u1", ["t1", "t2"], "open"]]);
+    expect(mapMock.popups).toHaveLength(0);
+  });
+});
+
+describe("DepthReadout", () => {
+  it("shows a placeholder before the first probe (undefined)", () => {
+    render(<DepthReadout depthM={undefined} unit="ft" />);
+    expect(screen.getByText(/Tap the water to read depth/i)).toBeInTheDocument();
+  });
+
+  it("shows 'No depth data' off-coverage (null)", () => {
+    render(<DepthReadout depthM={null} unit="ft" />);
+    expect(screen.getByText(/No depth data/i)).toBeInTheDocument();
+  });
+
+  it("formats the depth in the given unit (feet)", () => {
+    render(<DepthReadout depthM={1.5} unit="ft" />);
+    // 1.5 m → 4.9 ft
+    expect(screen.getByText(/4\.9 ft/)).toBeInTheDocument();
+  });
+
+  it("formats the depth in meters when unit is m", () => {
+    render(<DepthReadout depthM={1.5} unit="m" />);
+    expect(screen.getByText(/1\.5 m/)).toBeInTheDocument();
+  });
+});

@@ -22,6 +22,7 @@ const (
 	SettleAccount    = "account"      // on the customer's account; billed later
 	SettlePaid       = "paid"         // paid at the counter by cash or check
 	SettlePayOnPhone = "pay_on_phone" // an open invoice the customer pays online, emailed now
+	SettleOnline     = "online"       // the person bought it online themselves (no seller); an open invoice
 )
 
 // Limits on one sale.
@@ -59,15 +60,17 @@ type SoldLine struct {
 
 // SaleResult says what the sale did.
 type SaleResult struct {
-	SaleID       uuid.UUID
-	TotalCents   int
-	Settlement   string
-	Method       string
-	InvoiceID    *uuid.UUID // paid and pay_on_phone
-	Payment      string     // "recorded" when paid
-	CustomerID   uuid.UUID
-	CustomerName string
-	Lines        []SoldLine
+	SaleID     uuid.UUID
+	TotalCents int
+	Settlement string
+	Method     string
+	InvoiceID  *uuid.UUID // paid, pay_on_phone and online
+	// InvoiceReference is the invoice's reference ("2026-0042"), set with InvoiceID.
+	InvoiceReference string
+	Payment          string // "recorded" when paid
+	CustomerID       uuid.UUID
+	CustomerName     string
+	Lines            []SoldLine
 	// AccountUnpaidCents is the customer's unpaid account total after the sale (account only).
 	AccountUnpaidCents int
 }
@@ -130,6 +133,150 @@ func cleanSale(in *SaleInput) error {
 	return nil
 }
 
+// saleTx is what the counter sale and the online purchase write in one transaction: the
+// customer lock, the priced lines, the account checks, the charges, the invoice (and its
+// payment when paid at the counter) and the sales row. The feed row and the audit row stay
+// with the caller, because each names a different actor.
+type saleTx struct {
+	customer   uuid.UUID
+	lines      []SaleLine
+	settlement string     // SettleAccount | SettlePaid | SettlePayOnPhone | SettleOnline
+	method     string     // cash|check, SettlePaid only
+	reference  string     // SettlePaid only
+	soldBy     *uuid.UUID // the staff member; nil = the customer bought it themselves
+	memo       string     // the invoice memo
+	// onlineBuyer is set for an online purchase: only a product whose online_sale admits this
+	// buyer (OnlineBuyer) may be sold. nil = the counter, which sells every active product.
+	onlineBuyer *bool
+}
+
+// recordSaleTx writes one sale. It fills res (the id must be set by the caller).
+func recordSaleTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, in saleTx, res *SaleResult) error {
+	// Lock the customer first: two sales on account for one customer run one after the
+	// other, so the limit check sees the other sale.
+	cust, e := q.LockMemberAccount(ctx, in.customer)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return badRequest("customerUserId", "Choose a customer of this municipality.")
+	}
+	if e != nil {
+		return e
+	}
+	if cust.Status != "active" {
+		return badRequest("customerUserId", fmt.Sprintf("%s's account is deactivated. Reactivate it first.", cust.Name))
+	}
+	res.CustomerName = cust.Name
+
+	type priced struct {
+		line   SaleLine
+		name   string
+		glCode string
+		price  int
+		amount int
+		desc   string
+	}
+	lines := make([]priced, 0, len(in.lines))
+	total := 0
+	for i, l := range in.lines {
+		field := fmt.Sprintf("lines[%d].productId", i)
+		p, e := q.GetProductGLState(ctx, l.ProductID)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return badRequest(field, fmt.Sprintf("Line %d: choose a product from the list.", i+1))
+		}
+		if e != nil {
+			return e
+		}
+		if !p.Active {
+			return badRequest(field, fmt.Sprintf("Line %d: %s is not on sale.", i+1, p.Name))
+		}
+		if !billing.GLCodeUsable(p.GlCode, p.GlActive) {
+			return badRequest(field, fmt.Sprintf("Line %d: %s has no active GL code. Ask an admin to choose one.", i+1, p.Name))
+		}
+		if in.onlineBuyer != nil && !OnlineBuyer(p.OnlineSale, *in.onlineBuyer) {
+			if p.OnlineSale == OnlineMembers {
+				return badRequest(field, fmt.Sprintf("Line %d: sign in to buy %s.", i+1, p.Name))
+			}
+			return badRequest(field, fmt.Sprintf("Line %d: %s is not sold online.", i+1, p.Name))
+		}
+		amount := int(p.PriceCents) * l.Quantity
+		total += amount
+		if amount > math.MaxInt32 || total > math.MaxInt32 {
+			return badRequest("lines", "This sale is too large. Split it into smaller sales.")
+		}
+		lines = append(lines, priced{line: l, name: p.Name, glCode: p.GlCode, price: int(p.PriceCents), amount: amount,
+			desc: LineDescription(p.Name, p.Unit, l.Quantity, int(p.PriceCents))})
+	}
+	res.TotalCents = total
+	if total == 0 {
+		return badRequest("lines", "This sale totals $0.00, so there is nothing to record.")
+	}
+
+	if in.settlement == SettleAccount {
+		if !cust.AccountAllowed {
+			return conflict("settlement", NotAllowedMessage(cust.Name))
+		}
+		t, e := q.AccountTotals(ctx, in.customer)
+		if e != nil {
+			return e
+		}
+		after := int(t.UnpaidCents) + total
+		if cust.AccountLimitCents != nil && after > int(*cust.AccountLimitCents) {
+			return conflict("settlement", LimitMessage(cust.Name, int(t.UnpaidCents), int(*cust.AccountLimitCents), after))
+		}
+		res.AccountUnpaidCents = after
+	}
+
+	var method *string
+	if in.method != "" {
+		method = &in.method
+	}
+	if e := q.CreateSale(ctx, gen.CreateSaleParams{
+		ID: res.SaleID, TenantID: tid, HolderUserID: in.customer, SoldByUserID: pgUUID(in.soldBy),
+		Settlement: in.settlement, Method: method, Reference: in.reference, TotalCents: int32(total),
+	}); e != nil {
+		return e
+	}
+	saleID := pgtype.UUID{Bytes: res.SaleID, Valid: true}
+	chargeIDs := make([]uuid.UUID, 0, len(lines))
+	for _, l := range lines {
+		qty, price := int32(l.line.Quantity), int32(l.price)
+		cid, e := q.CreateProductCharge(ctx, gen.CreateProductChargeParams{
+			TenantID: tid, HolderUserID: in.customer, Description: l.desc, AmountCents: int32(l.amount),
+			GlCode: l.glCode, ProductID: pgtype.UUID{Bytes: l.line.ProductID, Valid: true},
+			Quantity: &qty, UnitPriceCents: &price, SaleID: saleID,
+			OnAccount: in.settlement == SettleAccount, SoldByUserID: pgUUID(in.soldBy),
+		})
+		if e != nil {
+			return e
+		}
+		chargeIDs = append(chargeIDs, cid)
+		res.Lines = append(res.Lines, SoldLine{ChargeID: cid, ProductID: l.line.ProductID, Description: l.desc,
+			Quantity: l.line.Quantity, AmountCents: l.amount})
+	}
+
+	if in.settlement != SettleAccount {
+		invID, ref, e := billing.CreateInvoiceTx(ctx, q, tid, in.customer, chargeIDs, in.memo, in.soldBy)
+		if e != nil {
+			return e
+		}
+		res.InvoiceID = &invID
+		res.InvoiceReference = ref
+		if e := q.SetSaleInvoice(ctx, gen.SetSaleInvoiceParams{ID: res.SaleID, InvoiceID: pgtype.UUID{Bytes: invID, Valid: true}}); e != nil {
+			return e
+		}
+		if in.settlement == SettlePaid {
+			recorder := uuid.Nil
+			if in.soldBy != nil {
+				recorder = *in.soldBy
+			}
+			if e := billing.RecordInvoicePaymentTx(ctx, q, tid, invID, in.method, in.reference, recorder, 0); e != nil {
+				return e
+			}
+			res.Payment = "recorded"
+		}
+	}
+	return nil
+}
+
 // RecordSale records one counter sale in one transaction: the lines (product charges), the
 // invoice and payment when it is paid now, the open invoice when the customer pays on the
 // phone, the sales row and the audit row. The caller emails a pay_on_phone invoice after the
@@ -140,134 +287,24 @@ func (s *Service) RecordSale(ctx context.Context, tid uuid.UUID, actor Actor, in
 	}
 	res := SaleResult{SaleID: uuid.New(), Settlement: in.Settlement, Method: in.Method, CustomerID: in.CustomerUserID}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		// Lock the customer first: two sales on account for one customer run one after the
-		// other, so the limit check sees the other sale.
-		cust, e := q.LockMemberAccount(ctx, in.CustomerUserID)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return badRequest("customerUserId", "Choose a customer of this municipality.")
-		}
-		if e != nil {
+		if e := recordSaleTx(ctx, q, tid, saleTx{
+			customer: in.CustomerUserID, lines: in.Lines, settlement: in.Settlement, method: in.Method,
+			reference: in.Reference, soldBy: actor.UserID, memo: "Counter sale",
+		}, &res); e != nil {
 			return e
 		}
-		if cust.Status != "active" {
-			return badRequest("customerUserId", fmt.Sprintf("%s's account is deactivated. Reactivate it first.", cust.Name))
-		}
-		res.CustomerName = cust.Name
-
-		type priced struct {
-			line   SaleLine
-			name   string
-			glCode string
-			price  int
-			amount int
-			desc   string
-		}
-		lines := make([]priced, 0, len(in.Lines))
-		total := 0
-		for i, l := range in.Lines {
-			field := fmt.Sprintf("lines[%d].productId", i)
-			p, e := q.GetProductGLState(ctx, l.ProductID)
-			if errors.Is(e, pgx.ErrNoRows) {
-				return badRequest(field, fmt.Sprintf("Line %d: choose a product from the list.", i+1))
-			}
-			if e != nil {
-				return e
-			}
-			if !p.Active {
-				return badRequest(field, fmt.Sprintf("Line %d: %s is not on sale.", i+1, p.Name))
-			}
-			if !billing.GLCodeUsable(p.GlCode, p.GlActive) {
-				return badRequest(field, fmt.Sprintf("Line %d: %s has no active GL code. Ask an admin to choose one.", i+1, p.Name))
-			}
-			amount := int(p.PriceCents) * l.Quantity
-			total += amount
-			if amount > math.MaxInt32 || total > math.MaxInt32 {
-				return badRequest("lines", "This sale is too large. Split it into smaller sales.")
-			}
-			lines = append(lines, priced{line: l, name: p.Name, glCode: p.GlCode, price: int(p.PriceCents), amount: amount,
-				desc: LineDescription(p.Name, p.Unit, l.Quantity, int(p.PriceCents))})
-		}
-		res.TotalCents = total
-		if total == 0 {
-			return badRequest("lines", "This sale totals $0.00, so there is nothing to record.")
-		}
-
-		if in.Settlement == SettleAccount {
-			if !cust.AccountAllowed {
-				return conflict("settlement", NotAllowedMessage(cust.Name))
-			}
-			t, e := q.AccountTotals(ctx, in.CustomerUserID)
-			if e != nil {
-				return e
-			}
-			after := int(t.UnpaidCents) + total
-			if cust.AccountLimitCents != nil && after > int(*cust.AccountLimitCents) {
-				return conflict("settlement", LimitMessage(cust.Name, int(t.UnpaidCents), int(*cust.AccountLimitCents), after))
-			}
-			res.AccountUnpaidCents = after
-		}
-
-		var method *string
-		if in.Method != "" {
-			method = &in.Method
-		}
-		if e := q.CreateSale(ctx, gen.CreateSaleParams{
-			ID: res.SaleID, TenantID: tid, HolderUserID: in.CustomerUserID, SoldByUserID: pgUUID(actor.UserID),
-			Settlement: in.Settlement, Method: method, Reference: in.Reference, TotalCents: int32(total),
-		}); e != nil {
-			return e
-		}
-		saleID := pgtype.UUID{Bytes: res.SaleID, Valid: true}
-		chargeIDs := make([]uuid.UUID, 0, len(lines))
-		for _, l := range lines {
-			qty, price := int32(l.line.Quantity), int32(l.price)
-			cid, e := q.CreateProductCharge(ctx, gen.CreateProductChargeParams{
-				TenantID: tid, HolderUserID: in.CustomerUserID, Description: l.desc, AmountCents: int32(l.amount),
-				GlCode: l.glCode, ProductID: pgtype.UUID{Bytes: l.line.ProductID, Valid: true},
-				Quantity: &qty, UnitPriceCents: &price, SaleID: saleID,
-				OnAccount: in.Settlement == SettleAccount, SoldByUserID: pgUUID(actor.UserID),
-			})
-			if e != nil {
-				return e
-			}
-			chargeIDs = append(chargeIDs, cid)
-			res.Lines = append(res.Lines, SoldLine{ChargeID: cid, ProductID: l.line.ProductID, Description: l.desc,
-				Quantity: l.line.Quantity, AmountCents: l.amount})
-		}
-
-		if in.Settlement != SettleAccount {
-			invID, _, e := billing.CreateInvoiceTx(ctx, q, tid, in.CustomerUserID, chargeIDs, "Counter sale", actor.UserID)
-			if e != nil {
-				return e
-			}
-			res.InvoiceID = &invID
-			if e := q.SetSaleInvoice(ctx, gen.SetSaleInvoiceParams{ID: res.SaleID, InvoiceID: pgtype.UUID{Bytes: invID, Valid: true}}); e != nil {
-				return e
-			}
-			if in.Settlement == SettlePaid {
-				recorder := uuid.Nil
-				if actor.UserID != nil {
-					recorder = *actor.UserID
-				}
-				if e := billing.RecordInvoicePaymentTx(ctx, q, tid, invID, in.Method, in.Reference, recorder, 0); e != nil {
-					return e
-				}
-				res.Payment = "recorded"
-			}
-		}
-
 		detailLines := make([]map[string]any, 0, len(res.Lines))
 		for _, l := range res.Lines {
 			detailLines = append(detailLines, map[string]any{
 				"chargeId": l.ChargeID, "productId": l.ProductID, "quantity": l.Quantity, "amountCents": l.AmountCents,
 			})
 		}
-		if e := recordSale(ctx, q, tid, actor, res, in.Settlement, in.Method, total); e != nil {
+		if e := recordSale(ctx, q, tid, actor, res, in.Settlement, in.Method, res.TotalCents); e != nil {
 			return e
 		}
 		return audit(ctx, q, tid, actor, "sale.record", &in.CustomerUserID, map[string]any{
 			"saleId": res.SaleID, "settlement": in.Settlement, "method": in.Method, "reference": in.Reference,
-			"totalCents": total, "invoiceId": res.InvoiceID, "lines": detailLines,
+			"totalCents": res.TotalCents, "invoiceId": res.InvoiceID, "lines": detailLines,
 		})
 	})
 	if pgerr.IsConstraint(err, "charges_no_active_checkout") {

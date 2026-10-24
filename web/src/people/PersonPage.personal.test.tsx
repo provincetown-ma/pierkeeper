@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import PersonPage from "./PersonPage";
+import userEvent from "@testing-library/user-event";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 
@@ -57,6 +58,21 @@ describe("PersonPage — personal view (My account)", () => {
     // No admin-only detail.
     expect(screen.queryByText("Boater")).toBeNull();
     expect(screen.queryByRole("button", { name: /deactivate/i })).toBeNull();
+  });
+
+  it("opens an insurance policy to show the coverage and the personal certificate link", async () => {
+    server.use(
+      http.get("*/api/v1/insurance-policies/mine", () =>
+        HttpResponse.json([
+          { id: "pol1", insuredName: "Jane Boater", provider: "Nantucket Mutual", policyNumber: "POL-42", effectiveDate: "2026-01-01", expiryDate: "2027-01-01", liabilityLimitCents: 50000000, hullId: "ABC12345D404", documentId: "d1" },
+        ]),
+      ),
+    );
+    renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+    await userEvent.click(await screen.findByRole("button", { name: /Nantucket Mutual/i }));
+    expect(screen.getByText("$500000.00")).toBeInTheDocument(); // lib/format's money() has no thousands separator
+    expect(screen.getByText("ABC12345D404")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open the certificate/i })).toHaveAttribute("href", "/api/v1/documents/d1");
   });
 
   it("sorts permits into Pending, Active and Expired, and invoices into Due, Paid and All with a date filter", async () => {

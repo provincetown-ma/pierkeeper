@@ -41,7 +41,7 @@ func productToAPI(p sales.Product) Product {
 	return Product{
 		Id: p.ID, Name: p.Name, Unit: p.Unit, PriceCents: p.PriceCents,
 		GlCodeId: p.GLCodeID, GlCode: p.GLCode, GlCodeUsable: p.GLCodeUsable,
-		Active: p.Active, Position: p.Position, SaleCount: p.SaleCount,
+		Active: p.Active, Position: p.Position, SaleCount: p.SaleCount, OnlineSale: OnlineSale(p.OnlineSale),
 	}
 }
 
@@ -74,7 +74,7 @@ func (s *Server) CreateProduct(ctx context.Context, req CreateProductRequestObje
 	b := req.Body
 	gl := uuid.UUID(b.GlCodeId)
 	name, price := b.Name, b.PriceCents
-	in := sales.ProductInput{Name: &name, Unit: b.Unit, PriceCents: &price, Active: b.Active, Position: b.Position}
+	in := sales.ProductInput{Name: &name, Unit: b.Unit, PriceCents: &price, Active: b.Active, Position: b.Position, OnlineSale: onlineSalePtr(b.OnlineSale)}
 	if gl != uuid.Nil {
 		in.GLCodeID = &gl
 	}
@@ -101,7 +101,7 @@ func (s *Server) UpdateProduct(ctx context.Context, req UpdateProductRequestObje
 		return UpdateProduct400JSONResponse(ErrorResponse{Message: "Send the changes."}), nil
 	}
 	b := req.Body
-	in := sales.ProductInput{Name: b.Name, Unit: b.Unit, PriceCents: b.PriceCents, Active: b.Active, Position: b.Position}
+	in := sales.ProductInput{Name: b.Name, Unit: b.Unit, PriceCents: b.PriceCents, Active: b.Active, Position: b.Position, OnlineSale: onlineSalePtr(b.OnlineSale)}
 	if b.GlCodeId != nil {
 		gl := uuid.UUID(*b.GlCodeId)
 		in.GLCodeID = &gl
@@ -331,11 +331,21 @@ func (s *Server) GetMyAccount(ctx context.Context, _ GetMyAccountRequestObject) 
 	if err != nil {
 		return nil, err
 	}
-	out := MyAccount{DueCents: a.DueCents, OpenInvoiceCount: a.OpenInvoiceCount, UnbilledCents: a.UnbilledCents, UnbilledCount: a.UnbilledCount, Lines: []MyAccountLine{}}
+	out := MyAccount{DueCents: a.DueCents, OpenInvoiceCount: a.OpenInvoiceCount, UnbilledCents: a.UnbilledCents, UnbilledCount: a.UnbilledCount,
+		AccountAllowed: a.Allowed, LimitCents: a.LimitCents, Lines: []MyAccountLine{}}
 	for _, l := range a.Lines {
 		out.Lines = append(out.Lines, MyAccountLine{Description: l.Description, AmountCents: l.AmountCents, CreatedAt: l.CreatedAt})
 	}
 	return GetMyAccount200JSONResponse(out), nil
+}
+
+// onlineSalePtr turns the generated enum into the service's string, nil when absent.
+func onlineSalePtr(v *OnlineSale) *string {
+	if v == nil {
+		return nil
+	}
+	s := string(*v)
+	return &s
 }
 
 // voidProductLine voids a product line through the sales service (which audits it). handled
