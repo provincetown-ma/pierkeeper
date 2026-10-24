@@ -1,4 +1,5 @@
 import { createApiClient } from "@harbor/core";
+import { getPurchaseToken, tokenRoute } from "./purchaseToken";
 
 // Single shared API client. The backend requires an X-CSRF-Token header (matching
 // the session's token, obtained from GET /auth/csrf) on all unsafe methods.
@@ -44,6 +45,9 @@ export function onUnauthorized(fn: () => void): () => void {
 /** Report a 401 from a request made outside the shared client (a multipart upload). */
 export function signalUnauthorized(path: string) {
   if (EXPECTED_401.some((p) => path.endsWith(p))) return;
+  // A guest paying with a purchase token has no session to lose: an expired token answers
+  // 401 on purpose, and the page says "This purchase expired", not "signed out".
+  if (getPurchaseToken() && tokenRoute(path)) return;
   for (const fn of unauthorizedListeners) fn();
 }
 
@@ -52,6 +56,10 @@ api.use({
     const method = request.method.toUpperCase();
     if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
       request.headers.set("X-CSRF-Token", await ensureCsrf());
+    }
+    const held = getPurchaseToken();
+    if (held && tokenRoute(new URL(request.url).pathname)) {
+      request.headers.set("X-Purchase-Token", held.token);
     }
     return request;
   },

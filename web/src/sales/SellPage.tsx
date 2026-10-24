@@ -14,6 +14,7 @@ import { Segmented } from "../ui/Segmented";
 import { ChosenCustomer, CustomerSearch } from "../people/CustomerPicker";
 import { InvoiceWatch } from "../invoice/InvoiceWatch";
 import { accountLine } from "./accountText";
+import { ProductQuantityList, clampQuantity, typedQuantity } from "./ProductQuantityList";
 
 type AdminUser = components["schemas"]["AdminUser"];
 type Product = components["schemas"]["Product"];
@@ -76,13 +77,11 @@ export default function SellPage() {
   const totalCents = lines.reduce((n, p) => n + p.priceCents * (qty[p.id] ?? 0), 0);
   const change = (id: string, by: number) => {
     setErr(null);
-    setQty((q) => ({ ...q, [id]: Math.max(0, Math.min(999, (q[id] ?? 0) + by)) }));
+    setQty((q) => ({ ...q, [id]: clampQuantity((q[id] ?? 0) + by) }));
   };
-  // setQuantity takes a typed quantity: digits only, empty = 0, at most 999 (the server's limit).
   const setQuantity = (id: string, text: string) => {
     setErr(null);
-    const digits = text.replace(/\D/g, "");
-    setQty((q) => ({ ...q, [id]: Math.min(999, digits === "" ? 0 : Number(digits)) }));
+    setQty((q) => ({ ...q, [id]: typedQuantity(text) }));
   };
 
   function reset(keepCustomer: boolean) {
@@ -166,42 +165,7 @@ export default function SellPage() {
               No products are on sale. <Link to="/admin/products" className="underline">Add products</Link>
             </p>
           ) : (
-            <ul className="grid gap-2 sm:grid-cols-2" aria-label="Products">
-              {products.map((p) => {
-                const n = qty[p.id] ?? 0;
-                const bad = err?.field === `lines[${lines.findIndex((l) => l.id === p.id)}].productId` && n > 0;
-                return (
-                  <li key={p.id} className={`flex items-center justify-between gap-2 rounded-lg border p-2 ${bad ? "border-red-500" : n > 0 ? "border-slate-400" : "border-slate-200"} ${n > 0 ? "bg-slate-50" : ""}`}>
-                    <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => change(p.id, 1)} aria-label={`Add ${p.name}`}>
-                      <span className="block font-medium text-slate-800">{p.name}</span>
-                      <span className="block text-slate-500">
-                        {money(p.priceCents)} / {p.unit}
-                      </span>
-                    </button>
-                    <span className="flex items-center gap-1">
-                      <button type="button" className="h-8 w-8 rounded border text-lg disabled:opacity-40" disabled={n === 0} onClick={() => change(p.id, -1)} aria-label={`One less ${p.name}`}>
-                        −
-                      </button>
-                      {/* The quantity can be typed (a box of 40 bags) as well as stepped. */}
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        className="h-8 w-12 rounded border border-slate-300 text-center tabular-nums"
-                        value={n === 0 ? "" : String(n)}
-                        placeholder="0"
-                        onFocus={(e) => e.currentTarget.select()}
-                        onChange={(e) => setQuantity(p.id, e.target.value)}
-                        aria-label={`${p.name} quantity`}
-                      />
-                      <button type="button" className="h-8 w-8 rounded border text-lg" onClick={() => change(p.id, 1)} aria-label={`One more ${p.name}`}>
-                        +
-                      </button>
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
+            <ProductQuantityList products={products} qty={qty} onChange={change} onSet={setQuantity} badField={err?.field} />
           )}
           {err?.field?.startsWith("lines") && <p className="mt-2 text-sm text-red-600">{err.message}</p>}
           <p className="mt-3 text-right text-sm text-slate-700">
