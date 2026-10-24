@@ -86,9 +86,11 @@ var Kinds = map[string]Kind{
 	"charge.voided":        major(CategoryPayments),
 
 	// sales
-	"sale.recorded":        major(CategorySales),
-	"sale.line_voided":     major(CategorySales),
-	"sale.accounts_billed": major(CategorySales),
+	"sale.recorded":           major(CategorySales),
+	"sale.line_voided":        major(CategorySales),
+	"sale.accounts_billed":    major(CategorySales),
+	"sale.purchased_online":   major(CategorySales), // a person buys products from the home page
+	"sale.purchase_abandoned": minor(CategorySales), // the sweep voids an unpaid online purchase
 
 	// vessels, insurance and documents (global; recorded in the request's municipality)
 	"vessel.added":               major(CategoryVessels),
