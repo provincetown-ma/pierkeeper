@@ -193,4 +193,47 @@ describe("PolicyForm", () => {
     expect(await screen.findByText("Enter the liability limit in dollars.")).toBeInTheDocument();
     expect(posted).toBe(false);
   });
+
+  it("shows a server refusal of the certificate under the picker", async () => {
+    const { user } = mount([
+      meWithReading,
+      http.post("*/api/v1/insurance-policies/extract", () => HttpResponse.json(draft)),
+      http.post("*/api/v1/insurance-policies", () =>
+        HttpResponse.json({ message: "That certificate is not one of your documents.", field: "documentId" }, { status: 400 }),
+      ),
+    ]);
+    await user.upload(await screen.findByLabelText(/choose your insurance certificate/i), new File(["x"], "coi.pdf", { type: "application/pdf" }));
+    await screen.findByDisplayValue("POL0000001");
+    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts.some((a) => a.textContent === "That certificate is not one of your documents.")).toBe(true);
+    expect(screen.queryByText("Policy added.")).not.toBeInTheDocument();
+  });
+
+  it("shows a liability limit refusal under the liability input", async () => {
+    const { user } = mount([
+      http.post("*/api/v1/insurance-policies", () =>
+        HttpResponse.json({ message: "The liability limit cannot be negative.", field: "liabilityLimitCents" }, { status: 400 }),
+      ),
+    ]);
+    await user.type(await screen.findByPlaceholderText(/jane mariner/i), "Jane");
+    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    const msg = await screen.findByText("The liability limit cannot be negative.");
+    expect(msg.closest("label")).toContainElement(screen.getByPlaceholderText("e.g. 500000"));
+    expect(screen.getByPlaceholderText("e.g. 500000")).toHaveClass("border-red-400");
+  });
+
+  it("shows a hull id refusal under the hull id input", async () => {
+    const { user } = mount([
+      http.post("*/api/v1/insurance-policies", () =>
+        HttpResponse.json({ message: "This value is too long (200 characters at most).", field: "hullId" }, { status: 400 }),
+      ),
+    ]);
+    await user.type(await screen.findByPlaceholderText(/jane mariner/i), "Jane");
+    await user.click(screen.getByRole("button", { name: /save policy/i }));
+    const msg = await screen.findByText("This value is too long (200 characters at most).");
+    const hull = document.getElementById("policy-hullId")!;
+    expect(msg.closest("label")).toContainElement(hull);
+    expect(hull).toHaveClass("border-red-400");
+  });
 });

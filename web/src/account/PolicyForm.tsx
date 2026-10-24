@@ -3,7 +3,7 @@ import type { components } from "@harbor/core";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { centsToDollars, dollarsToCents } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { Button } from "../ui/Button";
@@ -72,9 +72,12 @@ export function PolicyForm({
   const { me } = useAuth();
   const canRead = !!me?.features?.insuranceExtraction;
   const [busy, setBusy] = useState(false);
+  // The server's refusal of the certificate on save. The certificate has no input to mark.
+  const [certError, setCertError] = useState("");
 
   // applyDraft fills every field the server found. The server omits a field it did not find.
   function applyDraft(file: File, d: InsuranceExtraction) {
+    setCertError("");
     setDocumentId(d.documentId);
     setDocumentName(file.name);
     setNotes(d.notes);
@@ -158,6 +161,23 @@ export function PolicyForm({
         onSuccess: (data) => {
           if (data) onSaved(data);
         },
+        onError: (status, data) => {
+          const msg = serverMessage(data);
+          const raw = serverField(data);
+          if (status !== 400 || !msg || !raw) return false;
+          flash.error("Please fix the highlighted fields.");
+          if (raw === "documentId") {
+            setCertError(msg);
+            return true;
+          }
+          // The server names the liability input liabilityLimitCents; the form calls it liabilityLimit.
+          const field = raw === "liabilityLimitCents" ? "liabilityLimit" : raw;
+          fe.setFieldError(field, msg);
+          const el = document.getElementById(`policy-${field}`);
+          el?.scrollIntoView?.({ block: "center" });
+          el?.focus();
+          return true;
+        },
       },
     );
     setBusy(false);
@@ -170,12 +190,18 @@ export function PolicyForm({
           onDraft={applyDraft}
           attached={documentId ? { name: documentName || "Certificate", url: editing?.documentId === documentId ? `/api/v1/documents/${documentId}` : undefined } : null}
           onDetach={() => {
+            setCertError("");
             setDocumentId(null);
             setDocumentName("");
             setFromCert(new Set());
             setNotes([]);
           }}
         />
+      )}
+      {certError && (
+        <p role="alert" className="text-sm text-red-600">
+          {certError}
+        </p>
       )}
       {notes.length > 0 && (
         <ul className="list-disc space-y-0.5 pl-5 text-sm text-amber-800" aria-label="Notes from your certificate">
@@ -206,27 +232,31 @@ export function PolicyForm({
         <span className="mb-1 block text-xs text-slate-500">Provider{tag("provider")}</span>
         <input
           id="policy-provider"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.provider)}`}
           placeholder="Provider"
           value={provider}
           onChange={(e) => {
             untag("provider");
+            fe.clearField("provider");
             setProvider(e.target.value);
           }}
         />
+        <FieldError msg={fe.errors.provider} />
       </label>
       <label className="block">
         <span className="mb-1 block text-xs text-slate-500">Policy number{tag("policyNumber")}</span>
         <input
           id="policy-policyNumber"
-          className="w-full rounded-lg border border-slate-300 px-3 py-2"
+          className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.policyNumber)}`}
           placeholder="Policy number"
           value={policyNumber}
           onChange={(e) => {
             untag("policyNumber");
+            fe.clearField("policyNumber");
             setPolicyNumber(e.target.value);
           }}
         />
+        <FieldError msg={fe.errors.policyNumber} />
       </label>
       <div className="flex gap-2">
         <label className="flex-1 text-xs text-slate-500">
@@ -281,13 +311,15 @@ export function PolicyForm({
       <div className="grid gap-2 sm:grid-cols-2">
         <label className="block">
           <span className="mb-1 block text-xs text-slate-500">Vessel name{tag("vesselName")}</span>
-          <input id="policy-vesselName" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={vesselName}
-            onChange={(e) => { untag("vesselName"); setVesselName(e.target.value); }} />
+          <input id="policy-vesselName" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.vesselName)}`} value={vesselName}
+            onChange={(e) => { untag("vesselName"); fe.clearField("vesselName"); setVesselName(e.target.value); }} />
+          <FieldError msg={fe.errors.vesselName} />
         </label>
         <label className="block">
           <span className="mb-1 block text-xs text-slate-500">Hull ID (HIN){tag("hullId")}</span>
-          <input id="policy-hullId" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={hullId}
-            onChange={(e) => { untag("hullId"); setHullId(e.target.value); }} />
+          <input id="policy-hullId" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.hullId)}`} value={hullId}
+            onChange={(e) => { untag("hullId"); fe.clearField("hullId"); setHullId(e.target.value); }} />
+          <FieldError msg={fe.errors.hullId} />
         </label>
       </div>
       <fieldset className="rounded-lg border border-slate-200 p-2">
@@ -295,18 +327,21 @@ export function PolicyForm({
         <div className="grid gap-2 sm:grid-cols-3">
           <label className="block">
           <span className="mb-1 block text-xs text-slate-500">Name{tag("agentName")}</span>
-          <input id="policy-agentName" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={agentName}
-            onChange={(e) => { untag("agentName"); setAgentName(e.target.value); }} />
+          <input id="policy-agentName" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentName)}`} value={agentName}
+            onChange={(e) => { untag("agentName"); fe.clearField("agentName"); setAgentName(e.target.value); }} />
+          <FieldError msg={fe.errors.agentName} />
         </label>
           <label className="block">
           <span className="mb-1 block text-xs text-slate-500">Phone{tag("agentPhone")}</span>
-          <input id="policy-agentPhone" type="tel" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={agentPhone}
-            onChange={(e) => { untag("agentPhone"); setAgentPhone(e.target.value); }} />
+          <input id="policy-agentPhone" type="tel" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentPhone)}`} value={agentPhone}
+            onChange={(e) => { untag("agentPhone"); fe.clearField("agentPhone"); setAgentPhone(e.target.value); }} />
+          <FieldError msg={fe.errors.agentPhone} />
         </label>
           <label className="block">
           <span className="mb-1 block text-xs text-slate-500">Email{tag("agentEmail")}</span>
-          <input id="policy-agentEmail" type="email" className="w-full rounded-lg border border-slate-300 px-3 py-2" value={agentEmail}
-            onChange={(e) => { untag("agentEmail"); setAgentEmail(e.target.value); }} />
+          <input id="policy-agentEmail" type="email" className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.agentEmail)}`} value={agentEmail}
+            onChange={(e) => { untag("agentEmail"); fe.clearField("agentEmail"); setAgentEmail(e.target.value); }} />
+          <FieldError msg={fe.errors.agentEmail} />
         </label>
         </div>
       </fieldset>
