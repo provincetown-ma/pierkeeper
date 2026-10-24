@@ -1,7 +1,7 @@
 The ocean blue top bar of the resident area: the municipality name (to the map), the main links, the balance button and the account menu.
 
 - `OceanBar` shares the admin gradient, static waves, shadow and focus outline. The municipality name is white.
-- Links are Map · Available · Apply · My permits, in `sky-100`. The active link has a translucent white ground and inset ring.
+- Links are Map · Available · Apply · My permits, in `sky-100`. The active link has a 10% white ground and 30% white inset ring to keep the text readable.
 - The balance button shows only when money is owed. Due balances stay amber.
 - An admin also sees the dark **Manage harbor** button with the open-applications count.
 - A visitor sees Sign in · Create account. Create account is a white button with dark text.
