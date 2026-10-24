@@ -90,6 +90,7 @@ Then open the two demo tenants — same code, different data and branding:
   seamless), and their profile/vessels/insurance are visible to each municipality they use.
   `users` is a per-municipality **membership** linking a global `identities` row to a tenant
   with a role (`admin`/`user`). Cross-host sign-in uses a one-time handoff token.
+- **Insurance certificate reading** in the policy form needs `ANTHROPIC_API_KEY` (a service account key from the Claude Console). Without it the form has no picker.
 - **Email** (verification, claim, password reset) is sent via **Postmark** when
   `POSTMARK_API_TOKEN` is set; otherwise links are printed to the server log
   (`harbor logs`) so dev works without a provider. Applicant notices carry **open/click

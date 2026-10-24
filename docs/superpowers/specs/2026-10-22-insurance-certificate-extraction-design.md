@@ -1,6 +1,11 @@
 # Insurance certificate reading — design
 
-Date: 2026-10-22. Status: approved for planning.
+Date: 2026-10-22. Status: built.
+
+Truth notes (the code is the authority where this text differs): the route is in the OpenAPI
+paths with a stub handler (the depth-survey pattern); the service detects the file type from
+the bytes and ignores the browser's header; `Upload` has no content type; strings are counted
+in runes; the limit check and the insert are atomic (an advisory lock, then a `pending` row).
 
 ## What this is
 
@@ -78,7 +83,7 @@ CREATE TABLE insurance_extractions (
     identity_id    uuid NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
     document_id    uuid REFERENCES documents(id) ON DELETE SET NULL,
     model          text NOT NULL,
-    status         text NOT NULL CHECK (status IN ('ok','failed')),
+    status         text NOT NULL CHECK (status IN ('pending','ok','failed')),
     input_tokens   integer NOT NULL DEFAULT 0,
     output_tokens  integer NOT NULL DEFAULT 0,
     duration_ms    integer NOT NULL DEFAULT 0,
@@ -101,8 +106,9 @@ CREATE INDEX idx_insurance_extractions_created ON insurance_extractions (created
   "You have reached today's limit for reading certificates. Type the details, or try again
   tomorrow." The per-30-days and the deployment cap use their own sentences
   (`LimitMessage`, pure, tested).
-- The check and the insert are not atomic. Two requests from one person at the same instant
-  can both pass at 4 of 5. This is accepted: the cap is a cost bound, not a security rule.
+- The check and the insert ARE atomic: `reserve` takes a per-person advisory lock, counts,
+  and inserts a `pending` row before the model call. `finish` sets `ok` or `failed`. A
+  pending row counts toward the limits.
 
 ## Schema (migration 0087)
 
@@ -131,14 +137,15 @@ row. A later change may match it to the boater's vessels; this one does not.
 The guard matches the other self-service insurance routes (apex → 404), so the feed row
 always has a municipality. Like `/documents`: multipart `file`, read with
 `MultipartReader` + `MaxBytesReader` and **buffered in memory** (the bytes are needed three
-times: the page count and trim, the base64 for the model, and the store). Not in the
-OpenAPI paths (binary input), but its **response schema is in the spec**
+times: the page count and trim, the base64 for the model, and the store). In the
+OpenAPI paths (`extractInsurance`) with a stub strict handler, hand-mounted like depth-survey,
+and its **response schema is in the spec**
 (`InsuranceExtraction`) so the web consumes generated types.
 
 Steps, in order:
 
 1. Credential present, else **503**.
-2. Content type in `application/pdf`, `image/jpeg`, `image/png`, `image/webp`, else **415**
+2. Type, detected from the bytes (not the browser header), in `application/pdf`, `image/jpeg`, `image/png`, `image/webp`, else **415**
    "Use a PDF, JPEG or PNG." (HEIC is accepted by the document store but not by the model;
    the input's `accept` list makes an iPhone convert it to JPEG, as the vessel photos do.)
    Size ≤ 10 MB, else **413**.
