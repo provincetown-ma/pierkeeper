@@ -88,6 +88,7 @@ sql:
       - "migrations/0085_identity_photo.up.sql"
       - "migrations/0086_vessel_conversations.up.sql"
       - "migrations/0087_insurance_certificates.up.sql"
+      - "migrations/0088_online_products.up.sql"
     queries: "queries"
     gen:
       go:
