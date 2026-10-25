@@ -22,12 +22,25 @@ SELECT * FROM documents WHERE identity_id = $1 ORDER BY created_at DESC;
 -- name: DocumentReferencedInTenant :one
 -- Usage-link authorization for the HM document-review download: true iff the document id is a value
 -- in any of THIS tenant's applications' or permits' field_values (a single doc-id string, or one of
--- a multi-file array). RLS scopes both tables to the current tenant, so it can't leak another
--- municipality's references. (Global profile/vessel document usage-links are a follow-up.)
+-- a multi-file array), OR it is the certificate of an insurance policy linked to a vessel used at
+-- this tenant. RLS scopes the application and permit tables to the current tenant, so it can't
+-- leak another municipality's references.
 SELECT EXISTS (
   SELECT 1 FROM permit_applications pa, jsonb_each(pa.field_values) kv
   WHERE kv.value = to_jsonb($1::text) OR kv.value @> to_jsonb($1::text)
   UNION ALL
   SELECT 1 FROM permits pm, jsonb_each(pm.field_values) kv
   WHERE kv.value = to_jsonb($1::text) OR kv.value @> to_jsonb($1::text)
+  UNION ALL
+  SELECT 1 FROM insurance_policies ip
+  JOIN vessels v ON v.insurance_policy_id = ip.id
+  WHERE ip.document_id::text = $1 AND v.id IN (
+    SELECT vessel_id FROM tenant_vessel_usage
+  )
+  UNION ALL
+  SELECT 1 FROM vessels v
+  JOIN documents d ON d.identity_id = v.identity_id AND d.id::text = $1,
+  jsonb_each(v.field_values) kv
+  WHERE v.id IN (SELECT vessel_id FROM tenant_vessel_usage)
+    AND (kv.value = to_jsonb($1::text) OR kv.value @> to_jsonb($1::text))
 ) AS referenced;

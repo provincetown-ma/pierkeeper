@@ -28,12 +28,13 @@ const (
 // credential is global (the identities table); the membership fields carry the principal's
 // context AT THE CURRENT HOST (zero if the apex or a role-less visitor).
 type Identity struct {
-	IdentityID      uuid.UUID // identities.id — always present for an authenticated principal
-	Email           string
-	DisplayName     string
-	EmailVerified   bool
-	IsPlatformAdmin bool       // folds the former super-admin realm
-	PhotoUpdatedAt  *time.Time // when the profile photo was last set; nil = none
+	IdentityID           uuid.UUID // identities.id — always present for an authenticated principal
+	Email                string
+	DisplayName          string
+	EmailVerified        bool
+	IsPlatformAdmin      bool       // folds the former super-admin realm
+	AdminNavigationOrder []string   // personal menu preferences on the global identity
+	PhotoUpdatedAt       *time.Time // when the profile photo was last set; nil = none
 
 	// Per-host membership context (zero if apex or a role-less visitor):
 	TenantID     uuid.UUID // the resolved host's tenant

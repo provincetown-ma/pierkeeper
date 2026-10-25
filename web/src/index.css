@@ -1,3 +1,29 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+.map-basemap-control {
+  padding: 6px 8px;
+  color: #334155;
+  font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.map-basemap-control label,
+.map-basemap-control label > span {
+  display: block;
+}
+
+.map-basemap-control select {
+  display: block;
+  width: 180px;
+  min-height: 32px;
+  background: white;
+  color: #0f172a;
+  font: inherit;
+  cursor: pointer;
+}
+
+.map-basemap-control select:focus-visible {
+  outline: 2px solid #94a3b8;
+  outline-offset: 2px;
+}

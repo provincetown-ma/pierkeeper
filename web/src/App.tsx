@@ -22,6 +22,7 @@ import SellPage from "./sales/SellPage";
 import LiveActivity from "./activity/LiveActivity";
 import AdminProducts from "./sales/AdminProducts";
 import AdminVessels from "./pages/AdminVessels";
+import AdminVesselCreate from "./vessels/AdminVesselCreate";
 import AdminAccounting from "./pages/AdminAccounting";
 import AdminMessages from "./messages/AdminMessages";
 import ComposeMessage from "./messages/ComposeMessage";
@@ -106,9 +107,9 @@ export default function App() {
           <Route
             path="/admin/messages"
             element={
-              <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
+              <RequireAdmin>
                 <AdminMessages />
-              </RequirePermission>
+              </RequireAdmin>
             }
           />
           <Route
@@ -159,6 +160,7 @@ export default function App() {
               </RequireAdmin>
             }
           />
+          <Route path="/admin/vessels/new" element={<RequireAdmin><AdminVesselCreate /></RequireAdmin>} />
           <Route
             path="/admin/vessels/:id"
             element={
@@ -298,7 +300,7 @@ export default function App() {
           <Route
             path="/checkout/return"
             element={
-              <RequireAuth>
+              <RequireAuth allowPurchaseToken>
                 <CheckoutReturn />
               </RequireAuth>
             }

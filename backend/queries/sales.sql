@@ -3,22 +3,30 @@
 -- name: ListProducts :many
 -- The catalog, with its GL code and how many lines sold it (a sold product cannot be deleted).
 SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
-       p.active, p.position, p.created_at, p.updated_at,
+       p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
 ORDER BY p.position, lower(p.name);
 
 -- name: GetProduct :one
 SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
-       p.active, p.position, p.created_at, p.updated_at,
+       p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
 WHERE p.id = $1;
 
+-- name: ListShopProducts :many
+-- The products a person may buy online: active and sold online. The service drops a product
+-- whose GL code is not usable (the placeholder), as the counter does. The web never sees the code.
+SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, g.active AS gl_active
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.active AND p.online_sale <> 'off'
+ORDER BY p.position, lower(p.name);
+
 -- name: GetProductGLState :one
 -- A product and its GL code, read FOR SHARE (the locking contract): a concurrent deactivation
 -- of the code waits for this write, or this write sees the code inactive.
-SELECT p.id, p.name, p.unit, p.price_cents, p.active, g.code AS gl_code, g.active AS gl_active
+SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, g.active AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
 WHERE p.id = $1
 FOR SHARE OF p, g;
@@ -27,8 +35,8 @@ FOR SHARE OF p, g;
 SELECT (COALESCE(MAX(position), -1) + 1)::int AS position FROM products;
 
 -- name: CreateProduct :one
-INSERT INTO products (tenant_id, name, unit, price_cents, gl_code_id, active, position)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO products (tenant_id, name, unit, price_cents, gl_code_id, active, position, online_sale)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id;
 
 -- name: UpdateProduct :one
@@ -39,6 +47,7 @@ UPDATE products SET
   gl_code_id  = COALESCE(sqlc.narg(gl_code_id), gl_code_id),
   active      = COALESCE(sqlc.narg(active), active),
   position    = COALESCE(sqlc.narg(position), position),
+  online_sale = COALESCE(sqlc.narg(online_sale), online_sale),
   updated_at  = now()
 WHERE id = sqlc.arg(id)
 RETURNING id;
@@ -95,6 +104,59 @@ VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(holder_user_id), sqlc.narg(s
 
 -- name: SetSaleInvoice :exec
 UPDATE sales SET invoice_id = $2 WHERE id = $1;
+
+-- name: GetSale :one
+SELECT id, holder_user_id, settlement, total_cents, invoice_id, created_at FROM sales WHERE id = $1;
+
+-- name: ListChargesForSale :many
+-- The lines of one sale, in the order they were written.
+SELECT id, description, quantity, unit_price_cents, amount_cents, status, product_id
+FROM charges WHERE sale_id = $1 ORDER BY created_at, id;
+
+-- name: ListAbandonedOnlinePurchases :many
+-- Online purchases still open after the cut-off that no payment ever touched. The sweep
+-- checks again under the invoice lock (InvoiceTouchedByPayment) and skips one with a pending
+-- checkout (InvoiceHasPendingCheckout): its lines are frozen.
+SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id
+FROM sales s JOIN invoices i ON i.id = s.invoice_id
+WHERE s.settlement = 'online' AND i.status = 'open' AND s.created_at < sqlc.arg(cutoff)
+  AND NOT EXISTS (
+    SELECT 1 FROM charges c
+    WHERE c.invoice_id = i.id AND c.kind <> 'convenience_fee'
+      AND (c.status IN ('paid','refunded') OR c.payment_id IS NOT NULL))
+  AND NOT EXISTS (
+    SELECT 1 FROM payments p
+    WHERE p.checkout_invoice_id = i.id
+      AND (p.status IN ('succeeded','processing','refunded') OR p.ach_failed_at IS NOT NULL))
+ORDER BY s.created_at;
+
+-- name: InvoiceTouchedByPayment :one
+-- True when any payment paid part of the invoice, or paid it and was then returned or
+-- refunded. A paid portion of a part-payment is a paid line; a returned bank payment leaves
+-- its lines owed again but still linked to it (payment_id); an online attempt that settled
+-- carries checkout_invoice_id. The sweep never voids such an invoice: the money it owes is
+-- a real debt, not an abandoned basket.
+SELECT (
+  EXISTS (
+    SELECT 1 FROM charges c
+    WHERE c.invoice_id = sqlc.arg(invoice_id) AND c.kind <> 'convenience_fee'
+      AND (c.status IN ('paid','refunded') OR c.payment_id IS NOT NULL))
+  OR EXISTS (
+    SELECT 1 FROM payments p
+    WHERE p.checkout_invoice_id = sqlc.arg(invoice_id)
+      AND (p.status IN ('succeeded','processing','refunded') OR p.ach_failed_at IS NOT NULL))
+)::bool AS touched;
+
+-- name: GetOnlineSaleForPayment :one
+-- The online purchase a payment paid, once its invoice is PAID (a part-payment leaves it open,
+-- so the receipt waits for the last part). The sender reads it after the settlement commits.
+SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id, i.invoice_number, i.issued_at,
+       u.email AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
+FROM payments p
+JOIN sales s ON s.invoice_id = p.checkout_invoice_id AND s.settlement = 'online'
+JOIN invoices i ON i.id = s.invoice_id
+JOIN users u ON u.id = s.holder_user_id
+WHERE p.id = $1 AND i.status = 'paid';
 
 -- name: CreateProductCharge :one
 INSERT INTO charges (tenant_id, holder_user_id, kind, description, amount_cents, gl_code,

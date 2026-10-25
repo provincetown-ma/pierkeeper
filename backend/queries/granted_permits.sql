@@ -185,10 +185,13 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       COALESCE(up.point, '')::text AS unit_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -198,6 +201,15 @@ LEFT JOIN LATERAL (
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
+-- unit_point_json: where the spot is on the map — a point on the unit's own shape, else on the
+-- nearest group above it that has one (path runs root → unit, so DESC walks unit → root).
+LEFT JOIN LATERAL (
+  SELECT ST_AsGeoJSON(ST_PointOnSurface(ST_MakeValid(a3.geom)))::text AS point
+  FROM inventory_nodes u3 JOIN inventory_nodes a3 ON a3.id = ANY(u3.path)
+  WHERE u3.id = pm.inventory_unit_id AND a3.geom IS NOT NULL
+  ORDER BY array_position(u3.path, a3.id) DESC
+  LIMIT 1
+) up ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -217,10 +229,13 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       COALESCE(up.point, '')::text AS unit_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -230,6 +245,15 @@ LEFT JOIN LATERAL (
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
+-- unit_point_json: where the spot is on the map — a point on the unit's own shape, else on the
+-- nearest group above it that has one (path runs root → unit, so DESC walks unit → root).
+LEFT JOIN LATERAL (
+  SELECT ST_AsGeoJSON(ST_PointOnSurface(ST_MakeValid(a3.geom)))::text AS point
+  FROM inventory_nodes u3 JOIN inventory_nodes a3 ON a3.id = ANY(u3.path)
+  WHERE u3.id = pm.inventory_unit_id AND a3.geom IS NOT NULL
+  ORDER BY array_position(u3.path, a3.id) DESC
+  LIMIT 1
+) up ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id
@@ -250,10 +274,13 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
+       COALESCE(up.point, '')::text AS unit_point_json,
        a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.created_at AS applied_at,
        ins.insured_name AS insurance_insured_name, ins.provider AS insurance_provider,
        ins.policy_number AS insurance_policy_number,
-       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date
+       ins.effective_date AS insurance_effective_date, ins.expiry_date AS insurance_expiry_date,
+       ins.document_id AS insurance_document_id, ins.liability_limit_cents AS insurance_liability_limit_cents,
+       ins.vessel_name AS insurance_vessel_name, ins.hull_id AS insurance_hull_id
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN users u ON u.id = pm.holder_user_id
@@ -263,6 +290,15 @@ LEFT JOIN LATERAL (
   FROM inventory_nodes u2 JOIN inventory_nodes a2 ON a2.id = ANY(u2.path)
   WHERE u2.id = pm.inventory_unit_id
 ) ul ON true
+-- unit_point_json: where the spot is on the map — a point on the unit's own shape, else on the
+-- nearest group above it that has one (path runs root → unit, so DESC walks unit → root).
+LEFT JOIN LATERAL (
+  SELECT ST_AsGeoJSON(ST_PointOnSurface(ST_MakeValid(a3.geom)))::text AS point
+  FROM inventory_nodes u3 JOIN inventory_nodes a3 ON a3.id = ANY(u3.path)
+  WHERE u3.id = pm.inventory_unit_id AND a3.geom IS NOT NULL
+  ORDER BY array_position(u3.path, a3.id) DESC
+  LIMIT 1
+) up ON true
 LEFT JOIN moorings m ON m.id = pm.mooring_id
 LEFT JOIN permit_applications a ON a.id = pm.application_id
 LEFT JOIN vessels av ON av.id = a.vessel_id

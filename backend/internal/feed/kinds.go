@@ -27,7 +27,7 @@ var Categories = []string{
 	CategoryVessels, CategoryPeople, CategoryEmail, CategorySetup, CategorySystem,
 }
 
-// Prominence: major is what a person does; minor is shown smaller and muted.
+// Prominence: major is what a person does; minor uses muted text.
 const (
 	Major = "major"
 	Minor = "minor"
@@ -60,6 +60,10 @@ var Kinds = map[string]Kind{
 	"message.from_staff":    major(CategoryMessages),
 	"message.from_resident": major(CategoryMessages),
 	"broadcast.sent":        major(CategoryMessages),
+	// a vessel conversation (migration 0086); a "shared N photos" system entry has no row
+	// of its own (the vessel.photo_* row covers it)
+	"vessel.message_from_staff": major(CategoryMessages),
+	"vessel.message_from_owner": major(CategoryMessages),
 
 	// permits
 	"permit.revoked":             major(CategoryPermits),
@@ -82,38 +86,42 @@ var Kinds = map[string]Kind{
 	"charge.voided":        major(CategoryPayments),
 
 	// sales
-	"sale.recorded":        major(CategorySales),
-	"sale.line_voided":     major(CategorySales),
-	"sale.accounts_billed": major(CategorySales),
+	"sale.recorded":           major(CategorySales),
+	"sale.line_voided":        major(CategorySales),
+	"sale.accounts_billed":    major(CategorySales),
+	"sale.purchased_online":   major(CategorySales), // a person buys products from the home page
+	"sale.purchase_abandoned": minor(CategorySales), // the sweep voids an unpaid online purchase
 
 	// vessels, insurance and documents (global; recorded in the request's municipality)
-	"vessel.added":         major(CategoryVessels),
-	"vessel.updated":       major(CategoryVessels),
-	"vessel.removed":       major(CategoryVessels),
-	"vessel.photo_added":   major(CategoryVessels),
-	"vessel.photo_removed": minor(CategoryVessels),
-	"vessel.photo_updated": minor(CategoryVessels), // a caption change
-	"vessel.photo_shared":  minor(CategoryVessels), // the harbormaster shares or unshares
-	"vessel.hero_set":      minor(CategoryVessels), // the owner picks the profile photo
-	"insurance.added":      major(CategoryVessels),
-	"insurance.updated":    major(CategoryVessels),
-	"insurance.removed":    major(CategoryVessels),
-	"document.uploaded":    major(CategoryVessels),
-	"document.removed":     major(CategoryVessels),
+	"vessel.added":               major(CategoryVessels),
+	"vessel.updated":             major(CategoryVessels),
+	"vessel.removed":             major(CategoryVessels),
+	"vessel.photo_added":         major(CategoryVessels),
+	"vessel.photo_removed":       minor(CategoryVessels),
+	"vessel.photo_updated":       minor(CategoryVessels), // a caption change
+	"vessel.photo_shared":        minor(CategoryVessels), // the harbormaster shares or unshares
+	"vessel.hero_set":            minor(CategoryVessels), // the owner picks the profile photo
+	"insurance.added":            major(CategoryVessels),
+	"insurance.updated":          major(CategoryVessels),
+	"insurance.removed":          major(CategoryVessels),
+	"insurance.certificate_read": minor(CategoryVessels), // a certificate was uploaded and read
+	"document.uploaded":          major(CategoryVessels),
+	"document.removed":           major(CategoryVessels),
 
 	// people
-	"person.signed_in":       minor(CategoryPeople),
-	"person.signed_up":       major(CategoryPeople),
-	"person.account_created": major(CategoryPeople), // an unclaimed account
-	"person.claimed":         major(CategoryPeople), // password set
-	"person.profile_updated": major(CategoryPeople),
-	"person.photo_updated":   minor(CategoryPeople), // their profile photo set or removed
-	"member.created":         major(CategoryPeople),
-	"member.role":            major(CategoryPeople),
-	"member.permissions":     major(CategoryPeople),
-	"member.account":         major(CategoryPeople),
-	"member.deactivated":     major(CategoryPeople),
-	"member.reactivated":     major(CategoryPeople),
+	"person.signed_in":          minor(CategoryPeople),
+	"person.signed_up":          major(CategoryPeople),
+	"person.account_created":    major(CategoryPeople), // an unclaimed account
+	"person.claimed":            major(CategoryPeople), // password set
+	"person.profile_updated":    major(CategoryPeople),
+	"person.navigation_updated": major(CategoryPeople), // personal admin menu preferences
+	"person.photo_updated":      minor(CategoryPeople), // their profile photo set or removed
+	"member.created":            major(CategoryPeople),
+	"member.role":               major(CategoryPeople),
+	"member.permissions":        major(CategoryPeople),
+	"member.account":            major(CategoryPeople),
+	"member.deactivated":        major(CategoryPeople),
+	"member.reactivated":        major(CategoryPeople),
 
 	// email delivery (all minor)
 	"email.sent":           minor(CategoryEmail),

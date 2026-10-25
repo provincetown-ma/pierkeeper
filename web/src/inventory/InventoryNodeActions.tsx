@@ -8,7 +8,7 @@ import { formatDay } from "../lib/format";
 import { ActionMenu, type ActionMenuOption } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
 import { chainCodes, codeAfter, codePreview, heldUnitsUnder, moveTargets, nextCode, overlappingRows, rowForCode, topRetiredAncestor } from "./admin";
-import { pathLabel } from "./tree";
+import { pathLabel , canShareLocation } from "./tree";
 
 export type ActionStep = "menu" | "addGroup" | "addUnits" | "duplicate" | "move" | "retire" | "delete";
 type Step = ActionStep;
@@ -125,6 +125,16 @@ export function InventoryNodeActions({
       },
     );
 
+  const patchShares = (sharesLocation: boolean) =>
+    run(
+      () => api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id } }, body: { sharesLocation } }),
+      sharesLocation ? `The places in ${node.name} now use its GPS.` : `${node.name} no longer shares its GPS.`,
+      () => {
+        onClose();
+        onChanged();
+      },
+    );
+
   const held = heldUnitsUnder(nodes, id);
 
   function choose(next: Step) {
@@ -157,6 +167,13 @@ export function InventoryNodeActions({
       options.push(
         { label: "Duplicate", description: "Copy it and everything under it, with no permits.", tone: "neutral", onSelect: () => choose("duplicate") },
         { label: "Move to…", description: "Put it under a different group.", tone: "neutral", onSelect: () => choose("move") },
+      );
+    }
+    if (canShareLocation(node)) {
+      options.push(
+        node.sharesLocation
+          ? { label: "Stop sharing GPS", description: "The places inside keep no location of their own again.", tone: "neutral", onSelect: () => void patchShares(false) }
+          : { label: "Spots inherit this location's GPS", description: "Every place inside uses this location's point. Clears their \u201cGPS missing\u201d.", tone: "neutral", onSelect: () => void patchShares(true) },
       );
     }
     options.push(

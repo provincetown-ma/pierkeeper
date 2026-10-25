@@ -1,5 +1,5 @@
 // The ONE place per-feature color/border live. Used by both useMapEditor (Terra Draw
-// draw/edit styling) and MapView.renderHarborLayers (the static layers), so a feature
+// draw/edit styling) and harborLayers.renderHarborLayers (the static layers), so a feature
 // looks the same edited or displayed. Only the STATIC per-kind constants live here;
 // the per-tenant brand color (harbor/approved-waters/occupied moorings) and the
 // data-driven moorings case-expression stay parameters in their call sites.
@@ -22,7 +22,7 @@ export const FEATURE_STYLES = {
 
 export type StyledKind = keyof typeof FEATURE_STYLES;
 
-// Mooring status → color, defined ONCE so the map dots (MapView `moorings-pt`), the click
+// Mooring status → color, defined ONCE so the map dots (harborLayers `moorings-pt`), the click
 // popup status pill, and the Harbor legend all agree. The `default` is the fallback when a
 // mooring's `status` isn't exposed (e.g. the `fully_hidden` ownership policy) — slate.
 export const MOORING_STATUS_COLORS = {
@@ -53,7 +53,7 @@ export function mooringStatusColor(status: unknown): string {
 //   line 2 = the boat name + length (e.g. "Sea Breeze · 24 ft")
 // The holder + boat lines are only present for ASSIGNED moorings (the only state where those
 // fields are exposed); unoccupied moorings render the bare label. Pure (no MapLibre) so it's
-// unit-tested; the symbol layer in MapView reads the result off each feature's `markerText`.
+// unit-tested; the symbol layer in harborLayers reads the result off each feature's `markerText`.
 export function mooringMarkerText(props: Record<string, unknown>): string {
   let line1 = (typeof props.label === "string" && props.label.trim()) || "Mooring";
   let line2 = "";

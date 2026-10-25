@@ -126,6 +126,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/navigation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the signed-in administrator's personal menu order */
+        put: operations["saveAdminNavigation"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/verify-email": {
         parameters: {
             query?: never;
@@ -319,7 +336,8 @@ export interface paths {
         /** Every vessel in the tenant, with owner (admin) */
         get: operations["listAdminVessels"];
         put?: never;
-        post?: never;
+        /** Add a vessel for an existing customer at this municipality */
+        post: operations["createAdminVessel"];
         delete?: never;
         options?: never;
         head?: never;
@@ -376,6 +394,23 @@ export interface paths {
         head?: never;
         /** Change the caption or the sharing of this municipality's photo (admin) */
         patch: operations["updateAdminVesselPhoto"];
+        trace?: never;
+    };
+    "/admin/users/{id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload a vessel document for an active existing customer (multipart, hand-mounted) */
+        post: operations["uploadAdminCustomerDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/users/{id}/vessels": {
@@ -1178,6 +1213,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shop/products": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The products a person may buy online (public; tenant required; sign-in optional)
+         * @description Active products with a usable GL code that are sold online. Never a GL code. A visitor gets every online product; the web says "Sign in to buy" on a members-only one.
+         */
+        get: operations["listShopProducts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shop/purchases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Buy products online (tenant required; sign-in optional)
+         * @description Records the purchase first, then the person pays it. A signed-in member pays now (an open invoice is returned) or puts it on their account (the counter-sale rules: allowed, within the limit). A guest gives an email and pays now; the server makes an unclaimed account for that email and returns a purchase token that opens that one invoice on the invoice payment routes (X-Purchase-Token). An online purchase nobody pays within 2 hours is voided.
+         */
+        post: operations["createPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/apply/permit-types": {
         parameters: {
             query?: never;
@@ -1436,6 +1511,23 @@ export interface paths {
         /** Set or clear the owner's profile photo of the vessel */
         put: operations["setVesselHero"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insurance-policies/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey. */
+        post: operations["extractInsurance"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1717,7 +1809,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+         * Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
          * @description method chooses card (the default) or us_bank_account; the session offers only that method, and the fee line is priced for it. With amountCents, pays PART of the balance (at least 100, less than the balance); the fee is priced on that amount. A session already open for the same method and amount is returned as it is; a different method or amount expires it and opens a new one.
          */
         post: operations["startInvoiceCheckout"];
@@ -2123,6 +2215,187 @@ export interface paths {
         get: operations["getMemberPermissions"];
         /** Replace an admin member's permissions; you may only grant or remove a permission you hold (admin) */
         put: operations["setMemberPermissions"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vessels/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The conversation about one of my vessels with this municipality (the owner) */
+        get: operations["getVesselThread"];
+        put?: never;
+        /** The owner writes about their vessel to this municipality (text and their own photos) */
+        post: operations["replyToVesselThread"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vessels/{id}/messages/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** The owner has read the vessel's conversation up to now */
+        post: operations["markVesselThreadRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vessels/{id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The vessel's timeline at this municipality, oldest first (the owner) */
+        get: operations["getVesselTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The conversation with the owner about a vessel used at this municipality (admin) */
+        get: operations["getAdminVesselThread"];
+        put?: never;
+        /**
+         * Send the owner a message about the vessel, with this municipality's photos (admin)
+         * @description Every photo must be this municipality's harbormaster photo of THIS vessel; it becomes shared with the owner. The owner is emailed (photos inline), sees a bell item and an unread conversation.
+         */
+        post: operations["sendAdminVesselMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/messages/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** This admin has read the vessel's conversation up to now (admin) */
+        post: operations["markAdminVesselThreadRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The vessel's timeline at this municipality, oldest first (admin; private photos marked) */
+        get: operations["getAdminVesselTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every conversation I have with this municipality (permits, vessels, announcements)
+         * @description Unread first, then the newest. Pass `nextBefore` as `before` for the next page.
+         */
+        get: operations["listMyInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/inbox/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many of my conversations are unread (the menu badge) */
+        get: operations["getMyInboxCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every resident conversation at this municipality (application and vessel threads; admin)
+         * @description Unread (for THIS admin) first, then the newest. Pass `nextBefore` as `before` for the next page.
+         */
+        get: operations["listAdminInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/inbox/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How many conversations are unread for this admin (the menu badge) */
+        get: operations["getAdminInboxCount"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2953,11 +3226,18 @@ export interface components {
             isPlatformAdmin: boolean;
             /** @description the permissions held at this host (a super-admin holds all), e.g. messages.send */
             permissions?: string[];
+            /** @description Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections. */
+            adminNavigationOrder?: string[];
             /**
              * Format: date-time
              * @description when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full
              */
             photoUpdatedAt?: string | null;
+            features: components["schemas"]["MeFeatures"];
+        };
+        AdminNavigation: {
+            /** @description Ordered section markers (section:work, section:setup, section:platform) and admin link destinations. Include all three markers when using sections. Legacy link-only orders remain accepted. Empty restores defaults. Hidden links remain subject to authorization. */
+            order: string[];
         };
         Membership: {
             /** Format: uuid */
@@ -3303,8 +3583,11 @@ export interface components {
         AdminVessel: {
             /** Format: uuid */
             id: string;
-            /** Format: uuid */
-            userId: string;
+            /**
+             * Format: uuid
+             * @description The owner identity, or null when the owner is unknown.
+             */
+            userId: string | null;
             ownerEmail: string;
             ownerName?: string | null;
             /** Format: uuid */
@@ -3358,6 +3641,158 @@ export interface components {
             /** @description harbormaster reads only */
             uploadedByName?: string | null;
         };
+        VesselMessageInput: {
+            /** @description may be empty when photos are attached */
+            body?: string;
+            /** @description the owner's own photos of this vessel, uploaded first */
+            photoIds?: string[];
+        };
+        AdminVesselMessageInput: {
+            /** @description may be empty when photos are attached */
+            body?: string;
+            /** @description this municipality's photos of this vessel, uploaded first (shared=false); they become shared with the owner */
+            photoIds?: string[];
+            /** @description ask the owner to reply: the bell item stays until they do */
+            asksReply?: boolean;
+        };
+        /** @description One entry of a vessel conversation. Photo images: /api/v1/vessels/{vesselId}/photos/{id}/image (owner) or /api/v1/admin/vessels/{vesselId}/photos/{id}/image (admin), with ?size=thumb. */
+        VesselMessage: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            authorRole: "staff" | "owner" | "system";
+            /**
+             * Format: uuid
+             * @description the author's membership here
+             */
+            authorUserId?: string | null;
+            authorName: string;
+            body: string;
+            asksReply: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** @description from the other side, newer than the viewer's read */
+            unread: boolean;
+            /** @description only the photos the viewer may see */
+            photos: components["schemas"]["VesselPhoto"][];
+        };
+        VesselThread: {
+            /**
+             * Format: uuid
+             * @description null until the first message
+             */
+            id?: string | null;
+            /** Format: uuid */
+            vesselId: string;
+            vesselName: string;
+            /**
+             * Format: uuid
+             * @description the owner's membership here; null = no account here
+             */
+            ownerMemberId?: string | null;
+            ownerName: string;
+            /**
+             * Format: date-time
+             * @description set when the owner removed the vessel
+             */
+            removedAt?: string | null;
+            /** @description the last staff message asked for a reply and the owner has not replied */
+            awaitingOwner: boolean;
+            /**
+             * Format: date-time
+             * @description the viewer's last read
+             */
+            readAt?: string | null;
+            /** @description the viewer can write now */
+            canSend: boolean;
+            /** @description why not, in words */
+            cannotSendReason?: string | null;
+            /** @description oldest first */
+            messages: components["schemas"]["VesselMessage"][];
+        };
+        /** @description One line of the vessel timeline. kind decides which fields are set. */
+        TimelineEntry: {
+            /** Format: date-time */
+            at: string;
+            /** @enum {string} */
+            kind: "message" | "photos" | "application" | "permit";
+            message?: components["schemas"]["VesselMessage"];
+            /** @description kind=photos: the photos added outside a message (admin: private ones have sharedWithOwner false) */
+            photos?: components["schemas"]["VesselPhoto"][];
+            /**
+             * @description kind=photos
+             * @enum {string}
+             */
+            photosSource?: "owner" | "harbormaster";
+            /** @description kind=photos: the uploader (admin view) */
+            uploadedBy?: string;
+            /**
+             * @description kind=application|permit
+             * @enum {string}
+             */
+            event?: "applied" | "granted" | "renewed" | "revoked" | "expired";
+            /** @description kind=application|permit: the sentence */
+            title?: string;
+            /** @description kind=application|permit: the viewer's own record URL */
+            link?: string;
+            /** Format: uuid */
+            applicationId?: string;
+            /** Format: uuid */
+            permitId?: string;
+            permitNumber?: string;
+            typeName?: string;
+            reference?: string;
+        };
+        /** @description One conversation of the inbox: an application thread, a vessel thread, or an announcement. */
+        Conversation: {
+            /** @enum {string} */
+            kind: "application" | "vessel" | "announcement";
+            /**
+             * Format: uuid
+             * @description the application id, the vessel id, or the broadcast id
+             */
+            id: string;
+            /** @description "Mooring permit · 2026-0004", the vessel name, or the announcement subject */
+            title: string;
+            /** Format: date-time */
+            lastAt: string;
+            /** @description the last message, at most 140 characters */
+            lastSnippet: string;
+            /** @enum {string} */
+            lastFromRole: "staff" | "resident" | "system";
+            lastFromName: string;
+            /** @description the other side wrote after the viewer's read (always false for a super-admin with no membership here) */
+            unread: boolean;
+            /** @description awaiting the viewer */
+            needsReply: boolean;
+            /** @description the viewer's own URL (personal or admin) */
+            link: string;
+            /** Format: uuid */
+            vesselId?: string | null;
+            vesselName?: string | null;
+            /** Format: uuid */
+            applicationId?: string | null;
+            permitNumber?: string | null;
+            /**
+             * Format: uuid
+             * @description admin view: the resident's membership
+             */
+            counterpartUserId?: string | null;
+            /** @description admin view: the resident */
+            counterpartName?: string | null;
+        };
+        InboxPage: {
+            items: components["schemas"]["Conversation"][];
+            /** @description pass as `before` for the next page; absent on the last page */
+            nextBefore?: string | null;
+        };
+        /** @description The number of unread conversations. The server counts at most 1000: when there are more, unread is 1000 and capped is true (show "1000+"). */
+        InboxCount: {
+            /** @description unread conversations, at most 1000 */
+            unread: number;
+            /** @description true when there are more than 1000 unread conversations (unread is then 1000) */
+            capped: boolean;
+        };
         VesselPhotoUpdate: {
             caption?: string;
             /** @description harbormaster only */
@@ -3399,6 +3834,15 @@ export interface components {
             /** @enum {string} */
             insuranceRequired: "optional" | "required" | "required_if_commercial";
             fields: components["schemas"]["VesselTypeField"][];
+        };
+        AdminVesselInput: components["schemas"]["VesselInput"] & {
+            /**
+             * Format: uuid
+             * @description An active customer's membership at this municipality.
+             */
+            customerUserId?: string;
+            /** @description Record a discovered vessel without an owner. Insurance and owner documents cannot be supplied. */
+            ownerUnknown?: boolean;
         };
         VesselInput: {
             /** Format: uuid */
@@ -3526,6 +3970,22 @@ export interface components {
             effectiveDate?: string | null;
             /** @description YYYY-MM-DD */
             expiryDate?: string | null;
+            /**
+             * Format: uuid
+             * @description the certificate the policy was read from; the owner opens GET /documents/{id}, the harbormaster GET /admin/documents/{id}
+             */
+            documentId?: string | null;
+            /**
+             * Format: int64
+             * @description liability (P&I) limit each occurrence
+             */
+            liabilityLimitCents?: number | null;
+            /** @description the insured vessel as the certificate names it */
+            vesselName?: string;
+            hullId?: string;
+            agentName?: string;
+            agentPhone?: string;
+            agentEmail?: string;
         };
         InsurancePolicyInput: {
             insuredName: string;
@@ -3533,6 +3993,55 @@ export interface components {
             policyNumber?: string;
             effectiveDate?: string | null;
             expiryDate?: string | null;
+            /**
+             * Format: uuid
+             * @description a document the caller owns; absent or null = no certificate
+             */
+            documentId?: string | null;
+            /**
+             * Format: int64
+             * @description liability (P&I) limit each occurrence
+             */
+            liabilityLimitCents?: number | null;
+            vesselName?: string;
+            hullId?: string;
+            agentName?: string;
+            agentPhone?: string;
+            agentEmail?: string;
+        };
+        /** @description What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same). */
+        InsuranceExtractionFields: {
+            insuredName?: string | null;
+            provider?: string | null;
+            policyNumber?: string | null;
+            /** @description YYYY-MM-DD */
+            effectiveDate?: string | null;
+            /** @description YYYY-MM-DD */
+            expiryDate?: string | null;
+            /** Format: int64 */
+            liabilityLimitCents?: number | null;
+            vesselName?: string | null;
+            hullId?: string | null;
+            agentName?: string | null;
+            agentPhone?: string | null;
+            agentEmail?: string | null;
+        };
+        /** @description The draft read from an uploaded certificate (POST /insurance-policies/extract, multipart, hand-mounted). Nothing is saved: the person confirms with the policy routes. */
+        InsuranceExtraction: {
+            /**
+             * Format: uuid
+             * @description the stored certificate, always set
+             */
+            documentId: string;
+            /** @description false = the model could not read it; every field is null */
+            readable: boolean;
+            fields: components["schemas"]["InsuranceExtractionFields"];
+            /** @description plain sentences for the person */
+            notes: string[];
+        };
+        MeFeatures: {
+            /** @description the policy form can read a certificate of insurance (a Claude credential is configured) */
+            insuranceExtraction: boolean;
         };
         Product: {
             /** Format: uuid */
@@ -3553,7 +4062,13 @@ export interface components {
             position: number;
             /** @description lines that sold it; a sold product cannot be deleted */
             saleCount: number;
+            onlineSale: components["schemas"]["OnlineSale"];
         };
+        /**
+         * @description who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+         * @enum {string}
+         */
+        OnlineSale: "off" | "members" | "anyone";
         ProductInput: {
             name: string;
             unit?: string;
@@ -3563,6 +4078,7 @@ export interface components {
             /** @description default true */
             active?: boolean;
             position?: number;
+            onlineSale?: components["schemas"]["OnlineSale"];
         };
         ProductUpdate: {
             name?: string;
@@ -3572,6 +4088,48 @@ export interface components {
             glCodeId?: string;
             active?: boolean;
             position?: number;
+            onlineSale?: components["schemas"]["OnlineSale"];
+        };
+        ShopProduct: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            unit: string;
+            priceCents: number;
+            /**
+             * @description who may buy it online
+             * @enum {string}
+             */
+            buyers: "members" | "anyone";
+        };
+        PurchaseRequest: {
+            lines: components["schemas"]["SaleLineInput"][];
+            /**
+             * @description pay_now opens an invoice to pay in place; account puts it on a member's account
+             * @enum {string}
+             */
+            settlement: "pay_now" | "account";
+            /** @description a guest's email, for the receipt (required when not signed in) */
+            email?: string;
+        };
+        PurchaseResult: {
+            /** Format: uuid */
+            saleId: string;
+            /**
+             * Format: uuid
+             * @description pay_now only
+             */
+            invoiceId?: string;
+            /** @description the invoice reference, pay_now only */
+            reference?: string;
+            totalCents: number;
+            /** @enum {string} */
+            settlement: "pay_now" | "account";
+            lines: components["schemas"]["SoldLine"][];
+            /** @description a guest's key to pay this one invoice, sent as X-Purchase-Token on the invoice payment routes; expires in 2 hours */
+            purchaseToken?: string;
+            /** Format: date-time */
+            tokenExpiresAt?: string;
         };
         SaleLineInput: {
             /** Format: uuid */
@@ -3699,6 +4257,10 @@ export interface components {
             dueCents: number;
             /** @description the invoices that carry the money due now */
             openInvoiceCount: number;
+            /** @description the member may put a purchase on account */
+            accountAllowed: boolean;
+            /** @description the most the unpaid account may reach; null = no limit */
+            limitCents: number | null;
             unbilledCents: number;
             unbilledCount: number;
             lines: components["schemas"]["MyAccountLine"][];
@@ -3946,6 +4508,8 @@ export interface components {
             code: string;
             position: number;
             active: boolean;
+            /** @description a group whose own point every place beneath it inherits as its GPS (nearest sharing ancestor wins) */
+            sharesLocation: boolean;
             /** @description GeoJSON geometry (a point or a polygon) */
             geom?: {
                 [key: string]: unknown;
@@ -4120,6 +4684,8 @@ export interface components {
             };
             /** @description false retires the node (and everything under it) */
             active?: boolean;
+            /** @description true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing. */
+            sharesLocation?: boolean;
             /** Format: uuid */
             parentId?: string;
         };
@@ -4560,6 +5126,12 @@ export interface components {
             effectiveDate: string;
             /** @description YYYY-MM-DD or empty */
             expiryDate: string;
+            /** Format: uuid */
+            documentId?: string | null;
+            /** Format: int64 */
+            liabilityLimitCents?: number | null;
+            vesselName?: string;
+            hullId?: string;
         };
         /** @description One entry of a permit record's history. */
         ActivityEntry: {
@@ -4589,7 +5161,7 @@ export interface components {
         /** @description One thing to act on. Derived from the data that records it, so it clears when the person acts. */
         ActionItem: {
             /** @enum {string} */
-            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement";
+            kind: "message" | "info_requested" | "payment_due" | "offer" | "proposal" | "profile" | "renewal" | "review" | "assign_number" | "payment_failed" | "announcement" | "vessel_message";
             /** @description one plain sentence: what to do */
             title: string;
             /** @description which record */
@@ -5667,6 +6239,53 @@ export interface operations {
             };
         };
     };
+    saveAdminNavigation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminNavigation"];
+            };
+        };
+        responses: {
+            /** @description saved menu order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminNavigation"];
+                };
+            };
+            /** @description invalid menu order */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description administrator required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     verifyEmail: {
         parameters: {
             query?: never;
@@ -6082,6 +6701,53 @@ export interface operations {
             };
         };
     };
+    createAdminVessel: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminVesselInput"];
+            };
+        };
+        responses: {
+            /** @description created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminVessel"];
+                };
+            };
+            /** @description invalid vessel or customer */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getAdminVessel: {
         parameters: {
             query?: never;
@@ -6264,6 +6930,72 @@ export interface operations {
             };
             /** @description not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    uploadAdminCustomerDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    /** Format: date */
+                    expiryDate?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description uploaded */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Document"];
+                };
+            };
+            /** @description invalid customer or upload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unsupported file type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9058,6 +9790,82 @@ export interface operations {
             };
         };
     };
+    listShopProducts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description products */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShopProduct"][];
+                };
+            };
+            /** @description platform context */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PurchaseRequest"];
+            };
+        };
+        responses: {
+            /** @description the purchase */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PurchaseResult"];
+                };
+            };
+            /** @description invalid (a missing email */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description platform context */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not allowed on account */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listApplyPermitTypes: {
         parameters: {
             query?: never;
@@ -9770,6 +10578,88 @@ export interface operations {
             };
         };
     };
+    extractInsurance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description A PDF, JPEG, PNG or WebP of the certificate (10 MB at most); the type is detected from the bytes.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description the draft */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsuranceExtraction"];
+                };
+            };
+            /** @description no file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not a readable type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description a reading limit */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description certificate reading is off */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listMyInsurance: {
         parameters: {
             query?: never;
@@ -9824,7 +10714,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {
@@ -9864,7 +10756,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {
@@ -11796,6 +12690,582 @@ export interface operations {
                 };
             };
             /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getVesselThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselThread"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel not found or removed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    replyToVesselThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VesselMessageInput"];
+            };
+        };
+        responses: {
+            /** @description sent */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselMessage"];
+                };
+            };
+            /** @description empty */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the owner has no account here */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markVesselThreadRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description marked read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel not found or removed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getVesselTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description timeline */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineEntry"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel not found or removed */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminVesselThread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description thread */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselThread"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendAdminVesselMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminVesselMessageInput"];
+            };
+        };
+        responses: {
+            /** @description sent */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselMessage"];
+                };
+            };
+            /** @description empty */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the owner has no account here */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    markAdminVesselThreadRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description marked read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminVesselTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description timeline */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimelineEntry"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not used at this municipality */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listMyInbox: {
+        parameters: {
+            query?: {
+                kind?: "application" | "vessel" | "announcement";
+                /** @description a vessel: its thread and the applications for it */
+                vessel?: string;
+                application?: string;
+                /** @description true lists only unread conversations */
+                unread?: boolean;
+                /** @description text in the title, the last message or a name (at most 100 characters) */
+                q?: string;
+                /** @description the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order. */
+                before?: string;
+                /** @description page size, 1 to 200 */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description conversations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description bad filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (apex) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getMyInboxCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCount"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (apex) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listAdminInbox: {
+        parameters: {
+            query?: {
+                kind?: "application" | "vessel";
+                /** @description a member: the resident of the conversation */
+                person?: string;
+                vessel?: string;
+                unread?: boolean;
+                /** @description at most 100 characters */
+                q?: string;
+                /** @description the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order. */
+                before?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description conversations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            /** @description bad filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (apex) */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminInboxCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description count */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxCount"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no municipality (apex) */
             404: {
                 headers: {
                     [name: string]: unknown;

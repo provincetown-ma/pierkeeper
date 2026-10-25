@@ -55,7 +55,8 @@ func resolveIdentity(ctx context.Context, store *db.Store, identityID uuid.UUID)
 		return nil
 	}
 	id := &Identity{
-		IdentityID: ident.ID, Email: ident.Email, DisplayName: deref(ident.DisplayName),
+		AdminNavigationOrder: ident.AdminNavigationOrder,
+		IdentityID:           ident.ID, Email: ident.Email, DisplayName: deref(ident.DisplayName),
 		EmailVerified: ident.EmailVerifiedAt.Valid, IsPlatformAdmin: ident.IsPlatformAdmin,
 	}
 	if ident.PhotoUpdatedAt.Valid {

@@ -40,6 +40,11 @@ type PermitInsurance struct {
 	PolicyNumber  string `json:"policyNumber"`
 	EffectiveDate string `json:"effectiveDate"` // YYYY-MM-DD or ""
 	ExpiryDate    string `json:"expiryDate"`    // YYYY-MM-DD or ""
+	// The certificate (a document) the policy was read from, nil = none.
+	DocumentID          *uuid.UUID `json:"documentId"`
+	LiabilityLimitCents *int64     `json:"liabilityLimitCents"`
+	VesselName          string     `json:"vesselName"`
+	HullID              string     `json:"hullId"`
 }
 
 // PermitRecord is the read-only permit-show-page record spanning the application→permit
@@ -176,6 +181,7 @@ type grantedRow struct {
 	UnitLabel              string
 	MooringLabel           string
 	MooringPointJson       string
+	UnitPointJson          string
 	VesselName             *string
 	VesselType             *string
 	VesselLoaFt            *float64
@@ -185,6 +191,11 @@ type grantedRow struct {
 	InsurancePolicyNumber  *string
 	InsuranceEffectiveDate pgtype.Date
 	InsuranceExpiryDate    pgtype.Date
+
+	InsuranceDocumentID          pgtype.UUID
+	InsuranceLiabilityLimitCents *int64
+	InsuranceVesselName          *string
+	InsuranceHullID              *string
 }
 
 func grantedFromByID(r gen.GetPermitViewByIDRow) grantedRow {
@@ -228,7 +239,7 @@ func (s *Service) fillGranted(ctx context.Context, q *gen.Queries, r grantedRow,
 		BillingPeriod:      r.BillingPeriod,
 		PricingMode:        r.PricingMode,
 		MinimumChargeCents: int(r.MinimumChargeCents),
-		Insurance:          insuranceFrom(r.InsuranceInsuredName, r.InsuranceProvider, r.InsurancePolicyNumber, r.InsuranceEffectiveDate, r.InsuranceExpiryDate),
+		Insurance:          insuranceFrom(r.InsuranceInsuredName, r.InsuranceProvider, r.InsurancePolicyNumber, r.InsuranceEffectiveDate, r.InsuranceExpiryDate, r.InsuranceDocumentID, r.InsuranceLiabilityLimitCents, r.InsuranceVesselName, r.InsuranceHullID),
 	}
 	// Best-effort "approved by": the admin actor on the grant event.
 	if rec.ApplicationID != nil {
@@ -258,7 +269,7 @@ func tsStr(primary, fallback pgtype.Timestamptz) *time.Time {
 
 // insuranceFrom builds the linked-insurance view from the joined policy columns, or nil when the
 // vessel has no linked policy (all identity fields blank/absent).
-func insuranceFrom(insured, provider, policyNo *string, effective, expiry pgtype.Date) *PermitInsurance {
+func insuranceFrom(insured, provider, policyNo *string, effective, expiry pgtype.Date, doc pgtype.UUID, liability *int64, vessel, hull *string) *PermitInsurance {
 	s := func(p *string) string {
 		if p == nil {
 			return ""
@@ -271,6 +282,11 @@ func insuranceFrom(insured, provider, policyNo *string, effective, expiry pgtype
 		PolicyNumber:  s(policyNo),
 		EffectiveDate: dateStr(effective),
 		ExpiryDate:    dateStr(expiry),
+
+		DocumentID:          pgUUIDPtr(doc),
+		LiabilityLimitCents: liability,
+		VesselName:          s(vessel),
+		HullID:              s(hull),
 	}
 	if in.InsuredName == "" && in.Provider == "" && in.PolicyNumber == "" && in.EffectiveDate == "" && in.ExpiryDate == "" {
 		return nil
@@ -298,6 +314,11 @@ func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a g
 				PolicyNumber:  ins.PolicyNumber,
 				EffectiveDate: dateStr(ins.EffectiveDate),
 				ExpiryDate:    dateStr(ins.ExpiryDate),
+
+				DocumentID:          pgUUIDPtr(ins.DocumentID),
+				LiabilityLimitCents: ins.LiabilityLimitCents,
+				VesselName:          ins.VesselName,
+				HullID:              ins.HullID,
 			}
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
@@ -331,13 +352,15 @@ func (s *Service) enrichApplicationView(ctx context.Context, q *gen.Queries, a g
 	return nil
 }
 
-// grantedLocation resolves a granted permit's location: its mooring, else its inventory unit, else none.
+// grantedLocation resolves a granted permit's location: its mooring, else its inventory unit, else
+// none. A spot's point is on the unit's own shape, else on the nearest group above it with a shape
+// ("" when no node on its path has one), so the permit page can draw its locator map.
 func grantedLocation(r grantedRow) *PermitLocation {
 	if r.MooringID.Valid {
 		return &PermitLocation{Kind: "mooring", Label: r.MooringLabel, Point: r.MooringPointJson}
 	}
 	if r.InventoryUnitID.Valid {
-		return &PermitLocation{Kind: "spot", Label: r.UnitLabel}
+		return &PermitLocation{Kind: "spot", Label: r.UnitLabel, Point: r.UnitPointJson}
 	}
 	return &PermitLocation{Kind: "none"}
 }

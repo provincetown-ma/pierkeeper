@@ -59,3 +59,30 @@ func indexOf(s, sub string) int {
 	}
 	return -1
 }
+
+func TestRenderInlineImages(t *testing.T) {
+	html, text := Render(Message{
+		Heading: "A message about Sea Breeze",
+		Body:    []string{"Your bow line is chafed."},
+		Images:  []Image{{ContentID: "p1", Alt: "Photo 1"}, {ContentID: "p2", Alt: "Photo 2", Width: 300}},
+	})
+	for _, want := range []string{`src="cid:p1"`, `src="cid:p2"`, `alt="Photo 1"`, `width="536"`, `width="300"`} {
+		if !contains(html, want) {
+			t.Errorf("html missing %q", want)
+		}
+	}
+	if contains(html, "ZgotmplZ") {
+		t.Error("html/template replaced the cid: URL")
+	}
+	if !contains(text, "(2 photos attached)") {
+		t.Errorf("text missing the photo count: %q", text)
+	}
+	_, one := Render(Message{Images: []Image{{ContentID: "p1"}}})
+	if !contains(one, "(1 photo attached)") {
+		t.Errorf("text missing the single photo line: %q", one)
+	}
+	_, none := Render(Message{Body: []string{"x"}})
+	if contains(none, "attached") {
+		t.Error("no image, no line")
+	}
+}

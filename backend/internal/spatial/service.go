@@ -57,7 +57,7 @@ func (s *Service) Validate(ctx context.Context, tenantID uuid.UUID, pointGeoJSON
 		rc := 0.0
 		draftM := 0.0
 		if vesselID != nil && actingIdentityID != nil {
-			v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *vesselID, IdentityID: *actingIdentityID})
+			v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *vesselID, IdentityID: pgtype.UUID{Bytes: *actingIdentityID, Valid: true}})
 			if e == nil {
 				allowance := DefaultSwingAllowanceM
 				if st, se := q.GetHarborSettings(ctx, tenantID); se == nil {

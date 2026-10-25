@@ -25,6 +25,17 @@ const (
 	DefaultUnit = "each"
 )
 
+// Who may buy a product online (products.online_sale).
+const (
+	OnlineOff     = "off"     // not sold online
+	OnlineMembers = "members" // a signed-in member may buy it
+	OnlineAnyone  = "anyone"  // anyone with an email may buy it
+)
+
+func validOnlineSale(s string) bool {
+	return s == OnlineOff || s == OnlineMembers || s == OnlineAnyone
+}
+
 // Product is one catalog entry: a price per unit and the GL code a sale books to.
 type Product struct {
 	ID           uuid.UUID
@@ -35,6 +46,7 @@ type Product struct {
 	GLCode       string
 	GLCodeUsable bool // the GL code is active and real (billing.GLCodeUsable)
 	Active       bool
+	OnlineSale   string // OnlineOff | OnlineMembers | OnlineAnyone
 	Position     int
 	SaleCount    int // lines that sold it; a sold product cannot be deleted
 	CreatedAt    time.Time
@@ -50,6 +62,7 @@ type ProductInput struct {
 	GLCodeID   *uuid.UUID
 	Active     *bool
 	Position   *int
+	OnlineSale *string
 }
 
 const msgNeedsGLCode = "Choose a GL code before making this product active."
@@ -74,7 +87,7 @@ func productFrom(r gen.GetProductRow) Product {
 	return Product{
 		ID: r.ID, Name: r.Name, Unit: r.Unit, PriceCents: int(r.PriceCents),
 		GLCodeID: r.GlCodeID, GLCode: r.GlCode, GLCodeUsable: billing.GLCodeUsable(r.GlCode, r.GlActive),
-		Active: r.Active, Position: int(r.Position), SaleCount: int(r.SaleCount),
+		Active: r.Active, OnlineSale: r.OnlineSale, Position: int(r.Position), SaleCount: int(r.SaleCount),
 		CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
 	}
 }
@@ -126,6 +139,13 @@ func cleanProduct(in *ProductInput, create bool) error {
 		t := true
 		in.Active = &t
 	}
+	if in.OnlineSale != nil && !validOnlineSale(*in.OnlineSale) {
+		return badRequest("onlineSale", "Choose Not online, Signed-in members or Anyone with an email.")
+	}
+	if create && in.OnlineSale == nil {
+		off := OnlineOff
+		in.OnlineSale = &off
+	}
 	return nil
 }
 
@@ -162,7 +182,7 @@ func nameTaken(err error, name string) error {
 func productDetail(p Product) map[string]any {
 	return map[string]any{
 		"productId": p.ID, "name": p.Name, "unit": p.Unit, "priceCents": p.PriceCents,
-		"glCode": p.GLCode, "active": p.Active,
+		"glCode": p.GLCode, "active": p.Active, "onlineSale": p.OnlineSale,
 	}
 }
 
@@ -188,7 +208,7 @@ func (s *Service) CreateProduct(ctx context.Context, tid uuid.UUID, actor Actor,
 		}
 		id, e := q.CreateProduct(ctx, gen.CreateProductParams{
 			TenantID: tid, Name: *in.Name, Unit: *in.Unit, PriceCents: int32(*in.PriceCents),
-			GlCodeID: *in.GLCodeID, Active: *in.Active, Position: int32(pos),
+			GlCodeID: *in.GLCodeID, Active: *in.Active, Position: int32(pos), OnlineSale: *in.OnlineSale,
 		})
 		if e != nil {
 			return e
@@ -232,7 +252,7 @@ func (s *Service) UpdateProduct(ctx context.Context, tid, id uuid.UUID, actor Ac
 		}
 		if _, e := q.UpdateProduct(ctx, gen.UpdateProductParams{
 			ID: id, Name: in.Name, Unit: in.Unit, PriceCents: int32Ptr(in.PriceCents),
-			GlCodeID: glID, Active: in.Active, Position: int32Ptr(in.Position),
+			GlCodeID: glID, Active: in.Active, Position: int32Ptr(in.Position), OnlineSale: in.OnlineSale,
 		}); e != nil {
 			return e
 		}

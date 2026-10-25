@@ -110,6 +110,7 @@ var routeTable = []route{
 	{[]string{"admin", "users"}, "Users", "Harbor administration — {M}."},
 	{[]string{"admin", "users", ":id"}, "Users", "Harbor administration — {M}."},
 	{[]string{"admin", "vessels"}, "All vessels", "Harbor administration — {M}."},
+	{[]string{"admin", "vessels", "new"}, "Add vessel", "Add a customer vessel — {M}."},
 	{[]string{"admin", "vessels", ":id"}, "Vessel", "Harbor administration — {M}."},
 	{[]string{"admin", "accounting"}, "Accounting", "Harbor administration — {M}."},
 	{[]string{"admin", "messages"}, "Messages", "Harbor administration — {M}."},

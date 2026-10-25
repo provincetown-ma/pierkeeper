@@ -8,19 +8,7 @@ import { server } from "../test/server";
 // MapLibre can't render in jsdom (convention #17's documented carve-out), so we stub it; the
 // "Survey data" card (plain DOM, in the sidebar) is the testable surface. Mirrors
 // AdminHarbor.depth.test.tsx.
-vi.mock("maplibre-gl", () => {
-  class FakeMap {
-    on() {}
-    addControl() {}
-    remove() {}
-    getCenter() { return { lng: 0, lat: 0 }; }
-    getZoom() { return 12; }
-    isStyleLoaded() { return false; }
-  }
-  return { default: { Map: FakeMap, NavigationControl: class {} } };
-});
-vi.mock("../map/basemap", () => ({ osmStyle: {}, addSatelliteToggle: () => {} }));
-vi.mock("../map/MapView", () => ({ renderHarborLayers: () => {} }));
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 vi.mock("../map/useMapEditor", () => ({
   useMapEditor: () => ({
     target: null,

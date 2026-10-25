@@ -6,8 +6,8 @@ import Harbor from "./Harbor";
 import { renderWithProviders, screen, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
-// The harbor map is a MapLibre map jsdom cannot draw, so MapView is replaced by a stub that keeps
-// its props. A test "clicks" a group marker or a unit dot by calling the prop MapView calls.
+// The harbor map is a MapLibre map jsdom cannot draw, so HarborMap is replaced by a stub that keeps
+// its props. A test "clicks" a group marker or a unit dot by calling the prop HarborMap calls.
 type MapProps = {
   data: { inventoryGroups?: GeoJSON.FeatureCollection; inventoryUnits?: GeoJSON.FeatureCollection; inventoryTrees?: { rootId: string; name: string }[] };
   onInventoryGroupClick?: (nodeId: string, typeIds: string[]) => void;
@@ -17,15 +17,15 @@ const map = vi.hoisted(() => ({ props: null as null | MapProps }));
 // The form reads the profile and the fee once a permit is chosen. A test waits for both, so no
 // request is still in flight when the test ends and its handlers are reset.
 const served = { profile: false, quote: false };
-vi.mock("../map/MapView", () => ({
-  MapView: (p: MapProps) => {
+vi.mock("../map/HarborMap", () => ({
+  HarborMap: (p: MapProps) => {
     map.props = p;
     return <div data-testid="map" />;
   },
 }));
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
-  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, ...p };
+  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, ...p };
 }
 const pt = (lng: number) => ({ type: "Point", coordinates: [lng, 42] });
 // Town Beach → Rack 1 (097 taken, 098 open) and Rack 2 (Slot 3 open, no code).

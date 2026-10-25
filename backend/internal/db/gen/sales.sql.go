@@ -48,8 +48,8 @@ func (q *Queries) CountChargesForProduct(ctx context.Context, productID pgtype.U
 }
 
 const createProduct = `-- name: CreateProduct :one
-INSERT INTO products (tenant_id, name, unit, price_cents, gl_code_id, active, position)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO products (tenant_id, name, unit, price_cents, gl_code_id, active, position, online_sale)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 RETURNING id
 `
 
@@ -61,6 +61,7 @@ type CreateProductParams struct {
 	GlCodeID   uuid.UUID `json:"gl_code_id"`
 	Active     bool      `json:"active"`
 	Position   int32     `json:"position"`
+	OnlineSale string    `json:"online_sale"`
 }
 
 func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (uuid.UUID, error) {
@@ -72,6 +73,7 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (u
 		arg.GlCodeID,
 		arg.Active,
 		arg.Position,
+		arg.OnlineSale,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -221,9 +223,54 @@ func (q *Queries) GetMemberAccount(ctx context.Context, id uuid.UUID) (GetMember
 	return i, err
 }
 
+const getOnlineSaleForPayment = `-- name: GetOnlineSaleForPayment :one
+SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id, i.invoice_number, i.issued_at,
+       u.email AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
+FROM payments p
+JOIN sales s ON s.invoice_id = p.checkout_invoice_id AND s.settlement = 'online'
+JOIN invoices i ON i.id = s.invoice_id
+JOIN users u ON u.id = s.holder_user_id
+WHERE p.id = $1 AND i.status = 'paid'
+`
+
+type GetOnlineSaleForPaymentRow struct {
+	SaleID        uuid.UUID          `json:"sale_id"`
+	HolderUserID  uuid.UUID          `json:"holder_user_id"`
+	TotalCents    int32              `json:"total_cents"`
+	InvoiceID     uuid.UUID          `json:"invoice_id"`
+	InvoiceNumber int32              `json:"invoice_number"`
+	IssuedAt      pgtype.Timestamptz `json:"issued_at"`
+	HolderEmail   string             `json:"holder_email"`
+	Method        string             `json:"method"`
+	PaymentStatus string             `json:"payment_status"`
+	CardBrand     *string            `json:"card_brand"`
+	CardLast4     *string            `json:"card_last4"`
+}
+
+// The online purchase a payment paid, once its invoice is PAID (a part-payment leaves it open,
+// so the receipt waits for the last part). The sender reads it after the settlement commits.
+func (q *Queries) GetOnlineSaleForPayment(ctx context.Context, id uuid.UUID) (GetOnlineSaleForPaymentRow, error) {
+	row := q.db.QueryRow(ctx, getOnlineSaleForPayment, id)
+	var i GetOnlineSaleForPaymentRow
+	err := row.Scan(
+		&i.SaleID,
+		&i.HolderUserID,
+		&i.TotalCents,
+		&i.InvoiceID,
+		&i.InvoiceNumber,
+		&i.IssuedAt,
+		&i.HolderEmail,
+		&i.Method,
+		&i.PaymentStatus,
+		&i.CardBrand,
+		&i.CardLast4,
+	)
+	return i, err
+}
+
 const getProduct = `-- name: GetProduct :one
 SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
-       p.active, p.position, p.created_at, p.updated_at,
+       p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
 WHERE p.id = $1
@@ -237,6 +284,7 @@ type GetProductRow struct {
 	GlCodeID   uuid.UUID          `json:"gl_code_id"`
 	GlCode     string             `json:"gl_code"`
 	GlActive   bool               `json:"gl_active"`
+	OnlineSale string             `json:"online_sale"`
 	Active     bool               `json:"active"`
 	Position   int32              `json:"position"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
@@ -255,6 +303,7 @@ func (q *Queries) GetProduct(ctx context.Context, id uuid.UUID) (GetProductRow, 
 		&i.GlCodeID,
 		&i.GlCode,
 		&i.GlActive,
+		&i.OnlineSale,
 		&i.Active,
 		&i.Position,
 		&i.CreatedAt,
@@ -265,7 +314,7 @@ func (q *Queries) GetProduct(ctx context.Context, id uuid.UUID) (GetProductRow, 
 }
 
 const getProductGLState = `-- name: GetProductGLState :one
-SELECT p.id, p.name, p.unit, p.price_cents, p.active, g.code AS gl_code, g.active AS gl_active
+SELECT p.id, p.name, p.unit, p.price_cents, p.active, p.online_sale, g.code AS gl_code, g.active AS gl_active
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
 WHERE p.id = $1
 FOR SHARE OF p, g
@@ -277,6 +326,7 @@ type GetProductGLStateRow struct {
 	Unit       string    `json:"unit"`
 	PriceCents int32     `json:"price_cents"`
 	Active     bool      `json:"active"`
+	OnlineSale string    `json:"online_sale"`
 	GlCode     string    `json:"gl_code"`
 	GlActive   bool      `json:"gl_active"`
 }
@@ -292,8 +342,36 @@ func (q *Queries) GetProductGLState(ctx context.Context, id uuid.UUID) (GetProdu
 		&i.Unit,
 		&i.PriceCents,
 		&i.Active,
+		&i.OnlineSale,
 		&i.GlCode,
 		&i.GlActive,
+	)
+	return i, err
+}
+
+const getSale = `-- name: GetSale :one
+SELECT id, holder_user_id, settlement, total_cents, invoice_id, created_at FROM sales WHERE id = $1
+`
+
+type GetSaleRow struct {
+	ID           uuid.UUID          `json:"id"`
+	HolderUserID uuid.UUID          `json:"holder_user_id"`
+	Settlement   string             `json:"settlement"`
+	TotalCents   int32              `json:"total_cents"`
+	InvoiceID    pgtype.UUID        `json:"invoice_id"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
+func (q *Queries) GetSale(ctx context.Context, id uuid.UUID) (GetSaleRow, error) {
+	row := q.db.QueryRow(ctx, getSale, id)
+	var i GetSaleRow
+	err := row.Scan(
+		&i.ID,
+		&i.HolderUserID,
+		&i.Settlement,
+		&i.TotalCents,
+		&i.InvoiceID,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -320,10 +398,129 @@ func (q *Queries) HolderDueTotals(ctx context.Context, holderUserID uuid.UUID) (
 	return i, err
 }
 
+const invoiceTouchedByPayment = `-- name: InvoiceTouchedByPayment :one
+SELECT (
+  EXISTS (
+    SELECT 1 FROM charges c
+    WHERE c.invoice_id = $1 AND c.kind <> 'convenience_fee'
+      AND (c.status IN ('paid','refunded') OR c.payment_id IS NOT NULL))
+  OR EXISTS (
+    SELECT 1 FROM payments p
+    WHERE p.checkout_invoice_id = $1
+      AND (p.status IN ('succeeded','processing','refunded') OR p.ach_failed_at IS NOT NULL))
+)::bool AS touched
+`
+
+// True when any payment paid part of the invoice, or paid it and was then returned or
+// refunded. A paid portion of a part-payment is a paid line; a returned bank payment leaves
+// its lines owed again but still linked to it (payment_id); an online attempt that settled
+// carries checkout_invoice_id. The sweep never voids such an invoice: the money it owes is
+// a real debt, not an abandoned basket.
+func (q *Queries) InvoiceTouchedByPayment(ctx context.Context, invoiceID pgtype.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, invoiceTouchedByPayment, invoiceID)
+	var touched bool
+	err := row.Scan(&touched)
+	return touched, err
+}
+
+const listAbandonedOnlinePurchases = `-- name: ListAbandonedOnlinePurchases :many
+SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id
+FROM sales s JOIN invoices i ON i.id = s.invoice_id
+WHERE s.settlement = 'online' AND i.status = 'open' AND s.created_at < $1
+  AND NOT EXISTS (
+    SELECT 1 FROM charges c
+    WHERE c.invoice_id = i.id AND c.kind <> 'convenience_fee'
+      AND (c.status IN ('paid','refunded') OR c.payment_id IS NOT NULL))
+  AND NOT EXISTS (
+    SELECT 1 FROM payments p
+    WHERE p.checkout_invoice_id = i.id
+      AND (p.status IN ('succeeded','processing','refunded') OR p.ach_failed_at IS NOT NULL))
+ORDER BY s.created_at
+`
+
+type ListAbandonedOnlinePurchasesRow struct {
+	SaleID       uuid.UUID `json:"sale_id"`
+	HolderUserID uuid.UUID `json:"holder_user_id"`
+	TotalCents   int32     `json:"total_cents"`
+	InvoiceID    uuid.UUID `json:"invoice_id"`
+}
+
+// Online purchases still open after the cut-off that no payment ever touched. The sweep
+// checks again under the invoice lock (InvoiceTouchedByPayment) and skips one with a pending
+// checkout (InvoiceHasPendingCheckout): its lines are frozen.
+func (q *Queries) ListAbandonedOnlinePurchases(ctx context.Context, cutoff pgtype.Timestamptz) ([]ListAbandonedOnlinePurchasesRow, error) {
+	rows, err := q.db.Query(ctx, listAbandonedOnlinePurchases, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAbandonedOnlinePurchasesRow
+	for rows.Next() {
+		var i ListAbandonedOnlinePurchasesRow
+		if err := rows.Scan(
+			&i.SaleID,
+			&i.HolderUserID,
+			&i.TotalCents,
+			&i.InvoiceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listChargesForSale = `-- name: ListChargesForSale :many
+SELECT id, description, quantity, unit_price_cents, amount_cents, status, product_id
+FROM charges WHERE sale_id = $1 ORDER BY created_at, id
+`
+
+type ListChargesForSaleRow struct {
+	ID             uuid.UUID   `json:"id"`
+	Description    string      `json:"description"`
+	Quantity       *int32      `json:"quantity"`
+	UnitPriceCents *int32      `json:"unit_price_cents"`
+	AmountCents    int32       `json:"amount_cents"`
+	Status         string      `json:"status"`
+	ProductID      pgtype.UUID `json:"product_id"`
+}
+
+// The lines of one sale, in the order they were written.
+func (q *Queries) ListChargesForSale(ctx context.Context, saleID pgtype.UUID) ([]ListChargesForSaleRow, error) {
+	rows, err := q.db.Query(ctx, listChargesForSale, saleID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListChargesForSaleRow
+	for rows.Next() {
+		var i ListChargesForSaleRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Description,
+			&i.Quantity,
+			&i.UnitPriceCents,
+			&i.AmountCents,
+			&i.Status,
+			&i.ProductID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProducts = `-- name: ListProducts :many
 
 SELECT p.id, p.name, p.unit, p.price_cents, p.gl_code_id, g.code AS gl_code, g.active AS gl_active,
-       p.active, p.position, p.created_at, p.updated_at,
+       p.online_sale, p.active, p.position, p.created_at, p.updated_at,
        (SELECT count(*) FROM charges c WHERE c.product_id = p.id)::int AS sale_count
 FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
 ORDER BY p.position, lower(p.name)
@@ -337,6 +534,7 @@ type ListProductsRow struct {
 	GlCodeID   uuid.UUID          `json:"gl_code_id"`
 	GlCode     string             `json:"gl_code"`
 	GlActive   bool               `json:"gl_active"`
+	OnlineSale string             `json:"online_sale"`
 	Active     bool               `json:"active"`
 	Position   int32              `json:"position"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
@@ -363,11 +561,59 @@ func (q *Queries) ListProducts(ctx context.Context) ([]ListProductsRow, error) {
 			&i.GlCodeID,
 			&i.GlCode,
 			&i.GlActive,
+			&i.OnlineSale,
 			&i.Active,
 			&i.Position,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SaleCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listShopProducts = `-- name: ListShopProducts :many
+SELECT p.id, p.name, p.unit, p.price_cents, p.online_sale, g.code AS gl_code, g.active AS gl_active
+FROM products p JOIN gl_codes g ON g.id = p.gl_code_id
+WHERE p.active AND p.online_sale <> 'off'
+ORDER BY p.position, lower(p.name)
+`
+
+type ListShopProductsRow struct {
+	ID         uuid.UUID `json:"id"`
+	Name       string    `json:"name"`
+	Unit       string    `json:"unit"`
+	PriceCents int32     `json:"price_cents"`
+	OnlineSale string    `json:"online_sale"`
+	GlCode     string    `json:"gl_code"`
+	GlActive   bool      `json:"gl_active"`
+}
+
+// The products a person may buy online: active and sold online. The service drops a product
+// whose GL code is not usable (the placeholder), as the counter does. The web never sees the code.
+func (q *Queries) ListShopProducts(ctx context.Context) ([]ListShopProductsRow, error) {
+	rows, err := q.db.Query(ctx, listShopProducts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListShopProductsRow
+	for rows.Next() {
+		var i ListShopProductsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Unit,
+			&i.PriceCents,
+			&i.OnlineSale,
+			&i.GlCode,
+			&i.GlActive,
 		); err != nil {
 			return nil, err
 		}
@@ -601,8 +847,9 @@ UPDATE products SET
   gl_code_id  = COALESCE($4, gl_code_id),
   active      = COALESCE($5, active),
   position    = COALESCE($6, position),
+  online_sale = COALESCE($7, online_sale),
   updated_at  = now()
-WHERE id = $7
+WHERE id = $8
 RETURNING id
 `
 
@@ -613,6 +860,7 @@ type UpdateProductParams struct {
 	GlCodeID   pgtype.UUID `json:"gl_code_id"`
 	Active     *bool       `json:"active"`
 	Position   *int32      `json:"position"`
+	OnlineSale *string     `json:"online_sale"`
 	ID         uuid.UUID   `json:"id"`
 }
 
@@ -624,6 +872,7 @@ func (q *Queries) UpdateProduct(ctx context.Context, arg UpdateProductParams) (u
 		arg.GlCodeID,
 		arg.Active,
 		arg.Position,
+		arg.OnlineSale,
 		arg.ID,
 	)
 	var id uuid.UUID

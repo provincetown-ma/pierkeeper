@@ -86,6 +86,14 @@ sql:
       - "migrations/0083_activity_feed.up.sql"
       - "migrations/0084_vessel_photos.up.sql"
       - "migrations/0085_identity_photo.up.sql"
+      - "migrations/0086_vessel_conversations.up.sql"
+      - "migrations/0087_insurance_certificates.up.sql"
+      - "migrations/0088_online_products.up.sql"
+      - "migrations/0089_inventory_shares_location.up.sql"
+      - "migrations/0090_admin_navigation.up.sql"
+      - "migrations/0091_admin_navigation_sections.up.sql"
+      - "migrations/0092_tenant_vessel_registrations.up.sql"
+      - "migrations/0093_vessels_unknown_owner.up.sql"
     queries: "queries"
     gen:
       go:

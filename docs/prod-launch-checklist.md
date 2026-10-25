@@ -404,6 +404,35 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       Pay by card: the box reads "Payment received. $X." **Cancel payment** closes the form on
       the invoice.
 
+## E5. Insurance certificate reading
+
+- [ ] A Claude Console **service account key** exists with an expiration date, scoped to the
+      production workspace. It is set as `ANTHROPIC_API_KEY` on the production `web` service.
+      Staging uses a different key.
+- [ ] Open `/account/insurance`, then Add a policy. The "Fill from your insurance certificate"
+      picker shows.
+- [ ] On staging, read one real certificate. The form fills. A row in `insurance_extractions`
+      has status `ok` and its token counts.
+- [ ] On staging, a sixth read in one day answers 429 with a message.
+- [ ] On staging, upload a hostile PDF (thousands of tiny pages, or a decompression bomb) and confirm the read fails within seconds with `readable: false` and no row left `pending`.
+- [ ] The Go 1.26 builder image (`golang:1.26-alpine`) builds on Railway.
+
+## E6. Products sold online (migration 0088) — staging (test mode)
+
+- [ ] Setup → Products: set Ice to **Sell online: Anyone with an email**. It shows under
+      "What and where" on the home page and on `/apply` beside the permits.
+- [ ] As a member: pick Ice, +1, **Pay $10.00** → the pay panel opens in place; pay with a test
+      card → "Paid ✓", "Show this to the harbormaster's staff", the reference; ONE receipt
+      email with the lines and "Paid by Visa •••• 4242".
+- [ ] As a member allowed to buy on account: **Put it on my account** → the confirmation card,
+      the receipt at once, the line on My account; over the limit → the 409 text by the radios.
+- [ ] In a private window (signed out): Ice is buyable, a members-only product says "Sign in to
+      buy"; type an email, **Pay** → the pay panel through the purchase token; pay → the receipt
+      carries "Set your password" (untracked).
+- [ ] Start a purchase and close the tab; after 2 hours (or `UPDATE sales SET created_at = now()
+      - interval '3 hours'` on staging) the sweep voids it; Live activity shows the minor
+      "was not paid and was voided" row; Money owed does not list it.
+
 ## F. Post-launch (first real money)
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout

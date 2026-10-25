@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -279,40 +280,77 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if len(adminList) != 4 {
 		t.Fatalf("admin list: %d", len(adminList))
 	}
-	// 5b. The owner is told about the SHARED photo only: an unread in-app message (their
-	//     Messages) and an announcement under their bell. No broadcast.sent feed row for it.
+	// 5b. The SHARED photo is a system entry in the vessel's conversation (unread for the
+	//     owner); the private one writes nothing. No announcement and no broadcast.sent row.
 	type inboxMsg struct {
-		Id      string  `json:"id"`
-		Subject string  `json:"subject"`
-		Body    string  `json:"body"`
-		ReadAt  *string `json:"readAt"`
+		Id string `json:"id"`
+	}
+	systemEntries := func() []string {
+		t.Helper()
+		rows, err := e.superPool.Query(ctx, `SELECT m.body FROM vessel_messages m JOIN vessel_threads th ON th.id = m.thread_id
+			WHERE th.vessel_id=$1 AND m.author_role='system' ORDER BY m.created_at`, kayakV.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var b string
+			if err := rows.Scan(&b); err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, b)
+		}
+		return out
+	}
+	if got := systemEntries(); len(got) != 1 || got[0] != "The harbormaster shared 1 photo." {
+		t.Fatalf("system entries after the admin photos: %v", got)
+	}
+	var linked int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_message_photos WHERE photo_id=$1`, shared.Id).Scan(&linked); err != nil || linked != 1 {
+		t.Fatalf("the shared photo must be linked to the system entry: %d %v", linked, err)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_message_photos WHERE photo_id=$1`, priv.Id).Scan(&linked); err != nil || linked != 0 {
+		t.Fatalf("a private photo must not be in the conversation: %d %v", linked, err)
 	}
 	var inbox []inboxMsg
 	decode(t, boater.get("/api/v1/me/messages"), &inbox)
-	if len(inbox) != 1 || inbox[0].Subject != "A new photo of Lil Yak" || inbox[0].ReadAt != nil ||
-		!strings.Contains(inbox[0].Body, "added a photo of your vessel Lil Yak: “Tackle before the storm”") {
-		t.Fatalf("owner inbox after the admin photos: %+v", inbox)
+	if len(inbox) != 0 {
+		t.Fatalf("a photo is no longer an announcement: %+v", inbox)
 	}
-	var bell struct {
-		Count int `json:"count"`
-		Items []struct {
-			Kind string `json:"kind"`
-			Href string `json:"href"`
-		} `json:"items"`
-	}
-	decode(t, boater.get("/api/v1/me/action-items"), &bell)
-	announced := false
-	for _, it := range bell.Items {
-		if it.Kind == "announcement" && it.Href == "/account/messages/"+inbox[0].Id {
-			announced = true
+	// The system entry also emails the owner: the photo inline (CID), "View the photos".
+	var sharedMail []string
+	for _, m := range e.mail.to(boaterEmail) {
+		if strings.Contains(m.Subject, "shared a photo of Lil Yak") {
+			if len(m.Inline) != 1 || m.Inline[0].ContentID != "p1" || m.Inline[0].ContentType != "image/jpeg" || len(m.Inline[0].Data) == 0 {
+				t.Fatalf("photos_shared inline: %+v", m.Inline)
+			}
+			if !strings.Contains(m.HTMLBody, `src="cid:p1"`) || !strings.Contains(m.HTMLBody, "/account/vessels/"+kayakV.Id) {
+				t.Fatalf("photos_shared html: %s", m.HTMLBody)
+			}
+			sharedMail = append(sharedMail, m.Subject)
 		}
 	}
-	if !announced {
-		t.Fatalf("the bell must carry the notice: %+v", bell)
+	if len(sharedMail) != 1 || sharedMail[0] != "Provincetown harbormaster shared a photo of Lil Yak" {
+		t.Fatalf("photos_shared emails: %v", sharedMail)
+	}
+	var vesselMails int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM email_messages WHERE kind='vessel_message' AND recipient_user_id=$1`, boaterID).Scan(&vesselMails); err != nil || vesselMails != 1 {
+		t.Fatalf("photos_shared email recorded: %d %v", vesselMails, err)
+	}
+	var bell bellJSON
+	decode(t, boater.get("/api/v1/me/action-items"), &bell)
+	for _, it := range bell.Items {
+		if it.Kind == "announcement" {
+			t.Fatalf("no announcement for a photo: %+v", bell)
+		}
+	}
+	if title, ok := bell.find("vessel_message", "/account/vessels/"+kayakV.Id); !ok || title != "New message about Lil Yak (1 photo)" {
+		t.Fatalf("the shared photo is a vessel_message bell item: %+v", bell)
 	}
 	var sentRows int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='broadcast.sent' AND tenant_id=$1`, e.tenantID).Scan(&sentRows); err != nil || sentRows != 0 {
-		t.Fatalf("a notice writes no broadcast.sent row: %d %v", sentRows, err)
+		t.Fatalf("a shared photo writes no broadcast.sent row: %d %v", sentRows, err)
 	}
 	for _, p := range adminList {
 		if p.Source == "owner" && p.UploadedByName != nil {
@@ -381,11 +419,14 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if r := admin.patch(adminPhotos+"/"+priv.Id, obj("caption", "Hull damage, port side, 2026")); r.StatusCode != 200 {
 		t.Fatalf("recaption private: %d", r.StatusCode)
 	}
-	// The unshare told the owner nothing; the share and the caption change on the shared
-	// photo did; the caption change on the private photo did not.
+	// The unshare wrote nothing; the share again is a second system entry; caption changes
+	// write nothing.
+	if got := systemEntries(); len(got) != 2 {
+		t.Fatalf("system entries after share + caption: %v", got)
+	}
 	decode(t, boater.get("/api/v1/me/messages"), &inbox)
-	if len(inbox) != 3 || inbox[0].Subject != "A photo of Lil Yak was updated" || inbox[1].Subject != "A photo of Lil Yak was shared with you" {
-		t.Fatalf("owner inbox after share + caption: %+v", inbox)
+	if len(inbox) != 0 {
+		t.Fatalf("no announcement after share + caption: %+v", inbox)
 	}
 	var sharedRows int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='vessel.photo_shared' AND vessel_id=$1`, kayakV.Id).Scan(&sharedRows); err != nil || sharedRows != 2 {
@@ -520,11 +561,16 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if r := admin.del(adminPhotos + "/" + shared.Id); r.StatusCode != 204 {
 		t.Fatalf("admin deletes its shared photo: %d", r.StatusCode)
 	}
-	// The private photo's removal told the owner nothing; the shared photo's did. (The vessel
-	// is removed, but the owner is still a member here, so the notice still reaches them.)
+	// A removed photo writes no entry; the system entries stay (their photo links go).
+	if got := systemEntries(); len(got) != 2 {
+		t.Fatalf("system entries after the deletes: %v", got)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_message_photos WHERE photo_id=$1`, shared.Id).Scan(&linked); err != nil || linked != 0 {
+		t.Fatalf("a deleted photo leaves the conversation: %d %v", linked, err)
+	}
 	decode(t, boater.get("/api/v1/me/messages"), &inbox)
-	if len(inbox) != 4 || inbox[0].Subject != "A photo of Lil Yak was removed" {
-		t.Fatalf("owner inbox after the deletes: %+v", inbox)
+	if len(inbox) != 0 {
+		t.Fatalf("no announcement after the deletes: %+v", inbox)
 	}
 	var removedRows int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind='vessel.photo_removed' AND vessel_id=$1`, kayakV.Id).Scan(&removedRows); err != nil || removedRows != 3 {
@@ -544,5 +590,158 @@ func TestVesselPhotosE2E(t *testing.T) {
 	}
 	if r := anon.get(ownerPhotos + "/" + pngP.Id + "/image"); r.StatusCode != 401 {
 		t.Fatalf("anonymous image: %d", r.StatusCode)
+	}
+}
+
+// uploadPhotoBatch POSTs n multipart `file` parts plus fields to the admin batch route.
+func uploadPhotoBatch(c *client, path string, data []byte, n int, fields map[string]string) *http.Response {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		_ = mw.WriteField(k, v)
+	}
+	for i := 0; i < n; i++ {
+		h := make(textproto.MIMEHeader)
+		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="boat-%d.jpg"`, i))
+		h.Set("Content-Type", "image/jpeg")
+		fw, _ := mw.CreatePart(h)
+		_, _ = fw.Write(data)
+	}
+	_ = mw.Close()
+	req, _ := http.NewRequest(http.MethodPost, c.base+path, &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if c.csrf != "" {
+		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("batch upload: %v", err)
+	}
+	return resp
+}
+
+// TestVesselPhotoBatchE2E: POST /admin/vessels/{id}/photos/batch adds several photos in one
+// tx: 201 {photos}, one caption for all, ONE system entry and ONE owner email with the photos
+// inline; the refusals add nothing.
+func TestVesselPhotoBatchE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	const ptown = "provincetown.localhost"
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	const ownerEmail = "batch@ptown.test"
+	owner := e.client(t, ptown)
+	owner.ensureCSRF()
+	if r := owner.post("/api/v1/auth/register", obj("email", ownerEmail, "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	completeProfile(t, owner)
+	var types []struct {
+		Id string `json:"id"`
+	}
+	decode(t, owner.get("/api/v1/vessel-types"), &types)
+	var boat struct {
+		Id string `json:"id"`
+	}
+	r := owner.post("/api/v1/vessels", obj("vesselTypeId", types[0].Id, "name", "Sea Breeze", "lengthFt", 22, "commercial", false))
+	if r.StatusCode != 200 {
+		t.Fatalf("vessel: %d", r.StatusCode)
+	}
+	decode(t, r, &boat)
+	var member string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND tenant_id=$2`, ownerEmail, e.tenantID).Scan(&member); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, vessel_id, status)
+		SELECT $1, $2, id, 900, $3, 'submitted' FROM permit_types WHERE tenant_id=$1 AND spatial_mode='mooring'`, e.tenantID, member, boat.Id); err != nil {
+		t.Fatal(err)
+	}
+	batchPath := "/api/v1/admin/vessels/" + boat.Id + "/photos/batch"
+	jpeg := testJPEG(t, 1600, 900)
+
+	// Refusals: a resident, no file, 11 files. Nothing is added.
+	if r := uploadPhotoBatch(owner, batchPath, jpeg, 1, nil); r.StatusCode != 403 {
+		t.Fatalf("resident: %d", r.StatusCode)
+	}
+	if _, f := refusalOf(t, uploadPhotoBatch(admin, batchPath, jpeg, 0, map[string]string{"caption": "x"}), 400); f != "file" {
+		t.Fatalf("no file: %q", f)
+	}
+	if msg, f := refusalOf(t, uploadPhotoBatch(admin, batchPath, jpeg, 11, nil), 400); f != "file" || msg != "Send at most 10 photos at once." {
+		t.Fatalf("11 files: %q %q", msg, f)
+	}
+	var n int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_photos WHERE vessel_id=$1`, boat.Id).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("refusals added photos: %d %v", n, err)
+	}
+
+	// Three shared photos with one caption.
+	r = uploadPhotoBatch(admin, batchPath, jpeg, 3, map[string]string{"caption": "Storm damage", "shared": "true"})
+	if r.StatusCode != 201 {
+		t.Fatalf("batch: %d", r.StatusCode)
+	}
+	var out struct {
+		Photos []photoJSON `json:"photos"`
+	}
+	decode(t, r, &out)
+	if len(out.Photos) != 3 {
+		t.Fatalf("batch photos: %+v", out)
+	}
+	for _, p := range out.Photos {
+		if p.Source != "harbormaster" || p.Caption != "Storm damage" || !p.SharedWithOwner || p.Width != 1600 {
+			t.Fatalf("batch photo: %+v", p)
+		}
+	}
+	var sys []string
+	rows, err := e.superPool.Query(ctx, `SELECT m.body FROM vessel_messages m JOIN vessel_threads th ON th.id = m.thread_id
+		WHERE th.vessel_id=$1 AND m.author_role='system'`, boat.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var b string
+		_ = rows.Scan(&b)
+		sys = append(sys, b)
+	}
+	rows.Close()
+	if len(sys) != 1 || sys[0] != "The harbormaster shared 3 photos." {
+		t.Fatalf("one system entry: %v", sys)
+	}
+	var mails []string
+	for _, m := range e.mail.to(ownerEmail) {
+		if strings.Contains(m.Subject, "shared photos of Sea Breeze") {
+			mails = append(mails, m.Subject)
+			if len(m.Inline) != 3 || m.Inline[2].ContentID != "p3" || !strings.Contains(m.HTMLBody, `src="cid:p3"`) {
+				t.Fatalf("batch email inline: %d %s", len(m.Inline), m.HTMLBody)
+			}
+		}
+	}
+	if len(mails) != 1 {
+		t.Fatalf("one owner email: %v", mails)
+	}
+
+	// Two private photos: no system entry, no email.
+	r = uploadPhotoBatch(admin, batchPath, jpeg, 2, map[string]string{"shared": "false"})
+	if r.StatusCode != 201 {
+		t.Fatalf("private batch: %d", r.StatusCode)
+	}
+	decode(t, r, &out)
+	if len(out.Photos) != 2 || out.Photos[0].SharedWithOwner {
+		t.Fatalf("private batch: %+v", out)
+	}
+	var sysN int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM vessel_messages m JOIN vessel_threads th ON th.id = m.thread_id
+		WHERE th.vessel_id=$1 AND m.author_role='system'`, boat.Id).Scan(&sysN); err != nil || sysN != 1 {
+		t.Fatalf("a private batch writes no entry: %d %v", sysN, err)
+	}
+	if got := len(e.mail.to(ownerEmail)); got == 0 {
+		t.Fatal("lost the earlier email")
+	}
+	for _, m := range e.mail.to(ownerEmail) {
+		if strings.Contains(m.Subject, "shared a photo") {
+			t.Fatalf("a private batch emails nothing: %s", m.Subject)
+		}
 	}
 }

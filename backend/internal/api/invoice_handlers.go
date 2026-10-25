@@ -88,8 +88,25 @@ func (s *Server) ListMyInvoices(ctx context.Context, _ ListMyInvoicesRequestObje
 func (s *Server) GetInvoice(ctx context.Context, req GetInvoiceRequestObject) (GetInvoiceResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI {
+	grant, byToken := auth.PurchaseGrantFrom(ctx)
+	if !okT || (!okI && !byToken) {
 		return GetInvoice401Response{}, nil
+	}
+	if !okI {
+		// A purchase token opens its ONE invoice, as the holder.
+		if grant.InvoiceID != req.Id {
+			return GetInvoice404Response{}, nil
+		}
+		inv, err := s.billing.GetInvoiceDetail(ctx, t.ID, req.Id)
+		if errors.Is(err, billing.ErrInvoiceNotFound) {
+			return GetInvoice404Response{}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		// No holder fields: the guest typed only an email, and the invoice may belong to an
+		// existing member with that email. Their name must not reach whoever typed it.
+		return GetInvoice200JSONResponse(invoiceToAPI(inv, false, s.cardsEnabled(ctx, t.ID), false)), nil
 	}
 	inv, err := s.billing.GetInvoiceDetail(ctx, t.ID, req.Id)
 	if errors.Is(err, billing.ErrInvoiceNotFound) {

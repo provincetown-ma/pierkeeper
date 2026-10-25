@@ -1,7 +1,6 @@
 package vessels
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -55,24 +54,5 @@ func TestCheckUpload(t *testing.T) {
 	}
 	if err := checkUpload(PhotoUpload{ContentType: "image/png", Data: []byte("x"), Caption: string(long)}); err != ErrCaptionTooLong {
 		t.Fatalf("long caption: %v", err)
-	}
-}
-
-func TestOwnerNoticeText(t *testing.T) {
-	subj, body := ownerNoticeText("added", "Provincetown", "Sea Breeze", "Tackle before the storm")
-	if subj != "A new photo of Sea Breeze" || !strings.Contains(body, "The Provincetown harbormaster added a photo of your vessel Sea Breeze: “Tackle before the storm”.") {
-		t.Fatalf("added: %q / %q", subj, body)
-	}
-	subj, body = ownerNoticeText("shared", "Provincetown", "Sea Breeze", "")
-	if subj != "A photo of Sea Breeze was shared with you" || !strings.Contains(body, "shared a photo of your vessel Sea Breeze with you.") {
-		t.Fatalf("shared: %q / %q", subj, body)
-	}
-	subj, _ = ownerNoticeText("updated", "Provincetown", "Sea Breeze", "x")
-	if subj != "A photo of Sea Breeze was updated" {
-		t.Fatal(subj)
-	}
-	subj, body = ownerNoticeText("removed", "Provincetown", "Sea Breeze", "x")
-	if subj != "A photo of Sea Breeze was removed" || !strings.Contains(body, "Open My vessels and choose Sea Breeze") {
-		t.Fatalf("removed: %q / %q", subj, body)
 	}
 }

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import maplibregl from "maplibre-gl";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { money, paymentMethodLabel, periodLabel } from "../lib/format";
-import { osmStyle } from "../map/basemap";
+import { HarborMap } from "../map/HarborMap";
+import type { MapData } from "../map/useMapData";
 import { ChargeStatusBadge } from "../pages/MyApplications";
 import { InvoicePayPanel } from "../invoice/InvoicePayPanel";
 
@@ -209,29 +209,9 @@ export function RenewPanel({ view, brand, onRenewed }: { view: PermitView; brand
   );
 }
 
-// LocationMap is a small, non-interactive locator map with a single marker at the
-// permit's location. MapLibre rendering is the jsdom carve-out (convention #17, manual smoke).
-export function LocationMap({ lng, lat, color }: { lng: number; lat: number; color: string }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: osmStyle,
-      center: [lng, lat],
-      zoom: 15,
-      interactive: false,
-      attributionControl: false,
-    });
-    new maplibregl.Marker({ color }).setLngLat([lng, lat]).addTo(map);
-    mapRef.current = map;
-    return () => {
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [lng, lat, color]);
-  return <div ref={containerRef} className="rounded-xl border overflow-hidden" style={{ height: 240 }} />;
+// LocationMap is the small locator on a permit page: the harbor (its boundaries, mooring fields,
+// restricted areas and moorings) with the record's location as a fixed pin. It cannot be moved
+// or clicked (HarborMap size "thumb"). MapLibre rendering is the jsdom carve-out (convention #17).
+export function LocationMap({ lng, lat, brand, data }: { lng: number; lat: number; brand: string; data: MapData | null }) {
+  return <HarborMap size="thumb" data={data} brand={brand} focus={{ lng, lat }} pin={{ lng, lat, draggable: false }} label="Location map" />;
 }
-
-

@@ -32,6 +32,7 @@ const (
 	ActionItemKindProposal      ActionItemKind = "proposal"
 	ActionItemKindRenewal       ActionItemKind = "renewal"
 	ActionItemKindReview        ActionItemKind = "review"
+	ActionItemKindVesselMessage ActionItemKind = "vessel_message"
 )
 
 // Valid indicates whether the value is a known member of the ActionItemKind enum.
@@ -58,6 +59,8 @@ func (e ActionItemKind) Valid() bool {
 	case ActionItemKindRenewal:
 		return true
 	case ActionItemKindReview:
+		return true
+	case ActionItemKindVesselMessage:
 		return true
 	default:
 		return false
@@ -321,40 +324,40 @@ func (e ApplyPermitTypeWaitlistMode) Valid() bool {
 
 // Defines values for AudienceApplicantStatuses.
 const (
-	Approved          AudienceApplicantStatuses = "approved"
-	AwaitingApplicant AudienceApplicantStatuses = "awaiting_applicant"
-	Granted           AudienceApplicantStatuses = "granted"
-	Offered           AudienceApplicantStatuses = "offered"
-	Proposed          AudienceApplicantStatuses = "proposed"
-	Rejected          AudienceApplicantStatuses = "rejected"
-	Submitted         AudienceApplicantStatuses = "submitted"
-	UnderReview       AudienceApplicantStatuses = "under_review"
-	Waitlisted        AudienceApplicantStatuses = "waitlisted"
-	Withdrawn         AudienceApplicantStatuses = "withdrawn"
+	AudienceApplicantStatusesApproved          AudienceApplicantStatuses = "approved"
+	AudienceApplicantStatusesAwaitingApplicant AudienceApplicantStatuses = "awaiting_applicant"
+	AudienceApplicantStatusesGranted           AudienceApplicantStatuses = "granted"
+	AudienceApplicantStatusesOffered           AudienceApplicantStatuses = "offered"
+	AudienceApplicantStatusesProposed          AudienceApplicantStatuses = "proposed"
+	AudienceApplicantStatusesRejected          AudienceApplicantStatuses = "rejected"
+	AudienceApplicantStatusesSubmitted         AudienceApplicantStatuses = "submitted"
+	AudienceApplicantStatusesUnderReview       AudienceApplicantStatuses = "under_review"
+	AudienceApplicantStatusesWaitlisted        AudienceApplicantStatuses = "waitlisted"
+	AudienceApplicantStatusesWithdrawn         AudienceApplicantStatuses = "withdrawn"
 )
 
 // Valid indicates whether the value is a known member of the AudienceApplicantStatuses enum.
 func (e AudienceApplicantStatuses) Valid() bool {
 	switch e {
-	case Approved:
+	case AudienceApplicantStatusesApproved:
 		return true
-	case AwaitingApplicant:
+	case AudienceApplicantStatusesAwaitingApplicant:
 		return true
-	case Granted:
+	case AudienceApplicantStatusesGranted:
 		return true
-	case Offered:
+	case AudienceApplicantStatusesOffered:
 		return true
-	case Proposed:
+	case AudienceApplicantStatusesProposed:
 		return true
-	case Rejected:
+	case AudienceApplicantStatusesRejected:
 		return true
-	case Submitted:
+	case AudienceApplicantStatusesSubmitted:
 		return true
-	case UnderReview:
+	case AudienceApplicantStatusesUnderReview:
 		return true
-	case Waitlisted:
+	case AudienceApplicantStatusesWaitlisted:
 		return true
-	case Withdrawn:
+	case AudienceApplicantStatusesWithdrawn:
 		return true
 	default:
 		return false
@@ -547,6 +550,48 @@ func (e CheckoutStatusStatus) Valid() bool {
 	case CheckoutStatusStatusRefunded:
 		return true
 	case CheckoutStatusStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConversationKind.
+const (
+	ConversationKindAnnouncement ConversationKind = "announcement"
+	ConversationKindApplication  ConversationKind = "application"
+	ConversationKindVessel       ConversationKind = "vessel"
+)
+
+// Valid indicates whether the value is a known member of the ConversationKind enum.
+func (e ConversationKind) Valid() bool {
+	switch e {
+	case ConversationKindAnnouncement:
+		return true
+	case ConversationKindApplication:
+		return true
+	case ConversationKindVessel:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ConversationLastFromRole.
+const (
+	ConversationLastFromRoleResident ConversationLastFromRole = "resident"
+	ConversationLastFromRoleStaff    ConversationLastFromRole = "staff"
+	ConversationLastFromRoleSystem   ConversationLastFromRole = "system"
+)
+
+// Valid indicates whether the value is a known member of the ConversationLastFromRole enum.
+func (e ConversationLastFromRole) Valid() bool {
+	switch e {
+	case ConversationLastFromRoleResident:
+		return true
+	case ConversationLastFromRoleStaff:
+		return true
+	case ConversationLastFromRoleSystem:
 		return true
 	default:
 		return false
@@ -1039,6 +1084,27 @@ func (e MessageChannelKey) Valid() bool {
 	case InApp:
 		return true
 	case Sms:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OnlineSale.
+const (
+	OnlineSaleAnyone  OnlineSale = "anyone"
+	OnlineSaleMembers OnlineSale = "members"
+	OnlineSaleOff     OnlineSale = "off"
+)
+
+// Valid indicates whether the value is a known member of the OnlineSale enum.
+func (e OnlineSale) Valid() bool {
+	switch e {
+	case OnlineSaleAnyone:
+		return true
+	case OnlineSaleMembers:
+		return true
+	case OnlineSaleOff:
 		return true
 	default:
 		return false
@@ -1585,6 +1651,42 @@ func (e ProfileFieldInputType) Valid() bool {
 	}
 }
 
+// Defines values for PurchaseRequestSettlement.
+const (
+	PurchaseRequestSettlementAccount PurchaseRequestSettlement = "account"
+	PurchaseRequestSettlementPayNow  PurchaseRequestSettlement = "pay_now"
+)
+
+// Valid indicates whether the value is a known member of the PurchaseRequestSettlement enum.
+func (e PurchaseRequestSettlement) Valid() bool {
+	switch e {
+	case PurchaseRequestSettlementAccount:
+		return true
+	case PurchaseRequestSettlementPayNow:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PurchaseResultSettlement.
+const (
+	PurchaseResultSettlementAccount PurchaseResultSettlement = "account"
+	PurchaseResultSettlementPayNow  PurchaseResultSettlement = "pay_now"
+)
+
+// Valid indicates whether the value is a known member of the PurchaseResultSettlement enum.
+func (e PurchaseResultSettlement) Valid() bool {
+	switch e {
+	case PurchaseResultSettlementAccount:
+		return true
+	case PurchaseResultSettlementPayNow:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QueueApplicationPaymentState.
 const (
 	QueueApplicationPaymentStateOpen     QueueApplicationPaymentState = "open"
@@ -1726,18 +1828,126 @@ func (e SettingsInputDepthUnit) Valid() bool {
 	}
 }
 
+// Defines values for ShopProductBuyers.
+const (
+	ShopProductBuyersAnyone  ShopProductBuyers = "anyone"
+	ShopProductBuyersMembers ShopProductBuyers = "members"
+)
+
+// Valid indicates whether the value is a known member of the ShopProductBuyers enum.
+func (e ShopProductBuyers) Valid() bool {
+	switch e {
+	case ShopProductBuyersAnyone:
+		return true
+	case ShopProductBuyersMembers:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TimelineEntryEvent.
+const (
+	TimelineEntryEventApplied TimelineEntryEvent = "applied"
+	TimelineEntryEventExpired TimelineEntryEvent = "expired"
+	TimelineEntryEventGranted TimelineEntryEvent = "granted"
+	TimelineEntryEventRenewed TimelineEntryEvent = "renewed"
+	TimelineEntryEventRevoked TimelineEntryEvent = "revoked"
+)
+
+// Valid indicates whether the value is a known member of the TimelineEntryEvent enum.
+func (e TimelineEntryEvent) Valid() bool {
+	switch e {
+	case TimelineEntryEventApplied:
+		return true
+	case TimelineEntryEventExpired:
+		return true
+	case TimelineEntryEventGranted:
+		return true
+	case TimelineEntryEventRenewed:
+		return true
+	case TimelineEntryEventRevoked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TimelineEntryKind.
+const (
+	TimelineEntryKindApplication TimelineEntryKind = "application"
+	TimelineEntryKindMessage     TimelineEntryKind = "message"
+	TimelineEntryKindPermit      TimelineEntryKind = "permit"
+	TimelineEntryKindPhotos      TimelineEntryKind = "photos"
+)
+
+// Valid indicates whether the value is a known member of the TimelineEntryKind enum.
+func (e TimelineEntryKind) Valid() bool {
+	switch e {
+	case TimelineEntryKindApplication:
+		return true
+	case TimelineEntryKindMessage:
+		return true
+	case TimelineEntryKindPermit:
+		return true
+	case TimelineEntryKindPhotos:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TimelineEntryPhotosSource.
+const (
+	TimelineEntryPhotosSourceHarbormaster TimelineEntryPhotosSource = "harbormaster"
+	TimelineEntryPhotosSourceOwner        TimelineEntryPhotosSource = "owner"
+)
+
+// Valid indicates whether the value is a known member of the TimelineEntryPhotosSource enum.
+func (e TimelineEntryPhotosSource) Valid() bool {
+	switch e {
+	case TimelineEntryPhotosSourceHarbormaster:
+		return true
+	case TimelineEntryPhotosSourceOwner:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VesselMessageAuthorRole.
+const (
+	VesselMessageAuthorRoleOwner  VesselMessageAuthorRole = "owner"
+	VesselMessageAuthorRoleStaff  VesselMessageAuthorRole = "staff"
+	VesselMessageAuthorRoleSystem VesselMessageAuthorRole = "system"
+)
+
+// Valid indicates whether the value is a known member of the VesselMessageAuthorRole enum.
+func (e VesselMessageAuthorRole) Valid() bool {
+	switch e {
+	case VesselMessageAuthorRoleOwner:
+		return true
+	case VesselMessageAuthorRoleStaff:
+		return true
+	case VesselMessageAuthorRoleSystem:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VesselPhotoSource.
 const (
-	Harbormaster VesselPhotoSource = "harbormaster"
-	Owner        VesselPhotoSource = "owner"
+	VesselPhotoSourceHarbormaster VesselPhotoSource = "harbormaster"
+	VesselPhotoSourceOwner        VesselPhotoSource = "owner"
 )
 
 // Valid indicates whether the value is a known member of the VesselPhotoSource enum.
 func (e VesselPhotoSource) Valid() bool {
 	switch e {
-	case Harbormaster:
+	case VesselPhotoSourceHarbormaster:
 		return true
-	case Owner:
+	case VesselPhotoSourceOwner:
 		return true
 	default:
 		return false
@@ -1984,6 +2194,24 @@ func (e ListActivityParamsOrder) Valid() bool {
 	}
 }
 
+// Defines values for ListAdminInboxParamsKind.
+const (
+	ListAdminInboxParamsKindApplication ListAdminInboxParamsKind = "application"
+	ListAdminInboxParamsKindVessel      ListAdminInboxParamsKind = "vessel"
+)
+
+// Valid indicates whether the value is a known member of the ListAdminInboxParamsKind enum.
+func (e ListAdminInboxParamsKind) Valid() bool {
+	switch e {
+	case ListAdminInboxParamsKindApplication:
+		return true
+	case ListAdminInboxParamsKindVessel:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListInvoicesParamsStatus.
 const (
 	ListInvoicesParamsStatusOpen     ListInvoicesParamsStatus = "open"
@@ -2062,6 +2290,27 @@ func (e StartInvoiceCheckoutJSONBodyMethod) Valid() bool {
 	case StartInvoiceCheckoutJSONBodyMethodCard:
 		return true
 	case StartInvoiceCheckoutJSONBodyMethodUsBankAccount:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListMyInboxParamsKind.
+const (
+	ListMyInboxParamsKindAnnouncement ListMyInboxParamsKind = "announcement"
+	ListMyInboxParamsKindApplication  ListMyInboxParamsKind = "application"
+	ListMyInboxParamsKindVessel       ListMyInboxParamsKind = "vessel"
+)
+
+// Valid indicates whether the value is a known member of the ListMyInboxParamsKind enum.
+func (e ListMyInboxParamsKind) Valid() bool {
+	switch e {
+	case ListMyInboxParamsKindAnnouncement:
+		return true
+	case ListMyInboxParamsKindApplication:
+		return true
+	case ListMyInboxParamsKindVessel:
 		return true
 	default:
 		return false
@@ -2238,6 +2487,12 @@ type AdminApplicationDetail struct {
 	WaitlistSize     *int           `json:"waitlistSize,omitempty"`
 }
 
+// AdminNavigation defines model for AdminNavigation.
+type AdminNavigation struct {
+	// Order Ordered section markers (section:work, section:setup, section:platform) and admin link destinations. Include all three markers when using sections. Legacy link-only orders remain accepted. Empty restores defaults. Hidden links remain subject to authorization.
+	Order []string `json:"order"`
+}
+
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
 	DisplayName   *string            `json:"displayName,omitempty"`
@@ -2273,10 +2528,40 @@ type AdminVessel struct {
 	OwnerName     *string             `json:"ownerName,omitempty"`
 
 	// RemovedAt set when the owner removed the vessel
-	RemovedAt    *time.Time         `json:"removedAt,omitempty"`
-	TypeName     string             `json:"typeName"`
-	UserId       openapi_types.UUID `json:"userId"`
+	RemovedAt *time.Time `json:"removedAt,omitempty"`
+	TypeName  string     `json:"typeName"`
+
+	// UserId The owner identity, or null when the owner is unknown.
+	UserId       *openapi_types.UUID `json:"userId"`
+	VesselTypeId openapi_types.UUID  `json:"vesselTypeId"`
+}
+
+// AdminVesselInput defines model for AdminVesselInput.
+type AdminVesselInput struct {
+	Commercial bool `json:"commercial"`
+
+	// CustomerUserId An active customer's membership at this municipality.
+	CustomerUserId    *openapi_types.UUID     `json:"customerUserId,omitempty"`
+	FieldValues       *map[string]interface{} `json:"fieldValues,omitempty"`
+	InsurancePolicyId *openapi_types.UUID     `json:"insurancePolicyId,omitempty"`
+	LengthFt          float32                 `json:"lengthFt"`
+	Name              *string                 `json:"name,omitempty"`
+
+	// OwnerUnknown Record a discovered vessel without an owner. Insurance and owner documents cannot be supplied.
+	OwnerUnknown *bool              `json:"ownerUnknown,omitempty"`
 	VesselTypeId openapi_types.UUID `json:"vesselTypeId"`
+}
+
+// AdminVesselMessageInput defines model for AdminVesselMessageInput.
+type AdminVesselMessageInput struct {
+	// AsksReply ask the owner to reply: the bell item stays until they do
+	AsksReply *bool `json:"asksReply,omitempty"`
+
+	// Body may be empty when photos are attached
+	Body *string `json:"body,omitempty"`
+
+	// PhotoIds this municipality's photos of this vessel, uploaded first (shared=false); they become shared with the owner
+	PhotoIds *[]openapi_types.UUID `json:"photoIds,omitempty"`
 }
 
 // AdminVesselType defines model for AdminVesselType.
@@ -2786,6 +3071,48 @@ type ConnectResponse struct {
 	PublishableKey string `json:"publishableKey"`
 }
 
+// Conversation One conversation of the inbox: an application thread, a vessel thread, or an announcement.
+type Conversation struct {
+	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
+
+	// CounterpartName admin view: the resident
+	CounterpartName *string `json:"counterpartName,omitempty"`
+
+	// CounterpartUserId admin view: the resident's membership
+	CounterpartUserId *openapi_types.UUID `json:"counterpartUserId,omitempty"`
+
+	// Id the application id, the vessel id, or the broadcast id
+	Id           openapi_types.UUID       `json:"id"`
+	Kind         ConversationKind         `json:"kind"`
+	LastAt       time.Time                `json:"lastAt"`
+	LastFromName string                   `json:"lastFromName"`
+	LastFromRole ConversationLastFromRole `json:"lastFromRole"`
+
+	// LastSnippet the last message, at most 140 characters
+	LastSnippet string `json:"lastSnippet"`
+
+	// Link the viewer's own URL (personal or admin)
+	Link string `json:"link"`
+
+	// NeedsReply awaiting the viewer
+	NeedsReply   bool    `json:"needsReply"`
+	PermitNumber *string `json:"permitNumber,omitempty"`
+
+	// Title "Mooring permit · 2026-0004", the vessel name, or the announcement subject
+	Title string `json:"title"`
+
+	// Unread the other side wrote after the viewer's read (always false for a super-admin with no membership here)
+	Unread     bool                `json:"unread"`
+	VesselId   *openapi_types.UUID `json:"vesselId,omitempty"`
+	VesselName *string             `json:"vesselName,omitempty"`
+}
+
+// ConversationKind defines model for Conversation.Kind.
+type ConversationKind string
+
+// ConversationLastFromRole defines model for Conversation.LastFromRole.
+type ConversationLastFromRole string
+
 // CreateAdminRequest defines model for CreateAdminRequest.
 type CreateAdminRequest struct {
 	DisplayName *string             `json:"displayName,omitempty"`
@@ -3158,6 +3485,15 @@ type HolderOwed struct {
 	OwedCents    int                `json:"owedCents"`
 }
 
+// InboxCount The number of unread conversations. The server counts at most 1000: when there are more, unread is 1000 and capped is true (show "1000+").
+type InboxCount struct {
+	// Capped true when there are more than 1000 unread conversations (unread is then 1000)
+	Capped bool `json:"capped"`
+
+	// Unread unread conversations, at most 1000
+	Unread int `json:"unread"`
+}
+
 // InboxMessage defines model for InboxMessage.
 type InboxMessage struct {
 	Body      string             `json:"body"`
@@ -3165,6 +3501,14 @@ type InboxMessage struct {
 	Id        openapi_types.UUID `json:"id"`
 	ReadAt    *time.Time         `json:"readAt,omitempty"`
 	Subject   string             `json:"subject"`
+}
+
+// InboxPage defines model for InboxPage.
+type InboxPage struct {
+	Items []Conversation `json:"items"`
+
+	// NextBefore pass as `before` for the next page; absent on the last page
+	NextBefore *string `json:"nextBefore,omitempty"`
 }
 
 // IngestJob An async raster-ingest job (e.g. the windowed sonar mosaic ingest). Poll status/progress.
@@ -3206,26 +3550,85 @@ type InsuranceDetail struct {
 	Provider     *string            `json:"provider,omitempty"`
 }
 
-// InsurancePolicy defines model for InsurancePolicy.
-type InsurancePolicy struct {
+// InsuranceExtraction The draft read from an uploaded certificate (POST /insurance-policies/extract, multipart, hand-mounted). Nothing is saved: the person confirms with the policy routes.
+type InsuranceExtraction struct {
+	// DocumentId the stored certificate, always set
+	DocumentId openapi_types.UUID `json:"documentId"`
+
+	// Fields What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same).
+	Fields InsuranceExtractionFields `json:"fields"`
+
+	// Notes plain sentences for the person
+	Notes []string `json:"notes"`
+
+	// Readable false = the model could not read it; every field is null
+	Readable bool `json:"readable"`
+}
+
+// InsuranceExtractionFields What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same).
+type InsuranceExtractionFields struct {
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
 	// EffectiveDate YYYY-MM-DD
 	EffectiveDate *string `json:"effectiveDate,omitempty"`
 
 	// ExpiryDate YYYY-MM-DD
-	ExpiryDate   *string            `json:"expiryDate,omitempty"`
-	Id           openapi_types.UUID `json:"id"`
-	InsuredName  string             `json:"insuredName"`
-	PolicyNumber *string            `json:"policyNumber,omitempty"`
-	Provider     *string            `json:"provider,omitempty"`
+	ExpiryDate          *string `json:"expiryDate,omitempty"`
+	HullId              *string `json:"hullId,omitempty"`
+	InsuredName         *string `json:"insuredName,omitempty"`
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+	VesselName          *string `json:"vesselName,omitempty"`
+}
+
+// InsurancePolicy defines model for InsurancePolicy.
+type InsurancePolicy struct {
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
+	// DocumentId the certificate the policy was read from; the owner opens GET /documents/{id}, the harbormaster GET /admin/documents/{id}
+	DocumentId *openapi_types.UUID `json:"documentId,omitempty"`
+
+	// EffectiveDate YYYY-MM-DD
+	EffectiveDate *string `json:"effectiveDate,omitempty"`
+
+	// ExpiryDate YYYY-MM-DD
+	ExpiryDate  *string            `json:"expiryDate,omitempty"`
+	HullId      *string            `json:"hullId,omitempty"`
+	Id          openapi_types.UUID `json:"id"`
+	InsuredName string             `json:"insuredName"`
+
+	// LiabilityLimitCents liability (P&I) limit each occurrence
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+
+	// VesselName the insured vessel as the certificate names it
+	VesselName *string `json:"vesselName,omitempty"`
 }
 
 // InsurancePolicyInput defines model for InsurancePolicyInput.
 type InsurancePolicyInput struct {
-	EffectiveDate *string `json:"effectiveDate,omitempty"`
-	ExpiryDate    *string `json:"expiryDate,omitempty"`
-	InsuredName   string  `json:"insuredName"`
-	PolicyNumber  *string `json:"policyNumber,omitempty"`
-	Provider      *string `json:"provider,omitempty"`
+	AgentEmail *string `json:"agentEmail,omitempty"`
+	AgentName  *string `json:"agentName,omitempty"`
+	AgentPhone *string `json:"agentPhone,omitempty"`
+
+	// DocumentId a document the caller owns; absent or null = no certificate
+	DocumentId    *openapi_types.UUID `json:"documentId,omitempty"`
+	EffectiveDate *string             `json:"effectiveDate,omitempty"`
+	ExpiryDate    *string             `json:"expiryDate,omitempty"`
+	HullId        *string             `json:"hullId,omitempty"`
+	InsuredName   string              `json:"insuredName"`
+
+	// LiabilityLimitCents liability (P&I) limit each occurrence
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        *string `json:"policyNumber,omitempty"`
+	Provider            *string `json:"provider,omitempty"`
+	VesselName          *string `json:"vesselName,omitempty"`
 }
 
 // InventoryBulkInput Either one row (prefix, start, count, codeStart, traits) or several rows in `rows`. All units go in one transaction (at most 500 in total). When rows is present, the single-row fields are ignored.
@@ -3359,6 +3762,9 @@ type InventoryNode struct {
 	Position  int                 `json:"position"`
 	RootId    openapi_types.UUID  `json:"rootId"`
 
+	// SharesLocation a group whose own point every place beneath it inherits as its GPS (nearest sharing ancestor wins)
+	SharesLocation bool `json:"sharesLocation"`
+
 	// Slug a root's URL slug (kayak-racks); '' for a group or a unit. The server always sends it.
 	Slug string `json:"slug"`
 
@@ -3412,6 +3818,9 @@ type InventoryNodeUpdate struct {
 	Name     *string                 `json:"name,omitempty"`
 	ParentId *openapi_types.UUID     `json:"parentId,omitempty"`
 	Position *int                    `json:"position,omitempty"`
+
+	// SharesLocation true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing.
+	SharesLocation *bool `json:"sharesLocation,omitempty"`
 
 	// Slug roots only: a new URL slug. Renaming a root never changes its slug.
 	Slug   *string                 `json:"slug,omitempty"`
@@ -3726,9 +4135,12 @@ type MapSettingsDepthUnit string
 
 // Me defines model for Me.
 type Me struct {
-	DisplayName   *string `json:"displayName,omitempty"`
-	Email         string  `json:"email"`
-	EmailVerified bool    `json:"emailVerified"`
+	// AdminNavigationOrder Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections.
+	AdminNavigationOrder *[]string  `json:"adminNavigationOrder,omitempty"`
+	DisplayName          *string    `json:"displayName,omitempty"`
+	Email                string     `json:"email"`
+	EmailVerified        bool       `json:"emailVerified"`
+	Features             MeFeatures `json:"features"`
 
 	// Id membership user-id at this host, else the global identity id
 	Id openapi_types.UUID `json:"id"`
@@ -3747,6 +4159,12 @@ type Me struct {
 
 	// Role admin | user | '' (role-less visitor at this host)
 	Role string `json:"role"`
+}
+
+// MeFeatures defines model for MeFeatures.
+type MeFeatures struct {
+	// InsuranceExtraction the policy form can read a certificate of insurance (a Claude credential is configured)
+	InsuranceExtraction bool `json:"insuranceExtraction"`
 }
 
 // MemberPermissions defines model for MemberPermissions.
@@ -3865,9 +4283,15 @@ type MunicipalityDetail struct {
 
 // MyAccount defines model for MyAccount.
 type MyAccount struct {
+	// AccountAllowed the member may put a purchase on account
+	AccountAllowed bool `json:"accountAllowed"`
+
 	// DueCents what is due now: every owed line except an unbilled account purchase (the same rule as GET /charges/mine balanceCents)
-	DueCents int             `json:"dueCents"`
-	Lines    []MyAccountLine `json:"lines"`
+	DueCents int `json:"dueCents"`
+
+	// LimitCents the most the unpaid account may reach; null = no limit
+	LimitCents *int            `json:"limitCents"`
+	Lines      []MyAccountLine `json:"lines"`
 
 	// OpenInvoiceCount the invoices that carry the money due now
 	OpenInvoiceCount int `json:"openInvoiceCount"`
@@ -3887,6 +4311,9 @@ type MyProfile struct {
 	Fields []ProfileField         `json:"fields"`
 	Values map[string]interface{} `json:"values"`
 }
+
+// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+type OnlineSale string
 
 // OpenCount defines model for OpenCount.
 type OpenCount struct {
@@ -4079,14 +4506,19 @@ type PermitFieldType string
 
 // PermitInsurance defines model for PermitInsurance.
 type PermitInsurance struct {
+	DocumentId *openapi_types.UUID `json:"documentId,omitempty"`
+
 	// EffectiveDate YYYY-MM-DD or empty
 	EffectiveDate string `json:"effectiveDate"`
 
 	// ExpiryDate YYYY-MM-DD or empty
-	ExpiryDate   string `json:"expiryDate"`
-	InsuredName  string `json:"insuredName"`
-	PolicyNumber string `json:"policyNumber"`
-	Provider     string `json:"provider"`
+	ExpiryDate          string  `json:"expiryDate"`
+	HullId              *string `json:"hullId,omitempty"`
+	InsuredName         string  `json:"insuredName"`
+	LiabilityLimitCents *int64  `json:"liabilityLimitCents,omitempty"`
+	PolicyNumber        string  `json:"policyNumber"`
+	Provider            string  `json:"provider"`
+	VesselName          *string `json:"vesselName,omitempty"`
 }
 
 // PermitLocation defines model for PermitLocation.
@@ -4382,7 +4814,10 @@ type Product struct {
 	GlCodeUsable bool               `json:"glCodeUsable"`
 	Id           openapi_types.UUID `json:"id"`
 	Name         string             `json:"name"`
-	Position     int                `json:"position"`
+
+	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	OnlineSale OnlineSale `json:"onlineSale"`
+	Position   int        `json:"position"`
 
 	// PriceCents the price of one unit
 	PriceCents int `json:"priceCents"`
@@ -4397,22 +4832,28 @@ type Product struct {
 // ProductInput defines model for ProductInput.
 type ProductInput struct {
 	// Active default true
-	Active     *bool              `json:"active,omitempty"`
-	GlCodeId   openapi_types.UUID `json:"glCodeId"`
-	Name       string             `json:"name"`
-	Position   *int               `json:"position,omitempty"`
-	PriceCents int                `json:"priceCents"`
-	Unit       *string            `json:"unit,omitempty"`
+	Active   *bool              `json:"active,omitempty"`
+	GlCodeId openapi_types.UUID `json:"glCodeId"`
+	Name     string             `json:"name"`
+
+	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	OnlineSale *OnlineSale `json:"onlineSale,omitempty"`
+	Position   *int        `json:"position,omitempty"`
+	PriceCents int         `json:"priceCents"`
+	Unit       *string     `json:"unit,omitempty"`
 }
 
 // ProductUpdate defines model for ProductUpdate.
 type ProductUpdate struct {
-	Active     *bool               `json:"active,omitempty"`
-	GlCodeId   *openapi_types.UUID `json:"glCodeId,omitempty"`
-	Name       *string             `json:"name,omitempty"`
-	Position   *int                `json:"position,omitempty"`
-	PriceCents *int                `json:"priceCents,omitempty"`
-	Unit       *string             `json:"unit,omitempty"`
+	Active   *bool               `json:"active,omitempty"`
+	GlCodeId *openapi_types.UUID `json:"glCodeId,omitempty"`
+	Name     *string             `json:"name,omitempty"`
+
+	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	OnlineSale *OnlineSale `json:"onlineSale,omitempty"`
+	Position   *int        `json:"position,omitempty"`
+	PriceCents *int        `json:"priceCents,omitempty"`
+	Unit       *string     `json:"unit,omitempty"`
 }
 
 // ProfileField defines model for ProfileField.
@@ -4491,6 +4932,39 @@ type PublicInventoryRoot struct {
 	Name string             `json:"name"`
 	Slug string             `json:"slug"`
 }
+
+// PurchaseRequest defines model for PurchaseRequest.
+type PurchaseRequest struct {
+	// Email a guest's email, for the receipt (required when not signed in)
+	Email *string         `json:"email,omitempty"`
+	Lines []SaleLineInput `json:"lines"`
+
+	// Settlement pay_now opens an invoice to pay in place; account puts it on a member's account
+	Settlement PurchaseRequestSettlement `json:"settlement"`
+}
+
+// PurchaseRequestSettlement pay_now opens an invoice to pay in place; account puts it on a member's account
+type PurchaseRequestSettlement string
+
+// PurchaseResult defines model for PurchaseResult.
+type PurchaseResult struct {
+	// InvoiceId pay_now only
+	InvoiceId *openapi_types.UUID `json:"invoiceId,omitempty"`
+	Lines     []SoldLine          `json:"lines"`
+
+	// PurchaseToken a guest's key to pay this one invoice, sent as X-Purchase-Token on the invoice payment routes; expires in 2 hours
+	PurchaseToken *string `json:"purchaseToken,omitempty"`
+
+	// Reference the invoice reference, pay_now only
+	Reference      *string                  `json:"reference,omitempty"`
+	SaleId         openapi_types.UUID       `json:"saleId"`
+	Settlement     PurchaseResultSettlement `json:"settlement"`
+	TokenExpiresAt *time.Time               `json:"tokenExpiresAt,omitempty"`
+	TotalCents     int                      `json:"totalCents"`
+}
+
+// PurchaseResultSettlement defines model for PurchaseResult.Settlement.
+type PurchaseResultSettlement string
 
 // QueueApplication defines model for QueueApplication.
 type QueueApplication struct {
@@ -4717,6 +5191,19 @@ type SettingsInput struct {
 // SettingsInputDepthUnit Per-municipality depth display unit (ft default); omit to keep the current value.
 type SettingsInputDepthUnit string
 
+// ShopProduct defines model for ShopProduct.
+type ShopProduct struct {
+	// Buyers who may buy it online
+	Buyers     ShopProductBuyers  `json:"buyers"`
+	Id         openapi_types.UUID `json:"id"`
+	Name       string             `json:"name"`
+	PriceCents int                `json:"priceCents"`
+	Unit       string             `json:"unit"`
+}
+
+// ShopProductBuyers who may buy it online
+type ShopProductBuyers string
+
 // SoldLine defines model for SoldLine.
 type SoldLine struct {
 	AmountCents int                `json:"amountCents"`
@@ -4767,6 +5254,47 @@ type Theme struct {
 	LogoUrl      *string `json:"logoUrl,omitempty"`
 	PrimaryColor string  `json:"primaryColor"`
 }
+
+// TimelineEntry One line of the vessel timeline. kind decides which fields are set.
+type TimelineEntry struct {
+	ApplicationId *openapi_types.UUID `json:"applicationId,omitempty"`
+	At            time.Time           `json:"at"`
+
+	// Event kind=application|permit
+	Event *TimelineEntryEvent `json:"event,omitempty"`
+	Kind  TimelineEntryKind   `json:"kind"`
+
+	// Link kind=application|permit: the viewer's own record URL
+	Link *string `json:"link,omitempty"`
+
+	// Message One entry of a vessel conversation. Photo images: /api/v1/vessels/{vesselId}/photos/{id}/image (owner) or /api/v1/admin/vessels/{vesselId}/photos/{id}/image (admin), with ?size=thumb.
+	Message      *VesselMessage      `json:"message,omitempty"`
+	PermitId     *openapi_types.UUID `json:"permitId,omitempty"`
+	PermitNumber *string             `json:"permitNumber,omitempty"`
+
+	// Photos kind=photos: the photos added outside a message (admin: private ones have sharedWithOwner false)
+	Photos *[]VesselPhoto `json:"photos,omitempty"`
+
+	// PhotosSource kind=photos
+	PhotosSource *TimelineEntryPhotosSource `json:"photosSource,omitempty"`
+	Reference    *string                    `json:"reference,omitempty"`
+
+	// Title kind=application|permit: the sentence
+	Title    *string `json:"title,omitempty"`
+	TypeName *string `json:"typeName,omitempty"`
+
+	// UploadedBy kind=photos: the uploader (admin view)
+	UploadedBy *string `json:"uploadedBy,omitempty"`
+}
+
+// TimelineEntryEvent kind=application|permit
+type TimelineEntryEvent string
+
+// TimelineEntryKind defines model for TimelineEntry.Kind.
+type TimelineEntryKind string
+
+// TimelineEntryPhotosSource kind=photos
+type TimelineEntryPhotosSource string
 
 // TokenRequest defines model for TokenRequest.
 type TokenRequest struct {
@@ -4868,6 +5396,37 @@ type VesselIntake struct {
 	Type  *string  `json:"type,omitempty"`
 }
 
+// VesselMessage One entry of a vessel conversation. Photo images: /api/v1/vessels/{vesselId}/photos/{id}/image (owner) or /api/v1/admin/vessels/{vesselId}/photos/{id}/image (admin), with ?size=thumb.
+type VesselMessage struct {
+	AsksReply  bool                    `json:"asksReply"`
+	AuthorName string                  `json:"authorName"`
+	AuthorRole VesselMessageAuthorRole `json:"authorRole"`
+
+	// AuthorUserId the author's membership here
+	AuthorUserId *openapi_types.UUID `json:"authorUserId,omitempty"`
+	Body         string              `json:"body"`
+	CreatedAt    time.Time           `json:"createdAt"`
+	Id           openapi_types.UUID  `json:"id"`
+
+	// Photos only the photos the viewer may see
+	Photos []VesselPhoto `json:"photos"`
+
+	// Unread from the other side, newer than the viewer's read
+	Unread bool `json:"unread"`
+}
+
+// VesselMessageAuthorRole defines model for VesselMessage.AuthorRole.
+type VesselMessageAuthorRole string
+
+// VesselMessageInput defines model for VesselMessageInput.
+type VesselMessageInput struct {
+	// Body may be empty when photos are attached
+	Body *string `json:"body,omitempty"`
+
+	// PhotoIds the owner's own photos of this vessel, uploaded first
+	PhotoIds *[]openapi_types.UUID `json:"photoIds,omitempty"`
+}
+
 // VesselPhoto defines model for VesselPhoto.
 type VesselPhoto struct {
 	Caption   string             `json:"caption"`
@@ -4909,6 +5468,36 @@ type VesselSnapshot struct {
 	LoaFt *float32 `json:"loaFt,omitempty"`
 	Name  *string  `json:"name,omitempty"`
 	Type  *string  `json:"type,omitempty"`
+}
+
+// VesselThread defines model for VesselThread.
+type VesselThread struct {
+	// AwaitingOwner the last staff message asked for a reply and the owner has not replied
+	AwaitingOwner bool `json:"awaitingOwner"`
+
+	// CanSend the viewer can write now
+	CanSend bool `json:"canSend"`
+
+	// CannotSendReason why not, in words
+	CannotSendReason *string `json:"cannotSendReason,omitempty"`
+
+	// Id null until the first message
+	Id *openapi_types.UUID `json:"id,omitempty"`
+
+	// Messages oldest first
+	Messages []VesselMessage `json:"messages"`
+
+	// OwnerMemberId the owner's membership here; null = no account here
+	OwnerMemberId *openapi_types.UUID `json:"ownerMemberId,omitempty"`
+	OwnerName     string              `json:"ownerName"`
+
+	// ReadAt the viewer's last read
+	ReadAt *time.Time `json:"readAt,omitempty"`
+
+	// RemovedAt set when the owner removed the vessel
+	RemovedAt  *time.Time         `json:"removedAt,omitempty"`
+	VesselId   openapi_types.UUID `json:"vesselId"`
+	VesselName string             `json:"vesselName"`
 }
 
 // VesselType defines model for VesselType.
@@ -5100,6 +5689,26 @@ type UploadDepthSurveyMultipartBody struct {
 	VerticalDatum   string             `json:"verticalDatum"`
 }
 
+// ListAdminInboxParams defines parameters for ListAdminInbox.
+type ListAdminInboxParams struct {
+	Kind *ListAdminInboxParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Person a member: the resident of the conversation
+	Person *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
+	Vessel *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
+	Unread *bool               `form:"unread,omitempty" json:"unread,omitempty"`
+
+	// Q at most 100 characters
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Before the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order.
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListAdminInboxParamsKind defines parameters for ListAdminInbox.
+type ListAdminInboxParamsKind string
+
 // CreateInventoryRootJSONBody defines parameters for CreateInventoryRoot.
 type CreateInventoryRootJSONBody struct {
 	Name string `json:"name"`
@@ -5234,6 +5843,12 @@ type GetCheckoutStatusParams struct {
 	Session string `form:"session" json:"session"`
 }
 
+// ExtractInsuranceMultipartBody defines parameters for ExtractInsurance.
+type ExtractInsuranceMultipartBody struct {
+	// File A PDF, JPEG, PNG or WebP of the certificate (10 MB at most); the type is detected from the bytes.
+	File openapi_types.File `json:"file"`
+}
+
 // ListAvailableInventoryParams defines parameters for ListAvailableInventory.
 type ListAvailableInventoryParams struct {
 	PermitTypeId *openapi_types.UUID `form:"permitTypeId,omitempty" json:"permitTypeId,omitempty"`
@@ -5265,6 +5880,30 @@ type GetDepthAtParams struct {
 	// Lat Latitude (WGS84).
 	Lat float32 `form:"lat" json:"lat"`
 }
+
+// ListMyInboxParams defines parameters for ListMyInbox.
+type ListMyInboxParams struct {
+	Kind *ListMyInboxParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Vessel a vessel: its thread and the applications for it
+	Vessel      *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
+	Application *openapi_types.UUID `form:"application,omitempty" json:"application,omitempty"`
+
+	// Unread true lists only unread conversations
+	Unread *bool `form:"unread,omitempty" json:"unread,omitempty"`
+
+	// Q text in the title, the last message or a name (at most 100 characters)
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Before the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order.
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+
+	// Limit page size, 1 to 200
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// ListMyInboxParamsKind defines parameters for ListMyInbox.
+type ListMyInboxParamsKind string
 
 // SaveMyProfileJSONBody defines parameters for SaveMyProfile.
 type SaveMyProfileJSONBody struct {
@@ -5373,6 +6012,9 @@ type CreateMooringJSONRequestBody = MooringInput
 // UpdateMooringJSONRequestBody defines body for UpdateMooring for application/json ContentType.
 type UpdateMooringJSONRequestBody = MooringUpdate
 
+// SaveAdminNavigationJSONRequestBody defines body for SaveAdminNavigation for application/json ContentType.
+type SaveAdminNavigationJSONRequestBody = AdminNavigation
+
 // RefundPaymentJSONRequestBody defines body for RefundPayment for application/json ContentType.
 type RefundPaymentJSONRequestBody = RefundRequest
 
@@ -5454,6 +6096,12 @@ type CreateVesselTypeJSONRequestBody = VesselTypeInput
 // UpdateVesselTypeJSONRequestBody defines body for UpdateVesselType for application/json ContentType.
 type UpdateVesselTypeJSONRequestBody = VesselTypeInput
 
+// CreateAdminVesselJSONRequestBody defines body for CreateAdminVessel for application/json ContentType.
+type CreateAdminVesselJSONRequestBody = AdminVesselInput
+
+// SendAdminVesselMessageJSONRequestBody defines body for SendAdminVesselMessage for application/json ContentType.
+type SendAdminVesselMessageJSONRequestBody = AdminVesselMessageInput
+
 // UpdateAdminVesselPhotoJSONRequestBody defines body for UpdateAdminVesselPhoto for application/json ContentType.
 type UpdateAdminVesselPhotoJSONRequestBody = VesselPhotoUpdate
 
@@ -5493,6 +6141,9 @@ type CancelCheckoutJSONRequestBody CancelCheckoutJSONBody
 // CreateInsuranceJSONRequestBody defines body for CreateInsurance for application/json ContentType.
 type CreateInsuranceJSONRequestBody = InsurancePolicyInput
 
+// ExtractInsuranceMultipartRequestBody defines body for ExtractInsurance for multipart/form-data ContentType.
+type ExtractInsuranceMultipartRequestBody ExtractInsuranceMultipartBody
+
 // UpdateInsuranceJSONRequestBody defines body for UpdateInsurance for application/json ContentType.
 type UpdateInsuranceJSONRequestBody = InsurancePolicyInput
 
@@ -5505,6 +6156,9 @@ type SaveMyProfileJSONRequestBody SaveMyProfileJSONBody
 // ValidateMooringJSONRequestBody defines body for ValidateMooring for application/json ContentType.
 type ValidateMooringJSONRequestBody = ValidateRequest
 
+// CreatePurchaseJSONRequestBody defines body for CreatePurchase for application/json ContentType.
+type CreatePurchaseJSONRequestBody = PurchaseRequest
+
 // CreateVesselJSONRequestBody defines body for CreateVessel for application/json ContentType.
 type CreateVesselJSONRequestBody = VesselInput
 
@@ -5513,6 +6167,9 @@ type UpdateVesselJSONRequestBody = VesselInput
 
 // SetVesselHeroJSONRequestBody defines body for SetVesselHero for application/json ContentType.
 type SetVesselHeroJSONRequestBody = VesselHeroInput
+
+// ReplyToVesselThreadJSONRequestBody defines body for ReplyToVesselThread for application/json ContentType.
+type ReplyToVesselThreadJSONRequestBody = VesselMessageInput
 
 // UpdateVesselPhotoJSONRequestBody defines body for UpdateVesselPhoto for application/json ContentType.
 type UpdateVesselPhotoJSONRequestBody = VesselPhotoUpdate
@@ -5639,6 +6296,12 @@ type ServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Every resident conversation at this municipality (application and vessel threads; admin)
+	// (GET /admin/inbox)
+	ListAdminInbox(w http.ResponseWriter, r *http.Request, params ListAdminInboxParams)
+	// How many conversations are unread for this admin (the menu badge)
+	// (GET /admin/inbox/count)
+	GetAdminInboxCount(w http.ResponseWriter, r *http.Request)
 	// Every inventory tree (its root), with open and total unit counts (admin)
 	// (GET /admin/inventory)
 	ListInventoryRoots(w http.ResponseWriter, r *http.Request)
@@ -5729,6 +6392,9 @@ type ServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Save the signed-in administrator's personal menu order
+	// (PUT /admin/navigation)
+	SaveAdminNavigation(w http.ResponseWriter, r *http.Request)
 	// Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -5921,9 +6587,21 @@ type ServerInterface interface {
 	// Every vessel in the tenant, with owner (admin)
 	// (GET /admin/vessels)
 	ListAdminVessels(w http.ResponseWriter, r *http.Request)
+	// Add a vessel for an existing customer at this municipality
+	// (POST /admin/vessels)
+	CreateAdminVessel(w http.ResponseWriter, r *http.Request)
 	// One vessel used at this municipality, with its owner and insurance (admin)
 	// (GET /admin/vessels/{id})
 	GetAdminVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The conversation with the owner about a vessel used at this municipality (admin)
+	// (GET /admin/vessels/{id}/messages)
+	GetAdminVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// Send the owner a message about the vessel, with this municipality's photos (admin)
+	// (POST /admin/vessels/{id}/messages)
+	SendAdminVesselMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// This admin has read the vessel's conversation up to now (admin)
+	// (POST /admin/vessels/{id}/messages/read)
+	MarkAdminVesselThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The owner's photos and this municipality's photos of a vessel (admin)
 	// (GET /admin/vessels/{id}/photos)
 	ListAdminVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -5933,6 +6611,9 @@ type ServerInterface interface {
 	// Change the caption or the sharing of this municipality's photo (admin)
 	// (PATCH /admin/vessels/{id}/photos/{photoId})
 	UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
+	// The vessel's timeline at this municipality, oldest first (admin; private photos marked)
+	// (GET /admin/vessels/{id}/timeline)
+	GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The ordered waitlist for a permit type (admin)
 	// (GET /admin/waitlist)
 	GetWaitlist(w http.ResponseWriter, r *http.Request, params GetWaitlistParams)
@@ -6026,6 +6707,9 @@ type ServerInterface interface {
 	// Create an insurance policy for the authenticated user
 	// (POST /insurance-policies)
 	CreateInsurance(w http.ResponseWriter, r *http.Request)
+	// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+	// (POST /insurance-policies/extract)
+	ExtractInsurance(w http.ResponseWriter, r *http.Request)
 	// The authenticated user's insurance policies
 	// (GET /insurance-policies/mine)
 	ListMyInsurance(w http.ResponseWriter, r *http.Request)
@@ -6047,7 +6731,7 @@ type ServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
 	// (POST /invoices/{id}/checkout)
 	StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The ways the holder can pay this invoice online, each with its fee (holder)
@@ -6071,6 +6755,12 @@ type ServerInterface interface {
 	// What the signed-in person must act on at this municipality (the personal notification bell)
 	// (GET /me/action-items)
 	ListMyActionItems(w http.ResponseWriter, r *http.Request)
+	// Every conversation I have with this municipality (permits, vessels, announcements)
+	// (GET /me/inbox)
+	ListMyInbox(w http.ResponseWriter, r *http.Request, params ListMyInboxParams)
+	// How many of my conversations are unread (the menu badge)
+	// (GET /me/inbox/count)
+	GetMyInboxCount(w http.ResponseWriter, r *http.Request)
 	// Messages the municipality sent to me in the app, newest first
 	// (GET /me/messages)
 	ListMyMessages(w http.ResponseWriter, r *http.Request)
@@ -6101,6 +6791,12 @@ type ServerInterface interface {
 	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(w http.ResponseWriter, r *http.Request)
+	// The products a person may buy online (public; tenant required; sign-in optional)
+	// (GET /shop/products)
+	ListShopProducts(w http.ResponseWriter, r *http.Request)
+	// Buy products online (tenant required; sign-in optional)
+	// (POST /shop/purchases)
+	CreatePurchase(w http.ResponseWriter, r *http.Request)
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
@@ -6125,6 +6821,15 @@ type ServerInterface interface {
 	// Set or clear the owner's profile photo of the vessel
 	// (PUT /vessels/{id}/hero)
 	SetVesselHero(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The conversation about one of my vessels with this municipality (the owner)
+	// (GET /vessels/{id}/messages)
+	GetVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The owner writes about their vessel to this municipality (text and their own photos)
+	// (POST /vessels/{id}/messages)
+	ReplyToVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// The owner has read the vessel's conversation up to now
+	// (POST /vessels/{id}/messages/read)
+	MarkVesselThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// The photos of one of the authenticated user's vessels that the owner may see
 	// (GET /vessels/{id}/photos)
 	ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -6134,6 +6839,9 @@ type ServerInterface interface {
 	// Change the caption of the owner's own photo
 	// (PATCH /vessels/{id}/photos/{photoId})
 	UpdateVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
+	// The vessel's timeline at this municipality, oldest first (the owner)
+	// (GET /vessels/{id}/timeline)
+	GetVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 }
 
 // Unimplemented server implementation that returns http.StatusNotImplemented for each endpoint.
@@ -6375,6 +7083,18 @@ func (_ Unimplemented) UpdateHarbor(w http.ResponseWriter, r *http.Request, id o
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Every resident conversation at this municipality (application and vessel threads; admin)
+// (GET /admin/inbox)
+func (_ Unimplemented) ListAdminInbox(w http.ResponseWriter, r *http.Request, params ListAdminInboxParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// How many conversations are unread for this admin (the menu badge)
+// (GET /admin/inbox/count)
+func (_ Unimplemented) GetAdminInboxCount(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Every inventory tree (its root), with open and total unit counts (admin)
 // (GET /admin/inventory)
 func (_ Unimplemented) ListInventoryRoots(w http.ResponseWriter, r *http.Request) {
@@ -6544,6 +7264,12 @@ func (_ Unimplemented) DeleteMooring(w http.ResponseWriter, r *http.Request, id 
 
 // (PUT /admin/moorings/{id})
 func (_ Unimplemented) UpdateMooring(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Save the signed-in administrator's personal menu order
+// (PUT /admin/navigation)
+func (_ Unimplemented) SaveAdminNavigation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6921,9 +7647,33 @@ func (_ Unimplemented) ListAdminVessels(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Add a vessel for an existing customer at this municipality
+// (POST /admin/vessels)
+func (_ Unimplemented) CreateAdminVessel(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // One vessel used at this municipality, with its owner and insurance (admin)
 // (GET /admin/vessels/{id})
 func (_ Unimplemented) GetAdminVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The conversation with the owner about a vessel used at this municipality (admin)
+// (GET /admin/vessels/{id}/messages)
+func (_ Unimplemented) GetAdminVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Send the owner a message about the vessel, with this municipality's photos (admin)
+// (POST /admin/vessels/{id}/messages)
+func (_ Unimplemented) SendAdminVesselMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// This admin has read the vessel's conversation up to now (admin)
+// (POST /admin/vessels/{id}/messages/read)
+func (_ Unimplemented) MarkAdminVesselThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -6942,6 +7692,12 @@ func (_ Unimplemented) DeleteAdminVesselPhoto(w http.ResponseWriter, r *http.Req
 // Change the caption or the sharing of this municipality's photo (admin)
 // (PATCH /admin/vessels/{id}/photos/{photoId})
 func (_ Unimplemented) UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The vessel's timeline at this municipality, oldest first (admin; private photos marked)
+// (GET /admin/vessels/{id}/timeline)
+func (_ Unimplemented) GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7127,6 +7883,12 @@ func (_ Unimplemented) CreateInsurance(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+// (POST /insurance-policies/extract)
+func (_ Unimplemented) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // The authenticated user's insurance policies
 // (GET /insurance-policies/mine)
 func (_ Unimplemented) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
@@ -7169,7 +7931,7 @@ func (_ Unimplemented) GetInvoice(w http.ResponseWriter, r *http.Request, id ope
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
 // (POST /invoices/{id}/checkout)
 func (_ Unimplemented) StartInvoiceCheckout(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -7214,6 +7976,18 @@ func (_ Unimplemented) GetMyAccount(w http.ResponseWriter, r *http.Request) {
 // What the signed-in person must act on at this municipality (the personal notification bell)
 // (GET /me/action-items)
 func (_ Unimplemented) ListMyActionItems(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Every conversation I have with this municipality (permits, vessels, announcements)
+// (GET /me/inbox)
+func (_ Unimplemented) ListMyInbox(w http.ResponseWriter, r *http.Request, params ListMyInboxParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// How many of my conversations are unread (the menu badge)
+// (GET /me/inbox/count)
+func (_ Unimplemented) GetMyInboxCount(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -7277,6 +8051,18 @@ func (_ Unimplemented) GetPublicProfileFields(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The products a person may buy online (public; tenant required; sign-in optional)
+// (GET /shop/products)
+func (_ Unimplemented) ListShopProducts(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Buy products online (tenant required; sign-in optional)
+// (POST /shop/purchases)
+func (_ Unimplemented) CreatePurchase(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // Public identity/theme of the resolved tenant
 // (GET /tenant)
 func (_ Unimplemented) GetTenant(w http.ResponseWriter, r *http.Request) {
@@ -7325,6 +8111,24 @@ func (_ Unimplemented) SetVesselHero(w http.ResponseWriter, r *http.Request, id 
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// The conversation about one of my vessels with this municipality (the owner)
+// (GET /vessels/{id}/messages)
+func (_ Unimplemented) GetVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The owner writes about their vessel to this municipality (text and their own photos)
+// (POST /vessels/{id}/messages)
+func (_ Unimplemented) ReplyToVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The owner has read the vessel's conversation up to now
+// (POST /vessels/{id}/messages/read)
+func (_ Unimplemented) MarkVesselThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // The photos of one of the authenticated user's vessels that the owner may see
 // (GET /vessels/{id}/photos)
 func (_ Unimplemented) ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -7340,6 +8144,12 @@ func (_ Unimplemented) DeleteVesselPhoto(w http.ResponseWriter, r *http.Request,
 // Change the caption of the owner's own photo
 // (PATCH /vessels/{id}/photos/{photoId})
 func (_ Unimplemented) UpdateVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// The vessel's timeline at this municipality, oldest first (the owner)
+// (GET /vessels/{id}/timeline)
+func (_ Unimplemented) GetVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -8445,6 +9255,131 @@ func (siw *ServerInterfaceWrapper) UpdateHarbor(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// ListAdminInbox operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminInbox(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminInboxParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "person" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "person", r.URL.Query(), &params.Person, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "person"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "person", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "vessel" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "vessel", r.URL.Query(), &params.Vessel, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "vessel"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "vessel", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "unread" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unread", r.URL.Query(), &params.Unread, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unread"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unread", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminInbox(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminInboxCount operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminInboxCount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminInboxCount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListInventoryRoots operation middleware
 func (siw *ServerInterfaceWrapper) ListInventoryRoots(w http.ResponseWriter, r *http.Request) {
 
@@ -9056,6 +9991,20 @@ func (siw *ServerInterfaceWrapper) UpdateMooring(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateMooring(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SaveAdminNavigation operation middleware
+func (siw *ServerInterfaceWrapper) SaveAdminNavigation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SaveAdminNavigation(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10538,6 +11487,20 @@ func (siw *ServerInterfaceWrapper) ListAdminVessels(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// CreateAdminVessel operation middleware
+func (siw *ServerInterfaceWrapper) CreateAdminVessel(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateAdminVessel(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAdminVessel operation middleware
 func (siw *ServerInterfaceWrapper) GetAdminVessel(w http.ResponseWriter, r *http.Request) {
 
@@ -10555,6 +11518,84 @@ func (siw *ServerInterfaceWrapper) GetAdminVessel(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAdminVessel(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminVesselThread operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminVesselThread(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminVesselThread(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendAdminVesselMessage operation middleware
+func (siw *ServerInterfaceWrapper) SendAdminVesselMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendAdminVesselMessage(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkAdminVesselThreadRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkAdminVesselThreadRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkAdminVesselThreadRead(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10651,6 +11692,32 @@ func (siw *ServerInterfaceWrapper) UpdateAdminVesselPhoto(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAdminVesselPhoto(w, r, id, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminVesselTimeline operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminVesselTimeline(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11268,6 +12335,20 @@ func (siw *ServerInterfaceWrapper) CreateInsurance(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// ExtractInsurance operation middleware
+func (siw *ServerInterfaceWrapper) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExtractInsurance(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyInsurance operation middleware
 func (siw *ServerInterfaceWrapper) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
 
@@ -11677,6 +12758,131 @@ func (siw *ServerInterfaceWrapper) ListMyActionItems(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ListMyInbox operation middleware
+func (siw *ServerInterfaceWrapper) ListMyInbox(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListMyInboxParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "vessel" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "vessel", r.URL.Query(), &params.Vessel, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "vessel"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "vessel", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "application" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "application", r.URL.Query(), &params.Application, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "application"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "application", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "unread" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unread", r.URL.Query(), &params.Unread, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unread"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unread", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListMyInbox(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetMyInboxCount operation middleware
+func (siw *ServerInterfaceWrapper) GetMyInboxCount(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetMyInboxCount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListMyMessages operation middleware
 func (siw *ServerInterfaceWrapper) ListMyMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -11865,6 +13071,34 @@ func (siw *ServerInterfaceWrapper) GetPublicProfileFields(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// ListShopProducts operation middleware
+func (siw *ServerInterfaceWrapper) ListShopProducts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListShopProducts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePurchase operation middleware
+func (siw *ServerInterfaceWrapper) CreatePurchase(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePurchase(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTenant operation middleware
 func (siw *ServerInterfaceWrapper) GetTenant(w http.ResponseWriter, r *http.Request) {
 
@@ -12025,6 +13259,84 @@ func (siw *ServerInterfaceWrapper) SetVesselHero(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetVesselThread operation middleware
+func (siw *ServerInterfaceWrapper) GetVesselThread(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetVesselThread(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplyToVesselThread operation middleware
+func (siw *ServerInterfaceWrapper) ReplyToVesselThread(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplyToVesselThread(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MarkVesselThreadRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkVesselThreadRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkVesselThreadRead(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListVesselPhotos operation middleware
 func (siw *ServerInterfaceWrapper) ListVesselPhotos(w http.ResponseWriter, r *http.Request) {
 
@@ -12112,6 +13424,32 @@ func (siw *ServerInterfaceWrapper) UpdateVesselPhoto(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateVesselPhoto(w, r, id, photoId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetVesselTimeline operation middleware
+func (siw *ServerInterfaceWrapper) GetVesselTimeline(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid"})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetVesselTimeline(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12355,6 +13693,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/harbors/{id}", wrapper.UpdateHarbor)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/inbox", wrapper.ListAdminInbox)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/inbox/count", wrapper.GetAdminInboxCount)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/inventory", wrapper.ListInventoryRoots)
 	})
 	r.Group(func(r chi.Router) {
@@ -12443,6 +13787,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/moorings/{id}", wrapper.UpdateMooring)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/navigation", wrapper.SaveAdminNavigation)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/payments/{id}/refund", wrapper.RefundPayment)
@@ -12637,7 +13984,19 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/admin/vessels", wrapper.ListAdminVessels)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/vessels", wrapper.CreateAdminVessel)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/vessels/{id}", wrapper.GetAdminVessel)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/vessels/{id}/messages", wrapper.GetAdminVesselThread)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/vessels/{id}/messages", wrapper.SendAdminVesselMessage)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/vessels/{id}/messages/read", wrapper.MarkAdminVesselThreadRead)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/vessels/{id}/photos", wrapper.ListAdminVesselPhotos)
@@ -12647,6 +14006,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/admin/vessels/{id}/photos/{photoId}", wrapper.UpdateAdminVesselPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/vessels/{id}/timeline", wrapper.GetAdminVesselTimeline)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/waitlist", wrapper.GetWaitlist)
@@ -12742,6 +14104,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/insurance-policies", wrapper.CreateInsurance)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/insurance-policies/extract", wrapper.ExtractInsurance)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/insurance-policies/mine", wrapper.ListMyInsurance)
 	})
 	r.Group(func(r chi.Router) {
@@ -12787,6 +14152,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/me/action-items", wrapper.ListMyActionItems)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/inbox", wrapper.ListMyInbox)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/me/inbox/count", wrapper.GetMyInboxCount)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/me/messages", wrapper.ListMyMessages)
 	})
 	r.Group(func(r chi.Router) {
@@ -12817,6 +14188,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/profile-fields", wrapper.GetPublicProfileFields)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/shop/products", wrapper.ListShopProducts)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/shop/purchases", wrapper.CreatePurchase)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tenant", wrapper.GetTenant)
 	})
 	r.Group(func(r chi.Router) {
@@ -12841,6 +14218,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/vessels/{id}/hero", wrapper.SetVesselHero)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/vessels/{id}/messages", wrapper.GetVesselThread)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/vessels/{id}/messages", wrapper.ReplyToVesselThread)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/vessels/{id}/messages/read", wrapper.MarkVesselThreadRead)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/vessels/{id}/photos", wrapper.ListVesselPhotos)
 	})
 	r.Group(func(r chi.Router) {
@@ -12848,6 +14234,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Patch(options.BaseURL+"/vessels/{id}/photos/{photoId}", wrapper.UpdateVesselPhoto)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/vessels/{id}/timeline", wrapper.GetVesselTimeline)
 	})
 
 	return r
@@ -14656,6 +16045,111 @@ func (response UpdateHarbor403Response) VisitUpdateHarborResponse(w http.Respons
 	return nil
 }
 
+type ListAdminInboxRequestObject struct {
+	Params ListAdminInboxParams
+}
+
+type ListAdminInboxResponseObject interface {
+	VisitListAdminInboxResponse(w http.ResponseWriter) error
+}
+
+type ListAdminInbox200JSONResponse InboxPage
+
+func (response ListAdminInbox200JSONResponse) VisitListAdminInboxResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminInbox400JSONResponse ErrorResponse
+
+func (response ListAdminInbox400JSONResponse) VisitListAdminInboxResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAdminInbox401Response struct {
+}
+
+func (response ListAdminInbox401Response) VisitListAdminInboxResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListAdminInbox403Response struct {
+}
+
+func (response ListAdminInbox403Response) VisitListAdminInboxResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListAdminInbox404Response struct {
+}
+
+func (response ListAdminInbox404Response) VisitListAdminInboxResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetAdminInboxCountRequestObject struct {
+}
+
+type GetAdminInboxCountResponseObject interface {
+	VisitGetAdminInboxCountResponse(w http.ResponseWriter) error
+}
+
+type GetAdminInboxCount200JSONResponse InboxCount
+
+func (response GetAdminInboxCount200JSONResponse) VisitGetAdminInboxCountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminInboxCount401Response struct {
+}
+
+func (response GetAdminInboxCount401Response) VisitGetAdminInboxCountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminInboxCount403Response struct {
+}
+
+func (response GetAdminInboxCount403Response) VisitGetAdminInboxCountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAdminInboxCount404Response struct {
+}
+
+func (response GetAdminInboxCount404Response) VisitGetAdminInboxCountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListInventoryRootsRequestObject struct {
 }
 
@@ -16063,6 +17557,58 @@ type UpdateMooring204Response struct {
 
 func (response UpdateMooring204Response) VisitUpdateMooringResponse(w http.ResponseWriter) error {
 	w.WriteHeader(204)
+	return nil
+}
+
+type SaveAdminNavigationRequestObject struct {
+	Body *SaveAdminNavigationJSONRequestBody
+}
+
+type SaveAdminNavigationResponseObject interface {
+	VisitSaveAdminNavigationResponse(w http.ResponseWriter) error
+}
+
+type SaveAdminNavigation200JSONResponse AdminNavigation
+
+func (response SaveAdminNavigation200JSONResponse) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveAdminNavigation400JSONResponse ErrorResponse
+
+func (response SaveAdminNavigation400JSONResponse) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SaveAdminNavigation401Response struct {
+}
+
+func (response SaveAdminNavigation401Response) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SaveAdminNavigation403Response struct {
+}
+
+func (response SaveAdminNavigation403Response) VisitSaveAdminNavigationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
 	return nil
 }
 
@@ -19111,6 +20657,58 @@ func (response ListAdminVessels403Response) VisitListAdminVesselsResponse(w http
 	return nil
 }
 
+type CreateAdminVesselRequestObject struct {
+	Body *CreateAdminVesselJSONRequestBody
+}
+
+type CreateAdminVesselResponseObject interface {
+	VisitCreateAdminVesselResponse(w http.ResponseWriter) error
+}
+
+type CreateAdminVessel200JSONResponse AdminVessel
+
+func (response CreateAdminVessel200JSONResponse) VisitCreateAdminVesselResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminVessel400JSONResponse ErrorResponse
+
+func (response CreateAdminVessel400JSONResponse) VisitCreateAdminVesselResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminVessel401Response struct {
+}
+
+func (response CreateAdminVessel401Response) VisitCreateAdminVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateAdminVessel403Response struct {
+}
+
+func (response CreateAdminVessel403Response) VisitCreateAdminVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type GetAdminVesselRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -19153,6 +20751,167 @@ type GetAdminVessel404Response struct {
 }
 
 func (response GetAdminVessel404Response) VisitGetAdminVesselResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetAdminVesselThreadRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminVesselThreadResponseObject interface {
+	VisitGetAdminVesselThreadResponse(w http.ResponseWriter) error
+}
+
+type GetAdminVesselThread200JSONResponse VesselThread
+
+func (response GetAdminVesselThread200JSONResponse) VisitGetAdminVesselThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminVesselThread401Response struct {
+}
+
+func (response GetAdminVesselThread401Response) VisitGetAdminVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminVesselThread403Response struct {
+}
+
+func (response GetAdminVesselThread403Response) VisitGetAdminVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAdminVesselThread404Response struct {
+}
+
+func (response GetAdminVesselThread404Response) VisitGetAdminVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SendAdminVesselMessageRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SendAdminVesselMessageJSONRequestBody
+}
+
+type SendAdminVesselMessageResponseObject interface {
+	VisitSendAdminVesselMessageResponse(w http.ResponseWriter) error
+}
+
+type SendAdminVesselMessage201JSONResponse VesselMessage
+
+func (response SendAdminVesselMessage201JSONResponse) VisitSendAdminVesselMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendAdminVesselMessage400JSONResponse ErrorResponse
+
+func (response SendAdminVesselMessage400JSONResponse) VisitSendAdminVesselMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendAdminVesselMessage401Response struct {
+}
+
+func (response SendAdminVesselMessage401Response) VisitSendAdminVesselMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendAdminVesselMessage403Response struct {
+}
+
+func (response SendAdminVesselMessage403Response) VisitSendAdminVesselMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SendAdminVesselMessage404Response struct {
+}
+
+func (response SendAdminVesselMessage404Response) VisitSendAdminVesselMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SendAdminVesselMessage409JSONResponse ErrorResponse
+
+func (response SendAdminVesselMessage409JSONResponse) VisitSendAdminVesselMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkAdminVesselThreadReadRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type MarkAdminVesselThreadReadResponseObject interface {
+	VisitMarkAdminVesselThreadReadResponse(w http.ResponseWriter) error
+}
+
+type MarkAdminVesselThreadRead204Response struct {
+}
+
+func (response MarkAdminVesselThreadRead204Response) VisitMarkAdminVesselThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkAdminVesselThreadRead401Response struct {
+}
+
+func (response MarkAdminVesselThreadRead401Response) VisitMarkAdminVesselThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MarkAdminVesselThreadRead403Response struct {
+}
+
+func (response MarkAdminVesselThreadRead403Response) VisitMarkAdminVesselThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type MarkAdminVesselThreadRead404Response struct {
+}
+
+func (response MarkAdminVesselThreadRead404Response) VisitMarkAdminVesselThreadReadResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -19314,6 +21073,52 @@ type UpdateAdminVesselPhoto404Response struct {
 }
 
 func (response UpdateAdminVesselPhoto404Response) VisitUpdateAdminVesselPhotoResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetAdminVesselTimelineRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminVesselTimelineResponseObject interface {
+	VisitGetAdminVesselTimelineResponse(w http.ResponseWriter) error
+}
+
+type GetAdminVesselTimeline200JSONResponse []TimelineEntry
+
+func (response GetAdminVesselTimeline200JSONResponse) VisitGetAdminVesselTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminVesselTimeline401Response struct {
+}
+
+func (response GetAdminVesselTimeline401Response) VisitGetAdminVesselTimelineResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminVesselTimeline403Response struct {
+}
+
+func (response GetAdminVesselTimeline403Response) VisitGetAdminVesselTimelineResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAdminVesselTimeline404Response struct {
+}
+
+func (response GetAdminVesselTimeline404Response) VisitGetAdminVesselTimelineResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -20434,12 +22239,18 @@ func (response CreateInsurance200JSONResponse) VisitCreateInsuranceResponse(w ht
 	return err
 }
 
-type CreateInsurance400Response struct {
-}
+type CreateInsurance400JSONResponse ErrorResponse
 
-func (response CreateInsurance400Response) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+func (response CreateInsurance400JSONResponse) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreateInsurance401Response struct {
@@ -20448,6 +22259,106 @@ type CreateInsurance401Response struct {
 func (response CreateInsurance401Response) VisitCreateInsuranceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type ExtractInsuranceRequestObject struct {
+	Body *multipart.Reader
+}
+
+type ExtractInsuranceResponseObject interface {
+	VisitExtractInsuranceResponse(w http.ResponseWriter) error
+}
+
+type ExtractInsurance200JSONResponse InsuranceExtraction
+
+func (response ExtractInsurance200JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance400JSONResponse ErrorResponse
+
+func (response ExtractInsurance400JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance401Response struct {
+}
+
+func (response ExtractInsurance401Response) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ExtractInsurance413JSONResponse ErrorResponse
+
+func (response ExtractInsurance413JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance415JSONResponse ErrorResponse
+
+func (response ExtractInsurance415JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance429JSONResponse ErrorResponse
+
+func (response ExtractInsurance429JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExtractInsurance503JSONResponse ErrorResponse
+
+func (response ExtractInsurance503JSONResponse) VisitExtractInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListMyInsuranceRequestObject struct {
@@ -20542,12 +22453,18 @@ func (response UpdateInsurance200JSONResponse) VisitUpdateInsuranceResponse(w ht
 	return err
 }
 
-type UpdateInsurance400Response struct {
-}
+type UpdateInsurance400JSONResponse ErrorResponse
 
-func (response UpdateInsurance400Response) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+func (response UpdateInsurance400JSONResponse) VisitUpdateInsuranceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type UpdateInsurance401Response struct {
@@ -21054,6 +22971,95 @@ func (response ListMyActionItems404Response) VisitListMyActionItemsResponse(w ht
 	return nil
 }
 
+type ListMyInboxRequestObject struct {
+	Params ListMyInboxParams
+}
+
+type ListMyInboxResponseObject interface {
+	VisitListMyInboxResponse(w http.ResponseWriter) error
+}
+
+type ListMyInbox200JSONResponse InboxPage
+
+func (response ListMyInbox200JSONResponse) VisitListMyInboxResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyInbox400JSONResponse ErrorResponse
+
+func (response ListMyInbox400JSONResponse) VisitListMyInboxResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyInbox401Response struct {
+}
+
+func (response ListMyInbox401Response) VisitListMyInboxResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListMyInbox404Response struct {
+}
+
+func (response ListMyInbox404Response) VisitListMyInboxResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetMyInboxCountRequestObject struct {
+}
+
+type GetMyInboxCountResponseObject interface {
+	VisitGetMyInboxCountResponse(w http.ResponseWriter) error
+}
+
+type GetMyInboxCount200JSONResponse InboxCount
+
+func (response GetMyInboxCount200JSONResponse) VisitGetMyInboxCountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyInboxCount401Response struct {
+}
+
+func (response GetMyInboxCount401Response) VisitGetMyInboxCountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetMyInboxCount404Response struct {
+}
+
+func (response GetMyInboxCount404Response) VisitGetMyInboxCountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListMyMessagesRequestObject struct {
 }
 
@@ -21380,6 +23386,93 @@ func (response GetPublicProfileFields404Response) VisitGetPublicProfileFieldsRes
 	return nil
 }
 
+type ListShopProductsRequestObject struct {
+}
+
+type ListShopProductsResponseObject interface {
+	VisitListShopProductsResponse(w http.ResponseWriter) error
+}
+
+type ListShopProducts200JSONResponse []ShopProduct
+
+func (response ListShopProducts200JSONResponse) VisitListShopProductsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListShopProducts404Response struct {
+}
+
+func (response ListShopProducts404Response) VisitListShopProductsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CreatePurchaseRequestObject struct {
+	Body *CreatePurchaseJSONRequestBody
+}
+
+type CreatePurchaseResponseObject interface {
+	VisitCreatePurchaseResponse(w http.ResponseWriter) error
+}
+
+type CreatePurchase201JSONResponse PurchaseResult
+
+func (response CreatePurchase201JSONResponse) VisitCreatePurchaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePurchase400JSONResponse ErrorResponse
+
+func (response CreatePurchase400JSONResponse) VisitCreatePurchaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePurchase404Response struct {
+}
+
+func (response CreatePurchase404Response) VisitCreatePurchaseResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CreatePurchase409JSONResponse ErrorResponse
+
+func (response CreatePurchase409JSONResponse) VisitCreatePurchaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTenantRequestObject struct {
 }
 
@@ -21701,6 +23794,167 @@ func (response SetVesselHero404Response) VisitSetVesselHeroResponse(w http.Respo
 	return nil
 }
 
+type GetVesselThreadRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetVesselThreadResponseObject interface {
+	VisitGetVesselThreadResponse(w http.ResponseWriter) error
+}
+
+type GetVesselThread200JSONResponse VesselThread
+
+func (response GetVesselThread200JSONResponse) VisitGetVesselThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetVesselThread401Response struct {
+}
+
+func (response GetVesselThread401Response) VisitGetVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetVesselThread403Response struct {
+}
+
+func (response GetVesselThread403Response) VisitGetVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetVesselThread404Response struct {
+}
+
+func (response GetVesselThread404Response) VisitGetVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type ReplyToVesselThreadRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *ReplyToVesselThreadJSONRequestBody
+}
+
+type ReplyToVesselThreadResponseObject interface {
+	VisitReplyToVesselThreadResponse(w http.ResponseWriter) error
+}
+
+type ReplyToVesselThread201JSONResponse VesselMessage
+
+func (response ReplyToVesselThread201JSONResponse) VisitReplyToVesselThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplyToVesselThread400JSONResponse ErrorResponse
+
+func (response ReplyToVesselThread400JSONResponse) VisitReplyToVesselThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplyToVesselThread401Response struct {
+}
+
+func (response ReplyToVesselThread401Response) VisitReplyToVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ReplyToVesselThread403Response struct {
+}
+
+func (response ReplyToVesselThread403Response) VisitReplyToVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ReplyToVesselThread404Response struct {
+}
+
+func (response ReplyToVesselThread404Response) VisitReplyToVesselThreadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type ReplyToVesselThread409JSONResponse ErrorResponse
+
+func (response ReplyToVesselThread409JSONResponse) VisitReplyToVesselThreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MarkVesselThreadReadRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type MarkVesselThreadReadResponseObject interface {
+	VisitMarkVesselThreadReadResponse(w http.ResponseWriter) error
+}
+
+type MarkVesselThreadRead204Response struct {
+}
+
+func (response MarkVesselThreadRead204Response) VisitMarkVesselThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkVesselThreadRead401Response struct {
+}
+
+func (response MarkVesselThreadRead401Response) VisitMarkVesselThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MarkVesselThreadRead403Response struct {
+}
+
+func (response MarkVesselThreadRead403Response) VisitMarkVesselThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type MarkVesselThreadRead404Response struct {
+}
+
+func (response MarkVesselThreadRead404Response) VisitMarkVesselThreadReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListVesselPhotosRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -21862,6 +24116,52 @@ func (response UpdateVesselPhoto404Response) VisitUpdateVesselPhotoResponse(w ht
 	return nil
 }
 
+type GetVesselTimelineRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetVesselTimelineResponseObject interface {
+	VisitGetVesselTimelineResponse(w http.ResponseWriter) error
+}
+
+type GetVesselTimeline200JSONResponse []TimelineEntry
+
+func (response GetVesselTimeline200JSONResponse) VisitGetVesselTimelineResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetVesselTimeline401Response struct {
+}
+
+func (response GetVesselTimeline401Response) VisitGetVesselTimelineResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetVesselTimeline403Response struct {
+}
+
+func (response GetVesselTimeline403Response) VisitGetVesselTimelineResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetVesselTimeline404Response struct {
+}
+
+func (response GetVesselTimeline404Response) VisitGetVesselTimelineResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// Money received and refunded between two days, by GL code and method (admin)
@@ -21984,6 +24284,12 @@ type StrictServerInterface interface {
 	// Rename a harbor and/or replace its boundary (admin)
 	// (PUT /admin/harbors/{id})
 	UpdateHarbor(ctx context.Context, request UpdateHarborRequestObject) (UpdateHarborResponseObject, error)
+	// Every resident conversation at this municipality (application and vessel threads; admin)
+	// (GET /admin/inbox)
+	ListAdminInbox(ctx context.Context, request ListAdminInboxRequestObject) (ListAdminInboxResponseObject, error)
+	// How many conversations are unread for this admin (the menu badge)
+	// (GET /admin/inbox/count)
+	GetAdminInboxCount(ctx context.Context, request GetAdminInboxCountRequestObject) (GetAdminInboxCountResponseObject, error)
 	// Every inventory tree (its root), with open and total unit counts (admin)
 	// (GET /admin/inventory)
 	ListInventoryRoots(ctx context.Context, request ListInventoryRootsRequestObject) (ListInventoryRootsResponseObject, error)
@@ -22074,6 +24380,9 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/moorings/{id})
 	UpdateMooring(ctx context.Context, request UpdateMooringRequestObject) (UpdateMooringResponseObject, error)
+	// Save the signed-in administrator's personal menu order
+	// (PUT /admin/navigation)
+	SaveAdminNavigation(ctx context.Context, request SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error)
 	// Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(ctx context.Context, request RefundPaymentRequestObject) (RefundPaymentResponseObject, error)
@@ -22266,9 +24575,21 @@ type StrictServerInterface interface {
 	// Every vessel in the tenant, with owner (admin)
 	// (GET /admin/vessels)
 	ListAdminVessels(ctx context.Context, request ListAdminVesselsRequestObject) (ListAdminVesselsResponseObject, error)
+	// Add a vessel for an existing customer at this municipality
+	// (POST /admin/vessels)
+	CreateAdminVessel(ctx context.Context, request CreateAdminVesselRequestObject) (CreateAdminVesselResponseObject, error)
 	// One vessel used at this municipality, with its owner and insurance (admin)
 	// (GET /admin/vessels/{id})
 	GetAdminVessel(ctx context.Context, request GetAdminVesselRequestObject) (GetAdminVesselResponseObject, error)
+	// The conversation with the owner about a vessel used at this municipality (admin)
+	// (GET /admin/vessels/{id}/messages)
+	GetAdminVesselThread(ctx context.Context, request GetAdminVesselThreadRequestObject) (GetAdminVesselThreadResponseObject, error)
+	// Send the owner a message about the vessel, with this municipality's photos (admin)
+	// (POST /admin/vessels/{id}/messages)
+	SendAdminVesselMessage(ctx context.Context, request SendAdminVesselMessageRequestObject) (SendAdminVesselMessageResponseObject, error)
+	// This admin has read the vessel's conversation up to now (admin)
+	// (POST /admin/vessels/{id}/messages/read)
+	MarkAdminVesselThreadRead(ctx context.Context, request MarkAdminVesselThreadReadRequestObject) (MarkAdminVesselThreadReadResponseObject, error)
 	// The owner's photos and this municipality's photos of a vessel (admin)
 	// (GET /admin/vessels/{id}/photos)
 	ListAdminVesselPhotos(ctx context.Context, request ListAdminVesselPhotosRequestObject) (ListAdminVesselPhotosResponseObject, error)
@@ -22278,6 +24599,9 @@ type StrictServerInterface interface {
 	// Change the caption or the sharing of this municipality's photo (admin)
 	// (PATCH /admin/vessels/{id}/photos/{photoId})
 	UpdateAdminVesselPhoto(ctx context.Context, request UpdateAdminVesselPhotoRequestObject) (UpdateAdminVesselPhotoResponseObject, error)
+	// The vessel's timeline at this municipality, oldest first (admin; private photos marked)
+	// (GET /admin/vessels/{id}/timeline)
+	GetAdminVesselTimeline(ctx context.Context, request GetAdminVesselTimelineRequestObject) (GetAdminVesselTimelineResponseObject, error)
 	// The ordered waitlist for a permit type (admin)
 	// (GET /admin/waitlist)
 	GetWaitlist(ctx context.Context, request GetWaitlistRequestObject) (GetWaitlistResponseObject, error)
@@ -22371,6 +24695,9 @@ type StrictServerInterface interface {
 	// Create an insurance policy for the authenticated user
 	// (POST /insurance-policies)
 	CreateInsurance(ctx context.Context, request CreateInsuranceRequestObject) (CreateInsuranceResponseObject, error)
+	// Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+	// (POST /insurance-policies/extract)
+	ExtractInsurance(ctx context.Context, request ExtractInsuranceRequestObject) (ExtractInsuranceResponseObject, error)
 	// The authenticated user's insurance policies
 	// (GET /insurance-policies/mine)
 	ListMyInsurance(ctx context.Context, request ListMyInsuranceRequestObject) (ListMyInsuranceResponseObject, error)
@@ -22392,7 +24719,7 @@ type StrictServerInterface interface {
 	// One invoice with its line items (holder or admin; anything else 404 — no leak)
 	// (GET /invoices/{id})
 	GetInvoice(ctx context.Context, request GetInvoiceRequestObject) (GetInvoiceResponseObject, error)
-	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+	// Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
 	// (POST /invoices/{id}/checkout)
 	StartInvoiceCheckout(ctx context.Context, request StartInvoiceCheckoutRequestObject) (StartInvoiceCheckoutResponseObject, error)
 	// The ways the holder can pay this invoice online, each with its fee (holder)
@@ -22416,6 +24743,12 @@ type StrictServerInterface interface {
 	// What the signed-in person must act on at this municipality (the personal notification bell)
 	// (GET /me/action-items)
 	ListMyActionItems(ctx context.Context, request ListMyActionItemsRequestObject) (ListMyActionItemsResponseObject, error)
+	// Every conversation I have with this municipality (permits, vessels, announcements)
+	// (GET /me/inbox)
+	ListMyInbox(ctx context.Context, request ListMyInboxRequestObject) (ListMyInboxResponseObject, error)
+	// How many of my conversations are unread (the menu badge)
+	// (GET /me/inbox/count)
+	GetMyInboxCount(ctx context.Context, request GetMyInboxCountRequestObject) (GetMyInboxCountResponseObject, error)
 	// Messages the municipality sent to me in the app, newest first
 	// (GET /me/messages)
 	ListMyMessages(ctx context.Context, request ListMyMessagesRequestObject) (ListMyMessagesResponseObject, error)
@@ -22446,6 +24779,12 @@ type StrictServerInterface interface {
 	// The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(ctx context.Context, request GetPublicProfileFieldsRequestObject) (GetPublicProfileFieldsResponseObject, error)
+	// The products a person may buy online (public; tenant required; sign-in optional)
+	// (GET /shop/products)
+	ListShopProducts(ctx context.Context, request ListShopProductsRequestObject) (ListShopProductsResponseObject, error)
+	// Buy products online (tenant required; sign-in optional)
+	// (POST /shop/purchases)
+	CreatePurchase(ctx context.Context, request CreatePurchaseRequestObject) (CreatePurchaseResponseObject, error)
 	// Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
@@ -22470,6 +24809,15 @@ type StrictServerInterface interface {
 	// Set or clear the owner's profile photo of the vessel
 	// (PUT /vessels/{id}/hero)
 	SetVesselHero(ctx context.Context, request SetVesselHeroRequestObject) (SetVesselHeroResponseObject, error)
+	// The conversation about one of my vessels with this municipality (the owner)
+	// (GET /vessels/{id}/messages)
+	GetVesselThread(ctx context.Context, request GetVesselThreadRequestObject) (GetVesselThreadResponseObject, error)
+	// The owner writes about their vessel to this municipality (text and their own photos)
+	// (POST /vessels/{id}/messages)
+	ReplyToVesselThread(ctx context.Context, request ReplyToVesselThreadRequestObject) (ReplyToVesselThreadResponseObject, error)
+	// The owner has read the vessel's conversation up to now
+	// (POST /vessels/{id}/messages/read)
+	MarkVesselThreadRead(ctx context.Context, request MarkVesselThreadReadRequestObject) (MarkVesselThreadReadResponseObject, error)
 	// The photos of one of the authenticated user's vessels that the owner may see
 	// (GET /vessels/{id}/photos)
 	ListVesselPhotos(ctx context.Context, request ListVesselPhotosRequestObject) (ListVesselPhotosResponseObject, error)
@@ -22479,6 +24827,9 @@ type StrictServerInterface interface {
 	// Change the caption of the owner's own photo
 	// (PATCH /vessels/{id}/photos/{photoId})
 	UpdateVesselPhoto(ctx context.Context, request UpdateVesselPhotoRequestObject) (UpdateVesselPhotoResponseObject, error)
+	// The vessel's timeline at this municipality, oldest first (the owner)
+	// (GET /vessels/{id}/timeline)
+	GetVesselTimeline(ctx context.Context, request GetVesselTimelineRequestObject) (GetVesselTimelineResponseObject, error)
 }
 
 type StrictHandlerFunc func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error)
@@ -23651,6 +26002,56 @@ func (sh *strictHandler) UpdateHarbor(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
+// ListAdminInbox operation middleware
+func (sh *strictHandler) ListAdminInbox(w http.ResponseWriter, r *http.Request, params ListAdminInboxParams) {
+	var request ListAdminInboxRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAdminInbox(ctx, request.(ListAdminInboxRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAdminInbox")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAdminInboxResponseObject); ok {
+		if err := validResponse.VisitListAdminInboxResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminInboxCount operation middleware
+func (sh *strictHandler) GetAdminInboxCount(w http.ResponseWriter, r *http.Request) {
+	var request GetAdminInboxCountRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminInboxCount(ctx, request.(GetAdminInboxCountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminInboxCount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminInboxCountResponseObject); ok {
+		if err := validResponse.VisitGetAdminInboxCountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListInventoryRoots operation middleware
 func (sh *strictHandler) ListInventoryRoots(w http.ResponseWriter, r *http.Request) {
 	var request ListInventoryRootsRequestObject
@@ -24516,6 +26917,37 @@ func (sh *strictHandler) UpdateMooring(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateMooringResponseObject); ok {
 		if err := validResponse.VisitUpdateMooringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SaveAdminNavigation operation middleware
+func (sh *strictHandler) SaveAdminNavigation(w http.ResponseWriter, r *http.Request) {
+	var request SaveAdminNavigationRequestObject
+
+	var body SaveAdminNavigationJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SaveAdminNavigation(ctx, request.(SaveAdminNavigationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SaveAdminNavigation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SaveAdminNavigationResponseObject); ok {
+		if err := validResponse.VisitSaveAdminNavigationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -26344,6 +28776,37 @@ func (sh *strictHandler) ListAdminVessels(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// CreateAdminVessel operation middleware
+func (sh *strictHandler) CreateAdminVessel(w http.ResponseWriter, r *http.Request) {
+	var request CreateAdminVesselRequestObject
+
+	var body CreateAdminVesselJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAdminVessel(ctx, request.(CreateAdminVesselRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAdminVessel")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateAdminVesselResponseObject); ok {
+		if err := validResponse.VisitCreateAdminVesselResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetAdminVessel operation middleware
 func (sh *strictHandler) GetAdminVessel(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request GetAdminVesselRequestObject
@@ -26363,6 +28826,91 @@ func (sh *strictHandler) GetAdminVessel(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAdminVesselResponseObject); ok {
 		if err := validResponse.VisitGetAdminVesselResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminVesselThread operation middleware
+func (sh *strictHandler) GetAdminVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminVesselThreadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminVesselThread(ctx, request.(GetAdminVesselThreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminVesselThread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminVesselThreadResponseObject); ok {
+		if err := validResponse.VisitGetAdminVesselThreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendAdminVesselMessage operation middleware
+func (sh *strictHandler) SendAdminVesselMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SendAdminVesselMessageRequestObject
+
+	request.Id = id
+
+	var body SendAdminVesselMessageJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendAdminVesselMessage(ctx, request.(SendAdminVesselMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendAdminVesselMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendAdminVesselMessageResponseObject); ok {
+		if err := validResponse.VisitSendAdminVesselMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkAdminVesselThreadRead operation middleware
+func (sh *strictHandler) MarkAdminVesselThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request MarkAdminVesselThreadReadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MarkAdminVesselThreadRead(ctx, request.(MarkAdminVesselThreadReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkAdminVesselThreadRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkAdminVesselThreadReadResponseObject); ok {
+		if err := validResponse.VisitMarkAdminVesselThreadReadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -26450,6 +28998,32 @@ func (sh *strictHandler) UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateAdminVesselPhotoResponseObject); ok {
 		if err := validResponse.VisitUpdateAdminVesselPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminVesselTimeline operation middleware
+func (sh *strictHandler) GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminVesselTimelineRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminVesselTimeline(ctx, request.(GetAdminVesselTimelineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminVesselTimeline")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminVesselTimelineResponseObject); ok {
+		if err := validResponse.VisitGetAdminVesselTimelineResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -27310,6 +29884,37 @@ func (sh *strictHandler) CreateInsurance(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// ExtractInsurance operation middleware
+func (sh *strictHandler) ExtractInsurance(w http.ResponseWriter, r *http.Request) {
+	var request ExtractInsuranceRequestObject
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ExtractInsurance(ctx, request.(ExtractInsuranceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExtractInsurance")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExtractInsuranceResponseObject); ok {
+		if err := validResponse.VisitExtractInsuranceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListMyInsurance operation middleware
 func (sh *strictHandler) ListMyInsurance(w http.ResponseWriter, r *http.Request) {
 	var request ListMyInsuranceRequestObject
@@ -27712,6 +30317,56 @@ func (sh *strictHandler) ListMyActionItems(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// ListMyInbox operation middleware
+func (sh *strictHandler) ListMyInbox(w http.ResponseWriter, r *http.Request, params ListMyInboxParams) {
+	var request ListMyInboxRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyInbox(ctx, request.(ListMyInboxRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyInbox")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListMyInboxResponseObject); ok {
+		if err := validResponse.VisitListMyInboxResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetMyInboxCount operation middleware
+func (sh *strictHandler) GetMyInboxCount(w http.ResponseWriter, r *http.Request) {
+	var request GetMyInboxCountRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMyInboxCount(ctx, request.(GetMyInboxCountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyInboxCount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetMyInboxCountResponseObject); ok {
+		if err := validResponse.VisitGetMyInboxCountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListMyMessages operation middleware
 func (sh *strictHandler) ListMyMessages(w http.ResponseWriter, r *http.Request) {
 	var request ListMyMessagesRequestObject
@@ -27974,6 +30629,61 @@ func (sh *strictHandler) GetPublicProfileFields(w http.ResponseWriter, r *http.R
 	}
 }
 
+// ListShopProducts operation middleware
+func (sh *strictHandler) ListShopProducts(w http.ResponseWriter, r *http.Request) {
+	var request ListShopProductsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListShopProducts(ctx, request.(ListShopProductsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListShopProducts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListShopProductsResponseObject); ok {
+		if err := validResponse.VisitListShopProductsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePurchase operation middleware
+func (sh *strictHandler) CreatePurchase(w http.ResponseWriter, r *http.Request) {
+	var request CreatePurchaseRequestObject
+
+	var body CreatePurchaseJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreatePurchase(ctx, request.(CreatePurchaseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePurchase")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePurchaseResponseObject); ok {
+		if err := validResponse.VisitCreatePurchaseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetTenant operation middleware
 func (sh *strictHandler) GetTenant(w http.ResponseWriter, r *http.Request) {
 	var request GetTenantRequestObject
@@ -28195,6 +30905,91 @@ func (sh *strictHandler) SetVesselHero(w http.ResponseWriter, r *http.Request, i
 	}
 }
 
+// GetVesselThread operation middleware
+func (sh *strictHandler) GetVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetVesselThreadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetVesselThread(ctx, request.(GetVesselThreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetVesselThread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetVesselThreadResponseObject); ok {
+		if err := validResponse.VisitGetVesselThreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReplyToVesselThread operation middleware
+func (sh *strictHandler) ReplyToVesselThread(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ReplyToVesselThreadRequestObject
+
+	request.Id = id
+
+	var body ReplyToVesselThreadJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReplyToVesselThread(ctx, request.(ReplyToVesselThreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReplyToVesselThread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReplyToVesselThreadResponseObject); ok {
+		if err := validResponse.VisitReplyToVesselThreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkVesselThreadRead operation middleware
+func (sh *strictHandler) MarkVesselThreadRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request MarkVesselThreadReadRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MarkVesselThreadRead(ctx, request.(MarkVesselThreadReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkVesselThreadRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkVesselThreadReadResponseObject); ok {
+		if err := validResponse.VisitMarkVesselThreadReadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListVesselPhotos operation middleware
 func (sh *strictHandler) ListVesselPhotos(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request ListVesselPhotosRequestObject
@@ -28275,6 +31070,32 @@ func (sh *strictHandler) UpdateVesselPhoto(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateVesselPhotoResponseObject); ok {
 		if err := validResponse.VisitUpdateVesselPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetVesselTimeline operation middleware
+func (sh *strictHandler) GetVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetVesselTimelineRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetVesselTimeline(ctx, request.(GetVesselTimelineRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetVesselTimeline")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetVesselTimelineResponseObject); ok {
+		if err := validResponse.VisitGetVesselTimelineResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

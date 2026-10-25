@@ -527,6 +527,12 @@ WHERE payment_id = sqlc.arg(payment_id) AND kind = 'convenience_fee' AND status 
 SELECT COALESCE(sum(amount_cents), 0)::int FROM charges
 WHERE payment_id = $1 AND kind = 'convenience_fee' AND status = 'owed';
 
+-- name: InvoiceHasPendingCheckout :one
+-- True while an online attempt is open on the invoice; its lines are frozen then.
+SELECT EXISTS (
+  SELECT 1 FROM payments WHERE checkout_invoice_id = $1 AND channel = 'online' AND status = 'pending'
+);
+
 -- name: PaymentHasPendingCheckout :one
 -- True when an invoice this payment settled has an online checkout in progress. A refund
 -- then waits: the pending-checkout guard would refuse the ledger change AFTER Stripe refunded.

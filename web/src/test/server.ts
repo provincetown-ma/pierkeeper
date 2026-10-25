@@ -32,6 +32,7 @@ export const defaultMe: Me = {
   displayName: "Test Admin",
   emailVerified: true,
   isPlatformAdmin: false,
+  features: { insuranceExtraction: false },
 };
 
 // ── Default handlers ───────────────────────────────────────────────────────
@@ -45,6 +46,9 @@ export const handlers = [
   // lives in the global set (survives resetHandlers) so a late mount-fetch can't race teardown
   // into an onUnhandledRequest error; tests that exercise sonar override per-test.
   http.get(`${API}/admin/sonar-survey`, () => new HttpResponse(null, { status: 404 })),
+  // Many pages read the harbor (useMapData) for a map a test does not look at. A 404 by default
+  // keeps the map unmounted (it waits for the data); tests that exercise a map supply /map.
+  http.get(`${API}/map`, () => new HttpResponse(null, { status: 404 })),
   // The admin person page reads an admin member's permissions on mount (fire-and-forget).
   // Benign default: no permissions; tests that exercise them override per-test.
   http.get(`${API}/admin/users/:id/permissions`, () =>
@@ -96,7 +100,28 @@ export const handlers = [
     HttpResponse.json({ items: [], latestRecordedAt: new Date().toISOString() }),
   ),
   http.get(`${API}/admin/activity/counts`, () => HttpResponse.json({ counts: {} })),
-  http.get(`${API}/me/account`, () => HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, lines: [] })),
+  // The vessel page reads the vessel's conversation and timeline and marks the thread read.
+  // An empty thread the viewer may write in by default; the vessel tests register their own.
+  ...(["vessels", "admin/vessels"] as const).flatMap((base) => [
+    http.get(`${API}/${base}/:id/messages`, ({ params }) =>
+      HttpResponse.json({
+        id: null, vesselId: String(params.id), vesselName: "", ownerMemberId: null, ownerName: "",
+        removedAt: null, awaitingOwner: false, readAt: null, canSend: true, cannotSendReason: null, messages: [],
+      }),
+    ),
+    http.get(`${API}/${base}/:id/timeline`, () => HttpResponse.json([])),
+    http.post(`${API}/${base}/:id/messages/read`, () => new HttpResponse(null, { status: 204 })),
+  ]),
+  // The inboxes and the unread counts behind the Messages menu items. Empty by default.
+  http.get(`${API}/me/inbox`, () => HttpResponse.json({ items: [] })),
+  http.get(`${API}/admin/inbox`, () => HttpResponse.json({ items: [] })),
+  http.get(`${API}/me/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
+  http.get(`${API}/admin/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
+  http.get(`${API}/me/account`, () =>
+    HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, accountAllowed: false, limitCents: null, lines: [] }),
+  ),
+  // The apply form reads the products sold online. None by default; the shop tests register theirs.
+  http.get(`${API}/shop/products`, () => HttpResponse.json([])),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

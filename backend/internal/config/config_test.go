@@ -1,0 +1,45 @@
+package config
+
+import "testing"
+
+func TestClaudeConfigured(t *testing.T) {
+	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FEDERATION_RULE_ID"} {
+		t.Setenv(k, "")
+	}
+	if ClaudeConfigured() {
+		t.Fatal("no credential in the environment: want false")
+	}
+	t.Setenv("ANTHROPIC_FEDERATION_RULE_ID", "fedrule_01")
+	if !ClaudeConfigured() {
+		t.Fatal("a federation rule is a credential: want true")
+	}
+	t.Setenv("ANTHROPIC_FEDERATION_RULE_ID", "")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+	if !ClaudeConfigured() {
+		t.Fatal("an API key is a credential: want true")
+	}
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "oauth-test")
+	if !ClaudeConfigured() {
+		t.Fatal("an auth token is a credential: want true")
+	}
+}
+
+func TestLoadInsuranceExtraction(t *testing.T) {
+	t.Setenv("ANTHROPIC_MODEL", "")
+	t.Setenv("INSURANCE_EXTRACTION_DAILY_CAP", "")
+	c := Load()
+	if c.AnthropicModel != "claude-opus-5-5" || c.InsuranceExtractionDailyCap != 200 {
+		t.Fatalf("defaults: %q %d", c.AnthropicModel, c.InsuranceExtractionDailyCap)
+	}
+	t.Setenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+	t.Setenv("INSURANCE_EXTRACTION_DAILY_CAP", "0")
+	c = Load()
+	if c.AnthropicModel != "claude-sonnet-5-5" || c.InsuranceExtractionDailyCap != 0 {
+		t.Fatalf("overrides: %q %d", c.AnthropicModel, c.InsuranceExtractionDailyCap)
+	}
+	t.Setenv("INSURANCE_EXTRACTION_DAILY_CAP", "abc")
+	if Load().InsuranceExtractionDailyCap != 200 {
+		t.Fatal("a bad number keeps the default")
+	}
+}

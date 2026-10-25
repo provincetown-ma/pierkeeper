@@ -86,6 +86,16 @@ paths:
       responses:
         "200": { description: identity, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
         "401": { description: not authenticated }
+  /admin/navigation:
+    put:
+      operationId: saveAdminNavigation
+      summary: Save the signed-in administrator's personal menu order
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/AdminNavigation" } } } }
+      responses:
+        "200": { description: saved menu order, content: { application/json: { schema: { $ref: "#/components/schemas/AdminNavigation" } } } }
+        "400": { description: invalid menu order, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: administrator required }
   /auth/verify-email:
     post:
       operationId: verifyEmail
@@ -232,6 +242,19 @@ paths:
         "200": { description: vessels, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AdminVessel" } } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+    post:
+      operationId: createAdminVessel
+      summary: Add a vessel for an existing customer at this municipality
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminVesselInput" }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/AdminVessel" } } } }
+        "400": { description: invalid vessel or customer, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/vessels/{id}:
     get:
       operationId: getAdminVessel
@@ -281,6 +304,28 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden, or not this municipality's photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
+  /admin/users/{id}/documents:
+    post:
+      operationId: uploadAdminCustomerDocument
+      summary: Upload a vessel document for an active existing customer (multipart, hand-mounted)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+                expiryDate: { type: string, format: date }
+      responses:
+        "200": { description: uploaded, content: { application/json: { schema: { $ref: "#/components/schemas/Document" } } } }
+        "400": { description: invalid customer or upload }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "413": { description: file too large }
+        "415": { description: unsupported file type }
   /admin/users/{id}/vessels:
     get:
       operationId: getAdminUserVessels
@@ -1029,6 +1074,35 @@ paths:
         "404": { description: not found }
         "409": { description: built-in or in use }
 
+  /shop/products:
+    get:
+      operationId: listShopProducts
+      summary: The products a person may buy online (public; tenant required; sign-in optional)
+      description: >-
+        Active products with a usable GL code that are sold online. Never a GL code. A visitor
+        gets every online product; the web says "Sign in to buy" on a members-only one.
+      responses:
+        "200": { description: products, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ShopProduct" } } } } }
+        "404": { description: platform context }
+  /shop/purchases:
+    post:
+      operationId: createPurchase
+      summary: Buy products online (tenant required; sign-in optional)
+      description: >-
+        Records the purchase first, then the person pays it. A signed-in member pays now (an
+        open invoice is returned) or puts it on their account (the counter-sale rules: allowed,
+        within the limit). A guest gives an email and pays now; the server makes an unclaimed
+        account for that email and returns a purchase token that opens that one invoice on the
+        invoice payment routes (X-Purchase-Token). An online purchase nobody pays within 2 hours
+        is voided.
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: "#/components/schemas/PurchaseRequest" } } }
+      responses:
+        "201": { description: the purchase, content: { application/json: { schema: { $ref: "#/components/schemas/PurchaseResult" } } } }
+        "400": { description: invalid (a missing email, a product not sold online to this buyer, a bad line), content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: platform context }
+        "409": { description: not allowed on account, or over the limit, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /apply/permit-types:
     get:
       operationId: listApplyPermitTypes
@@ -1225,6 +1299,27 @@ paths:
         "401": { description: not authenticated }
         "403": { description: not the owner }
         "404": { description: vessel not found or removed }
+  /insurance-policies/extract:
+    post:
+      operationId: extractInsurance
+      summary: Read a certificate of insurance into a draft of the policy form (the person confirms with the policy routes; nothing is saved here). Hand-mounted (multipart), like /admin/depth-survey.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "A PDF, JPEG, PNG or WebP of the certificate (10 MB at most); the type is detected from the bytes." }
+      responses:
+        "200": { description: the draft, content: { application/json: { schema: { $ref: "#/components/schemas/InsuranceExtraction" } } } }
+        "400": { description: no file, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "413": { description: too large, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "415": { description: not a readable type, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "429": { description: a reading limit, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: certificate reading is off, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /insurance-policies/mine:
     get:
       operationId: listMyInsurance
@@ -1243,7 +1338,11 @@ paths:
             schema: { $ref: "#/components/schemas/InsurancePolicyInput" }
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/InsurancePolicy" } } } }
-        "400": { description: bad request }
+        "400":
+          description: bad request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "401": { description: not authenticated }
   /insurance-policies/{id}:
     put:
@@ -1257,7 +1356,11 @@ paths:
             schema: { $ref: "#/components/schemas/InsurancePolicyInput" }
       responses:
         "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/InsurancePolicy" } } } }
-        "400": { description: bad request }
+        "400":
+          description: bad request
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
         "401": { description: not authenticated }
         "403": { description: not the owner }
         "404": { description: policy not found }
@@ -1435,7 +1538,7 @@ paths:
   /invoices/{id}/checkout:
     post:
       operationId: startInvoiceCheckout
-      summary: Open an in-app Stripe Elements session to pay this invoice by card or bank (holder)
+      summary: Open an in-app Stripe Elements session to pay this invoice by card or bank (holder, or a purchase token)
       description: "method chooses card (the default) or us_bank_account; the session offers only that method, and the fee line is priced for it. With amountCents, pays PART of the balance (at least 100, less than the balance); the fee is priced on that amount. A session already open for the same method and amount is returned as it is; a different method or amount expires it and opens a new one."
       parameters:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -1816,6 +1919,158 @@ paths:
         "401": { description: unauth }
         "403": { description: you do not hold that permission, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
+  /vessels/{id}/messages:
+    get:
+      operationId: getVesselThread
+      summary: The conversation about one of my vessels with this municipality (the owner)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: thread, content: { application/json: { schema: { $ref: "#/components/schemas/VesselThread" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found or removed }
+    post:
+      operationId: replyToVesselThread
+      summary: The owner writes about their vessel to this municipality (text and their own photos)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VesselMessageInput" }
+      responses:
+        "201": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/VesselMessage" } } } }
+        "400": { description: empty, too long, or a photo that cannot be sent, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found, removed, or not used at this municipality }
+        "409": { description: the owner has no account here, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /vessels/{id}/messages/read:
+    post:
+      operationId: markVesselThreadRead
+      summary: The owner has read the vessel's conversation up to now
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: marked read }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found or removed }
+  /vessels/{id}/timeline:
+    get:
+      operationId: getVesselTimeline
+      summary: The vessel's timeline at this municipality, oldest first (the owner)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: timeline, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TimelineEntry" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel not found or removed }
+  /admin/vessels/{id}/messages:
+    get:
+      operationId: getAdminVesselThread
+      summary: The conversation with the owner about a vessel used at this municipality (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: thread, content: { application/json: { schema: { $ref: "#/components/schemas/VesselThread" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality, or no municipality (apex) }
+    post:
+      operationId: sendAdminVesselMessage
+      summary: Send the owner a message about the vessel, with this municipality's photos (admin)
+      description: >
+        Every photo must be this municipality's harbormaster photo of THIS vessel; it becomes
+        shared with the owner. The owner is emailed (photos inline), sees a bell item and an
+        unread conversation.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AdminVesselMessageInput" }
+      responses:
+        "201": { description: sent, content: { application/json: { schema: { $ref: "#/components/schemas/VesselMessage" } } } }
+        "400": { description: empty, too long, or a photo that cannot be sent, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality, or no municipality (apex) }
+        "409": { description: the owner has no account here, or removed the vessel, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/vessels/{id}/messages/read:
+    post:
+      operationId: markAdminVesselThreadRead
+      summary: This admin has read the vessel's conversation up to now (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: marked read }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality, or no municipality (apex) }
+  /admin/vessels/{id}/timeline:
+    get:
+      operationId: getAdminVesselTimeline
+      summary: The vessel's timeline at this municipality, oldest first (admin; private photos marked)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: timeline, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TimelineEntry" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not used at this municipality, or no municipality (apex) }
+  /me/inbox:
+    get:
+      operationId: listMyInbox
+      summary: Every conversation I have with this municipality (permits, vessels, announcements)
+      description: >
+        Unread first, then the newest. Pass `nextBefore` as `before` for the next page.
+      parameters:
+        - { in: query, name: kind, required: false, schema: { type: string, enum: [application, vessel, announcement] } }
+        - { in: query, name: vessel, required: false, schema: { type: string, format: uuid }, description: "a vessel: its thread and the applications for it" }
+        - { in: query, name: application, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: unread, required: false, schema: { type: boolean }, description: "true lists only unread conversations" }
+        - { in: query, name: q, required: false, schema: { type: string }, description: "text in the title, the last message or a name (at most 100 characters)" }
+        - { in: query, name: before, required: false, schema: { type: string }, description: "the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order." }
+        - { in: query, name: limit, required: false, schema: { type: integer, default: 50 }, description: "page size, 1 to 200" }
+      responses:
+        "200": { description: conversations, content: { application/json: { schema: { $ref: "#/components/schemas/InboxPage" } } } }
+        "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "404": { description: no municipality (apex) }
+  /me/inbox/count:
+    get:
+      operationId: getMyInboxCount
+      summary: How many of my conversations are unread (the menu badge)
+      responses:
+        "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/InboxCount" } } } }
+        "401": { description: not authenticated }
+        "404": { description: no municipality (apex) }
+  /admin/inbox:
+    get:
+      operationId: listAdminInbox
+      summary: Every resident conversation at this municipality (application and vessel threads; admin)
+      description: >
+        Unread (for THIS admin) first, then the newest. Pass `nextBefore` as `before` for the next page.
+      parameters:
+        - { in: query, name: kind, required: false, schema: { type: string, enum: [application, vessel] } }
+        - { in: query, name: person, required: false, schema: { type: string, format: uuid }, description: "a member: the resident of the conversation" }
+        - { in: query, name: vessel, required: false, schema: { type: string, format: uuid } }
+        - { in: query, name: unread, required: false, schema: { type: boolean } }
+        - { in: query, name: q, required: false, schema: { type: string }, description: "at most 100 characters" }
+        - { in: query, name: before, required: false, schema: { type: string }, description: "the next page cursor (nextBefore). The cursor is a position in the sort order (unread first, then the newest), not a snapshot: a conversation that gets a new message or is read between two pages moves, so the next page can repeat or skip it. Read again from the first page to see the current order." }
+        - { in: query, name: limit, required: false, schema: { type: integer, default: 50 } }
+      responses:
+        "200": { description: conversations, content: { application/json: { schema: { $ref: "#/components/schemas/InboxPage" } } } }
+        "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no municipality (apex) }
+  /admin/inbox/count:
+    get:
+      operationId: getAdminInboxCount
+      summary: How many conversations are unread for this admin (the menu badge)
+      responses:
+        "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/InboxCount" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no municipality (apex) }
   /me/messages:
     get:
       operationId: listMyMessages
@@ -2438,7 +2693,7 @@ components:
         password: { type: string, minLength: 10 }
     Me:
       type: object
-      required: [id, email, role, realm, emailVerified, isPlatformAdmin]
+      required: [id, email, role, realm, emailVerified, isPlatformAdmin, features]
       properties:
         id: { type: string, format: uuid, description: "membership user-id at this host, else the global identity id" }
         email: { type: string }
@@ -2448,7 +2703,19 @@ components:
         emailVerified: { type: boolean }
         isPlatformAdmin: { type: boolean, description: "global super-admin capability" }
         permissions: { type: array, items: { type: string }, description: "the permissions held at this host (a super-admin holds all), e.g. messages.send" }
+        adminNavigationOrder: { type: array, items: { type: string }, description: "Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections." }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full" }
+        features: { $ref: "#/components/schemas/MeFeatures" }
+    AdminNavigation:
+      type: object
+      required: [order]
+      properties:
+        order:
+          type: array
+          maxItems: 19
+          uniqueItems: true
+          description: "Ordered section markers (section:work, section:setup, section:platform) and admin link destinations. Include all three markers when using sections. Legacy link-only orders remain accepted. Empty restores defaults. Hidden links remain subject to authorization."
+          items: { type: string, maxLength: 80 }
     Membership:
       type: object
       required: [tenantId, slug, name, role, host]
@@ -2732,7 +2999,7 @@ components:
       required: [id, userId, ownerEmail, vesselTypeId, typeName, name, lengthFt, commercial, fieldValues]
       properties:
         id: { type: string, format: uuid }
-        userId: { type: string, format: uuid }
+        userId: { type: string, format: uuid, nullable: true, description: "The owner identity, or null when the owner is unknown." }
         ownerEmail: { type: string }
         ownerName: { type: string, nullable: true }
         vesselTypeId: { type: string, format: uuid }
@@ -2762,6 +3029,101 @@ components:
         isHero: { type: boolean, description: "the owner's profile photo of the vessel" }
         municipalityName: { type: string, nullable: true, description: "set on a harbormaster photo" }
         uploadedByName: { type: string, nullable: true, description: "harbormaster reads only" }
+    VesselMessageInput:
+      type: object
+      properties:
+        body: { type: string, maxLength: 5000, description: "may be empty when photos are attached" }
+        photoIds: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "the owner's own photos of this vessel, uploaded first" }
+    AdminVesselMessageInput:
+      type: object
+      properties:
+        body: { type: string, maxLength: 5000, description: "may be empty when photos are attached" }
+        photoIds: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "this municipality's photos of this vessel, uploaded first (shared=false); they become shared with the owner" }
+        asksReply: { type: boolean, description: "ask the owner to reply: the bell item stays until they do" }
+    VesselMessage:
+      type: object
+      required: [id, authorRole, authorName, body, asksReply, createdAt, unread, photos]
+      description: "One entry of a vessel conversation. Photo images: /api/v1/vessels/{vesselId}/photos/{id}/image (owner) or /api/v1/admin/vessels/{vesselId}/photos/{id}/image (admin), with ?size=thumb."
+      properties:
+        id: { type: string, format: uuid }
+        authorRole: { type: string, enum: [staff, owner, system] }
+        authorUserId: { type: string, format: uuid, nullable: true, description: "the author's membership here" }
+        authorName: { type: string }
+        body: { type: string }
+        asksReply: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        unread: { type: boolean, description: "from the other side, newer than the viewer's read" }
+        photos: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" }, description: "only the photos the viewer may see" }
+    VesselThread:
+      type: object
+      required: [vesselId, vesselName, ownerName, awaitingOwner, canSend, messages]
+      properties:
+        id: { type: string, format: uuid, nullable: true, description: "null until the first message" }
+        vesselId: { type: string, format: uuid }
+        vesselName: { type: string }
+        ownerMemberId: { type: string, format: uuid, nullable: true, description: "the owner's membership here; null = no account here" }
+        ownerName: { type: string }
+        removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel" }
+        awaitingOwner: { type: boolean, description: "the last staff message asked for a reply and the owner has not replied" }
+        readAt: { type: string, format: date-time, nullable: true, description: "the viewer's last read" }
+        canSend: { type: boolean, description: "the viewer can write now" }
+        cannotSendReason: { type: string, nullable: true, description: "why not, in words" }
+        messages: { type: array, items: { $ref: "#/components/schemas/VesselMessage" }, description: "oldest first" }
+    TimelineEntry:
+      type: object
+      required: [at, kind]
+      description: "One line of the vessel timeline. kind decides which fields are set."
+      properties:
+        at: { type: string, format: date-time }
+        kind: { type: string, enum: [message, photos, application, permit] }
+        message: { $ref: "#/components/schemas/VesselMessage" }
+        photos: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" }, description: "kind=photos: the photos added outside a message (admin: private ones have sharedWithOwner false)" }
+        photosSource: { type: string, enum: [owner, harbormaster], description: "kind=photos" }
+        uploadedBy: { type: string, description: "kind=photos: the uploader (admin view)" }
+        event: { type: string, enum: [applied, granted, renewed, revoked, expired], description: "kind=application|permit" }
+        title: { type: string, description: "kind=application|permit: the sentence" }
+        link: { type: string, description: "kind=application|permit: the viewer's own record URL" }
+        applicationId: { type: string, format: uuid }
+        permitId: { type: string, format: uuid }
+        permitNumber: { type: string }
+        typeName: { type: string }
+        reference: { type: string }
+    Conversation:
+      type: object
+      required: [kind, id, title, lastAt, lastSnippet, lastFromRole, lastFromName, unread, needsReply, link]
+      description: "One conversation of the inbox: an application thread, a vessel thread, or an announcement."
+      properties:
+        kind: { type: string, enum: [application, vessel, announcement] }
+        id: { type: string, format: uuid, description: "the application id, the vessel id, or the broadcast id" }
+        title: { type: string, description: "\"Mooring permit · 2026-0004\", the vessel name, or the announcement subject" }
+        lastAt: { type: string, format: date-time }
+        lastSnippet: { type: string, description: "the last message, at most 140 characters" }
+        lastFromRole: { type: string, enum: [staff, resident, system] }
+        lastFromName: { type: string }
+        unread: { type: boolean, description: "the other side wrote after the viewer's read (always false for a super-admin with no membership here)" }
+        needsReply: { type: boolean, description: "awaiting the viewer" }
+        link: { type: string, description: "the viewer's own URL (personal or admin)" }
+        vesselId: { type: string, format: uuid, nullable: true }
+        vesselName: { type: string, nullable: true }
+        applicationId: { type: string, format: uuid, nullable: true }
+        permitNumber: { type: string, nullable: true }
+        counterpartUserId: { type: string, format: uuid, nullable: true, description: "admin view: the resident's membership" }
+        counterpartName: { type: string, nullable: true, description: "admin view: the resident" }
+    InboxPage:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Conversation" } }
+        nextBefore: { type: string, nullable: true, description: "pass as `before` for the next page; absent on the last page" }
+    InboxCount:
+      type: object
+      description: >-
+        The number of unread conversations. The server counts at most 1000: when there are
+        more, unread is 1000 and capped is true (show "1000+").
+      required: [unread, capped]
+      properties:
+        unread: { type: integer, description: "unread conversations, at most 1000" }
+        capped: { type: boolean, description: "true when there are more than 1000 unread conversations (unread is then 1000)" }
     VesselPhotoUpdate:
       type: object
       properties:
@@ -2795,6 +3157,14 @@ components:
         insuranceShow: { type: string, enum: [never, always, commercial] }
         insuranceRequired: { type: string, enum: [optional, required, required_if_commercial] }
         fields: { type: array, items: { $ref: "#/components/schemas/VesselTypeField" } }
+    AdminVesselInput:
+      allOf:
+        - $ref: "#/components/schemas/VesselInput"
+        - type: object
+          description: "Choose an active existing customer, or explicitly set ownerUnknown to true. These options are mutually exclusive."
+          properties:
+            customerUserId: { type: string, format: uuid, description: "An active customer's membership at this municipality." }
+            ownerUnknown: { type: boolean, description: "Record a discovered vessel without an owner. Insurance and owner documents cannot be supplied." }
     VesselInput:
       type: object
       required: [vesselTypeId, lengthFt, commercial]
@@ -2911,18 +3281,61 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
         expiryDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        documentId: { type: string, format: uuid, nullable: true, description: "the certificate the policy was read from; the owner opens GET /documents/{id}, the harbormaster GET /admin/documents/{id}" }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true, description: "liability (P&I) limit each occurrence" }
+        vesselName: { type: string, description: "the insured vessel as the certificate names it" }
+        hullId: { type: string }
+        agentName: { type: string }
+        agentPhone: { type: string }
+        agentEmail: { type: string }
     InsurancePolicyInput:
       type: object
       required: [insuredName]
       properties:
         insuredName: { type: string }
-        provider: { type: string }
-        policyNumber: { type: string }
+        provider: { type: string, maxLength: 200 }
+        policyNumber: { type: string, maxLength: 200 }
         effectiveDate: { type: string, nullable: true }
         expiryDate: { type: string, nullable: true }
+        documentId: { type: string, format: uuid, nullable: true, description: "a document the caller owns; absent or null = no certificate" }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true, description: "liability (P&I) limit each occurrence" }
+        vesselName: { type: string, maxLength: 200 }
+        hullId: { type: string, maxLength: 200 }
+        agentName: { type: string, maxLength: 200 }
+        agentPhone: { type: string, maxLength: 200 }
+        agentEmail: { type: string, maxLength: 200 }
+    InsuranceExtractionFields:
+      type: object
+      description: "What the certificate states. A null value was not found. A value that was not found is omitted from the JSON (treat absent and null the same)."
+      properties:
+        insuredName: { type: string, nullable: true }
+        provider: { type: string, nullable: true }
+        policyNumber: { type: string, nullable: true }
+        effectiveDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        expiryDate: { type: string, nullable: true, description: "YYYY-MM-DD" }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true }
+        vesselName: { type: string, nullable: true }
+        hullId: { type: string, nullable: true }
+        agentName: { type: string, nullable: true }
+        agentPhone: { type: string, nullable: true }
+        agentEmail: { type: string, nullable: true }
+    InsuranceExtraction:
+      type: object
+      description: "The draft read from an uploaded certificate (POST /insurance-policies/extract, multipart, hand-mounted). Nothing is saved: the person confirms with the policy routes."
+      required: [documentId, readable, fields, notes]
+      properties:
+        documentId: { type: string, format: uuid, description: "the stored certificate, always set" }
+        readable: { type: boolean, description: "false = the model could not read it; every field is null" }
+        fields: { $ref: "#/components/schemas/InsuranceExtractionFields" }
+        notes: { type: array, items: { type: string }, description: "plain sentences for the person" }
+    MeFeatures:
+      type: object
+      required: [insuranceExtraction]
+      properties:
+        insuranceExtraction: { type: boolean, description: "the policy form can read a certificate of insurance (a Claude credential is configured)" }
     Product:
       type: object
-      required: [id, name, unit, priceCents, glCodeId, glCode, glCodeUsable, active, position, saleCount]
+      required: [id, name, unit, priceCents, glCodeId, glCode, glCodeUsable, active, position, saleCount, onlineSale]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -2934,6 +3347,11 @@ components:
         active: { type: boolean, description: on sale }
         position: { type: integer }
         saleCount: { type: integer, description: lines that sold it; a sold product cannot be deleted }
+        onlineSale: { $ref: "#/components/schemas/OnlineSale" }
+    OnlineSale:
+      type: string
+      enum: [off, members, anyone]
+      description: "who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code."
     ProductInput:
       type: object
       required: [name, priceCents, glCodeId]
@@ -2944,6 +3362,7 @@ components:
         glCodeId: { type: string, format: uuid }
         active: { type: boolean, description: default true }
         position: { type: integer }
+        onlineSale: { $ref: "#/components/schemas/OnlineSale" }
     ProductUpdate:
       type: object
       properties:
@@ -2953,6 +3372,35 @@ components:
         glCodeId: { type: string, format: uuid }
         active: { type: boolean }
         position: { type: integer }
+        onlineSale: { $ref: "#/components/schemas/OnlineSale" }
+    ShopProduct:
+      type: object
+      required: [id, name, unit, priceCents, buyers]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        unit: { type: string }
+        priceCents: { type: integer }
+        buyers: { type: string, enum: [members, anyone], description: who may buy it online }
+    PurchaseRequest:
+      type: object
+      required: [lines, settlement]
+      properties:
+        lines: { type: array, minItems: 1, maxItems: 50, items: { $ref: "#/components/schemas/SaleLineInput" } }
+        settlement: { type: string, enum: [pay_now, account], description: "pay_now opens an invoice to pay in place; account puts it on a member's account" }
+        email: { type: string, description: "a guest's email, for the receipt (required when not signed in)" }
+    PurchaseResult:
+      type: object
+      required: [saleId, totalCents, settlement, lines]
+      properties:
+        saleId: { type: string, format: uuid }
+        invoiceId: { type: string, format: uuid, description: pay_now only }
+        reference: { type: string, description: "the invoice reference, pay_now only" }
+        totalCents: { type: integer }
+        settlement: { type: string, enum: [pay_now, account] }
+        lines: { type: array, items: { $ref: "#/components/schemas/SoldLine" } }
+        purchaseToken: { type: string, description: "a guest's key to pay this one invoice, sent as X-Purchase-Token on the invoice payment routes; expires in 2 hours" }
+        tokenExpiresAt: { type: string, format: date-time }
     SaleLineInput:
       type: object
       required: [productId, quantity]
@@ -3045,10 +3493,12 @@ components:
         createdAt: { type: string, format: date-time }
     MyAccount:
       type: object
-      required: [dueCents, openInvoiceCount, unbilledCents, unbilledCount, lines]
+      required: [dueCents, openInvoiceCount, unbilledCents, unbilledCount, lines, accountAllowed, limitCents]
       properties:
         dueCents: { type: integer, description: "what is due now: every owed line except an unbilled account purchase (the same rule as GET /charges/mine balanceCents)" }
         openInvoiceCount: { type: integer, description: the invoices that carry the money due now }
+        accountAllowed: { type: boolean, description: the member may put a purchase on account }
+        limitCents: { type: integer, nullable: true, description: "the most the unpaid account may reach; null = no limit" }
         unbilledCents: { type: integer }
         unbilledCount: { type: integer }
         lines: { type: array, items: { $ref: "#/components/schemas/MyAccountLine" } }
@@ -3242,7 +3692,7 @@ components:
     InventoryNode:
       type: object
       description: A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
-      required: [id, rootId, kind, name, code, slug, position, active, traits, openCount, totalCount]
+      required: [id, rootId, kind, name, code, slug, position, active, sharesLocation, traits, openCount, totalCount]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }
@@ -3253,6 +3703,7 @@ components:
         code: { type: string, description: "the town's code for a unit (the sticker number, e.g. \"097\"); '' for a group or a unit with no code. The server always sends it." }
         position: { type: integer }
         active: { type: boolean }
+        sharesLocation: { type: boolean, description: "a group whose own point every place beneath it inherits as its GPS (nearest sharing ancestor wins)" }
         geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON geometry (a point or a polygon)" }
         markerPoint: { type: array, items: { type: number, format: double }, nullable: true, description: "[lng, lat] where a map draws this node's marker" }
         traits: { type: object, additionalProperties: true }
@@ -3384,6 +3835,7 @@ components:
         clearGeom: { type: boolean, description: "true removes the shape" }
         traits: { type: object, additionalProperties: true }
         active: { type: boolean, description: "false retires the node (and everything under it)" }
+        sharesLocation: { type: boolean, description: "true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing." }
         parentId: { type: string, format: uuid }
     AvailableInventory:
       type: object
@@ -3678,6 +4130,10 @@ components:
         policyNumber: { type: string }
         effectiveDate: { type: string, description: "YYYY-MM-DD or empty" }
         expiryDate: { type: string, description: "YYYY-MM-DD or empty" }
+        documentId: { type: string, format: uuid, nullable: true }
+        liabilityLimitCents: { type: integer, format: int64, nullable: true }
+        vesselName: { type: string }
+        hullId: { type: string }
     ActivityEntry:
       type: object
       required: [kind, at, actorKind, actorName, summary, detail]
@@ -3696,7 +4152,7 @@ components:
       required: [kind, title, detail, href, at]
       description: "One thing to act on. Derived from the data that records it, so it clears when the person acts."
       properties:
-        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement] }
+        kind: { type: string, enum: [message, info_requested, payment_due, offer, proposal, profile, renewal, review, assign_number, payment_failed, announcement, vessel_message] }
         title: { type: string, description: "one plain sentence: what to do" }
         detail: { type: string, description: "which record" }
         href: { type: string, description: "where to act, in the reader's own context (a personal URL for /me, an admin URL for /admin)" }

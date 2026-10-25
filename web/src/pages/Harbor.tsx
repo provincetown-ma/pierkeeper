@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router-dom";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
 import { useMapData } from "../map/useMapData";
-import { MapView, type MapPick } from "../map/MapView";
+import { HarborMap, type MapPick } from "../map/HarborMap";
 import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { api } from "../auth/csrf";
 import { usePermitChoice } from "../permitform/usePermitChoice";
@@ -87,19 +87,6 @@ export default function Harbor() {
     pickInventory(typeIds, { unitId });
   }
 
-  // Live depth-on-hover probe: server-authoritative depth-below-MLLW at a point (meters), or
-  // null off-coverage. Always passed; MapView only shows the readout when a survey exists. A
-  // network failure on this best-effort, per-mousemove probe collapses to null ("No depth data")
-  // rather than an unhandled rejection.
-  const depthProbe = useCallback(async (lng: number, lat: number): Promise<number | null> => {
-    try {
-      const { data: res } = await api.GET("/map/depth-at", { params: { query: { lng, lat } } });
-      return res?.depthM ?? null;
-    } catch {
-      return null;
-    }
-  }, []);
-
   // The map places a mooring only while a mooring permit is chosen in the form.
   const placing = c.type?.spatialMode === "mooring";
   function onPick(p: MapPick) {
@@ -120,18 +107,18 @@ export default function Harbor() {
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
       {mapData ? (
-        <MapView
+        <HarborMap
+          size="full"
           data={mapData}
           brand={brand}
           admin={admin}
           onPick={placing ? onPick : undefined}
-          candidate={
+          pin={
             placing && c.mooringMode === "new" && c.newPoint
-              ? { lng: c.newPoint.lng, lat: c.newPoint.lat, radiusM: c.radiusM ?? undefined, valid: c.placement?.valid }
+              ? { lng: c.newPoint.lng, lat: c.newPoint.lat, radiusM: c.radiusM, valid: c.placement?.valid ?? null }
               : null
           }
-          onCandidateMove={(lng, lat) => void c.placeNew(lng, lat)}
-          depthProbe={depthProbe}
+          onPinMove={(lng, lat) => void c.placeNew(lng, lat)}
           // While a mooring is being placed, a click places it: the inventory layers do not answer.
           onInventoryGroupClick={placing ? undefined : (nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId })}
           onInventoryUnitClick={placing ? undefined : onInventoryUnitClick}

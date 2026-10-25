@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,9 +18,10 @@ import (
 )
 
 type Service struct {
-	store       *db.Store
-	blob        storage.Store // where photo bytes live; nil until SetBlob (the photo routes then refuse)
-	ownerNotify OwnerNotifier // tells a vessel's owner about a harbormaster photo action (nil = silent)
+	store      *db.Store
+	blob       storage.Store  // where photo bytes live; nil until SetBlob (the photo routes then refuse)
+	chatNotify ChatNotifier   // emails a vessel conversation (the owner, the admins); nil = no emails
+	chatWG     sync.WaitGroup // the email work started after a commit (see goChat)
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
@@ -84,6 +86,27 @@ type Policy struct {
 	InsuredName, Provider     string
 	PolicyNumber              string
 	EffectiveDate, ExpiryDate *string // YYYY-MM-DD or nil
+	// The certificate the policy was read from (a document the owner holds), nil = none.
+	DocumentID *uuid.UUID
+	// Liability (protection and indemnity) limit each occurrence; nil = not stated.
+	LiabilityLimitCents               *int64
+	VesselName, HullID                string
+	AgentName, AgentPhone, AgentEmail string
+}
+
+// policyFrom builds the DTO from the columns every policy read selects.
+func policyFrom(id uuid.UUID, insured, provider, number string, eff, exp pgtype.Date, doc pgtype.UUID, liability *int64, vessel, hull, agentName, agentPhone, agentEmail string) Policy {
+	p := Policy{
+		ID: id, InsuredName: insured, Provider: provider, PolicyNumber: number,
+		EffectiveDate: fromPgDate(eff), ExpiryDate: fromPgDate(exp),
+		LiabilityLimitCents: liability, VesselName: vessel, HullID: hull,
+		AgentName: agentName, AgentPhone: agentPhone, AgentEmail: agentEmail,
+	}
+	if doc.Valid {
+		d := uuid.UUID(doc.Bytes)
+		p.DocumentID = &d
+	}
+	return p
 }
 
 // --- pgtype helpers (the spatial pkg's pgUUID/pgUUIDToStr are package-private) ---
@@ -96,8 +119,7 @@ func toPgUUID(p *uuid.UUID) pgtype.UUID {
 }
 
 // pgUUID wraps a (valid) uuid for queries whose param maps to a nullable column (identity_id on
-// users etc.). The vessels/insurance identity_id columns are NOT NULL but the gen params model
-// them as pgtype.UUID where they ride alongside other nullable identity references.
+// users and vessels). Insurance policies keep a required identity_id.
 func pgUUID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
 func fromPgUUID(u pgtype.UUID) *uuid.UUID {
@@ -217,7 +239,7 @@ func (s *Service) typeSchemaForVessel(ctx context.Context, q *gen.Queries, vesse
 // ListMine returns the identity's vessels (global; the denormalized type name needs no tenant
 // context). Reads on the plain pool — vessels carry no RLS.
 func (s *Service) ListMine(ctx context.Context, identityID uuid.UUID) ([]Vessel, error) {
-	rows, err := s.store.Queries().ListVesselsByIdentity(ctx, identityID)
+	rows, err := s.store.Queries().ListVesselsByIdentity(ctx, pgUUID(identityID))
 	if err != nil {
 		return nil, err
 	}
@@ -237,7 +259,7 @@ func (s *Service) ListMine(ctx context.Context, identityID uuid.UUID) ([]Vessel,
 // TenantVessel is a vessel with its owner, for the HM all-vessels table and the vessel page.
 type TenantVessel struct {
 	ID                uuid.UUID
-	IdentityID        uuid.UUID
+	IdentityID        *uuid.UUID
 	OwnerEmail        string
 	OwnerName         *string
 	OwnerMemberID     *uuid.UUID // the owner's membership at this municipality, nil for a non-member
@@ -264,7 +286,7 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 		}
 		for _, r := range rows {
 			out = append(out, TenantVessel{
-				ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+				ID: r.ID, IdentityID: fromPgUUID(r.IdentityID), OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
 				OwnerMemberID: fromPgUUID(r.OwnerMemberID),
 				VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 				LengthFt: r.LengthFt, Commercial: r.Commercial,
@@ -281,7 +303,7 @@ func (s *Service) ListForTenant(ctx context.Context, tid uuid.UUID) ([]TenantVes
 // tenantVesselFromRow maps the single-vessel harbormaster read.
 func tenantVesselFromRow(r gen.GetVesselForTenantRow) TenantVessel {
 	return TenantVessel{
-		ID: r.ID, IdentityID: r.IdentityID, OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
+		ID: r.ID, IdentityID: fromPgUUID(r.IdentityID), OwnerEmail: r.OwnerEmail, OwnerName: r.OwnerName,
 		OwnerMemberID: fromPgUUID(r.OwnerMemberID),
 		VesselTypeID:  r.VesselTypeID, TypeName: r.TypeName, Name: r.Name,
 		LengthFt: r.LengthFt, Commercial: r.Commercial,
@@ -328,7 +350,7 @@ func (s *Service) tenantVessel(ctx context.Context, q *gen.Queries, vesselID uui
 func (s *Service) ListForUser(ctx context.Context, tid, identityID uuid.UUID) ([]Vessel, error) {
 	var out []Vessel
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		rows, e := q.ListVesselsUsedAtTenantForIdentity(ctx, identityID)
+		rows, e := q.ListVesselsUsedAtTenantForIdentity(ctx, pgUUID(identityID))
 		if e != nil {
 			return e
 		}
@@ -357,7 +379,7 @@ func (s *Service) Get(ctx context.Context, identityID, id uuid.UUID) (Vessel, er
 	if err != nil {
 		return Vessel{}, err
 	}
-	if r.IdentityID != identityID {
+	if !r.IdentityID.Valid || uuid.UUID(r.IdentityID.Bytes) != identityID {
 		return Vessel{}, ErrNotOwner
 	}
 	if r.RemovedAt.Valid {
@@ -379,6 +401,20 @@ func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, identityID
 	schema, vt, err := svc.typeSchemaForVessel(ctx, q, in.VesselTypeID)
 	if err != nil {
 		return nil, VesselType{}, err
+	}
+	if identityID == uuid.Nil {
+		if in.InsurancePolicyID != nil {
+			return nil, VesselType{}, &ValidationError{Field: "insurance", Message: "An owner is needed before you can link insurance."}
+		}
+		vt.InsuranceShow = "never"
+		for i := range schema {
+			if schema[i].Type == "document" {
+				if len(fields.DocumentIDs(in.FieldValues[schema[i].Key])) > 0 {
+					return nil, VesselType{}, &ValidationError{Field: "field." + schema[i].Key, Message: "An owner is needed before you can link documents."}
+				}
+				schema[i].Show = "never"
+			}
+		}
 	}
 	var polStr *string
 	if in.InsurancePolicyID != nil {
@@ -403,6 +439,29 @@ func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, identityID
 			return nil, VesselType{}, ErrInvalidInsurance
 		}
 	}
+	// A vessel can make its document references visible to staff. Never accept another
+	// identity's document, including on the owner's existing create/update routes.
+	for _, f := range schema {
+		if f.Type != "document" {
+			continue
+		}
+		for _, ref := range fields.DocumentIDs(in.FieldValues[f.Key]) {
+			id, err := uuid.Parse(ref)
+			if err != nil {
+				return nil, VesselType{}, &ValidationError{Field: "field." + f.Key, Message: "Choose a document belonging to the vessel owner."}
+			}
+			doc, err := q.GetDocument(ctx, id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, VesselType{}, &ValidationError{Field: "field." + f.Key, Message: "Choose a document belonging to the vessel owner."}
+			}
+			if err != nil {
+				return nil, VesselType{}, err
+			}
+			if doc.IdentityID != identityID {
+				return nil, VesselType{}, &ValidationError{Field: "field." + f.Key, Message: "Choose a document belonging to the vessel owner."}
+			}
+		}
+	}
 	fv, err := fields.MarshalFieldValues(in.FieldValues)
 	return fv, vt, err
 }
@@ -412,23 +471,29 @@ func validateWrite(ctx context.Context, q *gen.Queries, svc *Service, identityID
 func (s *Service) Create(ctx context.Context, identityID, originTenant uuid.UUID, in VesselWrite) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := s.store.WithTenantTx(ctx, originTenant, func(q *gen.Queries) error {
-		fv, vt, e := validateWrite(ctx, q, s, identityID, in)
-		if e != nil {
-			return e
-		}
-		newID, e := q.CreateVessel(ctx, gen.CreateVesselParams{
-			IdentityID: identityID, OriginTenantID: originTenant, VesselTypeID: in.VesselTypeID,
-			VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
-			Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
-			InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
-		})
-		if e != nil {
-			return e
-		}
-		id = newID
-		return nil
+		var e error
+		id, e = s.createTx(ctx, q, identityID, originTenant, in)
+		return e
 	})
 	return id, err
+}
+
+// createTx is the shared creation path. The caller supplies an already authorized owner.
+func (s *Service) createTx(ctx context.Context, q *gen.Queries, identityID, originTenant uuid.UUID, in VesselWrite) (uuid.UUID, error) {
+	fv, vt, err := validateWrite(ctx, q, s, identityID, in)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	owner := pgUUID(identityID)
+	if identityID == uuid.Nil {
+		owner.Valid = false
+	}
+	return q.CreateVessel(ctx, gen.CreateVesselParams{
+		IdentityID: owner, OriginTenantID: originTenant, VesselTypeID: in.VesselTypeID,
+		VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
+		Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
+		InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
+	})
 }
 
 // Update validates the identity's vessel against its ORIGIN tenant's catalog (resolved from the
@@ -442,7 +507,7 @@ func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in Vesse
 		}
 		return err
 	}
-	if v.IdentityID != identityID {
+	if !v.IdentityID.Valid || uuid.UUID(v.IdentityID.Bytes) != identityID {
 		return ErrNotOwner
 	}
 	if v.RemovedAt.Valid {
@@ -457,7 +522,7 @@ func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in Vesse
 			VesselTypeID: in.VesselTypeID, VesselTypeName: vt.Name, VesselTypeSlug: vt.Slug,
 			Name: in.Name, LengthFt: in.LengthFt, Commercial: in.Commercial,
 			InsurancePolicyID: toPgUUID(in.InsurancePolicyID), FieldValues: fv,
-			ID: id, IdentityID: identityID,
+			ID: id, IdentityID: pgUUID(identityID),
 		})
 	})
 }
@@ -465,7 +530,7 @@ func (s *Service) Update(ctx context.Context, identityID, id uuid.UUID, in Vesse
 // Delete is a soft remove: the vessel leaves the owner's account; every harbormaster read
 // still shows it with RemovedAt. 0 rows (already removed) → ErrRemoved.
 func (s *Service) Delete(ctx context.Context, identityID, id uuid.UUID) error {
-	n, err := s.store.Queries().RemoveVessel(ctx, gen.RemoveVesselParams{ID: id, IdentityID: identityID})
+	n, err := s.store.Queries().RemoveVessel(ctx, gen.RemoveVesselParams{ID: id, IdentityID: pgUUID(identityID)})
 	if err != nil {
 		return err
 	}
@@ -487,11 +552,7 @@ func (s *Service) ListPoliciesForUser(ctx context.Context, tid, identityID uuid.
 			return e
 		}
 		for _, r := range rows {
-			out = append(out, Policy{
-				ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider,
-				PolicyNumber:  r.PolicyNumber,
-				EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
-			})
+			out = append(out, policyFrom(r.ID, r.InsuredName, r.Provider, r.PolicyNumber, r.EffectiveDate, r.ExpiryDate, r.DocumentID, r.LiabilityLimitCents, r.VesselName, r.HullID, r.AgentName, r.AgentPhone, r.AgentEmail))
 		}
 		return nil
 	})
@@ -506,11 +567,7 @@ func (s *Service) ListPolicies(ctx context.Context, identityID uuid.UUID) ([]Pol
 	}
 	out := make([]Policy, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, Policy{
-			ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider,
-			PolicyNumber:  r.PolicyNumber,
-			EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
-		})
+		out = append(out, policyFrom(r.ID, r.InsuredName, r.Provider, r.PolicyNumber, r.EffectiveDate, r.ExpiryDate, r.DocumentID, r.LiabilityLimitCents, r.VesselName, r.HullID, r.AgentName, r.AgentPhone, r.AgentEmail))
 	}
 	return out, nil
 }
@@ -520,6 +577,9 @@ func (s *Service) CreatePolicy(ctx context.Context, identityID uuid.UUID, in Pol
 		IdentityID: identityID, InsuredName: in.InsuredName,
 		Provider: in.Provider, PolicyNumber: in.PolicyNumber,
 		EffectiveDate: toPgDate(in.EffectiveDate), ExpiryDate: toPgDate(in.ExpiryDate),
+		DocumentID: toPgUUID(in.DocumentID), LiabilityLimitCents: in.LiabilityLimitCents,
+		VesselName: in.VesselName, HullID: in.HullID,
+		AgentName: in.AgentName, AgentPhone: in.AgentPhone, AgentEmail: in.AgentEmail,
 	})
 }
 
@@ -527,6 +587,9 @@ func (s *Service) UpdatePolicy(ctx context.Context, identityID, id uuid.UUID, in
 	return s.store.Queries().UpdateInsurancePolicy(ctx, gen.UpdateInsurancePolicyParams{
 		InsuredName: in.InsuredName, Provider: in.Provider, PolicyNumber: in.PolicyNumber,
 		EffectiveDate: toPgDate(in.EffectiveDate), ExpiryDate: toPgDate(in.ExpiryDate),
+		DocumentID: toPgUUID(in.DocumentID), LiabilityLimitCents: in.LiabilityLimitCents,
+		VesselName: in.VesselName, HullID: in.HullID,
+		AgentName: in.AgentName, AgentPhone: in.AgentPhone, AgentEmail: in.AgentEmail,
 		ID: id, IdentityID: identityID,
 	})
 }
@@ -545,8 +608,6 @@ func (s *Service) PolicyByID(ctx context.Context, id uuid.UUID) (*Policy, error)
 	if err != nil {
 		return nil, err
 	}
-	return &Policy{
-		ID: r.ID, InsuredName: r.InsuredName, Provider: r.Provider, PolicyNumber: r.PolicyNumber,
-		EffectiveDate: fromPgDate(r.EffectiveDate), ExpiryDate: fromPgDate(r.ExpiryDate),
-	}, nil
+	p := policyFrom(r.ID, r.InsuredName, r.Provider, r.PolicyNumber, r.EffectiveDate, r.ExpiryDate, r.DocumentID, r.LiabilityLimitCents, r.VesselName, r.HullID, r.AgentName, r.AgentPhone, r.AgentEmail)
+	return &p, nil
 }

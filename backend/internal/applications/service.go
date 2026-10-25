@@ -411,7 +411,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if in.VesselID != nil && (in.AuthedIdentityID != nil || in.IssuedBy != nil) {
 			// Vessels are global (identity-owned): the chosen vessel must belong to the acting
 			// identity, not just a same-tenant membership.
-			if v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *in.VesselID, IdentityID: identityID}); e == nil {
+			if v, e := q.GetVesselForIdentity(ctx, gen.GetVesselForIdentityParams{ID: *in.VesselID, IdentityID: pgUUID(&identityID)}); e == nil {
 				if in.VesselLoaFt == nil {
 					loa := v.LengthFt
 					in.VesselLoaFt = &loa

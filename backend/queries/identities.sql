@@ -8,7 +8,7 @@ SELECT id, email, password_hash, email_verified_at, display_name, status, is_pla
 FROM identities WHERE email = $1;
 
 -- name: GetIdentityByID :one
-SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at
+SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order
 FROM identities WHERE id = $1;
 
 -- name: CreateIdentity :one
@@ -72,3 +72,7 @@ WHERE id = $1 RETURNING photo_updated_at;
 -- name: ClearIdentityPhoto :exec
 UPDATE identities SET photo_key = '', photo_thumb_key = '', photo_content_type = '', photo_updated_at = NULL
 WHERE id = $1;
+
+-- name: SetIdentityAdminNavigation :execrows
+UPDATE identities SET admin_navigation_order = $2
+WHERE id = $1 AND admin_navigation_order IS DISTINCT FROM $2;

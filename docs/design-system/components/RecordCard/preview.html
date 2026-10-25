@@ -1,0 +1,12 @@
+<!-- @dsCard group="Records" height=300 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>RecordCard — preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var D = window.HarborMaster, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('ul',{className:'hm-pad hm-stack',style:{margin:0}},h(D.RecordCard,{needsAction:true,record:{who:'Jane Doe',typeName:'Mooring permit',statusKind:'application',status:'submitted',reference:'2026-0042',paymentState:'unbilled',balanceCents:0,paidCents:0,feeCents:72000,feeEstimated:true,next:'Decide on the application'},actions:[h(D.Button,{key:'a',size:'sm'},'Approve'),h(D.Button,{key:'r',size:'sm',variant:'secondary'},'Reject')]}),h(D.RecordCard,{mode:'personal',record:{who:'Jane Doe',typeName:'Kayak rack',statusKind:'permit',status:'active',permitNumber:'K-010',period:'Jan 1 – Dec 31, 2026',spotLabel:'Town Beach › Rack 2 › 097',paymentState:'open',balanceCents:5200,paidCents:3000,feeCents:8200,next:'Pay the rest of your fee'}})));
+</script>
+</body>
+</html>

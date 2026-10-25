@@ -49,3 +49,35 @@ func TestPostmarkMailerPostsExpectedRequest(t *testing.T) {
 		t.Fatalf("tracked send TrackLinks = %q, want HtmlAndText", tl)
 	}
 }
+
+func TestPostmarkMailerSendsInlineImages(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_, _ = w.Write([]byte(`{"ErrorCode":0,"MessageID":"m-1"}`))
+	}))
+	defer srv.Close()
+	m := &PostmarkMailer{Token: "tok", From: "no-reply@harbor.app", Endpoint: srv.URL, HTTP: srv.Client()}
+
+	// No inline images: no Attachments key.
+	if _, err := m.Send(context.Background(), Email{To: "x@y.test", Subject: "Hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := gotBody["Attachments"]; ok {
+		t.Fatal("a message with no inline image must not send Attachments")
+	}
+
+	data := []byte{0xFF, 0xD8, 0xFF, 0xD9}
+	if _, err := m.Send(context.Background(), Email{To: "x@y.test", Subject: "Hi", HTMLBody: `<img src="cid:p1">`,
+		Inline: []InlineImage{{ContentID: "p1", Name: "photo-1.jpg", ContentType: "image/jpeg", Data: data}}}); err != nil {
+		t.Fatal(err)
+	}
+	atts, ok := gotBody["Attachments"].([]any)
+	if !ok || len(atts) != 1 {
+		t.Fatalf("Attachments = %v, want one", gotBody["Attachments"])
+	}
+	a := atts[0].(map[string]any)
+	if a["Name"] != "photo-1.jpg" || a["ContentType"] != "image/jpeg" || a["ContentID"] != "cid:p1" || a["Content"] != "/9j/2Q==" {
+		t.Fatalf("attachment = %v", a)
+	}
+}

@@ -35,18 +35,27 @@ func (q *Queries) CountVesselsForType(ctx context.Context, vesselTypeID uuid.UUI
 }
 
 const createInsurancePolicy = `-- name: CreateInsurancePolicy :one
-INSERT INTO insurance_policies (identity_id, insured_name, provider, policy_number, effective_date, expiry_date)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO insurance_policies (identity_id, insured_name, provider, policy_number, effective_date, expiry_date,
+  document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email)
+VALUES ($1, $2, $3, $4, $5, $6,
+  $7, $8, $9, $10, $11, $12, $13)
 RETURNING id
 `
 
 type CreateInsurancePolicyParams struct {
-	IdentityID    uuid.UUID   `json:"identity_id"`
-	InsuredName   string      `json:"insured_name"`
-	Provider      string      `json:"provider"`
-	PolicyNumber  string      `json:"policy_number"`
-	EffectiveDate pgtype.Date `json:"effective_date"`
-	ExpiryDate    pgtype.Date `json:"expiry_date"`
+	IdentityID          uuid.UUID   `json:"identity_id"`
+	InsuredName         string      `json:"insured_name"`
+	Provider            string      `json:"provider"`
+	PolicyNumber        string      `json:"policy_number"`
+	EffectiveDate       pgtype.Date `json:"effective_date"`
+	ExpiryDate          pgtype.Date `json:"expiry_date"`
+	DocumentID          pgtype.UUID `json:"document_id"`
+	LiabilityLimitCents *int64      `json:"liability_limit_cents"`
+	VesselName          string      `json:"vessel_name"`
+	HullID              string      `json:"hull_id"`
+	AgentName           string      `json:"agent_name"`
+	AgentPhone          string      `json:"agent_phone"`
+	AgentEmail          string      `json:"agent_email"`
 }
 
 func (q *Queries) CreateInsurancePolicy(ctx context.Context, arg CreateInsurancePolicyParams) (uuid.UUID, error) {
@@ -57,6 +66,13 @@ func (q *Queries) CreateInsurancePolicy(ctx context.Context, arg CreateInsurance
 		arg.PolicyNumber,
 		arg.EffectiveDate,
 		arg.ExpiryDate,
+		arg.DocumentID,
+		arg.LiabilityLimitCents,
+		arg.VesselName,
+		arg.HullID,
+		arg.AgentName,
+		arg.AgentPhone,
+		arg.AgentEmail,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -70,7 +86,7 @@ RETURNING id
 `
 
 type CreateVesselParams struct {
-	IdentityID        uuid.UUID   `json:"identity_id"`
+	IdentityID        pgtype.UUID `json:"identity_id"`
 	OriginTenantID    uuid.UUID   `json:"origin_tenant_id"`
 	VesselTypeID      uuid.UUID   `json:"vessel_type_id"`
 	VesselTypeName    string      `json:"vessel_type_name"`
@@ -133,17 +149,26 @@ func (q *Queries) DeleteVesselTypeFields(ctx context.Context, vesselTypeID uuid.
 }
 
 const getInsurancePolicy = `-- name: GetInsurancePolicy :one
-SELECT id, identity_id, insured_name, provider, policy_number, effective_date, expiry_date FROM insurance_policies WHERE id = $1
+SELECT id, identity_id, insured_name, provider, policy_number, effective_date, expiry_date,
+       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email
+FROM insurance_policies WHERE id = $1
 `
 
 type GetInsurancePolicyRow struct {
-	ID            uuid.UUID   `json:"id"`
-	IdentityID    uuid.UUID   `json:"identity_id"`
-	InsuredName   string      `json:"insured_name"`
-	Provider      string      `json:"provider"`
-	PolicyNumber  string      `json:"policy_number"`
-	EffectiveDate pgtype.Date `json:"effective_date"`
-	ExpiryDate    pgtype.Date `json:"expiry_date"`
+	ID                  uuid.UUID   `json:"id"`
+	IdentityID          uuid.UUID   `json:"identity_id"`
+	InsuredName         string      `json:"insured_name"`
+	Provider            string      `json:"provider"`
+	PolicyNumber        string      `json:"policy_number"`
+	EffectiveDate       pgtype.Date `json:"effective_date"`
+	ExpiryDate          pgtype.Date `json:"expiry_date"`
+	DocumentID          pgtype.UUID `json:"document_id"`
+	LiabilityLimitCents *int64      `json:"liability_limit_cents"`
+	VesselName          string      `json:"vessel_name"`
+	HullID              string      `json:"hull_id"`
+	AgentName           string      `json:"agent_name"`
+	AgentPhone          string      `json:"agent_phone"`
+	AgentEmail          string      `json:"agent_email"`
 }
 
 func (q *Queries) GetInsurancePolicy(ctx context.Context, id uuid.UUID) (GetInsurancePolicyRow, error) {
@@ -157,6 +182,13 @@ func (q *Queries) GetInsurancePolicy(ctx context.Context, id uuid.UUID) (GetInsu
 		&i.PolicyNumber,
 		&i.EffectiveDate,
 		&i.ExpiryDate,
+		&i.DocumentID,
+		&i.LiabilityLimitCents,
+		&i.VesselName,
+		&i.HullID,
+		&i.AgentName,
+		&i.AgentPhone,
+		&i.AgentEmail,
 	)
 	return i, err
 }
@@ -168,7 +200,7 @@ FROM vessels WHERE id = $1
 
 type GetVesselRow struct {
 	ID                uuid.UUID          `json:"id"`
-	IdentityID        uuid.UUID          `json:"identity_id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	OriginTenantID    uuid.UUID          `json:"origin_tenant_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	VesselTypeName    string             `json:"vessel_type_name"`
@@ -253,13 +285,13 @@ FROM vessels v WHERE v.id = $1 AND v.identity_id = $2 AND v.removed_at IS NULL
 `
 
 type GetVesselForIdentityParams struct {
-	ID         uuid.UUID `json:"id"`
-	IdentityID uuid.UUID `json:"identity_id"`
+	ID         uuid.UUID   `json:"id"`
+	IdentityID pgtype.UUID `json:"identity_id"`
 }
 
 type GetVesselForIdentityRow struct {
 	ID                uuid.UUID          `json:"id"`
-	IdentityID        uuid.UUID          `json:"identity_id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	TypeName          string             `json:"type_name"`
 	Name              string             `json:"name"`
@@ -296,17 +328,22 @@ func (q *Queries) GetVesselForIdentity(ctx context.Context, arg GetVesselForIden
 }
 
 const getVesselInsurance = `-- name: GetVesselInsurance :one
-SELECT ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date
+SELECT ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date,
+       ip.document_id, ip.liability_limit_cents, ip.vessel_name, ip.hull_id
 FROM vessels v JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
 WHERE v.id = $1
 `
 
 type GetVesselInsuranceRow struct {
-	InsuredName   string      `json:"insured_name"`
-	Provider      string      `json:"provider"`
-	PolicyNumber  string      `json:"policy_number"`
-	EffectiveDate pgtype.Date `json:"effective_date"`
-	ExpiryDate    pgtype.Date `json:"expiry_date"`
+	InsuredName         string      `json:"insured_name"`
+	Provider            string      `json:"provider"`
+	PolicyNumber        string      `json:"policy_number"`
+	EffectiveDate       pgtype.Date `json:"effective_date"`
+	ExpiryDate          pgtype.Date `json:"expiry_date"`
+	DocumentID          pgtype.UUID `json:"document_id"`
+	LiabilityLimitCents *int64      `json:"liability_limit_cents"`
+	VesselName          string      `json:"vessel_name"`
+	HullID              string      `json:"hull_id"`
 }
 
 // The insurance policy linked to a vessel, for the permit show page. vessels + insurance_policies
@@ -320,6 +357,10 @@ func (q *Queries) GetVesselInsurance(ctx context.Context, id uuid.UUID) (GetVess
 		&i.PolicyNumber,
 		&i.EffectiveDate,
 		&i.ExpiryDate,
+		&i.DocumentID,
+		&i.LiabilityLimitCents,
+		&i.VesselName,
+		&i.HullID,
 	)
 	return i, err
 }
@@ -556,18 +597,26 @@ func (q *Queries) ListFieldsForVesselType(ctx context.Context, vesselTypeID uuid
 }
 
 const listInsuranceByIdentity = `-- name: ListInsuranceByIdentity :many
-SELECT id, insured_name, provider, policy_number, effective_date, expiry_date, created_at
+SELECT id, insured_name, provider, policy_number, effective_date, expiry_date, created_at,
+       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email
 FROM insurance_policies WHERE identity_id = $1 ORDER BY created_at DESC
 `
 
 type ListInsuranceByIdentityRow struct {
-	ID            uuid.UUID          `json:"id"`
-	InsuredName   string             `json:"insured_name"`
-	Provider      string             `json:"provider"`
-	PolicyNumber  string             `json:"policy_number"`
-	EffectiveDate pgtype.Date        `json:"effective_date"`
-	ExpiryDate    pgtype.Date        `json:"expiry_date"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ID                  uuid.UUID          `json:"id"`
+	InsuredName         string             `json:"insured_name"`
+	Provider            string             `json:"provider"`
+	PolicyNumber        string             `json:"policy_number"`
+	EffectiveDate       pgtype.Date        `json:"effective_date"`
+	ExpiryDate          pgtype.Date        `json:"expiry_date"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	DocumentID          pgtype.UUID        `json:"document_id"`
+	LiabilityLimitCents *int64             `json:"liability_limit_cents"`
+	VesselName          string             `json:"vessel_name"`
+	HullID              string             `json:"hull_id"`
+	AgentName           string             `json:"agent_name"`
+	AgentPhone          string             `json:"agent_phone"`
+	AgentEmail          string             `json:"agent_email"`
 }
 
 func (q *Queries) ListInsuranceByIdentity(ctx context.Context, identityID uuid.UUID) ([]ListInsuranceByIdentityRow, error) {
@@ -587,6 +636,13 @@ func (q *Queries) ListInsuranceByIdentity(ctx context.Context, identityID uuid.U
 			&i.EffectiveDate,
 			&i.ExpiryDate,
 			&i.CreatedAt,
+			&i.DocumentID,
+			&i.LiabilityLimitCents,
+			&i.VesselName,
+			&i.HullID,
+			&i.AgentName,
+			&i.AgentPhone,
+			&i.AgentEmail,
 		); err != nil {
 			return nil, err
 		}
@@ -599,27 +655,31 @@ func (q *Queries) ListInsuranceByIdentity(ctx context.Context, identityID uuid.U
 }
 
 const listInsuranceUsedAtTenantForIdentity = `-- name: ListInsuranceUsedAtTenantForIdentity :many
-SELECT DISTINCT ip.id, ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date, ip.created_at
+SELECT DISTINCT ip.id, ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date, ip.created_at,
+       ip.document_id, ip.liability_limit_cents, ip.vessel_name, ip.hull_id, ip.agent_name, ip.agent_phone, ip.agent_email
 FROM insurance_policies ip
 JOIN vessels v ON v.insurance_policy_id = ip.id
 WHERE ip.identity_id = $1 AND v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY ip.created_at DESC
 `
 
 type ListInsuranceUsedAtTenantForIdentityRow struct {
-	ID            uuid.UUID          `json:"id"`
-	InsuredName   string             `json:"insured_name"`
-	Provider      string             `json:"provider"`
-	PolicyNumber  string             `json:"policy_number"`
-	EffectiveDate pgtype.Date        `json:"effective_date"`
-	ExpiryDate    pgtype.Date        `json:"expiry_date"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ID                  uuid.UUID          `json:"id"`
+	InsuredName         string             `json:"insured_name"`
+	Provider            string             `json:"provider"`
+	PolicyNumber        string             `json:"policy_number"`
+	EffectiveDate       pgtype.Date        `json:"effective_date"`
+	ExpiryDate          pgtype.Date        `json:"expiry_date"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	DocumentID          pgtype.UUID        `json:"document_id"`
+	LiabilityLimitCents *int64             `json:"liability_limit_cents"`
+	VesselName          string             `json:"vessel_name"`
+	HullID              string             `json:"hull_id"`
+	AgentName           string             `json:"agent_name"`
+	AgentPhone          string             `json:"agent_phone"`
+	AgentEmail          string             `json:"agent_email"`
 }
 
 // HM view of one user's insurance = the identity's policies LINKED to a vessel used at this
@@ -641,6 +701,13 @@ func (q *Queries) ListInsuranceUsedAtTenantForIdentity(ctx context.Context, iden
 			&i.EffectiveDate,
 			&i.ExpiryDate,
 			&i.CreatedAt,
+			&i.DocumentID,
+			&i.LiabilityLimitCents,
+			&i.VesselName,
+			&i.HullID,
+			&i.AgentName,
+			&i.AgentPhone,
+			&i.AgentEmail,
 		); err != nil {
 			return nil, err
 		}
@@ -775,7 +842,7 @@ type ListVesselsByIdentityRow struct {
 // reads scope by identity_id and use the denormalized vessel_type_name/slug (so they never join
 // the RLS-scoped vessel_types). An HM sees them ONLY through the usage-link reads below, rooted
 // in the tenant-scoped permit_applications/permits — never a tenant_id on vessels.
-func (q *Queries) ListVesselsByIdentity(ctx context.Context, identityID uuid.UUID) ([]ListVesselsByIdentityRow, error) {
+func (q *Queries) ListVesselsByIdentity(ctx context.Context, identityID pgtype.UUID) ([]ListVesselsByIdentityRow, error) {
 	rows, err := q.db.Query(ctx, listVesselsByIdentity, identityID)
 	if err != nil {
 		return nil, err
@@ -811,24 +878,20 @@ const listVesselsUsedAtTenant = `-- name: ListVesselsUsedAtTenant :many
 SELECT DISTINCT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name,
        v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at,
        v.hero_photo_id, v.removed_at,
-       i.email AS owner_email, i.display_name AS owner_name,
+       COALESCE(i.email, '')::text AS owner_email, i.display_name AS owner_name,
        u.id AS owner_member_id
 FROM vessels v
-JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identities i ON i.id = v.identity_id
 LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY owner_name
 `
 
 type ListVesselsUsedAtTenantRow struct {
 	ID                uuid.UUID          `json:"id"`
-	IdentityID        uuid.UUID          `json:"identity_id"`
+	IdentityID        pgtype.UUID        `json:"identity_id"`
 	VesselTypeID      uuid.UUID          `json:"vessel_type_id"`
 	TypeName          string             `json:"type_name"`
 	Name              string             `json:"name"`
@@ -889,11 +952,7 @@ SELECT DISTINCT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name,
        v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
 FROM vessels v
 WHERE v.identity_id = $1 AND v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY v.created_at DESC
 `
@@ -913,7 +972,7 @@ type ListVesselsUsedAtTenantForIdentityRow struct {
 }
 
 // The same usage root, narrowed to one identity (the HM viewing a specific user's vessels).
-func (q *Queries) ListVesselsUsedAtTenantForIdentity(ctx context.Context, identityID uuid.UUID) ([]ListVesselsUsedAtTenantForIdentityRow, error) {
+func (q *Queries) ListVesselsUsedAtTenantForIdentity(ctx context.Context, identityID pgtype.UUID) ([]ListVesselsUsedAtTenantForIdentityRow, error) {
 	rows, err := q.db.Query(ctx, listVesselsUsedAtTenantForIdentity, identityID)
 	if err != nil {
 		return nil, err
@@ -945,20 +1004,46 @@ func (q *Queries) ListVesselsUsedAtTenantForIdentity(ctx context.Context, identi
 	return items, nil
 }
 
+const registerVesselAtTenant = `-- name: RegisterVesselAtTenant :exec
+INSERT INTO tenant_vessel_registrations (tenant_id, vessel_id)
+VALUES ($1, $2)
+`
+
+type RegisterVesselAtTenantParams struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	VesselID uuid.UUID `json:"vessel_id"`
+}
+
+func (q *Queries) RegisterVesselAtTenant(ctx context.Context, arg RegisterVesselAtTenantParams) error {
+	_, err := q.db.Exec(ctx, registerVesselAtTenant, arg.TenantID, arg.VesselID)
+	return err
+}
+
 const updateInsurancePolicy = `-- name: UpdateInsurancePolicy :exec
 UPDATE insurance_policies SET insured_name = $1, provider = $2,
-  policy_number = $3, effective_date = $4, expiry_date = $5, updated_at = now()
-WHERE id = $6 AND identity_id = $7
+  policy_number = $3, effective_date = $4, expiry_date = $5,
+  document_id = $6, liability_limit_cents = $7,
+  vessel_name = $8, hull_id = $9,
+  agent_name = $10, agent_phone = $11, agent_email = $12,
+  updated_at = now()
+WHERE id = $13 AND identity_id = $14
 `
 
 type UpdateInsurancePolicyParams struct {
-	InsuredName   string      `json:"insured_name"`
-	Provider      string      `json:"provider"`
-	PolicyNumber  string      `json:"policy_number"`
-	EffectiveDate pgtype.Date `json:"effective_date"`
-	ExpiryDate    pgtype.Date `json:"expiry_date"`
-	ID            uuid.UUID   `json:"id"`
-	IdentityID    uuid.UUID   `json:"identity_id"`
+	InsuredName         string      `json:"insured_name"`
+	Provider            string      `json:"provider"`
+	PolicyNumber        string      `json:"policy_number"`
+	EffectiveDate       pgtype.Date `json:"effective_date"`
+	ExpiryDate          pgtype.Date `json:"expiry_date"`
+	DocumentID          pgtype.UUID `json:"document_id"`
+	LiabilityLimitCents *int64      `json:"liability_limit_cents"`
+	VesselName          string      `json:"vessel_name"`
+	HullID              string      `json:"hull_id"`
+	AgentName           string      `json:"agent_name"`
+	AgentPhone          string      `json:"agent_phone"`
+	AgentEmail          string      `json:"agent_email"`
+	ID                  uuid.UUID   `json:"id"`
+	IdentityID          uuid.UUID   `json:"identity_id"`
 }
 
 func (q *Queries) UpdateInsurancePolicy(ctx context.Context, arg UpdateInsurancePolicyParams) error {
@@ -968,6 +1053,13 @@ func (q *Queries) UpdateInsurancePolicy(ctx context.Context, arg UpdateInsurance
 		arg.PolicyNumber,
 		arg.EffectiveDate,
 		arg.ExpiryDate,
+		arg.DocumentID,
+		arg.LiabilityLimitCents,
+		arg.VesselName,
+		arg.HullID,
+		arg.AgentName,
+		arg.AgentPhone,
+		arg.AgentEmail,
 		arg.ID,
 		arg.IdentityID,
 	)
@@ -992,7 +1084,7 @@ type UpdateVesselParams struct {
 	InsurancePolicyID pgtype.UUID `json:"insurance_policy_id"`
 	FieldValues       []byte      `json:"field_values"`
 	ID                uuid.UUID   `json:"id"`
-	IdentityID        uuid.UUID   `json:"identity_id"`
+	IdentityID        pgtype.UUID `json:"identity_id"`
 }
 
 func (q *Queries) UpdateVessel(ctx context.Context, arg UpdateVesselParams) error {

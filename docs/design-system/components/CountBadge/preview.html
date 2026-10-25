@@ -1,0 +1,12 @@
+<!-- @dsCard group="Feedback" height=80 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>CountBadge — preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var D = window.HarborMaster, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{className:'hm-row hm-pad'},h(D.CountBadge,{count:3,label:'applications awaiting review'}),h(D.CountBadge,{count:42,label:'unread conversations'}),h(D.CountBadge,{count:1200,label:'unread conversations'})));
+</script>
+</body>
+</html>

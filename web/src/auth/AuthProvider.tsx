@@ -7,19 +7,12 @@ import {
   useRef,
   type ReactNode,
 } from "react";
+import type { components } from "@harbor/core";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
 import { api, onUnauthorized, resetCsrf } from "./csrf";
 
-export type Me = {
-  id: string;
-  email: string;
-  role: string; // admin | user | "" (role-less visitor at this host)
-  realm: string; // tenant | platform (derived)
-  displayName?: string | null;
-  emailVerified: boolean;
-  isPlatformAdmin: boolean; // global super-admin capability
-  permissions?: string[]; // held at this host, e.g. messages.send (see auth/permissions.ts)
-  photoUpdatedAt?: string | null; // when the profile photo was last set; null = none
+export type Me = Omit<components["schemas"]["Me"], "features"> & {
+  features?: components["schemas"]["MeFeatures"];
 };
 
 export type Membership = {

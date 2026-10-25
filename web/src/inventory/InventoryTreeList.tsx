@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { buildTree, unitTitle, type TreeNode } from "./tree";
+import { buildTree, gpsMissing, unitTitle, type TreeNode } from "./tree";
 import { retiredByAncestor } from "./admin";
 import { InventoryNodeActions, type ActionStep } from "./InventoryNodeActions";
 
@@ -93,6 +93,17 @@ export function InventoryTreeList({
             <span className="shrink-0 text-xs text-slate-500">{detail}</span>
             {!n.active && <span className="shrink-0 rounded bg-slate-100 px-1 text-xs text-slate-500">Retired</span>}
           </button>
+          {gpsMissing(n, nodes) && (
+            <button
+              type="button"
+              aria-label={`GPS missing for ${n.name}. Select it to place it on the map.`}
+              title="No GPS location. Select it to place it on the map."
+              onClick={() => onSelect(n.id)}
+              className="shrink-0 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200"
+            >
+              ⚑ GPS missing
+            </button>
+          )}
           {add && (
             <button
               type="button"

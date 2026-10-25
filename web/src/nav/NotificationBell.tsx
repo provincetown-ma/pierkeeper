@@ -50,14 +50,15 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
   const label = count === 0 ? "Notifications, nothing to do" : `Notifications, ${count} to do`;
 
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="static sm:relative">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="true"
         aria-label={label}
-        className={`relative rounded-md p-2 ${dark ? "text-slate-300 hover:bg-slate-800" : "text-slate-600 hover:bg-slate-100"}`}
+        // `dark` is the ocean blue admin bar: the same light text and hover as its other buttons.
+        className={`relative rounded-md p-2 ${dark ? "text-sky-100 hover:bg-white/10" : "text-slate-600 hover:bg-slate-100"}`}
       >
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
@@ -73,7 +74,7 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
         <div
           role="region"
           aria-label={area === "admin" ? "Harbor action items" : "Your action items"}
-          className="absolute right-0 z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white text-slate-800 shadow-xl"
+          className="absolute right-4 top-full sm:right-0 sm:top-auto z-40 mt-1 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-slate-200 bg-white text-slate-800 shadow-xl"
         >
           <div className="border-b px-4 py-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             {area === "admin" ? "Needs the harbormaster" : "Needs your attention"}

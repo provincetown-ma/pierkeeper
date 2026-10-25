@@ -70,7 +70,7 @@ LIMIT 1;
 -- Every node of the tenant (or of one root), with the active permit on a unit and its
 -- holder. marker_json is where a map draws the node: a point on its own shape, else the
 -- centroid of its descendants' shapes, else ''.
-SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.position, n.active,
+SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.position, n.active, n.shares_location,
        COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
        COALESCE(ST_AsGeoJSON(
          COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
@@ -112,6 +112,7 @@ UPDATE inventory_nodes SET
   slug     = COALESCE(sqlc.narg(slug), slug),
   position = COALESCE(sqlc.narg(position), position),
   active   = COALESCE(sqlc.narg(active), active),
+  shares_location = COALESCE(sqlc.narg(shares_location), shares_location),
   traits   = COALESCE(sqlc.narg(traits), traits),
   geom     = CASE WHEN sqlc.arg(clear_geom)::bool THEN NULL
                   WHEN sqlc.narg(geom)::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326)

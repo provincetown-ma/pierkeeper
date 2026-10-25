@@ -61,7 +61,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token"},
+		AllowedHeaders:   []string{"Authorization", "Content-Type", "X-CSRF-Token", auth.PurchaseTokenHeader},
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
@@ -123,6 +123,20 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/vessel-types", si.ListVesselTypes)                               // seeded vessel types + schemas (auth optional)
 			r.Get("/profile-fields", si.GetPublicProfileFields)                      // applicant profile field defs (auth optional)
 			r.Post("/applications", si.Apply)                                        // seamless apply (auth optional)
+			r.Get("/shop/products", si.ListShopProducts)                             // products sold online (auth optional)
+			r.Post("/shop/purchases", si.CreatePurchase)                             // buy online (a guest gives an email)
+		})
+
+		// The holder payment routes: a signed-in member, OR a guest's purchase token, which
+		// opens exactly one invoice (auth.RequireAuthOrPurchaseToken; the handlers check the
+		// invoice against the grant).
+		r.Group(func(r chi.Router) {
+			r.Use(tenancy.RequireTenant, auth.RequireAuthOrPurchaseToken(store))
+			r.Get("/invoices/{id}", si.GetInvoice)
+			r.Get("/invoices/{id}/payment-options", si.GetInvoicePaymentOptions)
+			r.With(noStore).Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
+			r.Get("/checkout/status", si.GetCheckoutStatus)
+			r.Post("/checkout/cancel", si.CancelCheckout)
 		})
 
 		// Applicant's own applications (require auth).
@@ -139,12 +153,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/permits/{id}/renew", si.RenewPermit)
 			r.Get("/charges/mine", si.GetMyCharges)
 			r.Get("/invoices/mine", si.ListMyInvoices)
-			r.Get("/invoices/{id}", si.GetInvoice)
-			// Online payment: open a hosted Checkout session, poll it, tear it down.
-			r.Get("/invoices/{id}/payment-options", si.GetInvoicePaymentOptions)
-			r.With(noStore).Post("/invoices/{id}/checkout", si.StartInvoiceCheckout)
-			r.Get("/checkout/status", si.GetCheckoutStatus)
-			r.Post("/checkout/cancel", si.CancelCheckout)
+			// The invoice read and the online payment routes are in the group above (a
+			// purchase token may open them too).
 			r.Get("/me/action-items", si.ListMyActionItems)
 			r.Get("/me/messages", si.ListMyMessages)
 			r.Get("/me/account", si.GetMyAccount)
@@ -171,8 +181,18 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Delete("/vessels/{id}/photos/{photoId}", si.DeleteVesselPhoto)
 			r.Get("/vessels/{id}/photos/{photoId}/image", server.handleVesselPhotoImage) // binary: hand-mounted
 			r.Put("/vessels/{id}/hero", si.SetVesselHero)
+			// The vessel conversation with this municipality + the vessel timeline (the owner).
+			r.Get("/vessels/{id}/messages", si.GetVesselThread)
+			r.Post("/vessels/{id}/messages", si.ReplyToVesselThread)
+			r.Post("/vessels/{id}/messages/read", si.MarkVesselThreadRead)
+			r.Get("/vessels/{id}/timeline", si.GetVesselTimeline)
+			// The inbox: every conversation the member has here.
+			r.Get("/me/inbox", si.ListMyInbox)
+			r.Get("/me/inbox/count", si.GetMyInboxCount)
 			r.Get("/insurance-policies/mine", si.ListMyInsurance)
 			r.Post("/insurance-policies", si.CreateInsurance)
+			// Reads a certificate of insurance into the policy form (multipart: hand-mounted).
+			r.Post("/insurance-policies/extract", server.handleInsuranceExtract)
 			r.Put("/insurance-policies/{id}", si.UpdateInsurance)
 			r.Delete("/insurance-policies/{id}", si.DeleteInsurance)
 
@@ -188,6 +208,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// Admin: requires an admin (tenant) or super-admin (platform) identity.
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAdmin)
+			r.Put("/admin/navigation", si.SaveAdminNavigation)
 			// HM document review via the usage-link (hand-mounted: binary stream, not strict-gen).
 			r.Get("/admin/documents/{id}", server.handleAdminDocumentDownload)
 			r.Get("/admin/applications", si.ListApplicationQueue)
@@ -278,12 +299,25 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/users/{id}/reactivate", si.ReactivateAdmin)
 			r.Put("/admin/users/{id}/profile", si.SaveAdminUserProfile)
 			r.Get("/admin/vessels", si.ListAdminVessels)
+			r.Post("/admin/vessels", si.CreateAdminVessel)
+			r.Post("/admin/users/{id}/documents", server.handleAdminCustomerDocumentUpload)
 			r.Get("/admin/vessels/{id}", si.GetAdminVessel)
 			r.Get("/admin/vessels/{id}/photos", si.ListAdminVesselPhotos)
 			r.Post("/admin/vessels/{id}/photos", server.handleAdminVesselPhotoUpload) // multipart: hand-mounted
+			// multipart batch (1–10 files, one system entry + one owner email): hand-mounted;
+			// see handleAdminVesselPhotoBatch for the contract.
+			r.Post("/admin/vessels/{id}/photos/batch", server.handleAdminVesselPhotoBatch)
 			r.Patch("/admin/vessels/{id}/photos/{photoId}", si.UpdateAdminVesselPhoto)
 			r.Delete("/admin/vessels/{id}/photos/{photoId}", si.DeleteAdminVesselPhoto)
 			r.Get("/admin/vessels/{id}/photos/{photoId}/image", server.handleAdminVesselPhotoImage) // binary: hand-mounted
+			// The vessel conversation with the owner + the vessel timeline (admin).
+			r.Get("/admin/vessels/{id}/messages", si.GetAdminVesselThread)
+			r.Post("/admin/vessels/{id}/messages", si.SendAdminVesselMessage)
+			r.Post("/admin/vessels/{id}/messages/read", si.MarkAdminVesselThreadRead)
+			r.Get("/admin/vessels/{id}/timeline", si.GetAdminVesselTimeline)
+			// The admin inbox: every resident conversation here (no permission needed).
+			r.Get("/admin/inbox", si.ListAdminInbox)
+			r.Get("/admin/inbox/count", si.GetAdminInboxCount)
 
 			// Applicant profile-field schema configurator (admin).
 			r.Get("/admin/profile-fields", si.GetProfileSchema)

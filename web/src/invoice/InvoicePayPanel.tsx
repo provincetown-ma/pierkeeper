@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
+import { clearPurchaseToken } from "../auth/purchaseToken";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { serverMessage } from "../lib/apiCall";
@@ -23,16 +24,20 @@ type CheckoutStart = components["schemas"]["CheckoutStart"];
 // the invoice itself. `onChanged` runs after a payment settles, so the caller can reload.
 // `returnTo` is where the payer comes back to if Stripe must leave the page (bank sign-in, 3D
 // Secure).
+// `purchase` marks an online purchase (products bought from the home page): the result then
+// says to show it to the staff, with the invoice reference.
 export function InvoicePayPanel({
   invoiceId,
   invoice: given,
   returnTo,
   onChanged,
+  purchase,
 }: {
   invoiceId: string;
   invoice?: Invoice;
   returnTo: string;
   onChanged?: () => void | Promise<void>;
+  purchase?: { reference: string };
 }) {
   const brand = useBrand();
   const flash = useFlash();
@@ -120,12 +125,21 @@ export function InvoicePayPanel({
     <div role="status" aria-label="Payment result" className="flex items-start justify-between gap-3 rounded-lg border bg-slate-50 p-4 text-sm">
       <div className="space-y-1">
         <CheckoutResult outcome={result.outcome} amountCents={result.amountCents} />
+        {purchase && (result.outcome === "succeeded" || result.outcome === "processing") && (
+          <>
+            <p className="font-medium text-slate-800">Show this to the harbormaster's staff.</p>
+            <p className="text-slate-600">Reference {purchase.reference}</p>
+          </>
+        )}
       </div>
       <button
         type="button"
         aria-label="Dismiss"
         className="shrink-0 rounded px-2 text-lg leading-none text-slate-500 hover:text-slate-800"
-        onClick={() => setResultSession(null)}
+        onClick={() => {
+          setResultSession(null);
+          if (purchase) clearPurchaseToken();
+        }}
       >
         ×
       </button>

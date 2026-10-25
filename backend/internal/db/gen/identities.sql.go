@@ -113,19 +113,20 @@ func (q *Queries) GetIdentityByEmail(ctx context.Context, email string) (GetIden
 }
 
 const getIdentityByID = `-- name: GetIdentityByID :one
-SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at
+SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order
 FROM identities WHERE id = $1
 `
 
 type GetIdentityByIDRow struct {
-	ID              uuid.UUID          `json:"id"`
-	Email           string             `json:"email"`
-	PasswordHash    *string            `json:"password_hash"`
-	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
-	DisplayName     *string            `json:"display_name"`
-	Status          string             `json:"status"`
-	IsPlatformAdmin bool               `json:"is_platform_admin"`
-	PhotoUpdatedAt  pgtype.Timestamptz `json:"photo_updated_at"`
+	ID                   uuid.UUID          `json:"id"`
+	Email                string             `json:"email"`
+	PasswordHash         *string            `json:"password_hash"`
+	EmailVerifiedAt      pgtype.Timestamptz `json:"email_verified_at"`
+	DisplayName          *string            `json:"display_name"`
+	Status               string             `json:"status"`
+	IsPlatformAdmin      bool               `json:"is_platform_admin"`
+	PhotoUpdatedAt       pgtype.Timestamptz `json:"photo_updated_at"`
+	AdminNavigationOrder []string           `json:"admin_navigation_order"`
 }
 
 func (q *Queries) GetIdentityByID(ctx context.Context, id uuid.UUID) (GetIdentityByIDRow, error) {
@@ -140,6 +141,7 @@ func (q *Queries) GetIdentityByID(ctx context.Context, id uuid.UUID) (GetIdentit
 		&i.Status,
 		&i.IsPlatformAdmin,
 		&i.PhotoUpdatedAt,
+		&i.AdminNavigationOrder,
 	)
 	return i, err
 }
@@ -276,6 +278,24 @@ func (q *Queries) ListKnownMunicipalities(ctx context.Context) ([]ListKnownMunic
 		return nil, err
 	}
 	return items, nil
+}
+
+const setIdentityAdminNavigation = `-- name: SetIdentityAdminNavigation :execrows
+UPDATE identities SET admin_navigation_order = $2
+WHERE id = $1 AND admin_navigation_order IS DISTINCT FROM $2
+`
+
+type SetIdentityAdminNavigationParams struct {
+	ID                   uuid.UUID `json:"id"`
+	AdminNavigationOrder []string  `json:"admin_navigation_order"`
+}
+
+func (q *Queries) SetIdentityAdminNavigation(ctx context.Context, arg SetIdentityAdminNavigationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setIdentityAdminNavigation, arg.ID, arg.AdminNavigationOrder)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setIdentityDisplayName = `-- name: SetIdentityDisplayName :exec

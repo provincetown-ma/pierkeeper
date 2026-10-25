@@ -1,0 +1,22 @@
+.ocean-bar {
+  background: linear-gradient(110deg, #17466b 0%, #185a80 55%, #1b698c 100%);
+  box-shadow: 0 1px 0 rgb(10 48 73 / 16%), 0 2px 8px rgb(10 48 73 / 6%);
+}
+
+.ocean-bar.resident-bar {
+  background: linear-gradient(110deg, #164e43 0%, #1b5948 55%, #22624e 100%);
+}
+
+.ocean-bar__waves {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 3.5rem;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ocean-bar :is(a, button):focus-visible {
+  outline: 2px solid #e0f2fe;
+  outline-offset: 3px;
+}

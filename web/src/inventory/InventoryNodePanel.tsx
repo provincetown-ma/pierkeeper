@@ -9,7 +9,7 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { DynamicField } from "../ui/DynamicField";
 import { SaveButton } from "../ui/SaveButton";
 import { retiredByAncestor, traitField, traitsForSave } from "./admin";
-import { pathTo, unitTitle } from "./tree";
+import { gpsText, pathTo, unitTitle } from "./tree";
 import { InventoryShapeEditor } from "./InventoryShapeEditor";
 
 // InventoryNodePanel is the right half of the inventory builder: the selected node's name,
@@ -232,6 +232,8 @@ export function InventoryNodePanel({
         <SaveButton dirty={nameDirty || codeDirty || slugDirty || traitsDirty} busy={busy} size="sm" />
       </form>
 
+      <GpsLine node={node} nodes={tree.nodes} />
+
       <InventoryShapeEditor node={node} brand={brand} onChanged={onChanged} />
 
       <section aria-label="Sold by" className="text-sm">
@@ -250,6 +252,20 @@ export function InventoryNodePanel({
         )}
       </section>
     </div>
+  );
+}
+
+// GpsLine shows the node's effective GPS near the map: its own point, an inherited one, or
+// "No location yet". Coordinates read latitude, then longitude.
+function GpsLine({ node, nodes }: { node: InventoryNode; nodes: InventoryNode[] }) {
+  const { text, note } = gpsText(node, nodes);
+  const missing = text === "No location yet";
+  return (
+    <p className="text-sm">
+      <span className="text-slate-500">GPS: </span>
+      <span className={missing ? "text-amber-700" : "font-medium text-slate-800"}>{text}</span>
+      {note && <span className="text-slate-500"> ({note})</span>}
+    </p>
   );
 }
 

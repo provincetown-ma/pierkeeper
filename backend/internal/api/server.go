@@ -16,7 +16,9 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
+	"github.com/arelenglish/harbor_master/backend/internal/inbox"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
+	"github.com/arelenglish/harbor_master/backend/internal/insurance"
 	"github.com/arelenglish/harbor_master/backend/internal/inventory"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
 	"github.com/arelenglish/harbor_master/backend/internal/people"
@@ -31,24 +33,26 @@ import (
 
 // Server implements the generated StrictServerInterface.
 type Server struct {
-	store     *db.Store
-	auth      *auth.Service
-	sessions  *scs.SessionManager
-	spatial   *spatial.Service
-	apps      *applications.Service
-	platform  *platform.Service
-	permits   *permits.Service
-	billing   *billing.Service
-	vessels   *vessels.Service
-	profile   *profile.Service
-	ingest    *ingest.Service
-	documents *documents.Service
-	people    *people.PhotoService // the person's profile photo (SetPeoplePhotos)
-	finance   *finance.Service
-	inventory *inventory.Service
-	sales     *sales.Service
-	feed      *feed.Service      // the live activity feed (reads; writes go through feed.Record)
-	messaging *messaging.Service // set by SetMessaging; nil = messages to customers are off
+	store      *db.Store
+	auth       *auth.Service
+	sessions   *scs.SessionManager
+	spatial    *spatial.Service
+	apps       *applications.Service
+	platform   *platform.Service
+	permits    *permits.Service
+	billing    *billing.Service
+	vessels    *vessels.Service
+	profile    *profile.Service
+	ingest     *ingest.Service
+	documents  *documents.Service
+	people     *people.PhotoService // the person's profile photo (SetPeoplePhotos)
+	extraction *insurance.Service   // set by SetInsuranceExtraction; nil = certificate reading is off
+	finance    *finance.Service
+	inventory  *inventory.Service
+	sales      *sales.Service
+	feed       *feed.Service      // the live activity feed (reads; writes go through feed.Record)
+	inbox      *inbox.Service     // every conversation (application + vessel threads, announcements)
+	messaging  *messaging.Service // set by SetMessaging; nil = messages to customers are off
 	// tileCache memoizes rendered depth-tile PNGs (per tenant|z|x|y), cleared on survey
 	// ingest/delete. See depth_tiles_handler.go.
 	tileCache *tileCache
@@ -71,7 +75,7 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	if len(stripeV2WebhookSecrets) > 0 {
 		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
 	}
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).
@@ -153,6 +157,10 @@ func (s *Server) SetStripePublishableKey(key string) { s.stripePublishableKey = 
 
 // SetMessaging turns on messages to customers (the admin Messages page and the resident inbox).
 func (s *Server) SetMessaging(m *messaging.Service) { s.messaging = m }
+
+// SetInsuranceExtraction turns on certificate reading (POST /insurance-policies/extract) and
+// Me.features.insuranceExtraction. Nil keeps it off: the route answers 503.
+func (s *Server) SetInsuranceExtraction(svc *insurance.Service) { s.extraction = svc }
 
 // SetPeoplePhotos gives the server the profile-photo service (nil = the photo routes refuse).
 func (s *Server) SetPeoplePhotos(p *people.PhotoService) { s.people = p }

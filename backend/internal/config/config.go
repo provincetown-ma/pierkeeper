@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -56,6 +57,14 @@ type Config struct {
 	S3Region    string
 	S3UseSSL    bool
 	StagingDir  string // filesystem fallback staging dir
+
+	// Insurance certificate reading (Claude). The SDK reads its OWN credential from the
+	// environment (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or the Workload Identity
+	// Federation variables); the config never holds the key. AnthropicModel is the model
+	// id (a cheaper model is a config change). InsuranceExtractionDailyCap bounds the whole
+	// deployment per day; 0 or less = no cap.
+	AnthropicModel              string
+	InsuranceExtractionDailyCap int
 }
 
 func Load() Config {
@@ -87,6 +96,9 @@ func Load() Config {
 		S3Region:    s3Region(firstEnv("S3_REGION", "REGION", "AWS_REGION", "BUCKET_REGION")),
 		S3UseSSL:    env("S3_USE_SSL", "true") != "false",
 		StagingDir:  env("INGEST_STAGING_DIR", os.TempDir()+"/harbor-ingest"),
+
+		AnthropicModel:              env("ANTHROPIC_MODEL", "claude-opus-5-5"),
+		InsuranceExtractionDailyCap: envInt("INSURANCE_EXTRACTION_DAILY_CAP", 200),
 	}
 }
 
@@ -128,4 +140,29 @@ func splitCSV(s string) []string {
 		parts[i] = strings.TrimSpace(parts[i])
 	}
 	return parts
+}
+
+// ClaudeConfigured reports whether a Claude API credential is in the environment. It mirrors
+// the SDK's own chain (an API key, an auth token, or a federation rule) without reading the
+// value: the SDK resolves the credential itself when the client is built.
+func ClaudeConfigured() bool {
+	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FEDERATION_RULE_ID"} {
+		if os.Getenv(k) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// envInt reads an integer env var; empty or not a number → def.
+func envInt(k string, def int) int {
+	v := os.Getenv(k)
+	if v == "" {
+		return def
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(v))
+	if err != nil {
+		return def
+	}
+	return n
 }

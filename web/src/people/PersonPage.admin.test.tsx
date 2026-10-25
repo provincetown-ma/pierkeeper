@@ -38,6 +38,9 @@ const aPolicy = {
   policyNumber: "POL-42",
   effectiveDate: "2024-01-01",
   expiryDate: "2024-12-31",
+  liabilityLimitCents: 50000000,
+  hullId: "ABC12345D404",
+  documentId: "d1",
 };
 
 const aProfile = {
@@ -107,6 +110,9 @@ describe("PersonPage — admin view", () => {
     expect(screen.getByText("Expiry date")).toBeInTheDocument();
     // Two Expired badges now (collapsed summary + expanded status row).
     expect(screen.getAllByText("Expired").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("$500000.00")).toBeInTheDocument();
+    expect(screen.getByText("ABC12345D404")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /open the certificate/i })).toHaveAttribute("href", "/api/v1/admin/documents/d1");
   });
 
   it("an admin edits the user's profile with the shared profile form", async () => {

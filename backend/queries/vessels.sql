@@ -71,17 +71,13 @@ FROM vessels v WHERE v.identity_id = $1 AND v.removed_at IS NULL ORDER BY v.crea
 SELECT DISTINCT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name,
        v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at,
        v.hero_photo_id, v.removed_at,
-       i.email AS owner_email, i.display_name AS owner_name,
+       COALESCE(i.email, '')::text AS owner_email, i.display_name AS owner_name,
        u.id AS owner_member_id
 FROM vessels v
-JOIN identities i ON i.id = v.identity_id
+LEFT JOIN identities i ON i.id = v.identity_id
 LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY owner_name;
 
@@ -91,11 +87,7 @@ SELECT DISTINCT v.id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name,
        v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at
 FROM vessels v
 WHERE v.identity_id = sqlc.arg(identity_id) AND v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY v.created_at DESC;
 
@@ -133,35 +125,41 @@ UPDATE vessels SET vessel_type_id = sqlc.arg(vessel_type_id), vessel_type_name =
 WHERE id = sqlc.arg(id) AND identity_id = sqlc.arg(identity_id);
 
 -- name: ListInsuranceByIdentity :many
-SELECT id, insured_name, provider, policy_number, effective_date, expiry_date, created_at
+SELECT id, insured_name, provider, policy_number, effective_date, expiry_date, created_at,
+       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email
 FROM insurance_policies WHERE identity_id = $1 ORDER BY created_at DESC;
 
 -- name: ListInsuranceUsedAtTenantForIdentity :many
 -- HM view of one user's insurance = the identity's policies LINKED to a vessel used at this
 -- tenant (same usage root). Run inside WithTenantTx.
-SELECT DISTINCT ip.id, ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date, ip.created_at
+SELECT DISTINCT ip.id, ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date, ip.created_at,
+       ip.document_id, ip.liability_limit_cents, ip.vessel_name, ip.hull_id, ip.agent_name, ip.agent_phone, ip.agent_email
 FROM insurance_policies ip
 JOIN vessels v ON v.insurance_policy_id = ip.id
 WHERE ip.identity_id = sqlc.arg(identity_id) AND v.id IN (
-  SELECT pa.vessel_id FROM permit_applications pa WHERE pa.vessel_id IS NOT NULL
-  UNION
-  SELECT pm_pa.vessel_id FROM permits pm
-    JOIN permit_applications pm_pa ON pm_pa.id = pm.application_id
-    WHERE pm_pa.vessel_id IS NOT NULL
+  SELECT vessel_id FROM tenant_vessel_usage
 )
 ORDER BY ip.created_at DESC;
 
 -- name: GetInsurancePolicy :one
-SELECT id, identity_id, insured_name, provider, policy_number, effective_date, expiry_date FROM insurance_policies WHERE id = $1;
+SELECT id, identity_id, insured_name, provider, policy_number, effective_date, expiry_date,
+       document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email
+FROM insurance_policies WHERE id = $1;
 
 -- name: CreateInsurancePolicy :one
-INSERT INTO insurance_policies (identity_id, insured_name, provider, policy_number, effective_date, expiry_date)
-VALUES (sqlc.arg(identity_id), sqlc.arg(insured_name), sqlc.arg(provider), sqlc.arg(policy_number), sqlc.narg(effective_date), sqlc.narg(expiry_date))
+INSERT INTO insurance_policies (identity_id, insured_name, provider, policy_number, effective_date, expiry_date,
+  document_id, liability_limit_cents, vessel_name, hull_id, agent_name, agent_phone, agent_email)
+VALUES (sqlc.arg(identity_id), sqlc.arg(insured_name), sqlc.arg(provider), sqlc.arg(policy_number), sqlc.narg(effective_date), sqlc.narg(expiry_date),
+  sqlc.narg(document_id), sqlc.narg(liability_limit_cents), sqlc.arg(vessel_name), sqlc.arg(hull_id), sqlc.arg(agent_name), sqlc.arg(agent_phone), sqlc.arg(agent_email))
 RETURNING id;
 
 -- name: UpdateInsurancePolicy :exec
 UPDATE insurance_policies SET insured_name = sqlc.arg(insured_name), provider = sqlc.arg(provider),
-  policy_number = sqlc.arg(policy_number), effective_date = sqlc.narg(effective_date), expiry_date = sqlc.narg(expiry_date), updated_at = now()
+  policy_number = sqlc.arg(policy_number), effective_date = sqlc.narg(effective_date), expiry_date = sqlc.narg(expiry_date),
+  document_id = sqlc.narg(document_id), liability_limit_cents = sqlc.narg(liability_limit_cents),
+  vessel_name = sqlc.arg(vessel_name), hull_id = sqlc.arg(hull_id),
+  agent_name = sqlc.arg(agent_name), agent_phone = sqlc.arg(agent_phone), agent_email = sqlc.arg(agent_email),
+  updated_at = now()
 WHERE id = sqlc.arg(id) AND identity_id = sqlc.arg(identity_id);
 
 -- name: DeleteInsurancePolicy :exec
@@ -170,6 +168,11 @@ DELETE FROM insurance_policies WHERE id = $1 AND identity_id = $2;
 -- name: GetVesselInsurance :one
 -- The insurance policy linked to a vessel, for the permit show page. vessels + insurance_policies
 -- are global (non-RLS). No rows when the vessel has no linked policy.
-SELECT ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date
+SELECT ip.insured_name, ip.provider, ip.policy_number, ip.effective_date, ip.expiry_date,
+       ip.document_id, ip.liability_limit_cents, ip.vessel_name, ip.hull_id
 FROM vessels v JOIN insurance_policies ip ON ip.id = v.insurance_policy_id
 WHERE v.id = $1;
+
+-- name: RegisterVesselAtTenant :exec
+INSERT INTO tenant_vessel_registrations (tenant_id, vessel_id)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(vessel_id));

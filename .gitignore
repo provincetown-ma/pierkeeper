@@ -30,3 +30,6 @@ web/vitest.config.d.ts
 
 # pnpm content-addressable store (local package-manager cache)
 .pnpm-store/
+
+# Insurance certificate fixtures hold real names and policy numbers. Never commit them.
+docs/superpowers/specs/fixtures/coi/

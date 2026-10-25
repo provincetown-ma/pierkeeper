@@ -45,6 +45,8 @@ func photoRefusal(err error) (status int, msg, field string, ok bool) {
 		return 403, "This vessel is not yours.", "", true
 	case errors.Is(err, vessels.ErrRemoved), errors.Is(err, vessels.ErrNotFound), errors.Is(err, vessels.ErrPhotoNotFound):
 		return 404, "Not found.", "", true
+	case errors.Is(err, vessels.ErrOwnerUnknown):
+		return 400, err.Error(), "sharedWithOwner", true
 	case errors.Is(err, vessels.ErrPhotoNotYours):
 		return 403, "Only the person who added this photo can change it.", "", true
 	case errors.Is(err, vessels.ErrPhotoTooLarge):
@@ -53,6 +55,8 @@ func photoRefusal(err error) (status int, msg, field string, ok bool) {
 		return 415, "Use a JPEG or PNG photo.", "file", true
 	case errors.Is(err, images.ErrTooManyPixels):
 		return 400, "That photo is too large. Use a smaller one.", "file", true
+	case errors.Is(err, vessels.ErrTooManyBatchPhotos):
+		return 400, "Send at most 10 photos at once.", "file", true
 	case errors.Is(err, vessels.ErrTooManyPhotos):
 		return 400, "This vessel already has 50 photos. Delete one first.", "file", true
 	case errors.Is(err, vessels.ErrCaptionTooLong):
@@ -510,4 +514,101 @@ func (s *Server) handleAdminVesselPhotoImage(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.streamPhoto(w, r, p)
+}
+
+// readPhotoUploads reads a multipart batch: repeated `file` parts (at most
+// vessels.MaxBatchPhotos), one `caption` for every photo, and `shared` (default true).
+func readPhotoUploads(w http.ResponseWriter, r *http.Request) ([]vessels.PhotoUpload, bool, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, vessels.MaxBatchPhotos*vessels.MaxPhotoBytes+(1<<20))
+	mr, err := r.MultipartReader()
+	if err != nil {
+		writeAPIError(w, 400, "Send the photos as a multipart form.")
+		return nil, false, false
+	}
+	var ups []vessels.PhotoUpload
+	caption, shared := "", true
+	for {
+		part, err := mr.NextPart()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			if tooLarge(err) {
+				writeAPIErrorField(w, 413, "These photos are too large together. Send fewer at once.", "file")
+			} else {
+				writeAPIError(w, 400, "Send the photos as a multipart form.")
+			}
+			return nil, false, false
+		}
+		switch part.FormName() {
+		case "caption":
+			b, _ := io.ReadAll(io.LimitReader(part, 4<<10))
+			caption = string(b)
+		case "shared":
+			b, _ := io.ReadAll(io.LimitReader(part, 16))
+			shared = strings.TrimSpace(string(b)) != "false"
+		case "file":
+			if len(ups) >= vessels.MaxBatchPhotos {
+				part.Close()
+				writeAPIErrorField(w, 400, "Send at most 10 photos at once.", "file")
+				return nil, false, false
+			}
+			u := vessels.PhotoUpload{ContentType: part.Header.Get("Content-Type")}
+			b, e := io.ReadAll(io.LimitReader(part, vessels.MaxPhotoBytes+1))
+			if e != nil {
+				part.Close()
+				if tooLarge(e) {
+					writeAPIErrorField(w, 413, "These photos are too large together. Send fewer at once.", "file")
+				} else {
+					writeAPIError(w, 400, "The upload stopped before the files were complete.")
+				}
+				return nil, false, false
+			}
+			u.Data = b
+			ups = append(ups, u)
+		}
+		part.Close()
+	}
+	if len(ups) == 0 {
+		writeAPIErrorField(w, 400, "Choose at least one photo to upload.", "file")
+		return nil, false, false
+	}
+	for i := range ups {
+		ups[i].Caption = caption
+		ups[i].Shared = shared
+	}
+	return ups, shared, true
+}
+
+// handleAdminVesselPhotoBatch (RequireAdmin): POST /admin/vessels/{id}/photos/batch. A
+// hand-mounted multipart route (like the single upload): repeated `file` parts (1 to 10),
+// `caption` (applies to every photo) and `shared` (default true). Every photo is added in ONE
+// tenant tx; shared photos make ONE system entry in the owner's thread ("The harbormaster
+// shared N photos.") and ONE owner email with them inline. Answers 201 {photos: [VesselPhoto]}
+// in the order of the files; any refusal adds none (ErrorResponse: 400/413/415 field `file`,
+// 404 not used here, 403 not an admin).
+func (s *Server) handleAdminVesselPhotoBatch(w http.ResponseWriter, r *http.Request) {
+	id, ok := auth.IdentityFrom(r.Context())
+	if !ok || !id.IsAdminHere() {
+		writeAPIError(w, 403, "Only a harbormaster can add these photos.")
+		return
+	}
+	vid, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeAPIError(w, 404, "Not found.")
+		return
+	}
+	ups, shared, ok := readPhotoUploads(w, r)
+	if !ok {
+		return
+	}
+	ps, err := s.vessels.AddPhotosForTenant(r.Context(), id.TenantID, vesselActor(id), vid, ups, shared)
+	if err != nil {
+		if !writePhotoRefusal(w, err) {
+			slog.Error("admin vessel photo batch upload", "req", middleware.GetReqID(r.Context()), "err", err)
+			writeAPIError(w, 500, "The upload failed. Try again.")
+		}
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"photos": photosToAPI(ps)})
 }

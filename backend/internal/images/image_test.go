@@ -129,3 +129,37 @@ func TestThumbnailTooManyPixels(t *testing.T) {
 		t.Fatalf("got %v, want ErrTooManyPixels", err)
 	}
 }
+
+func TestResize(t *testing.T) {
+	cases := []struct{ w, h, side, wantW, wantH int }{
+		{2400, 1800, 1200, 1200, 900}, // landscape
+		{900, 2700, 1200, 400, 1200},  // portrait
+		{800, 600, 1200, 800, 600},    // smaller than the cap: never scaled up
+	}
+	for _, c := range cases {
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, solid(c.w, c.h, color.Black)); err != nil {
+			t.Fatal(err)
+		}
+		out, err := Resize(buf.Bytes(), "image/png", c.side, 82)
+		if err != nil {
+			t.Fatalf("%dx%d: %v", c.w, c.h, err)
+		}
+		cfg, format, err := image.DecodeConfig(bytes.NewReader(out.JPEG))
+		if err != nil || format != "jpeg" {
+			t.Fatalf("not a JPEG: %v %s", err, format)
+		}
+		if cfg.Width != c.wantW || cfg.Height != c.wantH {
+			t.Fatalf("%dx%d → %dx%d, want %dx%d", c.w, c.h, cfg.Width, cfg.Height, c.wantW, c.wantH)
+		}
+	}
+	// The orientation is kept: a 40x20 JPEG rotated 90° comes out 10x20 at side 20.
+	out, err := Resize(jpegWithOrientation(t, solid(40, 20, color.White), 6), "image/jpeg", 20, 82)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, _ := image.DecodeConfig(bytes.NewReader(out.JPEG))
+	if cfg.Width != 10 || cfg.Height != 20 || out.Width != 20 || out.Height != 40 {
+		t.Fatalf("oriented: got %dx%d (original %dx%d), want 10x20 (20x40)", cfg.Width, cfg.Height, out.Width, out.Height)
+	}
+}

@@ -6,10 +6,11 @@
 
 export type NavArea = "resident" | "admin" | "none";
 
-// NavItem is one link. `badge` opts the link into the open-applications count.
+// NavItem is one link. `badge` opts the link into a count: "open" = applications awaiting
+// review, "inbox" = unread conversations.
 // `activeFor` lists extra path prefixes that mark the link as the current page.
 // `permission` hides the link from an admin who does not hold that permission.
-export type NavItem = { to: string; label: string; badge?: "open"; activeFor?: string[]; permission?: string };
+export type NavItem = { to: string; label: string; badge?: "open" | "inbox"; activeFor?: string[]; permission?: string };
 
 export const RESIDENT_LINKS: NavItem[] = [
   { to: "/", label: "Map" },
@@ -26,13 +27,16 @@ export const RESIDENT_SIGNED_IN_LINKS: NavItem[] = [
 export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account", label: "My account" },
   { to: "/account/payments", label: "Payments" },
-  { to: "/account/messages", label: "Messages" },
+  { to: "/account/messages", label: "Messages", badge: "inbox" },
   { to: "/account/profile", label: "My profile" },
   { to: "/account/vessels", label: "My vessels" },
   { to: "/account/insurance", label: "My insurance" },
 ];
 
-export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
+export type AdminSection = "Work" | "Setup" | "Platform";
+export type AdminNavGroup = { heading: AdminSection; links: NavItem[] };
+
+export const ADMIN_GROUPS: AdminNavGroup[] = [
   {
     heading: "Work",
     links: [
@@ -48,7 +52,8 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
         badge: "open",
         activeFor: ["/admin/applications/", "/admin/invoices/"],
       },
-      { to: "/admin/messages", label: "Messages", permission: "messages.send" },
+      // Every admin reads the conversations; "Sent to groups" inside keeps the permission.
+      { to: "/admin/messages", label: "Messages", badge: "inbox" },
       { to: "/admin/accounting", label: "Accounting" },
       { to: "/admin/users", label: "Users" },
       { to: "/admin/vessels", label: "Vessels" },
@@ -68,7 +73,7 @@ export const ADMIN_GROUPS: { heading: string; links: NavItem[] }[] = [
   },
 ];
 
-export const PLATFORM_GROUP: { heading: string; links: NavItem[] } = {
+export const PLATFORM_GROUP: AdminNavGroup = {
   heading: "Platform",
   links: [{ to: "/admin/municipalities", label: "Municipalities" }],
 };

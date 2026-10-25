@@ -23,6 +23,7 @@ type Node struct {
 	Slug        string // roots only: the tree's URL slug; "" for a group or a unit
 	Position    int
 	Active      bool
+	SharesLocation bool   // a group that shares its own point with every place beneath it
 	GeomJSON    string // "" = no shape
 	Traits      map[string]any
 	Taken       bool    // a unit with an active permit

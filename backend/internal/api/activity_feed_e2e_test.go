@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
@@ -123,6 +124,11 @@ func TestActivityFeedE2E(t *testing.T) {
 	// The staff signed in: a minor person.signed_in row.
 	check("admin sign-in", newest("person.signed_in"), "minor", "staff", "Boss Admin", boss, "Boss Admin",
 		"/admin/users/"+boss, "Boss Admin signed in")
+
+	if r := putJSON(admin, "/api/v1/admin/navigation", obj("order", []string{"/admin/activity"})); r.StatusCode != 200 {
+		t.Fatalf("save personal menu: %d", r.StatusCode)
+	}
+	check("admin menu", newest("person.navigation_updated"), "major", "staff", "Boss Admin", boss, "Boss Admin", "", "updated their admin menu order")
 
 	var pt struct {
 		ID string `json:"id"`
@@ -444,11 +450,26 @@ func TestActivityFeedE2E(t *testing.T) {
 	}
 	check("photo removed", newest("vessel.photo_removed"), "minor", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
 		"Boss Admin removed a photo of Sea Breeze II")
+	// The vessel conversation (the two vessel.message_* kinds), through the routes.
+	if r := admin.post("/api/v1/admin/vessels/"+boat.Id+"/messages", obj("body", "Your pennant is chafed.", "asksReply", true)); r.StatusCode != 201 {
+		t.Fatalf("staff message: %d", r.StatusCode)
+	}
+	check("staff message", newest("vessel.message_from_staff"), "major", "staff", "Boss Admin", boss, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Boss Admin sent a message about Sea Breeze II to Jane Doe and asked for a reply")
+	if r := res.post("/api/v1/vessels/"+boat.Id+"/messages", obj("body", "Replaced it.")); r.StatusCode != 201 {
+		t.Fatalf("owner message: %d", r.StatusCode)
+	}
+	check("owner message", newest("vessel.message_from_owner"), "major", "resident", "Jane Doe", jane, "Jane Doe", "/admin/vessels/"+boat.Id,
+		"Jane Doe wrote about Sea Breeze II: “Replaced it.”")
 	var policy struct {
 		Id string `json:"id"`
 	}
 	decode(t, res.post("/api/v1/insurance-policies", obj("insuredName", "Jane Doe", "provider", "Marine Mutual")), &policy)
 	has("insurance.added", "major", "resident", "Jane Doe added an insurance policy for Jane Doe")
+	if r := uploadTo(res, "/api/v1/insurance-policies/extract", "application/pdf", "coi.pdf", []byte("%PDF-1.4 fake"), nil); r.StatusCode != 200 {
+		t.Fatalf("extract: %d", r.StatusCode)
+	}
+	has("insurance.certificate_read", "minor", "resident", "uploaded an insurance certificate")
 	if r := res.put("/api/v1/insurance-policies/"+policy.Id, obj("insuredName", "Jane Doe", "expiryDate", "2027-12-31")); r.StatusCode != 200 {
 		t.Fatalf("update policy: %d", r.StatusCode)
 	}
@@ -672,6 +693,23 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("void sale line: %d", r.StatusCode)
 	}
 	has("sale.line_voided", "major", "staff", "Boss Admin voided the purchase")
+	// Products sold online: Jane buys Ice from the home page, then a purchase nobody paid is
+	// voided by the sweep.
+	if r := admin.put("/api/v1/admin/products/"+ice.ID, obj("onlineSale", "anyone")); r.StatusCode != 200 {
+		t.Fatalf("sell Ice online: %d", r.StatusCode)
+	}
+	var bought struct {
+		SaleId string `json:"saleId"`
+	}
+	decode(t, res.post("/api/v1/shop/purchases", obj("settlement", "pay_now", "lines", []any{obj("productId", ice.ID, "quantity", 1)})), &bought)
+	has("sale.purchased_online", "major", "resident", "Jane Doe bought Ice × 1 (bag @ $5.00) online ($5.00, to pay)")
+	if _, err := e.superPool.Exec(ctx, `UPDATE sales SET created_at = now() - interval '3 hours' WHERE id=$1`, bought.SaleId); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.sales.SweepAbandonedPurchases(ctx, e.tenantID, time.Now().UTC()); err != nil || n != 1 {
+		t.Fatalf("sweep: %d %v", n, err)
+	}
+	has("sale.purchase_abandoned", "minor", "system", "Jane Doe's online purchase of $5.00 was not paid and was voided")
 	if r := admin.post("/api/v1/admin/messages", obj("subject", "Storm warning", "body", "Secure your boat.",
 		"channels", []string{"in_app"}, "audience", obj("everyone", true))); r.StatusCode != 202 {
 		t.Fatalf("broadcast: %d", r.StatusCode)

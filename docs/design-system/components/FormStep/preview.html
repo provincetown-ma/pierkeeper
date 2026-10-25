@@ -1,0 +1,12 @@
+<!-- @dsCard group="Forms" height=170 -->
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>FormStep — preview</title></head>
+<body>
+<div id="root"></div>
+<script>
+  var D = window.HarborMaster, h = React.createElement;
+  ReactDOM.createRoot(document.getElementById('root')).render(h('div',{className:'hm-pad hm-stack'},h(D.FormStep,{n:1,title:'Customer'},h('p',{style:{margin:0,fontSize:14,color:'var(--slate-700)'}},'Jane Doe · jane@example.com')),h(D.FormStep,{n:2,title:'Payment',compact:true},h('p',{style:{margin:0,fontSize:14,color:'var(--slate-700)'}},'Paid now · Cash'))));
+</script>
+</body>
+</html>

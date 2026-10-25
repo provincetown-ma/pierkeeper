@@ -16,20 +16,7 @@ function LocationProbe() {
 // MapLibre and Terra Draw cannot run in jsdom (convention #17's carve-out). The map module is
 // stubbed, and useMapEditor is replaced by a fake that keeps the features the page passes, so
 // a test can finish a "drawing" and check the PATCH the page sends.
-vi.mock("maplibre-gl", () => {
-  class FakeMap {
-    // The map "loads" at once, so the shape editor becomes ready and loads the node's shape.
-    on(event: string, cb: () => void) {
-      if (event === "load") cb();
-    }
-    addControl() {}
-    remove() {}
-    jumpTo() {}
-  }
-  return { default: { Map: FakeMap, NavigationControl: class {} } };
-});
-vi.mock("../map/basemap", () => ({ osmStyle: {}, addSatelliteToggle: () => {} }));
-vi.mock("../map/MapView", () => ({ renderHarborLayers: () => {} }));
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 const editor = vi.hoisted(() => ({
   features: {} as Record<string, { onCreate: (g: unknown) => Promise<void> }>,
   target: null as { kind: string; id: string } | null,
@@ -414,6 +401,47 @@ describe("AdminInventoryTree (the builder)", () => {
     await user.selectOptions(select, RACK2);
     await user.click(within(form).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(body).toEqual({ parentId: RACK2 }));
+  });
+
+  it("flags a place with no GPS", async () => {
+    renderTree();
+    expect(await screen.findByRole("button", { name: /GPS missing for Slot 1/ })).toBeInTheDocument();
+  });
+
+  it("clears the GPS-missing flag on a spot once its location shares a point", async () => {
+    server.use(
+      http.get("*/api/v1/admin/inventory/:rootId", () => {
+        const t = makeTree();
+        const rack = t.nodes.find((n) => (n as { id?: string }).id === RACK1)!;
+        Object.assign(rack, { geom: { type: "Point", coordinates: [-70.2, 42.05] }, markerPoint: [-70.2, 42.05], sharesLocation: true });
+        return HttpResponse.json(t);
+      }),
+    );
+    renderTree();
+    // Rack 2 (empty, no point) still nags, which proves the tree is loaded.
+    expect(await screen.findByRole("button", { name: /GPS missing for Rack 2/ })).toBeInTheDocument();
+    // Slot 1 inherits Rack 1's shared point, so it does not.
+    expect(screen.queryByRole("button", { name: /GPS missing for Slot 1/ })).not.toBeInTheDocument();
+  });
+
+  it("shares a location's GPS with the places inside it", async () => {
+    let body: unknown = null;
+    server.use(
+      http.get("*/api/v1/admin/inventory/:rootId", () => {
+        const t = makeTree();
+        const rack = t.nodes.find((n) => (n as { id?: string }).id === RACK1)!;
+        Object.assign(rack, { geom: { type: "Point", coordinates: [-70.2, 42.05] }, markerPoint: [-70.2, 42.05] });
+        return HttpResponse.json(t);
+      }),
+      http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(node({ id: RACK1, parentId: ROOT, kind: "group", name: "Rack 1" }));
+      }),
+    );
+    const { user } = renderTree();
+    const menu = await openActions(user, "Rack 1");
+    await user.click(within(menu).getByRole("button", { name: /Spots inherit this location/ }));
+    await waitFor(() => expect(body).toEqual({ sharesLocation: true }));
   });
 
   it("saves a drawn shape and removes a shape", async () => {

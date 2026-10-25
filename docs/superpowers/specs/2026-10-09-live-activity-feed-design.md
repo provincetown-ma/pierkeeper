@@ -18,8 +18,8 @@ example, deputies uploading photos of vessels during a storm) appear in the same
 2. **Everything goes in the feed, at two levels of prominence.** `major`: what a person does
    (resident or staff). `minor`: sign-ins, email delivery status (delivered, opened, clicked,
    bounced, spam complaint), automatic system actions (expiry sweep, waitlist auto-offer, bank
-   payment clearing), and an online payment that only started. Minor rows are smaller and
-   muted, but they stay in the timeline; "Hide minor" removes them.
+   payment clearing), and an online payment that only started. All rows use the same text size.
+   Minor rows use a slightly lighter text color, but they stay in the timeline; "Hide minor" removes them.
 3. **Live by polling with an overlap** every 5 seconds. Ids are given at INSERT but rows show
    at COMMIT, so a row with a smaller id can appear after a larger one. The poll therefore asks
    for every row RECORDED since (the newest `recorded_at` it has seen − 5 minutes) and the page
@@ -179,8 +179,8 @@ with the same filters (minus paging) → `{category: count}` for the chips.
   text search (debounced), "Hide minor", newest/oldest.
 - List: day headings ("Today", "Yesterday", "Wed, Oct 7"); each row: time, category icon/color,
   the sentence with the actor and subject names linked to `/admin/users/{id}` and the vessel
-  name linked to the vessel filter, and an "Open" link to `link`. Minor rows: smaller, gray,
-  one line. New rows: a 2-second highlight. "Load older" at the bottom (`before`).
+  name linked to the vessel filter, and an "Open" link to `link`. Minor rows use the same text
+  size, a slightly lighter text color, and one line. New rows: a 2-second highlight. "Load older" at the bottom (`before`).
 - Pure helpers (`activity/feedState.ts`): merge new items without duplicates, day grouping,
   query ↔ filter mapping — unit-tested.
 

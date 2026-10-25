@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"log"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -20,11 +21,13 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
+	"github.com/arelenglish/harbor_master/backend/internal/insurance"
 	"github.com/arelenglish/harbor_master/backend/internal/messaging"
 	"github.com/arelenglish/harbor_master/backend/internal/people"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
+	"github.com/arelenglish/harbor_master/backend/internal/sales"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -120,21 +123,35 @@ func main() {
 	// A payment that comes back in full emails the holder. Fires after the commit, never
 	// inside it. A refund from the Stripe dashboard takes this path too (via the webhook).
 	financesvc.SetRefundNotifier(appsvc.SendRefundEmail)
+	financesvc.SetPurchaseNotifier(appsvc.SendPurchaseEmailForPayment)
 	// A customer signed up in person gets a welcome email with a set-password link.
 	appsvc.SetClaimLinker(authsvc.ClaimLink)
 	// A bank payment that counted as paid and was then returned by the bank emails the
 	// holder (the fee is owed again) and the harbormasters. After the commit, once.
 	financesvc.SetBankFailureNotifier(appsvc.SendBankPaymentFailedEmails)
+	// The vessel conversation emails: the owner (photos inline) and the active admins. After
+	// the commit, best-effort.
+	vesselsvc.SetChatNotifier(appsvc)
 	// Fill the card (brand + last four) of card payments taken before it was recorded.
 	go financesvc.BackfillPaymentCards(context.Background())
 
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
+	docsvc := documents.NewService(store, blob)
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, docsvc, financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
 	// sender yet, so the text channel shows as not set up.
 	messagingsvc := messaging.NewService(store, mailer)
-	vesselsvc.SetOwnerNotifier(ownerNotifier(messagingsvc))
 	server.SetPeoplePhotos(people.NewPhotoService(store, blob))
+	// Certificate reading is on only with a Claude credential in the environment (the SDK
+	// reads it itself). Off, the route answers 503 and the web hides the picker.
+	if config.ClaudeConfigured() {
+		extraction := insurance.NewService(store, docsvc, insurance.NewClaudeReader(cfg.AnthropicModel, "", ""), cfg.AnthropicModel)
+		extraction.Limits.PerDeploymentPerDay = cfg.InsuranceExtractionDailyCap
+		server.SetInsuranceExtraction(extraction)
+		slog.Info("insurance: certificate reading on", "model", cfg.AnthropicModel, "dailyCap", cfg.InsuranceExtractionDailyCap)
+	} else {
+		slog.Info("insurance: certificate reading off (no Claude credential)")
+	}
 	server.SetMessaging(messagingsvc)
 	go messaging.NewWorker(messagingsvc).Run(context.Background())
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
@@ -176,6 +193,19 @@ func main() {
 		}
 	}()
 
+	// Abandoned-purchase sweep: an online purchase nobody paid within 2 hours is voided, so
+	// "Money owed" never fills with abandoned ice. Every 10 minutes; idempotent.
+	// Untested-by-design here (the tested logic is in the sales service).
+	salessvc := sales.NewService(store)
+	go func() {
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for {
+			salessvc.SweepAllAbandonedPurchases(context.Background())
+			<-ticker.C
+		}
+	}()
+
 	// Async ingest worker: drains pending ingest_jobs (per tenant), runs the windowed sonar
 	// ingest, and clears the API tile cache when a new survey swaps in. An enqueue pokes it via
 	// the notifier so it picks up immediately rather than waiting for the poll tick.
@@ -186,13 +216,4 @@ func main() {
 
 	log.Printf("harbor-master listening on :%s", cfg.Port)
 	log.Fatal(srv.ListenAndServe())
-}
-
-// ownerNotifier delivers a vessel owner notice as an in-app message from the staff member
-// who acted (under the owner's bell and in their Messages).
-func ownerNotifier(m *messaging.Service) vessels.OwnerNotifier {
-	return func(ctx context.Context, tid uuid.UUID, n vessels.OwnerNotice) error {
-		_, err := m.NotifyMember(ctx, tid, messaging.Sender{MemberID: n.Actor.UserID, Email: n.Actor.Email}, n.OwnerMemberID, n.Subject, n.Body)
-		return err
-	}
 }

@@ -9,9 +9,11 @@ import { CountBadge } from "./CountBadge";
 import { PersonAvatar, personPhotoUrl } from "../people/PersonAvatar";
 import { NotificationBell } from "./NotificationBell";
 import { useMyBalance } from "./useMyBalance";
+import { useInboxCount } from "./useInboxCount";
+import { OceanBar } from "./OceanBar";
 import { balanceButton } from "../payments/balanceText";
 
-// ResidentBar is the white top bar of the resident area. The links a person uses for
+// ResidentBar is the sea-green top bar of the resident area. The links a person uses for
 // themselves are on the left; the account menu is on the right. An admin also gets a
 // "Manage harbor" button, which is the only door into the admin area from here.
 export function ResidentBar() {
@@ -32,21 +34,22 @@ export function ResidentBar() {
       : null;
   const openCount = useOpenCount(isTenantAdmin);
   const balance = useMyBalance(!!me && !!tenant);
+  const inboxCount = useInboxCount("personal", !!me && !!tenant);
   const owed = balanceButton(balance.dueCents, balance.unbilledCents);
 
   const linkClass = (item: NavItem) =>
     `rounded-md px-3 py-1.5 text-sm font-medium ${
-      isActive(item, pathname) ? "bg-slate-100 text-slate-900" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+      isActive(item, pathname) ? "bg-white/10 text-white ring-1 ring-inset ring-white/30" : "text-sky-100 hover:bg-white/10 hover:text-white"
     }`;
 
   return (
-    <header className="relative z-30 border-b border-slate-200 bg-white">
-      <nav aria-label="Main" className="flex h-14 items-center gap-2 px-4">
-        <Link to="/" className="mr-2 truncate text-base font-bold" style={{ color: brand }}>
+    <OceanBar className="resident-bar">
+      <nav aria-label="Main" className="relative flex h-14 items-center gap-2 px-4">
+        <Link to="/" className="mr-2 min-w-0 truncate rounded-md text-sm font-bold text-white sm:text-base">
           {tenant?.name ?? "HarborMaster"}
         </Link>
 
-        <div className="hidden md:flex items-center gap-1">
+        <div className="hidden lg:flex shrink-0 items-center gap-1">
           {links.map((l) => (
             <Link key={l.to} to={l.to} className={linkClass(l)} aria-current={isActive(l, pathname) ? "page" : undefined}>
               {l.label}
@@ -54,11 +57,11 @@ export function ResidentBar() {
           ))}
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {admin && (
             <Link
               to={admin.to}
-              className="hidden md:inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-slate-700"
+              className="hidden lg:inline-flex items-center gap-2 rounded-md bg-sky-950/50 px-3 py-1.5 text-sm font-medium text-white ring-1 ring-inset ring-white/20 hover:bg-sky-950/70"
             >
               {admin.label}
               <CountBadge count={openCount} label="applications awaiting review" />
@@ -80,8 +83,8 @@ export function ResidentBar() {
             </Link>
           )}
           {/* One bell for every width: the person's own action items. */}
-          <NotificationBell area="personal" enabled={!!me && !!tenant} />
-          <div className="hidden md:flex items-center gap-2">
+          <NotificationBell area="personal" enabled={!!me && !!tenant} dark />
+          <div className="hidden lg:flex items-center gap-2">
             {!loading && (me ? (
               <AccountMenu
                 name={me.displayName || me.email}
@@ -89,12 +92,13 @@ export function ResidentBar() {
                 photoUrl={personPhotoUrl("personal", null, me.photoUpdatedAt)}
                 brand={brand}
                 links={tenant ? ACCOUNT_LINKS : []}
+                inboxCount={inboxCount}
                 onSignOut={() => void logout()}
               />
             ) : (
               <>
-                <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50">Sign in</Link>
-                <Link to="/register" className="rounded-md px-3 py-1.5 text-sm font-medium text-white" style={{ background: brand }}>
+                <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</Link>
+                <Link to="/register" className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">
                   Create account
                 </Link>
               </>
@@ -104,8 +108,9 @@ export function ResidentBar() {
             type="button"
             onClick={() => setMobileOpen((o) => !o)}
             aria-expanded={mobileOpen}
+            aria-controls="resident-menu"
             aria-label={mobileOpen ? "Close menu" : "Open menu"}
-            className="rounded-md p-2 text-slate-600 hover:bg-slate-100 md:hidden"
+            className="rounded-md p-2 text-sky-100 hover:bg-white/10 lg:hidden"
           >
             <MenuIcon open={mobileOpen} />
           </button>
@@ -113,44 +118,48 @@ export function ResidentBar() {
       </nav>
 
       {mobileOpen && (
-        <div className="border-t border-slate-200 px-4 py-3 md:hidden">
+        <nav aria-label="Mobile" className="relative border-t border-white/15 bg-sky-950/20 px-4 py-3 lg:hidden" id="resident-menu">
           <div className="flex flex-col gap-1">
             {links.map((l) => (
-              <Link key={l.to} to={l.to} className={linkClass(l)}>{l.label}</Link>
+              <Link key={l.to} to={l.to} className={linkClass(l)} aria-current={isActive(l, pathname) ? "page" : undefined}>{l.label}</Link>
             ))}
             {me && tenant && ACCOUNT_LINKS.map((l) => (
-              <Link key={l.to} to={l.to} className={linkClass(l)}>{l.label}</Link>
+              <Link key={l.to} to={l.to} className={`${linkClass(l)} inline-flex items-center gap-2`} aria-current={isActive(l, pathname) ? "page" : undefined}>
+                {l.label}
+                {l.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
+              </Link>
             ))}
             {admin && (
-              <Link to={admin.to} className="mt-2 inline-flex items-center gap-2 rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white">
+              <Link to={admin.to} className="mt-2 inline-flex items-center gap-2 rounded-md bg-sky-950/50 px-3 py-2 text-sm font-medium text-white ring-1 ring-inset ring-white/20 hover:bg-sky-950/70">
                 {admin.label}
                 <CountBadge count={openCount} label="applications awaiting review" />
               </Link>
             )}
             {!loading && (me ? (
-              <button type="button" onClick={() => void logout()} className="mt-2 rounded-md px-3 py-1.5 text-left text-sm text-slate-500 hover:bg-slate-50">
+              <button type="button" onClick={() => void logout()} className="mt-2 rounded-md px-3 py-1.5 text-left text-sm text-sky-100 hover:bg-white/10">
                 Sign out ({me.email})
               </button>
             ) : (
               <>
-                <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-slate-600">Sign in</Link>
-                <Link to="/register" className="rounded-md px-3 py-1.5 text-sm font-medium" style={{ color: brand }}>Create account</Link>
+                <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</Link>
+                <Link to="/register" className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">Create account</Link>
               </>
             ))}
           </div>
-        </div>
+        </nav>
       )}
-    </header>
+    </OceanBar>
   );
 }
 
 // AccountMenu is the signed-in person's own menu: their account pages and Sign out.
-function AccountMenu({ name, email, photoUrl, brand, links, onSignOut }: {
+function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, onSignOut }: {
   name: string;
   email: string;
   photoUrl: string | null;
   brand: string;
   links: NavItem[];
+  inboxCount: number;
   onSignOut: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -180,7 +189,7 @@ function AccountMenu({ name, email, photoUrl, brand, links, onSignOut }: {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="true"
-        className="flex max-w-[16rem] items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-slate-700 hover:bg-slate-50"
+        className="flex max-w-[12rem] items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-sky-50 hover:bg-white/10 xl:max-w-[16rem]"
       >
         <PersonAvatar name={name} photoUrl={photoUrl} brand={brand} size="sm" />
         <span className="truncate">{name}</span>
@@ -192,8 +201,9 @@ function AccountMenu({ name, email, photoUrl, brand, links, onSignOut }: {
         <div className="absolute right-0 mt-1 w-56 rounded-lg border border-slate-200 bg-white py-1 shadow-lg">
           <div className="truncate px-3 py-2 text-xs text-slate-400">{email}</div>
           {links.map((l) => (
-            <Link key={l.to} to={l.to} className="block px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+            <Link key={l.to} to={l.to} className="flex items-center justify-between gap-2 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
               {l.label}
+              {l.badge === "inbox" && <CountBadge count={inboxCount} label="unread conversations" />}
             </Link>
           ))}
           <button type="button" onClick={onSignOut} className="block w-full border-t border-slate-100 px-3 py-1.5 text-left text-sm text-slate-500 hover:bg-slate-50">

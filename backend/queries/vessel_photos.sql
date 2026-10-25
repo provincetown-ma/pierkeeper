@@ -7,9 +7,7 @@
 -- The single-vessel usage-link: the vessel is on an application or a permit here. Run inside
 -- WithTenantTx (RLS roots it). Removed vessels count.
 SELECT EXISTS (
-  SELECT 1 FROM permit_applications pa WHERE pa.vessel_id = sqlc.arg(vessel_id)
-  UNION ALL
-  SELECT 1 FROM permits pm JOIN permit_applications pa ON pa.id = pm.application_id WHERE pa.vessel_id = sqlc.arg(vessel_id)
+  SELECT 1 FROM tenant_vessel_usage WHERE vessel_id = sqlc.arg(vessel_id)
 ) AS used;
 
 -- name: GetVesselForTenant :one
@@ -18,9 +16,9 @@ SELECT EXISTS (
 -- non-member.
 SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
        v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
-       i.email AS owner_email, i.display_name AS owner_name,
+       COALESCE(i.email, '')::text AS owner_email, i.display_name AS owner_name,
        u.id AS owner_member_id
-FROM vessels v JOIN identities i ON i.id = v.identity_id
+FROM vessels v LEFT JOIN identities i ON i.id = v.identity_id
 LEFT JOIN users u ON u.identity_id = v.identity_id
 WHERE v.id = $1;
 
@@ -94,3 +92,28 @@ WHERE id = sqlc.arg(id);
 
 -- name: DeleteVesselPhoto :one
 DELETE FROM vessel_photos WHERE id = $1 RETURNING storage_key, thumb_storage_key;
+
+-- name: ListVesselPhotosByIDs :many
+-- Several photos of one vessel in one read (a message's photos), with the uploader's name.
+-- Run inside WithTenantTx (the uploader name joins this municipality's users row). The
+-- service applies photoVisibleTo and the source rules to each row.
+SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
+       p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
+       t.name AS municipality_name,
+       COALESCE(NULLIF(ui.display_name, ''), u.email, '')::text AS uploaded_by_name
+FROM vessel_photos p
+LEFT JOIN tenants t ON t.id = p.tenant_id
+LEFT JOIN users u ON u.id = p.uploader_user_id
+LEFT JOIN identities ui ON ui.id = u.identity_id
+WHERE p.vessel_id = sqlc.arg(vessel_id) AND p.id = ANY(sqlc.arg(ids)::uuid[]);
+
+-- name: ShareVesselPhotos :exec
+-- Share several photos with the owner in one statement (a staff message's photos).
+UPDATE vessel_photos SET shared_with_owner = true
+WHERE id = ANY(sqlc.arg(ids)::uuid[]) AND NOT shared_with_owner;
+
+-- name: GetVesselPhotoForEmail :one
+-- The photo an email shows, read at send time: only while the owner may still see it (an
+-- owner photo, or a harbormaster photo still shared). No row = skip it.
+SELECT storage_key, content_type FROM vessel_photos
+WHERE id = sqlc.arg(id) AND vessel_id = sqlc.arg(vessel_id) AND (source = 'owner' OR shared_with_owner);

@@ -173,7 +173,7 @@ export default function Municipality() {
       backLink={{ to: "/admin/municipalities", label: "Municipalities" }}
       maxWidth="max-w-2xl"
     >
-      <div className="-mt-7 mb-6 flex items-center gap-2">
+      <div className="mt-2 mb-6 flex items-center gap-2">
         <span className="inline-block w-4 h-4 rounded-full" style={{ background: m.primaryColor }} />
         <span className="text-sm text-slate-400">slug: {m.slug}</span>
       </div>

@@ -14,15 +14,23 @@ import { GLCodeSelect } from "../ui/GLCodeSelect";
 type Product = components["schemas"]["Product"];
 type GLCode = components["schemas"]["GLCode"];
 
-type Draft = { name: string; unit: string; price: string; glCodeId: string | null; active: boolean };
+type OnlineSale = Product["onlineSale"];
+type Draft = { name: string; unit: string; price: string; glCodeId: string | null; active: boolean; onlineSale: OnlineSale };
+
+// The Sell online choices, in the admin's words.
+export const ONLINE_SALE_LABELS: Record<OnlineSale, string> = {
+  off: "Not online",
+  members: "Signed-in members",
+  anyone: "Anyone with an email",
+};
 
 // The refusals the form can show under an input; any other field is flashed.
-const INLINE_FIELDS = new Set(["name", "unit", "priceCents", "glCodeId"]);
+const INLINE_FIELDS = new Set(["name", "unit", "priceCents", "glCodeId", "onlineSale"]);
 
-const EMPTY: Draft = { name: "", unit: "each", price: "", glCodeId: null, active: false };
+const EMPTY: Draft = { name: "", unit: "each", price: "", glCodeId: null, active: false, onlineSale: "off" };
 
 function draftOf(p: Product): Draft {
-  return { name: p.name, unit: p.unit, price: centsToDollars(p.priceCents), glCodeId: p.glCodeId, active: p.active };
+  return { name: p.name, unit: p.unit, price: centsToDollars(p.priceCents), glCodeId: p.glCodeId, active: p.active, onlineSale: p.onlineSale };
 }
 
 // AdminProducts is the counter-sale catalog: ice, bait, a pump-out, shower tokens. Each product
@@ -103,6 +111,7 @@ export default function AdminProducts() {
                   <div className="font-medium text-slate-800">
                     {p.name}
                     {!p.active && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Inactive</span>}
+                    {p.onlineSale !== "off" && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800">Online</span>}
                     {p.active && !p.glCodeUsable && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Needs a GL code</span>}
                   </div>
                   <div className="text-sm text-slate-500">
@@ -175,7 +184,7 @@ function ProductForm({
     if (!d.name.trim()) return setErr({ field: "name", message: "Enter a name." });
     if (Number.isNaN(cents) || cents < 0) return setErr({ field: "priceCents", message: "Enter a price of $0.00 or more." });
     if (!d.glCodeId) return setErr({ field: "glCodeId", message: "Choose a GL code." });
-    const body = { name: d.name.trim(), unit: d.unit.trim() || "each", priceCents: cents, glCodeId: d.glCodeId, active: d.active };
+    const body = { name: d.name.trim(), unit: d.unit.trim() || "each", priceCents: cents, glCodeId: d.glCodeId, active: d.active, onlineSale: d.onlineSale };
     setBusy(true);
     const res = product
       ? await api.PUT("/admin/products/{id}", { params: { path: { id: product.id } }, body })
@@ -234,6 +243,21 @@ function ProductForm({
           />
           {msg("glCodeId")}
         </div>
+      </div>
+      <div className="text-sm sm:max-w-sm">
+        <label htmlFor={`${idp}-online`} className="mb-1 block text-slate-600">Sell online</label>
+        <select
+          id={`${idp}-online`}
+          className={`w-full rounded-lg border px-3 py-2 ${border("onlineSale")}`}
+          value={d.onlineSale}
+          onChange={(e) => set({ onlineSale: e.target.value as OnlineSale })}
+        >
+          {(Object.keys(ONLINE_SALE_LABELS) as OnlineSale[]).map((v) => (
+            <option key={v} value={v}>{ONLINE_SALE_LABELS[v]}</option>
+          ))}
+        </select>
+        <p className="mt-1 text-xs text-slate-500">Shows on the harbor's home page and Apply page. It needs Active and a GL code.</p>
+        {msg("onlineSale")}
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <label className="flex items-center gap-2">

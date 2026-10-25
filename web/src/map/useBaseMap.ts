@@ -1,0 +1,66 @@
+import { useEffect, useRef, useState, type RefObject } from "react";
+import maplibregl from "maplibre-gl";
+import { osmStyle, addBaseMapSelector } from "./basemap";
+import type { StartView } from "./startView";
+
+// useBaseMap is the ONLY place that creates a MapLibre map (a guard test, map/oneMap.test.ts,
+// fails on any other `new maplibregl.Map`). It creates the map ONCE, the first time `start` is
+// not null, so a prop change or a refetch never rebuilds it and never resets the view. It adds
+// the navigation control (interactive maps only), the base map selector and the attribution
+// (compact on small maps; the OpenStreetMap license requires it on every map), and removes the
+// map on unmount. `ready` turns true once the style is loaded (`style.load`), after the
+// base layers, so the caller's layers draw on top of them. Not `load`: that waits for every
+// first basemap tile, and one stalled tile (a throttled tile server) kept the harbor from
+// ever drawing.
+export function useBaseMap(opts: {
+  containerRef: RefObject<HTMLDivElement | null>;
+  start: StartView | null;
+  interactive?: boolean;
+  compact?: boolean;
+}): { mapRef: RefObject<maplibregl.Map | null>; ready: boolean } {
+  const { containerRef, start, interactive = true, compact = false } = opts;
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const [ready, setReady] = useState(false);
+  // Read once, when the map is created.
+  const startRef = useRef(start);
+  startRef.current = start;
+  // Once there is a start view the map exists for good: a start that turns null later (data
+  // being read again) must not remove it.
+  const createdRef = useRef(false);
+  if (start != null) createdRef.current = true;
+  const created = createdRef.current;
+
+  useEffect(() => {
+    const s = startRef.current;
+    if (!containerRef.current || mapRef.current || !s) return;
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: osmStyle,
+      center: s.center,
+      zoom: s.zoom,
+      interactive,
+      attributionControl: false,
+    });
+    if (interactive) map.addControl(new maplibregl.NavigationControl({}), "top-right");
+    map.addControl(new maplibregl.AttributionControl({ compact }), "bottom-right");
+    map.once("style.load", () => {
+      // Measure the container again. A container that had no size when the map was made (the
+      // map then falls back to 400×300) and had its real size by MapLibre's first resize check
+      // is never resized, because MapLibre skips that first check: the permit page's locator
+      // drew at 400 px in a 672 px box.
+      map.resize();
+      addBaseMapSelector(map);
+      setReady(true);
+    });
+    mapRef.current = map;
+    return () => {
+      map.remove();
+      mapRef.current = null;
+      setReady(false);
+    };
+    // The map is created once; interactive and compact are read then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [created]);
+
+  return { mapRef, ready };
+}
