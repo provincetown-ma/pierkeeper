@@ -10,6 +10,8 @@ WORKDIR /app
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY packages/core/package.json packages/core/
 COPY web/package.json web/
+# Every workspace package must be present for a frozen install (the smoke tests are not built).
+COPY e2e/package.json e2e/
 RUN pnpm install --frozen-lockfile
 COPY openapi/ openapi/
 COPY packages/ packages/

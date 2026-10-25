@@ -1,6 +1,7 @@
 packages:
   - "packages/*"
   - "web"
+  - "e2e"
 allowBuilds:
   esbuild: true
   msw: false
