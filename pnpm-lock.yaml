@@ -82,11 +82,11 @@ importers:
         specifier: ^6.30.6
         version: 6.30.6(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       terra-draw:
-        specifier: ^1.31.0
-        version: 1.31.0
+        specifier: ^1.38.0
+        version: 1.38.0
       terra-draw-maplibre-gl-adapter:
-        specifier: ^1.4.1
-        version: 1.4.1(maplibre-gl@6.15.0)(terra-draw@1.31.0)
+        specifier: ^1.5.0
+        version: 1.5.0(maplibre-gl@6.15.0)(terra-draw@1.38.0)
     devDependencies:
       '@testing-library/jest-dom':
         specifier: ^6.9.1
@@ -2069,14 +2069,14 @@ packages:
     engines: {node: '>=14.0.0'}
     hasBin: true
 
-  terra-draw-maplibre-gl-adapter@1.4.1:
-    resolution: {integrity: sha512-qZ/bc9bVPnyt0keLVTofV8xiTPkdkbO6RzqrfNLe9zH/edW5PsjvJw97m1EksPZeXNJtFxsVbhi12cPaoNiWfg==}
+  terra-draw-maplibre-gl-adapter@1.5.0:
+    resolution: {integrity: sha512-wUv7WDIKln+cWkJOJZ68cOLwFhcBXlSN3GF56Dx8GLnmTTnQEZbIyzWRHjsxhn+TOXvxBOlCDl5JmCghIW3L4g==}
     peerDependencies:
       maplibre-gl: '>=4'
       terra-draw: ^1.0.0
 
-  terra-draw@1.31.0:
-    resolution: {integrity: sha512-4tNhOHL+Oj749Ih2dRvjq8L/JvutBo+tgj8alLs002YiGIgXc57XoiC+zfzRQn/r1+N2BqU18FgC9DQXJiZADw==}
+  terra-draw@1.38.0:
+    resolution: {integrity: sha512-h7bD5/mIN/t1qNKmPLqwZvsHnwtZpvFWo49PGA3n7CzM28lyc/xcMl85xWNOMBgF0Tq20UT06+KlBJ7g7B24rg==}
 
   test-exclude@7.0.2:
     resolution: {integrity: sha512-u9E6A+ZDYdp7a4WnarkXPZOx8Ilz46+kby6p1yZ8zsGTz9gYa6FIS7lj2oezzNKmtdyyJNNmmXDppga5GB7kSw==}
@@ -4055,12 +4055,12 @@ snapshots:
       - tsx
       - yaml
 
-  terra-draw-maplibre-gl-adapter@1.4.1(maplibre-gl@6.15.0)(terra-draw@1.31.0):
+  terra-draw-maplibre-gl-adapter@1.5.0(maplibre-gl@6.15.0)(terra-draw@1.38.0):
     dependencies:
       maplibre-gl: 6.15.0
-      terra-draw: 1.31.0
+      terra-draw: 1.38.0
 
-  terra-draw@1.31.0: {}
+  terra-draw@1.38.0: {}
 
   test-exclude@7.0.2:
     dependencies:

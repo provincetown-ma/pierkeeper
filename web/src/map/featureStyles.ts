@@ -162,3 +162,14 @@ export function selectModeFlags(geometry: "polygon" | "point") {
     },
   };
 }
+
+/** The options of Terra Draw's select mode: the brand-colored handles and the per-geometry
+ *  flags. Both geometries are declared so a point feature (mode "point") is draggable too.
+ *  useMapEditor passes this to TerraDrawSelectMode; terraDrawOptions.test.ts builds the real
+ *  mode with it, so a Terra Draw upgrade that rejects an option fails a test. */
+export function selectModeOptions(brand: string) {
+  return {
+    styles: selectModeStyles(brand),
+    flags: { ...selectModeFlags("polygon"), ...selectModeFlags("point") },
+  };
+}

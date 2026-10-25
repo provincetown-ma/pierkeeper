@@ -5,7 +5,7 @@ import { TerraDraw, TerraDrawPolygonMode, TerraDrawPointMode, TerraDrawSelectMod
 import { TerraDrawMapLibreGLAdapter } from "terra-draw-maplibre-gl-adapter";
 import type { Geometry, Point } from "../lib/geojson";
 import { firstRing, ringToText, parseRingText, pointToText, parsePointText } from "./geomText";
-import { selectModeStyles, selectModeFlags } from "./featureStyles";
+import { selectModeOptions } from "./featureStyles";
 
 export type EditableFeature = {
   kind: string;
@@ -59,11 +59,7 @@ export function useMapEditor(opts: {
         new TerraDrawPointMode(),
         // Brand color + per-geometry flags come from featureStyles; cast to Terra Draw's
         // strict option types at this seam (the helpers are loosely typed by design).
-        new TerraDrawSelectMode({
-          styles: selectModeStyles(brandRef.current),
-          // Both geometries declared so a point feature (mode:"point") is draggable too.
-          flags: { ...selectModeFlags("polygon"), ...selectModeFlags("point") },
-        } as never),
+        new TerraDrawSelectMode(selectModeOptions(brandRef.current) as never),
       ],
     });
     draw.start();
