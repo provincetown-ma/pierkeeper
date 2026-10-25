@@ -61,7 +61,7 @@ export function InventoryTreeList({
     return (
       <li key={n.id}>
         <div
-          className={`flex items-center gap-1 rounded px-1 py-0.5 ${selected ? "bg-slate-100" : "hover:bg-slate-50"}`}
+          className={`flex items-center gap-1 rounded-sm px-1 py-0.5 ${selected ? "bg-slate-100" : "hover:bg-slate-50"}`}
           style={{ paddingLeft: `${depth * 1.25 + 0.25}rem` }}
         >
           {n.kind === "group" && n.children.length > 0 ? (
@@ -91,7 +91,7 @@ export function InventoryTreeList({
             </span>
             {unitTitle(n) !== n.name && <span className="shrink-0 truncate text-xs text-slate-400">{n.name}</span>}
             <span className="shrink-0 text-xs text-slate-500">{detail}</span>
-            {!n.active && <span className="shrink-0 rounded bg-slate-100 px-1 text-xs text-slate-500">Retired</span>}
+            {!n.active && <span className="shrink-0 rounded-sm bg-slate-100 px-1 text-xs text-slate-500">Retired</span>}
           </button>
           {gpsMissing(n, nodes) && (
             <button
@@ -99,7 +99,7 @@ export function InventoryTreeList({
               aria-label={`GPS missing for ${n.name}. Select it to place it on the map.`}
               title="No GPS location. Select it to place it on the map."
               onClick={() => onSelect(n.id)}
-              className="shrink-0 whitespace-nowrap rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200"
+              className="shrink-0 whitespace-nowrap rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200"
             >
               ⚑ GPS missing
             </button>
@@ -110,7 +110,7 @@ export function InventoryTreeList({
               aria-label={add.label}
               aria-expanded={panelOpen && panel?.step === add.step}
               onClick={() => open(n.id, add.step)}
-              className="shrink-0 whitespace-nowrap rounded border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+              className="shrink-0 whitespace-nowrap rounded-sm border border-slate-300 bg-white px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
             >
               {add.text}
             </button>
@@ -121,7 +121,7 @@ export function InventoryTreeList({
             title={`More actions for ${n.name}`}
             aria-expanded={panelOpen && panel?.step === "menu"}
             onClick={() => open(n.id, "menu")}
-            className="shrink-0 rounded border border-slate-200 bg-white px-1.5 leading-5 text-slate-500 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800"
+            className="shrink-0 rounded-sm border border-slate-200 bg-white px-1.5 leading-5 text-slate-500 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800"
           >
             ⋯
           </button>

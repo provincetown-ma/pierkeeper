@@ -95,13 +95,13 @@ export function RecordPermitPanel({
                 onKeyDown={(e) => { if (e.key === "Enter") void assignNumber(); }}
                 placeholder="Permit number"
                 aria-label="Assign permit number"
-                className="rounded border px-2 py-1 text-sm"
+                className="rounded-sm border px-2 py-1 text-sm"
                 style={{ borderColor: brand }}
               />
               <button
                 disabled={!numberDraft.trim()}
                 onClick={() => void assignNumber()}
-                className="rounded border px-2 py-1 text-sm text-white disabled:opacity-40"
+                className="rounded-sm border px-2 py-1 text-sm text-white disabled:opacity-40"
                 style={{ background: brand, borderColor: brand }}
               >
                 Assign #

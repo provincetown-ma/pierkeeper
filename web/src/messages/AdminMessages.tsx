@@ -99,7 +99,7 @@ function Conversations({ brand }: { brand: string }) {
           placeholder="Search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="min-w-[12rem] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+          className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
         />
         <select aria-label="Kind" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">
           <option value="">Permits and vessels</option>

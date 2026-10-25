@@ -489,13 +489,13 @@ export default function AdminPermitTypes() {
                   <div>
                     <div className="font-medium text-slate-800">
                       {p.name} <span className="text-slate-500">· {money(p.priceCents)} / {periodLabel(p.billingPeriod)}</span>
-                      {!p.active && <span className="ml-2 rounded bg-slate-200 px-2 py-0.5 text-xs text-slate-500">inactive</span>}
+                      {!p.active && <span className="ml-2 rounded-sm bg-slate-200 px-2 py-0.5 text-xs text-slate-500">inactive</span>}
                       {/* Only once the registry has loaded, so the badge never flickers. */}
                       {p.active && glCodes.some((c) => c.id === p.glCodeId) && !glCodeUsable(glCodes.find((c) => c.id === p.glCodeId)) && (
-                        <span className="ml-2 rounded bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Needs a GL code</span>
+                        <span className="ml-2 rounded-sm bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Needs a GL code</span>
                       )}
                       {p.spatialMode === "mooring" && (
-                        <span className="ml-2 rounded bg-sky-100 px-2 py-0.5 text-xs text-sky-700">Built-in · placed on the harbor map</span>
+                        <span className="ml-2 rounded-sm bg-sky-100 px-2 py-0.5 text-xs text-sky-700">Built-in · placed on the harbor map</span>
                       )}
                     </div>
                     <div className="text-xs text-slate-400">
@@ -695,11 +695,11 @@ export default function AdminPermitTypes() {
                 {draft.fields.map((f, i) => (
                   <div key={i} className="rounded-lg border border-slate-200 p-2 space-y-2">
                     <div className="flex gap-2 items-center">
-                      <input id={`pt-field-${i}-label`} className={`flex-1 min-w-0 rounded border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.label`])}`} placeholder="Field label (e.g. Slip number)" value={f.label} onChange={(e) => { fe.clearField(`field.${i}.label`); updField(i, { label: e.target.value }); }} />
-                      <select className="rounded border border-slate-300 px-2 py-1 text-sm" value={f.type} onChange={(e) => updField(i, { type: e.target.value as FieldType })}>
+                      <input id={`pt-field-${i}-label`} className={`flex-1 min-w-0 rounded-sm border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.label`])}`} placeholder="Field label (e.g. Slip number)" value={f.label} onChange={(e) => { fe.clearField(`field.${i}.label`); updField(i, { label: e.target.value }); }} />
+                      <select className="rounded-sm border border-slate-300 px-2 py-1 text-sm" value={f.type} onChange={(e) => updField(i, { type: e.target.value as FieldType })}>
                         {FIELD_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
                       </select>
-                      <select className="rounded border border-slate-300 px-2 py-1 text-xs" value={f.requirement} onChange={(e) => updField(i, { requirement: e.target.value as Requirement })}>{REQUIREMENT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                      <select className="rounded-sm border border-slate-300 px-2 py-1 text-xs" value={f.requirement} onChange={(e) => updField(i, { requirement: e.target.value as Requirement })}>{REQUIREMENT_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
                       <button type="button" onClick={() => moveField(i, -1)} className="text-slate-400 hover:text-slate-600 px-1">↑</button>
                       <button type="button" onClick={() => moveField(i, 1)} className="text-slate-400 hover:text-slate-600 px-1">↓</button>
                       <button type="button" onClick={() => removeField(i)} className="text-red-600 text-xs hover:underline">remove</button>
@@ -711,7 +711,7 @@ export default function AdminPermitTypes() {
                     {f.hmAssigned && <p className="text-xs text-slate-400">The harbormaster fills this when granting; applicants don't.</p>}
                     {f.type === "select" && (
                       <>
-                        <input id={`pt-field-${i}-options`} className={`w-full rounded border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`} placeholder="Options, comma-separated (e.g. Small, Medium, Large)" value={f.options.join(", ")} onChange={(e) => { fe.clearField(`field.${i}.options`); updField(i, { options: e.target.value.split(",").map((o) => o.replace(/^\s+/, "")) }); }} />
+                        <input id={`pt-field-${i}-options`} className={`w-full rounded-sm border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`} placeholder="Options, comma-separated (e.g. Small, Medium, Large)" value={f.options.join(", ")} onChange={(e) => { fe.clearField(`field.${i}.options`); updField(i, { options: e.target.value.split(",").map((o) => o.replace(/^\s+/, "")) }); }} />
                         <FieldError msg={fe.errors[`field.${i}.options`]} />
                       </>
                     )}

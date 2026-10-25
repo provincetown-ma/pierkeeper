@@ -16,7 +16,7 @@ type InsurancePolicyInput = components["schemas"]["InsurancePolicyInput"];
 
 function FromCertificateTag({ show }: { show: boolean }) {
   return show ? (
-    <span className="ml-2 rounded bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-700">From your certificate</span>
+    <span className="ml-2 rounded-sm bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-sky-700">From your certificate</span>
   ) : null;
 }
 

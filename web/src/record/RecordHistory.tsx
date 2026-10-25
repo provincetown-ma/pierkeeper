@@ -184,11 +184,11 @@ function EventItem({ a, viewerIsHolder, holderName }: { a: ActivityEntry; viewer
         <div className="text-sm font-medium text-slate-800">{a.summary}</div>
         {a.email ? (
           <div className="mt-0.5 max-w-xs">
-            <div className="text-xs text-slate-500 break-words">Sent to {a.email.recipientEmail}</div>
+            <div className="text-xs text-slate-500 wrap-break-word">Sent to {a.email.recipientEmail}</div>
             <EmailStatusTimeline rec={a.email} />
           </div>
         ) : (
-          a.detail && <div className="text-xs text-slate-500 break-words">{a.detail}</div>
+          a.detail && <div className="text-xs text-slate-500 wrap-break-word">{a.detail}</div>
         )}
         <div className="text-xs text-slate-400">
           {actorLabel(a, viewerIsHolder, holderName)} · {fmtDateTime(a.at)}

@@ -143,7 +143,7 @@ export function InventoryBrowser({
             <label key={d.key} className="text-sm text-slate-600">
               {d.label}{" "}
               <select
-                className="ml-1 rounded border px-2 py-1"
+                className="ml-1 rounded-sm border px-2 py-1"
                 value={raw[d.key] ?? ""}
                 onChange={(e) => setRaw((r) => ({ ...r, [d.key]: e.target.value }))}
               >

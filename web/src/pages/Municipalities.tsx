@@ -122,7 +122,7 @@ export default function Municipalities() {
         />
         <label className="block mb-4">
           <span className="block text-sm font-medium text-slate-700 mb-1">Brand color</span>
-          <input type="color" className="h-10 w-20 rounded border border-slate-300" value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} />
+          <input type="color" className="h-10 w-20 rounded-sm border border-slate-300" value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} />
         </label>
         <TextField
           label="First hostname (optional)"

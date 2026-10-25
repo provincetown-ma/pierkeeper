@@ -189,7 +189,7 @@ function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, onSignOu
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="true"
-        className="flex max-w-[12rem] items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-sky-50 hover:bg-white/10 xl:max-w-[16rem]"
+        className="flex max-w-48 items-center gap-2 rounded-md px-2 py-1 text-sm font-medium text-sky-50 hover:bg-white/10 xl:max-w-[16rem]"
       >
         <PersonAvatar name={name} photoUrl={photoUrl} brand={brand} size="sm" />
         <span className="truncate">{name}</span>

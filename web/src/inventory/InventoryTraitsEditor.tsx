@@ -126,7 +126,7 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
             <div className="flex flex-wrap items-center gap-2">
               <input
                 aria-label="Trait name"
-                className={`min-w-0 flex-1 rounded border px-2 py-1 ${fieldBorder(fe.errors[`trait.${r.uid}.label`])}`}
+                className={`min-w-0 flex-1 rounded-sm border px-2 py-1 ${fieldBorder(fe.errors[`trait.${r.uid}.label`])}`}
                 placeholder="Trait name (e.g. Level)"
                 value={r.label}
                 onChange={(e) => {
@@ -136,7 +136,7 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
               />
               <select
                 aria-label="Trait type"
-                className="rounded border border-slate-300 px-2 py-1"
+                className="rounded-sm border border-slate-300 px-2 py-1"
                 value={r.fieldType}
                 onChange={(e) => upd(i, { fieldType: e.target.value as FieldType })}
               >
@@ -168,7 +168,7 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
               <>
                 <input
                   aria-label="Choices"
-                  className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors[`trait.${r.uid}.options`])}`}
+                  className={`w-full rounded-sm border px-2 py-1 ${fieldBorder(fe.errors[`trait.${r.uid}.options`])}`}
                   placeholder="Choices, comma-separated (e.g. Ground, Middle, Top)"
                   value={r.options}
                   onChange={(e) => {

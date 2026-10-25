@@ -169,7 +169,7 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
   const handle = (source: DragSource, label: string, section: AdminSection) =>
     <button type="button" aria-label={`Move ${label}`} data-menu-handle={sourceKey(source)}
       aria-describedby={`admin-menu-help ${adminSectionDescription(section)}`} disabled={busy}
-      className="flex h-10 w-8 shrink-0 touch-none cursor-grab items-center justify-center rounded text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-600 active:cursor-grabbing"
+      className="flex h-10 w-8 shrink-0 touch-none cursor-grab items-center justify-center rounded-sm text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-sky-600 active:cursor-grabbing"
       onPointerDown={(event) => startDrag(event, source)} onKeyDown={(event) => keyboardMove(event, source)}>
       <svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor" aria-hidden="true">
         {[5, 10, 15].flatMap((y) => [5, 11].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />))}
@@ -220,12 +220,12 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
         <p id="admin-menu-help" className="mb-2 text-xs text-slate-600">Drag headings to move sections. Drag links between sections. Arrow keys also move items.</p>
         <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-wrap items-center gap-2">
           <SaveButton dirty={dirty} busy={busy} label="Save order" className="px-2 py-1 text-xs" />
-          <button type="button" disabled={busy} onClick={() => { setDraft(null); setAnnouncement(""); }} className="rounded px-2 py-1 text-xs text-slate-600 hover:bg-slate-200">Cancel</button>
+          <button type="button" disabled={busy} onClick={() => { setDraft(null); setAnnouncement(""); }} className="rounded-sm px-2 py-1 text-xs text-slate-600 hover:bg-slate-200">Cancel</button>
           <button type="button" disabled={busy || order.length === 0} onClick={() => { setDraft([]); setAnnouncement("Default menu order restored. Save to keep it."); }}
-            className="rounded px-2 py-1 text-xs text-slate-600 underline disabled:opacity-50">Restore default</button>
+            className="rounded-sm px-2 py-1 text-xs text-slate-600 underline disabled:opacity-50">Restore default</button>
         </form>
       </> : <button ref={arrangeButton} type="button" onClick={() => { setDraft([...saved]); setAnnouncement(""); }}
-        className="rounded px-3 py-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800">Arrange menu</button>}
+        className="rounded-sm px-3 py-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800">Arrange menu</button>}
     </footer>
   </div>;
 }

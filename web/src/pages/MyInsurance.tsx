@@ -119,7 +119,7 @@ export default function MyInsurance() {
                       <div className="font-medium text-slate-800 truncate">
                         {p.insuredName}{" "}
                         {expired && (
-                          <span className="ml-1 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700">
+                          <span className="ml-1 rounded-sm bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-700">
                             Expired
                           </span>
                         )}

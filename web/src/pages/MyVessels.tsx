@@ -115,7 +115,7 @@ export default function MyVessels() {
                       <div className="font-medium text-slate-800 truncate">
                         {v.name || "(unnamed)"}{" "}
                         {v.commercial && (
-                          <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700">
+                          <span className="ml-1 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700">
                             commercial
                           </span>
                         )}

@@ -63,9 +63,9 @@ export function PermitMapEditor({
   return (
     <div className="space-y-2">
       <div className="flex gap-2 text-xs">
-        <button type="button" onClick={() => editor.startDraw(MARKER)} className="rounded border px-2 py-1" style={{ color: brand, borderColor: brand }}>Drop marker</button>
-        <button type="button" onClick={() => editor.startDraw(ZONE)} className="rounded border px-2 py-1" style={{ color: brand, borderColor: brand }}>Draw zone</button>
-        <button type="button" onClick={clearArea} className="rounded border px-2 py-1 text-slate-500">Clear</button>
+        <button type="button" onClick={() => editor.startDraw(MARKER)} className="rounded-sm border px-2 py-1" style={{ color: brand, borderColor: brand }}>Drop marker</button>
+        <button type="button" onClick={() => editor.startDraw(ZONE)} className="rounded-sm border px-2 py-1" style={{ color: brand, borderColor: brand }}>Draw zone</button>
+        <button type="button" onClick={clearArea} className="rounded-sm border px-2 py-1 text-slate-500">Clear</button>
         <span className="text-slate-400 self-center">Drop a marker or draw a zone — the latest replaces the previous. Drag it to move it.</span>
       </div>
       {data ? (

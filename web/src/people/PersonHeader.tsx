@@ -29,7 +29,7 @@ export function PersonHeader({
   avatar?: ReactNode;
 }) {
   return (
-    <section className="rounded-xl border bg-white p-5 shadow-sm">
+    <section className="rounded-xl border bg-white p-5 shadow-xs">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-4">
           {avatar ?? <PersonAvatar name={name} photoUrl={null} brand={brand} size="md" />}

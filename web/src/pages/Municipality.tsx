@@ -192,7 +192,7 @@ export default function Municipality() {
           <div className="flex gap-4 items-end">
             <label className="block">
               <span className="block text-sm text-slate-600 mb-1">Brand color</span>
-              <input type="color" className="h-10 w-20 rounded border border-slate-300" value={color} onChange={(e) => setColor(e.target.value)} />
+              <input type="color" className="h-10 w-20 rounded-sm border border-slate-300" value={color} onChange={(e) => setColor(e.target.value)} />
             </label>
             <div className="flex-1">
               <TextField
@@ -230,7 +230,7 @@ export default function Municipality() {
               <li key={d.id} className="flex items-center justify-between px-3 py-2">
                 <span className="text-slate-800">
                   {d.hostname}
-                  {d.isPrimary && <span className="ml-2 text-xs rounded bg-slate-200 px-2 py-0.5 text-slate-600">primary</span>}
+                  {d.isPrimary && <span className="ml-2 text-xs rounded-sm bg-slate-200 px-2 py-0.5 text-slate-600">primary</span>}
                 </span>
                 <span className="flex gap-3 text-sm">
                   {!d.isPrimary && <button onClick={() => void makePrimary(d.id)} className="hover:underline" style={{ color: brand }}>Make primary</button>}

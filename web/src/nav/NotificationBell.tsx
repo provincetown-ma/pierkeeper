@@ -65,7 +65,7 @@ export function NotificationBell({ area, enabled, dark = false }: { area: "perso
           <path d="M13.7 21a2 2 0 0 1-3.4 0" />
         </svg>
         {count > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1 text-xs font-bold text-white" aria-hidden="true">
+          <span className="absolute -right-0.5 -top-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-xs font-bold text-white" aria-hidden="true">
             {count > 99 ? "99+" : count}
           </span>
         )}
@@ -107,7 +107,7 @@ function ItemLink({ it }: { it: ActionItem }) {
       <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${DOT[it.kind] ?? "bg-slate-400"}`} aria-hidden="true" />
       <span className="min-w-0">
         <span className="block text-sm font-medium text-slate-800">{it.title}</span>
-        {it.detail && <span className="block text-xs text-slate-500 break-words">{it.detail}</span>}
+        {it.detail && <span className="block text-xs text-slate-500 wrap-break-word">{it.detail}</span>}
       </span>
     </Link>
   );

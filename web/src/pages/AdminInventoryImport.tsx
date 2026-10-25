@@ -31,7 +31,7 @@ import {
 // TraitRow is one trait of the mapping, as the admin types it.
 type TraitRow = { label: string; fieldType: ImportFieldType; kind: "column" | "choices"; col: number; choices: string };
 
-const input = "w-full rounded border border-slate-300 px-2 py-1";
+const input = "w-full rounded-sm border border-slate-300 px-2 py-1";
 const SAMPLE = 5;
 const MAX_LINES = 50; // the most lines shown in one problems list
 const PERSONAL = "This column may hold personal details. Only map place information.";
@@ -380,7 +380,7 @@ export default function AdminInventoryImport() {
                   <label className="block">
                     <span className="block text-slate-600 mb-1">Link of the new inventory</span>
                     <input
-                      className={slugError ? "w-full rounded border border-red-500 px-2 py-1" : input}
+                      className={slugError ? "w-full rounded-sm border border-red-500 px-2 py-1" : input}
                       placeholder="kayak-racks"
                       value={rootSlug}
                       onChange={(e) => {
@@ -428,7 +428,7 @@ export default function AdminInventoryImport() {
               {traits.length === 0 && <p className="text-xs text-slate-500">No traits. Add one to sort the units, for example a level on a rack.</p>}
               <ul aria-label="Trait mapping" className="space-y-2">
                 {traits.map((t, i) => (
-                  <li key={i} className="grid gap-2 rounded border border-slate-200 p-2 sm:grid-cols-2">
+                  <li key={i} className="grid gap-2 rounded-sm border border-slate-200 p-2 sm:grid-cols-2">
                     <div>
                       <label className="block">
                         <span className="block text-slate-600 mb-1">Trait name</span>

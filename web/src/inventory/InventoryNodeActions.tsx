@@ -313,7 +313,7 @@ export function InventoryNodeActions({
     duplicate: `Duplicate ${node.name}`,
     move: `Move ${node.name}`,
   };
-  const input = "w-full rounded border px-2 py-1";
+  const input = "w-full rounded-sm border px-2 py-1";
   const plain = `${input} border-slate-300`;
   let fields: ReactNode = null;
   let submitLabel = step === "move" ? "Move" : step === "duplicate" ? "Duplicate" : "Add";
@@ -490,7 +490,7 @@ export function InventoryNodeActions({
                   {rows.length > 1 ? (
                     <button
                       type="button"
-                      className="h-8 w-5 rounded text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      className="h-8 w-5 rounded-sm text-slate-400 hover:bg-red-50 hover:text-red-600"
                       aria-label={`Remove row ${i + 1}`}
                       title={`Remove row ${i + 1}`}
                       onClick={() => { fe.clearAll(); setRows((cur) => chainCodes(cur.filter((_, j) => j !== i))); }}

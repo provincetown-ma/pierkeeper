@@ -53,7 +53,7 @@ export function RecordsRegistry({
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search permit #, application #, person, type…"
           aria-label="Search permits"
-          className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-400 focus:outline-none"
+          className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-slate-400 focus:outline-hidden"
         />
         <div className="flex flex-wrap items-center gap-2">
           {RECORD_FILTERS.map((f) => (

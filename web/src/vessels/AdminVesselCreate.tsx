@@ -93,7 +93,7 @@ export default function AdminVesselCreate() {
           <section className="rounded-xl border bg-white p-5 flex items-center justify-between gap-3" aria-label="Selected customer">
             <div className="min-w-0 text-sm">
               <p className="text-slate-500">Customer</p>
-              <p className="font-medium text-slate-800 break-words">{customer.displayName || customer.email}</p>
+              <p className="font-medium text-slate-800 wrap-break-word">{customer.displayName || customer.email}</p>
               {customer.displayName && <p className="text-slate-500 break-all">{customer.email}</p>}
             </div>
             <Button variant="secondary" disabled={saving} onClick={() => { setCustomer(null); setPolicies(null); }}>Change customer</Button>

@@ -55,7 +55,7 @@ export default function AdminVessels() {
           placeholder="Search by boat, owner or registration"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          className="w-full rounded-lg border px-3 py-2 outline-none focus:ring-2 focus:ring-slate-400"
+          className="w-full rounded-lg border px-3 py-2 outline-hidden focus:ring-2 focus:ring-slate-400"
         />
         {vessels === null ? (
           <p className="text-sm text-slate-400">Loading…</p>

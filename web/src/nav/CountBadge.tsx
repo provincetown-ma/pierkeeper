@@ -4,7 +4,7 @@ export function CountBadge({ count, label }: { count: number; label: string }) {
   return (
     <span
       aria-label={`${count > 999 ? "More than 999" : count} ${label}`}
-      className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-bold text-white"
+      className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-xs font-bold text-white"
     >
       {count > 999 ? "999+" : count}
     </span>

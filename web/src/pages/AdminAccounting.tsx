@@ -166,19 +166,19 @@ function EarnedPanel() {
         </div>
         <label className="text-sm text-slate-600">
           From
-          <input type="date" className="ml-2 rounded border border-slate-300 px-2 py-1" value={range.from} max={range.to}
+          <input type="date" className="ml-2 rounded-sm border border-slate-300 px-2 py-1" value={range.from} max={range.to}
             onChange={(e) => setRange({ ...range, from: e.target.value })} />
         </label>
         <label className="text-sm text-slate-600">
           To
-          <input type="date" className="ml-2 rounded border border-slate-300 px-2 py-1" value={range.to} min={range.from}
+          <input type="date" className="ml-2 rounded-sm border border-slate-300 px-2 py-1" value={range.to} min={range.from}
             onChange={(e) => setRange({ ...range, to: e.target.value })} />
         </label>
         <button
           type="button"
           disabled={!report}
           onClick={() => report && download(`earned-${report.from}-to-${report.to}.csv`, earnedCsv(report))}
-          className="ml-auto rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="ml-auto rounded-sm border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           Download CSV
         </button>
@@ -240,8 +240,8 @@ function EarnedPanel() {
                     </td>
                     <td className={cell}>
                       {l.description}
-                      {refund && <span className="ml-2 rounded bg-rose-100 px-1.5 py-0.5 text-xs text-rose-800">Refund</span>}
-                      {l.clearing && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Clearing</span>}
+                      {refund && <span className="ml-2 rounded-sm bg-rose-100 px-1.5 py-0.5 text-xs text-rose-800">Refund</span>}
+                      {l.clearing && <span className="ml-2 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Clearing</span>}
                     </td>
                     <td className={`${cell} font-mono`}>{l.glCode}</td>
                     <td className={cell}><InvoiceLink l={l} /></td>
@@ -284,7 +284,7 @@ function OwedPanel() {
         <button
           type="button"
           onClick={() => download(`owed-${isoDay(new Date(report.asOf))}.csv`, owedCsv(report))}
-          className="ml-auto rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+          className="ml-auto rounded-sm border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
         >
           Download CSV
         </button>

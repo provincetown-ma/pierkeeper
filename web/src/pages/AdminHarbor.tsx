@@ -560,7 +560,7 @@ export default function AdminHarbor() {
 
       <aside className="w-80 max-w-[40vw] h-full overflow-y-auto bg-white border-l p-4 space-y-4 text-sm">
         <h1 className="text-lg font-bold" style={{ color: brand }}>Manage harbor</h1>
-        {hint && <div className="rounded bg-slate-100 px-2 py-1 text-slate-600">{hint}</div>}
+        {hint && <div className="rounded-sm bg-slate-100 px-2 py-1 text-slate-600">{hint}</div>}
 
         {/* ── Pinned "Editing …" panel: the ONE place any existing feature is edited.
             Always names the exact feature (color-coded type chip + its name) so it's clear
@@ -576,7 +576,7 @@ export default function AdminHarbor() {
             </div>
             <label className="block text-xs font-medium text-slate-600">{editingMooring ? "Label" : "Name"}
               <input
-                className="w-full border rounded px-2 py-1 mt-0.5 font-normal text-slate-800"
+                className="w-full border rounded-sm px-2 py-1 mt-0.5 font-normal text-slate-800"
                 value={editingMooring ? mooringEdit.label : editName}
                 onChange={(e) => editingMooring ? setMooringEdit({ ...mooringEdit, label: e.target.value }) : setEditName(e.target.value)}
               />
@@ -585,7 +585,7 @@ export default function AdminHarbor() {
             {editingMooring && (
               <>
                 <label className="block text-xs font-medium text-slate-600">Status
-                  <select className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.status}
+                  <select className="w-full border rounded-sm px-2 py-1 mt-0.5 font-normal" value={mooringEdit.status}
                     onChange={(e) => setMooringEdit({ ...mooringEdit, status: e.target.value })}>
                     {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
@@ -607,7 +607,7 @@ export default function AdminHarbor() {
                   )}
                 </div>
                 <label className="block text-xs font-medium text-slate-600">Reserved radius ({depthUnit}, optional)
-                  <input className="w-full border rounded px-2 py-1 mt-0.5 font-normal" value={mooringEdit.reservedRadiusM}
+                  <input className="w-full border rounded-sm px-2 py-1 mt-0.5 font-normal" value={mooringEdit.reservedRadiusM}
                     onChange={(e) => setMooringEdit({ ...mooringEdit, reservedRadiusM: e.target.value })} />
                 </label>
               </>
@@ -620,7 +620,7 @@ export default function AdminHarbor() {
                   : "Drag a vertex, pull an orange midpoint to add a point, right-click a vertex to remove it — or paste the boundary here (one lat, lng per line):"}
               </div>
               <textarea
-                className={`w-full border rounded px-2 py-1 font-mono text-xs ${editingMooring ? "h-12" : "h-28"}`}
+                className={`w-full border rounded-sm px-2 py-1 font-mono text-xs ${editingMooring ? "h-12" : "h-28"}`}
                 value={editor.coordText}
                 onChange={(e) => editor.setCoordText(e.target.value)}
                 spellCheck={false}
@@ -640,7 +640,7 @@ export default function AdminHarbor() {
           <div className="space-y-3">
             <div className="font-medium text-slate-700">Add to the map</div>
             <div className="space-y-1.5">
-              <input className="w-full border rounded px-2 py-1.5" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
+              <input className="w-full border rounded-sm px-2 py-1.5" placeholder="New harbor name (e.g. West Neck)" value={newHarborName} onChange={(e) => setNewHarborName(e.target.value)} />
               <Button size="sm" onClick={startNewHarbor} className="text-xs">Draw harbor</Button>
             </div>
             <div>
@@ -648,7 +648,7 @@ export default function AdminHarbor() {
               <div className="grid grid-cols-3 gap-1.5">
                 {(["restricted", "mooring-field", "mooring"] as Target[]).map((t) => (
                   <button key={t} onClick={() => chooseTarget(t)}
-                    className="rounded border px-1.5 py-1.5 text-xs leading-tight"
+                    className="rounded-sm border px-1.5 py-1.5 text-xs leading-tight"
                     style={active === t ? { background: brand, color: "#fff", borderColor: brand } : {}}>
                     {t === "mooring-field" ? "Mooring field" : t === "restricted" ? "Restricted" : "Mooring"}
                   </button>
@@ -663,7 +663,7 @@ export default function AdminHarbor() {
                 <label className="block mt-2 text-xs text-slate-600">
                   {active === "mooring" ? "Mooring number (the next one you place)" : "Name (the next one you draw)"}
                   <input
-                    className="w-full border rounded px-2 py-1 mt-0.5"
+                    className="w-full border rounded-sm px-2 py-1 mt-0.5"
                     value={effectiveDrawName}
                     onChange={(e) => setDrawNameOverride(e.target.value)}
                   />
@@ -676,25 +676,25 @@ export default function AdminHarbor() {
               <div className="border-t pt-3 space-y-1">
                 <div className="font-medium text-slate-700 mb-1">New mooring details</div>
                 <label className="block mb-1">Status
-                  <select className="w-full border rounded px-2 py-1" value={mooringOpts.status}
+                  <select className="w-full border rounded-sm px-2 py-1" value={mooringOpts.status}
                     onChange={(e) => setMooringOpts({ ...mooringOpts, status: e.target.value })}>
                     {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
                 </label>
                 <label className="block mb-1">Owner
-                  <select className="w-full border rounded px-2 py-1" value={mooringOpts.ownerUserId}
+                  <select className="w-full border rounded-sm px-2 py-1" value={mooringOpts.ownerUserId}
                     onChange={(e) => setMooringOpts({ ...mooringOpts, ownerUserId: e.target.value })}>
                     <option value="">— none —</option>
                     {users.map((u) => <option key={u.id} value={u.id}>{u.displayName || u.email}</option>)}
                   </select>
                 </label>
                 <label className="block">Reserved radius ({depthUnit}, optional)
-                  <input className="w-full border rounded px-2 py-1" value={mooringOpts.reservedRadiusM}
+                  <input className="w-full border rounded-sm px-2 py-1" value={mooringOpts.reservedRadiusM}
                     onChange={(e) => setMooringOpts({ ...mooringOpts, reservedRadiusM: e.target.value })} />
                 </label>
                 <div className="mt-2 flex gap-1 items-end">
-                  <label className="flex-1">Lat<input className="w-full border rounded px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
-                  <label className="flex-1">Lng<input className="w-full border rounded px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
+                  <label className="flex-1">Lat<input className="w-full border rounded-sm px-1 py-1" value={latlng.lat} onChange={(e) => setLatLng({ ...latlng, lat: e.target.value })} /></label>
+                  <label className="flex-1">Lng<input className="w-full border rounded-sm px-1 py-1" value={latlng.lng} onChange={(e) => setLatLng({ ...latlng, lng: e.target.value })} /></label>
                   <Button size="sm" onClick={() => void addMooringByLatLng()} className="text-xs">Add</Button>
                 </div>
               </div>
@@ -756,20 +756,20 @@ export default function AdminHarbor() {
               />
             </label>
             <label className="block text-xs text-slate-600">Survey name
-              <input className="w-full border rounded px-2 py-1 mt-0.5" value={surveyName} onChange={(e) => setSurveyName(e.target.value)} />
+              <input className="w-full border rounded-sm px-2 py-1 mt-0.5" value={surveyName} onChange={(e) => setSurveyName(e.target.value)} />
             </label>
             <label className="block text-xs text-slate-600">Low-water offset (m, MLLW in survey datum)
               <input
                 type="number"
                 step="any"
-                className="w-full border rounded px-2 py-1 mt-0.5"
+                className="w-full border rounded-sm px-2 py-1 mt-0.5"
                 value={lowWaterOffsetM}
                 onChange={(e) => setLowWaterOffsetM(e.target.value)}
               />
               <span className="block text-[11px] text-slate-400 mt-0.5">From NOAA VDatum for your harbor — e.g. Provincetown ≈ −1.45</span>
             </label>
             <label className="block text-xs text-slate-600">Vertical datum
-              <input className="w-full border rounded px-2 py-1 mt-0.5" value={verticalDatum} onChange={(e) => setVerticalDatum(e.target.value)} />
+              <input className="w-full border rounded-sm px-2 py-1 mt-0.5" value={verticalDatum} onChange={(e) => setVerticalDatum(e.target.value)} />
             </label>
             <Button size="sm" onClick={() => void uploadSurvey()} disabled={uploading} className="text-xs">
               {uploading ? "Uploading…" : survey ? "Replace survey" : "Upload"}
@@ -799,7 +799,7 @@ export default function AdminHarbor() {
                 />
               </label>
               <label className="block text-xs text-slate-600">Name
-                <input className="w-full border rounded px-2 py-1 mt-0.5" value={sonarName} onChange={(e) => setSonarName(e.target.value)} />
+                <input className="w-full border rounded-sm px-2 py-1 mt-0.5" value={sonarName} onChange={(e) => setSonarName(e.target.value)} />
               </label>
               <Button size="sm" onClick={() => void uploadSonar()} disabled={sonarUploading || sonarJob !== null} className="text-xs">
                 {sonarUploading ? "Uploading…" : sonarJob ? "Ingesting…" : sonar ? "Replace sonar" : "Upload sonar"}
@@ -811,7 +811,7 @@ export default function AdminHarbor() {
                     : sonarJob.windowsTotal > 0
                       ? `Ingesting tiles — ${sonarJob.windowsDone} of ${sonarJob.windowsTotal} windows`
                       : "Ingesting tiles…"}
-                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded bg-slate-200">
+                  <div className="mt-1 h-1.5 w-full overflow-hidden rounded-sm bg-slate-200">
                     <div
                       className="h-full bg-sky-500 transition-[width]"
                       style={{ width: `${sonarJob.windowsTotal > 0 ? Math.round((sonarJob.windowsDone / sonarJob.windowsTotal) * 100) : 5}%` }}
@@ -847,7 +847,7 @@ export default function AdminHarbor() {
               type="number"
               min={0}
               step={0.5}
-              className="w-full border rounded px-2 py-1 mt-0.5"
+              className="w-full border rounded-sm px-2 py-1 mt-0.5"
               value={swingAllowance}
               onChange={(e) => setSwingAllowance(e.target.value)}
             />
@@ -855,7 +855,7 @@ export default function AdminHarbor() {
           </label>
           <label className="block text-xs text-slate-600">Measurement units
             <select
-              className="w-full border rounded px-2 py-1 mt-0.5"
+              className="w-full border rounded-sm px-2 py-1 mt-0.5"
               value={depthUnit}
               onChange={(e) => setDepthUnit(e.target.value === "m" ? "m" : "ft")}
             >
@@ -869,7 +869,7 @@ export default function AdminHarbor() {
               type="number"
               min={0}
               step={0.1}
-              className="w-full border rounded px-2 py-1 mt-0.5"
+              className="w-full border rounded-sm px-2 py-1 mt-0.5"
               value={keelClearance}
               onChange={(e) => setKeelClearance(e.target.value)}
             />

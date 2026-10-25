@@ -77,7 +77,7 @@ export function Inbox() {
             placeholder="Search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="min-w-[12rem] flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+            className="min-w-48 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
           />
           {options.vessels.size > 0 && (
             <select aria-label="Vessel" value={vessel} onChange={(e) => setVessel(e.target.value)} className="rounded-lg border border-slate-300 px-2 py-1.5 text-sm">

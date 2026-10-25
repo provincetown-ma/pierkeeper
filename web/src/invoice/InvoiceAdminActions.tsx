@@ -75,7 +75,7 @@ export function InvoiceAdminActions({ invoice, onChange }: { invoice: Invoice; o
         {invoice.status === "open" && (
           <>
             <select
-              className="rounded border border-slate-300 px-2 py-1"
+              className="rounded-sm border border-slate-300 px-2 py-1"
               value={method}
               onChange={(e) => setMethod(e.target.value as typeof method)}
               aria-label={`Payment method for ${invoice.reference}`}
@@ -85,7 +85,7 @@ export function InvoiceAdminActions({ invoice, onChange }: { invoice: Invoice; o
               <option value="other">Other</option>
             </select>
             <input
-              className="rounded border border-slate-300 px-2 py-1 w-32"
+              className="rounded-sm border border-slate-300 px-2 py-1 w-32"
               placeholder={`${money(invoice.balanceCents)} (all)`}
               inputMode="decimal"
               value={partDollars}
@@ -93,7 +93,7 @@ export function InvoiceAdminActions({ invoice, onChange }: { invoice: Invoice; o
               aria-label={`Amount paid for ${invoice.reference} (blank for the whole balance)`}
             />
             <input
-              className="rounded border border-slate-300 px-2 py-1 w-28"
+              className="rounded-sm border border-slate-300 px-2 py-1 w-28"
               placeholder="Reference"
               value={reference}
               onChange={(e) => setReference(e.target.value)}

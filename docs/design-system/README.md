@@ -58,6 +58,10 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 
 - Radii: `radius-lg` (8px) for buttons, inputs, notices and menus; `radius-xl` (12px) for cards; `radius-full` for badges and pills; `radius-md` (6px) for nav links.
 - Borders do most of the work. Cards are a 1px `border-default` hairline on white. Shadows are rare: `shadow-sm` on a RecordCard and a FormStep, `shadow-md` on RecordCard hover, `shadow-lg` on flashes, `shadow-xl` on the sign-in card.
+- Tailwind 4 renamed the small shadows and radii, so two token names differ from the class
+  that carries them: token `shadow-sm` is the class `shadow-xs`, and token `shadow-md` is the
+  class `shadow-sm`. The radius tokens match the Tailwind 4 classes (`radius-sm` 4px is
+  `rounded-sm`, which Tailwind 3 called `rounded`).
 - Gradients appear in the app icon and both navigation bars. Do not add others.
 
 ### States and feedback

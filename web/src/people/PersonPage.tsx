@@ -342,11 +342,11 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                     />
                     <label>
                       <span className="block">Issued from</span>
-                      <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setInvoiceYear(""); }} className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" />
+                      <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setInvoiceYear(""); }} className="rounded-sm border border-slate-300 px-2 py-1 text-sm text-slate-800" />
                     </label>
                     <label>
                       <span className="block">to</span>
-                      <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setInvoiceYear(""); }} className="rounded border border-slate-300 px-2 py-1 text-sm text-slate-800" />
+                      <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setInvoiceYear(""); }} className="rounded-sm border border-slate-300 px-2 py-1 text-sm text-slate-800" />
                     </label>
                     {(from || to) && (
                       <button type="button" className="pb-1 underline" onClick={() => { setFrom(""); setTo(""); setInvoiceYear(""); }}>
@@ -491,7 +491,7 @@ function YearField({ label, value, onChange }: { label: string; value: string; o
         placeholder="YYYY"
         value={value}
         onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 4))}
-        className="w-20 rounded border border-slate-300 px-2 py-1 text-sm text-slate-800"
+        className="w-20 rounded-sm border border-slate-300 px-2 py-1 text-sm text-slate-800"
       />
     </label>
   );

@@ -36,7 +36,7 @@ export function ProductQuantityList({
               </span>
             </button>
             <span className="flex items-center gap-1">
-              <button type="button" className="h-8 w-8 rounded border text-lg disabled:opacity-40" disabled={n === 0} onClick={() => onChange(p.id, -1)} aria-label={`One less ${p.name}`}>
+              <button type="button" className="h-8 w-8 rounded-sm border text-lg disabled:opacity-40" disabled={n === 0} onClick={() => onChange(p.id, -1)} aria-label={`One less ${p.name}`}>
                 −
               </button>
               {/* The quantity can be typed (a box of 40 bags) as well as stepped. */}
@@ -44,14 +44,14 @@ export function ProductQuantityList({
                 type="text"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                className="h-8 w-12 rounded border border-slate-300 text-center tabular-nums"
+                className="h-8 w-12 rounded-sm border border-slate-300 text-center tabular-nums"
                 value={n === 0 ? "" : String(n)}
                 placeholder="0"
                 onFocus={(e) => e.currentTarget.select()}
                 onChange={(e) => onSet(p.id, e.target.value)}
                 aria-label={`${p.name} quantity`}
               />
-              <button type="button" className="h-8 w-8 rounded border text-lg" onClick={() => onChange(p.id, 1)} aria-label={`One more ${p.name}`}>
+              <button type="button" className="h-8 w-8 rounded-sm border text-lg" onClick={() => onChange(p.id, 1)} aria-label={`One more ${p.name}`}>
                 +
               </button>
             </span>

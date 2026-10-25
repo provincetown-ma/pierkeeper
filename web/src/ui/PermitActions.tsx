@@ -57,7 +57,7 @@ export function PermitActions({
     setBusy(false);
   }
 
-  const btn = "rounded border bg-white px-2 py-1 text-sm";
+  const btn = "rounded-sm border bg-white px-2 py-1 text-sm";
   return (
     <>
       {canRefund && (

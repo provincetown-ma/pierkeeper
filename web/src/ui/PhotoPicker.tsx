@@ -47,7 +47,7 @@ export function PhotoPicker({
         title={label}
         disabled={busy}
         onClick={() => input.current?.click()}
-        className={`absolute bottom-0 right-0 ${iconSize} grid place-items-center rounded-full bg-white/90 text-slate-700 shadow ring-1 ring-slate-200 hover:bg-white disabled:opacity-60`}
+        className={`absolute bottom-0 right-0 ${iconSize} grid place-items-center rounded-full bg-white/90 text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-white disabled:opacity-60`}
       >
         {busy ? (
           <span className="text-[10px]">…</span>

@@ -106,7 +106,7 @@ export function InvoicesView({ brand }: { brand: string }) {
         <h2 className="font-semibold text-slate-800">Invoices</h2>
         <div className="flex items-center gap-2">
           <select
-            className="rounded border border-slate-300 px-2 py-1 text-sm"
+            className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
             value={filter}
             onChange={(e) => setFilter(e.target.value as typeof filter)}
             aria-label="Filter invoices by status"
@@ -145,7 +145,7 @@ export function InvoicesView({ brand }: { brand: string }) {
             <label className="block text-sm">
               <span className="block text-slate-600 mb-1">Boater</span>
               <select
-                className="w-full rounded border border-slate-300 px-2 py-1.5"
+                className="w-full rounded-sm border border-slate-300 px-2 py-1.5"
                 value={holderId}
                 onChange={(e) => setHolderId(e.target.value)}
                 aria-label="Boater to invoice"
@@ -161,7 +161,7 @@ export function InvoicesView({ brand }: { brand: string }) {
             <label className="block text-sm">
               <span className="block text-slate-600 mb-1">Memo (optional)</span>
               <input
-                className="w-full rounded border border-slate-300 px-2 py-1.5"
+                className="w-full rounded-sm border border-slate-300 px-2 py-1.5"
                 value={memo}
                 onChange={(e) => setMemo(e.target.value)}
                 placeholder="Dock repair"
@@ -171,14 +171,14 @@ export function InvoicesView({ brand }: { brand: string }) {
           {lines.map((l, i) => (
             <div key={i} className="grid grid-cols-[1fr_7rem_14rem_auto] gap-2 items-start">
               <input
-                className="rounded border border-slate-300 px-2 py-1.5 text-sm"
+                className="rounded-sm border border-slate-300 px-2 py-1.5 text-sm"
                 placeholder="Line description"
                 aria-label={`Line ${i + 1} description`}
                 value={l.description}
                 onChange={(e) => setLines((prev) => prev.map((x, j) => (j === i ? { ...x, description: e.target.value } : x)))}
               />
               <input
-                className="rounded border border-slate-300 px-2 py-1.5 text-sm"
+                className="rounded-sm border border-slate-300 px-2 py-1.5 text-sm"
                 placeholder="$"
                 inputMode="decimal"
                 aria-label={`Line ${i + 1} amount`}
@@ -206,7 +206,7 @@ export function InvoicesView({ brand }: { brand: string }) {
             <label className="block text-sm">
               <span className="block text-slate-600 mb-1">Note in the email (optional)</span>
               <textarea
-                className="w-full rounded border border-slate-300 px-2 py-1.5"
+                className="w-full rounded-sm border border-slate-300 px-2 py-1.5"
                 rows={2}
                 maxLength={2000}
                 value={note}

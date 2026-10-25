@@ -133,9 +133,9 @@ export function InventoryNodePanel({
       </nav>
 
       <div className="flex flex-wrap gap-2 text-xs">
-        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-600">{isUnit ? "Unit" : "Group"}</span>
+        <span className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-slate-600">{isUnit ? "Unit" : "Group"}</span>
         {retired && (
-          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-slate-500">
+          <span className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-slate-500">
             {node.active ? "Retired with a group above it" : "Retired"}
           </span>
         )}
@@ -163,7 +163,7 @@ export function InventoryNodePanel({
           <span className="block text-slate-600 mb-1">Name</span>
           <input
             id="inv-node-name"
-            className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.name)}`}
+            className={`w-full rounded-sm border px-2 py-1 ${fieldBorder(fe.errors.name)}`}
             value={name}
             onChange={(e) => {
               fe.clearField("name");
@@ -178,7 +178,7 @@ export function InventoryNodePanel({
               <span className="block text-slate-600 mb-1">Link</span>
               <input
                 id="inv-node-slug"
-                className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.slug)}`}
+                className={`w-full rounded-sm border px-2 py-1 ${fieldBorder(fe.errors.slug)}`}
                 value={slug}
                 placeholder="kayak-racks"
                 onChange={(e) => {
@@ -196,7 +196,7 @@ export function InventoryNodePanel({
             <span className="block text-slate-600 mb-1">Code</span>
             <input
               id="inv-node-code"
-              className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.code)}`}
+              className={`w-full rounded-sm border px-2 py-1 ${fieldBorder(fe.errors.code)}`}
               value={code}
               placeholder="The town's code, for example 097"
               onChange={(e) => {
@@ -289,7 +289,7 @@ function PublicPageLink({ slug, brand }: { slug: string; brand: string }) {
           {path}
         </a>
       </span>
-      <button type="button" className="rounded border px-1.5 py-0.5 text-slate-600 hover:bg-slate-50" onClick={() => void copy()}>
+      <button type="button" className="rounded-sm border px-1.5 py-0.5 text-slate-600 hover:bg-slate-50" onClick={() => void copy()}>
         Copy
       </button>
     </p>

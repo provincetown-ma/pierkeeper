@@ -308,7 +308,7 @@ function WaitlistView({
                 <button
                   onClick={() => void onOfferNext(pt.id)}
                   disabled={entries.length === 0}
-                  className="rounded px-3 py-1.5 text-sm text-white disabled:opacity-40"
+                  className="rounded-sm px-3 py-1.5 text-sm text-white disabled:opacity-40"
                   style={{ background: brand }}
                 >
                   Offer to next
@@ -390,7 +390,7 @@ function RecordActions({
   const revocable = r.statusKind === "permit" && r.status === "active" && !!r.permitId;
   if (decisions.length === 0 && !pendingNumber && !revocable) return null;
 
-  const btn = "rounded border bg-white px-2 py-1 text-sm hover:bg-slate-50";
+  const btn = "rounded-sm border bg-white px-2 py-1 text-sm hover:bg-slate-50";
   const numberInput = (onGo: () => void, label: string) => (
     <>
       <input
@@ -400,7 +400,7 @@ function RecordActions({
         onKeyDown={(e) => { if (e.key === "Enter" && draft.trim()) onGo(); }}
         placeholder={mooring ? "Permit number (e.g. M-2026-014)" : "Permit number"}
         aria-label={label}
-        className="rounded border px-2 py-1 text-sm"
+        className="rounded-sm border px-2 py-1 text-sm"
         style={{ borderColor: brand }}
       />
     </>
@@ -411,7 +411,7 @@ function RecordActions({
     return (
       <>
         {numberInput(go, "Permit number")}
-        <button disabled={!draft.trim()} onClick={go} className="rounded border px-2 py-1 text-sm text-white disabled:opacity-40" style={{ background: brand, borderColor: brand }}>
+        <button disabled={!draft.trim()} onClick={go} className="rounded-sm border px-2 py-1 text-sm text-white disabled:opacity-40" style={{ background: brand, borderColor: brand }}>
           Grant
         </button>
         <button onClick={() => { setGranting(false); setDraft(""); }} className="text-sm text-slate-400 hover:text-slate-600">
@@ -438,7 +438,7 @@ function RecordActions({
           <button
             disabled={!draft.trim()}
             onClick={() => void onAssign(r.permitId as string, draft.trim())}
-            className="rounded border px-2 py-1 text-sm text-white disabled:opacity-40"
+            className="rounded-sm border px-2 py-1 text-sm text-white disabled:opacity-40"
             style={{ background: brand, borderColor: brand }}
           >
             Assign #
@@ -470,7 +470,7 @@ function ChargesView({ brand }: { brand: string }) {
     <section>
       <div className="mb-3 flex items-center justify-end">
         <select
-          className="rounded border border-slate-300 px-2 py-1 text-sm"
+          className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
           value={filter}
           onChange={(e) => setFilter(e.target.value as "" | "owed" | "paid" | "void")}
           aria-label="Filter charges by status"
@@ -552,7 +552,7 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
           <label className="block">
             <span className="block text-xs text-slate-500 mb-1">Method</span>
             <select
-              className="rounded border border-slate-300 px-2 py-1 text-sm"
+              className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
               value={method}
               onChange={(e) => setMethod(e.target.value as "cash" | "check" | "other")}
             >
@@ -564,7 +564,7 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
           <label className="block">
             <span className="block text-xs text-slate-500 mb-1">Reference (optional)</span>
             <input
-              className="rounded border border-slate-300 px-2 py-1 text-sm"
+              className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
               value={reference}
               onChange={(e) => setReference(e.target.value)}
               placeholder="check #, receipt…"
@@ -573,7 +573,7 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
           <button
             onClick={() => void record()}
             disabled={busy}
-            className="rounded px-3 py-1.5 text-sm text-white disabled:opacity-50"
+            className="rounded-sm px-3 py-1.5 text-sm text-white disabled:opacity-50"
             style={{ background: brand }}
           >
             Record
@@ -581,7 +581,7 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
           <button
             onClick={() => void voidCharge()}
             disabled={busy}
-            className="rounded border px-3 py-1.5 text-sm text-red-600 border-red-300 hover:bg-red-50 disabled:opacity-50"
+            className="rounded-sm border px-3 py-1.5 text-sm text-red-600 border-red-300 hover:bg-red-50 disabled:opacity-50"
           >
             Void
           </button>

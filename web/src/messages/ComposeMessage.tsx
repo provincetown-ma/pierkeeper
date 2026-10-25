@@ -140,7 +140,7 @@ export default function ComposeMessage() {
                 />
                 <span>
                   {c.label}
-                  {!c.available && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs">Not set up yet</span>}
+                  {!c.available && <span className="ml-2 rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs">Not set up yet</span>}
                   <span className="block text-xs text-slate-500">{c.description}</span>
                 </span>
               </label>
@@ -158,7 +158,7 @@ export default function ComposeMessage() {
           <label className="block text-sm font-medium text-slate-700" htmlFor="msg-subject">Subject</label>
           <input
             id="msg-subject"
-            className={`mt-1 w-full rounded border px-3 py-2 ${fieldBorder(fe.errors.subject)}`}
+            className={`mt-1 w-full rounded-sm border px-3 py-2 ${fieldBorder(fe.errors.subject)}`}
             maxLength={200}
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
@@ -169,7 +169,7 @@ export default function ComposeMessage() {
           <textarea
             id="msg-body"
             rows={8}
-            className={`mt-1 w-full rounded border px-3 py-2 ${fieldBorder(fe.errors.body)}`}
+            className={`mt-1 w-full rounded-sm border px-3 py-2 ${fieldBorder(fe.errors.body)}`}
             maxLength={10000}
             value={body}
             onChange={(e) => setBody(e.target.value)}

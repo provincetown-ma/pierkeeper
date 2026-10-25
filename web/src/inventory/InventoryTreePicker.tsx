@@ -92,7 +92,7 @@ export function InventoryTreePicker({
             </span>
           </label>
           <span className="text-xs text-slate-500">{detail}</span>
-          {!n.active && <span className="rounded bg-slate-100 px-1 text-xs text-slate-500">Retired</span>}
+          {!n.active && <span className="rounded-sm bg-slate-100 px-1 text-xs text-slate-500">Retired</span>}
           {cover && <span className="text-xs text-slate-400">Included with {cover.name}</span>}
         </div>
         {n.children.length > 0 && isOpen && <ul>{n.children.map((c) => row(c, depth + 1))}</ul>}

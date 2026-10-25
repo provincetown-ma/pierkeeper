@@ -115,7 +115,7 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
         {!isUnit && (
           <label className="ml-auto flex items-center gap-1 text-xs text-slate-600">
             Shape
-            <select aria-label="Shape" className="rounded border border-slate-300 px-1 py-0.5" value={shape} onChange={(e) => setShape(e.target.value as Shape)}>
+            <select aria-label="Shape" className="rounded-sm border border-slate-300 px-1 py-0.5" value={shape} onChange={(e) => setShape(e.target.value as Shape)}>
               <option value="point">Point</option>
               <option value="area">Area</option>
             </select>
@@ -124,7 +124,7 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
       </div>
       <HarborMap size="panel" height={256} data={mapData} brand={brand} admin label="Map shape editor" onReady={onReady} />
       {multi && !drawing && (
-        <p className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+        <p className="rounded-sm border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
           This area has several parts; draw a new area to replace it.
         </p>
       )}

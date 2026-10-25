@@ -1031,6 +1031,14 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
 - **React Router 8** (`react-router`; `react-router-dom` is gone, so import from
   `react-router`). We use declarative mode only (`BrowserRouter`, `Routes`, hooks). It needs
   React 19.2.7+ and Node 22.22+.
+- **Tailwind 4**, through the `@tailwindcss/vite` plugin. There is no `tailwind.config.js`
+  and no PostCSS (Tailwind 4 adds the browser prefixes itself); the CSS entry is
+  `@import 'tailwindcss'` in `web/src/index.css`, which also keeps three Tailwind 3 defaults
+  (gray-200 borders, the pointer cursor on buttons, gray-400 placeholders). Tailwind 4
+  renamed classes: `rounded` → `rounded-sm`, `shadow-sm` → `shadow-xs`, `shadow` →
+  `shadow-sm`, `outline-none` → `outline-hidden`, `ring` → `ring-3`, `break-words` →
+  `wrap-break-word`. The values did not change. It targets Safari 16.4, Chrome 111 and
+  Firefox 128 or newer.
 - **MSW stays on 2.x** (2.15). MSW 3 (interceptors 0.45) passes an idle kept-alive
   connection to the real network, and the next mocked request on it fails at random with
   `SocketError: closed` (open upstream: mswjs/interceptors#881). Try MSW 3 again when that is

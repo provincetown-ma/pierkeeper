@@ -308,7 +308,7 @@ export function ApplyQuickForm({
       )}
 
       {shopping && !purchase && (
-        <div className={compact ? "space-y-2" : "space-y-3 rounded-xl border bg-white p-5 shadow-sm"}>
+        <div className={compact ? "space-y-2" : "space-y-3 rounded-xl border bg-white p-5 shadow-xs"}>
           {loggedIn && account?.accountAllowed && (
             <div className="space-y-1 text-sm" role="radiogroup" aria-label="How to pay">
               <label className="flex items-center gap-2">
@@ -339,7 +339,7 @@ export function ApplyQuickForm({
       )}
 
       {t && (
-        <div className={compact ? "space-y-2" : "flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-5 shadow-sm"}>
+        <div className={compact ? "space-y-2" : "flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-white p-5 shadow-xs"}>
           <div className="text-sm" aria-label="Estimated fee">
             <span className="text-slate-500">Estimated fee </span>
             <span className="font-semibold text-slate-800">

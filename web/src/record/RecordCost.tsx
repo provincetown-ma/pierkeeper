@@ -194,7 +194,7 @@ export function RenewPanel({ view, brand, onRenewed }: { view: PermitView; brand
         <button
           onClick={() => void renew()}
           disabled={!view.renewableNow || renewing}
-          className="rounded px-4 py-2 text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
+          className="rounded-sm px-4 py-2 text-white text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
           style={{ background: brand }}
         >
           {renewing ? "Renewing…" : "Renew"}

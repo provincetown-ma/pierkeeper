@@ -83,7 +83,7 @@ export default function AdminInventory() {
               <input
                 id="inv-new-name"
                 autoFocus
-                className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.name)}`}
+                className={`w-full rounded-sm border px-2 py-1 ${fieldBorder(fe.errors.name)}`}
                 placeholder="Town Beach"
                 value={name}
                 onChange={(e) => {
@@ -99,7 +99,7 @@ export default function AdminInventory() {
                 <span className="block text-slate-600 mb-1">Link</span>
                 <input
                   id="inv-new-slug"
-                  className={`w-full rounded border px-2 py-1 ${fieldBorder(fe.errors.slug)}`}
+                  className={`w-full rounded-sm border px-2 py-1 ${fieldBorder(fe.errors.slug)}`}
                   placeholder="town-beach"
                   value={slug}
                   onChange={(e) => {
@@ -149,7 +149,7 @@ export default function AdminInventory() {
               <span className="ml-2 text-sm text-slate-500">
                 {r.openCount} of {r.totalCount} open
               </span>
-              {!r.active && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Retired</span>}
+              {!r.active && <span className="ml-2 rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Retired</span>}
             </RowLink>
           ))}
         </ul>

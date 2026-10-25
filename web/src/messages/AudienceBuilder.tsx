@@ -6,7 +6,7 @@ import { APPLICANT_CHOICES, HOLDER_CHOICES, toggle, type Audience } from "./mess
 type PermitType = components["schemas"]["PermitType"];
 type AdminUser = components["schemas"]["AdminUser"];
 
-const box = "h-4 w-4 rounded border-slate-300";
+const box = "h-4 w-4 rounded-sm border-slate-300";
 
 function Check({ label, checked, onChange, hint }: { label: string; checked: boolean; onChange: (on: boolean) => void; hint?: string }) {
   return (
@@ -122,7 +122,7 @@ export function AudienceBuilder({ value, onChange }: { value: Audience; onChange
             <label className="flex items-center gap-2 text-sm text-slate-700">
               Accounts
               <select
-                className="rounded border border-slate-300 px-2 py-1 text-sm"
+                className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
                 value={role}
                 onChange={(e) => set({ roles: e.target.value === "all" ? undefined : [e.target.value as "admin" | "user"] })}
               >
@@ -151,12 +151,12 @@ export function AudienceBuilder({ value, onChange }: { value: Audience; onChange
               type="search"
               aria-label="Find a person by name or email"
               placeholder="Find a person by name or email"
-              className="w-full rounded border border-slate-300 px-3 py-1.5 text-sm"
+              className="w-full rounded-sm border border-slate-300 px-3 py-1.5 text-sm"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
             {matches.length > 0 && (
-              <ul className="divide-y divide-slate-100 rounded border border-slate-200 bg-white">
+              <ul className="divide-y divide-slate-100 rounded-sm border border-slate-200 bg-white">
                 {matches.map((u) => (
                   <li key={u.id}>
                     <button type="button" className="w-full px-3 py-1.5 text-left text-sm hover:bg-slate-50"

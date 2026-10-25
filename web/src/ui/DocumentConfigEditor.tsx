@@ -43,7 +43,7 @@ export function DocumentConfigEditor({
         </label>
       </div>
       <input
-        className="w-full rounded border border-slate-300 px-2 py-1"
+        className="w-full rounded-sm border border-slate-300 px-2 py-1"
         placeholder="Instructions / help text (optional)"
         value={c.instructions ?? ""}
         onChange={(e) => set({ instructions: e.target.value })}

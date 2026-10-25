@@ -110,9 +110,9 @@ export default function AdminProducts() {
                 <div className="min-w-0">
                   <div className="font-medium text-slate-800">
                     {p.name}
-                    {!p.active && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Inactive</span>}
-                    {p.onlineSale !== "off" && <span className="ml-2 rounded bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800">Online</span>}
-                    {p.active && !p.glCodeUsable && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Needs a GL code</span>}
+                    {!p.active && <span className="ml-2 rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Inactive</span>}
+                    {p.onlineSale !== "off" && <span className="ml-2 rounded-sm bg-emerald-100 px-1.5 py-0.5 text-xs text-emerald-800">Online</span>}
+                    {p.active && !p.glCodeUsable && <span className="ml-2 rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs text-amber-800">Needs a GL code</span>}
                   </div>
                   <div className="text-sm text-slate-500">
                     {money(p.priceCents)} / {p.unit} · GL {p.glCode}

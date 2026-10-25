@@ -46,7 +46,7 @@ export function EmailStatusTimeline({ rec }: { rec: EmailRecord }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="-mx-1 flex w-full items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-slate-100"
+        className="-mx-1 flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5 text-left hover:bg-slate-100"
       >
         <svg
           viewBox="0 0 16 16"

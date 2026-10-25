@@ -135,7 +135,7 @@ export function InvoicePayPanel({
       <button
         type="button"
         aria-label="Dismiss"
-        className="shrink-0 rounded px-2 text-lg leading-none text-slate-500 hover:text-slate-800"
+        className="shrink-0 rounded-sm px-2 text-lg leading-none text-slate-500 hover:text-slate-800"
         onClick={() => {
           setResultSession(null);
           if (purchase) clearPurchaseToken();
@@ -197,7 +197,7 @@ export function InvoicePayPanel({
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Or pay part of it</p>
                     <div className="mt-2 flex gap-2">
                       <input
-                        className="w-full min-w-0 rounded border border-slate-300 px-2 py-1.5"
+                        className="w-full min-w-0 rounded-sm border border-slate-300 px-2 py-1.5"
                         inputMode="decimal"
                         placeholder="$ amount"
                         value={partDollars}

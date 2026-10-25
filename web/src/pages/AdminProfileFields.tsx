@@ -187,14 +187,14 @@ export default function AdminProfileFields() {
                   {f.builtIn ? (
                     <span className="flex-1 min-w-0 truncate text-sm font-medium text-slate-700">
                       {f.label}
-                      <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">{f.type}</span>
-                      <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-400">built-in</span>
+                      <span className="ml-2 rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">{f.type}</span>
+                      <span className="ml-1 rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs text-slate-400">built-in</span>
                     </span>
                   ) : (
                     <>
                       <input
                         id={`pf-field-${i}-label`}
-                        className={`flex-1 min-w-0 rounded border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.label`])}`}
+                        className={`flex-1 min-w-0 rounded-sm border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.label`])}`}
                         placeholder="Field label (e.g. Emergency contact)"
                         value={f.label}
                         onChange={(e) => {
@@ -204,7 +204,7 @@ export default function AdminProfileFields() {
                       />
                       <select
                         aria-label="Field type"
-                        className="rounded border border-slate-300 px-2 py-1 text-sm"
+                        className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
                         value={f.type}
                         onChange={(e) => updField(i, { type: e.target.value as FieldType })}
                       >
@@ -221,7 +221,7 @@ export default function AdminProfileFields() {
                     <select
                       id={`pf-field-${i}-requirement`}
                       aria-label="Required"
-                      className="rounded border border-slate-300 px-1 py-1 text-sm"
+                      className="rounded-sm border border-slate-300 px-1 py-1 text-sm"
                       value={f.requirement}
                       onChange={(e) => updField(i, { requirement: e.target.value as Requirement })}
                     >
@@ -249,7 +249,7 @@ export default function AdminProfileFields() {
                   <>
                     <input
                       id={`pf-field-${i}-options`}
-                      className={`w-full rounded border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`}
+                      className={`w-full rounded-sm border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`}
                       placeholder="Options, comma-separated (e.g. Resident, Non-resident)"
                       value={f.options}
                       onChange={(e) => {
@@ -273,7 +273,7 @@ export default function AdminProfileFields() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               aria-label="Add built-in field"
-              className="rounded border border-slate-300 px-2 py-1 text-sm"
+              className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
               value={addBuiltInKey}
               onChange={(e) => setAddBuiltInKey(e.target.value)}
             >

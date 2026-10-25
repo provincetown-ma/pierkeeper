@@ -30,10 +30,10 @@ export function DetailItem({
   return (
     <div className={`min-w-0 ${wide ? "sm:col-span-2" : ""}`}>
       <dt className="text-xs font-medium uppercase tracking-wide text-slate-400">{label}</dt>
-      <dd className="mt-1 break-words text-sm font-medium text-slate-900" title={title}>
+      <dd className="mt-1 wrap-break-word text-sm font-medium text-slate-900" title={title}>
         {children}
       </dd>
-      {sub && <dd className="break-words text-sm text-slate-500">{sub}</dd>}
+      {sub && <dd className="wrap-break-word text-sm text-slate-500">{sub}</dd>}
     </div>
   );
 }

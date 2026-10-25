@@ -57,7 +57,7 @@ export function RecordCard({
   ].filter(Boolean);
   const name = personal ? r.typeName : r.who;
   return (
-    <li className="relative rounded-xl border bg-white p-4 shadow-sm hover:border-slate-300 hover:shadow">
+    <li className="relative rounded-xl border bg-white p-4 shadow-xs hover:border-slate-300 hover:shadow-sm">
       <Link
         to={r.href}
         aria-label={`Open ${r.typeName} ${r.permitNumber || r.reference || ""}${personal ? "" : ` for ${r.who}`}`.replace(/\s+/g, " ").trim()}

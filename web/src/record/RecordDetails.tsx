@@ -208,7 +208,7 @@ export function OutstandingRequirements({
           <button
             onClick={() => void save()}
             disabled={saving}
-            className="rounded px-4 py-2 text-white text-sm font-medium disabled:opacity-40"
+            className="rounded-sm px-4 py-2 text-white text-sm font-medium disabled:opacity-40"
             style={{ background: brand }}
           >
             {saving ? "Saving…" : "Save & submit"}
