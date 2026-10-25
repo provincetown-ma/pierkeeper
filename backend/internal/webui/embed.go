@@ -185,7 +185,7 @@ func renderHead(index []byte, origin, path string, tenant *tenancy.Tenant, banne
 	//    has a leading slash, so it's origin+path (origin has no trailing slash).
 	out := bytes.ReplaceAll(index,
 		[]byte(`content="`+defaultBase+`/"`),
-		[]byte(`content="`+origin+path+`"`))
+		[]byte(`content="`+html.EscapeString(origin+path)+`"`))
 	// 2. base → origin (now only rebases og:image).
 	out = bytes.ReplaceAll(out, []byte(defaultBase), []byte(origin))
 	// 3+4. title + description.

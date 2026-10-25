@@ -128,3 +128,15 @@ func TestRouteMetaMatcher(t *testing.T) {
 		}
 	}
 }
+
+// A request path is attacker-controlled. Putting it raw into og:url once let a link such as
+// /x"><script>… close the attribute and run script on a tenant host (gosec G705).
+func TestRenderHeadEscapesPathInOgURL(t *testing.T) {
+	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbormaster.boats", `/x"><b>injected</b>`, nil, ""))
+	if strings.Contains(out, "<b>injected</b>") {
+		t.Fatalf("raw markup from the path reached the page: %s", out)
+	}
+	if !strings.Contains(out, `content="https://provincetown.harbormaster.boats/x&#34;&gt;&lt;b&gt;injected&lt;/b&gt;"`) {
+		t.Fatalf("og:url is not the escaped deep link: %s", out)
+	}
+}
