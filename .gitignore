@@ -33,3 +33,11 @@ web/vitest.config.d.ts
 
 # Insurance certificate fixtures hold real names and policy numbers. Never commit them.
 docs/superpowers/specs/fixtures/coi/
+
+# Coverage output (CI uploads it as an artifact)
+backend/coverage.out
+web/coverage/
+
+# Playwright output
+e2e/test-results/
+e2e/playwright-report/

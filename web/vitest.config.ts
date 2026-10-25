@@ -26,7 +26,7 @@ export default defineConfig({
       provider: "v8",
       include: ["src/**"],
       exclude: ["src/**/*.test.*", "src/test/**"],
-      reporter: ["text-summary"],
+      reporter: ["text-summary", "lcov"],
       thresholds: { lines: 90, statements: 90, branches: 82, functions: 76 },
     },
   },
