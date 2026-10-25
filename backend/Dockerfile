@@ -2,7 +2,7 @@
 # Go server, and produces a distroless image with the server + migrate binaries.
 
 # 1. Build the SPA
-FROM node:22-alpine AS web
+FROM node:26-alpine AS web
 # Install pnpm via npm (NOT corepack — corepack's signature verification is broken on
 # some Node builds: "Cannot find matching keyid"). Pin to match the lockfile writer.
 RUN npm install -g pnpm@11

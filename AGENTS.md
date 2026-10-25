@@ -1051,10 +1051,11 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   never returns nothing. The server is never closed (Vitest gives each file a fresh worker).
   A test must find an element again inside `waitFor` when the page can re-render it
   (`adminMenuLink` in `nav/AppLayout.test.tsx`).
-- **Node 22** (`.nvmrc`; `engines` in the root `package.json`: `^22.22.2 || ^24.15.0 ||
-  >=26.0.0`, the range jsdom 30 and undici 8 need). CI and the Docker image run Node 22.
-  An odd-numbered Node (23, 25) is not supported: undici 8 needs zstd, which Node 23.6
-  lacks, and every web test worker then fails to start.
+- **Node 26** (`.nvmrc`; `engines` `>=26.0.0` in the root `package.json`), the newest
+  release; it becomes the LTS line on 2026-10-28. CI, the smoke tests and the Docker image
+  (`node:26-alpine`) run it. Node 22 and 24 are in maintenance. jsdom 30 and undici 8 need
+  Node ^22.22.2, ^24.15 or 26+, so an odd-numbered Node (23, 25) cannot run the web tests:
+  undici 8 needs zstd, which Node 23.6 lacks, and every test worker fails to start.
 - **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 

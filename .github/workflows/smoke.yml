@@ -55,7 +55,7 @@ jobs:
       - uses: actions/setup-node@v4
         if: steps.site.outputs.tenant != ''
         with:
-          node-version: 22
+          node-version: 26
       - name: Install
         if: steps.site.outputs.tenant != ''
         run: |

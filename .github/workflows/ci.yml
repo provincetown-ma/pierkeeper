@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
       - name: Install pnpm (the Dockerfile's pin)
         run: npm install -g pnpm@11
       - run: pnpm install --frozen-lockfile
@@ -116,7 +116,7 @@ jobs:
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
       - name: Install the pinned generators
         run: |
           npm install -g pnpm@11
@@ -183,7 +183,7 @@ jobs:
           cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 26
       - name: Secrets in the whole history (gitleaks; reviewed false positives in .gitleaksignore)
         run: |
           curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
