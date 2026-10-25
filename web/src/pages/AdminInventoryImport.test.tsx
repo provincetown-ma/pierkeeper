@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import { describe, it, expect, beforeEach } from "vitest";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import placesCsv from "../inventory/__fixtures__/places.csv?raw";
 import AdminInventoryImport from "./AdminInventoryImport";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";

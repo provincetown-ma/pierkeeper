@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import Apply from "../pages/Apply";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";

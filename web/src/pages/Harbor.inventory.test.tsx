@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import type { InventoryNode } from "@harbor/core";
 import Harbor from "./Harbor";
 import { renderWithProviders, screen, within } from "../test/renderWithProviders";

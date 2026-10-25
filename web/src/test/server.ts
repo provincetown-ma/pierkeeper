@@ -1,6 +1,7 @@
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import { setupServer } from "msw/node";
 import type { Tenant, components } from "@harbor/core";
+import { testState } from "./testState";
 
 // The identity shape returned by GET /auth/me (matches AuthProvider's Me).
 type Me = components["schemas"]["Me"];
@@ -131,6 +132,12 @@ export const handlers = [
   http.get(`${API}/vessels/:id/photos`, () => HttpResponse.json([])),
   // The apply form reads the products sold online. None by default; the shop tests register theirs.
   http.get(`${API}/shop/products`, () => HttpResponse.json([])),
+  // LAST: the late-request catch-all (see testState). During a test it returns nothing, so
+  // the request stays unhandled and fails the test (setup.ts). Between tests it answers 503:
+  // MSW 3 sends an unhandled request to the real network, and a late read would fail there.
+  http.all("*", () =>
+    testState.running ? undefined : HttpResponse.json({ message: "late request after its test ended" }, { status: 503 }),
+  ),
 ];
 
 // The apex / platform context: GET /tenant resolves to no tenant. The real

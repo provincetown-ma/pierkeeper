@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { server } from "./server";
+import { testState } from "./testState";
 
 // ── findBy* budget ─────────────────────────────────────────────────────────
 // Testing Library waits 1000ms by default. These are integration tests: each one mounts a
@@ -68,24 +69,29 @@ globalThis.Request = BaseAwareRequest as unknown as typeof Request;
 // During a test, a request with no handler is a bug in that test, so it fails loudly. After a
 // test ends, a page can still send a late fire-and-forget read (a badge count, a refetch
 // after navigation). No test is left to answer it, and failing the whole run for it made CI
-// fail at random although every test passed. `testRunning` tells the two apart.
-let testRunning = false;
+// fail at random although every test passed. `testState.running` tells the two apart; the
+// test server's last handler answers a late request with a 503, so it never reaches the network.
 server.listen({
-  onUnhandledRequest(request, print) {
-    if (testRunning) {
-      print.error();
+  // MSW 3 calls this with the unhandled network frame; an HTTP frame carries its Request.
+  onUnhandledFrame({ frame, defaults }) {
+    if (testState.running) {
+      defaults.error();
       return;
     }
-    console.warn(`[MSW] late request after its test ended (ignored): ${request.method} ${new URL(request.url).pathname}`);
+    const request = (frame.data as { request?: Request } | undefined)?.request;
+    const what = request ? `${request.method} ${new URL(request.url).pathname}` : "(not an HTTP request)";
+    console.warn(`[MSW] late request after its test ended (ignored): ${what}`);
   },
 });
 
 beforeEach(() => {
-  testRunning = true;
+  testState.running = true;
 });
 afterEach(() => {
-  testRunning = false;
+  testState.running = false;
   server.resetHandlers();
   cleanup();
 });
-afterAll(() => server.close());
+// No afterAll(server.close()): a page can still send a late read after the file's last test,
+// and a closed server lets it through to the real network (an unhandled "fetch failed"
+// under load). Vitest gives every test file a fresh worker, so nothing outlives the file.

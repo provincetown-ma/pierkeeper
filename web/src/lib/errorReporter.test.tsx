@@ -1,4 +1,4 @@
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import { render, screen, waitFor } from "@testing-library/react";
 import { server } from "../test/server";
 import { api } from "../auth/csrf";

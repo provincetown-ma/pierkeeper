@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import SetPassword from "./SetPassword";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";

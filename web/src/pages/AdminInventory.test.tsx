@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import AdminInventory from "./AdminInventory";
 import AdminInventoryTree from "./AdminInventoryTree";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";

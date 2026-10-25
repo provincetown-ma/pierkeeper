@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { useRef } from "react";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import { Routes, Route } from "react-router-dom";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe, loggedOutMeHandler } from "../test/server";
@@ -40,6 +40,14 @@ beforeEach(() => {
   mounts = 0;
   server.use(http.get("*/api/v1/admin/applications/open-count", () => HttpResponse.json({ count: 3 })));
 });
+
+
+// A link in the admin side menu, found again on every call: the menu re-renders when the
+// signed-in state and the counts arrive, so an element found earlier can be a detached copy.
+function adminMenuLink(name: RegExp) {
+  const menu = screen.getByRole("complementary", { name: "Admin pages" });
+  return within(menu).getByRole("link", { name });
+}
 
 describe("resident bar", () => {
   it("shows the public links and the sign-in doors to a visitor", async () => {
@@ -147,8 +155,7 @@ describe("admin area", () => {
     // Issuing a permit in person is a top-level action: first in the menu, and in the bar.
     expect(within(menu).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/admin/issue");
     expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute("href", "/admin/issue");
-    const console = within(menu).getByRole("link", { name: /Permits & applications/ });
-    await waitFor(() => expect(within(console).getByText("3")).toBeInTheDocument());
+    await waitFor(() => expect(within(adminMenuLink(/Permits & applications/)).getByText("3")).toBeInTheDocument());
     // A tenant admin who is not a platform admin has no Platform group.
     expect(within(menu).queryByText("Platform")).not.toBeInTheDocument();
   });
@@ -156,18 +163,18 @@ describe("admin area", () => {
   it("shows Messages to every admin, without a permission, with the unread conversations", async () => {
     server.use(http.get("*/api/v1/admin/inbox/count", () => HttpResponse.json({ unread: 4 })));
     app("/admin/users");
-    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    const messages = await within(menu).findByRole("link", { name: /^Messages/ });
-    expect(messages).toHaveAttribute("href", "/admin/messages");
-    await waitFor(() => expect(within(messages).getByLabelText("4 unread conversations")).toBeInTheDocument());
+    await screen.findByRole("complementary", { name: "Admin pages" });
+    expect(adminMenuLink(/^Messages/)).toHaveAttribute("href", "/admin/messages");
+    await waitFor(() => expect(within(adminMenuLink(/^Messages/)).getByLabelText("4 unread conversations")).toBeInTheDocument());
   });
 
   it("shows a capped unread count as 999+", async () => {
     server.use(http.get("*/api/v1/admin/inbox/count", () => HttpResponse.json({ unread: 1000, capped: true })));
     app("/admin/users");
-    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    const messages = await within(menu).findByRole("link", { name: /^Messages/ });
-    await waitFor(() => expect(within(messages).getByLabelText("More than 999 unread conversations")).toHaveTextContent("999+"));
+    await screen.findByRole("complementary", { name: "Admin pages" });
+    await waitFor(() =>
+      expect(within(adminMenuLink(/^Messages/)).getByLabelText("More than 999 unread conversations")).toHaveTextContent("999+"),
+    );
   });
 
   it("offers Sell only to an admin with the sales.record permission", async () => {

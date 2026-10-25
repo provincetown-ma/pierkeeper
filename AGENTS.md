@@ -1019,6 +1019,13 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   (`clearMocks: true`), fails an async assertion that is not awaited, and measures coverage
   with AST-aware v8 remapping: it counts executable statements only, so the web floors in
   `web/vitest.config.ts` were re-based on 2026-10-25 (see the comment there).
+- **MSW 3.** Handlers import from `msw/http`. `src/test/setup.ts` uses `onUnhandledFrame`
+  (an unhandled request during a test still fails it). MSW 3 sends an unhandled request to
+  the real network, so the test server's LAST handler (`src/test/server.ts`, a catch-all
+  reading `src/test/testState.ts`) answers a late read after its test with a 503, and the
+  server is never closed (Vitest gives each file a fresh worker). A test must find an element
+  again inside `waitFor` when the page can re-render it (`adminMenuLink` in
+  `nav/AppLayout.test.tsx`).
 - **Node 22** (`.nvmrc`; `engines` in the root `package.json`: `^22.22.2 || ^24.15.0 ||
   >=26.0.0`, the range jsdom 30 and undici 8 need). CI and the Docker image run Node 22.
   An odd-numbered Node (23, 25) is not supported: undici 8 needs zstd, which Node 23.6

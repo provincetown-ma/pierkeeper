@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import type { components } from "@harbor/core";
 import AdminHarbor from "./AdminHarbor";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";

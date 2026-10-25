@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import SellPage from "./SellPage";
 import { RequirePermission } from "../auth/guards";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";

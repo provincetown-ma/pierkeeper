@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import { Routes, Route } from "react-router-dom";
 import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
@@ -96,7 +96,9 @@ describe("messages to customers", () => {
     const previews: unknown[] = [];
     composeHandlers(sent, previews);
     composeApp("/admin/messages/new?to=u-ann");
-    expect(await screen.findByRole("list", { name: "People picked by name" })).toHaveTextContent("Ann Lee");
+    // The list appears before the person's name is read; wait for the name.
+    const picked = await screen.findByRole("list", { name: "People picked by name" });
+    await waitFor(() => expect(picked).toHaveTextContent("Ann Lee"));
     expect(await screen.findByText("1 person")).toBeInTheDocument();
     expect(previews[0]).toEqual({ userIds: ["u-ann"] });
   });

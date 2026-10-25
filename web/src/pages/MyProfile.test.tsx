@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { http, HttpResponse } from "msw";
+import { http, HttpResponse } from "msw/http";
 import MyProfile from "./MyProfile";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
@@ -94,7 +94,8 @@ describe("MyProfile", () => {
     );
     const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
     const button = await screen.findByRole("button", { name: "Add a profile photo" });
-    expect(screen.getByRole("img", { name: "No photo of Jo Boater" })).toBeInTheDocument();
+    // The placeholder is named after the signed-in person, whose name arrives with /auth/me.
+    expect(await screen.findByRole("img", { name: "No photo of Jo Boater" })).toBeInTheDocument();
     const input = button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File(["x"], "me.jpg", { type: "image/jpeg" }));
     await waitFor(() => expect(posted).toBe(true));
