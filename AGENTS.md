@@ -1019,6 +1019,10 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   (`clearMocks: true`), fails an async assertion that is not awaited, and measures coverage
   with AST-aware v8 remapping: it counts executable statements only, so the web floors in
   `web/vitest.config.ts` were re-based on 2026-10-25 (see the comment there).
+- **Node 22** (`.nvmrc`; `engines` in the root `package.json`: `^22.22.2 || ^24.15.0 ||
+  >=26.0.0`, the range jsdom 30 and undici 8 need). CI and the Docker image run Node 22.
+  An odd-numbered Node (23, 25) is not supported: undici 8 needs zstd, which Node 23.6
+  lacks, and every web test worker then fails to start.
 - **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 
