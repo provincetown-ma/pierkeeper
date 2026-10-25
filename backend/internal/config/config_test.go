@@ -25,6 +25,21 @@ func TestClaudeConfigured(t *testing.T) {
 	}
 }
 
+func TestLoadStorageDeleteDisabled(t *testing.T) {
+	t.Setenv("STORAGE_DELETE_DISABLED", "")
+	if Load().StorageDeleteDisabled {
+		t.Fatal("unset: want false")
+	}
+	t.Setenv("STORAGE_DELETE_DISABLED", "yes")
+	if Load().StorageDeleteDisabled {
+		t.Fatal("only \"true\" turns deletes off: want false for \"yes\"")
+	}
+	t.Setenv("STORAGE_DELETE_DISABLED", "true")
+	if !Load().StorageDeleteDisabled {
+		t.Fatal("\"true\": want true")
+	}
+}
+
 func TestLoadInsuranceExtraction(t *testing.T) {
 	t.Setenv("ANTHROPIC_MODEL", "")
 	t.Setenv("INSURANCE_EXTRACTION_DAILY_CAP", "")

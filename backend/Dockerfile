@@ -34,10 +34,20 @@ RUN CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate
 # so the runtime image needs the GDAL binaries on PATH. ca-certificates replaces the CA bundle
 # distroless used to provide (for the Postmark / S3 HTTPS calls). The Go binaries are static
 # (CGO_ENABLED=0), so nothing else is required.
+# postgresql-client-16 (pg_dump + psql) comes from the PGDG repository: /migrate copies
+# staging's database into a Railway PR environment (internal/previewdb), and staging runs
+# PostgreSQL 16. Debian 12's own client is 15, and pg_dump refuses a newer server.
 FROM debian:12-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gdal-bin ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends gdal-bin postgresql-client-16 \
+    && apt-get purge -y --auto-remove curl gnupg \
     && rm -rf /var/lib/apt/lists/*
+# Call the version 16 programs directly, not through Debian's pg_wrapper.
+ENV PATH="/usr/lib/postgresql/16/bin:${PATH}"
 COPY --from=build /out/server  /server
 COPY --from=build /out/migrate /migrate
 EXPOSE 8080
