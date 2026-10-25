@@ -5030,9 +5030,9 @@ nothing.
    `web` deploy logs (`logRefusals` lines), the database (`pg_roles`, `identities WHERE
    is_platform_admin`, new identities, `tenant_domains`, `platform_audit_log`,
    `admin_audit_log`, `pg_stat_activity`, `pg_extension`, SECURITY DEFINER functions). The
-   production database has NO public TCP proxy; read it with `railway ssh --service harbor-db
-   --environment production -- psql -U postgres -d harbor`. The staging database has one
-   (see below), so its leaked superuser password is usable from the internet until rotated.
+   databases have NO public port (staging's proxy was removed on 2026-10-25); read them with
+   `railway ssh --service harbor-db --environment <env> -- psql -h /var/run/postgresql -U
+   postgres -d harbor`.
 3. **Bucket keys**: `railway bucket credentials` / the `reset-bucket-credentials` MCP tool.
    The bucket variables on `web` and `harbor-db` are Railway-managed references, so they
    carry the new key at once; the RUNNING container keeps the old key until a redeploy.
@@ -5040,8 +5040,11 @@ nothing.
    escaping). Set, with `--skip-deploys`: on `web` `DATABASE_URL` (new superuser password),
    `APP_DATABASE_URL` + `HARBOR_APP_DB_PASSWORD` (new app password); on `harbor-db`
    `POSTGRES_PASSWORD` (and in production `PGPASSWORD` + its `DATABASE_URL`). Then run
-   `ALTER USER postgres PASSWORD '<new>'` in the database (staging over the TCP proxy with the
-   OLD password; production over `railway ssh`). The running server is unaffected: it uses
+   `ALTER USER postgres PASSWORD '<new>'` in the database over `railway ssh` (both
+   environments). **Test it over the network, not localhost:** the image's `pg_hba.conf`
+   trusts every connection from 127.0.0.1, so any password "works" there. Connect to
+   `harbor-db.railway.internal` with the new, the old and a wrong password, and expect
+   accepted / refused / refused. The running server is unaffected: it uses
    `harbor_app`, whose password changes only when `/migrate` runs at the next deploy
    (`rotated harbor_app password from HARBOR_APP_DB_PASSWORD` in the deploy log). The
    `harbor-db` service needs no restart: `POSTGRES_PASSWORD` is read only at `initdb`.
@@ -5141,10 +5144,14 @@ slice adds its checklist entries there in the same change (convention #12 applie
   links for other addresses still appear in the staging deploy logs (`railway logs` /
   dashboard, environment staging) exactly as they did under LogMailer. Leaving
   `POSTMARK_API_TOKEN` empty still falls back to LogMailer and remains a safe state.
-- **DB access:** TCP proxy `altaria.proxy.rlwy.net:32689` → staging `harbor-db:5432`
-  (password = the env's `DATABASE_URL`). Staging's postgres + harbor_app passwords were
-  **rotated on 2026-09-18** (no longer shared with prod); current values live only in the
-  staging env's variables.
+- **DB access:** no public port in either environment. The staging TCP proxy
+  (`altaria.proxy.rlwy.net:32689`) was removed on 2026-10-25, because it made the
+  superuser password usable from the internet. Use
+  `railway ssh --environment <env> --service harbor-db -- psql -h /var/run/postgresql -U postgres -d harbor`
+  (the socket path matters: inside the container, `PGHOST`/`PGPASSWORD` are the values
+  from the container's last start, which go stale after a password rotation). The
+  passwords were rotated on 2026-10-22 (staging) and 2026-10-25 (production) after the
+  Railway breach; current values live only in each environment's variables.
 - **Caveat:** connecting a branch via the API can fan a deploy out to BOTH
   environments' services; after any source/branch change, check `railway deployment
   list` in each environment and cancel strays (this bit us on setup day — an
