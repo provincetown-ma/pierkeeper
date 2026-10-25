@@ -5042,7 +5042,7 @@ no workload identity token to a running service, so **the server is its own OIDC
   `https://harbormaster.boats/oidc`, staging `https://staging.harbormaster.boats/oidc`). The
   router serves `GET /oidc/.well-known/openid-configuration` and `GET /oidc/jwks.json` (every
   live public key, from all running servers) at the top level, before the SPA
-  (`api/oidc_handlers.go`); without an issuer both answer 404.
+  (`api/oidc_handlers.go`). The issuer always runs (so the Console can read it before the IDs are set); only a failed start leaves both routes at 404.
 - **Tokens:** `Issuer.IdentityToken` signs a 5-minute ES256 JWT: `iss` = the issuer URL,
   `sub` = **`harbor-master-web`**, `aud` = **`https://api.anthropic.com`**, `iat`/`nbf`/`exp`,
   and a fresh `jti` (Anthropic refuses a replayed one). The SDK calls it on each exchange
