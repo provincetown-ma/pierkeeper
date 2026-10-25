@@ -1,4 +1,4 @@
-import { circle } from "@turf/turf";
+import { circle } from "@turf/circle";
 
 // The return type of turf.circle — a GeoJSON Feature<Polygon>.
 type CircleFeature = ReturnType<typeof circle>;

@@ -2343,7 +2343,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `settings.mooringSwingAllowanceM`. The admin **harbor-settings** panel (`AdminHarbor`) has a
   **"Swing allowance"** input that round-trips `mooringSwingAllowanceM` through
   `PUT /admin/harbor/settings`. Circle geometry is a pure `web/src/lib/circle.ts`
-  `circlePolygon(lng,lat,radiusM)` (`@turf/turf`, unit-tested). **Placing:** with `onPick` set the
+  `circlePolygon(lng,lat,radiusM)` (`@turf/circle`, unit-tested). **Placing:** with `onPick` set the
   canvas shows a **crosshair cursor**; **dragging is live**: the circle redraws every frame and
   `onPinMove` is called throttled (`web/src/lib/throttle.ts` `trailingThrottle`, 120 ms) so
   validity/radius/depth re-check continuously, then once more with the exact position on drop.
