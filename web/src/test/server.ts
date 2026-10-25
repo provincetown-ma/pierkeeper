@@ -127,6 +127,7 @@ export const handlers = [
   http.get(`${API}/admin/applications/open-count`, () => HttpResponse.json({ count: 0 })),
   http.get(`${API}/admin/permits/pending-count`, () => HttpResponse.json({ count: 0 })),
   http.get(`${API}/admin/vessels/:id/photos`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/vessels/:id/photos`, () => HttpResponse.json([])),
   // The apply form reads the products sold online. None by default; the shop tests register theirs.
   http.get(`${API}/shop/products`, () => HttpResponse.json([])),

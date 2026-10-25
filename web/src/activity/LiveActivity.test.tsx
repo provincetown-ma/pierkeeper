@@ -115,7 +115,7 @@ describe("Live activity", () => {
     mockFeed();
     page();
     expect(await screen.findByText(/applied for a Kayak rack permit/)).toBeInTheDocument();
-    expect(document.title).toContain("Live activity");
+    await waitFor(() => expect(document.title).toContain("Live activity"));
 
     const today = screen.getByRole("region", { name: "Today" });
     expect(within(today).getAllByRole("listitem")).toHaveLength(2);

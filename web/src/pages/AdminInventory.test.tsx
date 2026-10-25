@@ -165,7 +165,7 @@ describe("AdminInventory (the list)", () => {
 
     expect(await screen.findByRole("link", { name: /Town Beach/ })).toHaveAttribute("href", "/admin/inventory/town-beach");
     expect(screen.getByText("3 of 24 open")).toBeInTheDocument();
-    expect(document.title).toMatch(/^Inventory/);
+    await waitFor(() => expect(document.title).toMatch(/^Inventory/));
 
     await user.click(screen.getByRole("button", { name: "New inventory" }));
     await user.type(screen.getByLabelText("Name"), "Dinghy dock");
@@ -280,7 +280,7 @@ describe("AdminInventoryTree (the builder)", () => {
     const tree = await screen.findByRole("list", { name: "Inventory tree" });
     expect(within(tree).getByText("Slot 1")).toBeInTheDocument();
     expect(within(tree).getByText("Taken · Jane Doe")).toBeInTheDocument();
-    expect(document.title).toMatch(/^Inventory/);
+    await waitFor(() => expect(document.title).toMatch(/^Inventory/));
 
     const form = await openAddPlaces(user, "Rack 1");
     const prefix = within(form).getByLabelText("Name prefix");

@@ -57,7 +57,7 @@ describe("AdminInventoryImport (the import wizard)", () => {
     );
     const { user } = renderWizard();
     const picker = await screen.findByLabelText("CSV file");
-    expect(document.title).toMatch(/^Import places/);
+    await waitFor(() => expect(document.title).toMatch(/^Import places/));
 
     const file = new File([placesCsv], "places.csv", { type: "text/csv" });
     await user.upload(picker, file);

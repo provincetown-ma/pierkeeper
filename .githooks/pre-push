@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pre-push: nothing reaches master (production) unless it is already on origin/staging and CI
-# passed on that exact commit (AGENTS.md, "The hard rule").
+# passed on that exact commit (AGENTS.md, "Hard rule: every change goes through staging first").
 # GitHub's free plan cannot protect master on a private repository, so this hook and
 # Railway's "Wait for CI" are the gates. Enable once per clone:
 #   git config core.hooksPath .githooks
@@ -21,7 +21,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   git fetch --quiet origin staging || { echo "pre-push: cannot fetch origin/staging to check the push." >&2; exit 1; }
   if ! git merge-base --is-ancestor "$local_sha" refs/remotes/origin/staging; then
     echo "pre-push: refusing to push ${local_sha:0:7} to master: it is not on origin/staging." >&2
-    echo "  Every change goes through staging first (AGENTS.md, \"The hard rule\")." >&2
+    echo "  Every change goes through staging first (AGENTS.md, \"Hard rule: every change goes through staging first\")." >&2
     exit 1
   fi
   conclusion=$(gh run list --workflow ci.yml --commit "$local_sha" --event push --limit 20 \

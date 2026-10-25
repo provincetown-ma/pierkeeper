@@ -20,9 +20,11 @@ can also use a domain of its own.
 
 1. Work from this repository root.
 2. Check `git status --short --branch` and the current diff. Preserve existing work.
-3. Read `dev.local/HANDOFF.md` when present. Verify its state against the checkout.
-4. Read `dev.local/README.md` when using this Mac's local development setup.
-5. Use a heading search to locate the relevant sections of this file.
+3. **Pull the latest from the remote before you change anything** (a hard rule, below):
+   `git fetch origin` then `git pull --ff-only origin staging`. Work on top of it.
+4. Read `dev.local/HANDOFF.md` when present. Verify its state against the checkout.
+5. Read `dev.local/README.md` when using this Mac's local development setup.
+6. Use a heading search to locate the relevant sections of this file.
 
 This file is the single reference for agents and people: the start-here steps, then the
 detailed architecture and conventions. It is large. Read "Git and release workflow" and the
@@ -118,7 +120,7 @@ system** (how the UI looks, reads and behaves) lives in `docs/design-system/`; r
 
 The working-environment preference is under "Working environment" at the top of this file.
 
-### The hard rule: every change goes through staging first
+### Hard rule: every change goes through staging first
 
 **No change goes directly onto `master`. Only `staging` is promoted into `master`.** This
 rule has no exceptions: features, fixes, urgent hotfixes, documentation, configuration,
@@ -163,6 +165,46 @@ agent. A change that reaches `master` another way is a defect, even when the cha
   plan allows branch protection, require the `CI` checks and pull requests from `staging`
   on `master`, and block force pushes and deletion.
 
+### Hard rule: pull the latest from the remote before any change
+
+Other people and agents push to `staging` all day. Before you change anything (code,
+documentation, configuration, the board), bring your checkout up to date.
+
+- **Start of work:** `git fetch origin`, then `git pull --ff-only origin staging`. If the pull
+  cannot fast-forward, stop and resolve it first (rebase only your own commits that are not
+  pushed yet). Never start on a stale checkout.
+- **Before every push:** `git fetch origin` again. If `origin/staging` moved, rebase your
+  unpushed commits onto it (`git pull --rebase origin staging`), run the checks again, then
+  push. Never force-push to make a push go through.
+- **Before a promotion:** fetch, and promote only the commit that is the head of
+  `origin/staging` with green CI.
+- A shared checkout may hold another session's uncommitted work: never stage, stash or
+  discard files you did not change. Stage your own paths by name (`git add <paths>`), never
+  `git add -A` or `git commit -a`.
+
+### Hard rule: all work is covered by tests
+
+No change reaches `staging` without tests that prove it, and nothing reaches `master`
+without CI green on the exact commit (convention #17 has the detail).
+
+- **Every change ships its tests in the same commit or push.** New behavior gets tests that
+  exercise it. A bug fix gets a test that fails before the fix and passes after it. A
+  change to an endpoint, a query or a migration gets a backend test against PostGIS (a
+  migration also gets its down test). A change to a page gets an integration test (RTL +
+  MSW). Documentation-only and comment-only changes need no new test.
+- **Coverage never goes down.** CI fails below the floors (`BACKEND_COVERAGE_MIN` in
+  `.github/workflows/ci.yml`; `thresholds` in `web/vitest.config.ts`). Raise a floor when
+  coverage rises. Never lower a floor, skip a test (`t.Skip`, `.skip`, `.only`), or delete a
+  test to make a change pass. The only allowed skips are the existing environment gates (for
+  example the live model test that needs a credential).
+- **A test that fails at random is a defect to fix**, not to retry: find the race (an
+  assertion that must wait for an effect, a request that arrives after its test ended) and
+  fix it in the test or the code.
+- **Run the checks before you push:** the backend tests for the packages you changed and
+  the web suite (`pnpm --filter web exec vitest run --coverage`), the type check and the
+  build. CI runs the complete set on every push; a red CI run on `staging` is fixed before
+  any other work continues.
+
 Harbor Master uses a **committed, staging-first** workflow. In-progress feature work is
 committed and pushed to the `staging` branch as it develops so Railway can deploy it to
 the isolated, production-like staging environment for realistic testing and so
@@ -196,7 +238,7 @@ reviewable work, **not** evidence that the feature has been approved for product
   - **`.githooks/pre-push`** refuses a push to `master` unless CI passed on that exact commit,
     and refuses any push that does not move `master` forward. Enable it once per clone:
     `git config core.hooksPath .githooks`.
-  - **Promote only by fast-forward**, as "The hard rule" above describes.
+  - **Promote only by fast-forward**, as "Hard rule: every change goes through staging first" above describes.
 - **Every push moves the board** ("Issues and the project board" below). It is part of the
   push, not a follow-up:
   - After a push to `staging` deploys, move every issue the pushed commits work on to
