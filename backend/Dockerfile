@@ -46,7 +46,7 @@ RUN CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate
 # PostgreSQL 16. Debian 12's own client is 15, and pg_dump refuses a newer server.
 # gdal-bin is installed BEFORE the PGDG repository is added: PGDG carries a newer GDAL, and the
 # raster ingest is tested against Debian's.
-FROM debian:12-slim
+FROM debian:13-slim
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gdal-bin ca-certificates curl gnupg \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
