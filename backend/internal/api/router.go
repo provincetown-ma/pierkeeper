@@ -411,6 +411,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	// Everything that isn't an API route serves the embedded SPA (static assets +
 	// index.html fallback). chi calls NotFound only when no route matched, so the
 	// /api/v1/* routes above always take precedence.
+	// The server's own OIDC issuer for Claude workload identity federation (oidc_handlers.go).
+	r.Get("/oidc/.well-known/openid-configuration", server.handleOIDCDiscovery)
+	r.Get("/oidc/jwks.json", server.handleOIDCJWKS)
 	r.NotFound(webui.Handler(envBanner).ServeHTTP)
 
 	return r

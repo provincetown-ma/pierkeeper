@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"database/sql"
+	"github.com/anthropics/anthropic-sdk-go/option"
+	"github.com/arelenglish/harbor_master/backend/internal/workloadid"
 	"log"
 	"log/slog"
 	"net/http"
@@ -156,8 +158,42 @@ func main() {
 	server.SetPeoplePhotos(people.NewPhotoService(store, blob))
 	// Certificate reading is on only with a Claude credential in the environment (the SDK
 	// reads it itself). Off, the route answers 503 and the web hides the picker.
-	if config.ClaudeConfigured() {
-		extraction := insurance.NewService(store, docsvc, insurance.NewClaudeReader(cfg.AnthropicModel, "", ""), cfg.AnthropicModel)
+	// Preferred: workload identity federation. The server is its own OIDC issuer
+	// (internal/workloadid): no API key exists, and nothing expires that a person renews.
+	var reader *insurance.ClaudeReader
+	if fed := cfg.ClaudeFederation; fed.Complete() {
+		issuer := workloadid.New(workloadid.NewDBKeyStore(store.Queries()), "https://"+cfg.PlatformHost+"/oidc")
+		if err := issuer.Start(context.Background()); err != nil {
+			slog.Error("insurance: the OIDC issuer did not start; certificate reading is off", "err", err)
+		} else {
+			server.SetWorkloadIssuer(issuer)
+			reader = insurance.NewFederatedClaudeReader(cfg.AnthropicModel, issuer.IdentityToken, option.FederationOptions{
+				FederationRuleID: fed.RuleID,
+				OrganizationID:   fed.OrganizationID,
+				ServiceAccountID: fed.ServiceAccountID,
+				WorkspaceID:      fed.WorkspaceID,
+			}, "")
+			// Fetch the first access token once the new key is safe to use, so the first
+			// certificate read does not wait, and the log shows at start whether the whole
+			// chain (issuer, JWKS, rule, service account) works.
+			go func() {
+				time.Sleep(issuer.ReadyIn() + 5*time.Second)
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				if err := reader.Warm(ctx); err != nil {
+					slog.Error("insurance: the federated Claude credential does not work", "issuer", issuer.URL(), "err", err)
+					return
+				}
+				slog.Info("insurance: federated Claude credential works", "issuer", issuer.URL())
+			}()
+			slog.Info("insurance: Claude through workload identity federation", "issuer", issuer.URL())
+		}
+	} else if config.ClaudeConfigured() {
+		reader = insurance.NewClaudeReader(cfg.AnthropicModel, "", "")
+		slog.Info("insurance: Claude through an API key (prefer workload identity federation)")
+	}
+	if reader != nil {
+		extraction := insurance.NewService(store, docsvc, reader, cfg.AnthropicModel)
 		extraction.Limits.PerDeploymentPerDay = cfg.InsuranceExtractionDailyCap
 		server.SetInsuranceExtraction(extraction)
 		slog.Info("insurance: certificate reading on", "model", cfg.AnthropicModel, "dailyCap", cfg.InsuranceExtractionDailyCap)

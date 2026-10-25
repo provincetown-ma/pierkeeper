@@ -40,6 +40,11 @@ export default defineRailway((ctx) => {
       // absent = the feature is off). Listed so a config apply never deletes it.
       ANTHROPIC_API_KEY: preserve(),
       ANTHROPIC_MODEL: preserve(),
+      // Claude workload identity federation (non-secret IDs; internal/workloadid).
+      ANTHROPIC_FEDERATION_RULE_ID: preserve(),
+      ANTHROPIC_ORGANIZATION_ID: preserve(),
+      ANTHROPIC_SERVICE_ACCOUNT_ID: preserve(),
+      ANTHROPIC_WORKSPACE_ID: preserve(),
       CANONICAL_HOST_ALIASES: preserve(),
       EMAIL_ALLOWLIST: preserve(),
       ENVIRONMENT_BANNER: preserve(),

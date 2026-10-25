@@ -78,6 +78,10 @@ type Config struct {
 	// deployment per day; 0 or less = no cap.
 	AnthropicModel              string
 	InsuranceExtractionDailyCap int
+	// ClaudeFederation is the workload identity federation setup (non-secret IDs from the
+	// Claude Console). Complete ⇒ the server is its own OIDC issuer (internal/workloadid)
+	// and calls Claude with short-lived tokens; no API key is used, even if one is set.
+	ClaudeFederation ClaudeFederation
 }
 
 func Load() Config {
@@ -116,6 +120,12 @@ func Load() Config {
 
 		AnthropicModel:              env("ANTHROPIC_MODEL", "claude-opus-5-5"),
 		InsuranceExtractionDailyCap: envInt("INSURANCE_EXTRACTION_DAILY_CAP", 200),
+		ClaudeFederation: ClaudeFederation{
+			RuleID:           os.Getenv("ANTHROPIC_FEDERATION_RULE_ID"),
+			OrganizationID:   os.Getenv("ANTHROPIC_ORGANIZATION_ID"),
+			ServiceAccountID: os.Getenv("ANTHROPIC_SERVICE_ACCOUNT_ID"),
+			WorkspaceID:      os.Getenv("ANTHROPIC_WORKSPACE_ID"),
+		},
 	}
 }
 
@@ -183,3 +193,18 @@ func envInt(k string, def int) int {
 	}
 	return n
 }
+
+// ClaudeFederation holds the IDs of a Claude workload identity federation rule. None of them
+// is a secret: the credential is the identity token the server signs itself.
+type ClaudeFederation struct {
+	RuleID           string // fdrl_...
+	OrganizationID   string // the organization UUID
+	ServiceAccountID string // svac_...
+	WorkspaceID      string // wrkspc_... (optional when the rule names one workspace)
+}
+
+// Complete reports whether the rule, the organization and the service account are all set.
+func (f ClaudeFederation) Complete() bool {
+	return f.RuleID != "" && f.OrganizationID != "" && f.ServiceAccountID != ""
+}
+

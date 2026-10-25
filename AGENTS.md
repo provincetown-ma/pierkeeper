@@ -380,6 +380,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
   internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
   internal/insurance   reading a certificate of insurance into the policy form (Claude; limits; the pending row)
+  internal/workloadid  the server's own OIDC issuer: Claude workload identity federation, no API key
   internal/sales       products, counter sales, customer accounts, billing the accounts
   internal/feed        the live activity feed: the kind catalog, Record/RecordNow, the read
   migrations/          ordered golang-migrate *.sql (embedded)
@@ -4943,13 +4944,15 @@ server reads the policy details with Claude into the policy form. The boater che
 values and saves. The certificate stays linked to the policy. Spec:
 `docs/superpowers/specs/2026-10-22-insurance-certificate-extraction-design.md`.
 
-- **Credentials follow Anthropic's current guidance, and the code holds no key.** The Go
-  client is built with no arguments (`anthropic.NewClient()` in `insurance.NewClaudeReader`);
-  the SDK reads `ANTHROPIC_API_KEY` (a **service account key** with an expiration, scoped to
-  one workspace — the identity-backed form Anthropic recommends for a shared workload) or the
-  Workload Identity Federation variables. Railway issues no workload identity token, so
-  production uses the key. `config.ClaudeConfigured()` only checks that one of the variables
-  is set; it never reads the value. No credential ⇒ `main.go` does not build the service, the
+- **Credentials: workload identity federation, with the server as its own OIDC issuer —
+  no API key, and nothing that expires** (see "Claude workload identity federation" below).
+  With the four federation IDs set, `main.go` uses `insurance.NewFederatedClaudeReader`; the
+  SDK exchanges the server's own identity token for a 1-hour access token and renews it.
+  Fallback only: with no federation IDs, `insurance.NewClaudeReader` lets the SDK read
+  `ANTHROPIC_API_KEY` (a service account key, which expires and must be renewed by hand).
+  The federated option comes first in the SDK's credential chain, so a leftover
+  `ANTHROPIC_API_KEY` is ignored; delete it once federation works. `config.ClaudeConfigured()`
+  only checks that a variable is set; it never reads a value. No credential ⇒ `main.go` does not build the service, the
   route answers **503** and `Me.features.insuranceExtraction` is false, so the web hides the
   picker. `ANTHROPIC_MODEL` (default `claude-opus-5-5`) is the model: effort `low`,
   `max_tokens` 4096, structured outputs (a strict JSON schema, every field nullable, the
@@ -5024,6 +5027,51 @@ values and saves. The certificate stays linked to the policy. Spec:
   cases. **`insurance/live_test.go` runs only with `HARBOR_CLAUDE_LIVE_TEST=1`** and a
   credential, reads the fixtures in `docs/superpowers/specs/fixtures/coi/` (real personal
   data, in `.gitignore`: **never commit them**), and prints the token counts.
+
+## Claude workload identity federation (built; migration 0094, `internal/workloadid`)
+
+The server calls the Claude API with short-lived tokens and holds no API key. Railway issues
+no workload identity token to a running service, so **the server is its own OIDC issuer**:
+
+- **The signing key lives only in memory.** At start each server makes an ECDSA P-256 key
+  (`workloadid.Issuer.Rotate`); the private half is never written to the environment, the
+  database or a file. Only the PUBLIC key goes into **`oidc_signing_keys`** (migration 0094;
+  a platform table, no RLS: `kid`, `public_jwk`, `expires_at`). A leaked Railway variable or
+  a copy of the database therefore gives no way to call Claude.
+- **The issuer URL is `https://<PLATFORM_HOST>/oidc`** (production
+  `https://harbormaster.boats/oidc`, staging `https://staging.harbormaster.boats/oidc`). The
+  router serves `GET /oidc/.well-known/openid-configuration` and `GET /oidc/jwks.json` (every
+  live public key, from all running servers) at the top level, before the SPA
+  (`api/oidc_handlers.go`); without an issuer both answer 404.
+- **Tokens:** `Issuer.IdentityToken` signs a 5-minute ES256 JWT: `iss` = the issuer URL,
+  `sub` = **`harbor-master-web`**, `aud` = **`https://api.anthropic.com`**, `iat`/`nbf`/`exp`,
+  and a fresh `jti` (Anthropic refuses a replayed one). The SDK calls it on each exchange
+  (`option.WithFederationTokenProvider`) and caches the 1-hour access token.
+- **Rotation:** a new key every 12 hours (`RotateEvery`); a public key stays in the JWKS for
+  48 hours (`KeyLifetime`). A new key signs only after it has been published for 75 s
+  (`Warmup`; Anthropic caches the JWKS up to a minute); until then the previous key signs.
+  Right after a start there is no previous key, so the reader is warmed (`Warm`: list one
+  model) 80 s after start, and the log says "federated Claude credential works", or names
+  the error.
+- **Configuration** (non-secret IDs from the Claude Console): `ANTHROPIC_FEDERATION_RULE_ID`,
+  `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, optional
+  `ANTHROPIC_WORKSPACE_ID` (`config.ClaudeFederation`). All set ⇒ federation; else the
+  `ANTHROPIC_API_KEY` fallback.
+- **One-time Console setup, per environment** (Settings → Workload identity federation):
+  1. An **issuer** with the issuer URL above and JWKS mode **discovery**.
+  2. A **rule** on that issuer: match `subject_prefix` exactly `harbor-master-web` and
+     `audience` `https://api.anthropic.com`; target the environment's service account and
+     workspace; scope **`workspace:inference`**; token lifetime 3600 s.
+  3. Set the four IDs on the `web` service in that environment, then delete
+     `ANTHROPIC_API_KEY` there and revoke the key in the Console.
+- **Review environments** inherit staging's IDs and `PLATFORM_HOST`, but their keys are in
+  their own database copy, not in staging's JWKS, so their exchanges fail and certificate
+  reading is off there. That is intended: a preview never holds a usable Claude credential.
+- **Tests:** `workloadid/issuer_test.go` (signature against the published JWK, claims, unique
+  `jti`, warm-up, rotation, expiry), `db/migrate_oidc_signing_keys_test.go` (0094 up/down, the
+  key store, the app role's rights), `api/oidc_federation_test.go` (end to end: a fake
+  Anthropic reads the discovery document and JWKS over HTTP, verifies the token, mints an
+  access token, and the SDK calls the API with it, once).
 
 ## Products and counter sales (built; migration 0082, `internal/sales`)
 
@@ -5424,8 +5472,10 @@ nothing.
    server still holds the old secret.
 6. **Stripe.** See "Rotating the Stripe secrets (runbook)" under Finance. Nothing here can be
    done from the CLI; it is the Dashboard.
-   **`ANTHROPIC_API_KEY`:** rotate it in the Claude Console. Create the new service account key, set it
-   on `web`, redeploy, then delete the old key.
+   **Claude:** with workload identity federation there is no key to rotate: the signing key
+   lives only in the server's memory, and the federation IDs are not secrets. Only on the
+   API-key fallback: create a new service account key, set `ANTHROPIC_API_KEY`, redeploy,
+   then delete the old key.
 7. **One redeploy per environment** (`railway redeploy` or the MCP `redeploy`; it reuses the
    build). On 2026-10-22, while Railway was recovering from its incident, every redeploy of
    an OLDER build FAILED at `BUILD_IMAGE` with no log at all. What worked was a FRESH build:
@@ -5581,7 +5631,10 @@ slice adds its checklist entries there in the same change (convention #12 applie
   the webhook 503s / tracking ingest disabled — see "Email delivery tracking"),
   **`EMAIL_ALLOWLIST`** (bounds who this deployment may email; EMPTY in production, REQUIRED
   on any public non-production deployment — see the allowlist under Auth → Email),
-  **`ANTHROPIC_API_KEY`** (a service account key; empty ⇒ certificate reading is off), `ANTHROPIC_MODEL`,
+  **`ANTHROPIC_FEDERATION_RULE_ID`**, **`ANTHROPIC_ORGANIZATION_ID`**,
+  **`ANTHROPIC_SERVICE_ACCOUNT_ID`**, `ANTHROPIC_WORKSPACE_ID` (Claude workload identity
+  federation; non-secret IDs; all empty ⇒ the `ANTHROPIC_API_KEY` fallback, else certificate
+  reading is off), `ANTHROPIC_MODEL`,
   `INSURANCE_EXTRACTION_DAILY_CAP` (see "Insurance certificate reading"),
   **`ENVIRONMENT_BANNER`** (names this deployment in a red bar on every page; EMPTY in
   production. The server injects it as the first element in `<body>` (`webui.injectBanner`), a

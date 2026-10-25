@@ -389,6 +389,13 @@ type MooringField struct {
 	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
+type OidcSigningKey struct {
+	Kid       string             `json:"kid"`
+	PublicJwk []byte             `json:"public_jwk"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
 type Payment struct {
 	ID                      uuid.UUID          `json:"id"`
 	TenantID                uuid.UUID          `json:"tenant_id"`

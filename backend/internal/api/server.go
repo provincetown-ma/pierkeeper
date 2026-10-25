@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"github.com/arelenglish/harbor_master/backend/internal/workloadid"
 	"log"
 	"time"
 
@@ -35,6 +36,9 @@ import (
 
 // Server implements the generated StrictServerInterface.
 type Server struct {
+	// issuer is the server's own OIDC issuer for Claude workload identity federation
+	// (nil = no federation: /oidc answers 404).
+	issuer     *workloadid.Issuer
 	store      *db.Store
 	auth       *auth.Service
 	sessions   *scs.SessionManager
@@ -153,6 +157,9 @@ func (s *Server) SetMessaging(m *messaging.Service) { s.messaging = m }
 // SetInsuranceExtraction turns on certificate reading (POST /insurance-policies/extract) and
 // Me.features.insuranceExtraction. Nil keeps it off: the route answers 503.
 func (s *Server) SetInsuranceExtraction(svc *insurance.Service) { s.extraction = svc }
+
+// SetWorkloadIssuer serves the issuer's discovery document and JWKS under /oidc.
+func (s *Server) SetWorkloadIssuer(i *workloadid.Issuer) { s.issuer = i }
 
 // SetPeoplePhotos gives the server the profile-photo service (nil = the photo routes refuse).
 func (s *Server) SetPeoplePhotos(p *people.PhotoService) { s.people = p }

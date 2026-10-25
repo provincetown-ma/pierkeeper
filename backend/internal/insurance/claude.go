@@ -50,6 +50,31 @@ func NewClaudeReader(model, baseURL, apiKey string) *ClaudeReader {
 	return &ClaudeReader{client: anthropic.NewClient(opts...), model: model}
 }
 
+// NewFederatedClaudeReader builds the reader on workload identity federation: identityToken
+// signs the server's own identity token (workloadid.Issuer.IdentityToken), and the SDK
+// exchanges it for a short-lived access token and renews it by itself. There is no API key
+// to store or rotate. This option comes first in the SDK's credential chain, so a leftover
+// ANTHROPIC_API_KEY in the environment is ignored. baseURL is for tests only.
+func NewFederatedClaudeReader(model string, identityToken option.IdentityTokenFunc, fed option.FederationOptions, baseURL string) *ClaudeReader {
+	opts := []option.RequestOption{
+		option.WithRequestTimeout(attemptTimeout),
+		option.WithMaxRetries(1),
+		option.WithFederationTokenProvider(identityToken, fed),
+	}
+	if baseURL != "" {
+		opts = append(opts, option.WithBaseURL(baseURL))
+	}
+	return &ClaudeReader{client: anthropic.NewClient(opts...), model: model}
+}
+
+// Warm makes one cheap call (list one model), so the access token is fetched and cached
+// before the first certificate is read. With federation, it also proves at start that the
+// whole chain works: the issuer, its JWKS, the federation rule and the service account.
+func (r *ClaudeReader) Warm(ctx context.Context) error {
+	_, err := r.client.Models.List(ctx, anthropic.ModelListParams{Limit: anthropic.Int(1)})
+	return err
+}
+
 // systemPrompt is frozen: no dates or ids in it, so it is cache-stable if it ever grows.
 const systemPrompt = `You read a certificate of insurance for a boat (a marine insurance certificate, an ACORD certificate, or an insurance ID card) and copy the policy details into JSON for a harbor permit form.
 
