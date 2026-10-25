@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,6 +27,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/people"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
+	"github.com/arelenglish/harbor_master/backend/internal/previewdb"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/sales"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
@@ -94,6 +96,15 @@ func main() {
 	// Async raster ingest: large uploads (the sonar mosaic) stream to durable staging (S3 when
 	// configured, else a local dir) and are ingested in constant-memory GDAL windows by a
 	// background worker. The API service stages + enqueues; the worker drains.
+	// A PR review environment shares staging's bucket, so it must never delete an object.
+	// STORAGE_DELETE_DISABLED=true says so; the environment name says so too, in case the
+	// variable is missing.
+	if previewdb.IsPreview(os.Getenv("RAILWAY_ENVIRONMENT_NAME")) {
+		cfg.StorageDeleteDisabled = true
+	}
+	if cfg.StorageDeleteDisabled {
+		log.Println("storage: deletes are off (PR review environment or STORAGE_DELETE_DISABLED=true)")
+	}
 	blob, err := storage.New(cfg)
 	if err != nil {
 		log.Fatalf("storage: %v", err)

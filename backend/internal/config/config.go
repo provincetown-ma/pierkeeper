@@ -57,6 +57,12 @@ type Config struct {
 	S3Region    string
 	S3UseSSL    bool
 	StagingDir  string // filesystem fallback staging dir
+	// StorageDeleteDisabled makes Store.Delete a logged no-op (STORAGE_DELETE_DISABLED=true).
+	// A Railway PR environment inherits staging's bucket credentials, so it reads and
+	// writes staging's bucket; it must never delete an object that staging uses. Writes
+	// still go through: their keys are random and unique. cmd/server also turns it on in
+	// a PR environment when the variable is not set.
+	StorageDeleteDisabled bool
 
 	// Insurance certificate reading (Claude). The SDK reads its OWN credential from the
 	// environment (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or the Workload Identity
@@ -96,6 +102,8 @@ func Load() Config {
 		S3Region:    s3Region(firstEnv("S3_REGION", "REGION", "AWS_REGION", "BUCKET_REGION")),
 		S3UseSSL:    env("S3_USE_SSL", "true") != "false",
 		StagingDir:  env("INGEST_STAGING_DIR", os.TempDir()+"/harbor-ingest"),
+
+		StorageDeleteDisabled: env("STORAGE_DELETE_DISABLED", "") == "true",
 
 		AnthropicModel:              env("ANTHROPIC_MODEL", "claude-opus-5-5"),
 		InsuranceExtractionDailyCap: envInt("INSURANCE_EXTRACTION_DAILY_CAP", 200),
