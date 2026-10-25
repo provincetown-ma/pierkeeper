@@ -32,7 +32,7 @@ const (
 // previews are absolute and municipality-branded.
 // Handler serves the embedded SPA. banner is the environment banner text: when non-empty
 // every page gets a fixed red bar naming the environment. It is a VALUE, not a branch on the
-// environment's name — production simply leaves it empty (see CLAUDE.md, Auth → Email for the
+// environment's name — production simply leaves it empty (see AGENTS.md, Auth → Email for the
 // same pattern). Non-technical reviewers could not tell staging from production otherwise.
 func Handler(banner string) http.Handler {
 	sub, err := fs.Sub(assets, "public")

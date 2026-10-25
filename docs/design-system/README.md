@@ -5,7 +5,7 @@ Read this file before you change any UI. It says how Harbor Master looks, reads 
 ## How to use this folder
 
 - **The code is the source of truth.** This folder copies values from `web/src/ui/`, `web/src/nav/`, `web/src/map/featureStyles.ts` and `web/src/pages/Landing.css`. When the code and this folder differ, the code wins. Then fix this folder.
-- **Keep it current.** A change to the look of a shared control (`web/src/ui/`, `web/src/nav/`, `web/src/auth/ui.tsx`, the map colors or the marketing page) updates this folder in the same change. See convention #12 in `CLAUDE.md`.
+- **Keep it current.** A change to the look of a shared control (`web/src/ui/`, `web/src/nav/`, `web/src/auth/ui.tsx`, the map colors or the marketing page) updates this folder in the same change. See convention #12 in `AGENTS.md`.
 - **Files:**
   - `README.md` (this file): the rules for words, color, type, spacing, states and icons.
   - `tokens.json`: every color, type style, spacing step, radius, shadow and size, each with a note that says where it is used.

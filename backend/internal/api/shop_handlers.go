@@ -15,7 +15,7 @@ import (
 )
 
 // The shop: products a person buys online from the harbor's home page (tenant host; sign-in
-// optional). See CLAUDE.md "Products sold online".
+// optional). See AGENTS.md "Products sold online".
 
 // ListShopProducts lists the products sold online. Never a GL code.
 func (s *Server) ListShopProducts(ctx context.Context, _ ListShopProductsRequestObject) (ListShopProductsResponseObject, error) {

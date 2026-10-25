@@ -12,7 +12,7 @@ It covers auth and identity, the harbor map and its survey layers, applications 
 permits, inventory and vessels. It also covers invoices, Stripe payments, counter
 sales, messages to customers, and the accounting reports.
 
-See [CLAUDE.md](CLAUDE.md) for the architecture, the conventions, and what each area
+See [AGENTS.md](AGENTS.md) for the architecture, the conventions, and what each area
 does. See `docs/superpowers/` for the specs and plans.
 
 ## Stack
@@ -215,4 +215,4 @@ make generate    # regenerates Go server types + the TS client/types
 
 ## Project layout
 
-See [CLAUDE.md](CLAUDE.md).
+See [AGENTS.md](AGENTS.md).

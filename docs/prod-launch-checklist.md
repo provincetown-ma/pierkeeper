@@ -2,9 +2,9 @@
 
 A living checklist of everything that must be validated before (and right after) each
 finance push to production. **Keep this current: every slice adds its items here in the
-same change that builds them** (CLAUDE.md convention #12 applies to this file too).
+same change that builds them** (AGENTS.md convention #12 applies to this file too).
 
-Promotion flow (documented in CLAUDE.md → Deployment): push `staging` → validate below →
+Promotion flow (documented in AGENTS.md → Deployment): push `staging` → validate below →
 push `master` → verify prod.
 
 **Two Stripe accounts are in play** — don't mix them up:
@@ -466,9 +466,9 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       `harbormaster.boats` to residents who are used to receiving permit and money mail from
       it. `p=none` changes no delivery behaviour.
 - [ ] Postmark invoice emails delivering (not spam-foldered) for real boaters.
-- [x] **Rotation procedures documented (2026-09-28).** Postmark's is in CLAUDE.md's
+- [x] **Rotation procedures documented (2026-09-28).** Postmark's is in AGENTS.md's
       email-tracking section (reset the variable AND update the webhook's `HttpAuth.Password`).
-      All four Stripe secrets now have a runbook in CLAUDE.md's finance section, including the
+      All four Stripe secrets now have a runbook in AGENTS.md's finance section, including the
       ordering that matters: roll the v1 signing secret at Stripe FIRST with a delayed expiry
       (Stripe signs with both secrets during the overlap and our verifier checks every `v1`
       signature, so the switch is zero-downtime), and revoke a restricted API key only AFTER

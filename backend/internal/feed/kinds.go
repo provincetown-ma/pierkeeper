@@ -4,7 +4,7 @@ import "strings"
 
 // The catalog of activity kinds. Every kind of interaction that goes in the feed has an
 // entry here: its category (a filter chip) and its prominence. Record refuses a kind that
-// is not in the catalog. Rule (CLAUDE.md convention #21): a new kind of interaction calls
+// is not in the catalog. Rule (AGENTS.md convention #21): a new kind of interaction calls
 // Record and adds its kind here in the same change.
 
 // The categories (the CHECK on activity_feed.category).
