@@ -385,6 +385,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   migrations/          ordered golang-migrate *.sql (embedded)
   queries/             raw SQL for sqlc
 packages/core/         shared TS: generated OpenAPI types + typed api client
+tools/codegen/         runs openapi-typescript on the TypeScript 6 compatibility package (make generate)
 web/                   React + Vite + TS + React Router + Tailwind
   src/ui               shared UI primitives (PageShell, TextField, Button, Card)
   src/nav              the app navigation: AppLayout + the resident and admin bars (convention #20)
@@ -428,7 +429,8 @@ This rule applies to new text. Do not rewrite old text only to change the style.
 
 1. **OpenAPI spec first.** Change `openapi/openapi.yaml`, then regenerate BOTH ends
    (`make generate`). The contract never drifts. Go: oapi-codegen → `internal/api/gen.go`.
-   TS: openapi-typescript → `packages/core/src/generated/schema.ts`.
+   TS: openapi-typescript → `packages/core/src/generated/schema.ts`, run from `tools/codegen`
+   (it needs the TypeScript 6 compiler API; see "Toolchain versions").
    Go generation pins oapi-codegen v2.7.0 to match the runtime dependency.
 2. **sqlc is the DB boundary.** Write raw SQL in `queries/`, run `sqlc generate`. No
    ad-hoc stringly-typed SQL in handlers.
@@ -991,6 +993,28 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
 # external DB when HARBOR_TEST_DATABASE_URL is set. The api package alone runs
 # 10+ minutes of container-backed e2e — don't trim the timeout.
 ```
+
+## Toolchain versions
+
+- **Go 1.27.** `backend/go.mod` sets `go 1.27.0` and `toolchain go1.27.3`; the go command
+  downloads that toolchain when the installed Go is older. The Docker builder is
+  `golang:1.27-alpine` (keep it on the go.mod minor version). Go 1.27 runs `encoding/json`
+  on the v2 implementation: invalid UTF-8 and duplicate object keys in a request body are
+  now refused. After a Go upgrade, run `go fix ./...` twice (the second pass inlines the
+  helpers the first pass marked with `//go:fix inline`), then `make generate` to check that
+  the generated code did not change.
+- **TypeScript 7** (the native compiler) in `web`, `packages/core`, `e2e` and the root: about
+  7 times faster (`web` type-checks in 1.5 s; TypeScript 5 took 11 s). TypeScript 7 ships no
+  compiler API, so `tools/codegen` alone uses `@typescript/typescript6` under the name
+  `typescript` for openapi-typescript. A peer dependency resolves from the package that
+  declares it, which is why this is a separate workspace package: pnpm `overrides` and
+  `packageExtensions` do not change a declared peer. Remove the package when openapi-typescript
+  supports the TypeScript 7.1 API. TypeScript 7 forces `esModuleInterop` and
+  `allowSyntheticDefaultImports` on, defaults `types` to `[]` (list global types such as
+  `vitest/globals` explicitly), and turns on `noUncheckedSideEffectImports`. Editor: install
+  the VS Code extension **"TypeScript 7"** (`TypeScriptTeam.native-preview`).
+- **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
+  it; without it Dependabot guessed pnpm 10).
 
 The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gate:
 unscoped SELECT returns only the current tenant's rows; `WITH CHECK` rejects
@@ -5452,7 +5476,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `ca-certificates`** (NOT distroless-static): the async raster-ingest worker shells out to the
   **GDAL CLI** (`gdalinfo`/`gdal_translate`) to window the large sonar mosaic, so the runtime needs
   those binaries on PATH; `ca-certificates` replaces the CA bundle distroless provided (Postmark/S3
-  HTTPS). The builder image is **`golang:1.26-alpine`** (Go 1.26 is required by pdfcpu). The Go binaries are static (`CGO_ENABLED=0`). Deploy config is
+  HTTPS). The builder image is **`golang:1.27-alpine`**; `backend/go.mod` sets `go 1.27.0` and `toolchain go1.27.3` (pdfcpu needs at least Go 1.26). Keep the image on the go.mod minor version. The Go binaries are static (`CGO_ENABLED=0`). Deploy config is
   **Infrastructure as Code: `.railway/railway.ts`** (migrated from the deprecated
   `railway.json` on 2026-09-18; the `railway` npm package is a root devDep so
   `railway config plan` can evaluate it): a `partial = "web"` managing ONLY the `web`

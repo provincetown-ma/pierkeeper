@@ -61,6 +61,8 @@ jobs:
           sudo apt-get install -y gdal-bin postgresql-client
       - name: Initialize the shared test role before parallel package migrations
         run: psql "$HARBOR_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE harbor_app LOGIN PASSWORD 'harbor_app_dev_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+      - name: Go version (go.mod sets the toolchain)
+        run: go version
       - name: Vet
         run: go vet ./...
       - name: Complete backend test suite, with coverage across every package
@@ -85,8 +87,11 @@ jobs:
       - name: Install pnpm (the Dockerfile's pin)
         run: npm install -g pnpm@11
       - run: pnpm install --frozen-lockfile
-      - name: Type check
-        run: pnpm --filter web exec tsc --noEmit
+      - name: Type check (TypeScript 7; the app, then the Vite and Vitest configs)
+        run: |
+          pnpm --filter web exec tsc --noEmit -p .
+          pnpm --filter web exec tsc --noEmit -p tsconfig.node.json
+          pnpm --filter @harbor/core exec tsc -p .
       - name: Type check the smoke tests (e2e/)
         run: pnpm --filter @harbor/e2e exec tsc -p .
       - name: Tests with coverage floors (web/vitest.config.ts)

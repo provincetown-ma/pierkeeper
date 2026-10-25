@@ -17,11 +17,11 @@ does. See `docs/superpowers/` for the specs and plans.
 
 ## Stack
 
-- **Backend:** Go 1.25+ · chi · pgx · sqlc · golang-migrate
+- **Backend:** Go 1.27 · chi · pgx · sqlc · golang-migrate
 - **Database:** PostgreSQL 16 + PostGIS (SRID 4326)
 - **Contract:** OpenAPI (spec-first) → Go types (oapi-codegen) + TS client (openapi-typescript/openapi-fetch)
-- **Frontend:** React + Vite + TypeScript + React Router + Tailwind
-- **Monorepo:** pnpm workspaces (`web` + `packages/core`)
+- **Frontend:** React + Vite + TypeScript 7 + React Router + Tailwind
+- **Monorepo:** pnpm 11 workspaces (`web`, `packages/core`, `e2e`, `tools/codegen`)
 - **Deploy:** Railway
 
 ## Prerequisites

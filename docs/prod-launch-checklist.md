@@ -415,7 +415,7 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       has status `ok` and its token counts.
 - [ ] On staging, a sixth read in one day answers 429 with a message.
 - [ ] On staging, upload a hostile PDF (thousands of tiny pages, or a decompression bomb) and confirm the read fails within seconds with `readable: false` and no row left `pending`.
-- [ ] The Go 1.26 builder image (`golang:1.26-alpine`) builds on Railway.
+- [ ] The Go 1.27 builder image (`golang:1.27-alpine`) builds on Railway.
 
 ## E6. Products sold online (migration 0088) — staging (test mode)
 
