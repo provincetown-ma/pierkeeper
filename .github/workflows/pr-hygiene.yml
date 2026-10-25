@@ -1,0 +1,65 @@
+# PR hygiene: every pull request names its issue and stays small enough to review.
+#
+# - The description must say "Fixes #N", "Closes #N", "Resolves #N" or "Refs #N", or the PR
+#   must carry the label `no-issue`.
+# - More than 1,000 changed lines (not counting generated code, lockfiles and docs) needs the
+#   label `large-change`. Large changes hide mistakes; split them where you can.
+# - A pull request into master must come from staging: only staging is promoted to master.
+name: PR hygiene
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+permissions:
+  contents: read
+  pull-requests: read
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check the issue link, the size and the branch
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          fail=0
+          has_label() { case ",$LABELS," in *",$1,"*) return 0;; *) return 1;; esac; }
+
+          if [ "$BASE_REF" = "master" ] && [ "$HEAD_REF" != "staging" ]; then
+            echo "::error::A pull request into master must come from staging. Open it against staging instead."
+            fail=1
+          fi
+
+          # A promotion PR (staging -> master) gathers many issues; it is exempt from the next two rules.
+          if [ "$BASE_REF" = "master" ] && [ "$HEAD_REF" = "staging" ]; then
+            echo "Promotion pull request: the issue and size rules do not apply."
+            exit $fail
+          fi
+
+          if printf '%s' "$BODY" | grep -Eiq '(fix(es|ed)?|close[sd]?|resolve[sd]?|refs?) +#[0-9]+'; then
+            echo "Issue link found."
+          elif has_label no-issue; then
+            echo "No issue link; the PR has the label no-issue."
+          else
+            echo "::error::Name the issue in the description (\"Fixes #123\" or \"Refs #123\"), or add the label no-issue."
+            fail=1
+          fi
+
+          changed=$(git diff --numstat "$BASE_SHA...$HEAD_SHA" -- . \
+            ':(exclude)backend/internal/api/gen.go' ':(exclude)backend/internal/db/gen/**' \
+            ':(exclude)packages/core/src/generated/**' ':(exclude)pnpm-lock.yaml' ':(exclude)backend/go.sum' \
+            ':(exclude)**/*.md' ':(exclude)web/public/**' \
+            | awk '$1 != "-" { n += $1 + $2 } END { print n + 0 }')
+          echo "Changed lines (generated code, lockfiles and docs not counted): $changed"
+          if [ "$changed" -gt 1000 ] && ! has_label large-change; then
+            echo "::error::This PR changes $changed lines. Split it into smaller PRs, or add the label large-change and say why in the description."
+            fail=1
+          fi
+          exit $fail
