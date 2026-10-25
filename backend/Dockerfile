@@ -37,13 +37,15 @@ RUN CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate
 # postgresql-client-16 (pg_dump + psql) comes from the PGDG repository: /migrate copies
 # staging's database into a Railway PR environment (internal/previewdb), and staging runs
 # PostgreSQL 16. Debian 12's own client is 15, and pg_dump refuses a newer server.
+# gdal-bin is installed BEFORE the PGDG repository is added: PGDG carries a newer GDAL, and the
+# raster ingest is tested against Debian's.
 FROM debian:12-slim
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
+    && apt-get install -y --no-install-recommends gdal-bin ca-certificates curl gnupg \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
     && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] http://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
-    && apt-get install -y --no-install-recommends gdal-bin postgresql-client-16 \
+    && apt-get install -y --no-install-recommends postgresql-client-16 \
     && apt-get purge -y --auto-remove curl gnupg \
     && rm -rf /var/lib/apt/lists/*
 # Call the version 16 programs directly, not through Debian's pg_wrapper.
