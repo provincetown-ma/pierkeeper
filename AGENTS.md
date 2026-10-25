@@ -118,6 +118,51 @@ system** (how the UI looks, reads and behaves) lives in `docs/design-system/`; r
 
 The working-environment preference is under "Working environment" at the top of this file.
 
+### The hard rule: every change goes through staging first
+
+**No change goes directly onto `master`. Only `staging` is promoted into `master`.** This
+rule has no exceptions: features, fixes, urgent hotfixes, documentation, configuration,
+dependency updates and reverts all take the same path. It binds every person and every
+agent. A change that reaches `master` another way is a defect, even when the change is good.
+
+- **Nobody commits on `master`.** Do all work on `staging` (or on a short-lived branch that
+  merges into `staging`). The pre-commit hook refuses a commit while `master` is checked out.
+- **`master` only receives commits that are already on `origin/staging`.** A push to
+  `master` must be a fast-forward to a commit that `origin/staging` contains, and CI must
+  have passed on that exact commit. The pre-push hook refuses anything else.
+- **Never rewrite pushed history** of `master` or `staging`: no force push, no reset, no
+  rebase of pushed commits. Fix a mistake with a new commit (`git revert`) on `staging`.
+- **One release path, in this order:**
+  1. **Finish on staging.** Every commit of the release is on `origin/staging`, Railway has
+     deployed it to staging, and CI is green on the head commit.
+  2. **Validate on staging.** Run the checks for the release (the matching sections of
+     `docs/prod-launch-checklist.md`) and get the stakeholder's approval.
+  3. **Open the promotion pull request** from `staging` into `master`:
+     `gh pr create --base master --head staging --title "Release: <summary>"`. Its body lists
+     the commits (`git log --oneline origin/master..origin/staging`), the issues that move to
+     Done, and every production step (variables to set, migrations, manual checks). CI runs
+     on the pull request. The pull request is the release record and the approval.
+  4. **Complete it with a fast-forward:** `git push origin <green staging sha>:master`.
+     GitHub then marks the pull request as merged by itself. **Never use GitHub's merge
+     button** for a promotion (merge, squash or rebase): each one makes a new commit that CI
+     did not run on, and it breaks the next fast-forward.
+  5. **Verify production** (`/api/v1/health`, the deploy log), then move the issues to Done.
+- **Urgent hotfix:** the same path, only faster. Commit the fix on `staging`, wait for CI and
+  check it on staging, then promote. When `staging` also holds work that is not approved
+  for production, `git revert` that work on `staging` first (pushed, CI green), then promote.
+  Never cherry-pick onto `master`.
+- **Rollback:** to stop the damage at once, redeploy the previous production deployment in
+  Railway (this does not change `master`). Then fix forward or `git revert` on `staging` and
+  promote the result through the normal path, so `master` again matches what runs.
+- **`staging` must always contain `master`.** If `master` ever has a commit that `staging`
+  lacks, merge `master` into `staging` first, then continue.
+- **How it is enforced.** GitHub's free plan cannot protect a branch of a private
+  repository, so GitHub does not block a direct push. The gates are local and on Railway:
+  `.githooks/pre-commit` and `.githooks/pre-push` (enable once per clone:
+  `git config core.hooksPath .githooks`), and Railway's Wait for CI on deploys. When the
+  plan allows branch protection, require the `CI` checks and pull requests from `staging`
+  on `master`, and block force pushes and deletion.
+
 Harbor Master uses a **committed, staging-first** workflow. In-progress feature work is
 committed and pushed to the `staging` branch as it develops so Railway can deploy it to
 the isolated, production-like staging environment for realistic testing and so
@@ -151,11 +196,7 @@ reviewable work, **not** evidence that the feature has been approved for product
   - **`.githooks/pre-push`** refuses a push to `master` unless CI passed on that exact commit,
     and refuses any push that does not move `master` forward. Enable it once per clone:
     `git config core.hooksPath .githooks`.
-  - **Promote only by fast-forward.** Push a commit to `staging`, wait for CI to pass, then
-    push the same commit to `master`: `git push origin <sha>:master`. Do not make a merge
-    commit for a promotion: it is a new commit that CI has not run on. `staging` must
-    therefore always contain `master`. If `master` ever gets a commit that `staging` lacks,
-    merge `master` into `staging` first.
+  - **Promote only by fast-forward**, as "The hard rule" above describes.
 - **Every push moves the board** ("Issues and the project board" below). It is part of the
   push, not a follow-up:
   - After a push to `staging` deploys, move every issue the pushed commits work on to
