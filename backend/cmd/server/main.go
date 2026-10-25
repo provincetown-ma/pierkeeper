@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/arelenglish/harbor_master/backend/internal/alerts"
 	"github.com/arelenglish/harbor_master/backend/internal/api"
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
@@ -153,6 +154,18 @@ func main() {
 		slog.Info("insurance: certificate reading off (no Claude credential)")
 	}
 	server.SetMessaging(messagingsvc)
+	// Production alerts: the health monitor (every 60 s, the same checks as /api/v1/health),
+	// a spike of 500 responses, a spike of browser errors. ALERT_EMAILS empty ⇒ logged only.
+	// The monitor cannot report the process's own crash: an external uptime monitor must
+	// also watch /api/v1/health.
+	alerter := alerts.New(mailer, cfg.AlertEmails, cfg.AlertEnvironment)
+	if len(cfg.AlertEmails) == 0 {
+		log.Println("alerts: ALERT_EMAILS unset — alerts will be logged, not emailed")
+	} else {
+		log.Printf("alerts: emailing %d address(es)", len(cfg.AlertEmails))
+	}
+	server.SetAlerter(alerter)
+	go alerts.NewMonitor(alerter, func(ctx context.Context) error { return store.CheckHealth(ctx).Err() }).Run(context.Background())
 	go messaging.NewWorker(messagingsvc).Run(context.Background())
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins, cfg.EnvironmentBanner, cfg.PlatformHost, cfg.CanonicalHostAliases)

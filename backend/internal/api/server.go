@@ -9,6 +9,7 @@ import (
 	"github.com/alexedwards/scs/v2"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/arelenglish/harbor_master/backend/internal/alerts"
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
@@ -25,6 +26,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
+	"github.com/arelenglish/harbor_master/backend/internal/ratelimit"
 	"github.com/arelenglish/harbor_master/backend/internal/sales"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
@@ -66,6 +68,12 @@ type Server struct {
 	// stripeV2WebhookSecret verifies Accounts v2 thin notifications on the separate
 	// /api/v1/webhooks/stripe-v2 destination.
 	stripeV2WebhookSecret string
+	// Alerts (SetAlerter): the 5xx counter and the browser-error counter. Nil = off.
+	alerter      *alerts.Alerter
+	serverErrors *alerts.Spike
+	clientErrors *alerts.Spike
+	// clientErrLimit allows 30 browser error reports per minute for each client address.
+	clientErrLimit *ratelimit.Limiter
 }
 
 func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, documentsvc *documents.Service, financesvc *finance.Service, postmarkWebhookSecret, stripeWebhookSecret string, stripeV2WebhookSecrets ...string) *Server {
@@ -75,7 +83,7 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	if len(stripeV2WebhookSecrets) > 0 {
 		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
 	}
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
 }
 
 // Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).
@@ -106,31 +114,15 @@ func (l *Lookup) TenantForHost(ctx context.Context, host string) (*tenancy.Tenan
 // failed with `could not access file "$libdir/postgis-3"`. A check that touches nothing
 // verifies nothing.
 //
-// Both probes are cheap and unauthenticated, and the handler is deliberately tolerant of
-// a slow database: a 3s ceiling keeps a hung pool from hanging the check itself.
+// The checks live in db.Store.CheckHealth, which the alert monitor (internal/alerts) also
+// runs every minute, so the endpoint and the alerts can never disagree.
 func (s *Server) GetHealth(ctx context.Context, _ GetHealthRequestObject) (GetHealthResponseObject, error) {
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-	defer cancel()
-
-	body := Health{Status: "ok"}
-	dbOK, postgisOK := true, true
-	var detail string
-
-	if err := s.store.Pool().QueryRow(ctx, "SELECT 1").Scan(new(int)); err != nil {
-		dbOK, postgisOK = false, false
-		detail = "database unreachable: " + err.Error()
-	} else if err := s.store.Pool().QueryRow(ctx, "SELECT postgis_version()").Scan(new(string)); err != nil {
-		// The spatial domain — maps, mooring placement, permit areas — is unusable
-		// without PostGIS, so a reachable database with no PostGIS is still degraded.
-		postgisOK = false
-		detail = "postgis unavailable: " + err.Error()
-	}
-
-	body.Database, body.Postgis = &dbOK, &postgisOK
-	if !dbOK || !postgisOK {
+	h := s.store.CheckHealth(ctx)
+	body := Health{Status: "ok", Database: &h.DatabaseOK, Postgis: &h.PostGISOK}
+	if !h.OK() {
 		body.Status = "degraded"
-		body.Detail = &detail
-		log.Printf("health: degraded — %s", detail)
+		body.Detail = &h.Detail
+		log.Printf("health: degraded — %s", h.Detail)
 		// 503 so uptime monitoring and Railway see the outage instead of a green tick.
 		return GetHealth503JSONResponse(body), nil
 	}
