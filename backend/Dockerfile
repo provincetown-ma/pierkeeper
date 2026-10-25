@@ -12,6 +12,7 @@ COPY packages/core/package.json packages/core/
 COPY web/package.json web/
 # Every workspace package must be present for a frozen install (the smoke tests are not built).
 COPY e2e/package.json e2e/
+COPY tools/codegen/package.json tools/codegen/
 RUN pnpm install --frozen-lockfile
 COPY openapi/ openapi/
 COPY packages/ packages/
@@ -23,8 +24,8 @@ ENV VITE_RELEASE=$RAILWAY_GIT_COMMIT_SHA
 RUN pnpm --filter @harbor/core build && pnpm --filter web build
 
 # 2. Build the Go binaries with the SPA embedded
-# Go 1.26: pdfcpu (the certificate page trim) needs it.
-FROM golang:1.26-alpine AS build
+# Go 1.27 (the go.mod toolchain is go1.27.3; keep this tag on the same minor version).
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download

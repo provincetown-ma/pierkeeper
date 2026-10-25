@@ -1,8 +1,8 @@
 module github.com/arelenglish/harbor_master/backend
 
-go 1.26.0
+go 1.27.0
 
-toolchain go1.26.10
+toolchain go1.27.3
 
 require (
 	github.com/alexedwards/argon2id v1.0.0

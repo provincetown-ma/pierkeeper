@@ -2,6 +2,7 @@ packages:
   - "packages/*"
   - "web"
   - "e2e"
+  - "tools/*"
 allowBuilds:
   esbuild: true
   msw: false
