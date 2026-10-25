@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { useRef } from "react";
 import { http, HttpResponse } from "msw";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route } from "react-router";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe, loggedOutMeHandler } from "../test/server";
 import { AppLayout, useNavArea } from "./AppLayout";

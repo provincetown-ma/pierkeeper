@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth, type MembershipList } from "../auth/AuthProvider";

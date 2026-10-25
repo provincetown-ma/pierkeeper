@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import type { components } from "@harbor/core";
 import { formatDay } from "../lib/format";
 import { Paragraphs } from "../messages/Paragraphs";

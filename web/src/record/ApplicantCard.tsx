@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import type { components } from "@harbor/core";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { isEmptyProfileValue } from "../lib/profile";

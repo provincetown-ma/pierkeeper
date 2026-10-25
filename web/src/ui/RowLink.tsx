@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import type { ReactNode } from "react";
 
 /** A clickable full-row list item: the whole row navigates to `to`; `actions` (e.g. a Deactivate

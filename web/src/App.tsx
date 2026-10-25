@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate, useParams } from "react-router-dom";
+import { Routes, Route, Navigate, useParams } from "react-router";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { FlashProvider } from "./flash/FlashProvider";

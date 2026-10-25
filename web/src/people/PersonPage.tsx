@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -135,15 +135,21 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
     });
   }, [asAdmin, id, me?.displayName, me?.email]);
 
+  // A failed request (the network dropped) must not leave the page loading forever with an
+  // unhandled error: say so, and let the person reload.
+  const reload = useCallback(() => {
+    load().catch(() => flash.error("This page could not load. Check your connection and reload the page."));
+  }, [load, flash]);
+
   useEffect(() => {
-    void load();
-  }, [load]);
+    reload();
+  }, [reload]);
 
   async function setStatus(action: "deactivate" | "reactivate") {
     const path = { params: { path: { id } } };
     await apiCall(
       () => (action === "deactivate" ? api.POST("/admin/users/{id}/deactivate", path) : api.POST("/admin/users/{id}/reactivate", path)),
-      { flash, success: action === "deactivate" ? "Account deactivated." : "Account reactivated.", onSuccess: () => void load() },
+      { flash, success: action === "deactivate" ? "Account deactivated." : "Account reactivated.", onSuccess: reload },
     );
   }
 
@@ -411,7 +417,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                   onCancel={() => setEditingProfile(false)}
                   onSaved={() => {
                     setEditingProfile(false);
-                    void load();
+                    reload();
                   }}
                 />
               ) : (
@@ -439,7 +445,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                     key={v.id}
                     v={v}
                     mode={asAdmin ? "admin" : "personal"}
-                    onHeroChanged={asAdmin ? undefined : () => void load()}
+                    onHeroChanged={asAdmin ? undefined : reload}
                     insurance={v.insurancePolicyId ? p.policies.find((pol) => pol.id === v.insurancePolicyId) ?? undefined : null}
                   />
                 ))}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";

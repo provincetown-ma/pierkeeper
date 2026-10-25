@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { clearPurchaseToken, setPurchaseToken } from "../auth/purchaseToken";

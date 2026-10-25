@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import type { components } from "@harbor/core";
 import { money } from "../lib/format";
 import { InvoiceStatusBadge } from "./InvoiceStatusBadge";

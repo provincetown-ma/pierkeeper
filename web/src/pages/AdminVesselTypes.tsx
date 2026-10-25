@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";

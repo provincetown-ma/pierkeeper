@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import PermitRecord from "./PermitRecord";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 
 // Shows the router state an invoice link passed, so a test can read it.
 function InvoiceStateProbe() {

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { AuthShell } from "../auth/ui";
 import { TextField } from "../ui/TextField";

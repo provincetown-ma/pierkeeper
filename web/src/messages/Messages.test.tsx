@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route } from "react-router";
 import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import { AppLayout } from "../nav/AppLayout";

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { useNavArea } from "../nav/AppLayout";
 import "./Landing.css";

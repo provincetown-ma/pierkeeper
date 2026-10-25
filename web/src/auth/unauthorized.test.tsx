@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import MyVessels from "../pages/MyVessels";
 import { RequireAuth } from "./guards";
 import { renderWithProviders, screen } from "../test/renderWithProviders";

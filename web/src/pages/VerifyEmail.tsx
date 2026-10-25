@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { AuthShell, Notice } from "../auth/ui";
 

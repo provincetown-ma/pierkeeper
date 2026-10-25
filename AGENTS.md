@@ -1028,6 +1028,9 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   arrangement in progress (`AdminSidebar` now draws the menu only once the person is known).
   Tests must wait for content that arrives in a separate request (`findBy…`), not read it
   right after an unrelated element appears.
+- **React Router 8** (`react-router`; `react-router-dom` is gone, so import from
+  `react-router`). We use declarative mode only (`BrowserRouter`, `Routes`, hooks). It needs
+  React 19.2.7+ and Node 22.22+.
 - **MSW stays on 2.x** (2.15). MSW 3 (interceptors 0.45) passes an idle kept-alive
   connection to the real network, and the next mocked request on it fails at random with
   `SocketError: closed` (open upstream: mswjs/interceptors#881). Try MSW 3 again when that is

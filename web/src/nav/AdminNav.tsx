@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { can, PERMISSION_RECORD_SALES } from "../auth/permissions";

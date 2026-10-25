@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router";
 import type { components } from "@harbor/core";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { DynamicField, type DynField, type FieldKind } from "../ui/DynamicField";

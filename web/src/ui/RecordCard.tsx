@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { money } from "../lib/format";
 import type { HMRecord } from "../lib/records";
 import { StatusBadge, PermitStatusBadge } from "../pages/MyApplications";

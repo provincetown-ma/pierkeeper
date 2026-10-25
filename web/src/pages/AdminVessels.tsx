@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { useBrand } from "../auth/ui";
 import { useEffect, useState } from "react";
 import type { components } from "@harbor/core";

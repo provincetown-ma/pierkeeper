@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
-import { useParams } from "react-router-dom";
+import { useParams } from "react-router";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";

@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { categoryInfo, sentenceParts, timeOfDay, type ActivityItem } from "./feedState";
 
 // One row of the feed. A major row is a full sentence; a minor row (sign-ins, email

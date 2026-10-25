@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { Card } from "../ui/Card";
 import { DetailRow } from "../ui/DetailRow";
 import { useBrand } from "../auth/ui";

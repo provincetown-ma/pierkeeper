@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import { api } from "../auth/csrf";
 
 // useOpenCount reads the number of applications awaiting the harbormaster, for the nav

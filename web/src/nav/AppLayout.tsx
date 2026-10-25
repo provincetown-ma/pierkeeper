@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Outlet, useLocation } from "react-router";
 import { navAreaForPath, type NavArea } from "./navLinks";
 import { ResidentBar } from "./ResidentBar";
 import { AdminBar, AdminSidebar } from "./AdminNav";

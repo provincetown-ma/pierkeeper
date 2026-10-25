@@ -1,4 +1,4 @@
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { useBrand } from "../auth/ui";
 import { useAuth } from "../auth/AuthProvider";

@@ -5,7 +5,7 @@ import AdminInventoryTree from "./AdminInventoryTree";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { act } from "@testing-library/react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 
 // LocationProbe shows the router's location, so a test can see a redirect.
 function LocationProbe() {
@@ -246,21 +246,23 @@ describe("AdminInventoryTree (slug URLs)", () => {
       routes: [{ path: "/admin/inventory/:slug", element: <><AdminInventoryTree /><LocationProbe /></> }],
       route: "/admin/inventory/town-beach",
     });
-    const details = await screen.findByRole("form", { name: "Details" });
-    expect(within(details).getByRole("link", { name: "/inventory/town-beach" })).toHaveAttribute("href", "/inventory/town-beach");
-    expect(within(details).getByRole("button", { name: "Copy" })).toBeInTheDocument();
-    const link = within(details).getByLabelText("Link");
-    const save = within(details).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    // The panel can re-render while the tree reloads, so find the form again at each step.
+    const details = () => screen.getByRole("form", { name: "Details" });
+    await screen.findByRole("form", { name: "Details" });
+    expect(within(details()).getByRole("link", { name: "/inventory/town-beach" })).toHaveAttribute("href", "/inventory/town-beach");
+    expect(within(details()).getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    const link = () => within(details()).getByLabelText("Link");
+    const save = () => within(details()).getByRole("button", { name: "Save" });
+    expect(save()).toBeDisabled();
 
-    await user.clear(link);
-    await user.type(link, "taken");
-    await user.click(save);
-    expect(await within(details).findByText("taken is already used by Dinghy dock.")).toBeInTheDocument();
+    await user.clear(link());
+    await user.type(link(), "taken");
+    await user.click(save());
+    await waitFor(() => expect(within(details()).getByText("taken is already used by Dinghy dock.")).toBeInTheDocument());
 
-    await user.clear(link);
-    await user.type(link, "Beach");
-    await user.click(save);
+    await user.clear(link());
+    await user.type(link(), "Beach");
+    await user.click(save());
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/admin/inventory/beach"));
     expect(bodies).toEqual([{ slug: "taken" }, { slug: "beach" }]);
     expect(await within(screen.getByRole("form", { name: "Details" })).findByRole("link", { name: "/inventory/beach" })).toBeInTheDocument();

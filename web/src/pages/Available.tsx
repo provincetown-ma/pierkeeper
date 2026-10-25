@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import type { AvailableInventory } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { useBrand } from "../auth/ui";

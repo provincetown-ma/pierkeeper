@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -11,7 +11,7 @@ import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { FormStep } from "../ui/FormStep";
 import { Segmented } from "../ui/Segmented";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { usePermitChoice } from "../permitform/usePermitChoice";
 import { PermitChoice } from "../permitform/PermitChoice";
 import { ChosenCustomer, CustomerSearch } from "../people/CustomerPicker";

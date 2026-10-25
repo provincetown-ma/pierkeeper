@@ -1,7 +1,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { MemoryRouter, Routes, Route } from "react-router";
 import { FlashProvider } from "../flash/FlashProvider";
 import { TenantThemeProvider } from "../tenant/TenantThemeProvider";
 import { AuthProvider } from "../auth/AuthProvider";

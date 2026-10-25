@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Navigate, useLocation, type Location } from "react-router-dom";
+import { Navigate, useLocation, type Location } from "react-router";
 import { useAuth } from "./AuthProvider";
 import { getPurchaseToken } from "./purchaseToken";
 import { can } from "./permissions";

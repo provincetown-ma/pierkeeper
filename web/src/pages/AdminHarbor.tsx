@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { useMapData } from "../map/useMapData";
 import { HarborMap } from "../map/HarborMap";
 import { useTenant } from "../tenant/TenantThemeProvider";

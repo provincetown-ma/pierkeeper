@@ -84,6 +84,12 @@ describe("PersonPage — admin view", () => {
     expect(screen.getByText("1 Main St, Provincetown, MA, 02657")).toBeInTheDocument();
   });
 
+  it("says the page could not load when the network fails, instead of loading forever", async () => {
+    server.use(http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.error()));
+    renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${USER_ID}`, path: "/admin/users/:id" });
+    expect(await screen.findByText("This page could not load. Check your connection and reload the page.")).toBeInTheDocument();
+  });
+
   it("expands a vessel to show fieldValues + the linked policy", async () => {
     mountHandlers();
 
