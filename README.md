@@ -205,6 +205,17 @@ The cross-tenant isolation test (`backend/internal/db/isolation_test.go`) is the
 gate: it proves Row-Level Security prevents any cross-tenant read or write even when
 a query forgets to scope by tenant.
 
+CI (`.github/workflows/ci.yml`) also checks that tests cover at least 80% of the lines a
+change adds, and runs four security scans: gitleaks, govulncheck, gosec and `pnpm audit`.
+After each deploy, smoke tests open the live site in a real browser:
+
+```bash
+pnpm --filter @harbor/e2e exec playwright install chromium   # once
+SMOKE_TENANT_URL=https://provincetown.staging.harbormaster.boats pnpm --filter @harbor/e2e smoke
+```
+
+`AGENTS.md` ("Automated checks on every change") lists every check.
+
 ## Regenerating from the contract
 
 The OpenAPI spec (`openapi/openapi.yaml`) is the source of truth. After editing it:

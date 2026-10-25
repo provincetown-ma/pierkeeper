@@ -449,6 +449,29 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       `https://staging.harbormaster.boats/api/v1/health`, every 5 minutes, alert on any
       non-200. The in-process monitor cannot report its own crash.
 
+## E8. Automated checks, review environments and smoke tests (one-time setup)
+
+- [ ] Apply the Railway config in BOTH environments (it adds Wait for CI and keeps every
+      variable): `railway link --environment staging` → `railway config plan` (expect 0 to
+      destroy) → `railway config apply`; then the same for `production`.
+- [ ] Turn on PR environments in the Railway project settings, with `staging` as the base
+      environment.
+- [ ] Set `PREVIEW_SEED_FROM_URL` on the staging `web` service to staging's superuser URL
+      through its public TCP proxy (`altaria.proxy.rlwy.net:32689`). PR environments inherit
+      it; staging itself ignores it. NEVER point it at production.
+- [ ] Open a test PR into staging. Its environment deploys, the deploy log says
+      "preview seed: copy done", and the PR's generated host shows the Provincetown map.
+- [ ] Make the staging-only smoke account: create an account on
+      `https://provincetown.staging.harbormaster.boats` with a non-personal address on
+      `EMAIL_ALLOWLIST`. Add the repository secrets `SMOKE_EMAIL` and `SMOKE_PASSWORD`. Do
+      NOT create this account on production.
+- [ ] AI review sign-in: create a workload identity federation rule for this repository in
+      the Claude Console and set the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and
+      `ANTHROPIC_ORGANIZATION_ID` (fallback: the secret `ANTHROPIC_API_KEY`).
+- [x] Create the labels `no-issue` and `large-change` (the PR hygiene check reads them). Done 2026-10-25.
+- [x] Turn on Dependabot alerts and security updates (Settings → Code security). Done 2026-10-25.
+- [ ] After the next staging deploy, the Actions tab shows a green "Smoke tests" run.
+
 ## F. Post-launch (first real money)
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout

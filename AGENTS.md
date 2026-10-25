@@ -226,7 +226,8 @@ reviewable work, **not** evidence that the feature has been approved for product
   **CI**). It runs on every push to `staging` and `master` and on every pull request: the
   backend vet and the complete test suite against PostGIS, the web type check, the web tests,
   the production web build, and a check that the generated code matches the contract and
-  the queries. **Coverage floors fail the run:** backend statements ≥ `BACKEND_COVERAGE_MIN`
+  the queries, **diff coverage** and the **security scans** (see "Automated checks on every
+  change" below). **Coverage floors fail the run:** backend statements ≥ `BACKEND_COVERAGE_MIN`
   in `ci.yml` (all packages, integration tests included, generated code excluded,
   `scripts/coverage-gate.sh`); web lines, statements, branches and functions ≥ the
   `thresholds` in `web/vitest.config.ts`. Raise a floor when coverage rises. **Never lower a
@@ -255,6 +256,60 @@ reviewable work, **not** evidence that the feature has been approved for product
 - Keep staging and production operationally separate: their databases, buckets,
   credentials, Stripe modes, and deployment variables must never be treated as
   interchangeable. See "Deployment (Railway)" below for the environment contract.
+
+
+### Automated checks on every change
+
+Contributors who are not engineers push code that their agents write. These checks run
+without anyone asking, so each change is tested, scanned and read before production. Each
+one says in plain words what is wrong. Do not turn a check off to make a change pass; fix the
+change. Only CI blocks; the AI review advises.
+
+| Check | Where | When | Blocks? |
+|---|---|---|---|
+| Tests, coverage floors, contract | `ci.yml` jobs backend, web, contract | every push to staging/master, every PR | yes (CI) |
+| Diff coverage: ≥ `DIFF_COVERAGE_MIN` (80) % of the executable lines a change adds are covered | `ci.yml` job diff-coverage (`backend/cmd/diffcover`) | same | yes (CI) |
+| Secrets in the whole history (gitleaks) | `ci.yml` job security | same | yes (CI) |
+| Known vulnerabilities the Go code reaches (govulncheck) | same | same | yes (CI) |
+| Go security lint (gosec, `G115` off) | same | same | yes (CI) |
+| npm packages with a high or critical advisory (`pnpm audit --prod`) | same | same | yes (CI) |
+| AI review of tests and security | `ai-review.yml` | every PR, every push to staging | no (a comment) |
+| PR names its issue, stays under ~1,000 lines, master PRs come from staging | `pr-hygiene.yml` + `.github/pull_request_template.md` | every PR | yes (the PR check) |
+| Smoke tests in a real browser on the deployed site | `smoke.yml` + `e2e/` | after every successful Railway deploy | no (the deploy is already live: fix forward on staging or roll back) |
+| Dependency updates | `.github/dependabot.yml` | weekly, PRs into staging | n/a |
+| Production alerts | `internal/alerts` ("Error reporting + observability") | always | n/a |
+
+- **Diff coverage.** The run measures `PR base...head` for a pull request and
+  `before..after` for a push (a new branch or a manual run measures from the merge base with
+  master). The report is in the run's summary. Only executable lines count: comments, blank
+  lines, types and test files do not.
+- **A gosec finding is fixed, or annotated where it is reviewed.** Write
+  `// #nosec G204 -- <why this is safe>` on the reported line; the reason is required, and the
+  AI review and a person read it. A gitleaks false positive goes in `.gitleaksignore` by its
+  fingerprint (`gitleaks git --redact` prints it). A real secret is NEVER ignored: rotate it
+  (the "Rotating every secret in Railway" runbook) and then remove it from the code.
+- **AI review sign-in.** Preferred: workload identity federation, so no API key is stored.
+  Set the repository variables `ANTHROPIC_FEDERATION_RULE_ID` and `ANTHROPIC_ORGANIZATION_ID`
+  (plus `ANTHROPIC_SERVICE_ACCOUNT_ID` / `ANTHROPIC_WORKSPACE_ID` when the rule needs them).
+  Fallback: the secret `ANTHROPIC_API_KEY`. With neither, the job says so and passes. The
+  agent has read-only tools and writes `review.md`; a plain step posts it, so the agent cannot
+  change the repository. Model: `claude-opus-5-5`.
+- **Smoke tests** (`e2e/`, Playwright, `pnpm --filter @harbor/e2e smoke`). Public checks run
+  everywhere: `/api/v1/health`, the harbor map, `/apply`, `/login`, the platform site. On
+  staging and PR environments they also sign in with a **staging-only** test account
+  (secrets `SMOKE_EMAIL` / `SMOKE_PASSWORD`) and open the resident's account pages. The
+  account never exists on production and the workflow never passes it there. The tests only
+  read: they create, pay and send nothing. Run them by hand with
+  `SMOKE_TENANT_URL=https://provincetown.staging.harbormaster.boats pnpm --filter @harbor/e2e smoke`,
+  or from the Actions tab (Smoke tests → Run workflow). When you add a main page, add it to
+  `e2e/tests/`.
+- **Small, issue-linked changes.** Every PR says `Fixes #N` or `Refs #N` (else the label
+  `no-issue`), and changes at most about 1,000 lines not counting generated code, lockfiles
+  and docs (else the label `large-change`, with the reason). A promotion PR (staging → master)
+  is exempt from both. Fill in the template: what changes for the person, the issue, the
+  tests, the checklist.
+- **Dependabot** opens grouped minor/patch PRs into **staging** each Monday, and security
+  updates at once. Each one goes through CI and staging like any other change.
 
 ## Issues and the project board
 
@@ -309,6 +364,7 @@ openapi/openapi.yaml   API contract — SOURCE OF TRUTH, versioned (/api/v1)
 backend/               Go module (chi, pgx, sqlc, golang-migrate)
   cmd/server           HTTP server entrypoint
   cmd/migrate          applies embedded migrations
+  cmd/diffcover        CI: the share of added lines that tests cover (internal/diffcover)
   internal/tenancy     injectable Resolver, request-context, middleware
   internal/db          pgx pool, WithTenantTx, sqlc output (gen/), migrations runner
   internal/api         oapi-codegen output (gen.go) + handlers + chi router
@@ -336,6 +392,8 @@ web/                   React + Vite + TS + React Router + Tailwind
   src/lib              shared helpers (format, geojson+geo(), apiCall, slugify, formErrors)
   src/test             Vitest+RTL+MSW harness (renderWithProviders + MSW server)
 docs/design-system/    the design system: brand book, tokens, component guides (convention #22)
+e2e/                   Playwright smoke tests against a deployed site (.github/workflows/smoke.yml)
+.github/               CI, security scans, AI review, PR hygiene, smoke tests, Dependabot
 ```
 
 `packages/core` is the framework-agnostic shared layer (generated types + client +
