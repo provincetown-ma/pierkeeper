@@ -1056,6 +1056,14 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   (`node:26-alpine`) run it. Node 22 and 24 are in maintenance. jsdom 30 and undici 8 need
   Node ^22.22.2, ^24.15 or 26+, so an odd-numbered Node (23, 25) cannot run the web tests:
   undici 8 needs zstd, which Node 23.6 lacks, and every test worker fails to start.
+- **The runtime image is Debian 13** (`debian:13-slim`): GDAL 3.10 from Debian and
+  `postgresql-client-16` from the PGDG `trixie-pgdg` repository. A base-image bump must change
+  that repository name too (Dependabot changes only the `FROM` line).
+- **Dependabot** opens pull requests into staging; they are exempt from the PR hygiene issue
+  and size rules. `.github/dependabot.yml` skips, with the reason beside each: the Stripe
+  majors (the API version move), MSW 3 (upstream bug), and `scs/postgresstore` (Dependabot
+  misreads it). A failed Dependabot job is a check on the master commit, and a failed check
+  makes Railway skip the production deploy, so a Dependabot failure is fixed at its cause.
 - **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 
@@ -1552,7 +1560,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
     `sonar_raster_tiles` via the per-window `ST_FromGDALRaster`+`ST_Tile` (in-DB, one tx per window),
     so the DB never `ST_FromGDALRaster`s the whole file either. Metric/projected-CRS gate →
     `ErrBadRaster` (fails the job). **This needs the GDAL CLI on the server image** — see Deployment
-    (the runtime is now `debian:12-slim` + `gdal-bin`, NOT distroless).
+    (the runtime is now `debian:13-slim` + `gdal-bin`, NOT distroless).
   - **Overview pyramid (migration 0056) — the render-scaling fix.** A full-res mosaic tiles into
     *tens of thousands* of 128px native tiles, so a single web-mercator tile render `ST_Union`'d
     hundreds-to-thousands of them live → minutes / OOM → **500s at every zoom** (measured: 93 s @ z14,
@@ -5515,7 +5523,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
 - **Build:** `backend/Dockerfile` is multi-stage — `node` builds the SPA
   (`pnpm --filter web build`); the `golang` stage copies `web/dist` into
   `internal/webui/public/`, `go:embed`s it (`internal/webui/embed.go`), and builds
-  `cmd/server` + `cmd/migrate`. The final runtime stage is **`debian:12-slim` + `gdal-bin` +
+  `cmd/server` + `cmd/migrate`. The final runtime stage is **`debian:13-slim` + `gdal-bin` +
   `ca-certificates`** (NOT distroless-static): the async raster-ingest worker shells out to the
   **GDAL CLI** (`gdalinfo`/`gdal_translate`) to window the large sonar mosaic, so the runtime needs
   those binaries on PATH; `ca-certificates` replaces the CA bundle distroless provided (Postmark/S3
@@ -5679,7 +5687,7 @@ environment that name is the PR's own database.
   PR environment even when the variable is not set. Writes still go through (the keys are
   random and unique).
 - **The runtime image has `postgresql-client-16`** from the PGDG repository, because
-  staging runs PostgreSQL 16 and Debian 12's own client is 15.
+  staging runs PostgreSQL 16 (Debian 13 ships client 17).
 - **Caveats.** The Stripe and Postmark webhooks still point at staging. So a card payment
   that settles by webhook does not settle in a preview, and email open and click events do
   not reach it. Email is bounded by the inherited `EMAIL_ALLOWLIST`. The Stripe keys are

@@ -28,6 +28,7 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           fail=0
           has_label() { case ",$LABELS," in *",$1,"*) return 0;; *) return 1;; esac; }
@@ -40,6 +41,13 @@ jobs:
           # A promotion PR (staging -> master) gathers many issues; it is exempt from the next two rules.
           if [ "$BASE_REF" = "master" ] && [ "$HEAD_REF" = "staging" ]; then
             echo "Promotion pull request: the issue and size rules do not apply."
+            exit $fail
+          fi
+
+          # Dependabot names the package and versions, not an issue, and a grouped update can be
+          # large; the CI checks still apply to it in full.
+          if [ "$AUTHOR" = "dependabot[bot]" ]; then
+            echo "Dependabot pull request: the issue and size rules do not apply."
             exit $fail
           fi
 

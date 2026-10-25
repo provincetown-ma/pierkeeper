@@ -9,6 +9,15 @@ updates:
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
     labels: [dependencies]
+    # scs/postgresstore lives in a subfolder of the scs module and is pinned to an untagged
+    # commit; Dependabot mistakes it for scs v1.4.1, fails, and the failed check on master
+    # makes Railway skip the production deploy. Update it with `go get -u ./...` instead.
+    ignore:
+      - dependency-name: github.com/alexedwards/scs/postgresstore
+      # stripe-go v87 is the API version move above; it is a new module path, so a major
+      # update would be a new import, not a bump. Listed here for clarity.
+      - dependency-name: github.com/stripe/stripe-go/*
+        update-types: ["version-update:semver-major"]
     groups:
       go-minor-patch:
         update-types: [minor, patch]
@@ -18,6 +27,16 @@ updates:
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 5
     labels: [dependencies]
+    ignore:
+      # Stripe.js 10 / react-stripe-js 7 move to API version 2026-09-30.endive. They move
+      # together with stripe-go v87 and new webhook destinations at endive (AGENTS.md, Finance).
+      - dependency-name: "@stripe/stripe-js"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@stripe/react-stripe-js"
+        update-types: ["version-update:semver-major"]
+      # MSW 3 fails tests at random: mswjs/interceptors#881 (AGENTS.md, Toolchain versions).
+      - dependency-name: msw
+        update-types: ["version-update:semver-major"]
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
