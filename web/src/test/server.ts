@@ -120,6 +120,14 @@ export const handlers = [
   http.get(`${API}/me/account`, () =>
     HttpResponse.json({ dueCents: 0, openInvoiceCount: 0, unbilledCents: 0, unbilledCount: 0, accountAllowed: false, limitCents: null, lines: [] }),
   ),
+  // Late, fire-and-forget reads that a page can still send while a test tears down (the
+  // admin bar's badge counts, a vessel page's photo list). Without a global default, MSW's
+  // "error" strategy turns that late request into an unhandled error that fails the whole
+  // CI run even though every test passed. Tests that check these register their own.
+  http.get(`${API}/admin/applications/open-count`, () => HttpResponse.json({ count: 0 })),
+  http.get(`${API}/admin/permits/pending-count`, () => HttpResponse.json({ count: 0 })),
+  http.get(`${API}/admin/vessels/:id/photos`, () => HttpResponse.json([])),
+  http.get(`${API}/vessels/:id/photos`, () => HttpResponse.json([])),
   // The apply form reads the products sold online. None by default; the shop tests register theirs.
   http.get(`${API}/shop/products`, () => HttpResponse.json([])),
 ];
