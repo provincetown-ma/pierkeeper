@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -69,16 +70,16 @@ type BulkInput struct {
 
 // UpdateInput changes a node. A nil field stays as it is. ParentID moves the node.
 type UpdateInput struct {
-	Name      *string
-	Code      *string // units only; "" removes the code
-	Slug      *string // roots only; renaming a root never changes it
-	Position  *int
-	GeomJSON  *string
-	ClearGeom bool
-	Traits    *map[string]any
-	Active    *bool
+	Name           *string
+	Code           *string // units only; "" removes the code
+	Slug           *string // roots only; renaming a root never changes it
+	Position       *int
+	GeomJSON       *string
+	ClearGeom      bool
+	Traits         *map[string]any
+	Active         *bool
 	SharesLocation *bool // a group shares its own point with the places beneath it
-	ParentID  *uuid.UUID
+	ParentID       *uuid.UUID
 }
 
 // TraitDefInput is one trait in a root's schema. Its position is its place in the list.
@@ -237,8 +238,7 @@ func planBulk(rows []BulkRow) ([]bulkPlan, error) {
 		}
 		codes, err := codeSequence(r.CodeStart, r.Count)
 		if err != nil {
-			var fe *FieldError
-			if errors.As(err, &fe) {
+			if fe, ok := errors.AsType[*FieldError](err); ok {
 				fe.Message = where + fe.Message
 			}
 			return nil, err
@@ -770,7 +770,7 @@ func lockRootOrderIfRoot(ctx context.Context, q *gen.Queries, tid, id uuid.UUID)
 // each other, Postgres detects the deadlock and fails one of them (the caller sees an error
 // and can try again). After maxLockRetries failed tries the call returns an error.
 func lockNode(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInventoryNodeRow, error) {
-	for i := 0; i < maxLockRetries; i++ {
+	for range maxLockRetries {
 		n, err := getNode(ctx, q, id)
 		if err != nil {
 			return n, err
@@ -808,7 +808,7 @@ func lockForUpdate(ctx context.Context, q *gen.Queries, id uuid.UUID, newParent 
 		cur, err := lockNode(ctx, q, id)
 		return cur, nil, err
 	}
-	for i := 0; i < maxLockRetries; i++ {
+	for range maxLockRetries {
 		cur, err := getNode(ctx, q, id)
 		if err != nil {
 			return cur, nil, err
@@ -1176,9 +1176,7 @@ func recordAuditRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Ac
 	}
 	d, _ := detail.(map[string]any)
 	fd := map[string]any{"action": action}
-	for k, v := range d {
-		fd[k] = v
-	}
+	maps.Copy(fd, d)
 	return feed.Record(ctx, q, tid, feed.Event{
 		Kind: kind, ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
 		Summary: name + " " + inventorySentence(action, d), Link: inventoryLink(d), Detail: fd,

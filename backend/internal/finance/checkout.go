@@ -428,9 +428,9 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 		cancelURL := origin + "/checkout/return?cancel=1&invoice=" + invoiceID.String()
 		payID, e := q.CreatePendingOnlinePayment(ctx, gen.CreatePendingOnlinePaymentParams{
 			TenantID: tid, HolderUserID: holderID, AmountCents: int32(subtotal + fee), Method: method,
-			CheckoutInvoiceID: pgUUIDv(invoiceID), CheckoutSuccessUrl: strPtr(successURL),
-			CheckoutCancelUrl: strPtr(cancelURL), CheckoutEmail: email,
-			CheckoutAccountID: strPtr(account.StripeAccountID),
+			CheckoutInvoiceID: pgUUIDv(invoiceID), CheckoutSuccessUrl: new(successURL),
+			CheckoutCancelUrl: new(cancelURL), CheckoutEmail: email,
+			CheckoutAccountID: new(account.StripeAccountID),
 		})
 		if e != nil {
 			return e
@@ -503,7 +503,7 @@ func (s *Service) StartInvoiceCheckout(ctx context.Context, tid, invoiceID, hold
 	// pending attempt remains and a retry uses the same idempotency key/session.
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if _, e := q.AttachCheckoutSession(ctx, gen.AttachCheckoutSessionParams{
-			ID: attemptID, StripeCheckoutSessionID: strPtr(sess.ID),
+			ID: attemptID, StripeCheckoutSessionID: new(sess.ID),
 		}); e != nil {
 			return e
 		}
@@ -665,7 +665,7 @@ func feeDescription(method string) string {
 func (s *Service) CheckoutStatusFor(ctx context.Context, tid, holderID uuid.UUID, sessionID string) (CheckoutStatus, error) {
 	var out CheckoutStatus
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		p, e := q.GetPaymentBySession(ctx, strPtr(sessionID))
+		p, e := q.GetPaymentBySession(ctx, new(sessionID))
 		if errors.Is(e, pgx.ErrNoRows) {
 			return billing.ErrInvoiceNotFound
 		}
@@ -819,11 +819,11 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 func markSettledTx(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, paymentIntentID string, invoiceID uuid.UUID, processing bool) (int64, error) {
 	if processing {
 		return q.MarkPaymentProcessing(ctx, gen.MarkPaymentProcessingParams{
-			ID: paymentID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
+			ID: paymentID, StripePaymentIntentID: new(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
 		})
 	}
 	return q.MarkPaymentSucceeded(ctx, gen.MarkPaymentSucceededParams{
-		ID: paymentID, StripePaymentIntentID: strPtr(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
+		ID: paymentID, StripePaymentIntentID: new(paymentIntentID), CheckoutInvoiceID: pgUUIDv(invoiceID),
 	})
 }
 
@@ -1060,7 +1060,7 @@ func (s *Service) FailAsyncPayment(ctx context.Context, tid uuid.UUID, eventAcco
 
 func checkoutPaymentForEvent(ctx context.Context, q *gen.Queries, eventAccountID, sessionID string, webhookPaymentID uuid.UUID) (gen.GetPaymentForCheckoutEventRow, error) {
 	p, err := q.GetPaymentForCheckoutEvent(ctx, gen.GetPaymentForCheckoutEventParams{
-		StripeCheckoutSessionID: strPtr(sessionID), ID: webhookPaymentID,
+		StripeCheckoutSessionID: new(sessionID), ID: webhookPaymentID,
 	})
 	if err != nil {
 		return p, err
@@ -1076,7 +1076,7 @@ func checkoutPaymentForEvent(ctx context.Context, q *gen.Queries, eventAccountID
 			return p, ErrCheckoutMismatch
 		}
 		n, attachErr := q.AttachObservedCheckoutSession(ctx, gen.AttachObservedCheckoutSessionParams{
-			ID: p.ID, StripeCheckoutSessionID: strPtr(sessionID),
+			ID: p.ID, StripeCheckoutSessionID: new(sessionID),
 		})
 		if attachErr != nil {
 			return p, attachErr
@@ -1152,7 +1152,8 @@ func (s *Service) CancelCheckout(ctx context.Context, tid, holderID, invoiceID u
 
 func pgUUIDv(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }
 
-func strPtr(s string) *string { return &s }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
 
 // pgUUIDp maps an optional actor id to a nullable pg uuid (nil = system/no actor).
 func pgUUIDp(id *uuid.UUID) pgtype.UUID {

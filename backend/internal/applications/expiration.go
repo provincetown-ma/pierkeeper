@@ -121,7 +121,6 @@ func (s *Service) ProcessExpirations(ctx context.Context, tenantID uuid.UUID, to
 		return 0, err
 	}
 	for _, o := range offers {
-		o := o
 		s.sendStatus(ctx, tenantID, o.email, StatusOffered, o.typeName, "", uuid.Nil, emailMeta{ApplicationID: &o.appID})
 	}
 	return processed, nil

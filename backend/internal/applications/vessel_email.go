@@ -75,7 +75,7 @@ func vesselMessageBody(town string, in vessels.VesselMessageEmail) []string {
 // paragraphs splits a message on blank lines. Pure.
 func paragraphs(body string) []string {
 	var out []string
-	for _, p := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+	for p := range strings.SplitSeq(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}

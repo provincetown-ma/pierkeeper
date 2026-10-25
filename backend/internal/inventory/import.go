@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -228,9 +229,7 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 				rowErrs.add(i, r.code, "group", fmt.Sprintf("%s is retired. Restore it or use another group name.", r.group))
 				continue
 			}
-			for k, v := range r.traits {
-				values[k] = v
-			}
+			maps.Copy(values, r.traits)
 			if err := validateTraits(defs, values); err != nil {
 				rowErrs.add(i, r.code, "traits", err.Error())
 				continue

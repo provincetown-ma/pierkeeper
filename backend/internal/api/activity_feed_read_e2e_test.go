@@ -295,7 +295,7 @@ func TestActivityFeedReadE2E(t *testing.T) {
 	// next page has the rest AND a row written after the first page was read.
 	mark := read(admin, q("limit", "1")).LatestRecordedAt
 	if err := e.store.WithTenantTx(ctx, e.tenantID, func(q *gen.Queries) error {
-		for i := 0; i < 501; i++ {
+		for i := range 501 {
 			if err := feed.Record(ctx, q, e.tenantID, feed.Event{Kind: "email.delivered", ActorKind: feed.ActorSystem,
 				Summary: fmt.Sprintf("Burst %d", i)}); err != nil {
 				return err

@@ -17,8 +17,8 @@ var errNoTenant = errors.New("no tenant in context")
 
 // geomToMap parses a GeoJSON geometry string into the loosely-typed object the
 // generated API structs expect.
-func geomToMap(geomJSON string) map[string]interface{} {
-	var m map[string]interface{}
+func geomToMap(geomJSON string) map[string]any {
+	var m map[string]any
 	_ = json.Unmarshal([]byte(geomJSON), &m)
 	return m
 }

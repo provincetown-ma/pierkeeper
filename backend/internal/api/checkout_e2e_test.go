@@ -1662,7 +1662,7 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	// The bank clears it: the payment succeeds, the ledger stays as it is.
 	succeededB := checkoutEvent("checkout.session.async_payment_succeeded", sessB, "pi_bank_ok", invB.ID, amountB, "paid")
-	for i := 0; i < 2; i++ { // the second delivery is a re-delivery and changes nothing
+	for i := range 2 { // the second delivery is a re-delivery and changes nothing
 		if c := postWebhook(t, e, succeededB); c != http.StatusOK {
 			t.Fatalf("async succeeded (delivery %d): %d", i+1, c)
 		}
@@ -1699,7 +1699,7 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	pF := paymentBySession(sessF)
 	failedF := checkoutEvent("checkout.session.async_payment_failed", sessF, "pi_bank_fail", invF.ID, amountF, "unpaid")
-	for i := 0; i < 2; i++ { // the second delivery is a re-delivery: no ledger change, no email
+	for i := range 2 { // the second delivery is a re-delivery: no ledger change, no email
 		if c := postWebhook(t, e, failedF); c != http.StatusOK {
 			t.Fatalf("async failed (delivery %d): %d", i+1, c)
 		}
@@ -1910,7 +1910,7 @@ func TestCheckoutE2E(t *testing.T) {
 	}
 	e.fakeStripe.SetExpireError(errors.New("session already completed"))
 	failedX1 := checkoutEvent("checkout.session.async_payment_failed", sessX1, "pi_bank_blocked", invX.ID, amountX1, "unpaid")
-	for i := 0; i < 2; i++ { // the second delivery is a re-delivery: still blocked, still no email
+	for i := range 2 { // the second delivery is a re-delivery: still blocked, still no email
 		if c := postWebhook(t, e, failedX1); c != http.StatusOK {
 			t.Fatalf("blocked failure (delivery %d): want 200, got %d", i+1, c)
 		}
@@ -1932,7 +1932,7 @@ func TestCheckoutE2E(t *testing.T) {
 	if c := postWebhook(t, e, completed(restX.SessionId, "pi_rest_after_block", invX.ID, 25000+restFee, "paid")); c != http.StatusOK {
 		t.Fatalf("rest paid: %d", c)
 	}
-	for i := 0; i < 2; i++ { // the second sweep and the re-delivery change nothing
+	for i := range 2 { // the second sweep and the re-delivery change nothing
 		e.finance.SweepBankFailuresForTenant(ctx, e.tenantID)
 		if c := postWebhook(t, e, failedX1); c != http.StatusOK {
 			t.Fatalf("failure after the sweep (round %d): %d", i+1, c)

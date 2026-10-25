@@ -174,7 +174,7 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 	var applied bool
 	var paymentID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		payment, err := q.GetPaymentByIntentForRefund(ctx, strPtr(event.PaymentIntentID))
+		payment, err := q.GetPaymentByIntentForRefund(ctx, new(event.PaymentIntentID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -197,7 +197,7 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 			// Metadata is only a correlation hint. Once account, intent, amount, and
 			// currency are verified, an unknown hint is recorded as a dashboard row.
 			created, createErr := q.CreateDashboardRefundAttempt(ctx, gen.CreateDashboardRefundAttemptParams{
-				TenantID: tid, PaymentID: payment.ID, StripeRefundID: strPtr(event.ID),
+				TenantID: tid, PaymentID: payment.ID, StripeRefundID: new(event.ID),
 				AmountCents: int32(event.AmountCents), Currency: event.Currency, Status: event.Status,
 			})
 			if createErr != nil {
@@ -217,7 +217,7 @@ func (s *Service) HandleRefundEvent(ctx context.Context, tid uuid.UUID, event Re
 			return err
 		}
 		updated, err := q.SetPaymentRefundResult(ctx, gen.SetPaymentRefundResultParams{
-			ID: attemptID, StripeRefundID: strPtr(event.ID), Status: event.Status,
+			ID: attemptID, StripeRefundID: new(event.ID), Status: event.Status,
 			AmountCents: int32(event.AmountCents), Currency: event.Currency,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -269,7 +269,7 @@ func (s *Service) HandleChargeRefunded(ctx context.Context, tid uuid.UUID, payme
 }
 
 func findRefundAttemptForEvent(ctx context.Context, q *gen.Queries, paymentID uuid.UUID, event RefundEvent) (uuid.UUID, bool, error) {
-	byStripe, err := q.GetPaymentRefundByStripeID(ctx, strPtr(event.ID))
+	byStripe, err := q.GetPaymentRefundByStripeID(ctx, new(event.ID))
 	if err == nil {
 		if byStripe.PaymentID != paymentID {
 			return uuid.Nil, true, nil
@@ -318,7 +318,7 @@ func (s *Service) recordRefundResult(ctx context.Context, tid uuid.UUID, prepare
 			return ErrNotRefundable
 		}
 		updated, err := q.SetPaymentRefundResult(ctx, gen.SetPaymentRefundResultParams{
-			ID: attempt.ID, StripeRefundID: strPtr(result.ID), Status: result.Status,
+			ID: attempt.ID, StripeRefundID: new(result.ID), Status: result.Status,
 			AmountCents: int32(result.AmountCents), Currency: result.Currency,
 		})
 		if err != nil {

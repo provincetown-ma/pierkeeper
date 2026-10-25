@@ -23,12 +23,12 @@ func (p *StripeProvider) CreateAccount(ctx context.Context, req AccountRequest) 
 			Merchant: &stripe.V2CoreAccountCreateConfigurationMerchantParams{
 				Capabilities: &stripe.V2CoreAccountCreateConfigurationMerchantCapabilitiesParams{
 					CardPayments: &stripe.V2CoreAccountCreateConfigurationMerchantCapabilitiesCardPaymentsParams{
-						Requested: stripe.Bool(true),
+						Requested: new(true),
 					},
 					// Bank (ACH Direct Debit) payments. The platform must also have "US bank
 					// account" turned on in its Stripe Dashboard; that is an operator step.
 					ACHDebitPayments: &stripe.V2CoreAccountCreateConfigurationMerchantCapabilitiesACHDebitPaymentsParams{
-						Requested: stripe.Bool(true),
+						Requested: new(true),
 					},
 				},
 			},
@@ -81,7 +81,7 @@ func (p *StripeProvider) requestBankCapability(ctx context.Context, accountID st
 			Merchant: &stripe.V2CoreAccountUpdateConfigurationMerchantParams{
 				Capabilities: &stripe.V2CoreAccountUpdateConfigurationMerchantCapabilitiesParams{
 					ACHDebitPayments: &stripe.V2CoreAccountUpdateConfigurationMerchantCapabilitiesACHDebitPaymentsParams{
-						Requested: stripe.Bool(true),
+						Requested: new(true),
 					},
 				},
 			},
@@ -153,12 +153,12 @@ func (p *StripeProvider) CreateAccountSession(ctx context.Context, accountID str
 	session, err := p.api.V1AccountSessions.Create(ctx, &stripe.AccountSessionCreateParams{
 		Account: stripe.String(accountID),
 		Components: &stripe.AccountSessionCreateComponentsParams{
-			AccountOnboarding: &stripe.AccountSessionCreateComponentsAccountOnboardingParams{Enabled: stripe.Bool(true)},
+			AccountOnboarding: &stripe.AccountSessionCreateComponentsAccountOnboardingParams{Enabled: new(true)},
 			// The banner surfaces Stripe's own "action required" prompts (new requirements,
 			// a capability about to lapse) inside our Finances page. Features are left at
 			// their defaults: these are full-Dashboard accounts where Stripe collects
 			// requirements, so Stripe user authentication must stay enabled.
-			NotificationBanner: &stripe.AccountSessionCreateComponentsNotificationBannerParams{Enabled: stripe.Bool(true)},
+			NotificationBanner: &stripe.AccountSessionCreateComponentsNotificationBannerParams{Enabled: new(true)},
 		},
 	})
 	if err != nil {
@@ -183,7 +183,7 @@ func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req Checkout
 			Quantity: stripe.Int64(1),
 			PriceData: &stripe.CheckoutSessionCreateLineItemPriceDataParams{
 				Currency:   stripe.String(string(stripe.CurrencyUSD)),
-				UnitAmount: stripe.Int64(int64(l.AmountCents)),
+				UnitAmount: new(int64(l.AmountCents)),
 				ProductData: &stripe.CheckoutSessionCreateLineItemPriceDataProductDataParams{
 					Name: stripe.String(l.Description),
 				},
@@ -193,7 +193,7 @@ func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req Checkout
 	params := &stripe.CheckoutSessionCreateParams{
 		Mode:                       stripe.String(string(stripe.CheckoutSessionModePayment)),
 		IntegrationIdentifier:      stripe.String(checkoutIntegrationIdentifier),
-		AdaptivePricing:            &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: stripe.Bool(false)},
+		AdaptivePricing:            &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: new(false)},
 		LineItems:                  items,
 		ExcludedPaymentMethodTypes: stripe.StringSlice(req.ExcludedPaymentMethodTypes),
 		UIMode:                     stripe.String(string(stripe.CheckoutSessionUIModeElements)),
@@ -254,7 +254,7 @@ func (p *StripeProvider) ExpireCheckoutSession(ctx context.Context, accountID, s
 func (p *StripeProvider) CreateRefund(ctx context.Context, req RefundRequest) (Refund, error) {
 	params := &stripe.RefundCreateParams{
 		PaymentIntent: stripe.String(req.PaymentIntentID),
-		Amount:        stripe.Int64(int64(req.AmountCents)),
+		Amount:        new(int64(req.AmountCents)),
 	}
 	params.SetIdempotencyKey(req.IdempotencyKey)
 	params.SetStripeAccount(req.AccountID)

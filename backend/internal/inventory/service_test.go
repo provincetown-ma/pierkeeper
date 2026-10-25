@@ -40,8 +40,7 @@ func TestInventoryService(t *testing.T) {
 	actor := inventory.Actor{Email: "boss@inv.test"}
 
 	field := func(err error) string {
-		var fe *inventory.FieldError
-		if errors.As(err, &fe) {
+		if fe, ok := errors.AsType[*inventory.FieldError](err); ok {
 			return fe.Field
 		}
 		return ""

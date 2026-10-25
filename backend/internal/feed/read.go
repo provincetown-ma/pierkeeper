@@ -94,7 +94,7 @@ func ParseSinceKey(key string) (time.Time, int64, error) {
 // SplitCategories reads a comma list. Empty items are dropped.
 func SplitCategories(s string) []string {
 	var out []string
-	for _, c := range strings.Split(s, ",") {
+	for c := range strings.SplitSeq(s, ",") {
 		if c = strings.TrimSpace(c); c != "" {
 			out = append(out, c)
 		}

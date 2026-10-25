@@ -17,7 +17,7 @@ func marshalGeom(v any) string {
 
 // marshalGeomPtr marshals an optional GeoJSON object for a partial update: nil in →
 // nil out (the column is left unchanged via COALESCE).
-func marshalGeomPtr(v *map[string]interface{}) *string {
+func marshalGeomPtr(v *map[string]any) *string {
 	if v == nil {
 		return nil
 	}

@@ -33,7 +33,7 @@ type AllowlistMailer struct {
 // municipality's mail.
 func NewAllowlistMailer(inner Mailer, list string) Mailer {
 	var allow []string
-	for _, raw := range strings.Split(list, ",") {
+	for raw := range strings.SplitSeq(list, ",") {
 		entry := strings.ToLower(strings.TrimSpace(raw))
 		if entry == "" {
 			continue

@@ -143,7 +143,7 @@ func (s *Service) RecordOnlinePurchase(ctx context.Context, tid uuid.UUID, in Pu
 	if in.Settlement == PurchaseAccount {
 		settlement = SettleAccount
 	}
-	res := PurchaseResult{SaleResult: SaleResult{SaleID: uuid.New(), Settlement: settlement, CustomerID: in.Buyer}}
+	res := PurchaseResult{SaleID: uuid.New(), Settlement: settlement, CustomerID: in.Buyer}
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		signedIn := in.SignedIn
 		if e := recordSaleTx(ctx, q, tid, saleTx{

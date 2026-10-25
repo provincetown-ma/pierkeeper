@@ -115,7 +115,7 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 	// --- always (unlimited): every submit waitlists regardless of count. ---
 	t.Run("always_unlimited_waitlists", func(t *testing.T) {
 		pt := mkNoneType("Dinghy tag", "8002-DGY", "always", "unlimited", 0)
-		for i := 0; i < 2; i++ {
+		for i := range 2 {
 			code, _, status := applyNone(pt)
 			if code != 200 || status != "waitlisted" {
 				t.Fatalf("submit %d on always type should be 'waitlisted', got code=%d status=%q", i, code, status)
@@ -126,7 +126,7 @@ func TestCapacityWaitlistE2E(t *testing.T) {
 	// --- unlimited + none: never full; submits stay normal regardless of count. ---
 	t.Run("unlimited_none_never_full", func(t *testing.T) {
 		pt := mkNoneType("Day pass", "8003-DAY", "none", "unlimited", 0)
-		for i := 0; i < 3; i++ {
+		for i := range 3 {
 			code, _, status := applyNone(pt)
 			if code != 200 || status != "submitted" {
 				t.Fatalf("submit %d on unlimited/none should be 'submitted', got code=%d status=%q", i, code, status)

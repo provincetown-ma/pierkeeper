@@ -87,7 +87,7 @@ func TestInventoryCodesMigration(t *testing.T) {
 	if err := unit(t2, r2, "097"); err != nil {
 		t.Fatalf("097 in another municipality: %v", err)
 	}
-	for i := 0; i < 3; i++ {
+	for i := range 3 {
 		if err := unit(t1, r1, ""); err != nil {
 			t.Fatalf("empty code #%d: %v", i, err)
 		}

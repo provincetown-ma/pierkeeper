@@ -123,7 +123,7 @@ func oneLine(s string) string {
 // stackHead keeps the first n non-empty lines of a stack trace, joined by " | ".
 func stackHead(stack string, n int) string {
 	var out []string
-	for _, line := range strings.Split(stack, "\n") {
+	for line := range strings.SplitSeq(stack, "\n") {
 		if line = oneLine(line); line != "" {
 			out = append(out, line)
 			if len(out) == n {

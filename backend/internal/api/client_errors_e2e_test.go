@@ -66,7 +66,7 @@ func TestClientErrorReportsE2E(t *testing.T) {
 	}
 	r.Body.Close()
 	line := ""
-	for _, l := range strings.Split(logs.String(), "\n") {
+	for l := range strings.SplitSeq(logs.String(), "\n") {
 		if strings.Contains(l, "client-error req=") {
 			line = l
 		}

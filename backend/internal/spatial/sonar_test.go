@@ -28,8 +28,8 @@ func buildRGBGeoTIFF(t *testing.T, pool *pgxpool.Pool, w, h int, originX, origin
 	           '8BUI'::text,$8::float8,0),
 	           '8BUI'::text,$9::float8,0)`
 	args := []any{w, h, originX, originY, pixel, srid, float64(r), float64(g), float64(b)}
-	for dy := 0; dy < blackNY; dy++ {
-		for dx := 0; dx < blackNX; dx++ {
+	for dy := range blackNY {
+		for dx := range blackNX {
 			cx, cy := itoa(len(args)+1), itoa(len(args)+2)
 			rast = "ST_SetValue(ST_SetValue(ST_SetValue(" + rast + ",1,$" + cx + "::int,$" + cy + "::int,0::float8),2,$" + cx + "::int,$" + cy + "::int,0::float8),3,$" + cx + "::int,$" + cy + "::int,0::float8)"
 			args = append(args, blackX0+dx, blackY0+dy)
@@ -130,8 +130,8 @@ func TestSonarIngestAndRender(t *testing.T) {
 		t.Fatalf("PNG size = %dx%d, want 256x256", img.Bounds().Dx(), img.Bounds().Dy())
 	}
 	var transparent, opaque int
-	for yy := 0; yy < 256; yy++ {
-		for xx := 0; xx < 256; xx++ {
+	for yy := range 256 {
+		for xx := range 256 {
 			_, _, _, a := img.At(xx, yy).RGBA()
 			switch a {
 			case 0:

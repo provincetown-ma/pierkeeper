@@ -3,6 +3,7 @@ package applications
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -57,9 +58,7 @@ func recordAppEventFeed(ctx context.Context, q *gen.Queries, tid uuid.UUID, p ge
 	if p.FromStatus != nil {
 		d["from"] = *p.FromStatus
 	}
-	for k, v := range detail {
-		d[k] = v
-	}
+	maps.Copy(d, detail)
 	e := feed.Event{
 		Kind: fkind, ActorKind: kind, ActorUserID: actorID, ActorName: actorName,
 		SubjectUserID: feed.Member(app.UserID), SubjectName: app.SubjectName,

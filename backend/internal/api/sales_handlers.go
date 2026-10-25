@@ -30,8 +30,7 @@ func salesActor(ctx context.Context) sales.Actor {
 
 // salesRefusal unwraps a *sales.Error into its status and the ErrorResponse envelope.
 func salesRefusal(err error) (int, ErrorResponse, bool) {
-	var se *sales.Error
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*sales.Error](err); ok {
 		return se.Status, ErrorResponse{Message: se.Message, Field: fieldPtr(se.Field)}, true
 	}
 	return 0, ErrorResponse{}, false

@@ -7,24 +7,27 @@ import (
 	"unicode/utf8"
 )
 
-func sp(s string) *string   { return &s }
-func fp(f float64) *float64 { return &f }
+//go:fix inline
+func sp(s string) *string { return new(s) }
+
+//go:fix inline
+func fp(f float64) *float64 { return new(f) }
 
 func TestNormalizeCopiesAndConverts(t *testing.T) {
 	today := time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC)
 	d := Normalize(RawAnswer{
 		IsProofOfInsurance:    true,
-		InsuredName:           sp("  JANE MARINER & ALEX BOATWRIGHT "),
-		Provider:              sp("Harbor Mutual Insurance Company"),
-		PolicyNumber:          sp("POL0000001"),
-		EffectiveDate:         sp("2025-06-21"),
-		ExpiryDate:            sp("Jun 21, 2026"),
-		LiabilityLimitDollars: fp(500000),
-		VesselName:            sp("Sea Breeze"),
-		HullID:                sp("ABC12345D404"),
-		AgentName:             sp("Bay State Agency"),
-		AgentPhone:            sp("555-010-2883"),
-		AgentEmail:            sp("agent@example.com"),
+		InsuredName:           new("  JANE MARINER & ALEX BOATWRIGHT "),
+		Provider:              new("Harbor Mutual Insurance Company"),
+		PolicyNumber:          new("POL0000001"),
+		EffectiveDate:         new("2025-06-21"),
+		ExpiryDate:            new("Jun 21, 2026"),
+		LiabilityLimitDollars: new(float64(500000)),
+		VesselName:            new("Sea Breeze"),
+		HullID:                new("ABC12345D404"),
+		AgentName:             new("Bay State Agency"),
+		AgentPhone:            new("555-010-2883"),
+		AgentEmail:            new("agent@example.com"),
 		Warnings:              []string{"The certificate lists two insured names."},
 	}, today)
 	if !d.Readable {
@@ -46,13 +49,13 @@ func TestNormalizeNotes(t *testing.T) {
 	today := time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC)
 
 	// Reversed dates
-	d := Normalize(RawAnswer{IsProofOfInsurance: true, EffectiveDate: sp("2026-06-21"), ExpiryDate: sp("2025-06-21")}, today)
+	d := Normalize(RawAnswer{IsProofOfInsurance: true, EffectiveDate: new("2026-06-21"), ExpiryDate: new("2025-06-21")}, today)
 	if d.Fields.EffectiveDate == nil || d.Fields.ExpiryDate == nil || !hasNote(d, "look reversed") {
 		t.Fatalf("reversed dates keep both + a note: %+v", d)
 	}
 
 	// Equal dates are not reversed
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, EffectiveDate: sp("2026-06-21"), ExpiryDate: sp("2026-06-21")}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, EffectiveDate: new("2026-06-21"), ExpiryDate: new("2026-06-21")}, today)
 	if !hasNote(d, "look reversed") {
 		// Equal dates should not trigger reversed note
 	} else {
@@ -60,60 +63,60 @@ func TestNormalizeNotes(t *testing.T) {
 	}
 
 	// Expired date
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: sp("2024-06-10")}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: new("2024-06-10")}, today)
 	if !hasNote(d, "expired on Jun 10, 2024") {
 		t.Fatalf("expired note: %v", d.Notes)
 	}
 
 	// Bad date format
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: sp("sometime")}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: new("sometime")}, today)
 	if d.Fields.ExpiryDate != nil || !hasNote(d, "could not read the expiry date") {
 		t.Fatalf("bad date → null + note: %+v", d)
 	}
 
 	// Negative limit
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, LiabilityLimitDollars: fp(-5)}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, LiabilityLimitDollars: new(float64(-5))}, today)
 	if d.Fields.LiabilityLimitCents != nil || !hasNote(d, "could not read the liability limit") {
 		t.Fatalf("negative limit dropped + note: %+v", d)
 	}
 
 	// Huge limit (>= 1e12)
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, LiabilityLimitDollars: fp(1e13)}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, LiabilityLimitDollars: new(1e13)}, today)
 	if d.Fields.LiabilityLimitCents != nil || !hasNote(d, "could not read the liability limit") {
 		t.Fatalf("huge limit dropped + note: %+v", d)
 	}
 
 	// Normal money values
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, LiabilityLimitDollars: fp(1234.567)}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, LiabilityLimitDollars: new(1234.567)}, today)
 	if d.Fields.LiabilityLimitCents == nil || *d.Fields.LiabilityLimitCents != 123457 {
 		t.Fatalf("1234.567 → 123457: %v", d.Fields.LiabilityLimitCents)
 	}
 
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, LiabilityLimitDollars: fp(0)}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, LiabilityLimitDollars: new(float64(0))}, today)
 	if d.Fields.LiabilityLimitCents == nil || *d.Fields.LiabilityLimitCents != 0 {
 		t.Fatalf("0 → 0 (not nil): %v", d.Fields.LiabilityLimitCents)
 	}
 
 	// NUL in the middle
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, InsuredName: sp("ab\x00cd")}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, InsuredName: new("ab\x00cd")}, today)
 	if *d.Fields.InsuredName != "abcd" {
 		t.Fatalf("NUL in middle removed: %q", *d.Fields.InsuredName)
 	}
 
 	// Multibyte character cut
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, InsuredName: sp(strings.Repeat("é", 300))}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, InsuredName: new(strings.Repeat("é", 300))}, today)
 	if d.Fields.InsuredName == nil || utf8.RuneCountInString(*d.Fields.InsuredName) != 200 || !utf8.ValidString(*d.Fields.InsuredName) {
 		t.Fatalf("multibyte cut to 200 runes: count=%d valid=%v", utf8.RuneCountInString(*d.Fields.InsuredName), utf8.ValidString(*d.Fields.InsuredName))
 	}
 
 	// Invalid UTF-8 is cleaned
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, InsuredName: sp("Jos\xffé")}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, InsuredName: new("Jos\xffé")}, today)
 	if d.Fields.InsuredName == nil || !utf8.ValidString(*d.Fields.InsuredName) || !strings.Contains(*d.Fields.InsuredName, "Jos") || !strings.Contains(*d.Fields.InsuredName, "é") {
 		t.Fatalf("invalid UTF-8 cleaned: %q", *d.Fields.InsuredName)
 	}
 
 	// Blank is not found
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, InsuredName: sp("   ")}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, InsuredName: new("   ")}, today)
 	if d.Fields.InsuredName != nil {
 		t.Fatal("blank is not found")
 	}
@@ -121,7 +124,7 @@ func TestNormalizeNotes(t *testing.T) {
 	// Warnings capped at 5, plus other notes
 	d = Normalize(RawAnswer{
 		IsProofOfInsurance: true,
-		ExpiryDate:         sp("sometime"),
+		ExpiryDate:         new("sometime"),
 		Warnings:           []string{"W1", "W2", "W3", "W4", "W5", "W6", "W7"},
 	}, today)
 	if len(d.Notes) != 6 {
@@ -155,14 +158,14 @@ func TestCleanDateLayouts(t *testing.T) {
 
 	today := time.Date(2026, 4, 22, 0, 0, 0, 0, time.UTC)
 	for _, tc := range validCases {
-		d := Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: sp(tc.input)}, today)
+		d := Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: new(tc.input)}, today)
 		if d.Fields.ExpiryDate == nil || *d.Fields.ExpiryDate != "2026-06-21" {
 			t.Errorf("%s: got %v, want 2026-06-21", tc.name, d.Fields.ExpiryDate)
 		}
 	}
 
 	// Day-first format (21/06/2026) should fail to parse
-	d := Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: sp("21/06/2026")}, today)
+	d := Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: new("21/06/2026")}, today)
 	if d.Fields.ExpiryDate != nil || !hasNote(d, "could not read the expiry date") {
 		t.Errorf("day-first format should fail to parse: got %v, notes: %v", d.Fields.ExpiryDate, d.Notes)
 	}
@@ -171,26 +174,26 @@ func TestCleanDateLayouts(t *testing.T) {
 func TestExpiryBoundary(t *testing.T) {
 	// Same day as expiry (at 15:00 UTC) is not expired (UTC calendar day)
 	today := time.Date(2026, 6, 21, 15, 0, 0, 0, time.UTC)
-	d := Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: sp("2026-06-21")}, today)
+	d := Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: new("2026-06-21")}, today)
 	if hasNote(d, "expired") {
 		t.Fatalf("same day should not be expired: %v", d.Notes)
 	}
 
 	// Day before expiry is not expired
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: sp("2026-06-22")}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: new("2026-06-22")}, today)
 	if hasNote(d, "expired") {
 		t.Fatalf("future expiry should not be expired: %v", d.Notes)
 	}
 
 	// Day after expiry is expired
-	d = Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: sp("2026-06-20")}, today)
+	d = Normalize(RawAnswer{IsProofOfInsurance: true, ExpiryDate: new("2026-06-20")}, today)
 	if !hasNote(d, "expired") {
 		t.Fatalf("past expiry should be expired: %v", d.Notes)
 	}
 }
 
 func TestNormalizeNotACertificate(t *testing.T) {
-	d := Normalize(RawAnswer{IsProofOfInsurance: false, InsuredName: sp("Jane")}, time.Now())
+	d := Normalize(RawAnswer{IsProofOfInsurance: false, InsuredName: new("Jane")}, time.Now())
 	if d.Readable || d.Fields.InsuredName != nil || !hasNote(d, "does not look like a certificate") {
 		t.Fatalf("%+v", d)
 	}

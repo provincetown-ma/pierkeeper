@@ -3,6 +3,7 @@ package sales
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/google/uuid"
@@ -58,9 +59,7 @@ func recordAuditRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Ac
 		link = "/admin/users/" + targetID.String()
 	}
 	fd := map[string]any{"action": action}
-	for k, v := range d {
-		fd[k] = v
-	}
+	maps.Copy(fd, d)
 	return feed.Record(ctx, q, tid, feed.Event{
 		Kind: kind, ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
 		SubjectUserID: targetID, SubjectName: targetName, Summary: summary, Link: link, Detail: fd,

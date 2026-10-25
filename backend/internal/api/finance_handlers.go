@@ -45,8 +45,7 @@ func (s *Server) CreateGLCode(ctx context.Context, req CreateGLCodeRequestObject
 		return nil, errNoTenant
 	}
 	g, err := s.finance.UpsertGLCode(ctx, tid, req.Body.Code, strOrEmpty(req.Body.Description))
-	var bad *finance.GLCodeInputError
-	if errors.As(err, &bad) {
+	if bad, ok := errors.AsType[*finance.GLCodeInputError](err); ok {
 		return CreateGLCode400JSONResponse{Message: bad.Message, Field: fieldPtr(bad.Field)}, nil
 	}
 	if errors.Is(err, finance.ErrBadRequest) {
@@ -167,8 +166,7 @@ func (s *Server) SaveFinanceSettings(ctx context.Context, req SaveFinanceSetting
 		in.GLCodeID = &id
 	}
 	fs, err := s.finance.SaveSettings(ctx, tid, in)
-	var se *finance.SettingsError
-	if errors.As(err, &se) {
+	if se, ok := errors.AsType[*finance.SettingsError](err); ok {
 		return SaveFinanceSettings400JSONResponse{Message: se.Message, Field: fieldPtr(se.Field)}, nil
 	}
 	if errors.Is(err, finance.ErrBadRequest) {

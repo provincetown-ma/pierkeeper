@@ -127,8 +127,7 @@ func gitDiff(repo, base, head string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
+		if _, ok := errors.AsType[*exec.ExitError](err); ok {
 			return nil, fmt.Errorf("git diff %s %s: %s", base, head, strings.TrimSpace(stderr.String()))
 		}
 		return nil, fmt.Errorf("git diff %s %s: %w", base, head, err)

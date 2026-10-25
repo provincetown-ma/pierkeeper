@@ -43,7 +43,7 @@ func TestCheckImportRows(t *testing.T) {
 
 func TestImportErrorCapsRows(t *testing.T) {
 	e := &ImportError{}
-	for i := 0; i < 150; i++ {
+	for i := range 150 {
 		e.add(i, "c", "code", "m")
 	}
 	if e.Total != 150 || len(e.Rows) != maxRowErrors || !strings.HasPrefix(e.Error(), "150 units") {

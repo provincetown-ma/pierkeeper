@@ -117,7 +117,7 @@ func TestSpikeThresholdWindowAndRecovery(t *testing.T) {
 	a, m, c := newTest("ops@example.gov")
 	s := a.ServerErrors() // 10 in 5 minutes
 
-	for i := 0; i < 9; i++ {
+	for i := range 9 {
 		s.Record(fmt.Sprintf("req=r%d POST /x", i))
 		c.add(10 * time.Second)
 	}
@@ -130,7 +130,7 @@ func TestSpikeThresholdWindowAndRecovery(t *testing.T) {
 	if n := s.Count(); n != 0 {
 		t.Fatalf("count after the window = %d", n)
 	}
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		s.Record(fmt.Sprintf("req=q%d GET /api/v1/map", i))
 	}
 	a.Wait()

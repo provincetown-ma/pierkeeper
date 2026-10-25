@@ -3,6 +3,7 @@ package applications
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"strings"
 
 	"github.com/google/uuid"
@@ -78,9 +79,7 @@ func decodeProfileValues(raw []byte) map[string]any {
 // profile.SaveProfile's merge semantics.
 func mergeProfileNotBlank(cur, incoming map[string]any) map[string]any {
 	out := map[string]any{}
-	for k, v := range cur {
-		out[k] = v
-	}
+	maps.Copy(out, cur)
 	for k, v := range incoming {
 		if profileValueBlank(v) {
 			continue

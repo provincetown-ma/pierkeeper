@@ -14,23 +14,23 @@ type Holder struct {
 
 // Node is one inventory node as the service sees it.
 type Node struct {
-	ID, RootID  uuid.UUID
-	ParentID    *uuid.UUID
-	Path        []uuid.UUID // the ancestors from the root, then the node itself
-	Kind        string      // group | unit
-	Name        string
-	Code        string // units only: the town's code; "" = none
-	Slug        string // roots only: the tree's URL slug; "" for a group or a unit
-	Position    int
-	Active      bool
+	ID, RootID     uuid.UUID
+	ParentID       *uuid.UUID
+	Path           []uuid.UUID // the ancestors from the root, then the node itself
+	Kind           string      // group | unit
+	Name           string
+	Code           string // units only: the town's code; "" = none
+	Slug           string // roots only: the tree's URL slug; "" for a group or a unit
+	Position       int
+	Active         bool
 	SharesLocation bool   // a group that shares its own point with every place beneath it
-	GeomJSON    string // "" = no shape
-	Traits      map[string]any
-	Taken       bool    // a unit with an active permit
-	Holder      *Holder // admin reads only
-	OpenCount   int
-	TotalCount  int
-	MarkerPoint *[2]float64 // [lng, lat] where a map draws the node's marker
+	GeomJSON       string // "" = no shape
+	Traits         map[string]any
+	Taken          bool    // a unit with an active permit
+	Holder         *Holder // admin reads only
+	OpenCount      int
+	TotalCount     int
+	MarkerPoint    *[2]float64 // [lng, lat] where a map draws the node's marker
 }
 
 // IsUnit reports whether the node can hold a permit.

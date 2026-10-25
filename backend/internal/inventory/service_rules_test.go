@@ -44,16 +44,14 @@ func newInventoryService(t *testing.T, slug string) (*inventory.Service, uuid.UU
 }
 
 func fieldOf(err error) string {
-	var fe *inventory.FieldError
-	if errors.As(err, &fe) {
+	if fe, ok := errors.AsType[*inventory.FieldError](err); ok {
 		return fe.Field
 	}
 	return ""
 }
 
 func messageOf(err error) string {
-	var fe *inventory.FieldError
-	if errors.As(err, &fe) {
+	if fe, ok := errors.AsType[*inventory.FieldError](err); ok {
 		return fe.Message
 	}
 	return ""
@@ -119,7 +117,7 @@ func TestInventoryConcurrentSwapMove(t *testing.T) {
 		}
 		return n
 	}
-	for i := 0; i < 12; i++ {
+	for i := range 12 {
 		x := group(r1.ID, "X")
 		yParent := r1.ID
 		if i%2 == 1 {
@@ -397,7 +395,7 @@ func TestInventoryRootOrder(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	errs := make(chan error, 12)
-	for i := 0; i < 6; i++ {
+	for i := range 6 {
 		wg.Add(2)
 		go func(i int) {
 			defer wg.Done()

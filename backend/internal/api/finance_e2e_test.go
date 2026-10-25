@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
@@ -267,9 +268,7 @@ func TestFinanceSettingsE2E(t *testing.T) {
 	} {
 		body := obj("convenienceFeeMode", "absorb", "convenienceFeePercentBp", 290, "convenienceFeeFixedCents", 30,
 			"achFeePercentBp", 80, "achFeeFixedCents", 0, "achFeeCapCents", 500)
-		for k, v := range bad.body {
-			body[k] = v
-		}
+		maps.Copy(body, bad.body)
 		r := putJSON(admin, "/api/v1/admin/finance-settings", body)
 		if r.StatusCode != 400 {
 			t.Fatalf("%v: expected 400, got %d", bad.body, r.StatusCode)

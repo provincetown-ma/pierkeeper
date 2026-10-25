@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -145,7 +146,8 @@ func photoKeys(vesselID, photoID uuid.UUID) (string, string) {
 // InlinePhotoSide px, made at upload): "vessel-photos/<vesselId>/<photoId>.email.jpg". Pure.
 func emailKey(storageKey string) string { return storageKey + ".email.jpg" }
 
-func strPtr(s string) *string { return &s }
+//go:fix inline
+func strPtr(s string) *string { return new(s) }
 
 func strOr(p *string, fallback string) string {
 	if p != nil && *p != "" {
@@ -341,7 +343,7 @@ func (s *Service) UpdateMyPhoto(ctx context.Context, identityID, vesselID, photo
 	if len([]rune(caption)) > MaxCaptionLen {
 		return Photo{}, ErrCaptionTooLong
 	}
-	if _, err := s.store.Queries().UpdateVesselPhoto(ctx, gen.UpdateVesselPhotoParams{ID: photoID, Caption: strPtr(strings.TrimSpace(caption))}); err != nil {
+	if _, err := s.store.Queries().UpdateVesselPhoto(ctx, gen.UpdateVesselPhotoParams{ID: photoID, Caption: new(strings.TrimSpace(caption))}); err != nil {
 		return Photo{}, err
 	}
 	return s.GetPhoto(ctx, ViewerOwner(), vesselID, photoID)
@@ -618,7 +620,7 @@ func (s *Service) UpdatePhotoForTenant(ctx context.Context, tid uuid.UUID, actor
 		}
 		params := gen.UpdateVesselPhotoParams{ID: photoID}
 		if caption != nil {
-			params.Caption = strPtr(strings.TrimSpace(*caption))
+			params.Caption = new(strings.TrimSpace(*caption))
 		}
 		if shared != nil {
 			params.SharedWithOwner = shared
@@ -690,9 +692,7 @@ func (s *Service) auditVessel(ctx context.Context, q *gen.Queries, tid uuid.UUID
 	}
 	vid := v.ID
 	fd := map[string]any{"action": action}
-	for k, val := range detail {
-		fd[k] = val
-	}
+	maps.Copy(fd, detail)
 	return feed.RecordActing(ctx, q, tid, feed.Event{
 		Kind: kind, VesselID: &vid, VesselName: v.Name,
 		SubjectUserID: v.OwnerMemberID, SubjectName: strOr(v.OwnerName, v.OwnerEmail),

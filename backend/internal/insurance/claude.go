@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -74,9 +75,7 @@ const userPrompt = "Read this certificate of insurance and answer with the JSON 
 func answerSchema() map[string]any {
 	nullable := func(t string, extra map[string]any) map[string]any {
 		s := map[string]any{"type": t}
-		for k, v := range extra {
-			s[k] = v
-		}
+		maps.Copy(s, extra)
 		return map[string]any{"anyOf": []any{s, map[string]any{"type": "null"}}}
 	}
 	props := map[string]any{
@@ -138,14 +137,14 @@ func (r *ClaudeReader) Read(ctx context.Context, in Input) (RawAnswer, Usage, er
 	case anthropic.StopReasonRefusal:
 		return RawAnswer{}, usage, fmt.Errorf("%w: the model refused", ErrUnreadable)
 	}
-	var text string
+	var text strings.Builder
 	for _, block := range msg.Content {
 		if tb, ok := block.AsAny().(anthropic.TextBlock); ok {
-			text += tb.Text
+			text.WriteString(tb.Text)
 		}
 	}
 	var raw RawAnswer
-	if err := json.Unmarshal([]byte(strings.TrimSpace(text)), &raw); err != nil {
+	if err := json.Unmarshal([]byte(strings.TrimSpace(text.String())), &raw); err != nil {
 		return RawAnswer{}, usage, fmt.Errorf("%w: the answer was not JSON", ErrUnreadable)
 	}
 	return raw, usage, nil
@@ -159,8 +158,7 @@ func summarizeAPIError(err error) string {
 	if errors.Is(err, context.Canceled) {
 		return "canceled"
 	}
-	var apiErr *anthropic.Error
-	if errors.As(err, &apiErr) {
+	if apiErr, ok := errors.AsType[*anthropic.Error](err); ok {
 		if apiErr.RequestID != "" {
 			return fmt.Sprintf("api error %d (request %s)", apiErr.StatusCode, apiErr.RequestID)
 		}

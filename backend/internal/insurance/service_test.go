@@ -52,7 +52,7 @@ func newTestService(t *testing.T, reader CertificateReader) (*Service, uuid.UUID
 }
 
 func TestExtractStoresReadsAndRecords(t *testing.T) {
-	fake := &FakeReader{Answer: RawAnswer{IsProofOfInsurance: true, PolicyNumber: sp("POL0000001"), ExpiryDate: sp("2099-01-01")}, Usage: Usage{InputTokens: 9000, OutputTokens: 300}}
+	fake := &FakeReader{Answer: RawAnswer{IsProofOfInsurance: true, PolicyNumber: new("POL0000001"), ExpiryDate: new("2099-01-01")}, Usage: Usage{InputTokens: 9000, OutputTokens: 300}}
 	svc, iid, pool := newTestService(t, fake)
 	res, err := svc.Extract(context.Background(), iid, Upload{Filename: "coi.pdf", Bytes: minimalPDF(1)})
 	if err != nil {
@@ -135,7 +135,7 @@ func TestExtractRefusals(t *testing.T) {
 	}
 	// Five reads today → the sixth is refused, and no row is written for it.
 	svc.Limits = Limits{PerPersonPerDay: 5, PerPersonPer30Days: 15, PerDeploymentPerDay: 0}
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		if _, err := svc.Extract(ctx, iid, Upload{Filename: "a.jpg", Bytes: jpegBytes}); err != nil {
 			t.Fatal(err)
 		}
@@ -193,10 +193,8 @@ func TestExtractReservesUnderLoad(t *testing.T) {
 	var wg sync.WaitGroup
 	var ok, limited atomic.Int32
 	start := make(chan struct{})
-	for i := 0; i < 10; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range 10 {
+		wg.Go(func() {
 			<-start
 			_, err := svc.Extract(context.Background(), iid, Upload{Filename: "a.jpg", Bytes: jpegBytes})
 			var le *LimitError
@@ -208,7 +206,7 @@ func TestExtractReservesUnderLoad(t *testing.T) {
 			default:
 				t.Errorf("unexpected: %v", err)
 			}
-		}()
+		})
 	}
 	close(start)
 	wg.Wait()

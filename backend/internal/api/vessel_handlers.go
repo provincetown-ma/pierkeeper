@@ -28,7 +28,7 @@ func vesselToAPI(v vessels.Vessel) Vessel {
 		FieldValues:  v.FieldValues,
 	}
 	if out.FieldValues == nil {
-		out.FieldValues = map[string]interface{}{}
+		out.FieldValues = map[string]any{}
 	}
 	if v.InsurancePolicyID != nil {
 		id := *v.InsurancePolicyID
@@ -472,7 +472,7 @@ func adminVesselToAPI(v vessels.TenantVessel) AdminVessel {
 		LengthFt: float32(v.LengthFt), Commercial: v.Commercial, FieldValues: v.FieldValues,
 	}
 	if out.FieldValues == nil {
-		out.FieldValues = map[string]interface{}{}
+		out.FieldValues = map[string]any{}
 	}
 	if v.InsurancePolicyID != nil {
 		idv := *v.InsurancePolicyID

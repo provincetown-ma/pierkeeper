@@ -116,7 +116,7 @@ func codeSequence(start string, count int) ([]string, error) {
 	width := len(start)
 	out := make([]string, 0, count)
 	one := big.NewInt(1)
-	for i := 0; i < count; i++ {
+	for range count {
 		s := n.String()
 		if len(s) < width {
 			s = strings.Repeat("0", width-len(s)) + s

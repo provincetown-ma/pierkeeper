@@ -2,6 +2,7 @@ package applications_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -297,10 +298,5 @@ func isInvalidPlacementErr(err error, target *applications.ErrInvalidPlacement) 
 }
 
 func hasReason(reasons []string, want string) bool {
-	for _, r := range reasons {
-		if r == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(reasons, want)
 }

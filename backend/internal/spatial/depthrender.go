@@ -132,9 +132,9 @@ func hillshadeGrid(elev [][]float64, valid [][]bool, cellM float64) [][]float64 
 		return elev[r][c] // replicate centre for missing/edge/nodata neighbours
 	}
 
-	for r := 0; r < h; r++ {
+	for r := range h {
 		out[r] = make([]float64, w)
-		for c := 0; c < w; c++ {
+		for c := range w {
 			if !valid[r][c] {
 				continue
 			}
@@ -179,9 +179,9 @@ func compositeDepthTile(vals [][]float64, lowWaterOffsetM, maxDepthM, latRad flo
 	}
 	valid := make([][]bool, depthGrid)
 	any := false
-	for r := 0; r < depthGrid; r++ {
+	for r := range depthGrid {
 		valid[r] = make([]bool, depthGrid)
-		for c := 0; c < depthGrid; c++ {
+		for c := range depthGrid {
 			if vals[r][c] > depthNoDataThresh {
 				valid[r][c] = true
 				any = true
@@ -199,8 +199,8 @@ func compositeDepthTile(vals [][]float64, lowWaterOffsetM, maxDepthM, latRad flo
 	shade := hillshadeGrid(vals, valid, cellM)
 
 	img := image.NewRGBA(image.Rect(0, 0, depthTileSize, depthTileSize))
-	for iy := 0; iy < depthTileSize; iy++ {
-		for ix := 0; ix < depthTileSize; ix++ {
+	for iy := range depthTileSize {
+		for ix := range depthTileSize {
 			r, c := iy+depthTileBuf, ix+depthTileBuf
 			if !valid[r][c] {
 				continue // transparent (zero RGBA)

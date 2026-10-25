@@ -34,11 +34,11 @@ func (f *fakeMailer) Count() int       { f.mu.Lock(); defer f.mu.Unlock(); retur
 
 // tokenFromLink extracts ?token=… from the most recent email's text body.
 func tokenFromLink(body string) string {
-	i := strings.Index(body, "token=")
-	if i < 0 {
+	_, after, ok := strings.Cut(body, "token=")
+	if !ok {
 		return ""
 	}
-	rest := body[i+len("token="):]
+	rest := after
 	if j := strings.IndexAny(rest, " \n\t"); j >= 0 {
 		rest = rest[:j]
 	}

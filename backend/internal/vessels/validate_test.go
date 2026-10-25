@@ -5,7 +5,8 @@ import (
 	"testing"
 )
 
-func strptr(s string) *string { return &s }
+//go:fix inline
+func strptr(s string) *string { return new(s) }
 
 func TestValidateVessel(t *testing.T) {
 	// A representative schema: one always-required field, one commercial-only
@@ -113,7 +114,7 @@ func TestValidateVessel(t *testing.T) {
 				Commercial:        true,
 				InsuranceShow:     "commercial",
 				InsuranceRequired: "required_if_commercial",
-				InsurancePolicyID: strptr("policy-1"),
+				InsurancePolicyID: new("policy-1"),
 			},
 		},
 		{
@@ -153,7 +154,7 @@ func TestValidateVessel(t *testing.T) {
 				LengthFt:          12,
 				InsuranceShow:     "always",
 				InsuranceRequired: "required",
-				InsurancePolicyID: strptr(""),
+				InsurancePolicyID: new(""),
 			},
 			wantErr: ErrInsuranceRequired,
 		},

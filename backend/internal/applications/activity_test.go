@@ -9,7 +9,8 @@ import (
 
 func ts(h int) time.Time { return time.Date(2026, 9, 1, h, 0, 0, 0, time.UTC) }
 
-func strp(s string) *string { return &s }
+//go:fix inline
+func strp(s string) *string { return new(s) }
 
 // The record lists everything oldest first, as one conversation, in plain sentences, with
 // the reader's names for the actors (the events table says "admin"; a resident reads
@@ -17,7 +18,7 @@ func strp(s string) *string { return &s }
 func TestComposeActivityOrdersOldestFirstWithSentences(t *testing.T) {
 	events := []ApplicationEventDTO{
 		{FromStatus: nil, ToStatus: "submitted", ActorKind: "applicant", ActorName: "Jane", CreatedAt: ts(1)},
-		{FromStatus: strp("submitted"), ToStatus: "granted", ActorKind: "admin", ActorName: "Boss", CreatedAt: ts(3)},
+		{FromStatus: new("submitted"), ToStatus: "granted", ActorKind: "admin", ActorName: "Boss", CreatedAt: ts(3)},
 		{FromStatus: nil, ToStatus: eventPermitRevoked, ActorKind: "admin", ActorName: "Boss", Note: "permit revoked", CreatedAt: ts(9)},
 	}
 	payments := []activityPayment{

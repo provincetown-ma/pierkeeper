@@ -155,7 +155,7 @@ func TestRunErrors(t *testing.T) {
 
 func TestMarkdownLimitsFiles(t *testing.T) {
 	var rep diffcover.Report
-	for i := 0; i < 60; i++ {
+	for i := range 60 {
 		rep.Files = append(rep.Files, diffcover.FileReport{Path: fmt.Sprintf("f%02d.go", i), Total: 1, Uncovered: []int{1}})
 		rep.Total++
 	}

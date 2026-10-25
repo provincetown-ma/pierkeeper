@@ -43,8 +43,8 @@ func uploadPhoto(c *client, path, contentType string, data []byte, fields map[st
 func testJPEG(t *testing.T, w, h int) []byte {
 	t.Helper()
 	im := image.NewRGBA(image.Rect(0, 0, w, h))
-	for y := 0; y < h; y++ {
-		for x := 0; x < w; x++ {
+	for y := range h {
+		for x := range w {
 			im.Set(x, y, color.RGBA{uint8(x), uint8(y), 90, 255})
 		}
 	}
@@ -600,7 +600,7 @@ func uploadPhotoBatch(c *client, path string, data []byte, n int, fields map[str
 	for k, v := range fields {
 		_ = mw.WriteField(k, v)
 	}
-	for i := 0; i < n; i++ {
+	for i := range n {
 		h := make(textproto.MIMEHeader)
 		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="boat-%d.jpg"`, i))
 		h.Set("Content-Type", "image/jpeg")

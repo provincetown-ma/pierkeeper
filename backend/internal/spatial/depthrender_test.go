@@ -65,10 +65,10 @@ func TestHillshadeGrid(t *testing.T) {
 	const n = 5
 	flat := make([][]float64, n)
 	valid := make([][]bool, n)
-	for r := 0; r < n; r++ {
+	for r := range n {
 		flat[r] = make([]float64, n)
 		valid[r] = make([]bool, n)
-		for c := 0; c < n; c++ {
+		for c := range n {
 			valid[r][c] = true // constant elevation 0
 		}
 	}
@@ -80,9 +80,9 @@ func TestHillshadeGrid(t *testing.T) {
 
 	// A plane sloping up toward +x: interior cells should differ from flat and stay in range.
 	slope := make([][]float64, n)
-	for r := 0; r < n; r++ {
+	for r := range n {
 		slope[r] = make([]float64, n)
-		for c := 0; c < n; c++ {
+		for c := range n {
 			slope[r][c] = float64(c) // rises eastward
 		}
 	}
@@ -102,9 +102,9 @@ func TestCompositeDepthTile(t *testing.T) {
 	const maxDepth = 12.0
 
 	vals := make([][]float64, depthGrid)
-	for r := 0; r < depthGrid; r++ {
+	for r := range depthGrid {
 		vals[r] = make([]float64, depthGrid)
-		for c := 0; c < depthGrid; c++ {
+		for c := range depthGrid {
 			vals[r][c] = depthNoData // start all nodata
 		}
 	}
@@ -156,9 +156,9 @@ func TestCompositeDepthTile(t *testing.T) {
 // TestCompositeDepthTileEmpty: an all-nodata grid has no content.
 func TestCompositeDepthTileEmpty(t *testing.T) {
 	vals := make([][]float64, depthGrid)
-	for r := 0; r < depthGrid; r++ {
+	for r := range depthGrid {
 		vals[r] = make([]float64, depthGrid)
-		for c := 0; c < depthGrid; c++ {
+		for c := range depthGrid {
 			vals[r][c] = depthNoData
 		}
 	}

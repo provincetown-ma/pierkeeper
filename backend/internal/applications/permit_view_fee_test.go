@@ -15,30 +15,30 @@ func TestSetEstimatedFee(t *testing.T) {
 		{
 			name: "flat type: the price is the fee",
 			rec:  PermitRecord{PricingMode: "flat", PriceCents: 5000, BillingPeriod: "seasonal"},
-			want: intp(5000),
+			want: new(5000),
 		},
 		{
 			name: "per foot: rate times length",
 			rec:  PermitRecord{PricingMode: "per_foot", PriceCents: 800, BillingPeriod: "seasonal", VesselLoaFt: loa(90)},
-			want: intp(72000),
+			want: new(72000),
 		},
 		{
 			name: "per foot: the municipal minimum floors a small boat",
 			rec: PermitRecord{PricingMode: "per_foot", PriceCents: 800, BillingPeriod: "seasonal",
 				VesselLoaFt: loa(10), MinimumChargeCents: 20000},
-			want: intp(20000),
+			want: new(20000),
 		},
 		{
 			name: "per foot: a minimum never lowers a bigger boat's fee",
 			rec: PermitRecord{PricingMode: "per_foot", PriceCents: 800, BillingPeriod: "seasonal",
 				VesselLoaFt: loa(90), MinimumChargeCents: 20000},
-			want: intp(72000),
+			want: new(72000),
 		},
 		{
 			name: "per foot with no vessel yields the minimum, never a guessed length",
 			rec: PermitRecord{PricingMode: "per_foot", PriceCents: 800, BillingPeriod: "seasonal",
 				MinimumChargeCents: 20000},
-			want: intp(20000),
+			want: new(20000),
 		},
 		{
 			name: "no permit type resolved: assert nothing rather than a false cost",
@@ -60,4 +60,5 @@ func TestSetEstimatedFee(t *testing.T) {
 	}
 }
 
-func intp(v int) *int { return &v }
+//go:fix inline
+func intp(v int) *int { return new(v) }

@@ -3,6 +3,7 @@ package finance
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"github.com/google/uuid"
 
@@ -71,9 +72,7 @@ func recordPaymentRow(ctx context.Context, q *gen.Queries, tid, paymentID uuid.U
 		d["partPayment"] = true
 		d["appliedCents"] = int(*p.AppliedCents)
 	}
-	for k, v := range detail {
-		d[k] = v
-	}
+	maps.Copy(d, detail)
 	e := feed.Event{
 		Kind: kind, ActorKind: actorKind, ActorUserID: actorID, ActorName: actorName,
 		SubjectUserID: feed.Member(p.HolderUserID), SubjectName: p.HolderName,

@@ -2,6 +2,7 @@ package applications
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	"github.com/google/uuid"
@@ -76,9 +77,7 @@ func recordEmailFeedRow(ctx context.Context, q *gen.Queries, tid, msgID uuid.UUI
 	case "email.opened", "email.clicked", "email.spam_complaint":
 		e.ActorKind, e.ActorUserID, e.ActorName = feed.ActorResident, subject, feed.Or(m.RecipientName, m.RecipientEmail)
 	}
-	for k, v := range detail {
-		e.Detail[k] = v
-	}
+	maps.Copy(e.Detail, detail)
 	switch {
 	case m.ApplicationID.Valid:
 		e.Link = "/admin/permits/" + uuid.UUID(m.ApplicationID.Bytes).String()

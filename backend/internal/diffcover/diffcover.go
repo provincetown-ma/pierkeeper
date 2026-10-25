@@ -159,8 +159,8 @@ func ParseGoProfile(r io.Reader, modulePath, moduleDir string) (Coverage, error)
 		if stmts <= 0 {
 			continue
 		}
-		if strings.HasPrefix(file, prefix) {
-			file = path.Join(moduleDir, strings.TrimPrefix(file, prefix))
+		if after, ok := strings.CutPrefix(file, prefix); ok {
+			file = path.Join(moduleDir, after)
 		}
 		for n := sl; n <= el; n++ {
 			cov.mark(file, n, count > 0)

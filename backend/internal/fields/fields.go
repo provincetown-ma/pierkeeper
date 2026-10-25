@@ -7,6 +7,7 @@ package fields
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 )
@@ -173,12 +174,7 @@ func isDate(s string) bool {
 }
 
 func contains(opts []string, s string) bool {
-	for _, o := range opts {
-		if o == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(opts, s)
 }
 
 // MarshalFieldValues serializes submitted field values to a jsonb payload for storage.

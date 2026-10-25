@@ -22,13 +22,13 @@ func conversationToAPI(c inbox.Conversation) Conversation {
 		VesselId: c.VesselID, ApplicationId: c.ApplicationID, CounterpartUserId: c.CounterpartUserID,
 	}
 	if c.VesselName != "" {
-		out.VesselName = strp(c.VesselName)
+		out.VesselName = new(c.VesselName)
 	}
 	if c.PermitNumber != "" {
-		out.PermitNumber = strp(c.PermitNumber)
+		out.PermitNumber = new(c.PermitNumber)
 	}
 	if c.CounterpartName != "" {
-		out.CounterpartName = strp(c.CounterpartName)
+		out.CounterpartName = new(c.CounterpartName)
 	}
 	return out
 }
@@ -39,7 +39,7 @@ func inboxPageToAPI(p inbox.Page) InboxPage {
 		out.Items = append(out.Items, conversationToAPI(c))
 	}
 	if p.NextBefore != "" {
-		out.NextBefore = strp(p.NextBefore)
+		out.NextBefore = new(p.NextBefore)
 	}
 	return out
 }

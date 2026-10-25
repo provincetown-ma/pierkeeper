@@ -33,7 +33,7 @@ func sonarSurveyToAPI(ss spatial.SonarSurvey) SonarSurvey {
 		CreatedAt:  ss.CreatedAt,
 	}
 	if ss.ExtentGeoJSON != "" {
-		var m map[string]interface{}
+		var m map[string]any
 		if json.Unmarshal([]byte(ss.ExtentGeoJSON), &m) == nil {
 			out.ExtentGeoJson = &m
 		}
@@ -95,8 +95,7 @@ func (s *Server) handleSonarSurveyUpload(w http.ResponseWriter, r *http.Request)
 			break
 		}
 		if err != nil {
-			var mbe *http.MaxBytesError
-			if errors.As(err, &mbe) {
+			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
 				return
 			}
@@ -114,8 +113,7 @@ func (s *Server) handleSonarSurveyUpload(w http.ResponseWriter, r *http.Request)
 			jobID, err := s.ingest.EnqueueSonar(r.Context(), tid, name, part, -1)
 			part.Close()
 			if err != nil {
-				var mbe *http.MaxBytesError
-				if errors.As(err, &mbe) {
+				if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 					http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
 					return
 				}

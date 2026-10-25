@@ -272,10 +272,8 @@ func (f *FakeProvider) CreateRefund(_ context.Context, req RefundRequest) (Refun
 		status = "succeeded"
 	}
 	created := fakeRefund{
-		Refund: Refund{
-			ID: fmt.Sprintf("re_fake%03d", f.refundN), Status: status,
-			AmountCents: req.AmountCents, Currency: "usd",
-		},
+		ID: fmt.Sprintf("re_fake%03d", f.refundN), Status: status,
+		AmountCents: req.AmountCents, Currency: "usd",
 		PaymentIntentID: req.PaymentIntentID,
 	}
 	if req.IdempotencyKey != "" {

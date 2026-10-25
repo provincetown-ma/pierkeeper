@@ -40,8 +40,7 @@ func inventoryActor(ctx context.Context) inventory.Actor {
 
 // inventoryRefusal turns a FieldError into the ErrorResponse body. ok=false for any other error.
 func inventoryRefusal(err error) (ErrorResponse, bool) {
-	var fe *inventory.FieldError
-	if errors.As(err, &fe) {
+	if fe, ok := errors.AsType[*inventory.FieldError](err); ok {
 		return ErrorResponse{Message: fe.Message, Field: fieldPtr(fe.Field)}, true
 	}
 	return ErrorResponse{}, false
@@ -76,7 +75,7 @@ func inventoryNodeToAPI(n inventory.Node) InventoryNode {
 		OpenCount: n.OpenCount, TotalCount: n.TotalCount,
 	}
 	if out.Traits == nil {
-		out.Traits = map[string]interface{}{}
+		out.Traits = map[string]any{}
 	}
 	if n.GeomJSON != "" {
 		g := geomToMap(n.GeomJSON)
@@ -141,7 +140,7 @@ func inventoryTreeToAPI(t inventory.Tree) InventoryTree {
 	return out
 }
 
-func traitsArg(p *map[string]interface{}) map[string]any {
+func traitsArg(p *map[string]any) map[string]any {
 	if p == nil {
 		return nil
 	}
@@ -405,8 +404,7 @@ func (s *Server) ImportInventory(ctx context.Context, req ImportInventoryRequest
 		in.Units = append(in.Units, iu)
 	}
 	res, err := s.inventory.Import(ctx, tid, inventoryActor(ctx), in)
-	var ie *inventory.ImportError
-	if errors.As(err, &ie) {
+	if ie, ok := errors.AsType[*inventory.ImportError](err); ok {
 		rows := make([]InventoryImportRowError, 0, len(ie.Rows))
 		for _, r := range ie.Rows {
 			rows = append(rows, InventoryImportRowError{Index: r.Index, Code: r.Code, Field: r.Field, Message: r.Message})

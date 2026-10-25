@@ -64,7 +64,7 @@ func TestTileCacheClearTenant(t *testing.T) {
 		t.Fatal("tenant 2 tile must survive")
 	}
 	// Adding back under budget proves curBytes wasn't left inflated by the clear.
-	for i := 0; i < 100; i++ {
+	for i := range 100 {
 		c.put(tileKey(t1, "sonar", 16, i, 0), make([]byte, 50))
 	}
 	if c.curBytes > c.maxBytes {

@@ -23,7 +23,7 @@ type ingestJob struct {
 // (succeeded/failed), returning it. The shared worker (started by setupMapAPI) drains the queue.
 func waitSonarJob(t *testing.T, admin *client) ingestJob {
 	t.Helper()
-	for i := 0; i < 120; i++ {
+	for range 120 {
 		var j ingestJob
 		decode(t, admin.get("/api/v1/admin/sonar-survey/job"), &j)
 		if j.Status == "succeeded" || j.Status == "failed" {

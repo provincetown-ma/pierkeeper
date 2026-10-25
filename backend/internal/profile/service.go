@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"sort"
 	"strings"
 
@@ -346,9 +347,7 @@ func rowsToSchema(rows []gen.ListProfileFieldsRow) []ProfileField {
 // an address object with no non-empty required part.
 func mergeNotBlank(cur, incoming map[string]any) map[string]any {
 	out := map[string]any{}
-	for k, v := range cur {
-		out[k] = v
-	}
+	maps.Copy(out, cur)
 	for k, v := range incoming {
 		if valueBlank(v) {
 			continue

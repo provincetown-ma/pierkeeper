@@ -542,7 +542,7 @@ func TestPermitTypeInventoryLinksE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/applications/"+app.Id+"/grant", obj("permitNumber", "K-1")); r.StatusCode != 204 {
 		t.Fatalf("grant: %d", r.StatusCode)
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if r := putJSON(admin, "/api/v1/admin/permit-types/"+pt.Id, base("inventoryNodeIds", []string{root.String()})); r.StatusCode != 200 {
 			t.Fatalf("save #%d: %d", i+1, r.StatusCode)
 		}

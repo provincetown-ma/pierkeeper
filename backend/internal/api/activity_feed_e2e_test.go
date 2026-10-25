@@ -657,7 +657,7 @@ func TestActivityFeedE2E(t *testing.T) {
 		`{"id":"evt_walk_dash_failed","object":"event","type":"refund.failed","account":%q,"data":{"object":{"id":"re_walk_dash","payment_intent":"pi_walk_bank_ok","amount":2000,"currency":"usd","status":"failed","metadata":{}}}}`,
 		acctID)
 	failedBefore := count("refund.failed")
-	for i := 0; i < 2; i++ {
+	for range 2 {
 		if c := postWebhook(t, e, dashFailed); c != 200 {
 			t.Fatalf("dashboard refund failed: %d", c)
 		}

@@ -154,9 +154,7 @@ func (a *Alerter) send(key, subject string, body []string) {
 		Heading:   subject,
 		Body:      body,
 	})
-	a.wg.Add(1)
-	go func() {
-		defer a.wg.Done()
+	a.wg.Go(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		for _, to := range a.to {
@@ -164,7 +162,7 @@ func (a *Alerter) send(key, subject string, body []string) {
 				logf("alert %s: email to %s failed: %v", key, to, err)
 			}
 		}
-	}()
+	})
 }
 
 // Tick checks every Spike for recovery. The Monitor calls it on each check, so a spike

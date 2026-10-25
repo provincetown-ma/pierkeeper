@@ -232,7 +232,7 @@ var ErrLockOrderChanged = errors.New("the charge moved onto an invoice; run agai
 // ErrLockOrderChanged.
 func RetryOnLockOrder(run func() error) error {
 	var err error
-	for i := 0; i < 3; i++ {
+	for range 3 {
 		if err = run(); !errors.Is(err, ErrLockOrderChanged) {
 			return err
 		}

@@ -339,7 +339,7 @@ func TestInsuranceExtractLimitsE2E(t *testing.T) {
 
 	// 8. The per-person daily limit.
 	e.extraction.Limits = insurance.Limits{PerPersonPerDay: 5, PerPersonPer30Days: 100, PerDeploymentPerDay: 0} // 0 = off
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		if r := uploadTo(boater, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil); r.StatusCode != 200 {
 			t.Fatalf("read %d: %d", i+1, r.StatusCode)
 		}

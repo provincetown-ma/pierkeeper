@@ -198,7 +198,7 @@ func TestInboxE2E(t *testing.T) {
 	// 4. Paging: one row a page, in the same order, then no cursor.
 	var paged []string
 	next := ""
-	for i := 0; i < 4; i++ {
+	for range 4 {
 		path := "/api/v1/me/inbox?limit=1"
 		if next != "" {
 			path += "&before=" + url.QueryEscape(next)

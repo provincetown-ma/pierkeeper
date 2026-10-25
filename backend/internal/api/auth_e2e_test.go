@@ -75,11 +75,11 @@ func (m *captureMailer) token() string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	body := m.last.TextBody
-	i := strings.Index(body, "token=")
-	if i < 0 {
+	_, after, ok := strings.Cut(body, "token=")
+	if !ok {
 		return ""
 	}
-	rest := body[i+len("token="):]
+	rest := after
 	if j := strings.IndexAny(rest, " \n\t"); j >= 0 {
 		rest = rest[:j]
 	}

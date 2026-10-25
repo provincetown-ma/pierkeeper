@@ -43,13 +43,13 @@ func TestServerErrorsCountedInLogRefusals(t *testing.T) {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, path, nil))
 	}
 
-	for i := 0; i < 5; i++ {
+	for range 5 {
 		hit(http.MethodGet, "/api/v1/health") // not counted
 	}
 	status = http.StatusBadRequest
 	hit(http.MethodPost, "/api/v1/applications") // a 400 is not counted
 	status = http.StatusInternalServerError
-	for i := 0; i < 9; i++ {
+	for range 9 {
 		hit(http.MethodGet, "/api/v1/map")
 	}
 	a.Wait()

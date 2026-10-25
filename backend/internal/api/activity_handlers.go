@@ -87,7 +87,7 @@ func (s *Server) GetActivityCounts(ctx context.Context, req GetActivityCountsReq
 }
 
 func activityItemToAPI(r gen.ActivityFeed) ActivityItem {
-	detail := map[string]interface{}{}
+	detail := map[string]any{}
 	if len(r.Detail) > 0 {
 		_ = json.Unmarshal(r.Detail, &detail)
 	}

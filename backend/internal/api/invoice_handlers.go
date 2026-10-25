@@ -181,8 +181,7 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 		})
 	}
 	inv, err := s.billing.CreateManualInvoice(ctx, tid, req.Body.HolderUserId, lines, strOrEmpty(req.Body.Memo), id.MembershipID)
-	var lineErr *billing.ManualLineError
-	if errors.As(err, &lineErr) {
+	if lineErr, ok := errors.AsType[*billing.ManualLineError](err); ok {
 		return CreateInvoice400JSONResponse{Message: lineErr.Message,
 			Field: fieldPtr(fmt.Sprintf("lines[%d].%s", lineErr.Index, lineErr.Field))}, nil
 	}

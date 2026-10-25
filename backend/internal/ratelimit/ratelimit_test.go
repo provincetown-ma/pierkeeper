@@ -11,7 +11,7 @@ func TestLimiterBurstThenRefill(t *testing.T) {
 	l := New(30, time.Minute)
 	l.SetClock(func() time.Time { return now })
 
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		if !l.Allow("1.2.3.4") {
 			t.Fatalf("event %d refused inside the burst", i+1)
 		}
@@ -33,7 +33,7 @@ func TestLimiterBurstThenRefill(t *testing.T) {
 	}
 	// A long pause refills to the burst, never above it.
 	now = now.Add(time.Hour)
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		if !l.Allow("1.2.3.4") {
 			t.Fatalf("event %d refused after a long pause", i+1)
 		}
@@ -47,7 +47,7 @@ func TestLimiterBoundsMemory(t *testing.T) {
 	now := time.Date(2026, 10, 25, 12, 0, 0, 0, time.UTC)
 	l := New(2, time.Minute)
 	l.SetClock(func() time.Time { return now })
-	for i := 0; i < maxKeys+10; i++ {
+	for i := range maxKeys + 10 {
 		l.Allow(strconv.Itoa(i))
 	}
 	if len(l.buckets) > maxKeys {

@@ -446,7 +446,7 @@ func BroadcastEmail(brand email.Brand, host string, id uuid.UUID, subject, body 
 // Paragraphs splits a message on blank lines; single line breaks stay inside a paragraph.
 func Paragraphs(body string) []string {
 	var out []string
-	for _, p := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+	for p := range strings.SplitSeq(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}

@@ -21,11 +21,11 @@ func minimalPDF(n int) []byte {
 	w("%PDF-1.4\n")
 	obj("1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n")
 	kids := ""
-	for i := 0; i < n; i++ {
+	for i := range n {
 		kids += fmt.Sprintf("%d 0 R ", 3+i)
 	}
 	obj(fmt.Sprintf("2 0 obj << /Type /Pages /Kids [ %s] /Count %d >> endobj\n", kids, n))
-	for i := 0; i < n; i++ {
+	for i := range n {
 		obj(fmt.Sprintf("%d 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 %d] >> endobj\n", 3+i, 701+i))
 	}
 	xref := b.Len()

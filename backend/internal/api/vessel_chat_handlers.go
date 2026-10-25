@@ -66,14 +66,15 @@ func vesselThreadToAPI(t vessels.VesselThread) VesselThread {
 	}
 	switch {
 	case t.RemovedAt != nil:
-		out.CanSend, out.CannotSendReason = false, strp(msgVesselRemoved)
+		out.CanSend, out.CannotSendReason = false, new(msgVesselRemoved)
 	case t.OwnerMemberID == nil:
-		out.CanSend, out.CannotSendReason = false, strp(msgOwnerNotMember)
+		out.CanSend, out.CannotSendReason = false, new(msgOwnerNotMember)
 	}
 	return out
 }
 
-func strp(s string) *string { return &s }
+//go:fix inline
+func strp(s string) *string { return new(s) }
 
 func timelineToAPI(es []vessels.TimelineEntry) []TimelineEntry {
 	out := make([]TimelineEntry, 0, len(es))
@@ -90,15 +91,15 @@ func timelineToAPI(es []vessels.TimelineEntry) []TimelineEntry {
 			src := TimelineEntryPhotosSource(e.PhotosSource)
 			t.Photos, t.PhotosSource = &ps, &src
 			if e.UploadedBy != "" {
-				t.UploadedBy = strp(e.UploadedBy)
+				t.UploadedBy = new(e.UploadedBy)
 			}
 		default:
 			ev := TimelineEntryEvent(e.Event)
-			t.Event, t.Title, t.Link = &ev, strp(e.Title), strp(e.Link)
+			t.Event, t.Title, t.Link = &ev, new(e.Title), new(e.Link)
 			t.ApplicationId, t.PermitId = e.ApplicationID, e.PermitID
-			t.TypeName, t.Reference = strp(e.TypeName), strp(e.Reference)
+			t.TypeName, t.Reference = new(e.TypeName), new(e.Reference)
 			if e.PermitNumber != "" {
-				t.PermitNumber = strp(e.PermitNumber)
+				t.PermitNumber = new(e.PermitNumber)
 			}
 		}
 		out = append(out, t)

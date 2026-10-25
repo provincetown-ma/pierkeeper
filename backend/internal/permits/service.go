@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 
 	"github.com/google/uuid"
@@ -785,10 +786,7 @@ func computeCapacity(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capa
 			return capacitySnapshot{}, e
 		}
 		total := capacity
-		avail := total - int(sold)
-		if avail < 0 {
-			avail = 0
-		}
+		avail := max(total-int(sold), 0)
 		return capacitySnapshot{Sold: int(sold), Total: &total, Available: &avail, Full: int(sold) >= total}, nil
 	case capacityInventory:
 		total, e := q.CountUnitsForType(ctx, typeID)
@@ -800,10 +798,7 @@ func computeCapacity(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capa
 			return capacitySnapshot{}, e
 		}
 		t := int(total)
-		avail := t - int(taken)
-		if avail < 0 {
-			avail = 0
-		}
+		avail := max(t-int(taken), 0)
 		return capacitySnapshot{Sold: int(taken), Total: &t, Available: &avail, Full: int(taken) >= t}, nil
 	default: // unlimited (and any unknown) → never full, unbounded available, informational sold
 		sold, e := q.CountActivePermitsForType(ctx, typeID)
@@ -915,7 +910,7 @@ func writeInventoryLinks(ctx context.Context, q *gen.Queries, tid, ptID uuid.UUI
 }
 
 // asString narrows the interface{} that sqlc infers for COALESCE(...::text, ”).
-func asString(v interface{}) string {
+func asString(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
@@ -974,9 +969,7 @@ func recordPermitType(ctx context.Context, q *gen.Queries, tid, id uuid.UUID, na
 		}
 	}
 	d := map[string]any{"action": verb, "name": name}
-	for k, v := range detail {
-		d[k] = v
-	}
+	maps.Copy(d, detail)
 	return feed.RecordActing(ctx, q, tid, feed.Event{Kind: "setup.permit_type", Link: link, Detail: d},
 		func(actor string) string { return actor + " " + verb + " the permit type " + name })
 }

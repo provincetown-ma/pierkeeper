@@ -3,6 +3,7 @@ package spatial_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -65,12 +66,7 @@ func reasons(r spatial.ValidationResult) string {
 }
 
 func has(r spatial.ValidationResult, code string) bool {
-	for _, x := range r.Reasons {
-		if x == code {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(r.Reasons, code)
 }
 
 func TestValidateMooringPoint(t *testing.T) {

@@ -2,7 +2,6 @@ package ingest_test
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -26,8 +25,7 @@ func TestWorkerLifecycleE2E(t *testing.T) {
 	if !raster.Available() {
 		t.Skip("GDAL CLI not available")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 
 	superDSN := testutil.RequirePostgis(t)
 	if err := db.RunMigrations(superDSN); err != nil {

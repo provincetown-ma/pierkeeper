@@ -70,7 +70,8 @@ func TestConvenienceFeeCoversStripesCut(t *testing.T) {
 	}
 }
 
-func capPtr(c int) *int { return &c }
+//go:fix inline
+func capPtr(c int) *int { return new(c) }
 
 // The spec's worked example: $720.00, card 2.9% + $0.30, bank 0.8% capped at $5.00.
 var (
@@ -100,30 +101,30 @@ func TestPayerFeeCents(t *testing.T) {
 		// table said $11.82, which is the $21.82 pass-through fee minus $10.00. That
 		// fee is Stripe's cut on a $741.82 total, not on this smaller total, so it
 		// overcharges the payer by $0.30.
-		{"cap $10, bank", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(1000)), 0},
-		{"cap $10, card", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(1000)), 1152},
+		{"cap $10, bank", MethodBank, 72000, examplePolicy(FeeModeAbsorb, new(1000)), 0},
+		{"cap $10, card", MethodCard, 72000, examplePolicy(FeeModeAbsorb, new(1000)), 1152},
 
 		// Pass-through: the payer covers the whole fee. The bank fee is flat at the cap,
 		// so it is exactly $5.00 and is NOT grossed up.
 		{"pass-through, bank", MethodBank, 72000, examplePolicy(FeeModePassThrough, nil), 500},
 		{"pass-through, card", MethodCard, 72000, examplePolicy(FeeModePassThrough, nil), 2182},
-		{"pass-through ignores the cap", MethodCard, 72000, examplePolicy(FeeModePassThrough, capPtr(1000)), 2182},
+		{"pass-through ignores the cap", MethodCard, 72000, examplePolicy(FeeModePassThrough, new(1000)), 2182},
 
 		// A cap of 0 means the town covers nothing: the same as pass-through.
-		{"absorb cap 0, card", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(0)), 2182},
-		{"absorb cap 0, bank", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(0)), 500},
+		{"absorb cap 0, card", MethodCard, 72000, examplePolicy(FeeModeAbsorb, new(0)), 2182},
+		{"absorb cap 0, bank", MethodBank, 72000, examplePolicy(FeeModeAbsorb, new(0)), 500},
 
 		// Cap boundaries around the $5.00 bank fee.
-		{"bank, cap one cent below the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(499)), 1},
-		{"bank, cap equal to the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(500)), 0},
-		{"bank, cap one cent above the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, capPtr(501)), 0},
+		{"bank, cap one cent below the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, new(499)), 1},
+		{"bank, cap equal to the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, new(500)), 0},
+		{"bank, cap one cent above the fee", MethodBank, 72000, examplePolicy(FeeModeAbsorb, new(501)), 0},
 		// Cap boundaries for card. When the payer adds nothing, Stripe's card fee on the
 		// $720.00 total is $21.18 (2.9% = $20.88, plus $0.30). A cap of $21.18 or more
 		// covers it all. One cent below costs the payer TWO cents: Stripe takes 2.9% of
 		// the added cents too, and its percentage rounds up.
-		{"card, cap one cent below the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(2117)), 2},
-		{"card, cap equal to the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(2118)), 0},
-		{"card, cap one cent above the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, capPtr(2119)), 0},
+		{"card, cap one cent below the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, new(2117)), 2},
+		{"card, cap equal to the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, new(2118)), 0},
+		{"card, cap one cent above the fee", MethodCard, 72000, examplePolicy(FeeModeAbsorb, new(2119)), 0},
 
 		// Far above $625 (where 0.8% reaches $5.00): the flat fee is exactly the cap.
 		{"bank $5,000 pass-through", MethodBank, 500000, examplePolicy(FeeModePassThrough, nil), 500},
@@ -131,7 +132,7 @@ func TestPayerFeeCents(t *testing.T) {
 		{"bank $100 pass-through", MethodBank, 10000, examplePolicy(FeeModePassThrough, nil), 81},
 
 		{"zero subtotal", MethodCard, 0, examplePolicy(FeeModePassThrough, nil), 0},
-		{"cap above the subtotal", MethodCard, 500, examplePolicy(FeeModeAbsorb, capPtr(1000)), 0},
+		{"cap above the subtotal", MethodCard, 500, examplePolicy(FeeModeAbsorb, new(1000)), 0},
 		{"100 percent card falls back to additive", MethodCard, 10000,
 			FeePolicy{Mode: FeeModePassThrough, Card: MethodFee{PercentBp: 10000, FixedCents: 30}}, 10030},
 		{"100 percent bank with a cap is still the cap", MethodBank, 10000,
@@ -168,7 +169,7 @@ func TestPayerFeeInvariant(t *testing.T) {
 		{PercentBp: 80, FixedCents: 25, CapCents: 500},
 		{PercentBp: 150, FixedCents: 10, CapCents: 1000},
 	}
-	caps := []*int{nil, capPtr(0), capPtr(1), capPtr(250), capPtr(500), capPtr(1000), capPtr(5000)}
+	caps := []*int{nil, new(0), new(1), new(250), new(500), new(1000), new(5000)}
 	subtotals := []int{100, 101, 999, 5000, 17000, 62500, 72000, 100000, 500000, 1000000}
 	for _, f := range fees {
 		for _, mode := range []string{FeeModeAbsorb, FeeModePassThrough} {

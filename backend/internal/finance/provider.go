@@ -136,8 +136,7 @@ func wrapRefundCreateError(err error, refundMayExist bool) error {
 }
 
 func refundMayExist(err error) bool {
-	var createErr *refundCreateError
-	if errors.As(err, &createErr) {
+	if createErr, ok := errors.AsType[*refundCreateError](err); ok {
 		return createErr.refundMayExist
 	}
 	return true
@@ -162,8 +161,7 @@ func wrapCheckoutCreateError(err error, sessionMayExist bool) error {
 }
 
 func checkoutSessionMayExist(err error) bool {
-	var createErr *checkoutCreateError
-	if errors.As(err, &createErr) {
+	if createErr, ok := errors.AsType[*checkoutCreateError](err); ok {
 		return createErr.sessionMayExist
 	}
 	return true

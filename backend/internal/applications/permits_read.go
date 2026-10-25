@@ -65,14 +65,12 @@ func (s *Service) GetMyPermit(ctx context.Context, tenantID, userID, permitID uu
 			return e
 		}
 		out = PermitDetail{
-			Permit: Permit{
-				ID: r.ID, PermitTypeID: r.PermitTypeID, PermitTypeName: r.PermitTypeName,
-				PermitNumber: r.PermitNumber, Status: r.Status,
-				PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
-				FieldValues: decodeFieldValues(r.FieldValues),
-				SpotLabel:   spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
-				Conditional: r.Conditional,
-			},
+			ID: r.ID, PermitTypeID: r.PermitTypeID, PermitTypeName: r.PermitTypeName,
+			PermitNumber: r.PermitNumber, Status: r.Status,
+			PeriodStart: dateStr(r.PeriodStart), PeriodEnd: dateStr(r.PeriodEnd),
+			FieldValues: decodeFieldValues(r.FieldValues),
+			SpotLabel:   spotLabelPtr(r.UnitLabel), MooringID: pgUUIDToStr(r.MooringID),
+			Conditional:      r.Conditional,
 			PriceCents:       int(r.PriceCents),
 			BillingPeriod:    r.BillingPeriod,
 			VesselName:       emptyToNil(r.VesselName),
