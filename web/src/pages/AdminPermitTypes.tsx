@@ -9,6 +9,7 @@ import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { money, periodLabel, dollarsToCents, centsToDollars, PERIODS } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
+import { useChangeTracker } from "../lib/useChangeTracker";
 import { glCodeUsable } from "../lib/glCode";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
@@ -211,10 +212,13 @@ export default function AdminPermitTypes() {
   }, [sellsFromInventory, trees]);
 
   // URL-driven selection: open the type named in /admin/permit-types/:slug.
-  // No slug → the builder stays closed unless the user clicks "New".
+  // No slug → the builder stays closed unless the user clicks "New". Close it only when the
+  // URL changes to the list (useChangeTracker): this effect also runs when the list loads.
+  const slugChange = useChangeTracker(routeSlug);
   useEffect(() => {
+    const slugChanged = slugChange();
     if (!routeSlug) {
-      setDraft(null);
+      if (slugChanged) setDraft(null);
       return;
     }
     // Already showing the requested type — don't clobber in-progress edits.
@@ -412,9 +416,10 @@ export default function AdminPermitTypes() {
             : "Saved as inactive: choose a GL code to put it on sale.")
           : "Permit type saved.",
         onSuccess: () => {
-          // Refresh the list, then return to it. The URL-effect closes the editor
-          // since the slug param is now absent (setDraft(null)).
+          // Refresh the list, close the editor, then return to it. Close it here: a new
+          // type is saved from the list URL, so returning to it changes nothing.
           void load();
+          setDraft(null);
           returnToList();
         },
         onError: (status, data) => {

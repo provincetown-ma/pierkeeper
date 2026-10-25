@@ -1019,13 +1019,24 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   (`clearMocks: true`), fails an async assertion that is not awaited, and measures coverage
   with AST-aware v8 remapping: it counts executable statements only, so the web floors in
   `web/vitest.config.ts` were re-based on 2026-10-25 (see the comment there).
-- **MSW 3.** Handlers import from `msw/http`. `src/test/setup.ts` uses `onUnhandledFrame`
-  (an unhandled request during a test still fails it). MSW 3 sends an unhandled request to
-  the real network, so the test server's LAST handler (`src/test/server.ts`, a catch-all
-  reading `src/test/testState.ts`) answers a late read after its test with a 503, and the
-  server is never closed (Vitest gives each file a fresh worker). A test must find an element
-  again inside `waitFor` when the page can re-render it (`adminMenuLink` in
-  `nav/AppLayout.test.tsx`).
+- **React 19.** A context renders as `<Ctx value={…}>` (no `.Provider`); `ref` is an
+  ordinary prop (no `forwardRef`); the global `JSX` namespace is gone (use `React.JSX`).
+  React 19 commits some updates later than React 18, which exposed two real bugs, now
+  fixed: the permit-type and vessel-type builders closed a "New" form when the list loaded
+  after the click (`lib/useChangeTracker.ts` now limits the close to a change of URL), and
+  the admin menu remounted when `/auth/me` arrived after it was drawn, losing an
+  arrangement in progress (`AdminSidebar` now draws the menu only once the person is known).
+  Tests must wait for content that arrives in a separate request (`findBy…`), not read it
+  right after an unrelated element appears.
+- **MSW stays on 2.x** (2.15). MSW 3 (interceptors 0.45) passes an idle kept-alive
+  connection to the real network, and the next mocked request on it fails at random with
+  `SocketError: closed` (open upstream: mswjs/interceptors#881). Try MSW 3 again when that is
+  fixed: handlers move to `msw/http` and `onUnhandledRequest` becomes `onUnhandledFrame`.
+  `src/test/setup.ts` fails a test on an unhandled request; the test server's LAST handler
+  (`src/test/server.ts`, a catch-all reading `src/test/testState.ts`) answers a late read
+  after its test with a 503, and the server is never closed (Vitest gives each file a fresh
+  worker). A test must find an element again inside `waitFor` when the page can re-render it
+  (`adminMenuLink` in `nav/AppLayout.test.tsx`).
 - **Node 22** (`.nvmrc`; `engines` in the root `package.json`: `^22.22.2 || ^24.15.0 ||
   >=26.0.0`, the range jsdom 30 and undici 8 need). CI and the Docker image run Node 22.
   An odd-numbered Node (23, 25) is not supported: undici 8 needs zstd, which Node 23.6

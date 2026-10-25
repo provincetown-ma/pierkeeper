@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import ChooseMunicipality from "./ChooseMunicipality";
 import type { MembershipList } from "../auth/AuthProvider";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";

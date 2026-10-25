@@ -72,15 +72,12 @@ globalThis.Request = BaseAwareRequest as unknown as typeof Request;
 // fail at random although every test passed. `testState.running` tells the two apart; the
 // test server's last handler answers a late request with a 503, so it never reaches the network.
 server.listen({
-  // MSW 3 calls this with the unhandled network frame; an HTTP frame carries its Request.
-  onUnhandledFrame({ frame, defaults }) {
+  onUnhandledRequest(request, print) {
     if (testState.running) {
-      defaults.error();
+      print.error();
       return;
     }
-    const request = (frame.data as { request?: Request } | undefined)?.request;
-    const what = request ? `${request.method} ${new URL(request.url).pathname}` : "(not an HTTP request)";
-    console.warn(`[MSW] late request after its test ended (ignored): ${what}`);
+    console.warn(`[MSW] late request after its test ended (ignored): ${request.method} ${new URL(request.url).pathname}`);
   },
 });
 

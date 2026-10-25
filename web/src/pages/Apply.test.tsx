@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import Apply from "./Apply";
 import type { InventoryNode } from "@harbor/core";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";

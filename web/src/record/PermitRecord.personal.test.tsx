@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import PermitRecord from "./PermitRecord";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";

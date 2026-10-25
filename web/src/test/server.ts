@@ -1,4 +1,4 @@
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import type { Tenant, components } from "@harbor/core";
 import { testState } from "./testState";

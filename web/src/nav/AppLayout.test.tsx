@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { useRef } from "react";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import { Routes, Route } from "react-router-dom";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe, loggedOutMeHandler } from "../test/server";
@@ -147,7 +147,8 @@ describe("admin area", () => {
     expect(screen.queryByRole("navigation", { name: "Main" })).not.toBeInTheDocument();
 
     const menu = screen.getByRole("complementary", { name: "Admin pages" });
-    expect(within(menu).getByText("Work")).toBeInTheDocument();
+    // The menu fills in once the signed-in person is known (its links follow permissions).
+    expect(await within(menu).findByText("Work")).toBeInTheDocument();
     expect(within(menu).getByText("Setup")).toBeInTheDocument();
     expect(within(menu).getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
     expect(within(menu).getByRole("link", { name: "Permit types" })).toHaveAttribute("href", "/admin/permit-types");
@@ -163,8 +164,8 @@ describe("admin area", () => {
   it("shows Messages to every admin, without a permission, with the unread conversations", async () => {
     server.use(http.get("*/api/v1/admin/inbox/count", () => HttpResponse.json({ unread: 4 })));
     app("/admin/users");
-    await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(adminMenuLink(/^Messages/)).toHaveAttribute("href", "/admin/messages");
+    const menu = await screen.findByRole("complementary", { name: "Admin pages" });
+    expect(await within(menu).findByRole("link", { name: /^Messages/ })).toHaveAttribute("href", "/admin/messages");
     await waitFor(() => expect(within(adminMenuLink(/^Messages/)).getByLabelText("4 unread conversations")).toBeInTheDocument());
   });
 
@@ -180,7 +181,8 @@ describe("admin area", () => {
   it("offers Sell only to an admin with the sales.record permission", async () => {
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(within(menu).getByRole("link", { name: "Products" })).toHaveAttribute("href", "/admin/products");
+    // Wait for the real menu: before the person is known, Sell is absent for every admin.
+    expect(await within(menu).findByRole("link", { name: "Products" })).toHaveAttribute("href", "/admin/products");
     expect(within(menu).queryByRole("link", { name: "Sell" })).toBeNull();
     expect(screen.queryByRole("link", { name: "+ Sell" })).toBeNull();
   });

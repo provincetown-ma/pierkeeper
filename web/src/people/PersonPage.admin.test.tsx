@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import PersonPage from "./PersonPage";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";

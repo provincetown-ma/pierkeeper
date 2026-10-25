@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import AdminUsers from "./AdminUsers";
 import PersonPage from "../people/PersonPage";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import AdminFinances from "./AdminFinances";
 import { renderWithProviders, within, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";

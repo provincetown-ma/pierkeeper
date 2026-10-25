@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import IssuePermitPage from "./IssuePermitPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
@@ -80,7 +80,7 @@ describe("IssuePermitPage", () => {
     await user.type(screen.getByLabelText("Full name"), "Wanda Walker");
 
     // One click picks the type; the fee and the next number arrive on their own.
-    await user.click(screen.getByRole("radio", { name: "Kayak rack" }));
+    await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
     await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("K-2"));
     expect(screen.getByText("$40.00")).toBeInTheDocument();
     await user.type(screen.getByLabelText("Sticker color"), "blue");
@@ -112,13 +112,13 @@ describe("IssuePermitPage", () => {
     const { user } = mount("/admin/issue?customer=u-jane", (b) => (body = b));
 
     expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Mooring" }));
+    await user.click(await screen.findByRole("radio", { name: "Mooring" }));
     // Only the available mooring is offered; the customer's saved boat is chosen already.
     const moorings = screen.getByLabelText("Existing mooring");
     expect(within(moorings).queryByRole("option", { name: "Mooring 8" })).toBeNull();
     await user.selectOptions(moorings, "m-7");
     await waitFor(() => expect(screen.getByLabelText("Boat")).toHaveValue("v-1"));
-    await user.click(screen.getByRole("radio", { name: "Pay online now" }));
+    await user.click(await screen.findByRole("radio", { name: "Pay online now" }));
     await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
     await user.click(screen.getByRole("button", { name: "Issue permit" }));
 
@@ -137,8 +137,8 @@ describe("IssuePermitPage", () => {
   it("places a NEW mooring on the map instead of an existing one", async () => {
     const { user } = mount("/admin/issue?customer=u-jane");
     await screen.findByText("Jane Boater");
-    await user.click(screen.getByRole("radio", { name: "Mooring" }));
-    await user.click(screen.getByRole("radio", { name: "New location" }));
+    await user.click(await screen.findByRole("radio", { name: "Mooring" }));
+    await user.click(await screen.findByRole("radio", { name: "New location" }));
     expect(screen.getByLabelText("Map: click where the new one goes")).toBeInTheDocument();
     expect(screen.getByRole("status", { name: "Placement" })).toHaveTextContent("Click the map where the new mooring goes");
     expect(screen.queryByLabelText("Existing mooring")).toBeNull();
@@ -152,7 +152,7 @@ describe("IssuePermitPage", () => {
       ),
     );
     await screen.findByText("Jane Boater");
-    await user.click(screen.getByRole("radio", { name: "Kayak rack" }));
+    await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
     await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("K-2"));
     await user.click(screen.getByRole("button", { name: /Issue permit/ }));
     expect(await screen.findByText("That permit number is already used. Enter another.")).toBeInTheDocument();
@@ -164,7 +164,7 @@ describe("IssuePermitPage", () => {
     let body: Record<string, unknown> = {};
     const { user } = mount("/admin/issue?customer=u-jane", (b) => (body = b));
     await screen.findByText("Jane Boater");
-    await user.click(screen.getByRole("radio", { name: "Kayak slot" }));
+    await user.click(await screen.findByRole("radio", { name: "Kayak slot" }));
     await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
     expect(screen.getByRole("button", { name: /Issue permit/ })).toBeDisabled();
 
@@ -192,9 +192,9 @@ describe("IssuePermitPage", () => {
       }),
     );
     await screen.findByText("Jane Boater");
-    await user.click(screen.getByRole("radio", { name: "Kayak slot" }));
+    await user.click(await screen.findByRole("radio", { name: "Kayak slot" }));
     await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
-    await user.click(screen.getByRole("radio", { name: "Slot 2" }));
+    await user.click(await screen.findByRole("radio", { name: "Slot 2" }));
     await user.click(screen.getByRole("button", { name: /Issue permit/ }));
     const spot = screen.getByRole("group", { name: "Spot" });
     expect(await within(spot.parentElement!).findByRole("alert")).toHaveTextContent("That spot was just taken. Choose another.");

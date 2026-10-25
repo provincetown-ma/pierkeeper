@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import { PolicyForm } from "./PolicyForm";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import Harbor from "./Harbor";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";

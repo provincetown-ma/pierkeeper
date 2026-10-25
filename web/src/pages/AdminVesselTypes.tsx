@@ -8,6 +8,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
+import { useChangeTracker } from "../lib/useChangeTracker";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
@@ -133,10 +134,13 @@ export default function AdminVesselTypes() {
   }, [load]);
 
   // URL-driven selection: open the type named in /admin/vessel-types/:slug.
-  // No slug → the builder stays closed unless the user clicks "New".
+  // No slug → the builder stays closed unless the user clicks "New". Close it only when the
+  // URL changes to the list (useChangeTracker): this effect also runs when the list loads.
+  const slugChange = useChangeTracker(routeSlug);
   useEffect(() => {
+    const slugChanged = slugChange();
     if (!routeSlug) {
-      setDraft(null);
+      if (slugChanged) setDraft(null);
       return;
     }
     // Already showing the requested type — don't clobber in-progress edits.
@@ -293,7 +297,10 @@ export default function AdminVesselTypes() {
         flash,
         success: "Vessel type saved.",
         onSuccess: () => {
+          // Close the editor here: a new type is saved from the list URL, so returning to
+          // it changes nothing.
           void load();
+          setDraft(null);
           returnToList();
         },
         onError: (status) => {

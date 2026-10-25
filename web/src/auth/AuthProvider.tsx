@@ -157,7 +157,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <Ctx.Provider
+    <Ctx
       value={{
         me,
         loading,
@@ -174,6 +174,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-    </Ctx.Provider>
+    </Ctx>
   );
 }

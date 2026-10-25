@@ -1,4 +1,4 @@
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import { render, screen, waitFor } from "@testing-library/react";
 import { server } from "../test/server";
 import { api } from "../auth/csrf";
@@ -107,7 +107,7 @@ describe("errorReporter", () => {
     const reports = captureReports();
     uninstall = installErrorReporter({ enabled: true });
     const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
-    function Broken(): JSX.Element {
+    function Broken(): never {
       throw new Error("render failed");
     }
     render(

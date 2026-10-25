@@ -35,5 +35,5 @@ export function TenantThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   if (!loaded) return null;
-  return <TenantCtx.Provider value={tenant}>{children}</TenantCtx.Provider>;
+  return <TenantCtx value={tenant}>{children}</TenantCtx>;
 }

@@ -77,7 +77,10 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
       aria-label="Admin pages"
       className={`${drawerOpen ? "block" : "hidden"} absolute inset-y-0 left-0 z-20 w-60 h-[calc(100dvh-var(--env-banner-h,0px)-3.5rem)] shrink-0 overflow-hidden border-r border-slate-200 bg-white p-3 shadow-lg md:static md:block md:shadow-none`}
     >
-      <AdminMenu key={me?.id} groups={groups} openCount={openCount} inboxCount={inboxCount} />
+      {/* Only once the signed-in person is known: the links depend on their permissions, and
+          the key remounts the menu for another person. Rendering it before /auth/me answered
+          meant the key changed from empty to the id, and an arrangement in progress was lost. */}
+      {me && <AdminMenu key={me.id} groups={groups} openCount={openCount} inboxCount={inboxCount} />}
     </aside>
   );
 }

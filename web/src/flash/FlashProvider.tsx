@@ -94,10 +94,10 @@ export function FlashProvider({ children }: { children: ReactNode }) {
   );
 
   return (
-    <Ctx.Provider value={value}>
+    <Ctx value={value}>
       {children}
       <FlashViewport flashes={flashes} onDismiss={dismiss} />
-    </Ctx.Provider>
+    </Ctx>
   );
 }
 

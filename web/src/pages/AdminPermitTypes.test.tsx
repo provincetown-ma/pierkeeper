@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import AdminPermitTypes from "./AdminPermitTypes";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 // A minimal valid PermitType (server read shape) for the list fixture.
@@ -228,6 +228,30 @@ describe("AdminPermitTypes", () => {
     await user.click(screen.getByRole("button", { name: /save changes/i }));
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
     expect(put?.inventoryNodeIds).toEqual(["r1"]);
+  });
+
+  it("keeps a New form that was opened before the list arrived", async () => {
+    // The list answers only after "New permit type" is clicked. Its arrival re-runs the
+    // URL effect, which once closed the new form.
+    let answer!: () => void;
+    let served = false;
+    const listed = new Promise<void>((r) => (answer = r));
+    server.use(
+      http.get("*/api/v1/admin/permit-types", async () => {
+        await listed;
+        served = true;
+        return HttpResponse.json([aPermitType]);
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    expect(await screen.findByRole("heading", { name: "New permit type" })).toBeInTheDocument();
+    answer();
+    await waitFor(() => expect(served).toBe(true));
+    await new Promise((r) => setTimeout(r, 50)); // let the list render and its effects run
+    expect(screen.getByRole("heading", { name: "New permit type" })).toBeInTheDocument();
   });
 
   it("returns to the list and flashes success when a permit type saves", async () => {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { http, HttpResponse } from "msw/http";
+import { http, HttpResponse } from "msw";
 import AdminVesselTypes from "./AdminVesselTypes";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
 import { server } from "../test/server";

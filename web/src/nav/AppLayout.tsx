@@ -32,7 +32,7 @@ export function AppLayout() {
   useEffect(() => setDrawerOpen(false), [pathname]);
 
   return (
-    <AreaOverride.Provider value={setOverride}>
+    <AreaOverride value={setOverride}>
       {/* The screen height less the environment banner, which the server puts above the
           app on non-production deployments (it sets --env-banner-h; 0 in production). */}
       <div className="min-h-[calc(100vh-var(--env-banner-h,0px))] flex flex-col bg-slate-50">
@@ -45,6 +45,6 @@ export function AppLayout() {
           </div>
         </div>
       </div>
-    </AreaOverride.Provider>
+    </AreaOverride>
   );
 }
