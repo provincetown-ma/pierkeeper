@@ -11,3 +11,10 @@ allowBuilds:
 peerDependencyRules:
   allowedVersions:
     "openapi-typescript>typescript": "6"
+# Patched versions of transitive development dependencies whose parents have not released a
+# fix yet (pnpm audit). Each stays within its major version. Remove an entry once the parent
+# depends on the patched version itself.
+overrides:
+  "brace-expansion@2": "^2.1.7"
+  "js-yaml@4": "^4.3.2"
+  "source-map-js@1": "^1.2.2"

@@ -272,7 +272,7 @@ change. Only CI blocks; the AI review advises.
 | Secrets in the whole history (gitleaks) | `ci.yml` job security | same | yes (CI) |
 | Known vulnerabilities the Go code reaches (govulncheck) | same | same | yes (CI) |
 | Go security lint (gosec, `G115` off) | same | same | yes (CI) |
-| npm packages with a high or critical advisory (`pnpm audit --prod`) | same | same | yes (CI) |
+| npm packages with a high or critical advisory, development tools included (`pnpm audit`; a transitive fix the parent has not shipped is an `overrides` entry in `pnpm-workspace.yaml`) | same | same | yes (CI) |
 | AI review of tests and security | `ai-review.yml` | every PR, every push to staging | no (a comment) |
 | PR names its issue, stays under ~1,000 lines, master PRs come from staging | `pr-hygiene.yml` + `.github/pull_request_template.md` | every PR | yes (the PR check) |
 | Smoke tests in a real browser on the deployed site | `smoke.yml` + `e2e/` | after every successful Railway deploy | no (the deploy is already live: fix forward on staging or roll back) |
@@ -431,7 +431,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
    (`make generate`). The contract never drifts. Go: oapi-codegen → `internal/api/gen.go`.
    TS: openapi-typescript → `packages/core/src/generated/schema.ts`, run from `tools/codegen`
    (it needs the TypeScript 6 compiler API; see "Toolchain versions").
-   Go generation pins oapi-codegen v2.7.0 to match the runtime dependency.
+   Go generation pins oapi-codegen v2.8.1 (the `go:generate` line in `internal/api/doc.go` and CI) to match the runtime dependency (`github.com/oapi-codegen/runtime` v1.8.0); move them together.
 2. **sqlc is the DB boundary.** Write raw SQL in `queries/`, run `sqlc generate`. No
    ad-hoc stringly-typed SQL in handlers.
 3. **Every tenant-scoped table carries `tenant_id`** and has RLS enabled + forced.

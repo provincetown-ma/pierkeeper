@@ -120,7 +120,7 @@ jobs:
       - name: Install the pinned generators
         run: |
           npm install -g pnpm@11
-          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.7.0
+          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.1
           go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
       - run: pnpm install --frozen-lockfile
       - name: Regenerate and require no diff
@@ -197,7 +197,8 @@ jobs:
         run: |
           go install "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}"
           "$(go env GOPATH)/bin/gosec" -quiet -severity medium -confidence medium -exclude=G115 -exclude-generated ./...
-      - name: Vulnerable npm packages in the shipped app (pnpm audit, high and critical)
+      - name: Vulnerable npm packages, development tools included (pnpm audit, high and critical)
+        # Development tools run in CI and on contributors' machines, so they are audited too.
         run: |
           npm install -g pnpm@11
-          pnpm audit --prod --audit-level high
+          pnpm audit --audit-level high
