@@ -3072,8 +3072,8 @@ inventory; they keep their own model (see "Geospatial / maps").
 
 ## Vessels (built — Phase 1a + 1b + 2)
 
-First-class **vessels** owned by tenant users (an admin is a `user`, so admins own vessels
-the same way). A user owns many; each has a **type** (kayak, powerboat, …) that drives an
+First-class **vessels** owned by global identities (an admin can own vessels the same way),
+or recorded by staff with an unknown owner. A user owns many; each has a **type** (kayak, powerboat, …) that drives an
 **intelligent expanding form** — pick the type + flip a per-vessel **`commercial`** flag and
 the right fields show/become-required. Code lives in `internal/vessels` (the catalog/CRUD +
 the Phase 1b HM reads; the Phase 2 configurator).
