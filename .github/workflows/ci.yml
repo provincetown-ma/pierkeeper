@@ -1,0 +1,111 @@
+# CI: the gate in front of staging and production.
+#
+# Railway's "Wait for CI" holds every deploy of `staging` and `master` until this workflow
+# finishes, and skips the deploy when it fails. A push to master is refused locally by
+# .githooks/pre-push unless this workflow passed on that exact commit. Promote to master only
+# by fast-forwarding to a staging commit whose CI is green (see AGENTS.md, "Git and release
+# workflow").
+#
+# The coverage floors live in two places: BACKEND_COVERAGE_MIN below and `thresholds` in
+# web/vitest.config.ts. Raise them when coverage rises; never lower them to make a change pass.
+name: CI
+on:
+  push:
+    branches: [staging, master]
+  pull_request:
+    branches: [staging, master]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  # Never cancel a run for a pushed commit: Railway treats a cancelled run as a block.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  BACKEND_COVERAGE_MIN: "80.0"
+
+jobs:
+  backend:
+    name: Backend tests and coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      HARBOR_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Install raster and database test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin postgresql-client
+      - name: Initialize the shared test role before parallel package migrations
+        run: psql "$HARBOR_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE harbor_app LOGIN PASSWORD 'harbor_app_dev_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
+      - name: Vet
+        run: go vet ./...
+      - name: Complete backend test suite, with coverage across every package
+        run: go test ./... -count=1 -p 2 -timeout 30m -coverpkg=./... -coverprofile=coverage.out
+      - name: Coverage floor
+        run: ../scripts/coverage-gate.sh coverage.out "$BACKEND_COVERAGE_MIN"
+
+  web:
+    name: Web type check, tests, coverage and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install pnpm (the Dockerfile's pin)
+        run: npm install -g pnpm@11
+      - run: pnpm install --frozen-lockfile
+      - name: Type check
+        run: pnpm --filter web exec tsc --noEmit
+      - name: Tests with coverage floors (web/vitest.config.ts)
+        run: pnpm --filter web exec vitest run --coverage
+      - name: Production build (the one the Docker image runs)
+        run: pnpm --filter web build
+
+  contract:
+    name: Generated code matches the contract and the queries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the pinned generators
+        run: |
+          npm install -g pnpm@11
+          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.7.0
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
+      - run: pnpm install --frozen-lockfile
+      - name: Regenerate and require no diff
+        run: |
+          make generate
+          git diff --exit-code -- backend/internal/api/gen.go backend/internal/db/gen packages/core/src/generated \
+            || { echo "::error::Generated code is stale. Run 'make generate' and commit the result."; exit 1; }

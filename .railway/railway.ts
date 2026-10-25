@@ -11,7 +11,10 @@ export default defineRailway((ctx) => {
   const branch = ctx.isEnvironment("staging") ? "staging" : "master";
 
   const web = service("web", {
-    source: github("arelplane/harbormaster", { branch }),
+    // checkSuites = Railway's "Wait for CI": each deploy waits for the GitHub Actions workflow
+    // (.github/workflows/ci.yml) on the commit and is skipped when it fails. GitHub's free plan
+    // cannot protect master, so this is the server-side gate in front of production.
+    source: github("arelplane/harbormaster", { branch, checkSuites: true }),
     // The multi-stage Dockerfile builds the SPA, embeds it, and produces the
     // static /server + /migrate binaries on a debian-slim + gdal runtime.
     build: {
@@ -27,7 +30,7 @@ export default defineRailway((ctx) => {
       startCommand: "/server",
       restartPolicyType: "ON_FAILURE",
     },
-    // Values live only in Railway (secrets never in git — CLAUDE.md convention #16);
+    // Values live only in Railway (secrets never in git — AGENTS.md convention #16);
     // preserve() keeps each environment's stored value untouched.
     env: {
       ACCESS_KEY_ID: preserve(),

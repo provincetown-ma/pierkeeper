@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# pre-push: nothing reaches master (production) unless CI passed on that exact commit.
+# GitHub's free plan cannot protect master on a private repository, so this hook and
+# Railway's "Wait for CI" are the gates. Enable once per clone:
+#   git config core.hooksPath .githooks
+# Promote with a fast-forward of a green staging commit:
+#   git push origin <sha>:master
+set -euo pipefail
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$remote_ref" = "refs/heads/master" ] || continue
+  [ "$local_sha" = "$zero" ] && { echo "pre-push: deleting master is not allowed." >&2; exit 1; }
+  if ! command -v gh >/dev/null; then
+    echo "pre-push: the GitHub CLI (gh) is required to check CI before pushing master." >&2; exit 1
+  fi
+  if [ "$remote_sha" != "$zero" ] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
+    echo "pre-push: master can only move forward (no force push)." >&2; exit 1
+  fi
+  conclusion=$(gh run list --workflow ci.yml --commit "$local_sha" --event push --limit 20 \
+    --json conclusion,headBranch --jq '[.[] | select(.headBranch == "staging" or .headBranch == "master")] | map(.conclusion) | if any(. == "success") then "success" elif length == 0 then "none" else .[0] end' 2>/dev/null || echo error)
+  if [ "$conclusion" != "success" ]; then
+    echo "pre-push: refusing to push ${local_sha:0:7} to master: CI on that commit is '$conclusion'." >&2
+    echo "  Push it to staging first, wait for the CI workflow to pass, then push the same commit to master." >&2
+    exit 1
+  fi
+  echo "pre-push: CI passed on ${local_sha:0:7}; pushing to master."
+done
+exit 0

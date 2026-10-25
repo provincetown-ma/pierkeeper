@@ -19,5 +19,15 @@ export default defineConfig({
     // useful "Unable to find X" with the rendered DOM.
     testTimeout: 15000,
     hookTimeout: 15000,
+    // Coverage floors, enforced by CI (`vitest run --coverage`). Measured 2026-10-24 at
+    // 91.1% lines and statements, 83.3% branches, 76.9% functions. Raise them when coverage
+    // rises; never lower them to make a change pass (AGENTS.md, convention #17).
+    coverage: {
+      provider: "v8",
+      include: ["src/**"],
+      exclude: ["src/**/*.test.*", "src/test/**"],
+      reporter: ["text-summary"],
+      thresholds: { lines: 90, statements: 90, branches: 82, functions: 76 },
+    },
   },
 });
