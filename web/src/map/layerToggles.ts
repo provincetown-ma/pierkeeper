@@ -1,4 +1,4 @@
-import type maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import type { MapData } from "./useMapData";
 import { FEATURE_STYLES, depthRampGradient, HIDDEN_MOORING_STATUSES, MOORING_STATUS_COLORS } from "./featureStyles";
 import { loadLayerPrefs, saveLayerPref, layerVisible, type LayerPrefs } from "./layerPrefs";

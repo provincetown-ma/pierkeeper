@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, act } from "@testing-library/react";
 import { useRef } from "react";
-import type maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 
 // A fake Terra Draw: it keeps a snapshot of features, records the mode, and lets the test fire
 // its events. The real drawing is the jsdom carve-out (convention #17).

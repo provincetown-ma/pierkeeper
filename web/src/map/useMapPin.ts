@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
 import { circlePolygon } from "../lib/circle";
 import { trailingThrottle } from "../lib/throttle";
 import { upsertSource } from "./harborLayers";

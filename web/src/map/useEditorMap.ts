@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from "react";
-import type maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 
 // useEditorMap holds the map a drawing page gets from HarborMap's onReady, in the shape
 // useMapEditor takes: `<HarborMap onReady={m.onReady} …/>` + `useMapEditor({ mapRef: m.mapRef,

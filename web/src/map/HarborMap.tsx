@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, type StartView } from "./startView";
 import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML } from "./harborLayers";

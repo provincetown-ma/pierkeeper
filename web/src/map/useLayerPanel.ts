@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import type maplibregl from "maplibre-gl";
+import type * as maplibregl from "maplibre-gl";
 import { addLayerToggles, type LayerToggles } from "./layerToggles";
 import type { MapData } from "./useMapData";
 

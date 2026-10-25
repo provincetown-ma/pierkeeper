@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import maplibregl from "maplibre-gl";
+import * as maplibregl from "maplibre-gl";
 import { upsertSource } from "./harborLayers";
 
 // A place on the harbor that can be chosen: a mooring, a dock spot, a kayak-rack slot — anything
