@@ -6,3 +6,8 @@ packages:
 allowBuilds:
   esbuild: true
   msw: false
+# openapi-typescript (tools/codegen) declares typescript ^5.x; it runs on the TypeScript 6
+# compatibility package, which keeps the same API.
+peerDependencyRules:
+  allowedVersions:
+    "openapi-typescript>typescript": "6"

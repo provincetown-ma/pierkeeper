@@ -19,15 +19,20 @@ export default defineConfig({
     // useful "Unable to find X" with the rendered DOM.
     testTimeout: 15000,
     hookTimeout: 15000,
-    // Coverage floors, enforced by CI (`vitest run --coverage`). Measured 2026-10-24 at
-    // 91.1% lines and statements, 83.3% branches, 76.9% functions. Raise them when coverage
-    // rises; never lower them to make a change pass (AGENTS.md, convention #17).
+    // Coverage floors, enforced by CI (`vitest run --coverage`). Vitest 4+ measures with
+    // AST-aware v8 remapping: it counts executable statements, not every source line (8,099
+    // lines where Vitest 2 counted 21,341), so JSX markup no longer reads as covered just by
+    // rendering. The same code and tests measured 91.1/91.1/83.3/76.9 under Vitest 2 and
+    // 85.1/82.7/76.3/80.5 (lines/statements/branches/functions) under Vitest 5 on
+    // 2026-10-25; the floors were re-based to the new method then, not lowered for a change.
+    // Raise them when coverage rises; never lower them to make a change pass (AGENTS.md,
+    // convention #17).
     coverage: {
       provider: "v8",
       include: ["src/**"],
       exclude: ["src/**/*.test.*", "src/test/**"],
       reporter: ["text-summary", "lcov"],
-      thresholds: { lines: 90, statements: 90, branches: 82, functions: 76 },
+      thresholds: { lines: 85, statements: 82, branches: 76, functions: 80 },
     },
   },
 });

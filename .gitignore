@@ -41,3 +41,4 @@ web/coverage/
 # Playwright output
 e2e/test-results/
 e2e/playwright-report/
+web/.vitest/

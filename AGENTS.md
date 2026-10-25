@@ -1013,6 +1013,12 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   `allowSyntheticDefaultImports` on, defaults `types` to `[]` (list global types such as
   `vitest/globals` explicitly), and turns on `noUncheckedSideEffectImports`. Editor: install
   the VS Code extension **"TypeScript 7"** (`TypeScriptTeam.native-preview`).
+- **Vite 8 + Vitest 5.** Vite 8 builds with Rolldown and Oxc (the `esbuild` and
+  `build.rollupOptions` options are now `oxc` and `build.rolldownOptions`) and targets
+  Chrome 111, Firefox 114 and Safari 16.4 or newer. Vitest 5 clears mocks between tests
+  (`clearMocks: true`), fails an async assertion that is not awaited, and measures coverage
+  with AST-aware v8 remapping: it counts executable statements only, so the web floors in
+  `web/vitest.config.ts` were re-based on 2026-10-25 (see the comment there).
 - **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 
