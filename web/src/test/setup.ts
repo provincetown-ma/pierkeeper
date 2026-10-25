@@ -65,12 +65,13 @@ globalThis.Request = BaseAwareRequest as unknown as typeof Request;
 // modules evaluate. setupFiles run before the test module (and its app-module
 // imports) load, so starting the server here at top level — not in beforeAll —
 // guarantees the patched fetch is the one those clients capture.
-// ── Unhandled requests: an error during a test, a warning after it ─────────
-// During a test, a request with no handler is a bug in that test, so it fails loudly. After a
-// test ends, a page can still send a late fire-and-forget read (a badge count, a refetch
-// after navigation). No test is left to answer it, and failing the whole run for it made CI
-// fail at random although every test passed. `testState.running` tells the two apart; the
-// test server's last handler answers a late request with a 503, so it never reaches the network.
+// ── Unhandled requests never reach the network ─────────────────────────────
+// The test server's LAST handler (server.ts) answers every request no other handler takes:
+// a 500 naming the missing handler during a test, a 503 after it (testState.running). A page
+// can still send a late fire-and-forget read after its test (a badge count, a refetch after
+// navigation), and that read can arrive just after the next test began; failing a test for
+// it failed the wrong test at random. onUnhandledRequest below is a backstop for a request
+// that matches no handler at all, which the catch-all makes rare.
 server.listen({
   onUnhandledRequest(request, print) {
     if (testState.running) {

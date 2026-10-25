@@ -132,11 +132,18 @@ export const handlers = [
   http.get(`${API}/vessels/:id/photos`, () => HttpResponse.json([])),
   // The apply form reads the products sold online. None by default; the shop tests register theirs.
   http.get(`${API}/shop/products`, () => HttpResponse.json([])),
-  // LAST: the late-request catch-all (see testState). During a test it returns nothing, so
-  // the request stays unhandled and fails the test (setup.ts). Between tests it answers 503:
-  // MSW 3 sends an unhandled request to the real network, and a late read would fail there.
-  http.all("*", () =>
-    testState.running ? undefined : HttpResponse.json({ message: "late request after its test ended" }, { status: 503 }),
+  // LAST: the catch-all, so that NO request in a test ever reaches the real network. In MSW 2
+  // a handler that matches and returns nothing sends the request on to the network, and the
+  // network failure then lands at random (a late read crossing into the next test). So it
+  // always answers: during a test with a 500 that names the missing handler (the page shows
+  // an error, and the test's own assertions fail), after a test with a 503 (testState).
+  http.all("*", ({ request }) =>
+    testState.running
+      ? HttpResponse.json(
+          { message: `No test handler for ${request.method} ${new URL(request.url).pathname}` },
+          { status: 500 },
+        )
+      : HttpResponse.json({ message: "late request after its test ended" }, { status: 503 }),
   ),
 ];
 

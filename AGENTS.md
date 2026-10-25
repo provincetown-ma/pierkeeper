@@ -1043,10 +1043,13 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   connection to the real network, and the next mocked request on it fails at random with
   `SocketError: closed` (open upstream: mswjs/interceptors#881). Try MSW 3 again when that is
   fixed: handlers move to `msw/http` and `onUnhandledRequest` becomes `onUnhandledFrame`.
-  `src/test/setup.ts` fails a test on an unhandled request; the test server's LAST handler
-  (`src/test/server.ts`, a catch-all reading `src/test/testState.ts`) answers a late read
-  after its test with a 503, and the server is never closed (Vitest gives each file a fresh
-  worker). A test must find an element again inside `waitFor` when the page can re-render it
+  No request in a test ever reaches the network: the test server's LAST handler
+  (`src/test/server.ts`, a catch-all reading `src/test/testState.ts`) answers every request
+  no other handler takes, with a 500 that names the missing handler during a test and a 503
+  after it (`src/test/catchAll.test.ts`). In MSW 2 a handler that matches and returns
+  nothing sends the request on to the network, where it failed at random, so the catch-all
+  never returns nothing. The server is never closed (Vitest gives each file a fresh worker).
+  A test must find an element again inside `waitFor` when the page can re-render it
   (`adminMenuLink` in `nav/AppLayout.test.tsx`).
 - **Node 22** (`.nvmrc`; `engines` in the root `package.json`: `^22.22.2 || ^24.15.0 ||
   >=26.0.0`, the range jsdom 30 and undici 8 need). CI and the Docker image run Node 22.
