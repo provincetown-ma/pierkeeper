@@ -14,7 +14,7 @@ import (
 type fsStore struct{ base string }
 
 func newFSStore(base string) (Store, error) {
-	if err := os.MkdirAll(base, 0o755); err != nil {
+	if err := os.MkdirAll(base, 0o750); err != nil {
 		return nil, err
 	}
 	return &fsStore{base: base}, nil

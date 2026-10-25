@@ -122,7 +122,7 @@ func run(args []string, stdout io.Writer, getenv func(string) string) int {
 }
 
 func gitDiff(repo, base, head string) ([]byte, error) {
-	cmd := exec.Command("git", "-C", repo, "diff", "-U0", "--no-color", "--no-renames", base, head, "--")
+	cmd := exec.Command("git", "-C", repo, "diff", "-U0", "--no-color", "--no-renames", base, head, "--") // #nosec G204 -- CI tool; the revisions come from its own flags
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -137,7 +137,7 @@ func gitDiff(repo, base, head string) ([]byte, error) {
 }
 
 func parseFile(path string, parse func(io.Reader) (diffcover.Coverage, error)) (diffcover.Coverage, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- CI tool; the path is its own flag
 	if err != nil {
 		return nil, err
 	}
@@ -150,7 +150,7 @@ func parseFile(path string, parse func(io.Reader) (diffcover.Coverage, error)) (
 }
 
 func appendFile(path, s string) error {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600) // #nosec G304 -- CI tool; GITHUB_STEP_SUMMARY
 	if err != nil {
 		return err
 	}

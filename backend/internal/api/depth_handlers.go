@@ -56,7 +56,7 @@ func (s *Server) handleDepthSurveyUpload(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxDepthUploadBytes)
-	if err := r.ParseMultipartForm(maxDepthUploadBytes); err != nil {
+	if err := r.ParseMultipartForm(maxDepthUploadBytes); err != nil { // #nosec G120 -- the body is capped by MaxBytesReader above
 		// MaxBytesReader trips here when the body exceeds the cap.
 		var mbe *http.MaxBytesError
 		if errors.As(err, &mbe) {

@@ -33,7 +33,7 @@ func Available() bool {
 
 // GDALInfo reads metadata from a local GeoTIFF path via `gdalinfo -json`.
 func GDALInfo(ctx context.Context, path string) (Info, error) {
-	out, err := exec.CommandContext(ctx, "gdalinfo", "-json", path).Output()
+	out, err := exec.CommandContext(ctx, "gdalinfo", "-json", path).Output() // #nosec G204 -- fixed program; the arguments are a server-side staging path and integers
 	if err != nil {
 		return Info{}, fmt.Errorf("gdalinfo: %w", err)
 	}
@@ -77,7 +77,7 @@ func GDALInfo(ctx context.Context, path string) (Info, error) {
 // resampling keeps the imagery smooth.
 func Downsample(ctx context.Context, src, dst string, factor int) error {
 	outPct := fmtPct(factor)
-	cmd := exec.CommandContext(ctx, "gdal_translate", "-q", "-of", "GTiff",
+	cmd := exec.CommandContext(ctx, "gdal_translate", "-q", "-of", "GTiff", // #nosec G204 -- fixed program; the arguments are a server-side staging path and integers
 		"-r", "average", "-outsize", outPct, outPct, src, dst)
 	var errBuf bytes.Buffer
 	cmd.Stderr = &errBuf
@@ -97,7 +97,7 @@ func fmtPct(factor int) string {
 // GeoTIFF (its geotransform is shifted to the window origin, so ST_FromGDALRaster places it
 // correctly). Streamed to stdout — no temp file per window. Memory ≈ one window.
 func Window(ctx context.Context, path string, x, y, w, h int) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "gdal_translate", "-q", "-of", "GTiff",
+	cmd := exec.CommandContext(ctx, "gdal_translate", "-q", "-of", "GTiff", // #nosec G204 -- fixed program; the arguments are a server-side staging path and integers
 		"-srcwin", strconv.Itoa(x), strconv.Itoa(y), strconv.Itoa(w), strconv.Itoa(h),
 		path, "/vsistdout/")
 	var out, errBuf bytes.Buffer

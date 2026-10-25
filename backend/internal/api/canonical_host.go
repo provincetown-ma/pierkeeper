@@ -41,7 +41,7 @@ func redirectToCanonicalHost(canonical string, aliases []string) func(http.Handl
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
 				code = http.StatusMovedPermanently // 301: the cacheable canonical signal
 			}
-			http.Redirect(w, r, target.String(), code)
+			http.Redirect(w, r, target.String(), code) // #nosec G710 -- the host is the configured PLATFORM_HOST, not the request
 		})
 	}
 }

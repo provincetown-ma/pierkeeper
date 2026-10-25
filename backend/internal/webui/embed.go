@@ -73,7 +73,7 @@ func Handler(banner string) http.Handler {
 		// this host (the tenant was resolved by tenancy.Middleware upstream).
 		tenant, _ := tenancy.FromContext(r.Context())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(renderHead(index, requestOrigin(r), r.URL.Path, tenant, banner))
+		_, _ = w.Write(renderHead(index, requestOrigin(r), r.URL.Path, tenant, banner)) // #nosec G705 -- renderHead HTML-escapes the host and the path (TestRenderHeadEscapesPathInOgURL)
 	})
 }
 
@@ -187,7 +187,7 @@ func renderHead(index []byte, origin, path string, tenant *tenancy.Tenant, banne
 		[]byte(`content="`+defaultBase+`/"`),
 		[]byte(`content="`+html.EscapeString(origin+path)+`"`))
 	// 2. base → origin (now only rebases og:image).
-	out = bytes.ReplaceAll(out, []byte(defaultBase), []byte(origin))
+	out = bytes.ReplaceAll(out, []byte(defaultBase), []byte(html.EscapeString(origin)))
 	// 3+4. title + description.
 	brand := "HarborMaster"
 	if tenant != nil && tenant.Name != "" {

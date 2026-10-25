@@ -322,7 +322,7 @@ func copyDatabase(ctx context.Context, cfg Config, afterSQL string) error {
 	// The ACLs stay in the dump (no --no-acl), so harbor_app keeps its table privileges
 	// and its default privileges. Sessions are not copied: a staging sign-in must not
 	// work in a preview.
-	dump := exec.CommandContext(ctx, pgDump,
+	dump := exec.CommandContext(ctx, pgDump, // #nosec G204 -- pg_dump/psql from config; the URLs come from deploy variables, never a request
 		"--no-owner", "--clean", "--if-exists", "--format=plain",
 		"--exclude-table-data=public.sessions",
 		"--dbname="+srcDSN)
@@ -334,7 +334,7 @@ func copyDatabase(ctx context.Context, cfg Config, afterSQL string) error {
 		return fmt.Errorf("pg_dump pipe: %w", err)
 	}
 
-	restore := exec.CommandContext(ctx, psql,
+	restore := exec.CommandContext(ctx, psql, // #nosec G204 -- pg_dump/psql from config; the URLs come from deploy variables, never a request
 		"--no-psqlrc", "--quiet", "--single-transaction",
 		"--set=ON_ERROR_STOP=1",
 		"--dbname="+dstDSN)
