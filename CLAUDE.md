@@ -3761,10 +3761,14 @@ Cart/instant purchase and reports remain future work.
   redeploy — setting the variable triggers one. Do these one at a time and verify between.
   **Every step is per-environment: production and staging have their own values, and a
   rotation in one must never touch the other.**
-  - **`STRIPE_SECRET_KEY`** (restricted key; needs Accounts v2, Account Sessions, Checkout
-    Sessions and Refunds). Create a NEW restricted key with the same permissions → set the
-    variable → wait for the deploy → check `/admin/finances` still reports the account's
-    status → THEN revoke the old key. Revoking first breaks Connect status, checkout and
+  - **`STRIPE_SECRET_KEY`** (a restricted key in BOTH environments since 2026-10-25). The
+    permissions are exactly what the server calls: Permissions column — **Accounts** (v2)
+    Write, **Account Sessions** Write; Connect permissions column — **Checkout Sessions**
+    Write, **Charges and Refunds** Write, **PaymentIntents** Read, **Payment Method
+    Configurations** Write; everything else None. Prefer **Roll key** on the existing key
+    (it keeps the permissions; set the old key to expire in 1 hour) → set the variable →
+    wait for the deploy → check `/admin/finances` still reports the account's status. If
+    you create a new key instead, revoke the old one only after the deploy. Revoking first breaks Connect status, checkout and
     refunds until the deploy lands. A wrong or empty key degrades rather than breaks: payment
     features report not configured and offline settlement still works.
   - **`STRIPE_PUBLISHABLE_KEY`** is not secret; it only ever changes to stay MATCHED to the
@@ -5108,7 +5112,12 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `tenant_domains`, so hostnames are DATA. Keep it that way: when something must differ per
   deployment, make it a config VALUE (`EMAIL_ALLOWLIST` is the model — a general capability
   that is simply empty in production), never a branch on the environment's name.
-- **Stripe = TEST MODE:** `STRIPE_SECRET_KEY` is the sandbox `sk_test_…`;
+- **Stripe = TEST MODE:** `STRIPE_SECRET_KEY` is a sandbox restricted key `rk_test_…` with
+  the same permissions as production's (see the Stripe rotation runbook; the standard
+  `sk_test_…` was rolled on 2026-10-25 and nothing uses it). The v1 payments destination
+  is pinned to API version `2026-08-26.dahlia` in both environments (an endpoint's version
+  cannot change, so staging's was recreated), and both environments' destinations listen
+  to the same events;
   `STRIPE_PUBLISHABLE_KEY` is the matching platform sandbox `pk_test_…`;
   `STRIPE_WEBHOOK_SECRET` is from the dedicated v1 Connected-accounts destination pointed
   at `https://staging.harbormaster.boats/api/v1/webhooks/stripe`, while
