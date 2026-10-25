@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/client-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report an error from the browser (public; tenant optional)
+         * @description The web app posts an unhandled browser error here. The server writes one log line and counts the report toward the browser-error alert. It stores nothing. No sign-in and no CSRF token are needed, because an error can occur before either exists. The server limits each client address to 30 reports per minute.
+         */
+        post: operations["reportClientError"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenant": {
         parameters: {
             query?: never;
@@ -4414,6 +4434,20 @@ export interface components {
                 [key: string]: number;
             };
         };
+        /** @description One unhandled error from the browser. */
+        ClientErrorReport: {
+            /** @description the error message */
+            message: string;
+            /** @description the stack trace, when there is one */
+            stack?: string;
+            /** @description the path of the page (location.pathname) */
+            page: string;
+            /** @description the X-Request-Id of the last API response that failed, so the report joins the server log */
+            requestId?: string;
+            userAgent?: string;
+            /** @description the web build that sent the report */
+            release?: string;
+        };
         /** @description A refusal the caller can act on. Endpoints that validate a body return this on 400 so the UI can say WHAT was wrong instead of "something went wrong"; `field` names the offending input when one can be identified, so the form can highlight it. */
         ErrorResponse: {
             /** @description human-readable, safe to show the user */
@@ -6074,6 +6108,46 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Health"];
+                };
+            };
+        };
+    };
+    reportClientError: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientErrorReport"];
+            };
+        };
+        responses: {
+            /** @description the report was logged */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the report is not valid (for example, the message is too long) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description too many reports from this client address */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

@@ -3058,6 +3058,25 @@ type CheckoutStatus struct {
 // CheckoutStatusStatus processing = a bank payment was authorized and counts as paid; the bank has not cleared it yet
 type CheckoutStatusStatus string
 
+// ClientErrorReport One unhandled error from the browser.
+type ClientErrorReport struct {
+	// Message the error message
+	Message string `json:"message"`
+
+	// Page the path of the page (location.pathname)
+	Page string `json:"page"`
+
+	// Release the web build that sent the report
+	Release *string `json:"release,omitempty"`
+
+	// RequestId the X-Request-Id of the last API response that failed, so the report joins the server log
+	RequestId *string `json:"requestId,omitempty"`
+
+	// Stack the stack trace, when there is one
+	Stack     *string `json:"stack,omitempty"`
+	UserAgent *string `json:"userAgent,omitempty"`
+}
+
 // ConnectRequest defines model for ConnectRequest.
 type ConnectRequest struct {
 	// ContactEmail The municipality's Stripe contact — required when creating the account, ignored afterward. This becomes the Stripe sign-in identity for the town's account and cannot be changed from Harbor Master once created, so the admin enters it deliberately (a shared municipal address such as finance@town.gov is preferable to a personal one). Never defaulted from the signed-in admin.
@@ -6138,6 +6157,9 @@ type VerifyEmailJSONRequestBody = TokenRequest
 // CancelCheckoutJSONRequestBody defines body for CancelCheckout for application/json ContentType.
 type CancelCheckoutJSONRequestBody CancelCheckoutJSONBody
 
+// ReportClientErrorJSONRequestBody defines body for ReportClientError for application/json ContentType.
+type ReportClientErrorJSONRequestBody = ClientErrorReport
+
 // CreateInsuranceJSONRequestBody defines body for CreateInsurance for application/json ContentType.
 type CreateInsuranceJSONRequestBody = InsurancePolicyInput
 
@@ -6701,6 +6723,9 @@ type ServerInterface interface {
 	// Poll a checkout session's payment status (holder)
 	// (GET /checkout/status)
 	GetCheckoutStatus(w http.ResponseWriter, r *http.Request, params GetCheckoutStatusParams)
+	// Report an error from the browser (public; tenant optional)
+	// (POST /client-errors)
+	ReportClientError(w http.ResponseWriter, r *http.Request)
 	// Liveness + dependency readiness (no tenant required)
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -7868,6 +7893,12 @@ func (_ Unimplemented) CancelCheckout(w http.ResponseWriter, r *http.Request) {
 // Poll a checkout session's payment status (holder)
 // (GET /checkout/status)
 func (_ Unimplemented) GetCheckoutStatus(w http.ResponseWriter, r *http.Request, params GetCheckoutStatusParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// Report an error from the browser (public; tenant optional)
+// (POST /client-errors)
+func (_ Unimplemented) ReportClientError(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12307,6 +12338,20 @@ func (siw *ServerInterfaceWrapper) GetCheckoutStatus(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// ReportClientError operation middleware
+func (siw *ServerInterfaceWrapper) ReportClientError(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReportClientError(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
@@ -14096,6 +14141,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/checkout/status", wrapper.GetCheckoutStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/client-errors", wrapper.ReportClientError)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/health", wrapper.GetHealth)
@@ -22182,6 +22230,50 @@ func (response GetCheckoutStatus404Response) VisitGetCheckoutStatusResponse(w ht
 	return nil
 }
 
+type ReportClientErrorRequestObject struct {
+	Body *ReportClientErrorJSONRequestBody
+}
+
+type ReportClientErrorResponseObject interface {
+	VisitReportClientErrorResponse(w http.ResponseWriter) error
+}
+
+type ReportClientError204Response struct {
+}
+
+func (response ReportClientError204Response) VisitReportClientErrorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReportClientError400JSONResponse ErrorResponse
+
+func (response ReportClientError400JSONResponse) VisitReportClientErrorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportClientError429JSONResponse ErrorResponse
+
+func (response ReportClientError429JSONResponse) VisitReportClientErrorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -24689,6 +24781,9 @@ type StrictServerInterface interface {
 	// Poll a checkout session's payment status (holder)
 	// (GET /checkout/status)
 	GetCheckoutStatus(ctx context.Context, request GetCheckoutStatusRequestObject) (GetCheckoutStatusResponseObject, error)
+	// Report an error from the browser (public; tenant optional)
+	// (POST /client-errors)
+	ReportClientError(ctx context.Context, request ReportClientErrorRequestObject) (ReportClientErrorResponseObject, error)
 	// Liveness + dependency readiness (no tenant required)
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -29822,6 +29917,37 @@ func (sh *strictHandler) GetCheckoutStatus(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCheckoutStatusResponseObject); ok {
 		if err := validResponse.VisitGetCheckoutStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReportClientError operation middleware
+func (sh *strictHandler) ReportClientError(w http.ResponseWriter, r *http.Request) {
+	var request ReportClientErrorRequestObject
+
+	var body ReportClientErrorJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReportClientError(ctx, request.(ReportClientErrorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReportClientError")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReportClientErrorResponseObject); ok {
+		if err := validResponse.VisitReportClientErrorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

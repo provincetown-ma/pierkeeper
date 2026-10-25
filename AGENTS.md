@@ -316,6 +316,8 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/testutil    integration-test DB setup (testcontainers | external DB)
   internal/slug        shared slug helpers (Valid / Slugify)
   internal/pgerr       Postgres error helpers (IsUniqueViolation)
+  internal/alerts      production alert emails: health monitor, 5xx spike, browser-error spike
+  internal/ratelimit   in-memory token bucket per key (the client-error endpoint)
   internal/ingest      async raster-ingest job Service + background Worker (windowed sonar ingest)
   internal/storage     durable upload staging (filesystem | S3) behind a Store interface
   internal/previewdb   copies staging's database into a Railway PR environment (run by cmd/migrate)
@@ -810,14 +812,58 @@ parallel mechanism.**
 6. **`GET /api/v1/health`** — checks the dependencies it cannot serve without (a trivial
    query AND `postgis_version()`), returns **503** `{status, database, postgis, detail}` and
    logs. Point uptime monitoring at it. A check that touches nothing verifies nothing.
+   The checks are ONE function, **`db.Store.CheckHealth`** (`internal/db/health.go`); the
+   handler and the alert monitor (item 8) both call it, so they can never disagree.
+7. **Browser error reports** — `web/src/lib/errorReporter.ts`, installed once in
+   `main.tsx`, sends every unhandled `error` event and `unhandledrejection` to
+   **`POST /api/v1/client-errors`** (`reportClientError`, body `ClientErrorReport {message
+   ≤ 500, stack? ≤ 4000, page ≤ 300, requestId? ≤ 100, userAgent? ≤ 300, release? ≤ 64}`).
+   The report carries `page` (`location.pathname`), `release` (`VITE_RELEASE`, which the
+   Dockerfile sets from Railway's `RAILWAY_GIT_COMMIT_SHA`, else "dev"), and `requestId`: the
+   `X-Request-Id` of the last API response that failed (`noteFailedRequestId`, called by the
+   shared client's `onResponse` in `auth/csrf.ts`). It sends with `fetch` + `keepalive`. The
+   same message goes once in 10 s; at most 10 reports per page load; it never throws and never
+   reports its own failure; it is off in tests unless a test passes `{enabled: true}`. The
+   root **`ui/ErrorBoundary`** (in `main.tsx`) reports a render error and shows "Something went
+   wrong. Reload the page." with a reload button. **The endpoint** (`api/client_errors.go`) is
+   public, tenant optional, and exempt from CSRF by its exact path in `auth.CSRF` (an error can
+   occur before the CSRF token loads). It is harmless: it stores nothing, caps the body at
+   16 KB, allows **30 reports a minute per client address** (`internal/ratelimit`; the address
+   is `RemoteAddr` after `middleware.RealIP`, which takes the first `X-Forwarded-For` hop),
+   answers 400 `ErrorResponse` with `field` for a field over its limit and 429 over the rate.
+   It removes control characters and writes ONE line: `client-error req=<server id>
+   host=<host> page=<page> request=<client requestId> release=<release> message=<message>
+   stack=<first 3 lines>`. It never logs a cookie or a header.
+8. **Alerts** — **`internal/alerts`**. An `Alerter` emails the addresses in **`ALERT_EMAILS`**
+   through the normal `Mailer` (Postmark; `EMAIL_ALLOWLIST` still bounds staging), rendered by
+   `internal/email`. Subjects are "Harbor Master <environment>: …" (`RAILWAY_ENVIRONMENT_NAME`,
+   else `ENVIRONMENT`). **At most one email per alert key per hour** (a repeat inside the hour
+   is logged only), and **one recovery email when the condition clears**. `ALERT_EMAILS` empty
+   ⇒ every alert is logged only. Sending runs in a goroutine, so a request never waits for
+   Postmark. Three sources:
+   - **Health monitor** (`alerts.Monitor`, started in `cmd/server/main.go`): runs
+     `CheckHealth` every 60 s. After **3 failures in a row** → "health check failing" with the
+     detail (database / PostGIS); the first success after that → "health check passing again".
+   - **5xx spike**: `logRefusals` is the one place every response passes through, so it counts
+     each status ≥ 500 (`Server.recordServerError`; the health check's own 503 is not counted).
+     **10 or more in 5 minutes** → an alert with the count and the 5 most recent `req=` ids,
+     methods, paths and statuses.
+   - **Browser-error spike**: each accepted client-error report counts. **20 or more in 10
+     minutes** → an alert with the count and the 5 most recent messages (cut to 200
+     characters) and pages.
+   A spike's recovery is checked on each monitor tick (`Alerter.Tick`). `Server.SetAlerter`
+   wires it (nil = off). The counters are per process: a restart clears them.
 
-**When adding a dependency the app can't serve without, add a probe to `/health`.** When
+**When adding a dependency the app can't serve without, add a probe to `CheckHealth`.** When
 adding an endpoint that validates, return `ErrorResponse`, not a bare status.
 
-*(Not yet built, and the natural next steps: a client-side reporter posting `X-Request-Id`
-+ stack on an unhandled error; shipping logs to a searchable sink; alerting on the 503.
-Third-party console noise — e.g. Chrome Privacy-Sandbox `Permissions-Policy` warnings from
-Stripe's iframes — is NOT ours and needs no action.)*
+*(Not yet built: shipping logs to a searchable sink (today the logs live only in Railway's
+deploy logs); and an **EXTERNAL uptime monitor**. The in-process monitor cannot report its own
+crash, a deploy that never starts, or a Railway edge outage. Set up UptimeRobot or Better Stack
+(free tier) on `https://harbormaster.boats/api/v1/health` every 5 minutes, alerting on any
+non-200, and the same for `https://staging.harbormaster.boats/api/v1/health`. Third-party
+console noise — e.g. Chrome Privacy-Sandbox `Permissions-Policy` warnings from Stripe's
+iframes — is NOT ours and needs no action.)*
 
 ## Multi-tenancy mechanics (the spine)
 
@@ -5408,7 +5454,11 @@ slice adds its checklist entries there in the same change (convention #12 applie
   production. The server injects it as the first element in `<body>` (`webui.injectBanner`), a
   normal block that pushes the app down, and sets `--env-banner-h`, which `AppLayout` subtracts
   from the screen height), **`CANONICAL_HOST_ALIASES`** (hosts redirected to `PLATFORM_HOST`; empty ⇒
-  none). `PORT` is
+  none), **`ALERT_EMAILS`** (comma-separated addresses that get the production alerts, see
+  "Error reporting + observability"; empty ⇒ the alerts are logged only, never emailed. On
+  staging the `EMAIL_ALLOWLIST` still bounds it, so list only allowed addresses there). The
+  alert subject names the deployment from `RAILWAY_ENVIRONMENT_NAME` (Railway sets it), else
+  `ENVIRONMENT`. `PORT` is
   Railway-injected. Secrets live only in Railway vars, never git.
   **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`
   service (its native `BUCKET`/`ENDPOINT`/`ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`/`REGION` vars — the

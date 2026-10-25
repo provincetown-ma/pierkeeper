@@ -57,7 +57,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	// Before anything else: one apex, one cookie jar. Runs ahead of CORS and tenancy so an
 	// alias host never gets far enough to mint a session that the canonical host cannot see.
 	r.Use(redirectToCanonicalHost(canonicalHost, canonicalAliases))
-	r.Use(logRefusals)
+	r.Use(logRefusals(server.recordServerError))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -100,6 +100,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// destinations. Both resolve account id → tenant, independent of the request host.
 		r.Post("/webhooks/stripe", server.handleStripeWebhook)
 		r.Post("/webhooks/stripe-v2", server.handleStripeV2Webhook)
+
+		// Browser error reports: public, tenant optional, no CSRF token (an error can occur
+		// before the token loads; auth.CSRF exempts the path). Rate-limited per client
+		// address and body-capped; it only logs and counts.
+		r.With(server.limitClientErrors).Post("/client-errors", si.ReportClientError)
 
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
@@ -453,17 +458,27 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // reporting later: a user-reported failure, a log line and (once the header is surfaced
 // to the client) the browser's own record can all be tied to the same request without
 // anyone guessing from timestamps.
-func logRefusals(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Echo the id so it is visible in the browser's network tab and can be quoted in
-		// a bug report. Set before the handler writes, or it never reaches the response.
-		if id := middleware.GetReqID(r.Context()); id != "" {
-			w.Header().Set("X-Request-Id", id)
-		}
-		ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
-		next.ServeHTTP(ww, r)
-		if status := ww.Status(); status >= 400 && r.Method != http.MethodGet {
-			log.Printf("api: req=%s %s %s -> %d", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, status)
-		}
-	})
+//
+// It is also the one place every response passes through, so it counts each 5xx for the
+// server-error alert (onServerError; see SetAlerter): a strict-handler error, a handler
+// that answers 500 itself and a hand-mounted handler all reach it.
+func logRefusals(onServerError func(r *http.Request, status int)) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Echo the id so it is visible in the browser's network tab and can be quoted in
+			// a bug report. Set before the handler writes, or it never reaches the response.
+			if id := middleware.GetReqID(r.Context()); id != "" {
+				w.Header().Set("X-Request-Id", id)
+			}
+			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			next.ServeHTTP(ww, r)
+			status := ww.Status()
+			if status >= 400 && r.Method != http.MethodGet {
+				log.Printf("api: req=%s %s %s -> %d", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, status)
+			}
+			if status >= 500 && onServerError != nil {
+				onServerError(r, status)
+			}
+		})
+	}
 }

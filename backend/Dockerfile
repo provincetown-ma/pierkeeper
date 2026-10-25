@@ -14,6 +14,10 @@ RUN pnpm install --frozen-lockfile
 COPY openapi/ openapi/
 COPY packages/ packages/
 COPY web/ web/
+# Railway passes the commit as a build argument; the browser error reports carry it as
+# their release (web/src/lib/errorReporter.ts). Empty outside Railway → "dev".
+ARG RAILWAY_GIT_COMMIT_SHA=""
+ENV VITE_RELEASE=$RAILWAY_GIT_COMMIT_SHA
 RUN pnpm --filter @harbor/core build && pnpm --filter web build
 
 # 2. Build the Go binaries with the SPA embedded

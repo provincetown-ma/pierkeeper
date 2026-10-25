@@ -433,6 +433,22 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       - interval '3 hours'` on staging) the sweep voids it; Live activity shows the minor
       "was not paid and was voided" row; Money owed does not list it.
 
+## E7. Production alerts and browser error reports
+
+- [ ] Set `ALERT_EMAILS` on the `web` service in each environment (staging: only addresses
+      that `EMAIL_ALLOWLIST` allows). The deploy log says "alerts: emailing N address(es)".
+- [ ] Staging: open the browser console on any page and run
+      `setTimeout(() => { throw new Error("alert test") })`. The deploy log shows one
+      `client-error req=… page=… message=alert test` line.
+- [ ] Staging: post 20 reports in 10 minutes (a page load sends at most 10, so use curl):
+      `for i in $(seq 1 20); do curl -s -X POST https://staging.harbormaster.boats/api/v1/client-errors -H 'Content-Type: application/json' -d "{\"message\":\"alert test $i\",\"page\":\"/\"}"; done`.
+      ONE email "Harbor Master staging: 20 browser errors in 10 minutes" arrives; more
+      reports in the hour send no second email.
+- [ ] Set up an EXTERNAL uptime monitor (UptimeRobot or Better Stack, free tier) on
+      `https://harbormaster.boats/api/v1/health` and
+      `https://staging.harbormaster.boats/api/v1/health`, every 5 minutes, alert on any
+      non-200. The in-process monitor cannot report its own crash.
+
 ## F. Post-launch (first real money)
 
 - [ ] First live payment end-to-end with a real card for a small amount; confirm payout

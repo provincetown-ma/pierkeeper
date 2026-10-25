@@ -34,6 +34,8 @@ export default defineRailway((ctx) => {
     // preserve() keeps each environment's stored value untouched.
     env: {
       ACCESS_KEY_ID: preserve(),
+      // Who gets the production alerts (comma-separated; empty = logged only). Set by hand.
+      ALERT_EMAILS: preserve(),
       // The Claude credential for insurance certificate reading (set by hand per environment;
       // absent = the feature is off). Listed so a config apply never deletes it.
       ANTHROPIC_API_KEY: preserve(),

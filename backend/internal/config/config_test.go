@@ -58,3 +58,23 @@ func TestLoadInsuranceExtraction(t *testing.T) {
 		t.Fatal("a bad number keeps the default")
 	}
 }
+
+func TestLoadAlerts(t *testing.T) {
+	t.Setenv("ALERT_EMAILS", "")
+	t.Setenv("RAILWAY_ENVIRONMENT_NAME", "")
+	t.Setenv("ENVIRONMENT", "")
+	c := Load()
+	if len(c.AlertEmails) != 0 || c.AlertEnvironment != "" {
+		t.Fatalf("defaults: %v %q", c.AlertEmails, c.AlertEnvironment)
+	}
+	t.Setenv("ALERT_EMAILS", "ops@example.gov, oncall@example.gov")
+	t.Setenv("ENVIRONMENT", "production")
+	c = Load()
+	if len(c.AlertEmails) != 2 || c.AlertEmails[1] != "oncall@example.gov" || c.AlertEnvironment != "production" {
+		t.Fatalf("ENVIRONMENT fallback: %v %q", c.AlertEmails, c.AlertEnvironment)
+	}
+	t.Setenv("RAILWAY_ENVIRONMENT_NAME", "staging")
+	if c = Load(); c.AlertEnvironment != "staging" {
+		t.Fatalf("RAILWAY_ENVIRONMENT_NAME wins: %q", c.AlertEnvironment)
+	}
+}

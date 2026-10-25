@@ -32,6 +32,13 @@ type Config struct {
 	// no redirects. Two hosts serving one apex means two cookie jars, because session
 	// cookies are host-scoped, so signing in on one signs you out on the other.
 	CanonicalHostAliases []string
+	// AlertEmails are the addresses that get the production alerts (internal/alerts):
+	// the health check failing, a spike of 500 responses, a spike of browser errors.
+	// Comma-separated. EMPTY ⇒ the alerts are logged only, never emailed.
+	AlertEmails []string
+	// AlertEnvironment names the deployment in each alert subject. Railway sets
+	// RAILWAY_ENVIRONMENT_NAME ("production", "staging"); else ENVIRONMENT.
+	AlertEnvironment string
 
 	// Stripe (finance module). StripeSecretKey may be a full secret key (sk_) or a
 	// restricted key (rk_) with Accounts v2, Account Sessions, Checkout Sessions, and
@@ -86,6 +93,8 @@ func Load() Config {
 		EmailAllowlist:        env("EMAIL_ALLOWLIST", ""),
 		EnvironmentBanner:     env("ENVIRONMENT_BANNER", ""),
 		CanonicalHostAliases:  splitCSV(env("CANONICAL_HOST_ALIASES", "")),
+		AlertEmails:           splitCSV(env("ALERT_EMAILS", "")),
+		AlertEnvironment:      firstEnv("RAILWAY_ENVIRONMENT_NAME", "ENVIRONMENT"),
 		StripePublishableKey:  env("STRIPE_PUBLISHABLE_KEY", ""),
 		StripeSecretKey:       env("STRIPE_SECRET_KEY", ""),
 		StripeWebhookSecret:   env("STRIPE_WEBHOOK_SECRET", ""),

@@ -134,7 +134,9 @@ func CSRF(sessions *scs.SessionManager) func(http.Handler) http.Handler {
 			}
 			// External provider webhooks (e.g. Postmark open/click) are server-to-server and
 			// can't carry a session CSRF token; they authenticate with their own shared secret.
-			if strings.HasPrefix(r.URL.Path, "/api/v1/webhooks/") {
+			// A browser error report can be sent before the page has a CSRF token. The
+			// endpoint only logs and counts, and it is rate-limited per client address.
+			if strings.HasPrefix(r.URL.Path, "/api/v1/webhooks/") || r.URL.Path == "/api/v1/client-errors" {
 				next.ServeHTTP(w, r)
 				return
 			}

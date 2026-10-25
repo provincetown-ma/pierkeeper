@@ -25,6 +25,33 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
+  /client-errors:
+    post:
+      operationId: reportClientError
+      summary: Report an error from the browser (public; tenant optional)
+      description: >
+        The web app posts an unhandled browser error here. The server writes one log line
+        and counts the report toward the browser-error alert. It stores nothing. No sign-in
+        and no CSRF token are needed, because an error can occur before either exists. The
+        server limits each client address to 30 reports per minute.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ClientErrorReport" }
+      responses:
+        "204":
+          description: the report was logged
+        "400":
+          description: the report is not valid (for example, the message is too long)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "429":
+          description: too many reports from this client address
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   /tenant:
     get:
       operationId: getTenant
@@ -3618,6 +3645,20 @@ components:
       required: [counts]
       properties:
         counts: { type: object, additionalProperties: { type: integer }, description: "category → number of rows" }
+    ClientErrorReport:
+      type: object
+      description: One unhandled error from the browser.
+      required: [message, page]
+      properties:
+        message: { type: string, maxLength: 500, description: "the error message" }
+        stack: { type: string, maxLength: 4000, description: "the stack trace, when there is one" }
+        page: { type: string, maxLength: 300, description: "the path of the page (location.pathname)" }
+        requestId:
+          type: string
+          maxLength: 100
+          description: the X-Request-Id of the last API response that failed, so the report joins the server log
+        userAgent: { type: string, maxLength: 300 }
+        release: { type: string, maxLength: 64, description: "the web build that sent the report" }
     ErrorResponse:
       type: object
       description: >

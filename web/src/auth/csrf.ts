@@ -1,5 +1,6 @@
 import { createApiClient } from "@harbor/core";
 import { getPurchaseToken, tokenRoute } from "./purchaseToken";
+import { noteFailedRequestId } from "../lib/errorReporter";
 
 // Single shared API client. The backend requires an X-CSRF-Token header (matching
 // the session's token, obtained from GET /auth/csrf) on all unsafe methods.
@@ -64,6 +65,8 @@ api.use({
     return request;
   },
   onResponse({ request, response }) {
+    // A browser error report quotes the last failed request, so it joins the server log.
+    if (!response.ok) noteFailedRequestId(response.headers.get("X-Request-Id"));
     if (response.status === 401) signalUnauthorized(new URL(request.url).pathname);
     return response;
   },
