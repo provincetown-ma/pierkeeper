@@ -509,6 +509,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     This hides nothing: a wait ends the moment the element appears, so a passing test costs no
     extra time, and an element that never renders still never renders. **Do not "fix" a moving
     failure by retrying it or by adding a sleep** — measure the durations first.
+    **Changed lines are measured too.** CI's diff-coverage step (`backend/cmd/diffcover`) fails a push or pull request when less than 80% of the executable lines it adds are covered by tests. The total floors stop coverage from falling; this stops new code from shipping untested while old code carries the total.
 18. **A saved form must show it, not only flash it.** A flash disappears, and it leaves
     the form looking exactly as it did before, so the person cannot tell later whether the
     change was kept. Every form therefore changes state on success, by kind:
