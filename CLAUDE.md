@@ -5187,7 +5187,15 @@ slice adds its checklist entries there in the same change (convention #12 applie
   failed with `could not access file "$libdir/postgis-3"` (SQLSTATE 58P01) in BOTH
   environments — a silent production outage, because `/health` didn't touch the DB.
   **PITR and PostGIS are mutually exclusive on the stock images**; daily volume backups are
-  independent and unaffected. Restoring the image fixes it without touching the volume
+  independent and unaffected. The PITR attempt left behind an archive setting
+  (`conf.d/pgbackrest.conf`: `archive_mode=on`, a `pgbackrest` archive command the PostGIS
+  image does not have) and six `WAL_ARCHIVE_*` variables. Every archive attempt then failed,
+  so Postgres kept every WAL file: 5.6 GB by 2026-10-25. That day the file was rewritten to
+  `archive_mode = off` / `archive_command = '/bin/true'` (the old one is kept as
+  `pgbackrest.conf.bak-2026-10-25`), the variables and the `Postgres-PITR` bucket were
+  deleted, and the database was restarted. **Backups are Railway's volume backups only**
+  (daily 6 days, weekly 27 days, monthly 89 days). If WAL grows again, check
+  `pg_stat_archiver` and `pg_ls_waldir()` first. Restoring the image fixes it without touching the volume
   (data survives). Two aftereffects to watch: the round-trip leaves a **collation version
   mismatch** (catalog glibc 2.41 vs library 2.31 — remediate with `REINDEX DATABASE harbor;`
   then `ALTER DATABASE harbor REFRESH COLLATION VERSION;`, and note unique text indexes such
