@@ -64,9 +64,27 @@ globalThis.Request = BaseAwareRequest as unknown as typeof Request;
 // modules evaluate. setupFiles run before the test module (and its app-module
 // imports) load, so starting the server here at top level — not in beforeAll —
 // guarantees the patched fetch is the one those clients capture.
-server.listen({ onUnhandledRequest: "error" });
+// ── Unhandled requests: an error during a test, a warning after it ─────────
+// During a test, a request with no handler is a bug in that test, so it fails loudly. After a
+// test ends, a page can still send a late fire-and-forget read (a badge count, a refetch
+// after navigation). No test is left to answer it, and failing the whole run for it made CI
+// fail at random although every test passed. `testRunning` tells the two apart.
+let testRunning = false;
+server.listen({
+  onUnhandledRequest(request, print) {
+    if (testRunning) {
+      print.error();
+      return;
+    }
+    console.warn(`[MSW] late request after its test ended (ignored): ${request.method} ${new URL(request.url).pathname}`);
+  },
+});
 
+beforeEach(() => {
+  testRunning = true;
+});
 afterEach(() => {
+  testRunning = false;
   server.resetHandlers();
   cleanup();
 });
