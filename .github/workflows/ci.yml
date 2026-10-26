@@ -19,8 +19,12 @@ permissions:
   contents: read
 concurrency:
   group: ci-${{ github.ref }}
-  # Never cancel a run for a pushed commit: Railway treats a cancelled run as a block.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to staging (or a PR) cancels the run of the older commit: Railway deploys
+  # only the newest staging commit, so waiting for the older run only delays it (an 18-minute
+  # wait on 2026-10-26). Railway skips the cancelled commit's deploy, which is correct
+  # because a newer commit replaces it. Never cancel a master run: the pre-push hook needs
+  # CI green on the exact commit that is promoted.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/staging' }}
 env:
   BACKEND_COVERAGE_MIN: "80.0"
   # The share of the executable lines a change ADDS that tests must cover (backend/cmd/diffcover).
@@ -55,10 +59,26 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
+      # The Ubuntu mirror is sometimes very slow: on 2026-10-26 it sent the 38.7 MB of GDAL
+      # packages at 41 kB/s, and this step took 16 minutes instead of 20 seconds. Keep the
+      # downloaded .deb files in the Actions cache, so a run downloads only packages that
+      # changed. The key is fixed: apt reuses each cached file whose version still matches.
+      - name: Restore the cached test-tool packages
+        uses: actions/cache@v4
+        with:
+          path: ~/apt-archives
+          key: apt-gdal-${{ runner.os }}-${{ runner.arch }}-v1
       - name: Install raster and database test tools
         run: |
+          mkdir -p ~/apt-archives/partial
           sudo apt-get update
-          sudo apt-get install -y gdal-bin postgresql-client
+          sudo apt-get install -y --no-install-recommends \
+            -o Acquire::Retries=3 \
+            -o Dir::Cache::Archives="$HOME/apt-archives" \
+            gdal-bin postgresql-client
+          sudo chown -R "$(id -u):$(id -g)" ~/apt-archives
+          gdalinfo --version
+          psql --version
       - name: Initialize the shared test role before parallel package migrations
         run: psql "$HARBOR_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE harbor_app LOGIN PASSWORD 'harbor_app_dev_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
       - name: Go version (go.mod sets the toolchain)

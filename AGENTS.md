@@ -232,6 +232,11 @@ reviewable work, **not** evidence that the feature has been approved for product
   `scripts/coverage-gate.sh`); web lines, statements, branches and functions ≥ the
   `thresholds` in `web/vitest.config.ts`. Raise a floor when coverage rises. **Never lower a
   floor to make a change pass**; add the tests (convention #17).
+  **Speed:** a newer push to `staging` cancels the CI run of the older commit (Railway
+  deploys only the newest commit; a `master` run is never cancelled). The backend job keeps
+  the GDAL `.deb` files in the Actions cache (`~/apt-archives`), because the Ubuntu mirror
+  sometimes sends them at a few kB/s. A healthy push to deploy takes about 15 minutes: CI
+  about 11, then the Railway build about 4 (Railway starts the build only after CI passes).
 - **Nothing deploys without green CI.** Railway's **Wait for CI** (`checkSuites: true` in
   `.railway/railway.ts`) holds each deploy of both environments until the workflow finishes,
   and skips the deploy when it fails. GitHub's free plan cannot protect a branch of a private
