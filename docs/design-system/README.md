@@ -8,6 +8,7 @@ Read this file before you change any UI. It says how Harbor Master looks, reads 
 - **Keep it current.** A change to the look of a shared control (`web/src/ui/`, `web/src/nav/`, `web/src/auth/ui.tsx`, the map colors or the marketing page) updates this folder in the same change. See convention #12 in `AGENTS.md`.
 - **Files:**
   - `README.md` (this file): the rules for words, color, type, spacing, states and icons.
+  - `information-architecture.md`: the hosts, the resident and admin areas, every page and menu link, and where a new page goes.
   - `tokens.json`: every color, type style, spacing step, radius, shadow and size, each with a note that says where it is used.
   - `components/<Name>/README.md`: when to use each shared control and what the caller provides. Each one names its source file.
   - `components/<Name>/preview.html`, `components/bundle.js`, `components/bundle.css`, `components/index.d.ts`: hand-written copies of the controls, used for the live previews. They are not the app's code. Do not import them into `web/`.

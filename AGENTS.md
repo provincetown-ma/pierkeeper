@@ -743,7 +743,8 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     needs inside `feed.Guard` too. In tests a dropped row fails the test (the hook in
     `internal/testutil`).
 22. **The design system follows the UI.** `docs/design-system/` records how Harbor Master
-    looks, reads and behaves: `README.md` (the rules), `tokens.json` (every color, type
+    looks, reads and behaves: `README.md` (the rules), `information-architecture.md` (the areas, every page and
+    menu link, and where a new page goes), `tokens.json` (every color, type
     style, spacing step, radius, shadow and size, each with a usage note) and
     `components/<Name>/README.md` (when to use each shared control). Read the README before
     you change UI. The code is the source of truth: the folder copies values from
