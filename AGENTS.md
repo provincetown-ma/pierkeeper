@@ -1065,6 +1065,9 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   majors (the API version move), MSW 3 (upstream bug), and `scs/postgresstore` (Dependabot
   misreads it). A failed Dependabot job is a check on the master commit, and a failed check
   makes Railway skip the production deploy, so a Dependabot failure is fixed at its cause.
+  **Dependabot reads `.github/dependabot.yml` from the default branch (`master`)**, so a new
+  ignore rule works only after it is promoted. Until then a job can still fail on the staging
+  head; promote a later commit that has no failed check (found 2026-10-26).
 - **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 
