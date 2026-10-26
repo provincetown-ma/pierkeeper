@@ -125,8 +125,9 @@ export default function Harbor() {
         />
       ) : null}
 
-      {/* The apply box (minimizable). It scrolls on its own, so a long form never hides the map. */}
-      <div className="absolute top-4 left-4 bottom-4 md:bottom-44 z-10 flex w-96 max-w-[calc(100vw-2rem)] flex-col pointer-events-none">
+      {/* The apply box (minimizable). It scrolls on its own, so a long form never hides the map.
+          On a phone it leaves 4.5rem on the right for the map controls (zoom, base map, layers). */}
+      <div className="absolute top-4 left-4 bottom-4 md:bottom-44 z-10 flex w-96 max-w-[calc(100vw-4.5rem)] flex-col pointer-events-none">
       <div className="pointer-events-auto flex max-h-full flex-col rounded-2xl bg-white/95 shadow-xl">
       <div className="p-5 pb-3">
         <div className="flex items-center gap-2">

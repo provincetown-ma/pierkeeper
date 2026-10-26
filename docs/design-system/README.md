@@ -81,8 +81,18 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 - Every map shows its basemap attribution.
 - Every map has a labeled native **Base map** selector in the upper right, including embedded and locator maps.
   Choices are Streets (OpenStreetMap), Satellite (Esri), MassGIS 2025, MassGIS 2023 and US NAIP.
-  The selector uses slate text on white and supports keyboard input. The browser saves the choice for the next map.
+  The selector is a card that matches the **Map layers** panel under it: solid white, 12 px corners,
+  the same shadow, and the same small uppercase slate-400 heading ("BASE MAP"). The select inside is a
+  light field (slate-50, a 1 px slate-200 border, 8 px corners, a slate chevron). It supports keyboard
+  input. The browser saves the choice for the next map. Both cards are 216 px wide.
+  On a phone (under 768 px) the Base map card folds into an icon button, like the Map layers panel,
+  and a choice folds it again. The map's control corner sits at z-index 11, just above the side box
+  and the legends (z-10), so an open card is never behind the side box. On a phone the side box
+  leaves 4.5 rem on the right for the control column.
   Switching bases preserves the view, harbor overlays and drawing state. Streets remains underneath imagery outside its coverage.
+- The depth legend's scale shows only the three band ticks (1, 5 and 25 ft). The deepest surveyed
+  depth is its own line ("Deepest surveyed: 57 ft"), never a fourth label on the scale, where it collides
+  with the 25 tick.
 
 ### Add vessel
 

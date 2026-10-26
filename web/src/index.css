@@ -30,28 +30,71 @@
   }
 }
 
+/* The base map card matches the "Map layers" panel under it (map/layerToggles.ts): the same
+   solid white card (on a phone it can open over the side box), 12px corners and shadow, and the same small uppercase heading. */
+/* On a phone the card folds into an icon button, like the Map layers panel. */
+.map-basemap-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #334155;
+}
+
 .map-basemap-control {
-  padding: 6px 8px;
+  background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+  padding: 9px 11px 10px;
+  /* The same width as the Map layers panel (map/layerToggles.ts). */
+  width: 216px;
+  box-sizing: border-box;
   color: #334155;
   font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
-.map-basemap-control label,
+.map-basemap-control label {
+  display: block;
+}
+
 .map-basemap-control label > span {
   display: block;
+  margin: 0 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #94a3b8;
 }
 
 .map-basemap-control select {
   display: block;
-  width: 180px;
-  min-height: 32px;
-  background: white;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 28px 4px 9px;
+  appearance: none;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  background: #f8fafc
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")
+    no-repeat right 9px center;
   color: #0f172a;
-  font: inherit;
+  font: 500 12px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   cursor: pointer;
+}
+
+.map-basemap-control select:hover {
+  border-color: #cbd5e1;
+  background-color: #f1f5f9;
 }
 
 .map-basemap-control select:focus-visible {
   outline: 2px solid #94a3b8;
-  outline-offset: 2px;
+  outline-offset: 1px;
+}
+
+/* The map's control corner sits just above the page's map overlays (z-10: the side box and the
+   legends), so an opened Base map card or Map layers panel on a phone is never drawn behind the
+   side box. It stays under the admin drawer (z-20) and the bar's menus (z-30, z-40). */
+.maplibregl-ctrl-top-right {
+  z-index: 11;
 }

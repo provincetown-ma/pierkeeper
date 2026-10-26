@@ -93,6 +93,27 @@ describe("HarborMap base maps", () => {
     expect(mapMock.last().layout.get("massgis-2025")?.visibility).toBe("visible");
   });
 
+  it("folds the base map card into a button on a phone, and folds it again after a choice", () => {
+    const width = window.innerWidth;
+    window.innerWidth = 390;
+    try {
+      render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
+      const control = controlEls().find((el) => el.querySelector('select[aria-label="Base map"]'))!;
+      const card = control.querySelector<HTMLElement>(".map-basemap-control")!;
+      const open = within(control).getByRole("button", { name: "Choose a base map" });
+      expect(card.style.display).toBe("none");
+      fireEvent.click(open);
+      expect(card.style.display).toBe("");
+      expect(open).toHaveAttribute("aria-expanded", "true");
+      fireEvent.change(baseMapSelect(), { target: { value: "satellite" } });
+      expect(mapMock.last().layout.get("satellite")?.visibility).toBe("visible");
+      expect(card.style.display).toBe("none");
+      expect(open).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      window.innerWidth = width;
+    }
+  });
+
   it("uses Streets when the saved base map is unknown", () => {
     localStorage.setItem("harbor-basemap", "retired-provider");
     render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
@@ -124,7 +145,10 @@ describe("HarborMap depth legend + layer panel (full)", () => {
     expect(screen.getByText("Depth at low tide (ft)")).toBeInTheDocument();
     expect(screen.getByText("5")).toBeInTheDocument();
     expect(screen.getByText("25")).toBeInTheDocument();
-    expect(screen.getByText("40")).toBeInTheDocument();
+    // The deepest value is its own line, not a fourth label on the scale: at 100% it sat 5% of
+    // the bar from the 25 tick, and the two numbers overlapped ("2557").
+    expect(screen.getByText("Deepest surveyed: 40 ft")).toBeInTheDocument();
+    expect(screen.queryByText("40")).not.toBeInTheDocument();
   });
 
   it("renders the legend ticks in meters when the municipality unit is metric", async () => {
@@ -132,7 +156,7 @@ describe("HarborMap depth legend + layer panel (full)", () => {
     await waitFor(() => expect(screen.getByText("Depth at low tide (m)")).toBeInTheDocument());
     // 7.62 m mooring-band tick rounds to 8; the survey deep end 12.3 m rounds to 12.
     expect(screen.getByText("8")).toBeInTheDocument();
-    expect(screen.getByText("12")).toBeInTheDocument();
+    expect(screen.getByText("Deepest surveyed: 12 m")).toBeInTheDocument();
   });
 
   it("renders no depth legend or readout when there's no survey", () => {

@@ -1302,6 +1302,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   MassGIS 2023 and US NAIP. The selector saves the choice in browser storage for the next map.
   MassGIS uses public cached tiles in Web Mercator, at zooms 7–20. NAIP uses the USGS image
   service with each tile's Web Mercator bounding box, capped at zoom 18. Deeper views enlarge existing tiles.
+  On a phone (under 768 px) the selector folds into an icon button, like the layer panel, and a
+  choice folds it again; the control corner sits at z-index 11, over the side box (z-10).
   OSM stays underneath imagery as the fallback outside coverage. Switching bases only changes visibility;
   harbor overlays, drawing state, pins and the view stay in place. Every provider supplies source attribution.
   **`startView(settings, focus?)`** (pure, tested) — the focus point, else the harbor's center,
@@ -1642,8 +1644,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp
   (the 6 `DEPTH_RAMP` palette-B stops / `depthRampGradient` in `featureStyles.ts`, matching the Go
   compositor's `depthPalette`) with **band ticks** at the 10% / 95% spectrum boundaries labeled by
-  the fixed mooring-band depths (`DEPTH_BAND_M` 1 / 5 / 25, in the municipality's display unit) + the
-  `depthRange.maxM` deep label, a "most detail in the 5–25 ft mooring band" caption, and an
+  the fixed mooring-band depths (`DEPTH_BAND_M` 1 / 5 / 25, in the municipality's display unit), a "most detail in the 5–25 ft mooring band" caption, a "Deepest surveyed: N" line from
+  `depthRange.maxM` (not on the scale, where it overlapped the 25 tick), and an
   **intertidal crosshatch swatch** (`INTERTIDAL_CROSSHATCH`, matching the drying-area fill baked into
   tiles); shown only when a survey exists AND Depth is on — the imperative control bridges
   to React via an `onDepthToggle(visible)` callback. The MapLibre tile/source/layer

@@ -219,7 +219,12 @@ export function addLayerToggles(
 
   // Expanded form: the full card.
   const wrap = document.createElement("div");
-  wrap.style.background = "rgba(255,255,255,0.95)";
+  // The same width as the Base map card above it (index.css), so the two edges line up. A
+  // longer label grows the panel.
+  wrap.style.minWidth = "216px";
+  wrap.style.boxSizing = "border-box";
+  // Solid: on a phone the open panel can lie over the side box, whose text showed through.
+  wrap.style.background = "#fff";
   wrap.style.borderRadius = "12px";
   wrap.style.boxShadow = "0 4px 14px rgba(15,23,42,0.18)";
   wrap.style.padding = "9px 11px";

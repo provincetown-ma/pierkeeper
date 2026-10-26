@@ -26,6 +26,9 @@ export const osmStyle: StyleSpecification = {
 const MASSGIS_TILES = "https://tiles.arcgis.com/tiles/hGdibHYSPO59RG1h/arcgis/rest/services";
 const MASSGIS_CREDIT = 'Imagery: <a href="https://www.mass.gov/orgs/massgis-bureau-of-geographic-information" target="_blank" rel="noopener">MassGIS (Bureau of Geographic Information), Commonwealth of Massachusetts EOTSS</a>';
 const BASEMAP_PREF = "harbor-basemap";
+// A folded map: the icon of the base map button on a phone.
+const BASEMAP_ICON =
+  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>';
 
 // Keep OSM underneath the imagery for locations outside its coverage and for wide views.
 // Source zoom limits let MapLibre enlarge existing tiles when the user zooms in further.
@@ -70,8 +73,10 @@ export function addBaseMapSelector(map: Map) {
     map.addLayer({ id, type: "raster", source: id, layout: { visibility: "none" } });
   }
 
+  const root = document.createElement("div");
+  root.className = "maplibregl-ctrl";
   const wrap = document.createElement("div");
-  wrap.className = "maplibregl-ctrl maplibregl-ctrl-group map-basemap-control";
+  wrap.className = "map-basemap-control";
   const label = document.createElement("label");
   const caption = document.createElement("span");
   caption.textContent = "Base map";
@@ -93,11 +98,37 @@ export function addBaseMapSelector(map: Map) {
   let saved: string | null = null;
   try { saved = localStorage.getItem(BASEMAP_PREF); } catch { /* Storage can be disabled. */ }
   choose(imagery.some(({ id }) => id === saved) ? saved! : "osm");
+  // On a phone the card folds into an icon button, like the Map layers panel: open, the card
+  // covered the map. A choice folds it again.
+  const folds = typeof window !== "undefined" && window.innerWidth < 768;
+  const toggleGroup = document.createElement("div");
+  toggleGroup.className = "maplibregl-ctrl-group";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "map-basemap-toggle";
+  toggle.title = "Base map";
+  toggle.setAttribute("aria-label", "Choose a base map");
+  toggle.innerHTML = BASEMAP_ICON;
+  toggleGroup.appendChild(toggle);
+  const setOpen = (open: boolean) => {
+    wrap.style.display = open ? "" : "none";
+    toggleGroup.style.display = open ? "none" : "";
+    toggle.setAttribute("aria-expanded", String(open));
+  };
+  toggle.onclick = () => {
+    setOpen(true);
+    select.focus();
+  };
+  if (folds) setOpen(false);
+  else toggleGroup.style.display = "none";
+
   select.onchange = () => {
     choose(select.value);
     try { localStorage.setItem(BASEMAP_PREF, select.value); } catch { /* The choice still works without storage. */ }
+    if (folds) setOpen(false);
   };
   label.append(caption, select);
   wrap.appendChild(label);
-  map.addControl({ onAdd: () => wrap, onRemove: () => wrap.remove() }, "top-right");
+  root.append(toggleGroup, wrap);
+  map.addControl({ onAdd: () => root, onRemove: () => root.remove() }, "top-right");
 }

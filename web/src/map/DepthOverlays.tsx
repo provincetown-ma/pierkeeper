@@ -29,24 +29,28 @@ export function DepthReadout({ depthM, unit }: { depthM: number | null | undefin
 // NON-linearly across depth (server-side), so ticks mark where the 1–5 ft band ends (10%) and the
 // 5–25 ft mooring band ends (95%) — most of the color lands on mooring depths. An intertidal
 // crosshatch swatch matches the drying-area fill baked into tiles. Rendered only when a survey
-// exists AND Depth is on. Bottom-right so it doesn't collide with the harbor legend.
+// exists AND Depth is on. Bottom-right so it doesn't collide with the harbor legend; higher on a
+// phone, where the depth readout sits at the bottom center and covered it.
 export function DepthLegend({ range, unit }: { range: { minM: number; maxM: number } | null; unit: DepthUnit }) {
   const tick = (m: number) => `${Math.round(metersToUnit(m, unit))}`;
-  const deep = range ? `${Math.round(metersToUnit(range.maxM, unit))}` : "deep";
   return (
-    <div className="absolute bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
-      <div className="font-medium text-slate-700 mb-1">Depth at low tide ({unit})</div>
+    <div className="absolute bottom-20 md:bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
+      <div className="font-medium text-slate-700 mb-1.5">Depth at low tide ({unit})</div>
       <div className="relative h-2 w-48 rounded-sm" style={{ background: depthRampGradient() }}>
         <span className="absolute top-0 h-full border-l border-slate-600/70" style={{ left: "10%" }} />
         <span className="absolute top-0 h-full border-l border-slate-600/70" style={{ left: "95%" }} />
       </div>
-      <div className="relative h-3 w-48 mt-0.5 text-[9px] text-slate-500">
+      {/* Only the three band ticks go on the scale. The deepest value at 100% sat 5% of the bar
+          from the 25 tick, and the two numbers overlapped; it has its own line below. */}
+      <div className="relative h-3.5 w-48 mt-0.5 text-[10px] tabular-nums text-slate-500">
         <span className="absolute left-0">{tick(DEPTH_BAND_M.floor)}</span>
         <span className="absolute -translate-x-1/2" style={{ left: "10%" }}>{tick(DEPTH_BAND_M.mooringLo)}</span>
         <span className="absolute -translate-x-1/2" style={{ left: "95%" }}>{tick(DEPTH_BAND_M.mooringHi)}</span>
-        <span className="absolute right-0">{deep}</span>
       </div>
       <div className="text-[10px] text-slate-400 mt-1">most detail in the {tick(DEPTH_BAND_M.mooringLo)}–{tick(DEPTH_BAND_M.mooringHi)} {unit} mooring band</div>
+      {range && (
+        <div className="text-[10px] text-slate-500">Deepest surveyed: {tick(range.maxM)} {unit}</div>
+      )}
       <div className="flex items-center gap-2 mt-2">
         <span className="inline-block h-3.5 w-6 rounded-xs border border-black/10" style={INTERTIDAL_CROSSHATCH} />
         <span>Intertidal — dries at low tide</span>

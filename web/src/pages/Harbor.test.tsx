@@ -45,6 +45,14 @@ describe("Harbor map page", () => {
     expect(screen.queryByRole("link", { name: "My vessels" })).not.toBeInTheDocument();
   });
 
+  it("keeps the side box clear of the map's control column on a phone", async () => {
+    renderWithProviders(<Harbor />);
+    const box = (await screen.findByRole("radio", { name: /Kayak rack/ })).closest(".absolute")!;
+    // calc(100vw - 2rem) reached the zoom, base map and layers buttons on a 390 px screen, and
+    // none of them could be tapped.
+    expect(box.className).toContain("max-w-[calc(100vw-4.5rem)]");
+  });
+
   it("lists the products sold online beside the permits in the side box", async () => {
     server.use(http.get("*/api/v1/shop/products", () => HttpResponse.json([{ id: "p-ice", name: "Ice", unit: "bag", priceCents: 500, buyers: "anyone" }])));
     const { user } = renderWithProviders(<Harbor />);
