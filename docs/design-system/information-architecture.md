@@ -10,16 +10,14 @@ menus in `web/src/nav/navLinks.ts`.
 
 ## 1. Principles
 
-1. **Five layers.** Every record is a **Thing** (it exists and endures), an **Agreement**
-   (the town is a party to it), a **Happening** (a fact with a time, never edited), **Evidence**
-   (it proves something) or a **Rule** (the town's configuration).
+1. **Five Concepts.** Every record is a **Thing** (it exists and endures, such as a vessel or a person), an **Agreement**
+   ( a list of conditions that the municipality is a party to, along with other People), a **Happening** (a fact with a time, never edited, such as Person A become the Owner of a Vessel), **Evidence**
+   (it proves something, such as a Document or a Report) or a **Rule** (the town's configuration).
 2. **Things do not point at each other.** Agreements and Happenings connect them, with dates.
-   A mooring has no owner field; it has a history of permits.
+   A mooring has no static owner field; it has a history of permits.
 3. **Facts are stored; state is derived.** Balances, availability, compliance and current
    owners are computed, not kept as status fields.
-4. **Every Happening has a recorded-at time** set by the system, plus the dates its type needs.
-5. **One page per noun, in two modes.** A record that a resident and the harbormaster both read
-   is one component with `mode="personal" | "admin"`, at two URLs.
+4. **Every Happening has a recorded-at time** set by the system, plus additional dates its type needs.
 
 ## 2. Hosts and areas
 
