@@ -1281,6 +1281,12 @@ turns features on with props and never adds a source, a layer, a marker or a con
   then: MapLibre skips its first resize check, so a container with no size at creation (the
   400×300 fallback) that had its real size by that check never grew (the permit locator drew
   at 400 px in a 672 px box).
+  It also calls `setWorkerUrl` once with the worker's built URL
+  (`maplibre-gl/dist/maplibre-gl-worker.mjs?url`). MapLibre 6 otherwise loads
+  `./maplibre-gl-worker.mjs` next to its own module, which Vite bundles away. The server then
+  sent the SPA HTML, and no map drew its layers ("Worker failed to load"). `internal/webui`
+  answers a missing `/assets/…` or `/fonts/…` file with 404, never the SPA HTML; the smoke
+  test checks that the worker loads as JavaScript.
   **`basemap.ts`** — every map offers Streets (OpenStreetMap), Satellite (Esri), MassGIS 2025,
   MassGIS 2023 and US NAIP. The selector saves the choice in browser storage for the next map.
   MassGIS uses public cached tiles in Web Mercator, at zooms 7–20. NAIP uses the USGS image
