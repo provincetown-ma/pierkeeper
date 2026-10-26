@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { components } from "@harbor/core";
+import { Logbook } from "../activity/Logbook";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -213,6 +214,8 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
           <h2 className="text-lg font-semibold text-slate-800">Photos</h2>
           <VesselPhotos key={photosKey} vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId} onChanged={() => void load()} />
         </section>
+
+        {asAdmin && <Logbook key={id} scope={{ kind: "vessel", id }} />}
 
         {!asAdmin && (
           <section className="space-y-2">

@@ -3,7 +3,8 @@ import { act, fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
-import LiveActivity, { POLL_MS } from "./LiveActivity";
+import LogbookPage from "./LogbookPage";
+import { POLL_MS } from "./Logbook";
 import type { ActivityItem } from "./feedState";
 
 const JANE = "00000000-0000-0000-0000-0000000000aa";
@@ -102,7 +103,7 @@ function mockFeed(opts: { live?: () => ActivityItem[]; nextBefore?: number; olde
 }
 
 function page() {
-  return renderWithProviders(<LiveActivity />, { route: "/admin/activity", path: "/admin/activity" });
+  return renderWithProviders(<LogbookPage />, { route: "/admin/activity", path: "/admin/activity" });
 }
 
 afterEach(() => {
@@ -110,12 +111,15 @@ afterEach(() => {
   Object.defineProperty(window, "scrollY", { value: 0, configurable: true, writable: true });
 });
 
-describe("Live activity", () => {
+describe("Logbook", () => {
   it("shows the rows under day headings, with minor rows muted", async () => {
-    mockFeed();
+    const { pages } = mockFeed();
     page();
     expect(await screen.findByText(/applied for a Kayak rack permit/)).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toContain("Live activity"));
+    await waitFor(() => expect(document.title).toContain("Logbook"));
+    expect(screen.getByRole("heading", { name: "Logbook", level: 1 })).toBeInTheDocument();
+    expect(pages[0].has("person")).toBe(false);
+    expect(pages[0].has("vessel")).toBe(false);
 
     const today = screen.getByRole("region", { name: "Today" });
     expect(within(today).getAllByRole("listitem")).toHaveLength(2);

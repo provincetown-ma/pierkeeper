@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import type { components } from "@harbor/core";
+import { Logbook } from "../activity/Logbook";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
@@ -475,6 +476,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
           </PersonSection>
         </div>
       </div>
+      {asAdmin && <div className="mt-6"><Logbook key={id} scope={{ kind: "person", id }} /></div>}
     </PageShell>
   );
 }

@@ -95,8 +95,8 @@ export const handlers = [
   http.get(`${API}/admin/users/:id/account`, () =>
     HttpResponse.json({ allowed: false, limitCents: null, unbilledCents: 0, unbilledCount: 0, unpaidCents: 0, lines: [] }),
   ),
-  // The Live activity page reads the feed and the category counts. Empty by default; the
-  // page's own tests register their rows.
+  // The shared Logbook reads the feed and category counts. Empty by default;
+  // page integration tests register their rows.
   http.get(`${API}/admin/activity`, () =>
     HttpResponse.json({ items: [], latestRecordedAt: new Date().toISOString() }),
   ),

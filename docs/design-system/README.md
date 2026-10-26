@@ -95,6 +95,16 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
   depth is its own line ("Deepest surveyed: 57 ft"), never a fourth label on the scale, where it collides
   with the 25 tick.
 
+### Logbook
+
+The Work menu calls the event feed **Logbook**. Its address stays `/admin/activity` for existing bookmarks.
+`web/src/activity/Logbook.tsx` supplies the same feed on the main page and admin vessel and user details.
+Detail pages show a **Logbook** section below their existing content. They keep their own page title.
+The section locks reads to its record and hides that record's picker. Other filters stay inside the section.
+Date ranges, category counts, search, minor events, order, live updates and paging use the existing feed controls.
+The main page saves filters in its URL. Detail pages keep them local.
+The feed appears only in the admin area. It uses existing cards, type, spacing and colors.
+
 ### Add vessel
 
 The Vessels page uses a brand-colored **Add vessel** link above the search box.

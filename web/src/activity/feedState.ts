@@ -1,6 +1,6 @@
 import type { components } from "@harbor/core";
 
-// Pure helpers for the Live activity page: categories, the filter ↔ URL mapping, the request
+// Pure helpers for the shared Logbook: categories, the filter ↔ URL mapping, the request
 // query, the merge of new rows, and the day groups. No React here, so it is unit-tested.
 
 export type ActivityItem = components["schemas"]["ActivityItem"];

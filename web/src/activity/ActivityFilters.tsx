@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { components } from "@harbor/core";
 import { CustomerSearch, ChosenCustomer } from "../people/CustomerPicker";
+import type { LogbookScope } from "./Logbook";
 import { CATEGORIES, RANGES, type Category, type Filters } from "./feedState";
 
 type AdminUser = components["schemas"]["AdminUser"];
@@ -9,8 +10,9 @@ type AdminVessel = components["schemas"]["AdminVessel"];
 // The text search waits this long after the last key before it changes the URL (and reads).
 const SEARCH_DEBOUNCE_MS = 350;
 
-// The filters of the Live activity page. They live in the URL; this component only edits them.
+// Shared filters. A detail page hides the picker for its locked record.
 export function ActivityFilters({
+  scope,
   filters,
   onChange,
   counts,
@@ -20,6 +22,7 @@ export function ActivityFilters({
   vesselName,
   brand,
 }: {
+  scope?: LogbookScope;
   filters: Filters;
   onChange: (patch: Partial<Filters>) => void;
   counts: Record<string, number>;
@@ -100,8 +103,8 @@ export function ActivityFilters({
         })}
       </div>
 
-      <div className="grid gap-3 md:grid-cols-3">
-        <div>
+      <div className={`grid gap-3 ${scope ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+        {scope?.kind !== "person" && <div>
           <div className="mb-1 text-xs font-medium text-slate-500">Person</div>
           {filters.person ? (
             chosenUser ? (
@@ -117,8 +120,8 @@ export function ActivityFilters({
           ) : (
             <CustomerSearch users={users} brand={brand} autoFocus={false} onPick={(u) => onChange({ person: u.id })} />
           )}
-        </div>
-        <label className="block">
+        </div>}
+        {scope?.kind !== "vessel" && <label className="block">
           <div className="mb-1 text-xs font-medium text-slate-500">Vessel</div>
           <select
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -133,7 +136,7 @@ export function ActivityFilters({
               </option>
             ))}
           </select>
-        </label>
+        </label>}
         <label className="block">
           <div className="mb-1 text-xs font-medium text-slate-500">Search</div>
           <input

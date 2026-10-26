@@ -45,7 +45,7 @@ export const ADMIN_GROUPS: AdminNavGroup[] = [
       // A counter sale (ice, bait, a pump-out) sits beside it.
       { to: "/admin/sell", label: "Sell", permission: "sales.record" },
       // Everything that happens in the municipality, as it happens.
-      { to: "/admin/activity", label: "Live activity" },
+      { to: "/admin/activity", label: "Logbook" },
       {
         to: "/admin/permits?tab=queue",
         label: "Permits & applications",

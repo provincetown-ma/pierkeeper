@@ -87,8 +87,8 @@ One waitlist per permit type.
 
 **Event** — one stream of facts about the harbor, from staff, integrations and the system. Each
 Event is about any number of subjects. Audit records (sign-ins, field changes) are kept apart.
-Pages: `/admin/activity`; the history on each record page and the vessel timeline.
-**Actual:** several stores. The live activity feed (with minor rows for sign-ins and email),
+Pages: Logbook at `/admin/activity`, with scoped Logbook sections on admin vessel and user details; record histories and vessel timelines.
+**Actual:** several stores. The Logbook feed (with minor rows for sign-ins and email),
 the application events, the admin audit log, and timelines put together at read time. No
 staff-recorded or sensor Events.
 
@@ -169,7 +169,7 @@ Account menu: My account · Payments · Messages · My profile · My vessels · 
 - **Platform:** municipalities (apex, super-admins)
 
 **Actual.** Grouped by kind of work. An admin can reorder the menu.
-- **Work:** Issue a permit · Sell · Live activity · Permits & applications · Messages ·
+- **Work:** Issue a permit · Sell · Logbook · Permits & applications · Messages ·
   Accounting · Users · Vessels
 - **Setup:** Harbor settings · Finances · Permit types · Products · Inventory · Vessel types ·
   Applicant fields

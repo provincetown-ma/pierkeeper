@@ -1,5 +1,8 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
+import { act, fireEvent } from "@testing-library/react";
+import { POLL_MS } from "../activity/Logbook";
+import { logbookItem } from "../test/logbook";
 import VesselPage from "./VesselPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
@@ -162,4 +165,65 @@ it("shows an unknown owner, keeps the timeline and uploads photos privately", as
     await screen.findByText("Photo added.");
     expect(form?.get("shared")).toBe("false");
   } finally { spy.mockRestore(); }
+});
+
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+it("keeps vessel scope for initial rows, counts, filters, paging and live updates", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const reads: URLSearchParams[] = [];
+  const counts: URLSearchParams[] = [];
+  let liveId = 3;
+  mountHandlers({ ...adminVessel, userId: null, ownerMemberId: null, ownerName: null, ownerEmail: "" }, [
+    http.get("*/api/v1/admin/activity", ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      reads.push(q);
+      const entry = q.has("since")
+        ? logbookItem(liveId, { summary: `New vessel event ${liveId}`, vesselId: "v1" })
+        : q.has("before")
+          ? logbookItem(1, { summary: "An older vessel event", vesselId: "v1" })
+          : logbookItem(2, { summary: "Staff photographed Sea Breeze", vesselId: "v1", vesselName: "Sea Breeze" });
+      return HttpResponse.json({ items: [entry], latestRecordedAt: new Date().toISOString(), nextBefore: q.has("before") ? undefined : 2 });
+    }),
+    http.get("*/api/v1/admin/activity/counts", ({ request }) => {
+      counts.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ counts: { vessels: 3 } });
+    }),
+  ]);
+  renderWithProviders(<VesselPage mode="admin" />, {
+    route: "/admin/vessels/v1?vessel=another-vessel&person=another-person",
+    path: "/admin/vessels/:id",
+  });
+  const book = await screen.findByRole("region", { name: "Logbook" });
+  await within(book).findByText("Staff photographed", { exact: false });
+  expect(within(book).queryByRole("combobox", { name: "Vessel" })).toBeNull();
+  expect(within(book).queryByRole("button", { name: "Sea Breeze" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Timeline" })).toBeInTheDocument();
+  expect(document.title).toContain("Sea Breeze");
+  await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+  await within(book).findByText("New vessel event 3");
+  expect(reads.some((q) => q.has("since"))).toBe(true);
+  // The embedded feed pauses relative to its section and returns there when rows are shown.
+  liveId = 4;
+  vi.spyOn(book, "getBoundingClientRect").mockReturnValue({ top: -200 } as DOMRect);
+  const scroll = vi.spyOn(book, "scrollIntoView");
+  fireEvent.scroll(window);
+  await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+  await waitFor(() => expect(within(book).getByRole("status")).toHaveTextContent("Paused — 1 new"));
+  expect(within(book).queryByText("New vessel event 4")).toBeNull();
+  fireEvent.click(within(book).getByRole("button", { name: "Show" }));
+  expect(within(book).getByText("New vessel event 4")).toBeInTheDocument();
+  expect(scroll).toHaveBeenCalledWith({ block: "start" });
+  fireEvent.click(within(book).getByRole("button", { name: "Load older" }));
+  await within(book).findByText("An older vessel event");
+  expect(reads.some((q) => q.get("before") === "2")).toBe(true);
+  fireEvent.click(within(book).getByRole("checkbox", { name: "Hide minor" }));
+  await waitFor(() => expect(reads.at(-1)!.get("minor")).toBe("false"));
+  expect(reads.every((q) => q.get("vessel") === "v1" && !q.has("person"))).toBe(true);
+  expect(counts.length).toBeGreaterThan(0);
+  expect(counts.every((q) => q.get("vessel") === "v1")).toBe(true);
 });

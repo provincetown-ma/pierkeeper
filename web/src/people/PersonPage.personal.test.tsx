@@ -55,6 +55,8 @@ describe("PersonPage — personal view (My account)", () => {
     expect(screen.getByRole("link", { name: "Edit my profile" })).toHaveAttribute("href", "/account/profile");
     expect(screen.getAllByRole("link", { name: "Manage" }).map((a) => a.getAttribute("href"))).toEqual(["/account/vessels", "/account/insurance"]);
 
+    expect(screen.queryByRole("region", { name: "Logbook" })).toBeNull();
+
     // No admin-only detail.
     expect(screen.queryByText("Boater")).toBeNull();
     expect(screen.queryByRole("button", { name: /deactivate/i })).toBeNull();

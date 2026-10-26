@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { logbookItem } from "../test/logbook";
 import PersonPage from "./PersonPage";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 const USER_ID = "11111111-1111-1111-1111-111111111111";
@@ -181,4 +182,46 @@ describe("PersonPage — admin view", () => {
     expect(img.getAttribute("src")).toContain(`/api/v1/admin/users/${USER_ID}/photo/image?size=thumb&v=`);
     expect(screen.queryByRole("button", { name: /profile photo/ })).not.toBeInTheDocument();
   });
+});
+
+
+it("shows actor and subject events in a person logbook and preserves scope while filtering", async () => {
+  const reads: URLSearchParams[] = [];
+  const counts: URLSearchParams[] = [];
+  server.use(
+    http.get("*/api/v1/admin/activity", ({ request }) => {
+      const q = new URL(request.url).searchParams;
+      reads.push(q);
+      const items = q.has("before")
+        ? [logbookItem(1, { summary: "An older person event", subjectUserId: USER_ID })]
+        : [
+            logbookItem(3, { summary: "Cap Ahab signed in", actorUserId: USER_ID, actorName: "Cap Ahab" }),
+            logbookItem(2, { summary: "Staff updated Cap Ahab", subjectUserId: USER_ID, subjectName: "Cap Ahab" }),
+          ];
+      return HttpResponse.json({ items, latestRecordedAt: new Date().toISOString(), nextBefore: q.has("before") ? undefined : 2 });
+    }),
+    http.get("*/api/v1/admin/activity/counts", ({ request }) => {
+      counts.push(new URL(request.url).searchParams);
+      return HttpResponse.json({ counts: { people: 2 } });
+    }),
+    http.get("*/api/v1/admin/vessels", () => HttpResponse.json([aVessel])),
+  );
+  mountHandlers();
+  const book = await screen.findByRole("region", { name: "Logbook" });
+  expect(await within(book).findByTestId("activity-3")).toHaveTextContent("Cap Ahab signed in");
+  expect(within(book).getByTestId("activity-2")).toHaveTextContent("Staff updated Cap Ahab");
+  expect(within(book).queryByRole("textbox", { name: "Search customers" })).toBeNull();
+  expect(document.title).toContain("User");
+  await userEvent.click(within(book).getByRole("button", { name: "Load older" }));
+  await within(book).findByText("An older person event");
+  expect(reads.at(-1)!.get("before")).toBe("2");
+  await userEvent.click(within(book).getByRole("button", { name: /^People/ }));
+  await waitFor(() => expect(reads.at(-1)!.get("categories")).toBe("people"));
+  await userEvent.selectOptions(within(book).getByRole("combobox", { name: "Vessel" }), "v1");
+  await waitFor(() => expect(reads.at(-1)!.get("vessel")).toBe("v1"));
+  await userEvent.selectOptions(within(book).getByRole("combobox", { name: "Vessel" }), "");
+  await waitFor(() => expect(reads.at(-1)!.has("vessel")).toBe(false));
+  expect(reads.every((q) => q.get("person") === USER_ID)).toBe(true);
+  expect(counts.length).toBeGreaterThan(0);
+  expect(counts.every((q) => q.get("person") === USER_ID && !q.has("categories"))).toBe(true);
 });

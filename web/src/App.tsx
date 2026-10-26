@@ -19,7 +19,7 @@ import AdminUsers from "./pages/AdminUsers";
 import PersonPage from "./people/PersonPage";
 import IssuePermitPage from "./issue/IssuePermitPage";
 import SellPage from "./sales/SellPage";
-import LiveActivity from "./activity/LiveActivity";
+import LogbookPage from "./activity/LogbookPage";
 import AdminProducts from "./sales/AdminProducts";
 import AdminVessels from "./pages/AdminVessels";
 import AdminVesselCreate from "./vessels/AdminVesselCreate";
@@ -197,7 +197,7 @@ export default function App() {
             path="/admin/activity"
             element={
               <RequireAdmin>
-                <LiveActivity />
+                <LogbookPage />
               </RequireAdmin>
             }
           />

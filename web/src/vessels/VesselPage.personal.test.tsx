@@ -78,6 +78,7 @@ describe("VesselPage — personal", () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "Lil Yak" })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toContain("Lil Yak"));
+    expect(screen.queryByRole("region", { name: "Logbook" })).toBeNull();
     const avatar = screen.getByRole("img", { name: "Photo of Lil Yak" });
     expect(avatar.getAttribute("src")).toContain("/api/v1/vessels/v1/photos/p1/image?size=thumb");
     const gallery = await screen.findByRole("list", { name: "Photos" });

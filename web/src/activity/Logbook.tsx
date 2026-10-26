@@ -1,19 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "@harbor/core";
-import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
 import { serverMessage } from "../lib/apiCall";
-import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { ActivityFilters } from "./ActivityFilters";
 import { ActivityRow } from "./ActivityRow";
 import {
   apiQuery, countsQuery, filtersToQuery, groupByDay, isPastRange, mergeNew, queryToFilters,
-  unseen, windowStart, type ActivityItem, type Filters,
+  unseen, windowStart, DEFAULT_FILTERS, type ActivityItem, type Filters,
 } from "./feedState";
 
 type AdminUser = components["schemas"]["AdminUser"];
@@ -28,16 +25,25 @@ const SCROLL_PAUSE_PX = 80;
 /** At most this many live pages in one poll (500 rows each). */
 const MAX_LIVE_PAGES = 20;
 
-// The harbormaster's live view of everything that happens in the municipality (spec
-// 2026-10-09-live-activity-feed-design.md). It reads the newest page, then asks every 5 s for
-// the rows recorded since (the newest database time it has seen − 5 minutes) and drops the ids
-// it already has. The filters live in the URL so a view can be bookmarked or shared.
-export default function LiveActivity() {
-  usePageTitle("Live activity");
+export type LogbookScope = { kind: "person" | "vessel"; id: string };
+
+type LogbookProps = {
+  /** Detail pages lock every read to this record. Only admin pages may render a Logbook. */
+  scope?: LogbookScope;
+  /** The main page controls filters through its URL. Embedded views keep local filters. */
+  filters?: Filters;
+  onFiltersChange?: (filters: Filters) => void;
+  heading?: boolean;
+};
+
+// One feed for the municipality or a record, with the same polling, filters and paging.
+export function Logbook({ scope, filters: controlledFilters, onFiltersChange, heading = true }: LogbookProps) {
   const brand = useBrand();
   const flash = useFlash();
-  const [params, setParams] = useSearchParams();
-  const filters = useMemo(() => queryToFilters(params), [params]);
+  const rootRef = useRef<HTMLElement>(null);
+  const [localFilters, setLocalFilters] = useState<Filters>(DEFAULT_FILTERS);
+  const selectedFilters = controlledFilters ?? localFilters;
+  const filters = { ...selectedFilters, ...(scope ? { [scope.kind]: scope.id } : {}) };
   const filterKey = filtersToQuery(filters).toString();
 
   const [items, setItems] = useState<ActivityItem[]>([]);
@@ -64,18 +70,21 @@ export default function LiveActivity() {
   // A new filter starts a new generation; answers of an older generation are dropped.
   const genRef = useRef(0);
 
-  const setFilters = useCallback(
-    (patch: Partial<Filters>) => {
-      setParams(filtersToQuery({ ...queryToFilters(params), ...patch }), { replace: true });
-    },
-    [params, setParams],
-  );
+  const setFilters = (patch: Partial<Filters>) => {
+    const next = { ...filters, ...patch, ...(scope ? { [scope.kind]: scope.id } : {}) };
+    if (onFiltersChange) onFiltersChange(next);
+    else setLocalFilters(next);
+  };
 
-  // The people and vessels for the pickers.
+  // A locked picker needs no directory request.
   useEffect(() => {
-    void api.GET("/admin/users", { params: { query: { role: "all" } } }).then(({ data }) => setUsers(data ?? []));
-    void api.GET("/admin/vessels").then(({ data }) => setVessels(data ?? []));
-  }, []);
+    if (scope?.kind !== "person") {
+      void api.GET("/admin/users", { params: { query: { role: "all" } } }).then(({ data }) => setUsers(data ?? []));
+    }
+    if (scope?.kind !== "vessel") {
+      void api.GET("/admin/vessels").then(({ data }) => setVessels(data ?? []));
+    }
+  }, [scope?.kind]);
 
   const loadCounts = useCallback(async (f: Filters, gen: number) => {
     const { data } = await api.GET("/admin/activity/counts", { params: { query: countsQuery(f, new Date()) } });
@@ -90,13 +99,14 @@ export default function LiveActivity() {
     setItems([]);
     setPending([]);
     setNextBefore(undefined);
+    setLoadingOlder(false);
     latestRef.current = null;
     void (async () => {
       const { data, error } = await api.GET("/admin/activity", { params: { query: apiQuery(f, new Date()) } });
       if (gen !== genRef.current) return;
       setLoading(false);
       if (!data) {
-        flash.error(serverMessage(error) ?? "We could not read the activity. Please try again.");
+        flash.error(serverMessage(error) ?? "We could not read the logbook. Please try again.");
         return;
       }
       setItems(data.items);
@@ -104,6 +114,7 @@ export default function LiveActivity() {
       latestRef.current = data.latestRecordedAt;
     })();
     void loadCounts(f, gen);
+    return () => { ++genRef.current; };
     // flash is stable enough; the filters are the key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterKey, loadCounts]);
@@ -192,13 +203,13 @@ export default function LiveActivity() {
   // Scrolled down → hold new rows back; back at the top → show them.
   useEffect(() => {
     const onScroll = () => {
-      const down = window.scrollY > SCROLL_PAUSE_PX;
+      const down = scope ? (rootRef.current?.getBoundingClientRect().top ?? 0) < -SCROLL_PAUSE_PX : window.scrollY > SCROLL_PAUSE_PX;
       setScrolled(down);
       if (!down && pendingRef.current.length > 0) showPending();
     };
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
-  }, [showPending]);
+  }, [showPending, scope]);
 
   async function loadOlder() {
     if (nextBefore === undefined) return;
@@ -210,7 +221,7 @@ export default function LiveActivity() {
     if (gen !== genRef.current) return;
     setLoadingOlder(false);
     if (!data) {
-      flash.error(serverMessage(error) ?? "We could not read more activity. Please try again.");
+      flash.error(serverMessage(error) ?? "We could not read more logbook entries. Please try again.");
       return;
     }
     setItems((cur) => mergeNew(cur, data.items, filters.order).items);
@@ -219,7 +230,8 @@ export default function LiveActivity() {
 
   function showNow() {
     showPending();
-    window.scrollTo({ top: 0 });
+    if (scope) rootRef.current?.scrollIntoView({ block: "start" });
+    else window.scrollTo({ top: 0 });
     setScrolled(false);
   }
 
@@ -229,26 +241,28 @@ export default function LiveActivity() {
   }
 
   // Names for a person or vessel in the URL that the pickers do not list.
-  const personName = useMemo(() => {
+  const personName = (() => {
     for (const i of items) {
       if (i.actorUserId === filters.person) return i.actorName;
       if (i.subjectUserId === filters.person) return i.subjectName;
     }
     return "";
-  }, [items, filters.person]);
+  })();
   const vesselName = vesselNames[filters.vessel] ?? items.find((i) => i.vesselId === filters.vessel)?.vesselName ?? "";
 
   const now = new Date();
   const groups = groupByDay(items, now);
   const paused = !polling || scrolled;
+  const DayHeading = heading ? "h3" : "h2";
 
   let pausedReason = "";
   if (pastRange) pausedReason = "viewing a past range";
   else if (oldestFirst) pausedReason = "showing the oldest first";
 
   return (
-    <PageShell title="Live activity" subtitle="Everything that happens in the municipality, as it happens." maxWidth="max-w-5xl">
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <section ref={rootRef} aria-label={heading ? "Logbook" : undefined}>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        {heading && <h2 className="text-lg font-semibold text-slate-800">Logbook</h2>}
         <div role="status" aria-label="Feed status" aria-live="polite" className="text-sm">
           {loading ? (
             <span className="text-slate-400">Loading…</span>
@@ -280,6 +294,7 @@ export default function LiveActivity() {
 
       <Card className="mb-4 p-4">
         <ActivityFilters
+          scope={scope}
           filters={filters}
           onChange={setFilters}
           counts={counts}
@@ -295,10 +310,10 @@ export default function LiveActivity() {
         {!loading && items.length === 0 && <p className="text-sm text-slate-500">Nothing matches these filters.</p>}
         {groups.map((g) => (
           <section key={`${g.key}-${g.items[0].id}`} aria-label={g.heading} className="mb-4 last:mb-0">
-            <h2 className="mb-1 border-b pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.heading}</h2>
+            <DayHeading className="mb-1 border-b pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.heading}</DayHeading>
             <ul>
               {g.items.map((i) => (
-                <ActivityRow key={i.id} item={i} highlight={highlight.has(i.id)} onVessel={filterVessel} />
+                <ActivityRow key={i.id} item={i} highlight={highlight.has(i.id)} onVessel={scope?.kind === "vessel" ? undefined : filterVessel} />
               ))}
             </ul>
           </section>
@@ -311,6 +326,6 @@ export default function LiveActivity() {
           </div>
         )}
       </Card>
-    </PageShell>
+    </section>
   );
 }

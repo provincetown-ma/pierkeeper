@@ -11,7 +11,7 @@ export function ActivityRow({
 }: {
   item: ActivityItem;
   highlight: boolean;
-  onVessel: (id: string, name: string) => void;
+  onVessel?: (id: string, name: string) => void;
 }) {
   const cat = categoryInfo(item.category);
   const minor = item.prominence === "minor";
@@ -26,7 +26,7 @@ export function ActivityRow({
       return <Link key={i} to={`/admin/users/${item.actorUserId}`} className="font-medium hover:underline">{p.text}</Link>;
     if (p.ref === "subject" && item.subjectUserId)
       return <Link key={i} to={`/admin/users/${item.subjectUserId}`} className="font-medium hover:underline">{p.text}</Link>;
-    if (p.ref === "vessel" && item.vesselId) {
+    if (p.ref === "vessel" && item.vesselId && onVessel) {
       const id = item.vesselId;
       return (
         <button key={i} type="button" className="font-medium underline decoration-dotted hover:decoration-solid" title={`Show only ${p.text}`} onClick={() => onVessel(id, p.text)}>

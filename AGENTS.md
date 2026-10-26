@@ -611,7 +611,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     with the open-applications count; it is the only door into the admin area. The **admin
     area** (every `/admin/*` path) has an ocean blue bar (`AdminBar`, "{municipality} · Management Panel",
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
-    a phone) grouped **Work** (Issue a permit, Sell, Live activity, Permits & applications, Messages [every admin: Conversations; the Sent to groups tab only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
+    a phone) grouped **Work** (Issue a permit, Sell, Logbook, Permits & applications, Messages [every admin: Conversations; the Sent to groups tab only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
     settings, Finances, Permit types, Inventory, Vessel types, Applicant fields), plus **Platform**
     (Municipalities) for a platform super-admin. The Management Panel chip and side menu identify the admin area.
     `OceanBar` shares decorative waves between both bars, with styles in `AdminNav.css`.
@@ -727,14 +727,14 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `InvoiceAdminActions`, so an invoice is managed one way everywhere. `InvoiceStatusBadge`
     lives there too. The old `pages/InvoiceShow.tsx` was renamed to `invoice/InvoicePage.tsx`.
 
-21. **Every interaction goes in the live feed.** The harbormaster's Live activity page
+21. **Every interaction goes in the live feed.** The harbormaster's Logbook page
     (`/admin/activity`) shows everything that happens in the municipality as it happens. A
     change that adds a NEW kind of interaction (a new action by a resident, a staff member or
     the system: for example, a deputy uploading photos of vessels before a storm) MUST, in the
     same change: add the kind to `feed.Kinds` (`internal/feed/kinds.go`, with its category and
     `major`/`minor` prominence), call `feed.Record(ctx, q, tid, feed.Event{…})` inside the
     action's own tenant transaction (or `feed.Service.RecordNow` ONLY where the action has no
-    transaction for the request's municipality, see "Live activity feed"), and cover it in the
+    transaction for the request's municipality, see "Logbook feed"), and cover it in the
     feed e2e tests — the coverage test fails on a kind that no test writes. People acting are
     `major`; system actions, email status and sign-ins are `minor` (muted, still listed). An
     interaction that is not in the feed is unfinished. **The row commits with the action, but
@@ -755,7 +755,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     hand-written copies for the published artifact's live previews
     (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D); never import them into `web/`.
 
-## Live activity feed (built; migration 0083, `internal/feed`, `web/src/activity/`)
+## Logbook feed (built; migration 0083, `internal/feed`, `web/src/activity/`)
 
 The harbormaster opens one page and sees everything that happens, live: applications,
 decisions, messages, payments and refunds, counter sales, vessels (their photos too) and documents, sign-ins,
@@ -827,20 +827,24 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
 - **Live polling.** Rows commit out of id order, so the page polls every 5 s with
   `since = latestRecordedAt − 5 minutes`, pages through `nextSinceKey`, and drops ids it has.
   A transaction longer than 5 minutes can be missed live and shows on reload.
-- **Web (`/admin/activity`, "Live activity", Work group after Sell).** `activity/feedState.ts`
+- **Web (`/admin/activity`, "Logbook", Work group after Sell).** `activity/feedState.ts`
   (pure, tested: categories, window, URL ↔ filters, ranges, merge, day groups, name linking),
-  `ActivityFilters`, `ActivityRow`, `LiveActivity`. "● Live" while polling; scrolled down →
+  `ActivityFilters`, `ActivityRow`, `Logbook`, `LogbookPage`. "● Live" while polling; scrolled down →
   new rows wait ("Paused — N new · Show"); a hidden tab stops polling; a past range or oldest
   first is a paused reading view. Range All (default) · Today · Yesterday · Last 7 days ·
   Custom; category chips with counts; person (`CustomerSearch`); vessel (picker + click a
   vessel name in a row); text search; Hide minor; newest/oldest; Load older. All activity rows use the same text size. Minor rows use a slightly lighter text color.
-  Filters live in the URL.
+  The main page keeps filters in the URL. `Logbook` is the reusable admin feed.
+  Admin vessel and user details embed it with a fixed `vessel` or `person` scope.
+  Scope applies to initial reads, counts, polling and paging. The locked picker is hidden.
+  Embedded filters stay local and do not change the detail URL or page title.
+  Resident pages do not render the admin feed. The existing vessel conversation and timeline remain separate.
 - **Tests:** `db/migrate_activity_feed_test.go`, `feed/*_test.go` (a bad row is dropped and the action commits), `api/feed_multibyte_e2e_test.go` ("Élise Dupont" applies),
   `api/activity_feed_read_e2e_test.go` (filters, paging, out-of-order commit, > 500 burst),
   `api/activity_feed_core_e2e_test.go`, `api/activity_feed_e2e_test.go` (the walk-through and
   the coverage test: every kind in `feed.Kinds` must be written by a test or be listed in
   `notCovered` with a reason — today only `system.survey_ingest`, which needs GDAL and a
-  GeoTIFF), web `activity/{feedState,LiveActivity}.test.*`.
+  GeoTIFF), web `activity/{feedState,LogbookPage}.test.*`, `people/PersonPage.*.test.tsx` and `vessels/VesselPage.*.test.tsx`.
 
 ## Error reporting + observability (the foundation — build ON this, don't start fresh)
 

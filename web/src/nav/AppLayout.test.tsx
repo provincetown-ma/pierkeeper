@@ -198,13 +198,13 @@ describe("admin area", () => {
     expect(work.indexOf("Sell")).toBe(work.indexOf("Issue a permit") + 1);
   });
 
-  it("lists Live activity in the Work group, right after Sell", async () => {
+  it("lists Logbook in the Work group, right after Sell", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["sales.record"] })));
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(await within(menu).findByRole("link", { name: "Live activity" })).toHaveAttribute("href", "/admin/activity");
+    expect(await within(menu).findByRole("link", { name: "Logbook" })).toHaveAttribute("href", "/admin/activity");
     const work = within(menu).getAllByRole("link").map((l) => l.textContent);
-    expect(work.indexOf("Live activity")).toBe(work.indexOf("Sell") + 1);
+    expect(work.indexOf("Logbook")).toBe(work.indexOf("Sell") + 1);
   });
 
   it("Exit admin returns to the resident area", async () => {
@@ -322,7 +322,7 @@ describe("personal admin menu", () => {
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "Users" });
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    for (const name of ["Issue a permit", "Live activity", "Permits & applications", "Messages", "Accounting", "Users", "Vessels"]) {
+    for (const name of ["Issue a permit", "Logbook", "Permits & applications", "Messages", "Accounting", "Users", "Vessels"]) {
       within(menu).getByRole("button", { name: `Move ${name}` }).focus();
       await user.keyboard("{End}");
     }
@@ -349,7 +349,7 @@ describe("personal admin menu", () => {
     await within(menu).findByRole("link", { name: "Inventory" });
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Setup");
     expect(within(within(menu).getByRole("region", { name: "Setup" })).getAllByRole("link")[0]).toHaveTextContent("Inventory");
-    expect(within(within(menu).getByRole("region", { name: "Work" })).getAllByRole("link")[0]).toHaveTextContent("Live activity");
+    expect(within(within(menu).getByRole("region", { name: "Work" })).getAllByRole("link")[0]).toHaveTextContent("Logbook");
   });
 
   it("preserves hidden links and sections without granting navigation access", async () => {
