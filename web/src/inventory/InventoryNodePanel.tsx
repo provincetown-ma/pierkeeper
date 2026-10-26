@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import type { InventoryNode, InventoryTree } from "@harbor/core";
 import { api } from "../auth/csrf";
@@ -46,9 +46,15 @@ export function InventoryNodePanel({
   const [values, setValues] = useState<Record<string, unknown>>(node.traits ?? {});
   const [busy, setBusy] = useState(false);
 
-  // A different node, or fresh data from the server, resets the form.
+  // A different node, or fresh data from the server, resets the form. Not on mount: the state
+  // starts from these values already, and React 19 may run a mount effect after the person
+  // has started typing, which put the old value back ("town-beach" + "taken").
   const { clearAll } = fe;
+  const seedKey = JSON.stringify([node.id, node.name, nodeCode, nodeSlug, savedTraits]);
+  const seeded = useRef(seedKey);
   useEffect(() => {
+    if (seeded.current === seedKey) return;
+    seeded.current = seedKey;
     setSaved({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits });
     setName(node.name);
     setCode(nodeCode);
@@ -57,7 +63,7 @@ export function InventoryNodePanel({
     clearAll();
     // savedTraits stands for node.traits.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [node.id, node.name, nodeCode, nodeSlug, savedTraits]);
+  }, [seedKey]);
 
   const traits = traitsForSave(defs, values, node.traits ?? {});
   const nameDirty = name.trim() !== saved.name;
