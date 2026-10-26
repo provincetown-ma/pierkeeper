@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
-	"github.com/stripe/stripe-go/v86"
+	"github.com/stripe/stripe-go/v87"
 )
 
 var stripeV2NotificationParser = stripe.NewClient("")

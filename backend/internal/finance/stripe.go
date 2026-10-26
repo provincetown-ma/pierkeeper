@@ -6,7 +6,7 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/stripe/stripe-go/v86"
+	"github.com/stripe/stripe-go/v87"
 )
 
 // StripeProvider is the real PaymentProvider. Connected-account lifecycle uses
@@ -391,6 +391,11 @@ func normalizeCapabilityStatus(status string) string {
 	switch status {
 	case CapabilityActive, CapabilityPending, CapabilityRestricted, CapabilityUnsupported:
 		return status
+	case "rejected":
+		// API 2026-09-30.endive: Stripe (or the platform) refused the capability for good.
+		// Stored as restricted, so it fails closed and the Finances page says to contact
+		// Stripe, instead of "checking" forever as an unknown state would.
+		return CapabilityRestricted
 	default:
 		return CapabilityUnknown
 	}

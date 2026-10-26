@@ -7,7 +7,7 @@ import (
 )
 
 // stripeExcludableMethods are the values Stripe accepts in a Checkout Session's
-// excluded_payment_method_types (API 2026-08-26.dahlia). "link" is deliberately absent:
+// excluded_payment_method_types (API 2026-09-30.endive). "link" is deliberately absent:
 // Stripe rejects it there.
 var stripeExcludableMethods = map[string]bool{
 	"acss_debit": true, "affirm": true, "afterpay_clearpay": true, "alipay": true, "alma": true,
@@ -99,3 +99,16 @@ func TestCheckoutRequestBankVerification(t *testing.T) {
 }
 
 func uuidFrom(b byte) uuid.UUID { return uuid.UUID{b} }
+
+// API 2026-09-30.endive adds a "rejected" capability state; it fails closed as restricted.
+func TestNormalizeCapabilityStatusRejected(t *testing.T) {
+	for in, want := range map[string]string{
+		"active": CapabilityActive, "pending": CapabilityPending, "restricted": CapabilityRestricted,
+		"unsupported": CapabilityUnsupported, "rejected": CapabilityRestricted, "": CapabilityUnknown,
+		"something_new": CapabilityUnknown,
+	} {
+		if got := normalizeCapabilityStatus(in); got != want {
+			t.Errorf("normalizeCapabilityStatus(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

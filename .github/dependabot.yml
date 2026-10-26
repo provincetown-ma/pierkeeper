@@ -14,8 +14,8 @@ updates:
     # makes Railway skip the production deploy. Update it with `go get -u ./...` instead.
     ignore:
       - dependency-name: github.com/alexedwards/scs/postgresstore
-      # stripe-go v87 is the API version move above; it is a new module path, so a major
-      # update would be a new import, not a bump. Listed here for clarity.
+      # A stripe-go major is a Stripe API version move (a new module path): done by hand,
+      # with the changelog read first (AGENTS.md, Toolchain versions).
       - dependency-name: github.com/stripe/stripe-go/*
         update-types: ["version-update:semver-major"]
     groups:
@@ -28,8 +28,8 @@ updates:
     open-pull-requests-limit: 5
     labels: [dependencies]
     ignore:
-      # Stripe.js 10 / react-stripe-js 7 move to API version 2026-09-30.endive. They move
-      # together with stripe-go v87 and new webhook destinations at endive (AGENTS.md, Finance).
+      # A Stripe.js / react-stripe-js major is a Stripe API version move. It moves together
+      # with the stripe-go major, by hand (AGENTS.md, Toolchain versions).
       - dependency-name: "@stripe/stripe-js"
         update-types: ["version-update:semver-major"]
       - dependency-name: "@stripe/react-stripe-js"

@@ -1062,12 +1062,20 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   that repository name too (Dependabot changes only the `FROM` line).
 - **Dependabot** opens pull requests into staging; they are exempt from the PR hygiene issue
   and size rules. `.github/dependabot.yml` skips, with the reason beside each: the Stripe
-  majors (the API version move), MSW 3 (upstream bug), and `scs/postgresstore` (Dependabot
+  majors (each one is an API version move, reviewed by hand; endive was done on 2026-10-26), MSW 3 (upstream bug), and `scs/postgresstore` (Dependabot
   misreads it). A failed Dependabot job is a check on the master commit, and a failed check
   makes Railway skip the production deploy, so a Dependabot failure is fixed at its cause.
   **Dependabot reads `.github/dependabot.yml` from the default branch (`master`)**, so a new
   ignore rule works only after it is promoted. Until then a job can still fail on the staging
   head; promote a later commit that has no failed check (found 2026-10-26).
+- **Stripe at API `2026-09-30.endive`** (2026-10-26): stripe-go v87, `@stripe/stripe-js` 10,
+  `@stripe/react-stripe-js` 7. No code change was needed: we never used `payment_method_types`
+  (removed in endive) and Checkout still narrows with `excluded_payment_method_types`. The
+  new Accounts v2 capability state `rejected` is stored as `restricted`
+  (`normalizeCapabilityStatus`): it fails closed and the Finances page says to contact
+  Stripe. endive's `allowed_payment_method_types` (an allowlist) could replace the open
+  denylist; that is a separate change, to be checked on staging first for Link and the
+  municipality's own payment method settings.
 - **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 
@@ -4021,7 +4029,7 @@ Cart/instant purchase and reports remain future work.
   (`CreateAccount`/`RequestBankPayments`/`CreateAccountSession`/`GetAccount`/`CreateCheckoutSession`/
   `RetrieveCheckoutSession`/
   `ExpireCheckoutSession`/`CreateRefund`). Implementations: `StripeProvider`
-  (stripe-go v86.4.2 through `stripe.NewClient`; API `2026-08-26.dahlia`; Accounts v2 plus Account Sessions/Checkout/
+  (stripe-go v87.0.0 through `stripe.NewClient`; API `2026-09-30.endive` since 2026-10-26; Accounts v2 plus Account Sessions/Checkout/
   Refunds v1) and **`FakeProvider`** — automated flows use the fake; provider contract
   tests target an in-process HTTP server, never Stripe.
 - **Connect onboarding (the passthrough money flow — decision: direct charges, municipality
@@ -4215,7 +4223,7 @@ Slice 3b (cart, instant-purchase types,
 
 - **`PaymentProvider` grew three methods** — `CreateCheckoutSession`,
   `ExpireCheckoutSession`, `CreateRefund` — implemented by `StripeProvider` (stripe-go
-  v86 `V1CheckoutSessions.Create/Expire` and `V1Refunds.Create`; every call carries ctx,
+  v87 `V1CheckoutSessions.Create/Expire` and `V1Refunds.Create`; every call carries ctx,
   sets `params.SetStripeAccount(acct)`, and Session creation sets a durable local-attempt
   idempotency key) and by
   `FakeProvider`, which records sessions/refunds so **every automated test drives the full
@@ -5554,7 +5562,13 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `sk_test_…` was rolled on 2026-10-25 and nothing uses it). The v1 payments destination
   is pinned to API version `2026-08-26.dahlia` in both environments (an endpoint's version
   cannot change, so staging's was recreated), and both environments' destinations listen
-  to the same events;
+  to the same events. The code calls the API at `2026-09-30.endive` (stripe-go v87, Stripe.js
+  10) since 2026-10-26, and the destinations stay at dahlia on purpose: the v1 handler
+  verifies with `IgnoreAPIVersionMismatch` and reads only fields that are the same in both
+  versions (session id, payment status, amount, currency, metadata, refund objects), so no
+  Dashboard change was needed. To move a destination later, create a second one at the new
+  version on the same URL, switch `STRIPE_WEBHOOK_SECRET`, then delete the old one (the
+  rotation runbook; duplicates are safe);
   `STRIPE_PUBLISHABLE_KEY` is the matching platform sandbox `pk_test_…`;
   `STRIPE_WEBHOOK_SECRET` is from the dedicated v1 Connected-accounts destination pointed
   at `https://staging.harbormaster.boats/api/v1/webhooks/stripe`, while
