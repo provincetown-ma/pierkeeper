@@ -37,6 +37,9 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 	event, err := webhook.ConstructEventWithOptions(payload, r.Header.Get("Stripe-Signature"),
 		s.stripeWebhookSecret, webhook.ConstructEventOptions{IgnoreAPIVersionMismatch: true})
 	if err != nil {
+		// The cause says whether the secret is wrong (no valid signature), the delivery is
+		// stale, or the body did not parse. It never contains the secret.
+		log.Printf("stripe webhook: refused: %v", err)
 		http.Error(w, "bad signature", http.StatusUnauthorized)
 		return
 	}

@@ -29,6 +29,7 @@ func (s *Server) handleStripeV2Webhook(w http.ResponseWriter, r *http.Request) {
 		payload, r.Header.Get("Stripe-Signature"), s.stripeV2WebhookSecret,
 	)
 	if err != nil {
+		log.Printf("stripe v2 webhook: refused: %v", err)
 		http.Error(w, "bad signature", http.StatusUnauthorized)
 		return
 	}
