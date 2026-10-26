@@ -32,8 +32,8 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 			want := map[string]string{
 				"adaptive_pricing[enabled]":                     "false",
 				"mode":                                          "payment",
-				"excluded_payment_method_types[0]":              "us_bank_account",
-				"excluded_payment_method_types[1]":              "pay_by_bank",
+				"allowed_payment_method_types[0]":               "card",
+				"allowed_payment_method_types[1]":               "link",
 				"line_items[0][quantity]":                       "1",
 				"line_items[0][price_data][currency]":           "usd",
 				"line_items[0][price_data][unit_amount]":        "1250",
@@ -45,16 +45,18 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 				"customer_email":                                "boater@example.test",
 				"metadata[invoice_id]":                          "invoice-123",
 			}
-			// Stripe forbids the payment_method_types allowlist: it disables dynamic
-			// payment methods. We must never send it.
-			if got := r.Form.Get("payment_method_types[0]"); got != "" {
-				t.Errorf("payment_method_types must never be sent, got %q", got)
+			// API 2026-09-30.endive removed payment_method_types (400) and we narrow with
+			// the allowlist, never the old open denylist.
+			for _, gone := range []string{"payment_method_types[0]", "excluded_payment_method_types[0]"} {
+				if got := r.Form.Get(gone); got != "" {
+					t.Errorf("%s must never be sent, got %q", gone, got)
+				}
 			}
 			if r.Header.Get("Idempotency-Key") == "checkout-attempt-bank" {
 				// A bank session asks for instant verification only (no microdeposits).
 				want = map[string]string{
 					"payment_method_options[us_bank_account][verification_method]": "instant",
-					"excluded_payment_method_types[0]":                             "card",
+					"allowed_payment_method_types[0]":                              "us_bank_account",
 				}
 			} else if got := r.Form.Get("payment_method_options[us_bank_account][verification_method]"); got != "" {
 				t.Errorf("a card session sends no bank verification, got %q", got)
@@ -99,14 +101,14 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 	})
 
 	session, err := provider.CreateCheckoutSession(context.Background(), CheckoutRequest{
-		AccountID:                  accountID,
-		Lines:                      []CheckoutLine{{Description: "Annual mooring permit", AmountCents: 1250}},
-		ExcludedPaymentMethodTypes: []string{"us_bank_account", "pay_by_bank"},
-		IdempotencyKey:             "checkout-attempt-123",
-		SuccessURL:                 "https://town.test/checkout/success",
-		CancelURL:                  "https://town.test/checkout/cancel",
-		Email:                      "boater@example.test",
-		Metadata:                   map[string]string{"invoice_id": "invoice-123"},
+		AccountID:                 accountID,
+		Lines:                     []CheckoutLine{{Description: "Annual mooring permit", AmountCents: 1250}},
+		AllowedPaymentMethodTypes: allowedMethodsFor(MethodCard),
+		IdempotencyKey:            "checkout-attempt-123",
+		SuccessURL:                "https://town.test/checkout/success",
+		CancelURL:                 "https://town.test/checkout/cancel",
+		Email:                     "boater@example.test",
+		Metadata:                  map[string]string{"invoice_id": "invoice-123"},
 	})
 	if err != nil {
 		t.Fatalf("CreateCheckoutSession: %v", err)
@@ -115,12 +117,12 @@ func TestStripeV1CheckoutAndRefundContracts(t *testing.T) {
 		t.Fatalf("created session = %+v", session)
 	}
 	if _, err := provider.CreateCheckoutSession(context.Background(), CheckoutRequest{
-		AccountID:                  accountID,
-		Lines:                      []CheckoutLine{{Description: "Annual mooring permit", AmountCents: 1250}},
-		ExcludedPaymentMethodTypes: excludedMethodsFor(MethodBank),
-		BankVerificationMethod:     bankVerificationFor(MethodBank),
-		IdempotencyKey:             "checkout-attempt-bank",
-		SuccessURL:                 "https://town.test/checkout/success",
+		AccountID:                 accountID,
+		Lines:                     []CheckoutLine{{Description: "Annual mooring permit", AmountCents: 1250}},
+		AllowedPaymentMethodTypes: allowedMethodsFor(MethodBank),
+		BankVerificationMethod:    bankVerificationFor(MethodBank),
+		IdempotencyKey:            "checkout-attempt-bank",
+		SuccessURL:                "https://town.test/checkout/success",
 	}); err != nil {
 		t.Fatalf("CreateCheckoutSession (bank): %v", err)
 	}

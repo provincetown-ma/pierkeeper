@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -206,22 +207,10 @@ func TestCheckoutE2E(t *testing.T) {
 	if len(sess.Lines) != 1 || sess.Lines[0].AmountCents != 35000 {
 		t.Fatalf("absorb mode should mirror the invoice lines with no fee: %+v", sess.Lines)
 	}
-	// Never the forbidden allowlist; delayed-settlement and non-card-cost methods are
-	// excluded instead, so the ledger only ever sees an immediately-paid session.
-	if len(sess.ExcludedPaymentMethodTypes) == 0 {
-		t.Fatal("Checkout must exclude delayed-settlement methods")
-	}
-	excluded := map[string]bool{}
-	for _, m := range sess.ExcludedPaymentMethodTypes {
-		excluded[m] = true
-	}
-	for _, m := range []string{"us_bank_account", "pay_by_bank", "klarna", "paypal"} {
-		if !excluded[m] {
-			t.Fatalf("%s must be excluded from Checkout: %+v", m, sess.ExcludedPaymentMethodTypes)
-		}
-	}
-	if excluded["link"] {
-		t.Fatal("link is not an excludable payment method type — Stripe rejects it")
+	// A card session offers card and Link only (allowed_payment_method_types), so the
+	// ledger only ever sees an immediately paid session at a card-priced fee.
+	if !slices.Equal(sess.AllowedPaymentMethodTypes, []string{"card", "link"}) {
+		t.Fatalf("a card session allows card and link only: %+v", sess.AllowedPaymentMethodTypes)
 	}
 	if sess.Metadata["invoiceId"] != inv1.ID {
 		t.Fatalf("session metadata must carry the invoice id: %+v", sess.Metadata)
@@ -1380,12 +1369,8 @@ func TestCheckoutE2E(t *testing.T) {
 		t.Fatalf("the replaced card attempt must be failed: %q %v", capStatus, err)
 	}
 	bankSess := e.fakeStripe.Session(bankStart.SessionId)
-	bankExcluded := map[string]bool{}
-	for _, m := range bankSess.ExcludedPaymentMethodTypes {
-		bankExcluded[m] = true
-	}
-	if !bankExcluded["card"] || bankExcluded["us_bank_account"] || bankExcluded["link"] || !bankExcluded["klarna"] {
-		t.Fatalf("a bank session excludes card and every other method, never the bank: %+v", bankSess.ExcludedPaymentMethodTypes)
+	if !slices.Equal(bankSess.AllowedPaymentMethodTypes, []string{"us_bank_account"}) {
+		t.Fatalf("a bank session allows the bank only: %+v", bankSess.AllowedPaymentMethodTypes)
 	}
 	var bankMethod, bankChannel string
 	var bankAmount int
@@ -1471,8 +1456,8 @@ func TestCheckoutE2E(t *testing.T) {
 		if last := rs.Lines[len(rs.Lines)-1]; last.Description != "Bank processing fee" || last.AmountCents != fee {
 			t.Fatalf("resumed bank fee line (amount %d): %+v", amount, rs.Lines)
 		}
-		if !(map[string]bool{"card": true})[rs.ExcludedPaymentMethodTypes[0]] {
-			t.Fatalf("resumed bank session excludes card first: %+v", rs.ExcludedPaymentMethodTypes)
+		if !slices.Equal(rs.AllowedPaymentMethodTypes, []string{"us_bank_account"}) {
+			t.Fatalf("resumed bank session allows the bank only: %+v", rs.AllowedPaymentMethodTypes)
 		}
 		if r := holderM.post("/api/v1/checkout/cancel", obj("invoiceId", invM.ID)); r.StatusCode != http.StatusNoContent {
 			t.Fatalf("cancel resumed attempt: %d", r.StatusCode)

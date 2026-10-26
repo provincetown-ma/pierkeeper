@@ -73,13 +73,12 @@ type CheckoutLine struct {
 type CheckoutRequest struct {
 	AccountID string // the municipality's connected account (direct charge)
 	Lines     []CheckoutLine
-	// ExcludedPaymentMethodTypes narrows the payer's options WITHOUT the forbidden
-	// payment_method_types allowlist (Stripe requires dynamic payment methods so the
-	// Dashboard stays authoritative). It is a denylist, so newly enabled methods appear
-	// by default. The payer picks card or bank BEFORE the session opens, and the fee line
-	// is priced for that method, so the session excludes every other method (see
-	// excludedMethodsFor). Link cannot be excluded.
-	ExcludedPaymentMethodTypes []string
+	// AllowedPaymentMethodTypes is the closed list of methods the session may offer
+	// (allowed_payment_method_types, API 2026-09-30.endive). The payer picks card or bank
+	// BEFORE the session opens, and the fee line is priced for that method, so the session
+	// offers that method only (see allowedMethodsFor). A method a municipality turns on in
+	// its own Stripe Dashboard can never appear here with a fee priced for another one.
+	AllowedPaymentMethodTypes []string
 	// BankVerificationMethod is payment_method_options.us_bank_account.verification_method.
 	// "instant" on a bank session, so no payer completes Checkout on an account verified
 	// only later by microdeposits. Empty sends nothing.

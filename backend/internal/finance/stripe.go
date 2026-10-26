@@ -191,13 +191,13 @@ func (p *StripeProvider) CreateCheckoutSession(ctx context.Context, req Checkout
 		})
 	}
 	params := &stripe.CheckoutSessionCreateParams{
-		Mode:                       stripe.String(string(stripe.CheckoutSessionModePayment)),
-		IntegrationIdentifier:      stripe.String(checkoutIntegrationIdentifier),
-		AdaptivePricing:            &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: new(false)},
-		LineItems:                  items,
-		ExcludedPaymentMethodTypes: stripe.StringSlice(req.ExcludedPaymentMethodTypes),
-		UIMode:                     stripe.String(string(stripe.CheckoutSessionUIModeElements)),
-		ReturnURL:                  stripe.String(req.SuccessURL),
+		Mode:                      stripe.String(string(stripe.CheckoutSessionModePayment)),
+		IntegrationIdentifier:     stripe.String(checkoutIntegrationIdentifier),
+		AdaptivePricing:           &stripe.CheckoutSessionCreateAdaptivePricingParams{Enabled: new(false)},
+		LineItems:                 items,
+		AllowedPaymentMethodTypes: stripe.StringSlice(req.AllowedPaymentMethodTypes),
+		UIMode:                    stripe.String(string(stripe.CheckoutSessionUIModeElements)),
+		ReturnURL:                 stripe.String(req.SuccessURL),
 	}
 	params.SetIdempotencyKey(req.IdempotencyKey)
 	if req.BankVerificationMethod != "" {

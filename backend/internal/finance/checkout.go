@@ -255,7 +255,7 @@ func (s *Service) accountID(ctx context.Context, tid uuid.UUID) (string, error) 
 // 404, never a hint that it exists.
 //
 // method is card (the default when empty) or us_bank_account. The session offers that
-// method only (excludedMethodsFor), and the fee the payer covers is priced for it by
+// method only (allowedMethodsFor), and the fee the payer covers is priced for it by
 // PayerFeeCents. When that fee is above zero, a convenience_fee charge is raised on the
 // same invoice so the invoice always states what is actually being charged. A different
 // method or amount than the open attempt expires that attempt and starts again. Repeated
@@ -572,48 +572,25 @@ func checkoutLines(rows []gen.ListOwedChargesForInvoiceRow) ([]CheckoutLine, int
 	return lines, total
 }
 
-// nonCardCheckoutMethods are the payment methods this integration excludes from every
-// Checkout Session. Stripe forbids the payment_method_types allowlist (it disables
-// dynamic payment methods and takes the Dashboard out of the loop), so we narrow with the
-// sanctioned excluded_payment_method_types denylist instead. Two reasons a method is here:
+// allowedMethodsFor is the closed list of payment methods a session of the chosen method
+// may offer (allowed_payment_method_types, API 2026-09-30.endive). It replaced an open
+// denylist (excluded_payment_method_types), which let any method a municipality turned on
+// in its own Stripe Dashboard appear in our sessions. A method must stay out for two
+// reasons:
 //
-//  1. Delayed settlement. SettleCheckout only credits the ledger on payment_status=paid.
-//     ACH and pay-by-bank complete as "processing", so the payer would be told nothing is
-//     owed while the invoice stayed open — or the reverse.
-//  2. Cost. In pass-through mode the convenience-fee line is priced at the card rate and
-//     fixed at session creation, before the payer picks a method, so a method that costs
-//     the municipality materially more or less than a card would make that line a lie.
+//  1. Settlement. The ledger handles card (paid at once) and bank (processing, then
+//     cleared or returned). Another delayed method would leave the ledger wrong.
+//  2. Cost. The fee line is priced for the chosen method before the session opens, so a
+//     method that costs the municipality more or less would make that line a lie.
 //
-// Every value is validated against the excluded_payment_method_types enum. "link" is NOT
-// excludable (Stripe rejects it) and needs no exclusion: it settles like the card behind it.
-// Enabling any other method in the Stripe Dashboard requires revisiting the fee model first
-// — see the per-method fee slice in the finance spec.
-//
-// This is the list for a CARD session. A bank session uses excludedMethodsFor(MethodBank).
-var nonCardCheckoutMethods = []string{
-	"us_bank_account", "pay_by_bank", "crypto", // delayed settlement
-	"klarna", "affirm", "afterpay_clearpay", "zip", "sunbit", // BNPL
-	"cashapp", "amazon_pay", "paypal", // wallets
-}
-
-// excludedMethodsFor is the denylist for a session of the chosen method, so the session
-// offers that method only. Card: nonCardCheckoutMethods. Bank: "card" plus every entry of
-// that list except us_bank_account.
-//
-// Link cannot be excluded (Stripe rejects "link" in this list), so Link can still appear
-// on a bank session. Settlement records what actually paid; a Link payment settles as
-// paid at once, like a card.
-func excludedMethodsFor(method string) []string {
-	if method != MethodBank {
-		return nonCardCheckoutMethods
+// Card: "card" and "link" (Link pays with a saved card and settles like one). Bank:
+// "us_bank_account" only. Checked against staging's connected account on 2026-10-26: Stripe
+// offered exactly these lists.
+func allowedMethodsFor(method string) []string {
+	if method == MethodBank {
+		return []string{MethodBank}
 	}
-	out := []string{"card"}
-	for _, m := range nonCardCheckoutMethods {
-		if m != MethodBank {
-			out = append(out, m)
-		}
-	}
-	return out
+	return []string{MethodCard, "link"}
 }
 
 // bankVerificationFor is the bank-account verification a session of the chosen method asks
@@ -631,7 +608,7 @@ func bankVerificationFor(method string) string {
 
 func checkoutRequest(accountID string, paymentID, invoiceID uuid.UUID, method string, lines []CheckoutLine, successURL, cancelURL, email string) CheckoutRequest {
 	return CheckoutRequest{
-		AccountID: accountID, Lines: lines, ExcludedPaymentMethodTypes: excludedMethodsFor(method),
+		AccountID: accountID, Lines: lines, AllowedPaymentMethodTypes: allowedMethodsFor(method),
 		BankVerificationMethod: bankVerificationFor(method),
 		IdempotencyKey:         "hm-checkout-session:" + paymentID.String(),
 		SuccessURL:             successURL, CancelURL: cancelURL, Email: email,

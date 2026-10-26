@@ -1069,13 +1069,16 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   ignore rule works only after it is promoted. Until then a job can still fail on the staging
   head; promote a later commit that has no failed check (found 2026-10-26).
 - **Stripe at API `2026-09-30.endive`** (2026-10-26): stripe-go v87, `@stripe/stripe-js` 10,
-  `@stripe/react-stripe-js` 7. No code change was needed: we never used `payment_method_types`
-  (removed in endive) and Checkout still narrows with `excluded_payment_method_types`. The
-  new Accounts v2 capability state `rejected` is stored as `restricted`
-  (`normalizeCapabilityStatus`): it fails closed and the Finances page says to contact
-  Stripe. endive's `allowed_payment_method_types` (an allowlist) could replace the open
-  denylist; that is a separate change, to be checked on staging first for Link and the
-  municipality's own payment method settings.
+  `@stripe/react-stripe-js` 7. We never used `payment_method_types` (removed in endive).
+  Checkout now narrows with endive's **`allowed_payment_method_types`** (a closed list,
+  `allowedMethodsFor`: card → `card`, `link`; bank → `us_bank_account`) instead of the open
+  `excluded_payment_method_types` denylist. A live check on staging's connected account
+  (2026-10-26) showed Stripe offering exactly those lists with both forms. The new Accounts
+  v2 capability state `rejected` is stored as `restricted` (`normalizeCapabilityStatus`): it
+  fails closed and the Finances page says to contact Stripe. A checkout attempt that was
+  started before this deploy and whose Stripe response was lost cannot be resumed (its
+  idempotency key now carries a different request); its session expires within 24 hours,
+  and the expiry webhook fails the attempt through `metadata.paymentId`.
 - **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 
@@ -4294,10 +4297,9 @@ Slice 3b (cart, instant-purchase types,
   reads "Card processing fee" or "Bank processing fee" (`feeDescription(method)`), and the
   attempt stores the method in `payments.method` (`card`/`us_bank_account`;
   `finance.MethodBank` is the Stripe name `us_bank_account`). **The session offers the chosen
-  method only** — `excludedMethodsFor(method)`: card → `nonCardCheckoutMethods`; bank →
-  `card` plus that list without `us_bank_account`. **`link` cannot be excluded** (Stripe
-  rejects it), so Link can still appear on a bank session; settlement records what actually
-  paid. **A different METHOD than the open attempt is a change, like a different amount:**
+  method only** — `allowedMethodsFor(method)` → `allowed_payment_method_types` (API
+  2026-09-30.endive): card → `card`, `link`; bank → `us_bank_account`. Settlement still
+  records what actually paid. **A different METHOD than the open attempt is a change, like a different amount:**
   the new request is checked first (availability, amount, fee GL), then the old session is
   expired and failed (its fee voided) and a new one opens. **Resume rebuilds the identical
   request** for both methods and both whole and part amounts: the part-payment fee line uses
@@ -4324,8 +4326,8 @@ Slice 3b (cart, instant-purchase types,
     from the STORED method, so a resume rebuilds the identical request). Stripe's default
     falls back to microdeposits; that payer completes Checkout `unpaid` with the intent in
     `requires_action` and nothing authorized, which settlement would count as paid. When a
-    bank attempt settles with a non-bank method (Link, which cannot be excluded), the server
-    logs one line (`a bank attempt was paid by "link"`).
+    bank attempt settles with a non-bank method (no longer possible with the allowlist, but
+    kept as a guard), the server logs one line (`a bank attempt was paid by "link"`).
   - **Cleared:** a `paid` event (`async_payment_succeeded`) on a processing payment →
     **`MarkPaymentCleared`** (guarded `status='processing'`, sets `succeeded_at`); the ledger
     does not change (`clearBankPaymentTx` still checks the intent + amount). If the success
@@ -4450,21 +4452,16 @@ Slice 3b (cart, instant-purchase types,
   identified refund objects; it never invents successful coverage. Each
   resolves the tenant from `event.Account` via the non-RLS `GetTenantForStripeAccount`
   (its first consumer); unknown account/session → 200 ack, account-lookup or persistence
-  failure → 500 so Stripe retries. Checkout **never sends the forbidden
-  `payment_method_types` allowlist** (it disables dynamic payment methods and takes the
-  Stripe Dashboard out of the loop). It narrows with the sanctioned
-  **`excluded_payment_method_types`** denylist instead — `excludedMethodsFor(method)` in
-  `internal/finance/checkout.go` (a card session uses `nonCardCheckoutMethods`; a bank session
-  swaps `us_bank_account` for `card`), every value validated against the API enum — excluding
-  methods that are (1) **delayed-settlement** (`pay_by_bank`, `crypto`; `us_bank_account` is offered only on a bank session, which has its own lifecycle:
-  `SettleCheckout` only credits the ledger on `payment_status=paid`, so a "processing" ACH
-  would leave the payer believing a still-open invoice was settled) or (2) **materially
-  different in cost** (BNPL + wallets: in pass-through mode the convenience-fee line is
-  priced at the card rate and frozen at session creation, *before* the payer picks a
-  method, so another method would make that line a lie). **`link` is NOT excludable**
-  (Stripe rejects it) and needs none — it settles like the card behind it. Because a
-  denylist is open-ended, **enabling any other payment method in a municipality's Stripe
-  Dashboard requires revisiting the fee model first** (see the per-method fee slice).
+  failure → 500 so Stripe retries. Checkout never sends `payment_method_types`
+  (removed in API 2026-09-30.endive: a 400). It names the methods a session may offer with
+  endive's **`allowed_payment_method_types`** — `allowedMethodsFor(method)` in
+  `internal/finance/checkout.go`: a card session allows `card` and `link` (Link pays with a
+  saved card and settles like one), a bank session allows `us_bank_account` only. Every other
+  method stays out because of (1) **settlement** (the ledger knows card and bank only; another
+  delayed method would leave it wrong) and (2) **cost** (the fee line is priced for the chosen
+  method before the session opens). The list is CLOSED: a method a municipality turns on in
+  its own Stripe Dashboard never appears in our sessions. (Before endive this was an open
+  `excluded_payment_method_types` denylist, which a new Dashboard method slipped past.)
   A card attempt's unpaid completion remains pending. Every Session carries a stable
   **`integration_identifier`** (`harbor-invoice-…`, required on API 2026-03-25.dahlia+)
   so the Stripe Dashboard can group this integration's sessions; the 8-letter suffix is
@@ -5839,15 +5836,15 @@ environment that name is the PR's own database.
     (slice 2) and online invoice Checkout + whole-payment refunds (slice 3a) are also done.**
     Remaining per `docs/superpowers/specs/2026-09-17-finance-stripe-design.md`: cart +
     instant purchase/auto-grant (slice 3b), and fuller reports (slice 4; the first two — money earned and money owed — are built, see "Accounting reports"). **Plus a per-method
-    payment slice** (not yet specced): today every Checkout Session excludes ACH/BNPL/
-    wallets (see `nonCardCheckoutMethods`) because the ledger settles only on
+    payment slice** (not yet specced): before bank payments, every Checkout Session excluded ACH/BNPL/
+    wallets because the ledger settles only on
     `payment_status=paid` and the pass-through fee is frozen at the card rate before the
     payer chooses. Accepting them needs (a) a **settlement channel discriminator** — **done**
     (migration 0071, `payments.channel`; see "Online invoice payment"); (b) **per-method fee configuration**
     on `finance_settings` (ACH is a different rate and is usually capped); (c) a payer-facing
-    **method chooser in our invoice UI** (Stripe has no allowlist on Checkout Sessions —
-    only `excluded_payment_method_types` or a `payment_method_configuration` — and no hook
-    to reprice a fee line after the payer picks); and (d) **delayed-settlement handling**
+    **method chooser in our invoice UI** (Stripe had no allowlist on Checkout Sessions until
+    API endive added `allowed_payment_method_types`, and has no hook to reprice a fee line
+    after the payer picks); and (d) **delayed-settlement handling**
     (`checkout.session.async_payment_succeeded`, a "processing" invoice state). Stripe's own
     `automatic_surcharge` is a private preview needing a third-party provider app, so it is
     not a shortcut here. The spec for that work is
