@@ -11,9 +11,20 @@ test("the health check passes, with the database and PostGIS", async ({ request 
 
 test("the harbor map opens", async ({ page, errors }) => {
   void errors;
+  // MapLibre reports a worker that does not load on the console, not as a page error, and the
+  // canvas still shows: the layers never draw. That passed this test once (MapLibre 6).
+  const workerErrors: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && /worker/i.test(m.text())) workerErrors.push(m.text());
+  });
+  const worker = page.waitForResponse((r) => /maplibre-gl-worker[^/]*\.mjs/.test(r.url()));
   await page.goto("/");
   await waitForTitle(page, "Harbor map");
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  const res = await worker;
+  expect(res.status()).toBe(200);
+  expect(res.headers()["content-type"]).toMatch(/javascript/);
+  expect(workerErrors, "MapLibre worker errors").toEqual([]);
 });
 
 test("the apply page lists the permits", async ({ page, errors }) => {

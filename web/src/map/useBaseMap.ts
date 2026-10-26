@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import * as maplibregl from "maplibre-gl";
+// MapLibre 6 loads its worker from "./maplibre-gl-worker.mjs" next to its own module. Vite
+// bundles that module into our index file, so the worker file is not there: the server sent
+// the app's HTML page, and every map drew no layers ("Worker failed to load"). The `?url`
+// import makes Vite emit the worker as its own asset and gives its real URL.
+import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { osmStyle, addBaseMapSelector } from "./basemap";
 import type { StartView } from "./startView";
+
+maplibregl.setWorkerUrl(workerUrl);
 
 // useBaseMap is the ONLY place that creates a MapLibre map (a guard test, map/oneMap.test.ts,
 // fails on any other `new maplibregl.Map`). It creates the map ONCE, the first time `start` is

@@ -35,4 +35,16 @@ func TestServesIndexAndFallback(t *testing.T) {
 	if strings.Contains(rr3.Body.String(), `id="root"`) {
 		t.Fatal("missing font range returned the SPA index.html instead of 404")
 	}
+
+	// A missing build asset MUST be a real 404 too. MapLibre 6 once loaded its worker from
+	// /assets/maplibre-gl-worker.mjs, which the build did not write; the SPA HTML came back
+	// with a 200, and the browser refused it as a script with no clear error.
+	rr4 := httptest.NewRecorder()
+	h.ServeHTTP(rr4, httptest.NewRequest("GET", "/assets/maplibre-gl-worker.mjs", nil))
+	if rr4.Code != 404 {
+		t.Fatalf("missing asset: want 404, got %d", rr4.Code)
+	}
+	if strings.Contains(rr4.Body.String(), `id="root"`) {
+		t.Fatal("missing asset returned the SPA index.html instead of 404")
+	}
 }

@@ -64,7 +64,9 @@ func Handler(banner string) http.Handler {
 			// Self-hosted map font glyphs (/fonts/{stack}/{range}.pbf): a missing range MUST
 			// be a real 404 so MapLibre degrades gracefully (renders the glyphs it has) rather
 			// than receiving — and trying to parse — the SPA's index.html as a glyph PBF.
-			if strings.HasPrefix(r.URL.Path, "/fonts/") {
+			// A missing build asset (/assets/…) is a 404 for the same reason: the SPA HTML with
+			// a 200 hid a missing MapLibre worker file behind a vague MIME-type error.
+			if strings.HasPrefix(r.URL.Path, "/fonts/") || strings.HasPrefix(r.URL.Path, "/assets/") {
 				http.NotFound(w, r)
 				return
 			}

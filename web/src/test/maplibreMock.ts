@@ -186,6 +186,8 @@ export class FakeAttributionControl {
 }
 
 export const mapMock = {
+  // The worker URL given to setWorkerUrl (useBaseMap sets it once, when the module loads).
+  workerUrl: "",
   maps: [] as FakeMap[],
   markers: [] as FakeMarker[],
   popups: [] as FakePopup[],
@@ -208,6 +210,9 @@ const fake = {
   Popup: FakePopup,
   NavigationControl: FakeNavigationControl,
   AttributionControl: FakeAttributionControl,
+  setWorkerUrl(url: string) {
+    mapMock.workerUrl = url;
+  },
 };
 
 // The module shape vi.mock returns: the default export and the named classes.

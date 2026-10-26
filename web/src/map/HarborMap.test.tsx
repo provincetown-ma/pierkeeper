@@ -42,6 +42,12 @@ beforeEach(() => {
 });
 
 describe("HarborMap base maps", () => {
+  it("tells MapLibre where its worker file is", () => {
+    // MapLibre 6 otherwise looks for the worker next to its own module, which Vite bundles
+    // away: the server answered with the app's HTML and no map drew its layers.
+    expect(mapMock.workerUrl).toMatch(/maplibre-gl-worker.*\.mjs/);
+  });
+
   it("offers all five base maps on full, panel, thumb and location-only maps", () => {
     for (const size of ["full", "panel", "thumb"] as const) {
       const { unmount } = render(<HarborMap size={size} data={noSurvey} brand="#0f172a" />);
