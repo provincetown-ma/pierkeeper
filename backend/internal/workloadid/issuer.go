@@ -79,6 +79,16 @@ type Issuer struct {
 
 	mu        sync.Mutex
 	cur, prev *signingKey
+	onRotate  func()
+}
+
+// SetOnRotate sets a function that Start calls after each scheduled rotation publishes a new
+// key. The server uses it to make one exchange with the new key after its warm-up, because
+// Anthropic downloads the key list only when it sees a key id it does not know.
+func (i *Issuer) SetOnRotate(fn func()) {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	i.onRotate = fn
 }
 
 // New builds an issuer. url is the issuer URL, for example "https://harbormaster.boats/oidc":
@@ -109,6 +119,13 @@ func (i *Issuer) Start(ctx context.Context) error {
 				if err := i.Rotate(ctx); err != nil {
 					// The current key keeps signing; its public key is live for KeyLifetime.
 					slog.Error("workloadid: key rotation failed", "err", err)
+					continue
+				}
+				i.mu.Lock()
+				fn := i.onRotate
+				i.mu.Unlock()
+				if fn != nil {
+					fn()
 				}
 			}
 		}

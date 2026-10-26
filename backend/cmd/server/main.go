@@ -175,6 +175,12 @@ func main() {
 	reader, credential := insurance.ChooseReader(cfg.AnthropicModel, insurance.Federation(cfg.ClaudeFederation), identityToken, config.ClaudeAPIKeyConfigured(), "")
 	if reader != nil {
 		go func() { _ = insurance.WarmAfter(context.Background(), reader, warmDelay, credential) }()
+		if credential == insurance.CredentialFederation {
+			// After each new key, a fresh client exchanges once, so Anthropic learns the key
+			// before a certificate read needs it.
+			issuer.SetOnRotate(insurance.RewarmOnNewKey(context.Background(), cfg.AnthropicModel,
+				insurance.Federation(cfg.ClaudeFederation), identityToken, workloadid.Warmup+5*time.Second, ""))
+		}
 		slog.Info("insurance: Claude credential", "credential", credential, "issuer", issuer.URL())
 	}
 	if reader != nil {

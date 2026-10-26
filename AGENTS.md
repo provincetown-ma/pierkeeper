@@ -5054,9 +5054,17 @@ no workload identity token to a running service, so **the server is its own OIDC
 - **Rotation:** a new key every 12 hours (`RotateEvery`); a public key stays in the JWKS for
   48 hours (`KeyLifetime`). A new key signs only after it has been published for 75 s
   (`Warmup`; Anthropic caches the JWKS up to a minute); until then the previous key signs.
-  Right after a start there is no previous key, so the reader is warmed (`Warm`: list one
-  model) 80 s after start, and the log says "insurance: the Claude credential works
-  credential=federation", or names the error.
+  **Anthropic downloads the key list only when a token names a key id it does not know,
+  and it refuses that first exchange** (`jwks_unavailable` in the Console's Authentication
+  events; its fetch of the JWKS arrives about 3 s later). Found on staging on 2026-10-26:
+  the 75 s warm-up alone did not help, because Anthropic fetches nothing until a token
+  arrives. So `insurance.WarmAfter` makes one cheap call (`Warm`: list one model) 80 s after
+  start and **tries again** after a failure (4 tries, 20 s apart). After each scheduled
+  rotation the issuer calls its hook (`Issuer.SetOnRotate`), and
+  `insurance.RewarmOnNewKey` warms a FRESH reader (the old one holds a cached access token
+  and would not exchange), so Anthropic learns the new key before a certificate read needs
+  it. The log says "insurance: the Claude credential works credential=federation attempt=N",
+  or names the error.
 - **Configuration** (non-secret IDs from the Claude Console): `ANTHROPIC_FEDERATION_RULE_ID`,
   `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, optional
   `ANTHROPIC_WORKSPACE_ID` (`config.ClaudeFederation`). All set ⇒ federation; else the

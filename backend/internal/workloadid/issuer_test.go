@@ -10,11 +10,14 @@ import (
 	"errors"
 	"math/big"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 type fakeStore struct {
+	mu      sync.Mutex
 	keys    map[string][]byte
 	expires map[string]time.Time
 	now     func() time.Time
@@ -25,11 +28,15 @@ func newFakeStore(now func() time.Time) *fakeStore {
 }
 
 func (f *fakeStore) Publish(_ context.Context, kid string, jwk []byte, exp time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.keys[kid], f.expires[kid] = jwk, exp
 	return nil
 }
 
 func (f *fakeStore) Live(context.Context) ([][]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	var out [][]byte
 	for kid, k := range f.keys {
 		if f.expires[kid].After(f.now()) {
@@ -40,6 +47,8 @@ func (f *fakeStore) Live(context.Context) ([][]byte, error) {
 }
 
 func (f *fakeStore) Prune(context.Context) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for kid, exp := range f.expires {
 		if !exp.After(f.now()) {
 			delete(f.keys, kid)
@@ -291,6 +300,8 @@ func TestIssuerStartRotatesUntilTheContextEnds(t *testing.T) {
 	store := newFakeStore(time.Now)
 	i := New(store, "https://harbor.example/oidc")
 	i.every = 10 * time.Millisecond
+	var rotated atomic.Int32
+	i.SetOnRotate(func() { rotated.Add(1) })
 	ctx, cancel := context.WithCancel(context.Background())
 	if err := i.Start(ctx); err != nil {
 		t.Fatal(err)
@@ -298,7 +309,7 @@ func TestIssuerStartRotatesUntilTheContextEnds(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
 		set, _ := i.JWKS(context.Background())
-		if len(set["keys"].([]json.RawMessage)) >= 3 {
+		if len(set["keys"].([]json.RawMessage)) >= 3 && rotated.Load() >= 2 {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -307,4 +318,42 @@ func TestIssuerStartRotatesUntilTheContextEnds(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	cancel()
+}
+
+// failingPublish publishes the first key, then refuses every later one.
+type failingPublish struct {
+	*fakeStore
+	calls atomic.Int32
+}
+
+func (f *failingPublish) Publish(ctx context.Context, kid string, jwk []byte, exp time.Time) error {
+	if f.calls.Add(1) > 1 {
+		return errors.New("database down")
+	}
+	return f.fakeStore.Publish(ctx, kid, jwk, exp)
+}
+
+// A failed scheduled rotation keeps the current key and does not call the rotation hook,
+// because no new key was published.
+func TestIssuerFailedRotationSkipsTheHook(t *testing.T) {
+	store := &failingPublish{fakeStore: newFakeStore(time.Now)}
+	i := New(store, "https://harbor.example/oidc")
+	i.every = 5 * time.Millisecond
+	var rotated atomic.Int32
+	i.SetOnRotate(func() { rotated.Add(1) })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := i.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for store.calls.Load() < 3 {
+		if time.Now().After(deadline) {
+			t.Fatal("Start did not try to rotate")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if rotated.Load() != 0 {
+		t.Fatalf("the hook ran %d times after failed rotations", rotated.Load())
+	}
 }

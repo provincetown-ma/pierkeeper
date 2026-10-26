@@ -15,11 +15,20 @@ var lastAPIKey, lastAuth atomic.Value
 
 // fakeClaude answers a token exchange and a model list. reject makes both fail.
 func fakeClaude(t *testing.T, reject bool) (*httptest.Server, *atomic.Int32, *atomic.Int32) {
+	return fakeClaudeRefusing(t, reject, 0)
+}
+
+// fakeClaudeRefusing refuses the first refuseFirst exchanges, as Anthropic does for a key id
+// it has not downloaded yet, then accepts.
+func fakeClaudeRefusing(t *testing.T, reject bool, refuseFirst int32) (*httptest.Server, *atomic.Int32, *atomic.Int32) {
 	t.Helper()
 	var exchanges, lists atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/oauth/token", func(w http.ResponseWriter, r *http.Request) {
-		exchanges.Add(1)
+		if exchanges.Add(1) <= refuseFirst {
+			http.Error(w, `{"error":{"type":"authentication_error","message":"Authentication failed"}}`, http.StatusUnauthorized)
+			return
+		}
 		if reject {
 			http.Error(w, `{"error":{"type":"authentication_error","message":"Authentication failed"}}`, http.StatusUnauthorized)
 			return
@@ -98,7 +107,50 @@ func TestChooseReaderNone(t *testing.T) {
 	}
 }
 
+func shortRetries(t *testing.T) {
+	t.Helper()
+	attempts, retry := warmAttempts, warmRetry
+	warmAttempts, warmRetry = 3, time.Millisecond
+	t.Cleanup(func() { warmAttempts, warmRetry = attempts, retry })
+}
+
+// The first exchange with a new key fails (Anthropic has not downloaded it yet); the warm-up
+// tries again and works.
+func TestWarmAfterRetriesARefusedExchange(t *testing.T) {
+	shortRetries(t)
+	srv, exchanges, lists := fakeClaudeRefusing(t, false, 1)
+	r, cred := ChooseReader("m", testFed, staticToken, false, srv.URL)
+	if err := WarmAfter(context.Background(), r, 0, cred); err != nil {
+		t.Fatalf("warm: %v", err)
+	}
+	if exchanges.Load() != 2 || lists.Load() != 1 {
+		t.Fatalf("exchanges %d, lists %d; want 2 and 1", exchanges.Load(), lists.Load())
+	}
+}
+
+// After a rotation the hook builds a fresh reader, so it exchanges again even though an older
+// reader holds a cached token.
+func TestRewarmOnNewKeyExchangesAgain(t *testing.T) {
+	shortRetries(t)
+	srv, exchanges, _ := fakeClaude(t, false)
+	r, cred := ChooseReader("m", testFed, staticToken, false, srv.URL)
+	if err := WarmAfter(context.Background(), r, 0, cred); err != nil {
+		t.Fatal(err)
+	}
+	RewarmOnNewKey(context.Background(), "m", testFed, staticToken, 0, srv.URL)()
+	deadline := time.Now().Add(5 * time.Second)
+	for exchanges.Load() < 2 {
+		if time.Now().After(deadline) {
+			t.Fatalf("exchanges %d; the hook must exchange with a fresh reader", exchanges.Load())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	// Without federation the hook does nothing.
+	RewarmOnNewKey(context.Background(), "m", Federation{}, nil, 0, srv.URL)()
+}
+
 func TestWarmAfterReportsAFailureAndStopsOnCancel(t *testing.T) {
+	shortRetries(t)
 	srv, _, _ := fakeClaude(t, true)
 	r, cred := ChooseReader("m", testFed, staticToken, false, srv.URL)
 	if err := WarmAfter(context.Background(), r, 0, cred); err == nil {

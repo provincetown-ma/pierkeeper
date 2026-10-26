@@ -48,22 +48,52 @@ func ChooseReader(model string, fed Federation, identityToken option.IdentityTok
 	return nil, CredentialNone
 }
 
+// Warm-up retries. Anthropic downloads the issuer's key list only when a token names a key
+// id it does not know, and it refuses that first exchange (jwks_unavailable). So after every
+// new signing key the first exchange fails and one a few seconds later works.
+var (
+	warmAttempts = 4
+	warmRetry    = 20 * time.Second
+)
+
 // WarmAfter waits delay, then makes one cheap call so the access token is fetched before the
-// first certificate is read, and logs whether the credential works. With federation the log
-// line proves the whole chain at start: the issuer, its JWKS, the rule and the service
-// account. It returns the call's error (nil when it works).
+// first certificate is read, and logs whether the credential works. A failed call is tried
+// again (warmAttempts in all, warmRetry apart). With federation the log line proves the whole
+// chain: the issuer, its JWKS, the rule and the service account. It returns the last error
+// (nil when it works).
 func WarmAfter(ctx context.Context, r *ClaudeReader, delay time.Duration, credential Credential) error {
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(delay):
+	wait := delay
+	var err error
+	for attempt := 1; attempt <= warmAttempts; attempt++ {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+		callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err = r.Warm(callCtx)
+		cancel()
+		if err == nil {
+			slog.Info("insurance: the Claude credential works", "credential", credential, "attempt", attempt)
+			return nil
+		}
+		slog.Warn("insurance: the Claude credential check failed", "credential", credential, "attempt", attempt, "err", err)
+		wait = warmRetry
 	}
-	callCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if err := r.Warm(callCtx); err != nil {
-		slog.Error("insurance: the Claude credential does not work", "credential", credential, "err", err)
-		return err
+	slog.Error("insurance: the Claude credential does not work", "credential", credential, "err", err)
+	return err
+}
+
+// RewarmOnNewKey returns the function the issuer calls after it rotates its key. It builds a
+// fresh federated reader (the old one holds a cached access token and would not exchange) and
+// warms it after delay, so Anthropic learns the new key before a certificate read needs it.
+// baseURL is for tests only.
+func RewarmOnNewKey(ctx context.Context, model string, fed Federation, identityToken option.IdentityTokenFunc, delay time.Duration, baseURL string) func() {
+	return func() {
+		r, cred := ChooseReader(model, fed, identityToken, false, baseURL)
+		if r == nil {
+			return
+		}
+		go func() { _ = WarmAfter(ctx, r, delay, cred) }()
 	}
-	slog.Info("insurance: the Claude credential works", "credential", credential)
-	return nil
 }
