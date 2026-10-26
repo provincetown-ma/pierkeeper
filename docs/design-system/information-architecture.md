@@ -1,223 +1,187 @@
 # Information architecture
 
-This file says how Harbor Master is organized: the hosts, the areas, the pages, the menus and
-the rules that decide where a thing goes. Read it before you add a page, a link or a menu item.
+This file says what the nouns of Harbor Master are, how they connect, and where each one
+appears in the app.
 
-- **The code is the source of truth.** The routes are in `web/src/App.tsx`. The menus are data in
-  `web/src/nav/navLinks.ts`. The link-preview titles are in `backend/internal/webui/embed.go`
-  (`routeTable`). When this file and the code differ, the code wins. Then fix this file.
-- **Keep it current.** A change that adds, renames, moves or removes a page or a menu link updates
-  this file in the same change (conventions #12, #20 and #22 in `AGENTS.md`).
+**How to read it.** The main text is the **proposed** model. An **Actual:** line says where the
+code differs today. No Actual line means the code matches. When a change ships, delete its
+Actual line. The code is the source of truth for what is built: routes in `web/src/App.tsx`,
+menus in `web/src/nav/navLinks.ts`.
 
-## 1. Hosts
+## 1. Principles
 
-Each host is a separate context. Tenancy comes from the hostname only.
+1. **Five layers.** Every record is a **Thing** (it exists and endures), an **Agreement**
+   (the town is a party to it), a **Happening** (a fact with a time, never edited), **Evidence**
+   (it proves something) or a **Rule** (the town's configuration).
+2. **Things do not point at each other.** Agreements and Happenings connect them, with dates.
+   A mooring has no owner field; it has a history of permits.
+3. **Facts are stored; state is derived.** Balances, availability, compliance and current
+   owners are computed, not kept as status fields.
+4. **Every Happening has a recorded-at time** set by the system, plus the dates its type needs.
+5. **One page per noun, in two modes.** A record that a resident and the harbormaster both read
+   is one component with `mode="personal" | "admin"`, at two URLs.
 
-| Host | Example | What it is |
-| --- | --- | --- |
-| The apex | `harbormaster.boats` | The marketing page for a visitor. The platform console for a platform super-admin. A municipality chooser for a signed-in person. |
-| A municipality host | `provincetown.harbormaster.boats` | One municipality: its harbor map, its permits, its residents and its harbormasters. |
-| Staging | `staging.harbormaster.boats`, `provincetown.staging.harbormaster.boats` | The same shape as production, with a red environment banner. |
+## 2. Hosts and areas
 
-A session belongs to one host. To move between hosts, the app uses a one-time handoff link
-(`/auth/accept`).
+- **Hosts.** The apex (`harbormaster.boats`) is the marketing page and the platform console.
+  Each municipality has its own host (`provincetown.harbormaster.boats`). The hostname alone
+  decides the municipality.
+- **Areas.** On a municipality host, `/admin/*` is the **admin area** (the harbormaster acts for
+  the municipality). Every other path is the **resident area** (a person acts for themselves).
+  The URL decides the area, never who the viewer is.
+- **Doors.** "Manage harbor" goes from the resident area to the admin area; "← Exit admin" goes
+  back. No other link crosses. Email follows the same rule.
 
-## 2. The two areas
+## 3. The nouns
 
-Every page on a municipality host is in one of two areas. **The URL decides the area, never who
-the viewer is** (`navAreaForPath`).
+### Things
 
-| Area | Paths | Who | Frame |
-| --- | --- | --- | --- |
-| **Resident** | Every path that does not start with `/admin` | Visitors, residents, and admins acting for themselves | `ResidentBar` |
-| **Admin** | `/admin` and `/admin/*` | Harbormasters (tenant admins) and platform super-admins | `AdminBar` + `AdminSidebar` |
+**Person** — anyone who can hold a permit, own a vessel, pay or be contacted: an individual or
+an organization. A login and a staff role are things an individual *has*, not kinds of person.
+Links between people (emergency contact, agent, member) are recorded as Events.
+Pages: `/account` · `/admin/users/:id` (`PersonPage`).
+**Actual:** individuals only. A global identity (one per email, possibly with no password yet)
+plus a membership per municipality with a role (Member, Admin) and permissions. No
+organizations, no people without an email, no links between people.
 
-Rules:
+**Vehicle/Vessel** — a craft that can be recognised over time, identified by its HIN or VIN.
+Name and registration can change. Ownership is recorded as Events, so the current owners (one
+or more) are derived.
+Pages: `/account/vessels/:id` · `/admin/vessels/:id` (`VesselPage`).
+**Actual:** vessels only, each owned by one identity (a field). The HIN is a type field, not the
+identity. No tender links.
 
-- **A click never moves a person between areas by surprise.** Resident pages link to resident
-  URLs. Admin pages link to admin URLs. The only doors are **Manage harbor** (resident bar → admin
-  area) and **← Exit admin** (admin bar → the map).
-- **A record that both sides read has two URLs**, one per area. The admin URL shows admin data;
-  the resident URL shows the person's own data. At a resident URL, an admin who is not the holder
-  sees a notice and an "Open it in the admin view →" link, never the admin data.
-- **Email follows the same rule.** A harbormaster's email links to an admin URL. A resident's
-  email links to a resident URL.
-- **One page per kind of record, with a `mode`.** The permit record, the invoice, the person and
-  the vessel are each ONE page component with `mode="personal" | "admin"`. Do not write a second
-  page for the other area.
-- The marketing page (`Landing`) has its own header and uses `useNavArea("none")`.
+**Location** — a place the harbor manages, in one tree, with optional geometry. Its type sets
+one behaviour: an **Area** (context and rules, never assigned), a **Unit** (one permit at a
+time) or a **Pool** (a count of spaces). The map shows locations with geometry; Inventory shows
+Units and Pools.
+Pages: `/admin/harbor` (map) · `/admin/inventory/:slug` · `/inventory/:slug` and `/available`.
+**Actual:** two systems. Harbor map features (harbors, fields, restricted areas, moorings with an
+`owner_user_id`) and inventory trees (groups and units) are separate. No Pools.
 
-## 3. Resident area
+**Item** — a physical object kept at a Location with its own life, first mooring tackle. The
+Location stays when the Item is removed.
+**Actual:** not modelled.
 
-### 3.1 Resident bar
+### Agreements
 
-From left to right: the municipality name (→ the map), the main links, the notification bell, the
-balance button, and the account menu. Below 1024px, the links and the account actions move into
-the mobile menu.
+**Permit** — the town's grant of a Location (or a share of a Pool), from application to expiry,
+as one record with one number. It has a holder, a type, a term, a rate class, and dated
+assignments to a Location and to vessels. A renewal is a new permit, linked to the old one.
+Waitlist and payment state are not on it.
+Pages: `/permits/:key` · `/admin/permits/:key` (`PermitRecord`); the queue at `/admin/permits`.
+**Actual:** two tables (`permit_applications`, `permits`) shown as one record. Its status list
+includes waitlisted, offered and payment states. The harbormaster types the number; a mooring's
+map label copies it. A renewal extends the same permit and clears its number.
 
-| Element | Shown to | Destination |
-| --- | --- | --- |
-| Municipality name | Everyone | `/` |
-| **Map** | Everyone | `/` |
-| **Available** | Everyone | `/available` |
-| **Apply** | Everyone | `/apply` |
-| **My permits** | Signed in | `/applications` (also active on `/permits/*` and `/invoices/*`) |
-| Bell | Signed in | A drop-down of the person's action items |
-| Balance button | Signed in, when money is due or on account | `/account/payments` |
-| **Manage harbor** (dark button, open-applications count) | Admins | `/admin/permits?tab=queue` |
-| **Sign in** · **Create account** | Visitors | `/login`, `/register` |
+**License** — the town's permission to do something, not to keep something somewhere. The same
+shape as a Permit, usually with no Location. Contracts take the same shape.
+**Actual:** none. A permit type with no location stands in.
 
-### 3.2 Account menu
+**Waitlist entry and Offer** — a person's place in an ordered queue for a kind of permit, with a
+priority date. An Offer is the right to apply for one Location, with a deadline; accepting it
+starts a Permit.
+Pages: the Waitlists tab of `/admin/permits`; the resident's card on `/applications`.
+**Actual:** statuses on the application (`waitlisted`, `offered`), ordered by the date it joined.
+One waitlist per permit type.
 
-Shown to a signed-in person on a municipality host, in this order:
+### Happenings
 
-1. **My account** — `/account`
-2. **Payments** — `/account/payments`
-3. **Messages** — `/account/messages` (unread count)
-4. **My profile** — `/account/profile`
-5. **My vessels** — `/account/vessels`
-6. **My insurance** — `/account/insurance`
-7. **Sign out**
+**Event** — one stream of facts about the harbor, from staff, integrations and the system. Each
+Event is about any number of subjects. Audit records (sign-ins, field changes) are kept apart.
+Pages: `/admin/activity`; the history on each record page and the vessel timeline.
+**Actual:** several stores. The live activity feed (with minor rows for sign-ins and email),
+the application events, the admin audit log, and timelines put together at read time. No
+staff-recorded or sensor Events.
 
-### 3.3 Resident pages
+**Message** — a written communication in a Thread, about any number of subjects, to people or to
+an Audience. Sending one also records an Event.
+Pages: `/account/messages` · `/admin/messages`.
+**Actual:** separate application threads, vessel threads and group messages, put together in one
+inbox when read.
 
-| Path | Page | Access | Reached from |
-| --- | --- | --- | --- |
-| `/` | The harbor map (tenant host) or the marketing page / redirect (apex) | Public | Bar, municipality name |
-| `/available` | What's available: inventory by permit type | Public | Bar |
-| `/inventory/:slug` | One inventory tree's public page | Public | `/available` |
-| `/apply` | The quick apply form (also on the map's side box) | Public | Bar |
-| `/apply/:slug` | Apply, with one permit type chosen (`?unit=` preselects a place) | Public | Permit-type and inventory links |
-| `/applications` | My permits & applications | Signed in | Bar |
-| `/permits/:key` | The permit record, personal mode (`:key` = permit number or id) | Holder | My permits, emails |
-| `/invoices/:id` | The invoice, personal mode (pays here) | Holder (or a guest purchase token) | Permit record, Payments, emails |
-| `/checkout/return` | The landing after a payment that left the app | Holder | Stripe |
-| `/account` | My account: permits, invoices, profile, vessels, insurance | Signed in | Account menu |
-| `/account/payments` | Everything the person owes, on account and paid | Signed in | Account menu, balance button |
-| `/account/messages` | The inbox: permit threads, vessel threads, announcements | Signed in | Account menu, bell |
-| `/account/messages/:id` | One announcement | Recipient | Inbox, bell |
-| `/account/profile` | My profile | Signed in | Account menu |
-| `/account/vessels` | My vessels | Signed in | Account menu |
-| `/account/vessels/:id` | The vessel page, personal mode (timeline, photos, reply) | Owner | My vessels, emails |
-| `/account/insurance` | My insurance policies | Signed in | Account menu |
-| `/login`, `/register`, `/reset`, `/set-password`, `/verify-email` | Authentication | Public | Bar, emails |
+**Charge, Payment, Refund, Adjustment** — the ledger for each person. A Charge is a product at a
+price with its GL code. A Payment applies to charges, wholly or in part. A void or a credit is
+an Adjustment; a charge is never deleted.
+Pages: `/account/payments`; the Payments tab of `/admin/permits`; `/admin/accounting`.
+**Actual:** close. A void is a charge status, not an Adjustment. Payouts are not recorded.
 
-## 4. Admin area
+**Invoice** — a document that asks for payment of a set of charges. It has its own number.
+Pages: `/invoices/:id` · `/admin/invoices/:id` (`InvoicePage`).
+**Actual:** its own sequence, but shown as `YYYY-NNNN`, the same format as an application.
 
-### 4.1 Admin bar
+### Evidence
 
-"{Municipality} · Management Panel", the notification bell (the municipality's action items),
-**+ Issue a permit**, **+ Sell** (with the `sales.record` permission), **← Exit admin** and
-**Sign out**.
+**Document** — proof with an issuer and a validity period: insurance, registration, residency,
+an inspection report. It covers a Person, a Vessel or an Event.
+**Actual:** uploads stored for document fields; insurance is its own record with a linked
+certificate. Registration is a vessel field.
 
-### 4.2 Admin side menu
+### Rules
 
-The side menu has three sections. The default order is below. An admin can reorder links and
-sections with **Arrange menu**; the order is saved on their identity. A link that the admin may
-not use (a missing permission, or the apex) is hidden.
+**Season** — a named span of time: permit year, in-water season, fiscal year. Terms, prices and
+waitlist renewals hang off it.
+**Actual:** none. Each permit type has a billing period and an expiry rule.
 
-**Work** — what the harbormaster does every day:
+**Permit type** — the definition of a kind of permit or license: what it grants, who may hold
+it, what it requires, what it asks, its term rule, and which products it charges. Capacity comes
+from its Locations.
+Pages: `/admin/permit-types/:slug`.
+**Actual:** it also holds the price, the pricing mode, the GL code, a capacity setting and the
+waitlist fee.
 
-| Link | Path | Note |
-| --- | --- | --- |
-| Issue a permit | `/admin/issue` | A walk-in at the counter |
-| Sell | `/admin/sell` | `sales.record` permission |
-| Live activity | `/admin/activity` | Everything that happens, live |
-| Permits & applications | `/admin/permits?tab=queue` | Open-applications count |
-| Messages | `/admin/messages` | Unread count; the "Sent to groups" tab needs `messages.send` |
-| Accounting | `/admin/accounting` | Money earned, money owed |
-| Users | `/admin/users` | |
-| Vessels | `/admin/vessels` | |
+**Product and Price** — anything the town charges for (a permit fee, a waitlist fee, a
+pump-out, ice). A Price is per season and per rate class (Resident, Non-resident, Commercial),
+with a unit, a minimum and a GL code.
+Pages: `/admin/products`; `/admin/sell`.
+**Actual:** products are counter and online items with one price each. Permit and waitlist fees
+are on the permit type; the processing fee is in Finances. No seasons or rate classes.
 
-**Setup** — how the municipality is configured:
+**Requirement** — something that must be true for a subject to be in good standing (insurance,
+an inspection, a complete profile). Documents, Events or fields satisfy it; compliance is
+computed.
+**Actual:** field requirement levels (required to submit, required to approve), the conditional
+permit, and the insurance rule on a vessel type.
 
-| Link | Path |
-| --- | --- |
-| Harbor settings | `/admin/harbor` |
-| Finances | `/admin/finances` |
-| Permit types | `/admin/permit-types` |
-| Products | `/admin/products` |
-| Inventory | `/admin/inventory` |
-| Vessel types | `/admin/vessel-types` |
-| Applicant fields | `/admin/profile-fields` |
+**Types and fields** — one engine gives every noun a configurable type with fields.
+**Actual:** four configurations that share one validator and one field control: vessel types,
+applicant fields, permit-type fields and inventory traits.
 
-**Platform** — platform super-admins only:
+## 4. Navigation
 
-| Link | Path |
-| --- | --- |
-| Municipalities | `/admin/municipalities` |
+### Resident
 
-### 4.3 Admin pages
+**Proposed.** Bar: Map · Available · Apply · My permits. Account menu: My permits, licenses and
+waitlists · My vessels · My documents · Messages · Billing.
 
-| Path | Page | Access |
-| --- | --- | --- |
-| `/admin/issue` | Issue a permit (`?customer=`, `?mooring=`) | Admin |
-| `/admin/sell` | Record a counter sale (`?customer=`) | `sales.record` |
-| `/admin/activity` | Live activity (filters in the URL) | Admin |
-| `/admin/permits` | The console, tabs **Queue · Permits · Waitlists · Payments** (`?tab=`) | Admin |
-| `/admin/permits/:key` | The permit record, admin mode | Admin |
-| `/admin/applications/:id` | The same record, reached by application id | Admin |
-| `/admin/invoices/:id` | The invoice, admin mode (no payment controls) | Admin |
-| `/admin/messages` | Tabs **Conversations · Sent to groups** (`?tab=groups`) | Admin |
-| `/admin/messages/new` | Compose a message to a group (`?to=`) | `messages.send` |
-| `/admin/messages/:id` | One sent message and its deliveries | `messages.send` |
-| `/admin/accounting` | Tabs **Money earned · Money owed** (`?tab=`) | Admin |
-| `/admin/users` | The users directory (All · Admins · Members) | Admin |
-| `/admin/users/:id` | The person page, admin mode | Admin |
-| `/admin/vessels` | All vessels used at this municipality | Admin |
-| `/admin/vessels/:id` | The vessel page, admin mode | Admin |
-| `/admin/harbor` | Harbor settings and the map editor | Admin |
-| `/admin/finances` | Stripe, GL codes, processing fees | Admin |
-| `/admin/permit-types`, `/admin/permit-types/:slug` | The permit-type builder | Admin |
-| `/admin/products` | Products for counter and online sale | Admin |
-| `/admin/inventory` | The inventory trees | Admin |
-| `/admin/inventory/:slug` | One tree: tabs **Places · Traits** (`?node=`) | Admin |
-| `/admin/inventory/import` | Import places from a spreadsheet | Admin |
-| `/admin/vessel-types`, `/admin/vessel-types/:slug` | The vessel-type builder | Admin |
-| `/admin/profile-fields` | Applicant fields | Admin |
-| `/admin/municipalities`, `/admin/municipalities/:slug` | The platform console | Super-admin (apex) |
+**Actual.** Bar: Map · Available · Apply · My permits, plus the bell and the balance button.
+Account menu: My account · Payments · Messages · My profile · My vessels · My insurance.
 
-### 4.4 Redirects
+### Admin
 
-| Old path | Goes to |
-| --- | --- |
-| `/admin/applications` | `/admin/permits?tab=queue` |
-| `/account/permits/:id` | `/permits/:id` |
+**Proposed.** Grouped by noun. The bar keeps "+ Issue a permit" and "+ Sell".
+- **Harbor:** map, locations, harbor notices
+- **People**
+- **Vehicles and vessels**
+- **Permits and licenses:** queue, all, waitlists
+- **Log:** activity, messages
+- **Money:** transactions, invoices, accounting
+- **Setup:** locations, permit and license types, seasons, products and prices, requirements,
+  types and fields, finance, staff and roles
+- **Platform:** municipalities (apex, super-admins)
 
-## 5. Records that exist in both areas
+**Actual.** Grouped by kind of work. An admin can reorder the menu.
+- **Work:** Issue a permit · Sell · Live activity · Permits & applications · Messages ·
+  Accounting · Users · Vessels
+- **Setup:** Harbor settings · Finances · Permit types · Products · Inventory · Vessel types ·
+  Applicant fields
+- **Platform:** Municipalities
 
-| Record | Resident URL | Admin URL | Component |
-| --- | --- | --- | --- |
-| Permit or application | `/permits/:key` | `/admin/permits/:key` | `record/PermitRecord` |
-| Invoice | `/invoices/:id` | `/admin/invoices/:id` | `invoice/InvoicePage` |
-| Person | `/account` | `/admin/users/:id` | `people/PersonPage` |
-| Vessel | `/account/vessels/:id` | `/admin/vessels/:id` | `vessels/VesselPage` |
-| Messages | `/account/messages` | `/admin/messages` | `messages/Inbox`, `AdminMessages` |
+## 5. Open questions
 
-An application and its permit are ONE record. The same URL follows it from application to granted
-permit; the key can be the permit number, the permit id or the application id.
-
-## 6. Page patterns
-
-- **List → detail.** A row click opens the item (`RowLink`, `useListDetail`). The detail has a back
-  link to its list. A single-form detail returns to the list on save; a multi-section detail saves
-  in place.
-- **Tabs** live in the URL (`?tab=`), so a link can open a tab.
-- **Filters** that a person may share live in the URL (Live activity, the console).
-- **The map pages fill the space under the bar**, with a floating panel for map actions. Every
-  other page uses `PageShell` in one centered column.
-- **Every page sets a title** with `usePageTitle`. The server's `routeTable` uses the same title for
-  link previews; a detail route uses its list's title.
-
-## 7. Where a new thing goes
-
-- **Something a person does for themselves** → the resident area. A main task goes in the bar
-  (rare); a personal record or setting goes in the account menu.
-- **Something the harbormaster does every day** → the **Work** section.
-- **Something the harbormaster configures once or rarely** → the **Setup** section.
-- **Something that spans municipalities** → the **Platform** section, at the apex.
-- **A detail of an existing record** → a section or tab of that record's page, not a new menu link.
-- **A sensitive admin action** → gate it with a permission (`auth.Permissions`) and set
-  `permission` on its `NavItem`.
-- Add the link in `nav/navLinks.ts`, the route in `App.tsx`, the row in `routeTable`, and a row in
-  this file.
+1. Does the town print the mooring number as the permit number?
+2. One mooring waitlist, or one per rate class? Does a person keep their place after declining?
+3. When does the mooring permit year run, and should reports use the fiscal year?
+4. Who owns mooring tackle, and what happens to it when a permit ends?
+5. Can a trust, an LLC or two people hold a permit together?
+6. Which Event types may a holder see on their own records?
