@@ -5065,7 +5065,7 @@ no workload identity token to a running service, so **the server is its own OIDC
   1. An **issuer** with the issuer URL above and JWKS mode **discovery**.
   2. A **rule** on that issuer: match `subject_prefix` exactly `harbor-master-web` and
      `audience` `https://api.anthropic.com`; target the environment's service account and
-     workspace; scope **`workspace:inference`**; token lifetime 3600 s.
+     workspace; scope **`workspace:developer`** (the Console offers only this and `org:admin`; never choose `org:admin`); token lifetime 3600 s.
   3. Set the four IDs on the `web` service in that environment, then delete
      `ANTHROPIC_API_KEY` there and revoke the key in the Console.
 - **Review environments** inherit staging's IDs and `PLATFORM_HOST`, but their keys are in
