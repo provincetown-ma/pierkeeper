@@ -161,39 +161,21 @@ func main() {
 	// Preferred: workload identity federation. The server is its own OIDC issuer
 	// (internal/workloadid): no API key exists, and nothing expires that a person renews.
 	// The issuer always runs, so its discovery document and JWKS exist before the Claude
-	// Console registers them; the federated reader is used once the rule's IDs are set.
-	var reader *insurance.ClaudeReader
+	// Console registers them; insurance.ChooseReader uses it once the rule's IDs are set.
+	var identityToken option.IdentityTokenFunc
+	warmDelay := time.Duration(0)
 	issuer := workloadid.New(workloadid.NewDBKeyStore(store.Queries()), "https://"+cfg.PlatformHost+"/oidc")
 	if err := issuer.Start(context.Background()); err != nil {
 		slog.Error("workloadid: the OIDC issuer did not start", "err", err)
-		issuer = nil
 	} else {
 		server.SetWorkloadIssuer(issuer)
+		identityToken = issuer.IdentityToken
+		warmDelay = issuer.ReadyIn() + 5*time.Second
 	}
-	if fed := cfg.ClaudeFederation; fed.Complete() && issuer != nil {
-		reader = insurance.NewFederatedClaudeReader(cfg.AnthropicModel, issuer.IdentityToken, option.FederationOptions{
-			FederationRuleID: fed.RuleID,
-			OrganizationID:   fed.OrganizationID,
-			ServiceAccountID: fed.ServiceAccountID,
-			WorkspaceID:      fed.WorkspaceID,
-		}, "")
-		// Fetch the first access token once the new key is safe to use, so the first
-		// certificate read does not wait, and the log shows at start whether the whole
-		// chain (issuer, JWKS, rule, service account) works.
-		go func() {
-			time.Sleep(issuer.ReadyIn() + 5*time.Second)
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			if err := reader.Warm(ctx); err != nil {
-				slog.Error("insurance: the federated Claude credential does not work", "issuer", issuer.URL(), "err", err)
-				return
-			}
-			slog.Info("insurance: federated Claude credential works", "issuer", issuer.URL())
-		}()
-		slog.Info("insurance: Claude through workload identity federation", "issuer", issuer.URL())
-	} else if config.ClaudeConfigured() {
-		reader = insurance.NewClaudeReader(cfg.AnthropicModel, "", "")
-		slog.Info("insurance: Claude through an API key (prefer workload identity federation)")
+	reader, credential := insurance.ChooseReader(cfg.AnthropicModel, insurance.Federation(cfg.ClaudeFederation), identityToken, config.ClaudeAPIKeyConfigured(), "")
+	if reader != nil {
+		go func() { _ = insurance.WarmAfter(context.Background(), reader, warmDelay, credential) }()
+		slog.Info("insurance: Claude credential", "credential", credential, "issuer", issuer.URL())
 	}
 	if reader != nil {
 		extraction := insurance.NewService(store, docsvc, reader, cfg.AnthropicModel)

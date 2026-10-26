@@ -82,16 +82,22 @@ func TestLoadAlerts(t *testing.T) {
 func TestLoadClaudeFederation(t *testing.T) {
 	t.Setenv("ANTHROPIC_FEDERATION_RULE_ID", "fdrl_1")
 	t.Setenv("ANTHROPIC_ORGANIZATION_ID", "00000000-0000-0000-0000-000000000000")
-	t.Setenv("ANTHROPIC_SERVICE_ACCOUNT_ID", "")
-	t.Setenv("ANTHROPIC_WORKSPACE_ID", "wrkspc_1")
-	c := Load()
-	if c.ClaudeFederation.Complete() {
-		t.Fatal("without a service account the federation is not complete")
-	}
 	t.Setenv("ANTHROPIC_SERVICE_ACCOUNT_ID", "svac_1")
-	c = Load()
-	f := c.ClaudeFederation
-	if !f.Complete() || f.RuleID != "fdrl_1" || f.ServiceAccountID != "svac_1" || f.WorkspaceID != "wrkspc_1" {
+	t.Setenv("ANTHROPIC_WORKSPACE_ID", "wrkspc_1")
+	f := Load().ClaudeFederation
+	if f.RuleID != "fdrl_1" || f.OrganizationID == "" || f.ServiceAccountID != "svac_1" || f.WorkspaceID != "wrkspc_1" {
 		t.Fatalf("federation %+v", f)
+	}
+}
+
+func TestClaudeAPIKeyConfigured(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "")
+	if ClaudeAPIKeyConfigured() {
+		t.Fatal("no key set")
+	}
+	t.Setenv("ANTHROPIC_AUTH_TOKEN", "x")
+	if !ClaudeAPIKeyConfigured() {
+		t.Fatal("an auth token counts")
 	}
 }

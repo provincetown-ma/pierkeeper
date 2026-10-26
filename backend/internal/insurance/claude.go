@@ -53,12 +53,19 @@ func NewClaudeReader(model, baseURL, apiKey string) *ClaudeReader {
 // NewFederatedClaudeReader builds the reader on workload identity federation: identityToken
 // signs the server's own identity token (workloadid.Issuer.IdentityToken), and the SDK
 // exchanges it for a short-lived access token and renews it by itself. There is no API key
-// to store or rotate. This option comes first in the SDK's credential chain, so a leftover
-// ANTHROPIC_API_KEY in the environment is ignored. baseURL is for tests only.
+// to store or rotate. A leftover ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN in the environment
+// is removed from every request (setup_test.go proves it). baseURL is for tests only.
 func NewFederatedClaudeReader(model string, identityToken option.IdentityTokenFunc, fed option.FederationOptions, baseURL string) *ClaudeReader {
 	opts := []option.RequestOption{
 		option.WithRequestTimeout(attemptTimeout),
 		option.WithMaxRetries(1),
+		// The Go SDK adds ANTHROPIC_API_KEY (or ANTHROPIC_AUTH_TOKEN) from the environment
+		// as a header, and its federation middleware does nothing when a request already
+		// has one. Remove both, or a leftover key silently replaces federation.
+		option.WithAPIKey(""),
+		option.WithHeaderDel("X-Api-Key"),
+		option.WithAuthToken(""),
+		option.WithHeaderDel("Authorization"),
 		option.WithFederationTokenProvider(identityToken, fed),
 	}
 	if baseURL != "" {

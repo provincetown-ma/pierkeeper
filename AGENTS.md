@@ -4950,8 +4950,12 @@ values and saves. The certificate stays linked to the policy. Spec:
   SDK exchanges the server's own identity token for a 1-hour access token and renews it.
   Fallback only: with no federation IDs, `insurance.NewClaudeReader` lets the SDK read
   `ANTHROPIC_API_KEY` (a service account key, which expires and must be renewed by hand).
-  The federated option comes first in the SDK's credential chain, so a leftover
-  `ANTHROPIC_API_KEY` is ignored; delete it once federation works. `config.ClaudeConfigured()`
+  Careful: the Go SDK adds `ANTHROPIC_API_KEY` from the environment as a header, and its
+  federation middleware does nothing when a request already has one, so a leftover key
+  would silently replace federation. The federated reader removes both key headers
+  (`insurance/setup_test.go` checks the headers sent). The choice lives in
+  `insurance.ChooseReader` (federation, else the key, else off) and `insurance.WarmAfter`;
+  `main.go` only calls them. Delete the key once federation works. `config.ClaudeConfigured()`
   only checks that a variable is set; it never reads a value. No credential ⇒ `main.go` does not build the service, the
   route answers **503** and `Me.features.insuranceExtraction` is false, so the web hides the
   picker. `ANTHROPIC_MODEL` (default `claude-opus-5-5`) is the model: effort `low`,
@@ -5051,8 +5055,8 @@ no workload identity token to a running service, so **the server is its own OIDC
   48 hours (`KeyLifetime`). A new key signs only after it has been published for 75 s
   (`Warmup`; Anthropic caches the JWKS up to a minute); until then the previous key signs.
   Right after a start there is no previous key, so the reader is warmed (`Warm`: list one
-  model) 80 s after start, and the log says "federated Claude credential works", or names
-  the error.
+  model) 80 s after start, and the log says "insurance: the Claude credential works
+  credential=federation", or names the error.
 - **Configuration** (non-secret IDs from the Claude Console): `ANTHROPIC_FEDERATION_RULE_ID`,
   `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, optional
   `ANTHROPIC_WORKSPACE_ID` (`config.ClaudeFederation`). All set ⇒ federation; else the

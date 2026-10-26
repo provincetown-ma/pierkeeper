@@ -172,6 +172,12 @@ func splitCSV(s string) []string {
 // ClaudeConfigured reports whether a Claude API credential is in the environment. It mirrors
 // the SDK's own chain (an API key, an auth token, or a federation rule) without reading the
 // value: the SDK resolves the credential itself when the client is built.
+// ClaudeAPIKeyConfigured reports whether an API key or auth token is in the environment (the
+// fallback credential; workload identity federation needs none).
+func ClaudeAPIKeyConfigured() bool {
+	return os.Getenv("ANTHROPIC_API_KEY") != "" || os.Getenv("ANTHROPIC_AUTH_TOKEN") != ""
+}
+
 func ClaudeConfigured() bool {
 	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_FEDERATION_RULE_ID"} {
 		if os.Getenv(k) != "" {
@@ -195,16 +201,11 @@ func envInt(k string, def int) int {
 }
 
 // ClaudeFederation holds the IDs of a Claude workload identity federation rule. None of them
-// is a secret: the credential is the identity token the server signs itself.
+// is a secret: the credential is the identity token the server signs itself. Its fields
+// match insurance.Federation, so main converts it directly.
 type ClaudeFederation struct {
 	RuleID           string // fdrl_...
 	OrganizationID   string // the organization UUID
 	ServiceAccountID string // svac_...
 	WorkspaceID      string // wrkspc_... (optional when the rule names one workspace)
 }
-
-// Complete reports whether the rule, the organization and the service account are all set.
-func (f ClaudeFederation) Complete() bool {
-	return f.RuleID != "" && f.OrganizationID != "" && f.ServiceAccountID != ""
-}
-
