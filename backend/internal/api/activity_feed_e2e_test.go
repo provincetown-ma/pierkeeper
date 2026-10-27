@@ -540,6 +540,21 @@ func TestActivityFeedE2E(t *testing.T) {
 	var janeWait struct{ Id string }
 	decode(t, res.post("/api/v1/applications", obj("permitTypeId", dinghy.ID, "fieldValues", obj())), &janeWait)
 	has("application.submitted", "major", "resident", "Jane Doe applied for a Dinghy dock permit and joined the waitlist")
+	// Saving publication controls records the staff action without publishing the record.
+	publicationResponse := admin.put("/api/v1/admin/applications/"+janeWait.Id+"/public-waitlist", obj(
+		"suppressed", true, "redactedFields", []string{"firstName", "lastName"},
+	))
+	if publicationResponse.StatusCode != http.StatusNoContent {
+		t.Fatalf("save waitlist publication controls: %d", publicationResponse.StatusCode)
+	}
+	publicationResponse.Body.Close()
+	publication := newest("waitlist.publication.updated")
+	check("waitlist publication", publication, "major", "staff", "Boss Admin", boss, "",
+		"/admin/permits/"+janeWait.Id, "Boss Admin updated waitlist publication details")
+	if strv(publication.ApplicationID) != janeWait.Id {
+		t.Fatalf("publication event must link to its application: %+v", publication)
+	}
+
 	var bobPermit string
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM permits WHERE application_id=$1`, bobApp.Id).Scan(&bobPermit); err != nil {
 		t.Fatal(err)

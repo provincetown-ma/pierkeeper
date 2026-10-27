@@ -156,7 +156,7 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{TenantID: t.ID, ActorUserID: pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil}, ActorEmail: actor.Email, Action: "waitlist.publication.updated", Detail: detail}); err != nil {
 			return err
 		}
-		return feed.RecordActing(ctx, q, t.ID, feed.Event{Kind: "waitlist.publication.updated", Link: "/admin/applications/" + req.Id.String()}, func(name string) string { return name + " updated waitlist publication details" })
+		return feed.RecordActing(ctx, q, t.ID, feed.Event{Kind: "waitlist.publication.updated", ApplicationID: &req.Id, Link: "/admin/permits/" + req.Id.String()}, func(name string) string { return name + " updated waitlist publication details" })
 	})
 	if errors.Is(err, missing) {
 		return SetPublicWaitlistDetails404Response{}, nil
