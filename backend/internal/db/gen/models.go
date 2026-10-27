@@ -459,31 +459,33 @@ type Permit struct {
 }
 
 type PermitApplication struct {
-	ID                   uuid.UUID          `json:"id"`
-	TenantID             uuid.UUID          `json:"tenant_id"`
-	UserID               uuid.UUID          `json:"user_id"`
-	Kind                 *string            `json:"kind"`
-	Status               string             `json:"status"`
-	RequestedPoint       interface{}        `json:"requested_point"`
-	MooringFieldID       pgtype.UUID        `json:"mooring_field_id"`
-	MooringID            pgtype.UUID        `json:"mooring_id"`
-	Note                 string             `json:"note"`
-	CreatedAt            pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt            pgtype.Timestamptz `json:"updated_at"`
-	ApplicantPhone       string             `json:"applicant_phone"`
-	VesselName           string             `json:"vessel_name"`
-	VesselType           string             `json:"vessel_type"`
-	VesselLoaFt          *float64           `json:"vessel_loa_ft"`
-	ProposedPoint        interface{}        `json:"proposed_point"`
-	ProposedPermitNumber string             `json:"proposed_permit_number"`
-	PermitTypeID         uuid.UUID          `json:"permit_type_id"`
-	FieldValues          []byte             `json:"field_values"`
-	InventoryUnitID      pgtype.UUID        `json:"inventory_unit_id"`
-	WaitlistedAt         pgtype.Timestamptz `json:"waitlisted_at"`
-	VesselID             pgtype.UUID        `json:"vessel_id"`
-	VesselDraftFt        *float64           `json:"vessel_draft_ft"`
-	ApplicationNumber    int32              `json:"application_number"`
-	OfferedMooringID     pgtype.UUID        `json:"offered_mooring_id"`
+	ID                    uuid.UUID          `json:"id"`
+	TenantID              uuid.UUID          `json:"tenant_id"`
+	UserID                uuid.UUID          `json:"user_id"`
+	Kind                  *string            `json:"kind"`
+	Status                string             `json:"status"`
+	RequestedPoint        interface{}        `json:"requested_point"`
+	MooringFieldID        pgtype.UUID        `json:"mooring_field_id"`
+	MooringID             pgtype.UUID        `json:"mooring_id"`
+	Note                  string             `json:"note"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	ApplicantPhone        string             `json:"applicant_phone"`
+	VesselName            string             `json:"vessel_name"`
+	VesselType            string             `json:"vessel_type"`
+	VesselLoaFt           *float64           `json:"vessel_loa_ft"`
+	ProposedPoint         interface{}        `json:"proposed_point"`
+	ProposedPermitNumber  string             `json:"proposed_permit_number"`
+	PermitTypeID          uuid.UUID          `json:"permit_type_id"`
+	FieldValues           []byte             `json:"field_values"`
+	InventoryUnitID       pgtype.UUID        `json:"inventory_unit_id"`
+	WaitlistedAt          pgtype.Timestamptz `json:"waitlisted_at"`
+	VesselID              pgtype.UUID        `json:"vessel_id"`
+	VesselDraftFt         *float64           `json:"vessel_draft_ft"`
+	ApplicationNumber     int32              `json:"application_number"`
+	OfferedMooringID      pgtype.UUID        `json:"offered_mooring_id"`
+	PublicWaitlistDetails []byte             `json:"public_waitlist_details"`
+	RejectedMooringOffers *int32             `json:"rejected_mooring_offers"`
 }
 
 type PermitApplicationEvent struct {
@@ -581,6 +583,11 @@ type ProfileField struct {
 	BuiltIn     bool               `json:"built_in"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	Config      []byte             `json:"config"`
+}
+
+type PublicWaitlistSetting struct {
+	TenantID uuid.UUID `json:"tenant_id"`
+	Enabled  bool      `json:"enabled"`
 }
 
 type PurchaseToken struct {

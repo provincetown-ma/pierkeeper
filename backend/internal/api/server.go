@@ -36,6 +36,7 @@ import (
 
 // Server implements the generated StrictServerInterface.
 type Server struct {
+	publicWaitlistsEnabled bool
 	// issuer is the server's own OIDC issuer for Claude workload identity federation
 	// (nil = no federation: /oidc answers 404).
 	issuer     *workloadid.Issuer

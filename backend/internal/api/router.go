@@ -111,6 +111,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Group(func(r chi.Router) {
 			r.Use(tenancy.RequireTenant)
 			r.Get("/tenant", si.GetTenant)
+			r.With(noStore).Get("/public/waitlist", si.GetPublicWaitlist)
+			r.With(noStore).Get("/public/waitlists", si.ListPublicWaitlists)
 			r.Get("/map", si.GetMap)
 			// Color-by-depth raster tiles for the MapLibre depth layer. Hand-mounted (binary
 			// image/png); the generated strict GetDepthTile is intentionally NOT wired.
@@ -270,6 +272,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/applications/{id}/request-info", si.RequestApplicationInfo)
 			// Waitlist offer cycle (HM): move onto the list, offer a spot, advance the next.
 			r.Get("/admin/waitlist", si.GetWaitlist)
+			r.Put("/admin/applications/{id}/public-waitlist", si.SetPublicWaitlistDetails)
 			r.Post("/admin/applications/{id}/waitlist", si.WaitlistApplication)
 			r.Post("/admin/applications/{id}/offer", si.OfferApplication)
 			r.Post("/admin/permit-types/{id}/offer-next", si.OfferNextWaitlisted)

@@ -98,6 +98,7 @@ sql:
       - "migrations/0095_admin_navigation_cargo.up.sql"
       - "migrations/0096_vessel_message_email.up.sql"
       - "migrations/0097_identity_login_limits.up.sql"
+      - "migrations/0098_public_waitlist.up.sql"
       - "migrations/0099_vessel_photo_drafts.up.sql"
     queries: "queries"
     gen:
