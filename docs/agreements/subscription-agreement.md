@@ -6,7 +6,7 @@ Order Form · Subscription Terms · Service Level Commitment · Statement of Wor
 
 | | |
 |---|---|
-| **Prepared for** | {{customer.name}}, {{customer.state}} |
+| **Prepared for** | {{customer.name}}, {{state.name}} |
 | **Prepared by** | Arel English |
 | **Date** | {{agreement.date}} |
 
@@ -29,7 +29,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 
 | | |
 |---|---|
-| **Customer** | {{customer.name}}, {{customer.state}} |
+| **Customer** | {{customer.name}}, {{state.name}} |
 | **Customer contact** | {{customer.contact}} |
 | **HarborMaster.boats** | Menantic Aviation LLC, a New York State LLC, 255 W 94th Street Apt 19E New York, New York 10025, arel@harbormaster.boats |
 | **HarborMaster.boats contact** | Arel English, Founder, HarborMaster.boats |
@@ -39,7 +39,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 | **Renewal** | No automatic renewal. The parties will negotiate any renewal before the Initial Term ends. |
 | **Functionality Included** | Full platform, enabling all types of waterfront permits to be managed and issued, vessel data tracking, customer data tracking, payments via Stripe, reporting, and communications. |
 | **Users** | Unlimited staff users and unlimited End User accounts |
-| **Annual Subscription Fee** | $6,000 for the term |
+| **Annual Subscription Fee** | {{agreement.annual_fee}} for the term |
 | **Setup, training and data migration** | Free / included; scope and milestones in Exhibit B |
 | **Per-permit or per-transaction fees to Customer** | None. |
 | **Card processing** | Processor’s rate passed through at cost, no HarborMaster.boats markup. Customer decides whether Customer or the transacting End User pays it. |
@@ -85,7 +85,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 
 **2.4 Backups:** HarborMaster.boats backs up Customer Data daily, encrypts every backup, and keeps backups for at least 30 days. Recovery commitments are in Exhibit A.
 
-**2.5 Public records:** HarborMaster.boats recognizes that Customer is subject to public records and records retention laws, including M.G.L. c. 66, § 10 and c. 4, § 7(26) for Massachusetts customers. This Agreement is a public record. HarborMaster.boats will help Customer find and produce responsive records within 5 business days of a request, at no charge. HarborMaster.boats will refer any records request it receives to Customer.
+**2.5 Public records:** HarborMaster.boats recognizes that Customer is subject to public records and records retention laws, including {{state.public_records_law}}. This Agreement is a public record. HarborMaster.boats will help Customer find and produce responsive records within 5 business days of a request, at no charge. HarborMaster.boats will refer any records request it receives to Customer.
 
 **2.6 Retention:** HarborMaster.boats will not permanently delete Customer Data during the term of this or any subsequent agreement. When users “delete” entries from the system, those entries are “soft deleted”, meaning marked as “deleted” in the database, but the information itself is preserved. Upon the termination of this agreement, HarborMaster.boats will provide to Customer a full export of all Customer Data in open formats so that Customer may retain the data according to their needs.
 
@@ -105,7 +105,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 
 **3.6 Late payment:** HarborMaster.boats will not charge interest or late fees. If an undisputed invoice is more than 60 days overdue, HarborMaster.boats may suspend the Service after 30 days’ further written notice. Suspension never deletes Customer Data, and Customer may still export it.
 
-**3.7 Funding:** Customer’s payment obligations in each fiscal year depend on appropriation of funds (for Massachusetts customers, see M.G.L. c. 44, § 31). If funds are not appropriated, Customer may end this Agreement at the end of the last funded period by written notice, without penalty.
+**3.7 Funding:** Customer’s payment obligations in each fiscal year depend on appropriation of funds (see {{state.appropriation_law}}). If funds are not appropriated, Customer may end this Agreement at the end of the last funded period by written notice, without penalty.
 
 ### Section 4. Term, Renewal and Termination
 
@@ -139,7 +139,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 
 ### Section 6. Security and Privacy
 
-**6.1 Security program:** HarborMaster.boats maintains a written information security program that meets 201 CMR 17.00 and current industry practice. At a minimum, HarborMaster.boats will:
+**6.1 Security program:** HarborMaster.boats maintains a written information security program that meets {{state.data_security_regulation}} and current industry practice. At a minimum, HarborMaster.boats will:
 
 - encrypt Customer Data in transit (TLS 1.2 or higher) and at rest (AES-256);
 - offer the option of multi-factor authentication for staff accounts;
@@ -150,7 +150,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 
 **6.2 Payment cards:** Card payments are handled by a PCI DSS Level 1 processor. HarborMaster.boats never stores full card numbers.
 
-**6.3 Security incidents:** HarborMaster.boats will notify Customer within 48 hours of confirming any incident affecting Customer Data. HarborMaster.boats will explain what happened, what data was involved and what HarborMaster.boats is doing about it, and will cooperate fully. If HarborMaster.boats caused the incident, HarborMaster.boats pays the cost of any notices required by law (including M.G.L. c. 93H) and of credit monitoring offered to affected people.
+**6.3 Security incidents:** HarborMaster.boats will notify Customer within 48 hours of confirming any incident affecting Customer Data. HarborMaster.boats will explain what happened, what data was involved and what HarborMaster.boats is doing about it, and will cooperate fully. If HarborMaster.boats caused the incident, HarborMaster.boats pays the cost of any notices required by law (including {{state.breach_notice_law}}) and of credit monitoring offered to affected people.
 
 **6.4 Personal information:** HarborMaster.boats processes personal information only to provide the Service, as Customer directs. HarborMaster.boats keeps a current list of its subprocessors and remains responsible for their work.
 
@@ -192,7 +192,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 
 HarborMaster.boats will pay the resulting damages, costs and settlements. Customer will notify HarborMaster.boats promptly and cooperate, and may take part with its own counsel. HarborMaster.boats will not settle any claim in a way that admits fault for Customer or requires Customer to act without Customer’s written consent. If the Service is found to infringe, HarborMaster.boats will modify it, license it, or end this Agreement and refund prepaid fees for the remaining term. This Section 8.5 states the entire obligation of HarborMaster.boats, and Customer’s exclusive remedy, for any claim that the Service infringes.
 
-**8.6 No indemnity from Customer:** Nothing in this Agreement requires Customer to indemnify HarborMaster.boats. Customer’s liability is governed by applicable law, including M.G.L. c. 258 for Massachusetts customers, and Customer waives none of its governmental immunities.
+**8.6 No indemnity from Customer:** Nothing in this Agreement requires Customer to indemnify HarborMaster.boats. Customer’s liability is governed by applicable law, including {{state.tort_claims_law}}, and Customer waives none of its governmental immunities.
 
 **8.7 Insurance:** HarborMaster.boats maintains, for the whole term:
 
@@ -207,7 +207,7 @@ HarborMaster.boats will provide certificates on request and name Customer as an 
 
 ### Section 9. General Terms
 
-**9.1 Governing law and courts:** The law of the State of New York governs this agreement. Any lawsuit will be brought in the State of New York.
+**9.1 Governing law and courts:** The law of {{state.governing_law}} governs this agreement. Any lawsuit will be brought in {{state.venue}}.
 
 **9.2 Resolving disputes:** The parties’ named contacts will meet within 10 business days of a written request to resolve any dispute. If they cannot, senior officials will meet within another 10 business days before either party goes to court. HarborMaster.boats will keep providing the Service while a dispute is open.
 
@@ -223,7 +223,7 @@ HarborMaster.boats will provide certificates on request and name Customer as an 
 
 **9.8 Events beyond control:** Neither party is liable for delays or downtime caused by events outside its reasonable control, such as severe storms or widespread outages. This does not excuse the backup and recovery commitments of HarborMaster.boats or Customer’s duty to pay for service received. If an event stops the Service for more than 30 days, Customer may end this Agreement and receive a refund of prepaid fees for the remaining term.
 
-**9.9 Municipal requirements:** HarborMaster.boats will sign Customer’s standard procurement certifications, such as tax compliance (M.G.L. c. 62C, § 49A) and non-collusion (M.G.L. c. 30B, § 10) statements.
+**9.9 Municipal requirements:** HarborMaster.boats will sign Customer’s standard procurement certifications, such as tax compliance ({{state.tax_compliance_law}}) and non-collusion ({{state.non_collusion_law}}) statements.
 
 **9.10 Relationship:** The parties are independent contractors. This Agreement creates no rights for anyone else.
 
