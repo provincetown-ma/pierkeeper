@@ -88,6 +88,8 @@ issues in plain words (Simplified Technical English, below).
   - **swinging at the pitch**: work in progress. The board allows at most 3.
   - **on base**: deployed to staging.
   - **home run**: deployed to production.
+  Who works each column, and how to work through all the issues in one column:
+  [lifecycle.md](lifecycle.md), "Work a column".
   (There is no review column; staging is where work is reviewed.) An issue moves to
   **at bat** only when it has a plan and acceptance criteria (see "Acceptance criteria"
   above). Put each new issue on the board and set its status. The board adds a new issue by
@@ -112,7 +114,8 @@ issues in plain words (Simplified Technical English, below).
   `mobile`. Add one to each new issue.
 - **The dugout, on deck and at bat columns are sorted by priority** (P1 at the top, then P2,
   then P3; inside a priority by issue number). Put a new issue in its place. Take work from
-  the top of **at bat**.
+  the top of **at bat**. A view of the board can sort by a different field, so an agent
+  finds the top with the command in [lifecycle.md](lifecycle.md), "Work a column".
 - **Triage as you go.** When you create or pick up an issue, check the request against the
   code on `staging` before you file or start it. Then:
   - Already built → say in the issue what does it (the page or the feature name). If it

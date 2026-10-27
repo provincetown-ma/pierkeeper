@@ -32,6 +32,7 @@ matching file under `docs/`.
 5. Read `dev.local/README.md` when using this Mac's local development setup.
 6. Find the files for your task in "Where everything else is" at the end of this file.
    Read them before you change that area.
+7. When the prompt names a column of the board, follow "Work a column" below.
 
 Read "Git and release workflow", "How work moves" and the non-negotiable conventions
 before code changes.
@@ -114,6 +115,25 @@ step: `docs/process/lifecycle.md`.
 
 Each agent edits only its own sections of the issue body. Until an issue is in **home run**,
 its acceptance criteria are the specification. After that, the code is.
+
+### Work a column
+
+A prompt can name a column instead of one issue, for example "Plan the issues in on deck"
+or "Verify the issues in on base". List that column with the command in
+`docs/process/lifecycle.md`, "Work a column". Take the issues top first: `P1`, `P2`, `P3`,
+then no priority label, and the lowest issue number inside one priority. Do your own step for
+each issue, then move it. Who works each column:
+
+- **dugout:** a person adds the context and moves the issue to **on deck**. An agent takes
+  no issue from here, unless a person asks it to triage.
+- **on deck:** Codex plans each issue that has no plan. Claude adds the acceptance criteria
+  to each issue that has a plan, then moves it to **at bat**.
+- **at bat:** Codex takes the top issue when **swinging at the pitch** has fewer than 3.
+- **swinging at the pitch:** the session that started the issue finishes it and moves it to
+  **on base**. Codex first fixes each issue that a verification sent back.
+- **on base:** Claude verifies each issue that does not have `verified`. Pete approves and
+  Arel promotes the verified issues to **home run**.
+- **home run:** the issue is closed. Nothing to do.
 
 ## Git and release workflow
 
@@ -293,7 +313,7 @@ last column.
 
 | File | What it holds | Former `AGENTS.md` section |
 |---|---|---|
-| `docs/process/lifecycle.md` | How work moves, step by step, with a prompt for each step | (new) |
+| `docs/process/lifecycle.md` | How work moves, step by step, who works each column, and the prompts for one issue or one column | (new) |
 | `docs/process/issues.md` | The parts of an issue, acceptance criteria, the board in full | Issues and the project board |
 | `docs/process/design-handoff.md` | The design folder: `README.md`, `screens/`, `canvas/` | (new) |
 | `docs/process/verifying.md` | Checking a build on staging against its acceptance criteria | (new) |
