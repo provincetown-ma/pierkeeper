@@ -1,0 +1,25 @@
+# State values for docs/agreements/subscription-agreement.md.
+# The app puts each value in the {{state.<key>}} field of the same name.
+# These values come from the Massachusetts contract (the Word template).
+# Counsel must approve a state's file before HarborMaster.boats approves
+# a claim in that state.
+code: MA
+name: Massachusetts
+
+# 9.1. The same for every state today: the current contract chooses New York.
+governing_law: the State of New York
+venue: the State of New York
+
+# 2.5 Public records and records retention.
+public_records_law: M.G.L. c. 66, § 10 and c. 4, § 7(26)
+# 3.7 Payments depend on appropriation of funds.
+appropriation_law: M.G.L. c. 44, § 31
+# 6.1 The information security program.
+data_security_regulation: 201 CMR 17.00
+# 6.3 Notices after a security incident.
+breach_notice_law: M.G.L. c. 93H
+# 8.6 The liability of the town.
+tort_claims_law: M.G.L. c. 258
+# 9.9 Procurement certifications.
+tax_compliance_law: M.G.L. c. 62C, § 49A
+non_collusion_law: M.G.L. c. 30B, § 10
