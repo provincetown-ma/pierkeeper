@@ -1,36 +1,46 @@
 #!/usr/bin/env bash
-# pre-push: nothing reaches master (production) unless it is already on origin/staging and CI
-# passed on that exact commit (AGENTS.md, "Hard rule: every change goes through staging first").
-# GitHub's free plan cannot protect master on a private repository, so this hook and
-# Railway's "Wait for CI" are the gates. Enable once per clone:
+# pre-push: two gates (AGENTS.md, "Git and release workflow").
+#
+# 1. Tests. GitHub Actions CI is turned off (2026-10-26, to save Actions minutes), so the full
+#    suite runs locally. A push to staging or master is refused unless scripts/check.sh passed
+#    on the exact commit being pushed (it writes .git/harbor-checked/<sha>).
+# 2. Promotion. Nothing reaches master (production) unless it is already on origin/staging,
+#    and master only moves forward.
+#
+# GitHub's free plan cannot protect a branch of a private repository, so this hook is the gate.
+# Enable once per clone:
 #   git config core.hooksPath .githooks
-# Promote with a fast-forward of a green staging commit:
+# Promote with a fast-forward of a checked staging commit:
 #   git push origin <sha>:master
 set -euo pipefail
 zero=0000000000000000000000000000000000000000
+checked_dir="$(git rev-parse --git-common-dir)/harbor-checked"
 while read -r local_ref local_sha remote_ref remote_sha; do
-  [ "$remote_ref" = "refs/heads/master" ] || continue
-  [ "$local_sha" = "$zero" ] && { echo "pre-push: deleting master is not allowed." >&2; exit 1; }
-  if ! command -v gh >/dev/null; then
-    echo "pre-push: the GitHub CLI (gh) is required to check CI before pushing master." >&2; exit 1
-  fi
+  case "$remote_ref" in
+    refs/heads/staging|refs/heads/master) ;;
+    *) continue ;;
+  esac
+  branch=${remote_ref#refs/heads/}
+  [ "$local_sha" = "$zero" ] && { echo "pre-push: deleting $branch is not allowed." >&2; exit 1; }
   if [ "$remote_sha" != "$zero" ] && ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
-    echo "pre-push: master can only move forward (no force push)." >&2; exit 1
+    echo "pre-push: $branch can only move forward (no force push)." >&2; exit 1
   fi
-  # Only staging is promoted into master: the commit must already be on origin/staging.
-  git fetch --quiet origin staging || { echo "pre-push: cannot fetch origin/staging to check the push." >&2; exit 1; }
-  if ! git merge-base --is-ancestor "$local_sha" refs/remotes/origin/staging; then
-    echo "pre-push: refusing to push ${local_sha:0:7} to master: it is not on origin/staging." >&2
-    echo "  Every change goes through staging first (AGENTS.md, \"Hard rule: every change goes through staging first\")." >&2
+
+  if [ ! -f "$checked_dir/$local_sha" ]; then
+    echo "pre-push: refusing to push ${local_sha:0:7} to $branch: the tests did not pass on that commit here." >&2
+    echo "  Run scripts/check.sh (the full suite), then push the same commit." >&2
     exit 1
   fi
-  conclusion=$(gh run list --workflow ci.yml --commit "$local_sha" --event push --limit 20 \
-    --json conclusion,headBranch --jq '[.[] | select(.headBranch == "staging" or .headBranch == "master")] | map(.conclusion) | if any(. == "success") then "success" elif length == 0 then "none" else .[0] end' 2>/dev/null || echo error)
-  if [ "$conclusion" != "success" ]; then
-    echo "pre-push: refusing to push ${local_sha:0:7} to master: CI on that commit is '$conclusion'." >&2
-    echo "  Push it to staging first, wait for the CI workflow to pass, then push the same commit to master." >&2
-    exit 1
+
+  if [ "$branch" = "master" ]; then
+    # Only staging is promoted into master: the commit must already be on origin/staging.
+    git fetch --quiet origin staging || { echo "pre-push: cannot fetch origin/staging to check the push." >&2; exit 1; }
+    if ! git merge-base --is-ancestor "$local_sha" refs/remotes/origin/staging; then
+      echo "pre-push: refusing to push ${local_sha:0:7} to master: it is not on origin/staging." >&2
+      echo "  Every change goes through staging first (AGENTS.md, \"Hard rule: every change goes through staging first\")." >&2
+      exit 1
+    fi
   fi
-  echo "pre-push: CI passed on ${local_sha:0:7}; pushing to master."
+  echo "pre-push: the tests passed on ${local_sha:0:7}; pushing to $branch."
 done
 exit 0

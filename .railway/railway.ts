@@ -11,10 +11,12 @@ export default defineRailway((ctx) => {
   const branch = ctx.isEnvironment("staging") ? "staging" : "master";
 
   const web = service("web", {
-    // checkSuites = Railway's "Wait for CI": each deploy waits for the GitHub Actions workflow
-    // (.github/workflows/ci.yml) on the commit and is skipped when it fails. GitHub's free plan
-    // cannot protect master, so this is the server-side gate in front of production.
-    source: github("arelplane/harbormaster", { branch, checkSuites: true }),
+    // checkSuites = Railway's "Wait for CI". OFF since 2026-10-26: the GitHub Actions workflows
+    // run only by hand (to save Actions minutes), so a deploy must not wait for them. The gate
+    // is local now: scripts/check.sh must pass on the exact commit before .githooks/pre-push
+    // lets it reach staging or master. To turn Wait for CI back on, set this to true AND
+    // restore the workflow triggers, or every deploy is skipped.
+    source: github("arelplane/harbormaster", { branch, checkSuites: false }),
     // The multi-stage Dockerfile builds the SPA, embeds it, and produces the
     // static /server + /migrate binaries on a debian-slim + gdal runtime.
     build: {

@@ -304,6 +304,19 @@ and its own `harbor-db` service with a NEW EMPTY volume, and it inherits the var
 staging. Staging's `DATABASE_URL` uses the private host `harbor-db.railway.internal`; inside
 the PR environment that name is the PR's own database.
 
+- **Two settings keep PR environments working** (found on PR 146, October 26, 2026):
+  - **Focused PR Environments must stay OFF** (project setting). When on, Railway deploys
+    only the services whose files the PR changes. `harbor-db` is an image with no files in
+    the repository, so it never started, and `/migrate` failed with `lookup
+    harbor-db.railway.internal: no such host`.
+  - **Wait for CI must stay off while CI is off** (`checkSuites: false`; a PR environment
+    copies staging's settings). With it on, a check that failed once (the PR hygiene check
+    ran before the `large-change` label was added) made Railway SKIP the deploy, and Railway
+    never tried again.
+- **To start a skipped or failed PR environment by hand:** deploy `harbor-db` first, then
+  `web` at the PR's head commit (`railway api` mutation `serviceInstanceDeployV2(serviceId,
+  environmentId, commitSha)`). Check `https://web-harbormaster-pr-<N>.up.railway.app/api/v1/health`.
+
 - **A preview gets demo data, never another environment's data.** `/migrate` runs the
   migrations of the PR branch, rotates the `harbor_app` password, then calls
   `previewdb.Seed`. On a database with no municipality, Seed loads the demo seed

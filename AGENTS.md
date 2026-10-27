@@ -139,6 +139,19 @@ each issue, then move it. Who works each column:
 
 The full text, with the reasons and every command: `docs/process/git-and-release.md`.
 
+### GitHub Actions CI is turned off (since October 26, 2026)
+
+- **Every workflow runs only when started by hand,** to save GitHub Actions minutes, and
+  Railway does not wait for CI (`checkSuites: false`). The test suite is still mandatory.
+- **Before every push to `staging` or `master`:** commit, then run **`scripts/check.sh`** on
+  the clean tree. It runs what CI ran and records the commit. `.githooks/pre-push` refuses the
+  push unless the check passed on that exact commit. After a rebase, run it again.
+- **Never skip the hook (`--no-verify`) and never write the record by hand.** Before a
+  promotion to `master`, also run the CI workflow by hand for the security scans.
+- Where the rules below say "CI", read "`scripts/check.sh` and the pre-push hook". Details,
+  and how to turn CI back on: "GitHub Actions CI is turned off" in
+  `docs/process/git-and-release.md`.
+
 ### Hard rule: every change goes through staging first
 
 - **No change goes directly onto `master`. Only `staging` is promoted into `master`.** No
@@ -146,7 +159,8 @@ The full text, with the reasons and every command: `docs/process/git-and-release
   reverts all take the same path. A change that reaches `master` another way is a defect.
 - **Nobody commits on `master`.** Work on `staging`, or on a short-lived branch that merges
   into `staging`.
-- **`master` only receives a fast-forward to a commit on `origin/staging` with green CI.**
+- **`master` only receives a fast-forward to a commit on `origin/staging` with green CI**
+  (`scripts/check.sh` passed on it).
   Release path: finish on staging (CI green) → validate on staging with the matching sections
   of `docs/prod-launch-checklist.md` and get approval → open the promotion pull request
   (`gh pr create --base master --head staging --title "Release: <summary>"`), whose body lists
@@ -164,7 +178,9 @@ The full text, with the reasons and every command: `docs/process/git-and-release
   lacks, merge `master` into `staging` first.
 - **The gates are local and on Railway.** GitHub's free plan cannot protect a branch, so
   GitHub does not block a direct push. Enable the hooks once per clone:
-  `git config core.hooksPath .githooks`. Railway's Wait for CI holds every deploy.
+  `git config core.hooksPath .githooks`. The pre-push hook refuses a push to `staging` or
+  `master` unless `scripts/check.sh` passed on that commit. Railway's Wait for CI is off
+  while CI is off.
 
 ### Hard rule: pull the latest from the remote before any change
 
@@ -183,13 +199,14 @@ The full text, with the reasons and every command: `docs/process/git-and-release
 - **Coverage never goes down.** Never lower a floor, skip a test or delete a test to make a
   change pass.
 - **A test that fails at random is a defect to fix,** not to retry.
-- **Run the checks before you push:** the backend tests for the packages you changed, the
-  web suite (`pnpm --filter web exec vitest run --coverage`), the type check and the build.
+- **Run the checks before you push:** `scripts/check.sh` runs the complete set (generated
+  code, `go vet`, the backend suite and its floor, the web type checks, the web suite and
+  its floors, the build, and the coverage of the changed lines).
 
 ### Automated checks and the board
 
-- **CI is the gate in front of both environments** (`.github/workflows/ci.yml`). Nothing
-  deploys without green CI. A red CI run on `staging` is fixed before any other work.
+- **`scripts/check.sh` is the gate in front of both environments** while GitHub Actions CI
+  is off (see above). A failing check on `staging` is fixed before any other work.
   Do not turn a check off to make a change pass. The list of checks: "Automated checks on
   every change" in `docs/process/git-and-release.md`.
 - **A real secret is NEVER ignored.** Rotate it, then remove it from the code. Only a

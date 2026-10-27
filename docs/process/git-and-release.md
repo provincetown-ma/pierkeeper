@@ -8,6 +8,38 @@
 
 The working-environment preference is under "Working environment" at the top of this file.
 
+### GitHub Actions CI is turned off (since October 26, 2026)
+
+GitHub Actions minutes ran short (90% of the plan's 2,000 a month), so every workflow
+(`ci.yml`, `ai-review.yml`, `pr-hygiene.yml`, `smoke.yml`) now runs **only when started by
+hand** (Actions → the workflow → Run workflow), and Railway no longer waits for CI
+(`checkSuites: false` in `.railway/railway.ts`). **The test suite is still mandatory. Each
+agent and person runs it locally before every push:**
+
+1. Commit your change (the working tree must be clean).
+2. Run **`scripts/check.sh`**. It runs what CI ran: `make generate` with no diff, `go vet`,
+   the complete backend suite against PostGIS with the coverage floor, the web type checks,
+   the web suite with its coverage floors, the production build, and the diff-coverage check
+   on the lines the change adds. When all pass, it records the commit in
+   `.git/harbor-checked/<sha>`. The backend tests need PostGIS with raster: Docker
+   (testcontainers), or an external server in `HARBOR_TEST_DATABASE_URL`.
+3. Push. **`.githooks/pre-push` refuses a push to `staging` or `master` unless
+   `scripts/check.sh` passed on that exact commit.** If you rebase or add a commit, run it
+   again.
+
+Never skip the hook (`--no-verify`) and never create the record by hand. A pull request from
+a branch other than `staging` is not tested by anyone else now: its author runs
+`scripts/check.sh` on the head commit before asking for review. The security scans (gitleaks,
+govulncheck, gosec, `pnpm audit`) and the smoke tests are not in `scripts/check.sh`; run the
+CI workflow by hand before a promotion to `master`. Text below that says "CI" now means
+`scripts/check.sh` plus this hook. To turn CI back on, restore the triggers commented at the
+top of each workflow AND set `checkSuites: true`, then `railway config apply` in both
+environments; one without the other skips every deploy or gates nothing.
+
+**Production still has Wait for CI on** until this change is promoted: `master` keeps the old
+workflows until then. At the promotion, run `railway config apply --environment production`
+(plan first; it must destroy nothing).
+
 ### Hard rule: every change goes through staging first
 
 **No change goes directly onto `master`. Only `staging` is promoted into `master`.** This
@@ -18,8 +50,8 @@ agent. A change that reaches `master` another way is a defect, even when the cha
 - **Nobody commits on `master`.** Do all work on `staging` (or on a short-lived branch that
   merges into `staging`). The pre-commit hook refuses a commit while `master` is checked out.
 - **`master` only receives commits that are already on `origin/staging`.** A push to
-  `master` must be a fast-forward to a commit that `origin/staging` contains, and CI must
-  have passed on that exact commit. The pre-push hook refuses anything else.
+  `master` must be a fast-forward to a commit that `origin/staging` contains, and
+  `scripts/check.sh` must have passed on that exact commit. The pre-push hook refuses anything else.
 - **Never rewrite pushed history** of `master` or `staging`: no force push, no reset, no
   rebase of pushed commits. Fix a mistake with a new commit (`git revert`) on `staging`.
 - **One release path, in this order:**
@@ -144,11 +176,13 @@ reviewable work, **not** evidence that the feature has been approved for product
   CI:** Railway redeploys the commit that is already deployed, without waiting for CI; to
   skip even the rebuild, set the variable with `--skip-deploys` and then run
   `railway redeploy` (it reuses the image).
-- **Nothing deploys without green CI.** Railway's **Wait for CI** (`checkSuites: true` in
+- **Nothing deploys without green CI** (while CI was on; now `checkSuites: false`, see "GitHub
+  Actions CI is turned off"). Railway's **Wait for CI** (`checkSuites` in
   `.railway/railway.ts`) holds each deploy of both environments until the workflow finishes,
   and skips the deploy when it fails. GitHub's free plan cannot protect a branch of a private
   repository, so GitHub itself does not block a push. Two more gates cover that:
-  - **`.githooks/pre-push`** refuses a push to `master` unless CI passed on that exact commit,
+  - **`.githooks/pre-push`** refuses a push to `staging` or `master` unless `scripts/check.sh`
+    passed on that exact commit (it used to check CI),
     and refuses any push that does not move `master` forward. Enable it once per clone:
     `git config core.hooksPath .githooks`.
   - **Promote only by fast-forward**, as "Hard rule: every change goes through staging first" above describes.
