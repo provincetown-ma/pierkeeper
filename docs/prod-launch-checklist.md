@@ -33,6 +33,8 @@ The [written security program](security/wisp.md) and [incident procedure](securi
 - [ ] After an authorized staging deployment, verify password rejection and security headers on the deployed commit.
 - [ ] Verify that rejected short passwords do not consume a reset token or create an account.
 - [ ] Check auth responses, token pages, redirects, and refusals for the documented cache and referrer headers.
+- [ ] Confirm document referrers contain only the origin, including after reset or verification returns to the map.
+- [ ] Confirm auth API responses retain `no-referrer` and sensitive pages retain `no-store`.
 - [ ] Apply migration 0097 through the normal release process; verify shared login limits and password-reset recovery on staging.
 - [ ] Integrate #134's migration 0096 before 0097, and #36's migration 0098 afterward. Do not deploy the standalone gap.
 - [ ] Keep `EMAIL_CAPTURE_ENDPOINT` unset on all deployed environments. Verify that production configuration rejects capture opt-ins.

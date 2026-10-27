@@ -109,7 +109,7 @@ No unresolved item below is accepted merely because it appears in this document.
 | SEC-06 / high | Document deletion ignores bucket errors after deleting metadata. Finalized files have no reviewed disposal schedule. Define lawful retention, retryable deletion, backup expiry, and restoration handling. Do not remove retained municipal records without authority. | Engineering, operations, municipality; disposal policy and failure/retry tests. |
 | SEC-07 / high | Existing monitoring emphasizes availability and selected mutations. Define detection for abuse and unauthorized personal-information access, including provider access. Review generated binding errors and browser reports for sensitive values. | Security lead; detection exercise, reviewer assignments, log access and retention evidence. |
 | SEC-08 / addressed locally | Password creation accepted values shorter than the API's declared minimum, including empty strings. `auth.Hash` now rejects fewer than 10 Unicode characters before persistence or token consumption. Existing short credentials can still authenticate. | Engineering; `password_policy_test.go`, `auth_password_policy_test.go`; deployment remains pending. |
-| SEC-09 / addressed locally | Authentication and token pages lacked a consistent cache/referrer policy. Router middleware now sets `no-referrer` and `nosniff`; auth API responses and token pages use `no-store`. | Engineering; `security_headers_test.go` tests the real router, including refusals and redirects; deployment remains pending. |
+| SEC-09 / application fix; deployment validation pending | Documents use `strict-origin` to identify legitimate map requests while excluding URL paths and query tokens from referrers. Auth API responses retain `no-referrer`. Auth API responses and password/reset/verification pages use `no-store`. `nosniff` remains global. | Engineering; `security_headers_test.go` tests normal pages, token pages, refusals, redirects, and caching. Validate the updated preview after deployment. |
 | SEC-10 / medium | Global documents, arbitrary fields, and shared staging bucket access increase the impact of excessive access or unnecessary collection. Review data minimization, actual schemas, access grants, and environment separation. | Designated employee and engineering; approved inventory and access review. |
 | SEC-11 / high | Account lockouts limit known-account guesses but do not bound request floods, unknown-email traffic, registration hashing, or reset-email abuse. The current in-memory error-report limiter does not protect these flows. Assess shared request limits and trusted proxy handling without treating account locks as complete abuse protection. | Engineering and operations; bounded load and abuse tests, configuration review, and staging evidence. |
 
@@ -120,6 +120,14 @@ New tests cover empty and short passwords, Unicode character counts, the minimum
 Service tests prove rejection occurs before storage access or reset-token consumption.
 Handler tests check structured 400 responses that identify the password field.
 Router tests check CSRF tokens, anonymous identity responses, CSRF refusals, token pages, redirects, and retained public-image caching.
+The preview reported blocked OSM tiles after the initial global `no-referrer` change.
+That header suppressed the browser identification required by the [official OSM tile policy](https://operations.osmfoundation.org/policies/tiles/).
+The regression test reproduced the map document's incorrect policy without making tile requests.
+The fix uses [strict-origin](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Referrer-Policy#strict-origin) on documents, including token pages.
+This sends only the origin, never paths or query strings, and omits referrers on HTTPS-to-HTTP downgrades.
+Using the same document policy preserves map requests after client-side navigation from reset or verification pages.
+Auth API responses keep `no-referrer`; sensitive pages keep `no-store`.
+No requests to the denied tile service, provider changes, spoofed identification, or proxies were used for validation.
 Executed checks passed: nine selected backend tests, including race detection, and `go vet` for the auth and API packages.
 All 742 frontend tests passed across 98 files, with coverage above every configured floor.
 The web TypeScript check and production build passed.

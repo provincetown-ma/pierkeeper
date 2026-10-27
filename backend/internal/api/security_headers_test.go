@@ -16,16 +16,22 @@ func TestSecurityHeadersOnAuthAndPublicResponses(t *testing.T) {
 	for _, tt := range []struct {
 		name, method, target, host string
 		status                     int
-		noStore                    bool
+		policy, cache              string
 	}{
-		{"csrf token", "GET", "/api/v1/auth/csrf", "harbor.example", 200, true},
-		{"anonymous identity", "GET", "/api/v1/auth/me", "harbor.example", 401, true},
-		{"csrf refusal", "POST", "/api/v1/auth/login", "harbor.example", 403, true},
-		{"password page", "GET", "/set-password?token=secret", "harbor.example", 200, true},
-		{"verification page", "GET", "/verify-email?token=secret", "harbor.example", 200, true},
-		{"canonical token redirect", "GET", "/set-password?token=secret", "www.harbor.example", 301, true},
-		{"handoff refusal", "GET", "/api/v1/auth/accept?token=secret", "harbor.example", 302, true},
-		{"public image", "GET", "/og-image.png", "harbor.example", 200, false},
+		{"map document", "GET", "/", "harbor.example", 200, "strict-origin", ""},
+		{"normal page", "GET", "/login", "harbor.example", 200, "strict-origin", ""},
+		{"normal redirect", "GET", "/", "www.harbor.example", 301, "strict-origin", ""},
+		{"csrf token", "GET", "/api/v1/auth/csrf", "harbor.example", 200, "no-referrer", "no-store"},
+		{"anonymous identity", "GET", "/api/v1/auth/me", "harbor.example", 401, "no-referrer", "no-store"},
+		{"csrf refusal", "POST", "/api/v1/auth/login", "harbor.example", 403, "no-referrer", "no-store"},
+		// Origin-only applies to same-origin requests too, keeping URL paths and tokens private.
+		// It survives client-side navigation from a token page back to the map.
+		{"password page", "GET", "/set-password?token=secret", "harbor.example", 200, "strict-origin", "no-store"},
+		{"reset page", "GET", "/reset?email=synthetic@example.test", "harbor.example", 200, "strict-origin", "no-store"},
+		{"verification page", "GET", "/verify-email?token=secret", "harbor.example", 200, "strict-origin", "no-store"},
+		{"canonical token redirect", "GET", "/set-password?token=secret", "www.harbor.example", 301, "strict-origin", "no-store"},
+		{"handoff refusal", "GET", "/api/v1/auth/accept?token=secret", "harbor.example", 302, "no-referrer", "no-store"},
+		{"public image", "GET", "/og-image.png", "harbor.example", 200, "strict-origin", "public, max-age=3600"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			r := httptest.NewRequest(tt.method, tt.target, nil)
@@ -35,16 +41,14 @@ func TestSecurityHeadersOnAuthAndPublicResponses(t *testing.T) {
 			if w.Code != tt.status {
 				t.Fatalf("status = %d, want %d", w.Code, tt.status)
 			}
-			if got := w.Header().Get("Referrer-Policy"); got != "no-referrer" {
-				t.Fatalf("referrer policy = %q", got)
+			if got := w.Header().Get("Referrer-Policy"); got != tt.policy {
+				t.Fatalf("referrer policy = %q, want %q", got, tt.policy)
 			}
 			if got := w.Header().Get("X-Content-Type-Options"); got != "nosniff" {
 				t.Fatalf("content type options = %q", got)
 			}
-			if got := w.Header().Get("Cache-Control"); tt.noStore && got != "no-store" {
-				t.Fatalf("cache control = %q", got)
-			} else if !tt.noStore && got != "public, max-age=3600" {
-				t.Fatalf("public image cache control = %q", got)
+			if got := w.Header().Get("Cache-Control"); got != tt.cache {
+				t.Fatalf("cache control = %q, want %q", got, tt.cache)
 			}
 		})
 	}

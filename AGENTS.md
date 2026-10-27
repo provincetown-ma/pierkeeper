@@ -796,8 +796,11 @@ Keep issue #10 open until its recorded completion conditions have evidence.
 `auth.Hash` enforces the API's 10-character minimum when creating or resetting passwords.
 It counts Unicode characters. Verification still accepts existing credentials.
 Registration and password reset return structured 400 errors for short passwords.
-The router sets `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
-Auth API responses, `/set-password`, and `/verify-email` use `Cache-Control: no-store`,
+The router sets `Referrer-Policy: strict-origin` and `X-Content-Type-Options: nosniff`.
+Origin-only referrers identify browser map requests without exposing paths or query tokens, including on same-origin requests.
+This policy also covers token pages, so client-side navigation back to the map keeps tiles working.
+Auth API responses retain `Referrer-Policy: no-referrer`.
+Auth API responses, `/set-password`, `/reset`, and `/verify-email` use `Cache-Control: no-store`,
 including early refusals and canonical redirects. Public asset caching still applies.
 These controls need deployment and staging validation before release.
 
