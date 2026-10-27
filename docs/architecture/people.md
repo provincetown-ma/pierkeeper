@@ -1,0 +1,149 @@
+# Applicant profile
+
+> Moved from `AGENTS.md` on October 26, 2026, without changes. `AGENTS.md` keeps
+> the rules for every change and an index of these files. Update this file in the same
+> change as the code it describes (convention #12).
+
+## Applicant profile (built — `internal/profile` + `internal/applications` + web)
+
+A per-tenant HM-configurable **applicant profile-field schema** (mirrors the vessel-type field
+schema), **GLOBAL identity-owned profile values**, the completeness helper, **progressive capture
+at apply**, and **conditional grant**. Phase 1 is the schema + seed + reads + `ProfileComplete`;
+**Phase 2 (built)** wires apply-time enforcement + conditional grant + auto-clear (see "Phase 2"
+below). Web (Phases 3/4) built.
+
+> **Profile VALUES are GLOBAL (identity-owned) since the unified-identity work (migrations 0045 +
+> 0054).** A person fills their profile ONCE; it lives on `identities.profile_values` (keyed by
+> `field_key`) and follows them to every municipality. The profile-field SCHEMA stays per-tenant
+> (`profile_fields`, RLS) — each municipality renders ITS schema against the person's global
+> answers, so a new municipality asks only for any field IT requires that isn't already filled. The
+> `profile.Service` (GetProfile/SaveProfile/GetProfileForUser) + `applications.Submit` + the
+> conditional-grant/waitlist/detail reads all key by **identity**; admin paths resolve
+> membership→identity (`resolveMemberIdentity`). full_name syncs to `identities.display_name`. The
+> conditional-permit clear stays **tenant-scoped** (per-tenant schema), evaluated against the
+> current tenant's membership. (Migration 0054 dropped the old `users.profile_values`/`display_name`.)
+> **Apply auto-joins:** a logged-in identity applying at a municipality where it has no membership
+> yet is auto-joined (a `users` membership is created, role `user`) and reuses its global identity
+> (vessel + profile) — never a duplicate account, never re-entering data. Proven by
+> `internal/api/cross_municipality_apply_e2e_test.go`.
+
+- **New `address` field type** (`internal/fields`): `ValidateFieldValues` gained a
+  `case "address"` — the value must be a JSON object; a **required** address requires non-empty
+  `street`/`city`/`state`/`zip` (`street2` optional); an optional address may be absent/empty but
+  a present value must be a well-formed object. It does its OWN required check (the generic
+  `isEmpty` returns false for `{}`, so it would wrongly pass). `fields.AddressComplete(v)` is the
+  exported pure helper (reused by `ProfileComplete`).
+- **Tables** (migration **0038**): `profile_fields` (tenant-scoped, RLS `ENABLE`+`FORCE`,
+  `tenant_isolation` policy, `UNIQUE(tenant_id,field_key)`): `field_key, label, field_type
+  (text|number|date|select|boolean|**address**), requirement (optional|required), options jsonb,
+  position, built_in`. Plus `users.profile_values jsonb` (0038; **moved to `identities.profile_values`
+  and dropped from `users` in migration 0054 — profile is global now**) and
+  `permits.conditional boolean NOT NULL DEFAULT false`. 0038 **backfills the 4 default built-in
+  profile fields** for every existing tenant (idempotent per-tenant `DO` block, mirrors 0033):
+  `full_name` (text, required), `mailing_address` (address, required), `phone` (text, optional),
+  `seasonal_address` (address, optional). Added to `sqlc.yaml`'s schema list. Down:
+  `DELETE FROM profile_fields` + drop the two columns + drop the table.
+- **Service** (`internal/profile`): `Service{store}` + `NewService(store)`; a `ProfileField` DTO
+  + the built-in catalog (`catalog.go`). All methods in `WithTenantTx` (RLS):
+  - `GetSchema(ctx,tid) (fields, builtIns, err)`.
+  - `SaveSchema(ctx,tid,[]ProfileField) ([]ProfileField,error)` — atomic replace (delete all +
+    re-insert positioned). **Built-in integrity** (server is the source of truth): a field whose
+    key is in the catalog derives its label/type from the catalog (client override dropped) +
+    forced `built_in=true`; every catalog built-in is guaranteed present (re-added if the client
+    dropped it, preserving a client-supplied requirement else the default) — built-ins can't be
+    deleted but their **requirement is editable**; custom fields are editable; `select` needs ≥1
+    option; duplicate key / bad enum → `ErrBadRequest` (400).
+  - `SeedDefaults(ctx,tid)` — idempotent (no-op if any `profile_fields` exist); for NEW tenants
+    (the migration backfill covers existing ones). Mirrors `vessels.SeedDefaults`.
+  - `GetProfile(ctx,tid,userID) map[string]any` / `SaveProfile(ctx,tid,userID,values)` — Save
+    validates against the schema (`fields.ValidateFieldValues`, required enforced → `ErrBadRequest`),
+    **merge-not-blanks** the incoming values into the stored `profile_values` (a key is only
+    overwritten when the incoming value is non-empty), **syncs `full_name` → `users.display_name`**,
+    and — once `ProfileComplete` — runs `ClearConditionalForHolder` (`UPDATE permits SET
+    conditional=false WHERE holder_user_id=$1 AND conditional`). All in one tx.
+  - **`ProfileComplete(schema,values) bool`** — EXPORTED pure helper (all `required` fields
+    present+non-empty; addresses via `fields.AddressComplete`). Used by Phase 2.
+  - Queries `queries/profile.sql`: `ListProfileFields`, `InsertProfileField`, `DeleteProfileFields`,
+    `CountProfileFields`, `GetUserProfileValues`, `UpdateUserProfile` (profile_values + display_name),
+    `ClearConditionalForHolder`.
+- **Endpoints** (handlers `internal/api/profile_handlers.go`): admin (`RoleAdmin` at the host,
+  else 403) `GET/PUT /admin/profile-fields` (→ `ProfileSchema {fields, builtInFields}`); **public**
+  `GET /profile-fields` (`tenancy.RequireTenant`, auth optional → 404 at apex; the apply form
+  renders required fields); self-service (`RequireAuth`) `GET/PUT /me/profile` (→ `MyProfile
+  {fields, values}`); admin `PUT /admin/users/{id}/profile` (writes a user's profile, RLS-scoped,
+  204). OpenAPI schemas: `ProfileField`/`ProfileFieldInput`/`ProfileSchema`/`MyProfile`/`Address`
+  (documentary).
+- **Wiring:** `profile.Service` added to the API `Server` (`NewServer` last arg) and to
+  `platform.NewService`; `platform.Service.Create` calls `profile.SeedDefaults` **post-commit**
+  (after the mooring + vessel seeds, same separate-connection rationale). The dev/prod seed SQL
+  (`backend/seed/{seed,prod_ptown}.sql`) seed the 4 built-ins for the directly-inserted demo tenants.
+- **Tests:** the `address` field-type unit tests (`fields_test.go`), migration 0038 (table+RLS,
+  columns+defaults, backfill, down-reversibility — `internal/db/migrate_profile_test.go`),
+  `ProfileComplete` + `prepareFields` built-in-integrity unit tests, a DB-backed
+  seed/schema/SaveProfile test (`internal/profile`), and the endpoint e2e
+  (`internal/api/profile_e2e_test.go`: admin save w/ editable built-in requirement + dup-key 400 +
+  non-admin 403; public read 200/apex 404; `/me/profile` required-validation 400 + display_name
+  sync + merge-not-blank; admin profile write 403/204).
+- **Phase 2 (built — `internal/applications`):** progressive-capture apply enforcement, conditional
+  grant, and auto-clear. **No new migration** (reuses 0038); reads/writes inside the existing
+  application/grant `WithTenantTx` use the shared tx-scoped gen queries (`ListProfileFields`,
+  `GetUserProfileValues`, `UpdateUserProfile`) + the pure `profile.ProfileComplete` — **never** a
+  nested `profile.Service` tx. Helpers live in `internal/applications/profile.go` (`loadProfileSchema`/
+  `loadProfileValues`/`mergeProfileNotBlank`/`missingRequiredProfile`/`profileNameValue`).
+  - **Apply (`Submit`, Task 2.1):** `SubmitInput.Profile map[string]any` (← `ApplyRequest.profile`).
+    Inside the tx, after resolving the applicant: merge the incoming profile onto the user's stored
+    `profile_values` (**merge-not-blank** — never blanks a present value), persist it, sync
+    `full_name → display_name`, then enforce the tenant's **REQUIRED** profile fields **tenant-wide
+    (for EVERY permit type)** via `ProfileComplete` over the required subset — incomplete →
+    `ErrBadRequest` (400, listing the missing labels). This **subsumes** the old anonymous-name gate
+    (full_name is required by default) and the hardcoded mooring **phone** gate (phone is now a
+    profile field, not an apply gate — the mooring intake block still requires **vessel** name/type/LOA).
+    A **seamless anonymous account's `display_name` is sourced from the merged profile's `full_name`**
+    (falling back to the legacy `applicant.displayName`). The profile write + enforcement precede the
+    capacity/spatial checks, so any later failure (422/409) rolls the whole tx back atomically.
+  - **Grant (`transition` grant arm, Task 2.2):** `AssignOpts.Conditional` (← `AssignRequest.conditional`).
+    Before minting the permit, load the holder's profile_values + schema → `ProfileComplete`. If
+    **incomplete AND !conditional → `ErrProfileIncomplete`** (handler → **409**, same arm as illegal
+    transition / spot-unavailable); incomplete AND conditional → `grantPermit(..., conditional=true)`;
+    **complete → conditional=false** (a stray `conditional:true` is ignored). A conditional permit is
+    still `status='active'`, so it **counts toward capacity** (`CountActivePermitsForType`) and the
+    **`permit_fee` charge is still raised**. `grantPermit`/`CreatePermit` gained a `conditional bool`
+    param; `permits` reads (`ListPermitsByHolder`/`ListPermitsForTenant`), the `Permit` DTO, and the
+    `Permit` OpenAPI schema all surface `conditional`.
+  - **Auto-clear (Phase-1 `SaveProfile`, verified e2e):** the holder completing their required profile
+    via `PUT /me/profile` flips their conditional permits to `conditional=false` (`ClearConditionalForHolder`).
+  - **HM detail:** `AdminApplicationDetail.ApplicantSummary` gains `profileValues` (object) +
+    `profileComplete` (bool), computed in `GetDetail`; OpenAPI `ApplicantSummary` carries both.
+  - **Tests (e2e):** `internal/api/applicant_profile_phase2_e2e_test.go` — apply enforcement
+    (required missing → 400; complete → stored; anonymous display_name from full_name; mooring vessel
+    still required, phone NOT) + conditional grant (incomplete+no-conditional → 409; conditional permit
+    counts for a fixed-1 capacity; complete → false; charge raised; auto-clear flips it; detail surfaces
+    profileValues/profileComplete). Existing apply e2e tests now attach a complete profile (anonymous:
+    `reqProfile()`; logged-in: `completeProfile()` helper) to clear the new tenant-wide gate.
+- **Web (Phase 3+4, built):** the shared **`DynamicField`** gained an **`address`** case (a street /
+  street2 / city / state / ZIP sub-form; value = the nested object; each sub-input carries
+  **section-scoped `autoComplete`** tokens — `section-{idPrefix} address-line1/address-line2/
+  address-level2/address-level1/postal-code` + a matching `name` — so browsers offer native
+  address autofill and two addresses on one form [mailing vs seasonal] never cross-fill) +
+  `web/src/lib/profile.ts` (the address-aware `missingRequired`/`coerceProfileValues` helpers,
+  reused everywhere — convention #15).
+  - **HM configurator** `pages/AdminProfileFields.tsx` (`/admin/profile-fields`, "Applicant info" —
+    linked from the Harbor admin overlay) — the single tenant-wide schema (no list→detail): add built-in
+    (catalog menu) / add custom, per-field **Required** selector (editable for all incl. built-in),
+    reorder, one atomic Save (`PUT /admin/profile-fields`); built-in guards (key/label/type read-only, no
+    delete).
+  - **Boater profile** `pages/MyProfile.tsx` (`/account/profile`, "My profile" — Harbor boater overlay)
+    — renders the schema via `DynamicField` (incl. address), required validation, `GET/PUT /me/profile`.
+  - **Apply capture** — a shared `ProfileCapture` (`pages/ProfileCapture.tsx`) used by `Apply.tsx` +
+    `ApplyPanel.tsx`: anonymous fetches the public `GET /profile-fields`, logged-in fetches `GET
+    /me/profile` and asks **only the still-missing required fields** ("Using your saved profile" when
+    complete); submit includes `ApplyRequest.profile`. ApplyPanel's hardcoded phone input was removed
+    (phone is a profile field now). A "finish your profile later" pointer to `/account/profile`.
+  - **Review page** (`record/PermitRecord.tsx`): the Applicant section shows a **completeness indicator**
+    (from `applicant.profileComplete`, cross-referencing the schema) + an **Edit** form that PUTs
+    `/admin/users/{id}/profile` (the HM fills it in); the grant action offers **"Grant conditionally"**
+    when incomplete and handles the **409** (`ErrProfileIncomplete`) by prompting the conditional choice
+    or the edit. `MyApplications.tsx` shows a **"Complete your profile to finalize your permit"** prompt +
+    a **"Conditional"** badge for a held conditional permit (auto-clears on profile completion).
+  - The webui `routeTable` gains `/admin/profile-fields` ("Applicant info") + `/account/profile`
+    ("My profile") for link previews.

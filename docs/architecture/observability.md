@@ -1,0 +1,95 @@
+# Error reporting and observability
+
+> Moved from `AGENTS.md` on October 26, 2026, without changes. `AGENTS.md` keeps
+> the rules for every change and an index of these files. Update this file in the same
+> change as the code it describes (convention #12).
+
+## Error reporting + observability (the foundation — build ON this, don't start fresh)
+
+Three separate blind spots hid a **two-hour production PostGIS outage** on 2026-09-24 (see
+Deployment → Database): `/health` asserted `"ok"` without touching anything, the generated
+wrapper's error paths wrote plain text and logged nothing, and handler-level refusals left
+no trace at all. The symptom the user saw was "Something went wrong. Please try again."
+Every layer below exists because one of them was missing. **Extend these; do not invent a
+parallel mechanism.**
+
+1. **`ErrorResponse { message, field }`** (OpenAPI) — the refusal envelope. An endpoint that
+   validates a body returns it on 400 with a message safe to show a user and, where
+   identifiable, the offending input. `internal/api/permit_handlers.go` is the reference
+   (`inputError` + `fieldPtr`). **Never return a bare bool from a validator**: 19 distinct
+   rejections once collapsed into one useless sentence.
+2. **Generated-wrapper error paths** — `router.go` uses `NewStrictHandlerWithOptions` with
+   `RequestErrorHandlerFunc` (body won't bind → 400) and `ResponseErrorHandlerFunc` (handler
+   error → 500), plus the path/query `ErrorHandlerFunc`. All log and answer with
+   `ErrorResponse` via `writeAPIError`. The generated defaults (`NewStrictHandler(s, nil)`)
+   write `err.Error()` as plain text and log nothing — never go back to them. Binding
+   failures echo the rejected input (it's the caller's own); handler errors log detail but
+   return a generic message so internals don't leak.
+3. **`logRefusals`** (chi middleware, `router.go`) — logs EVERY non-2xx **mutation** as
+   `api: req=<id> METHOD /path -> status`. GETs are skipped (404 probes are noise). This is
+   what makes "the save did nothing" distinguishable from "the request never arrived".
+4. **Correlation id** — `middleware.RequestID` was already in the chain and discarded; every
+   error log now carries `req=<id>` and `logRefusals` echoes **`X-Request-Id`** on every
+   response (success included — a report is often "it did the wrong thing", not "it
+   errored"). **This is the seam for automatic error reporting**: a client-side reporter, a
+   Sentry-style sink, or a support ticket can all quote the same id and join to the server
+   log without correlating by timestamp. Build the reporter against this header.
+5. **Client** — `web/src/lib/apiCall.ts` prefers the SERVER's message over the generic line,
+   via `serverMessage`/`serverField` (which also handle a plain-text body). It passes the
+   **error** body to `onError` (openapi-fetch parses a non-2xx body into `error`, not
+   `data`). A caller maps `field` to an inline error (see `AdminPermitTypes`).
+6. **`GET /api/v1/health`** — checks the dependencies it cannot serve without (a trivial
+   query AND `postgis_version()`), returns **503** `{status, database, postgis, detail}` and
+   logs. Point uptime monitoring at it. A check that touches nothing verifies nothing.
+   The checks are ONE function, **`db.Store.CheckHealth`** (`internal/db/health.go`); the
+   handler and the alert monitor (item 8) both call it, so they can never disagree.
+7. **Browser error reports** — `web/src/lib/errorReporter.ts`, installed once in
+   `main.tsx`, sends every unhandled `error` event and `unhandledrejection` to
+   **`POST /api/v1/client-errors`** (`reportClientError`, body `ClientErrorReport {message
+   ≤ 500, stack? ≤ 4000, page ≤ 300, requestId? ≤ 100, userAgent? ≤ 300, release? ≤ 64}`).
+   The report carries `page` (`location.pathname`), `release` (`VITE_RELEASE`, which the
+   Dockerfile sets from Railway's `RAILWAY_GIT_COMMIT_SHA`, else "dev"), and `requestId`: the
+   `X-Request-Id` of the last API response that failed (`noteFailedRequestId`, called by the
+   shared client's `onResponse` in `auth/csrf.ts`). It sends with `fetch` + `keepalive`. The
+   same message goes once in 10 s; at most 10 reports per page load; it never throws and never
+   reports its own failure; it is off in tests unless a test passes `{enabled: true}`. The
+   root **`ui/ErrorBoundary`** (in `main.tsx`) reports a render error and shows "Something went
+   wrong. Reload the page." with a reload button. **The endpoint** (`api/client_errors.go`) is
+   public, tenant optional, and exempt from CSRF by its exact path in `auth.CSRF` (an error can
+   occur before the CSRF token loads). It is harmless: it stores nothing, caps the body at
+   16 KB, allows **30 reports a minute per client address** (`internal/ratelimit`; the address
+   is `RemoteAddr` after `middleware.RealIP`, which takes the first `X-Forwarded-For` hop),
+   answers 400 `ErrorResponse` with `field` for a field over its limit and 429 over the rate.
+   It removes control characters and writes ONE line: `client-error req=<server id>
+   host=<host> page=<page> request=<client requestId> release=<release> message=<message>
+   stack=<first 3 lines>`. It never logs a cookie or a header.
+8. **Alerts** — **`internal/alerts`**. An `Alerter` emails the addresses in **`ALERT_EMAILS`**
+   through the normal `Mailer` (Postmark; `EMAIL_ALLOWLIST` still bounds staging), rendered by
+   `internal/email`. Subjects are "Harbor Master <environment>: …" (`RAILWAY_ENVIRONMENT_NAME`,
+   else `ENVIRONMENT`). **At most one email per alert key per hour** (a repeat inside the hour
+   is logged only), and **one recovery email when the condition clears**. `ALERT_EMAILS` empty
+   ⇒ every alert is logged only. Sending runs in a goroutine, so a request never waits for
+   Postmark. Three sources:
+   - **Health monitor** (`alerts.Monitor`, started in `cmd/server/main.go`): runs
+     `CheckHealth` every 60 s. After **3 failures in a row** → "health check failing" with the
+     detail (database / PostGIS); the first success after that → "health check passing again".
+   - **5xx spike**: `logRefusals` is the one place every response passes through, so it counts
+     each status ≥ 500 (`Server.recordServerError`; the health check's own 503 is not counted).
+     **10 or more in 5 minutes** → an alert with the count and the 5 most recent `req=` ids,
+     methods, paths and statuses.
+   - **Browser-error spike**: each accepted client-error report counts. **20 or more in 10
+     minutes** → an alert with the count and the 5 most recent messages (cut to 200
+     characters) and pages.
+   A spike's recovery is checked on each monitor tick (`Alerter.Tick`). `Server.SetAlerter`
+   wires it (nil = off). The counters are per process: a restart clears them.
+
+**When adding a dependency the app can't serve without, add a probe to `CheckHealth`.** When
+adding an endpoint that validates, return `ErrorResponse`, not a bare status.
+
+*(Not yet built: shipping logs to a searchable sink (today the logs live only in Railway's
+deploy logs); and an **EXTERNAL uptime monitor**. The in-process monitor cannot report its own
+crash, a deploy that never starts, or a Railway edge outage. Set up UptimeRobot or Better Stack
+(free tier) on `https://harbormaster.boats/api/v1/health` every 5 minutes, alerting on any
+non-200, and the same for `https://staging.harbormaster.boats/api/v1/health`. Third-party
+console noise — e.g. Chrome Privacy-Sandbox `Permissions-Policy` warnings from Stripe's
+iframes — is NOT ours and needs no action.)*
