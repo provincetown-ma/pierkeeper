@@ -1,3 +1,5 @@
+import { controlledPhotoUploads } from "../test/photoUploads";
+import * as photoTransport from "../lib/uploadForm";
 import { describe, it, expect, vi } from "vitest";
 import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
@@ -316,10 +318,10 @@ describe("Vessel photo upload dialog", () => {
         return HttpResponse.json(photo, { status: 201 });
       }),
     ]);
-    const realFetch = globalThis.fetch;
-    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-      if (init?.body instanceof FormData) forms.push(init.body);
-      return realFetch(input, init);
+    const realUpload = photoTransport.uploadForm;
+    const spy = vi.spyOn(photoTransport, "uploadForm").mockImplementation((path, body, options, method) => {
+      if (body instanceof FormData) forms.push(body);
+      return realUpload(path, body, options, method);
     });
     try {
       const { user } = renderPage();
@@ -412,4 +414,48 @@ it("selects dropped modal photos without uploading and retains the draft after a
   await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(uploads).toBe(1);
+});
+
+it("shows local thumbnails before confirmation and real per-file progress, retaining failed photos for retry", async () => {
+  const uploads = controlledPhotoUploads();
+  mountHandlers();
+  const { user } = renderPage();
+  await user.click(await screen.findByRole("button", { name: "Add photos" }));
+  const dialog = screen.getByRole("dialog", { name: "Add photos" });
+  await user.type(within(dialog).getByLabelText("Caption (optional)"), "Keep my caption");
+  await user.upload(within(dialog).getByLabelText("Choose photos to upload"), [new File(["a"], "a.jpg", { type: "image/jpeg" }), new File(["b"], "b.jpg", { type: "image/jpeg" })]);
+  await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(2));
+  expect(uploads.calls).toHaveLength(0);
+  await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+  uploads.progress(0, 25, 100);
+  expect(within(dialog).getByRole("progressbar", { name: "Upload progress for a.jpg" })).toHaveAttribute("aria-valuenow", "25");
+  expect(within(dialog).getByRole("status", { name: "Upload status for b.jpg" })).toHaveTextContent("Waiting to upload");
+  uploads.processing(0);
+  expect(within(dialog).getByRole("status", { name: "Upload status for a.jpg" })).toHaveTextContent("Processing photo");
+  await uploads.complete(0, { ...ownerPhoto, id: "added-a" });
+  expect(uploads.calls).toHaveLength(2);
+  expect(within(dialog).getByRole("status", { name: "Upload status for a.jpg" })).toHaveTextContent("Photo added");
+  await uploads.fail(1, "Retry b.jpg");
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("Retry b.jpg");
+  expect(within(dialog).getByLabelText("Caption (optional)")).toHaveValue("Keep my caption");
+  expect(within(dialog).queryByRole("img", { name: "a.jpg" })).toBeNull();
+  expect(within(dialog).getByRole("img", { name: "b.jpg" })).toBeInTheDocument();
+  await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+  expect((uploads.calls[2].form.get("file") as File).name).toBe("b.jpg");
+  await uploads.complete(2, { ...ownerPhoto, id: "added-b" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("cancels a modal selection without publishing and revokes its thumbnail", async () => {
+  const uploads = controlledPhotoUploads();
+  const revoke = vi.spyOn(URL, "revokeObjectURL");
+  mountHandlers();
+  const { user } = renderPage();
+  await user.click(await screen.findByRole("button", { name: "Add photos" }));
+  const dialog = screen.getByRole("dialog", { name: "Add photos" });
+  await user.upload(within(dialog).getByLabelText("Choose photos to upload"), new File(["x"], "cancel.jpg", { type: "image/jpeg" }));
+  await within(dialog).findByRole("img", { name: "cancel.jpg" });
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(uploads.calls).toHaveLength(0);
+  await waitFor(() => expect(revoke).toHaveBeenCalled());
 });

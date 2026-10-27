@@ -51,9 +51,13 @@ describe("private draft upload transport", () => {
     expect(await promise).toMatchObject({ ok: true, draft: { id: "draft" } });
   });
   it("aborts once and ignores a late success response", async () => {
-    const { promise, controller } = start(); await tick();
+    const { promise, controller, options } = start(); await tick();
     const xhr = UploadXHR.instances[0];
     controller.abort(); xhr.onload?.();
+    xhr.upload.onprogress?.({ lengthComputable: true, loaded: 80, total: 80 });
+    xhr.upload.onload?.();
+    expect(options.onProgress).not.toHaveBeenCalled();
+    expect(options.onProcessing).not.toHaveBeenCalled();
     expect(await promise).toMatchObject({ ok: false, aborted: true });
     expect(xhr.abort).toHaveBeenCalledOnce();
   });
@@ -98,4 +102,15 @@ describe("private draft upload transport", () => {
     server.use(http.delete(`*/api/v1/${mode === "admin" ? "admin/" : ""}vessels/vessel/photo-drafts/draft`, () => { deleted = true; return new HttpResponse(null, { status: 204 }); }));
     await discardPhotoDraft(mode, "vessel", "draft"); expect(deleted).toBe(true);
   });
+});
+
+it("marks known bytes complete at the actual upload-end event while server processing continues", async () => {
+  const { promise, options } = start(); await tick();
+  const xhr = UploadXHR.instances[0];
+  xhr.upload.onprogress?.({ lengthComputable: true, loaded: 20, total: 100 });
+  xhr.upload.onload?.();
+  expect(options.onProgress).toHaveBeenLastCalledWith({ loaded: 100, total: 100 });
+  expect(options.onProcessing).toHaveBeenCalledOnce();
+  xhr.onload?.();
+  expect(await promise).toMatchObject({ ok: true });
 });

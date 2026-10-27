@@ -336,8 +336,8 @@ it("immediately previews eight photos, uploads two at a time and shows real or i
   expect(within(composer).getByRole("button", { name: "Send reply" })).toBeDisabled();
   expect(within(composer).getByRole("button", { name: "Choose photos" })).toBeEnabled();
   act(() => upload.calls[0].options.onProgress({ loaded: 25, total: 100 }));
-  expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat0.jpg" })).toHaveAttribute("value", "25");
-  expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat1.jpg" })).not.toHaveAttribute("value");
+  expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat0.jpg" })).toHaveAttribute("aria-valuenow", "25");
+  expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat1.jpg" })).not.toHaveAttribute("aria-valuenow");
   act(() => upload.calls[0].options.onProcessing());
   expect(within(composer).getByRole("status", { name: "Upload status for boat0.jpg" })).toHaveTextContent("Processing photo");
   await upload.complete(0);

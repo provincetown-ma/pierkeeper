@@ -67,3 +67,27 @@ before Send, atomic promotion and rollback, cancellation races, immutable retry 
 expired draft cleanup, quota, validation and migration up/down guards.
 
 Review the deployed owner page on phone and desktop. The build agent does not apply the verified label.
+
+## Progress across every photo entry point (October 27 follow-up)
+
+The reported phone screenshot is the standalone Add photos modal, whose old upload path
+only displayed filenames and a batch count. It was not the new Logbook progress renderer.
+The shared `PhotoUploadList` and explicit track/fill progress bar now serve:
+
+- Owner and staff Logbook private drafts (background staging; Send publishes).
+- Owner Add photos modal, including its profile-photo checkbox (Add photos publishes).
+- Staff Add photos modal (Add photos publishes, preserving the sharing choice).
+- Vessel-card profile picker and personal profile picker (existing file-picker confirmation starts saving).
+
+All paths use the same authenticated XHR byte-progress transport. Pickers retain their
+original publication boundary; file selection in the standalone modal creates only local
+previews. Profile saves show an accessible busy dialog; failure allows Retry or Cancel.
+A vessel-profile retry reuses a successfully uploaded photo when setting the profile fails.
+
+A staff batch is one request and one notification. The browser reports bytes for the whole
+request, so its aggregate bar is labelled Batch upload progress; individual cards remain
+indeterminate until the batch is processed. No per-file percentage is fabricated.
+
+Phone checks must exercise a real slow multipart upload using synthetic images, rather
+than only static idle cards. Cover picker and drop selection, sequential/batch progress,
+processing, errors/retry, cancellation before publication, and unchanged private Send semantics.

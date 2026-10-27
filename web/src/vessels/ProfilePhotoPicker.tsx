@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import type { UploadOptions } from "../lib/uploadForm";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { PhotoPicker } from "../ui/PhotoPicker";
@@ -24,20 +26,23 @@ export function ProfilePhotoPicker({
 }) {
   const flash = useFlash();
 
-  async function onFile(file: File): Promise<boolean> {
-    const up = await uploadVesselPhoto("personal", vessel.id, file);
-    if (!up.ok) {
-      flash.error(up.message);
-      return false;
+  const saved = useRef<{ file: File; id: string } | null>(null);
+  async function onFile(file: File, options: UploadOptions) {
+    if (saved.current?.file !== file) {
+      const up = await uploadVesselPhoto("personal", vessel.id, file, options);
+      if (!up.ok) return { ok: false, message: up.message };
+      saved.current = { file, id: up.photo.id };
     }
-    const res = await api.PUT("/vessels/{id}/hero", { params: { path: { id: vessel.id } }, body: { photoId: up.photo.id } });
+    options.onProcessing?.();
+    if (options.signal?.aborted) return { ok: false, message: "Upload cancelled." };
+    const res = await api.PUT("/vessels/{id}/hero", { params: { path: { id: vessel.id } }, body: { photoId: saved.current!.id } });
     if (!res.response.ok) {
-      flash.error("The photo was added, but it could not be made the profile photo.");
-      return false;
+      return { ok: false, message: "The photo was added, but it could not be made the profile photo. Retry to set it without uploading again." };
     }
     flash.success("Profile photo updated.");
-    onChanged(up.photo.id);
-    return true;
+    onChanged(saved.current!.id);
+    saved.current = null;
+    return { ok: true };
   }
 
   const picture = <VesselAvatar vessel={vessel} mode="personal" size={size} />;

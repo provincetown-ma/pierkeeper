@@ -1,11 +1,12 @@
 import type { components } from "@harbor/core";
-import { api, csrfToken_, signalUnauthorized } from "../auth/csrf";
+import { api } from "../auth/csrf";
 import { serverMessage } from "../lib/apiCall";
+import { uploadForm, type UploadBytes } from "../lib/uploadForm";
+export type { UploadBytes } from "../lib/uploadForm";
 import type { VesselMode } from "./photoUrl";
 
 export type PhotoDraft = components["schemas"]["VesselPhotoDraft"];
 export type DraftUploadResult = { ok: true; draft: PhotoDraft } | { ok: false; message: string; status: number; aborted?: boolean; expired?: boolean };
-export type UploadBytes = { loaded: number; total: number };
 export type DraftUploadOptions = { signal: AbortSignal; retry?: boolean; onProgress: (bytes?: UploadBytes) => void; onProcessing: () => void };
 
 export async function uploadPhotoDraft(mode: VesselMode, vesselId: string, draftId: string, file: File, options: DraftUploadOptions): Promise<DraftUploadResult> {
@@ -26,43 +27,13 @@ export async function uploadPhotoDraft(mode: VesselMode, vesselId: string, draft
       return { ok: false, message: "The upload could not be checked. Check your connection and try again.", status: 0 };
     }
   }
-  let token: string;
-  try { token = await csrfToken_(); } catch { return { ok: false, message: "The upload could not start. Try again.", status: 0 }; }
-  if (options.signal.aborted) return aborted();
   const path = `${mode === "admin" ? "/api/v1/admin" : "/api/v1"}/vessels/${vesselId}/photo-drafts/${draftId}`;
-  return new Promise((resolve) => {
-    const xhr = new XMLHttpRequest();
-    let settled = false;
-    const finish = (result: DraftUploadResult) => {
-      if (settled) return;
-      settled = true;
-      options.signal.removeEventListener("abort", cancel);
-      resolve(result);
-    };
-    const cancel = () => { xhr.abort(); finish(aborted()); };
-    xhr.open("PUT", `${window.location.origin}${path}`);
-    xhr.withCredentials = true;
-    xhr.timeout = 5 * 60 * 1000;
-    xhr.setRequestHeader("X-CSRF-Token", token);
-    xhr.upload.onprogress = (event) => options.onProgress(event.lengthComputable && event.total > 0 ? { loaded: event.loaded, total: event.total } : undefined);
-    xhr.upload.onload = options.onProcessing;
-    xhr.onload = () => {
-      if (xhr.status === 401) signalUnauthorized(path);
-      let body: unknown;
-      try { body = JSON.parse(xhr.responseText); } catch { /* The generic reason covers non-JSON replies. */ }
-      if (xhr.status === 201 && body && typeof body === "object" && "id" in body && body.id === draftId && "status" in body && body.status === "ready" && "expiresAt" in body && typeof body.expiresAt === "string") {
-        finish({ ok: true, draft: body as PhotoDraft });
-      } else finish({ ok: false, status: xhr.status, expired: xhr.status === 410, message: serverMessage(body) ?? "The photo could not be uploaded. Try again." });
-    };
-    xhr.onerror = () => finish({ ok: false, status: 0, message: "The upload stopped. Check your connection and retry this photo." });
-    xhr.ontimeout = () => finish({ ok: false, status: 0, message: "The upload took too long. Retry this photo." });
-    xhr.onabort = () => finish(aborted());
-    options.signal.addEventListener("abort", cancel, { once: true });
-    if (options.signal.aborted) { cancel(); return; }
-    const form = new FormData();
-    form.append("file", file);
-    try { xhr.send(form); } catch { finish({ ok: false, status: 0, message: "The upload could not start. Retry this photo." }); }
-  });
+  const form = new FormData(); form.append("file", file);
+  const result = await uploadForm(path, form, options, "PUT");
+  if (!result.ok) return { ...result, expired: result.status === 410 };
+  const body = result.body;
+  if (result.status === 201 && body && typeof body === "object" && "id" in body && body.id === draftId && "status" in body && body.status === "ready" && "expiresAt" in body && typeof body.expiresAt === "string") return { ok: true, draft: body as PhotoDraft };
+  return { ok: false, status: result.status, message: "The photo could not be uploaded. Try again." };
 }
 
 // Best-effort immediate cleanup. Server expiry handles interrupted navigation or offline cleanup.

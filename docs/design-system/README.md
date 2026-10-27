@@ -70,6 +70,9 @@ Both selection methods accept JPEG, PNG and WebP, up to 20 MB per file. Invalid 
 Dropping outside the target does not navigate away. Busy controls do not accept files.
 The composer previews small thumbnails immediately and privately stages up to ten attachments, two at a time.
 Each card shows real byte progress when available, or an indeterminate bar, then Processing photo and Ready to send.
+`PhotoUploadList` supplies the same thumbnails and explicit track/fill bars in the Add photos modal and both profile pickers.
+The modal starts its upload only after Add photos. Profile pickers keep their existing file-picker confirmation and show a busy progress dialog.
+Staff batches show an accurate shared batch bar; individual cards show indeterminate transfer and processing states until the response.
 Cancel stops one upload; Remove also clears its preview. Retry keeps the draft and reuses successful uploads.
 Send stays disabled while uploads need attention. Only explicit Send publishes or shares message attachments.
 The standalone Add photos modal retains its explicit publication action.

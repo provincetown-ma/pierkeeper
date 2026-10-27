@@ -1,3 +1,5 @@
+import { controlledPhotoUploads } from "../test/photoUploads";
+import * as photoTransport from "../lib/uploadForm";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { act, fireEvent } from "@testing-library/react";
@@ -284,10 +286,10 @@ it("shows an unknown owner, keeps the timeline and uploads photos privately", as
   expect(screen.queryByRole("checkbox", { name: /Share.*owner/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Send to/ })).not.toBeInTheDocument();
   // jsdom multipart bodies cannot be parsed back by undici. Capture the actual FormData.
-  const realFetch = globalThis.fetch;
-  const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    if (init?.body instanceof FormData) form = init.body;
-    return realFetch(input, init);
+  const realUpload = photoTransport.uploadForm;
+  const spy = vi.spyOn(photoTransport, "uploadForm").mockImplementation((path, body, options, method) => {
+    if (body instanceof FormData) form = body;
+    return realUpload(path, body, options, method);
   });
   try {
     await user.click(screen.getByRole("button", { name: "Add photos" }));
@@ -359,4 +361,28 @@ it("keeps vessel scope for initial rows, counts, filters, paging and live update
   expect(reads.every((q) => q.get("vessel") === "v1" && !q.has("person"))).toBe(true);
   expect(counts.length).toBeGreaterThan(0);
   expect(counts.every((q) => q.get("vessel") === "v1")).toBe(true);
+});
+
+it("shows truthful batch bytes and individual thumbnails without splitting the staff notification", async () => {
+  const uploads = controlledPhotoUploads();
+  mountHandlers(adminVessel);
+  const { user } = renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+  await user.click(await screen.findByRole("button", { name: "Add photos" }));
+  const dialog = screen.getByRole("dialog", { name: "Add photos" });
+  await user.upload(within(dialog).getByLabelText("Choose photos to upload"), [new File(["a"], "staff-a.jpg", { type: "image/jpeg" }), new File(["b"], "staff-b.jpg", { type: "image/jpeg" })]);
+  await waitFor(() => expect(within(dialog).getAllByRole("img")).toHaveLength(2));
+  expect(uploads.calls).toHaveLength(0);
+  await user.click(within(dialog).getByRole("checkbox", { name: "Share these with the owner" }));
+  await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+  expect(uploads.calls[0].path).toBe("/api/v1/admin/vessels/v1/photos/batch");
+  expect(uploads.calls[0].form.getAll("file")).toHaveLength(2);
+  expect(uploads.calls[0].form.get("shared")).toBe("false");
+  uploads.progress(0, 50, 100);
+  expect(within(dialog).getByRole("progressbar", { name: "Batch upload progress" })).toHaveAttribute("aria-valuenow", "50");
+  expect(within(dialog).getByRole("progressbar", { name: "Upload progress for staff-a.jpg" })).not.toHaveAttribute("aria-valuenow");
+  uploads.processing(0);
+  expect(within(dialog).getAllByText("Processing photo…")).toHaveLength(2);
+  await uploads.complete(0, { photos: [{ ...privatePhoto, id: "new1" }, { ...privatePhoto, id: "new2" }] });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(uploads.calls).toHaveLength(1);
 });

@@ -10,6 +10,9 @@ import { Dialog } from "../ui/Dialog";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
 import { BATCH_MAX, uploadAdminVesselPhotos, uploadVesselPhoto } from "./uploadPhoto";
 import { VesselPhotoViewer } from "./VesselPhotoViewer";
+import { PhotoUploadList, UploadProgress, type PhotoUploadItem } from "../ui/PhotoUploadList";
+import { usePhotoPreviews } from "../ui/usePhotoPreviews";
+import type { UploadBytes } from "../lib/uploadForm";
 import { PhotoDropzone } from "../ui/PhotoDropzone";
 
 type VesselPhoto = components["schemas"]["VesselPhoto"];
@@ -66,6 +69,18 @@ export function VesselPhotos({
   const [open, setOpen] = useState<VesselPhoto | null>(null);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [files, setFiles] = useState<File[]>([]);
+  const previews = usePhotoPreviews(files);
+  const [fileStates, setFileStates] = useState(new Map<File, Partial<PhotoUploadItem>>());
+  useEffect(() => {
+    setFileStates((previous) => {
+      if ([...previous.keys()].every((file) => files.includes(file))) return previous;
+      return new Map([...previous].filter(([file]) => files.includes(file)));
+    });
+  }, [files]);
+  const [batchProgress, setBatchProgress] = useState<{ bytes?: UploadBytes } | null>(null);
+  function markFiles(targets: File[], patch: Partial<PhotoUploadItem>) {
+    setFileStates((previous) => { const next = new Map(previous); for (const file of targets) next.set(file, { ...next.get(file), ...patch }); return next; });
+  }
   const [profilePhoto, setProfilePhoto] = useState(false);
   const firstUploaded = useRef<string | null>(null);
   const [caption, setCaption] = useState("");
@@ -134,6 +149,7 @@ export function VesselPhotos({
   async function upload() {
     if (!files.length || uploading) return;
     setUploadError(null);
+    markFiles(files, { state: "queued", progress: undefined });
     setUploading({ done: 0, total: files.length });
     let added = false;
     let complete = false;
@@ -142,15 +158,28 @@ export function VesselPhotos({
         // One conversation entry and owner email per batch. Retry only files not yet saved.
         for (let i = 0; i < files.length; i += BATCH_MAX) {
           setUploading({ done: i, total: files.length });
-          const up = await uploadAdminVesselPhotos(vesselId, files.slice(i, i + BATCH_MAX), { caption, shared: !ownerUnknown && shared });
-          if (!up.ok) { setFiles(files.slice(i)); setUploadError(up.message); return; }
+          const batch = files.slice(i, i + BATCH_MAX);
+          markFiles(batch, { state: "uploading", progress: undefined });
+          setBatchProgress({});
+          const up = await uploadAdminVesselPhotos(vesselId, batch, { caption, shared: !ownerUnknown && shared,
+            onProgress: (bytes) => setBatchProgress({ bytes }),
+            onProcessing: () => markFiles(batch, { state: "processing" }),
+          });
+          if (!up.ok) { markFiles(batch, { state: "error" }); setFiles(files.slice(i)); setUploadError(up.message); return; }
+          markFiles(batch, { state: "saved" });
           added = true;
         }
       } else {
         for (let i = 0; i < files.length; i++) {
           setUploading({ done: i, total: files.length });
-          const up = await uploadVesselPhoto(mode, vesselId, files[i], { caption, shared: !ownerUnknown && shared });
-          if (!up.ok) { setFiles(files.slice(i)); setUploadError(up.message); return; }
+          const file = files[i];
+          markFiles([file], { state: "uploading", progress: undefined });
+          const up = await uploadVesselPhoto(mode, vesselId, file, { caption, shared: !ownerUnknown && shared,
+            onProgress: (progress) => markFiles([file], { progress }),
+            onProcessing: () => markFiles([file], { state: "processing" }),
+          });
+          if (!up.ok) { markFiles([file], { state: "error" }); setFiles(files.slice(i)); setUploadError(up.message); return; }
+          markFiles([file], { state: "saved" });
           firstUploaded.current ??= up.photo.id;
           added = true;
         }
@@ -171,6 +200,7 @@ export function VesselPhotos({
     } finally {
       if (added) await changed();
       setUploading(null);
+      setBatchProgress(null);
       if (complete) setUploadOpen(false);
     }
   }
@@ -262,11 +292,12 @@ export function VesselPhotos({
       {photoLoadError && <div className="space-y-2"><p role="alert" className="text-sm text-red-700">Photos could not be loaded.</p><Button variant="secondary" size="sm" onClick={() => void load()}>Retry photos</Button></div>}
       {uploadOpen && <Dialog name="Add photos" title="Add photos" description="Choose photos of this vessel. Add a caption before uploading." busy={uploading !== null} onClose={closeUpload}>
         <form className="min-w-0 space-y-5" onSubmit={(event) => { event.preventDefault(); void upload(); }}>
-          <PhotoDropzone busy={uploading !== null} onFiles={(selected) => { setFiles(selected); setUploadError(null); }} onError={setUploadError}>
-            {files.length > 0 && <ul aria-label="Selected photos" className="mt-3 space-y-1 text-left text-sm text-slate-700">
-              {files.map((file, index) => <li key={index} className="wrap-anywhere">{file.name}</li>)}
-            </ul>}
+          <PhotoDropzone busy={uploading !== null} onFiles={(selected) => { setFiles(selected); setFileStates(new Map()); setUploadError(null); }} onError={setUploadError}>
+            <div className="mt-3"><PhotoUploadList items={previews.map((item) => ({ ...item, state: "selected", ...fileStates.get(item.file) }))} disabled={uploading !== null}
+              onRemove={(id) => setFiles(files.filter((_file, index) => previews[index]?.id !== id))} /></div>
           </PhotoDropzone>
+          {batchProgress && <div className="space-y-2"><p className="text-xs text-slate-600">These photos upload together. Progress below is for the whole batch.</p>
+            <UploadProgress name="Batch upload progress" value={batchProgress.bytes ? Math.floor(batchProgress.bytes.loaded / batchProgress.bytes.total * 100) : undefined} /></div>}
           <label className="block text-sm font-medium text-slate-700">
             Caption (optional)
             <input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={300} disabled={uploading !== null}
