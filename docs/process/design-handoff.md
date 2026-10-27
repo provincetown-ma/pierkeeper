@@ -88,12 +88,12 @@ Then these sections:
 - When an artboard is removed from the canvas, remove its files from `canvas/` and
   `screens/`.
 - Update **Date** and the sections that changed. Add a line under **Changes**.
-- When an issue in Ready or In progress builds this design, Claude updates the commit and
+- When an issue in **at bat** or **swinging at the pitch** builds this design, Claude updates the commit and
   the criteria in that issue, and says what changed in a comment.
 
 ## After the build
 
-- When the issue moves to Staging or Done, add a status line at the top of the README:
+- When the issue moves to **on base** or **home run**, add a status line at the top of the README:
   "On staging since Oct 30, 2026 (#123)" or "In production since Nov 4, 2026 (#123)".
 - After that, the code is the source of truth for the page. A later change to the page
   starts a new design from the page on staging.

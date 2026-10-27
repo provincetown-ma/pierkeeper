@@ -1,6 +1,6 @@
 # Issues and acceptance criteria
 
-How work moves from a design to production is in [lifecycle.md](lifecycle.md). This file
+How work moves from an idea to production is in [lifecycle.md](lifecycle.md). This file
 says how to write an issue, how to write its acceptance criteria, and how the board works.
 
 ## The parts of an issue
@@ -11,8 +11,8 @@ An issue that builds a design uses the template "Build from a design"
 
 | Section | Who writes it | What it says |
 |---|---|---|
-| What changes for the person using it | Codex, or the person who files it | One to three sentences in plain words. |
-| Design | Codex | The design folder and one commit: `docs/designs/<feature>/` at `<sha>`. The pictures in `screens/` that this issue builds. |
+| What changes for the person using it | The person who files it | One to three sentences in plain words. |
+| Design | The person or agent that adds the context (Claude, for a design) | The design folder and one commit: `docs/designs/<feature>/` at `<sha>`. The pictures in `screens/` that this issue builds. |
 | What exists today | Codex | What the code on `staging` already does. Name the pages and the files. This is the triage in "The board" below. |
 | Plan | Codex | The files to change and the steps. |
 | Read first | Codex | The conventions and the `docs/architecture/` files for this area. |
@@ -58,19 +58,20 @@ responsive."
 ## Small changes
 
 A bug fix or a change to words has no design. The person or agent that files it writes the
-acceptance criteria in the same numbered form, and can move it to Ready.
+plan and the acceptance criteria in the same form, and can move it to **at bat**.
 
 ## The `verified` label
 
 Claude adds `verified` when every criterion passes on staging ([verifying.md](verifying.md)).
-A promotion lists each issue that it moves to Done. Each issue has `verified`, or the
+A promotion lists each issue that it moves to **home run**. Each issue has `verified`, or the
 promotion says why not.
 
 ## The board
 
-The text below moved from `AGENTS.md` on October 26, 2026. It has three changes: an issue
-moves to Ready only with acceptance criteria, Ready issues keep their priority label, and
-work starts from the top of Ready.
+The text below moved from `AGENTS.md` on October 26, 2026. It has these changes: the column
+names that the board uses since October 26, 2026; an issue moves to **at bat** only with a
+plan and acceptance criteria; issues in **at bat** keep their priority label; and work starts
+from the top of **at bat**.
 
 ### Issues and the project board
 
@@ -79,16 +80,24 @@ The backlog lives in **GitHub Issues** (`arelplane/harbormaster`) on the project
 feature note on 2026-10-24. A non-technical co-founder also works from this board, so write
 issues in plain words (Simplified Technical English, below).
 
-- **Columns** are the board's `Status` field: Backlog → Ready → In progress → **Staging** →
-  **Done**. (There is no review column; staging is where work is reviewed.) An issue moves to
-  **Ready** only when it has acceptance criteria (see "Acceptance criteria" above). Put each new issue on the board and set its status. The board
-  adds a new issue by itself, and it closes an issue that moves to Done (and moves a closed
-  issue to Done).
+- **Columns** are the board's `Status` field:
+  - **dugout**: an idea that needs a person to add context.
+  - **on deck**: enough context that an agent can review it against the code and write the
+    development tasks ("What exists today", "Plan").
+  - **at bat**: development tasks with acceptance criteria. Build only from here.
+  - **swinging at the pitch**: work in progress. The board allows at most 3.
+  - **on base**: deployed to staging.
+  - **home run**: deployed to production.
+  (There is no review column; staging is where work is reviewed.) An issue moves to
+  **at bat** only when it has a plan and acceptance criteria (see "Acceptance criteria"
+  above). Put each new issue on the board and set its status. The board adds a new issue by
+  itself, and it closes an issue that moves to **home run** (and moves a closed issue to
+  **home run**).
 - **The column says where the work is deployed. All contributors follow this rule:**
-  - **Staging** = deployed to the staging environment, NOT on production. The issue stays
-    OPEN. Move it to Staging as soon as the push to `staging` is deployed.
-  - **Done** = deployed to production (promoted to `master`). Only then close the issue.
-  - Never put work that is only on staging in Done. To check, compare the branches:
+  - **on base** = deployed to the staging environment, NOT on production. The issue stays
+    OPEN. Move it to **on base** as soon as the push to `staging` is deployed.
+  - **home run** = deployed to production (promoted to `master`). Only then close the issue.
+  - Never put work that is only on staging in **home run**. To check, compare the branches:
     `git log origin/master..origin/staging` lists the work that is not on production.
 - **Priority is a label**, judged by what a town needs at launch:
   - `P1` **Needed to launch**: data safety, security and compliance, and the gaps a town
@@ -96,26 +105,28 @@ issues in plain words (Simplified Technical English, below).
   - `P2` **Soon after launch**: real work for the harbormaster that has a workaround today.
   - `P3` **Nice to have**.
   The board's own Priority field is an organization issue field and has no options, so do
-  not use it. Every Backlog or Ready issue has exactly one priority label; work in Staging
-  or Done has none.
+  not use it. Every issue in **dugout**, **on deck** or **at bat** has exactly one priority
+  label; work in **on base** or **home run** has none.
 - **Area labels** say what part of the product an issue touches (one or more): `security`,
   `data`, `billing`, `permits`, `maps`, `messaging`, `vessels`, `inventory`, `accounts`,
   `mobile`. Add one to each new issue.
-- **The Backlog and Ready columns are sorted by priority** (P1 at the top, then P2, then P3;
-  inside a priority by issue number). Put a new issue in its place. Take work from the top
-  of **Ready**.
+- **The dugout, on deck and at bat columns are sorted by priority** (P1 at the top, then P2,
+  then P3; inside a priority by issue number). Put a new issue in its place. Take work from
+  the top of **at bat**.
 - **Triage as you go.** When you create or pick up an issue, check the request against the
   code on `staging` before you file or start it. Then:
   - Already built → say in the issue what does it (the page or the feature name). If it
-    is on production, close it (Done). If it is only on staging, keep it open in Staging.
+    is on production, close it (**home run**). If it is only on staging, keep it open in
+    **on base**.
   - Partly built → keep it open, add the `partly built` label, and say what exists and
     what is left.
-  - Not built → Backlog, with a priority label, an area label, and any useful fact (for
+  - Not built → **dugout** (or **on deck** when it has enough context), with a priority label, an area label, and any useful fact (for
     example a privacy concern).
   Merge duplicates into one issue and quote every original wording in it.
-- **Keep the board current with the work.** Move an issue to In progress when you start.
+- **Keep the board current with the work.** Move an issue to **swinging at the pitch** when
+  you start.
   Write **`Fixes #12`** in the commit message:
   `master` is the default branch, so GitHub closes the issue only when the commit reaches
-  `master`, which moves it to Done at the right time. When the work deploys to staging,
-  move the issue to Staging by hand. Say in the issue if a production step is still open
+  `master`, which moves it to **home run** at the right time. When the work deploys to
+  staging, move the issue to **on base** by hand. Say in the issue if a production step is still open
   (for example a missing variable).

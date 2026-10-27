@@ -13,11 +13,11 @@ How work moves: docs/process/lifecycle.md. How to write each section: docs/proce
 
 ## What changes for the person using it
 
-<!-- Codex. One to three sentences. -->
+<!-- The person who files it. One to three sentences. -->
 
 ## Design
 
-<!-- Codex. The folder at one commit, and the pictures that this issue builds. -->
+<!-- The person or agent that adds the context. The folder at one commit, and the pictures that this issue builds. -->
 
 - Folder: `docs/designs/<feature>/` at commit `<sha>`
 - Pictures: `screens/<screen>-desktop.png`, `screens/<screen>-phone.png`

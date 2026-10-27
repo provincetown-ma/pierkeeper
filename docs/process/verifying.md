@@ -6,7 +6,7 @@ replace Pete's approval before a release.
 
 ## When
 
-Verify after the build deploys to staging and the issue is in **Staging**. When the build
+Verify after the build deploys to staging and the issue is in **on base**. When the build
 has a pull request with a review environment, you can verify there before the merge.
 
 ## What you need
@@ -14,7 +14,7 @@ has a pull request with a review environment, you can verify there before the me
 - The issue: its acceptance criteria and its test data.
 - The design folder at the commit that the issue names: the README and the pictures in
   `screens/`.
-- The commit that staging runs. The issue's Staging comment names it.
+- The commit that staging runs. The comment that moved the issue to **on base** names it.
 - A staging-only test account. Never sign in to production for a verification.
 
 ## Steps
@@ -29,7 +29,7 @@ has a pull request with a review environment, you can verify there before the me
 6. Write the result for each criterion: **Pass** or **Fail**, and what you saw.
 7. Post one comment on the issue, in the form below.
 8. When all criteria pass, add the label `verified`. When one or more fail, move the issue
-   to **In progress**.
+   back to **swinging at the pitch**.
 
 ## Rules
 
@@ -65,4 +65,4 @@ Screenshots: <the folder, or "not saved">
 Result: verified
 ```
 
-The last line is "verified" or "back to In progress".
+The last line is "verified" or "back to swinging at the pitch".
