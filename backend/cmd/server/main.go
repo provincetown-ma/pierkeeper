@@ -102,8 +102,11 @@ func main() {
 	// A PR review environment shares staging's bucket, so it must never delete an object.
 	// STORAGE_DELETE_DISABLED=true says so; the environment name says so too, in case the
 	// variable is missing.
-	if previewdb.IsPreview(os.Getenv("RAILWAY_ENVIRONMENT_NAME")) {
+	// A PR environment inherits staging's ENVIRONMENT_BANNER ("Staging"), which would tell
+	// a reviewer they are on staging. Name the preview instead.
+	if env := os.Getenv("RAILWAY_ENVIRONMENT_NAME"); previewdb.IsPreview(env) {
 		cfg.StorageDeleteDisabled = true
+		cfg.EnvironmentBanner = previewdb.Banner(env)
 	}
 	if cfg.StorageDeleteDisabled {
 		log.Println("storage: deletes are off (PR review environment or STORAGE_DELETE_DISABLED=true)")

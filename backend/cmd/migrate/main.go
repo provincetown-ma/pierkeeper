@@ -18,13 +18,6 @@ func main() {
 	}
 	ctx := context.Background()
 
-	// A Railway PR environment starts with an empty database. The seed copies staging's
-	// database into it once, before the migrations run. Outside a PR environment it does
-	// nothing. A seed error stops the deploy, so a preview never starts half-copied.
-	if _, err := previewdb.Seed(ctx, previewdb.ConfigFromEnv()); err != nil {
-		log.Fatalf("preview seed failed, the deploy stops: %v", err)
-	}
-
 	if err := db.RunMigrations(url); err != nil {
 		log.Fatalf("migrations failed: %v", err)
 	}
@@ -42,5 +35,12 @@ func main() {
 			log.Fatalf("%v", err)
 		}
 		log.Println("rotated harbor_app password from HARBOR_APP_DB_PASSWORD")
+	}
+
+	// A Railway PR environment starts with an empty database. Seed loads the demo data
+	// into it once, after the migrations. Outside a PR environment it does nothing. A seed
+	// error stops the deploy, so a preview never starts with half its data.
+	if _, err := previewdb.Seed(ctx, previewdb.ConfigFromEnv()); err != nil {
+		log.Fatalf("preview seed failed, the deploy stops: %v", err)
 	}
 }

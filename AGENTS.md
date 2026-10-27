@@ -402,7 +402,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/ratelimit   in-memory token bucket per key (the client-error endpoint)
   internal/ingest      async raster-ingest job Service + background Worker (windowed sonar ingest)
   internal/storage     durable upload staging (filesystem | S3) behind a Store interface
-  internal/previewdb   copies staging's database into a Railway PR environment (run by cmd/migrate)
+  internal/previewdb   loads the demo seed into a Railway PR environment (run by cmd/migrate)
   internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
   internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
   internal/insurance   reading a certificate of insurance into the policy form (Claude; limits; the pending row)
@@ -1097,9 +1097,8 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
   (`node:26-alpine`) run it. Node 22 and 24 are in maintenance. jsdom 30 and undici 8 need
   Node ^22.22.2, ^24.15 or 26+, so an odd-numbered Node (23, 25) cannot run the web tests:
   undici 8 needs zstd, which Node 23.6 lacks, and every test worker fails to start.
-- **The runtime image is Debian 13** (`debian:13-slim`): GDAL 3.10 from Debian and
-  `postgresql-client-16` from the PGDG `trixie-pgdg` repository. A base-image bump must change
-  that repository name too (Dependabot changes only the `FROM` line).
+- **The runtime image is Debian 13** (`debian:13-slim`) with GDAL 3.10 from Debian. It has no
+  PostgreSQL client programs (the PR previews load the demo seed through pgx).
 - **Dependabot** opens pull requests into staging; they are exempt from the PR hygiene issue
   and size rules. `.github/dependabot.yml` skips, with the reason beside each: the Stripe
   majors (each one is an API version move, reviewed by hand; endive was done on 2026-10-26), MSW 3 (upstream bug), and `scs/postgresstore` (Dependabot
@@ -5783,58 +5782,53 @@ slice adds its checklist entries there in the same change (convention #12 applie
 
 ### PR review environments (`internal/previewdb`)
 
-Railway can make a temporary environment for each pull request. Its base environment is
-`staging`. The PR environment gets its own `web` service and its own `harbor-db` service
-with a NEW EMPTY volume, and it inherits the variables of staging. Staging's
-`DATABASE_URL` uses the private host `harbor-db.railway.internal`. Inside the PR
-environment that name is the PR's own database.
+Railway makes a temporary environment for each pull request (Project Settings →
+Environments → PR Environments; base environment `staging`; bot PRs such as Dependabot are
+OFF, so they do not each create a database). The PR environment gets its own `web` service
+and its own `harbor-db` service with a NEW EMPTY volume, and it inherits the variables of
+staging. Staging's `DATABASE_URL` uses the private host `harbor-db.railway.internal`; inside
+the PR environment that name is the PR's own database.
 
-- **The first deploy copies staging's database.** `/migrate` calls `previewdb.Seed` before
-  the migrations. It streams `pg_dump --no-owner --clean --if-exists` of staging into
-  `psql --single-transaction` on the PR database, then the migrations of the PR branch run
-  on the copy. A failed copy commits nothing, so the next deploy tries again. A seed error
-  stops the deploy.
-- **The guards.** Seed does nothing (it logs one line) when `PREVIEW_SEED_FROM_URL` is
-  empty, or when `RAILWAY_ENVIRONMENT_NAME` is not a PR name (`previewdb.IsPreview`: the
-  name contains `-pr-` or starts with `pr-`; `staging` and `production` never are). It
-  refuses a target (`DATABASE_URL`) that is not `*.railway.internal`, `localhost` or
-  `127.0.0.1`, a source on `*.railway.internal` (inside the PR environment that is the
-  PR's own database), and a source that is the same database as the target. It never
-  writes to the source.
-- **Once only.** Seed skips a target whose `schema_migrations` table has a row.
-- **What the copy keeps and leaves out.** The ACLs stay in the dump, so `harbor_app`
-  keeps its table privileges and default privileges. Seed creates `harbor_app` first when
-  it is missing (`db.EnsureAppRole`, password `HARBOR_APP_DB_PASSWORD`). The data of
-  `sessions` is not copied, so a staging sign-in does not work in a preview. The database
-  settings of migrations 0035/0036 (`postgis.gdal_enabled_drivers`,
-  `postgis.enable_outdb_rasters`) are applied again in the same transaction, because
-  pg_dump does not carry them.
-- **The preview host.** After the copy, Seed adds a non-primary `tenant_domains` row for
-  `RAILWAY_PUBLIC_DOMAIN` (the generated host of the PR `web` service) that points at the
-  tenant with slug `PREVIEW_TENANT_SLUG` (default `provincetown`). It skips an empty
-  domain or a domain that has a row; an unknown slug is logged.
-- **Previews never delete bucket objects.** A PR environment inherits staging's bucket
-  credentials, so it reads and writes staging's bucket. `STORAGE_DELETE_DISABLED=true`
-  makes `Store.Delete` a logged no-op (`storage.NoDelete`); `cmd/server` turns it on in a
-  PR environment even when the variable is not set. Writes still go through (the keys are
-  random and unique).
-- **The runtime image has `postgresql-client-16`** from the PGDG repository, because
-  staging runs PostgreSQL 16 (Debian 13 ships client 17).
-- **Caveats.** The Stripe and Postmark webhooks still point at staging. So a card payment
-  that settles by webhook does not settle in a preview, and email open and click events do
-  not reach it. Email is bounded by the inherited `EMAIL_ALLOWLIST`. The Stripe keys are
-  staging's test keys.
-- **User steps (one time).**
-  1. In Railway: Project Settings → Environments → Enable PR Environments, base
-     environment `staging`.
-  2. On staging's `web` service, set `PREVIEW_SEED_FROM_URL` to
-     `postgres://postgres:<staging superuser password>@altaria.proxy.rlwy.net:32689/harbor?sslmode=disable`
-     (the staging TCP proxy). Never use a production URL. Set it again when the staging
-     superuser password changes. Staging ignores the variable (its name is not a PR name).
-- **Tests:** `previewdb/previewdb_test.go` (the guards), `previewdb/seed_integration_test.go`
-  (copy, RLS for `harbor_app`, the preview host, the settings, a second Seed is a no-op, a
-  failed dump leaves the target empty; skipped when `pg_dump`/`psql` are not on PATH),
-  `storage/nodelete_test.go`.
+- **A preview gets demo data, never another environment's data.** `/migrate` runs the
+  migrations of the PR branch, rotates the `harbor_app` password, then calls
+  `previewdb.Seed`. On a database with no municipality, Seed loads the demo seed
+  (`backend/seed/seed.sql`, embedded as `seed.DemoSQL`; the same file `make seed` and
+  `harbor start` use) in ONE transaction: the Provincetown (`ptown`) and Gloucester demo
+  municipalities with their mooring permit type, vessel types, profile fields and harbor
+  geometry. A failed seed commits nothing and stops the deploy; the next deploy tries again.
+  A database that already has a municipality is not seeded again, so a reviewer's changes
+  stay. It replaced a design that copied staging's database through its public TCP proxy;
+  that proxy was removed on 2026-10-25, and a preview cannot reach staging over the private
+  network. **Keep `seed.sql` working against the latest migrations:** every preview
+  depends on it.
+- **The guards.** Seed does nothing (it logs one line) when `RAILWAY_ENVIRONMENT_NAME` is
+  not a PR name (`previewdb.IsPreview`: the name contains `-pr-` or starts with `pr-`;
+  `staging` and `production` never are). It refuses a target (`DATABASE_URL`) that is not
+  `*.railway.internal`, `localhost` or `127.0.0.1`.
+- **The preview host.** On every deploy Seed makes `RAILWAY_PUBLIC_DOMAIN` (the generated
+  host of the PR `web` service) the PRIMARY host of the tenant with slug
+  `PREVIEW_TENANT_SLUG` (default `ptown`), so the preview serves it and the email links point
+  at the preview. Gloucester has no host in a preview.
+- **Reviewers.** `PREVIEW_ADMIN_EMAILS` (comma-separated, set on staging, which ignores it)
+  gives each address a platform admin identity with no password, on every deploy. The
+  reviewer sets a password at `/reset`. The email reaches them only when the inherited
+  `EMAIL_ALLOWLIST` allows the address; otherwise the link is in the deploy log. An existing
+  identity keeps its password.
+- **What differs from the inherited staging variables.** The server names the preview in
+  the banner ("Preview · harbor-master-pr-12", `previewdb.Banner`) instead of staging's
+  `ENVIRONMENT_BANNER`. `cmd/server` turns `STORAGE_DELETE_DISABLED` on, because a preview
+  reads and writes staging's bucket with staging's keys (`storage.NoDelete`; writes still go
+  through with random, unique keys). The rest is inherited as it is: email is bounded by
+  staging's `EMAIL_ALLOWLIST`; Stripe uses staging's TEST keys, but the Stripe and Postmark
+  webhooks still call staging, so a card payment that settles by webhook does not settle in
+  a preview and email open/click events do not reach it; Claude certificate reading is off
+  (the preview's signing keys are not in staging's key list, which is intended);
+  `PLATFORM_HOST`/`ALLOWED_ORIGINS` name staging, which does not matter because the preview
+  is reached on its own host, same origin.
+- **Tests:** `previewdb/previewdb_test.go` (the guards, the banner, the admin list),
+  `previewdb/seed_integration_test.go` (the demo data, the primary preview host, the
+  reviewer, RLS for `harbor_app`, a second Seed is a no-op, a failed seed leaves no
+  municipality).
 
 ## Roadmap (each its own spec → plan → build)
 
