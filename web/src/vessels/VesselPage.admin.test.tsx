@@ -102,7 +102,8 @@ describe("VesselPage — admin", () => {
     await screen.findByRole("heading", { name: "Sea Breeze" });
     await user.click(screen.getByRole("button", { name: "Add photos" }));
     const files = [new File(["a"], "a.jpg", { type: "image/jpeg" }), new File(["b"], "b.jpg", { type: "image/jpeg" })];
-    await user.upload(screen.getByLabelText("Add photos"), files);
+    await user.upload(screen.getByLabelText("Choose photos to upload"), files);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add photos" }));
     expect(await screen.findByText("2 photos added.")).toBeInTheDocument();
     expect(batches).toBe(1);
     expect(singles).toBe(0);
@@ -140,7 +141,8 @@ describe("VesselPage — admin", () => {
     expect(within(facts).getByText("Municipal description")).toBeInTheDocument();
     expect(within(facts).queryByRole("button", { name: "Edit vessel details" })).toBeNull();
     await user.click(within(header).getByRole("button", { name: "Add photos" }));
-    expect(screen.getByLabelText("Add photos")).toHaveFocus();
+    expect(within(screen.getByRole("dialog", { name: "Add photos" })).getByRole("button", { name: "Close" })).toHaveFocus();
+    await user.keyboard("{Escape}");
     // DOM order also supplies the mobile and keyboard reading order.
     expect(facts.compareDocumentPosition(screen.getByRole("heading", { name: "Logbook" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -176,6 +178,7 @@ describe("VesselPage — admin", () => {
     expect(within(dialog).queryByRole("button", { name: "Make profile photo" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("checkbox", { name: "Share with the owner" }));
     await waitFor(() => expect(patched).toEqual({ sharedWithOwner: true }));
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
     await user.click(screen.getByRole("button", { name: "Add photos" }));
     expect(screen.getByRole("checkbox", { name: "Share these with the owner" })).toBeChecked();
   });
@@ -288,7 +291,8 @@ it("shows an unknown owner, keeps the timeline and uploads photos privately", as
   });
   try {
     await user.click(screen.getByRole("button", { name: "Add photos" }));
-    await user.upload(screen.getByLabelText("Add photos"), new File(["photo"], "discovery.jpg", { type: "image/jpeg" }));
+    await user.upload(screen.getByLabelText("Choose photos to upload"), new File(["photo"], "discovery.jpg", { type: "image/jpeg" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add photos" }));
     await screen.findByText("Photo added.");
     expect(form?.get("shared")).toBe("false");
   } finally { spy.mockRestore(); }

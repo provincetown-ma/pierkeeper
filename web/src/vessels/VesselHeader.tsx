@@ -18,7 +18,7 @@ export function VesselHeader({ vessel, type, photo, owner, summaries, locationPr
   owner?: ReactNode;
   summaries?: ReactNode;
   locationPreview?: ReactNode;
-  onAddPhotos: () => void;
+  onAddPhotos: (invoker: HTMLButtonElement) => void;
   addPhotosRef?: Ref<HTMLButtonElement>;
 }) {
   const values = vessel.fieldValues;
@@ -30,9 +30,14 @@ export function VesselHeader({ vessel, type, photo, owner, summaries, locationPr
   return (
     <header aria-label="Vessel overview" className="grid min-w-0 gap-5 rounded-xl border bg-white p-5 xl:grid-cols-[minmax(0,1fr)_auto]">
       <div className="flex min-w-0 flex-col gap-5 sm:flex-row">
-        <div className="shrink-0 space-y-2">
+        <div className="flex w-40 shrink-0 flex-col items-stretch gap-3">
           {photo}
-          <Button ref={addPhotosRef} variant="secondary" size="sm" onClick={onAddPhotos}>Add photos</Button>
+          <Button ref={addPhotosRef} type="button" variant="secondary" aria-haspopup="dialog"
+            className="inline-flex min-h-10 items-center justify-center gap-2 whitespace-nowrap text-sm font-medium hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2"
+            onClick={(event) => onAddPhotos(event.currentTarget)}>
+            <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+            Add photos
+          </Button>
         </div>
         <div className="min-w-0 space-y-3 wrap-anywhere">
           {description && <p className="font-medium text-slate-900">{description}</p>}

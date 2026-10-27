@@ -3558,6 +3558,11 @@ It uses source identities, newest-first local-day groups and All/Photos/Messages
 The activity component retains paging, polling and pause behavior. Vessel history keeps date/search/minor/order controls and its own three facets.
 Main and person Logbooks retain their activity categories and person selection. Owners never mount that admin component.
 `VesselPhotos` manages uploads and photo actions without a separate gallery. Header and history thumbnails open `VesselPhotoViewer`.
+Header Add photos and the owner's `VesselHeaderPhoto` camera open one upload modal, without inserting a panel above the Logbook.
+The camera preselects the profile-photo option. File selection does not upload until Add photos is confirmed.
+Cancel resets the draft; a refusal retains captions and unsaved files. Partial-upload retries skip saved photos.
+Uploads and the viewer share `ui/Dialog` for focus containment, an inert background, scroll lock and focus return.
+Closing is disabled while uploads run. Message-composer attachments remain separate and retain their existing visibility rules.
 The viewer retains caption/share/profile/delete permissions, contains keyboard focus, closes with Escape and restores focus.
 `MessageComposer` supplies shared UI to vessel, permit and general-message adapters without nested forms.
 Permit Ask for a reply retains request-info transitions. General messages retain audience preview and confirmation.
@@ -3670,7 +3675,7 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   photo" / "Change profile photo"): one click opens the file picker, the file is uploaded as a
   photo and made the profile photo in one go (`uploadVesselPhoto` + `PUT /vessels/{id}/hero`),
   then `onChanged(heroPhotoId)` tells the parent. Personal area only (the harbormaster cannot
-  set the profile photo): the vessel page header and `VesselCard` (My account passes
+  set the profile photo): `VesselCard` (My account passes
   `onHeroChanged`) use it; the admin area draws the plain `VesselAvatar`. The avatar sits
   BESIDE the card's expand button, never inside it (a button in a button is invalid HTML).
   **`uploadPhoto.ts`** (`uploadVesselPhoto(mode, vesselId, file, {caption, shared})`) is the

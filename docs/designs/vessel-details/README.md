@@ -96,8 +96,11 @@ Return focus to the invoking control. If deletion removes that control, return f
 Keep caption drafts after failed saves and keep the existing explicit deletion confirmation.
 At phone width, wrap controls and fit the image within the viewport.
 
-**Add photos** below the header photo opens the existing upload controls, including captions and staff sharing choices.
-Initially it can focus those controls in the retained gallery. #141 moves them into the shared photo flow.
+**Add photos** below the header photo opens a modal with file selection, caption and staff sharing choices.
+The owner's camera opens the same modal with **Use the first photo as the profile photo** selected.
+Choose files first, then confirm Add photos. Cancel discards the draft; errors preserve caption and unsaved files.
+Retry skips photos already saved. Closing is disabled during upload, so saved photos cannot be mistaken for cancelled work.
+The dialog uses the viewer's shared focus, background and scroll behavior. It does not insert a panel above the Logbook.
 Keep composer uploads separate: staff attachments stay private until a successful send shares them.
 Photo-only uploads must remain reachable in history, including abandoned private attachments visible to staff.
 Refresh the header, visible photos, counts and history after a successful mutation.

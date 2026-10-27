@@ -12,7 +12,7 @@ import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { VesselForm } from "../account/VesselForm";
 import { VesselAvatar } from "./VesselAvatar";
-import { ProfilePhotoPicker } from "./ProfilePhotoPicker";
+import { VesselHeaderPhoto } from "./VesselHeaderPhoto";
 import { VesselPhotos, type VesselPhotoController } from "./VesselPhotos";
 import { VesselConversation } from "./VesselConversation";
 import { VesselHeader } from "./VesselHeader";
@@ -49,10 +49,8 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
   const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [editing, setEditing] = useState(false);
-  const photoUpload = useRef<HTMLInputElement>(null);
   const photoController = useRef<VesselPhotoController>(null);
   const addPhotosButton = useRef<HTMLButtonElement>(null);
-  const [addingPhotos, setAddingPhotos] = useState(false);
   const [visiblePhotos, setVisiblePhotos] = useState<components["schemas"]["VesselPhoto"][]>([]);
   const ownerContact = useVesselOwnerContact(asAdmin ? adminVessel?.ownerMemberId : null);
   const permitRecords = useVesselRecords(id, mode);
@@ -61,9 +59,6 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
   const [historyRevision, setHistoryRevision] = useState(0);
   const loadVersion = useRef(0);
   const hasLoaded = useRef(false);
-  useEffect(() => {
-    if (addingPhotos) { photoUpload.current?.scrollIntoView({ block: "center" }); photoUpload.current?.focus(); }
-  }, [addingPhotos]);
 
   const name = (asAdmin ? adminVessel?.name : vessel?.name) ?? "";
   usePageTitle(name || "Vessel");
@@ -119,7 +114,6 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
     setVisiblePhotos([]);
     setEditing(false);
     setConfirmRemove(false);
-    setAddingPhotos(false);
     void load();
     return () => { ++loadVersion.current; };
   }, [load]);
@@ -185,25 +179,17 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
             <p>{missingPolicy ? "Policy details unavailable" : policySummary(insurance)}</p>
           </div>}
           locationPreview={locations.length === 1 ? <VesselLocation location={locations[0]} /> : undefined}
-          onAddPhotos={() => {
-            setAddingPhotos(true);
-            photoUpload.current?.scrollIntoView({ block: "center" });
-            photoUpload.current?.focus();
-          }}
+          onAddPhotos={(invoker) => photoController.current?.openUpload(invoker)}
           addPhotosRef={addPhotosButton}
           photo={asAdmin ? (
             avatarVessel.heroPhotoId ? <button type="button" aria-label="Open vessel photo" onClick={(event) => void photoController.current?.openPhoto(avatarVessel.heroPhotoId!, event.currentTarget)}>
               <VesselAvatar vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }} mode="admin" size="lg" />
             </button> : <VesselAvatar vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }} mode="admin" size="lg" />
           ) : (
-            <ProfilePhotoPicker
+            <VesselHeaderPhoto
               vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }}
               onOpenPhoto={(photoId, invoker) => void photoController.current?.openPhoto(photoId, invoker)}
-              size="lg"
-              onChanged={(heroPhotoId) => {
-                setVessel((cur) => (cur ? { ...cur, heroPhotoId } : cur));
-                setPhotosKey((k) => k + 1);
-              }}
+              onAddPhotos={(invoker) => photoController.current?.openUpload(invoker, true)}
             />
           )}
           owner={asAdmin && adminVessel && (
@@ -281,8 +267,8 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
 
           <div className="min-w-0 space-y-6">
             <VesselPhotos key={photosKey} vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId}
-              uploadInputRef={photoUpload} controllerRef={photoController} returnFocusRef={addPhotosButton}
-              showGallery={false} showUpload={addingPhotos} onPhotosLoaded={setVisiblePhotos}
+              controllerRef={photoController} returnFocusRef={addPhotosButton}
+              showGallery={false} onPhotosLoaded={setVisiblePhotos}
               onChanged={() => { void load(); setHistoryRevision((n) => n + 1); }} />
             <VesselConversation
               key={id}

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import VesselPage from "./VesselPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
@@ -134,11 +134,12 @@ describe("VesselPage — personal", () => {
     const { user } = renderPage();
     await screen.findByRole("heading", { name: "Lil Yak" });
     await user.click(screen.getByRole("button", { name: "Add photos" }));
-    const input = screen.getByLabelText("Add photos") as HTMLInputElement;
+    const input = screen.getByLabelText("Choose photos to upload") as HTMLInputElement;
     // The input's accept list keeps a HEIC out before any request, so the refusal is driven
     // through a JPEG the (mocked) server rejects.
     const file = new File(["x"], "boat.jpg", { type: "image/jpeg" });
     await user.upload(input, file);
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add photos" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Use a JPEG or PNG photo.");
   });
 
@@ -218,7 +219,7 @@ describe("VesselPage — personal", () => {
     let posted = false;
     let heroBody: unknown = null;
     mountHandlers([
-      http.get("*/api/v1/vessels/v1", () => HttpResponse.json({ ...vessel, heroPhotoId: null })),
+      http.get("*/api/v1/vessels/v1", () => HttpResponse.json({ ...vessel, heroPhotoId: heroBody ? "p9" : null })),
       http.get("*/api/v1/vessels/v1/photos", () => HttpResponse.json([])),
       http.post("*/api/v1/vessels/v1/photos", () => {
         posted = true;
@@ -233,12 +234,159 @@ describe("VesselPage — personal", () => {
     await screen.findByRole("heading", { name: "Lil Yak" });
     expect(screen.getByRole("img", { name: "No photo of Lil Yak" })).toBeInTheDocument();
     const button = screen.getByRole("button", { name: "Add a profile photo" });
-    const input = button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement;
-    await user.upload(input, new File(["x"], "bow.jpg", { type: "image/jpeg" }));
+    await user.click(button);
+    const dialog = screen.getByRole("dialog", { name: "Add photos" });
+    expect(within(dialog).getByRole("checkbox", { name: "Use the first photo as the profile photo" })).toBeChecked();
+    await user.upload(within(dialog).getByLabelText("Choose photos to upload"), new File(["x"], "bow.jpg", { type: "image/jpeg" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
     await waitFor(() => expect(heroBody).toEqual({ photoId: "p9" }));
     expect(posted).toBe(true);
     const avatar = await screen.findByRole("img", { name: "Photo of Lil Yak" });
     expect(avatar.getAttribute("src")).toContain("/api/v1/vessels/v1/photos/p9/image?size=thumb");
     expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
+  });
+});
+
+
+describe("Vessel photo upload dialog", () => {
+  it("does not open a delayed photo viewer over the upload dialog", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    mountHandlers([http.get("*/api/v1/vessels/v1/photos", async () => {
+      await pending;
+      return HttpResponse.json([ownerPhoto, hmPhoto]);
+    })]);
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Open vessel photo" }));
+    await user.click(screen.getByRole("button", { name: "Add photos" }));
+    finish();
+    await screen.findByRole("button", { name: "Photos (2)", hidden: true });
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(screen.getByRole("dialog", { name: "Add photos" })).toBeInTheDocument();
+  });
+
+  it("opens from both header actions, contains focus, and resets cancelled drafts without moving the Logbook", async () => {
+    mountHandlers();
+    const { user } = renderPage();
+    await screen.findByRole("heading", { name: "Lil Yak" });
+    const logbook = screen.getByRole("region", { name: "Logbook" });
+    expect(screen.queryByLabelText("Caption (optional)")).toBeNull();
+    const header = screen.getByRole("banner", { name: "Vessel overview" });
+    for (const action of ["Add photos", "Change profile photo", "Add photos"]) {
+      const trigger = within(header).getByRole("button", { name: action });
+      await user.click(trigger);
+      const dialog = screen.getByRole("dialog", { name: "Add photos" });
+      expect(screen.getAllByRole("dialog")).toHaveLength(1);
+      expect(dialog.parentElement?.parentElement).toBe(document.body);
+      expect(logbook.closest('[inert]')).not.toBeNull();
+      expect(document.body.style.overflow).toBe("hidden");
+      const close = within(dialog).getByRole("button", { name: "Close" });
+      expect(close).toHaveFocus();
+      const profile = within(dialog).getByRole("checkbox", { name: "Use the first photo as the profile photo" });
+      expect(profile).toHaveProperty("checked", action === "Change profile photo");
+      expect(within(dialog).getByRole("button", { name: "Add photos" })).toBeDisabled();
+      await user.tab({ shift: true });
+      expect(within(dialog).getByRole("button", { name: "Cancel" })).toHaveFocus();
+      await user.tab();
+      expect(close).toHaveFocus();
+      expect(within(dialog).getByLabelText("Caption (optional)")).toHaveValue("");
+      await user.type(within(dialog).getByLabelText("Caption (optional)"), "Discard this draft");
+      if (action === "Change profile photo") await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      else await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(trigger).toHaveFocus();
+      expect(screen.getByRole("region", { name: "Logbook" })).toBe(logbook);
+      expect(document.body.style.overflow).toBe("");
+      expect(logbook.closest('[inert]')).toBeNull();
+    }
+  });
+
+  it("keeps files and caption after failure, retries only unsaved photos, and refreshes history on success", async () => {
+    let list = [ownerPhoto, hmPhoto];
+    let attempts = 0;
+    const forms: FormData[] = [];
+    mountHandlers([
+      http.get("*/api/v1/vessels/v1/photos", () => HttpResponse.json(list)),
+      http.post("*/api/v1/vessels/v1/photos", () => {
+        attempts++;
+        if (attempts === 2) return HttpResponse.json({ message: "The second photo could not be added." }, { status: 503 });
+        const photo = { ...ownerPhoto, id: `new-${attempts}`, isHero: false };
+        list = [...list, photo];
+        return HttpResponse.json(photo, { status: 201 });
+      }),
+    ]);
+    const realFetch = globalThis.fetch;
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      if (init?.body instanceof FormData) forms.push(init.body);
+      return realFetch(input, init);
+    });
+    try {
+      const { user } = renderPage();
+      await user.click(await screen.findByRole("button", { name: "Add photos" }));
+      const dialog = screen.getByRole("dialog", { name: "Add photos" });
+      await user.type(within(dialog).getByLabelText("Caption (optional)"), "At the dock");
+      await user.upload(within(dialog).getByLabelText("Choose photos to upload"), [new File(["a"], "a.jpg", { type: "image/jpeg" }), new File(["b"], "b.jpg", { type: "image/jpeg" })]);
+      expect(attempts).toBe(0);
+      await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("The second photo could not be added.");
+      expect(within(dialog).getByLabelText("Caption (optional)")).toHaveValue("At the dock");
+      const selected = within(dialog).getByRole("list", { name: "Selected photos" });
+      expect(within(selected).queryByText("a.jpg")).toBeNull();
+      expect(within(selected).getByText("b.jpg")).toBeInTheDocument();
+      await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(attempts).toBe(3);
+      expect(forms.map((form) => (form.get("file") as File).name)).toEqual(["a.jpg", "b.jpg", "b.jpg"]);
+      expect(forms.map((form) => form.get("caption"))).toEqual(["At the dock", "At the dock", "At the dock"]);
+      expect(await screen.findByRole("button", { name: "Photos (4)" })).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: "Add photos" }));
+      expect(screen.getByLabelText("Caption (optional)")).toHaveValue("");
+      expect(screen.queryByRole("list", { name: "Selected photos" })).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    } finally { spy.mockRestore(); }
+  });
+
+  it("prevents closing or submitting twice while an upload is in progress", async () => {
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    let attempts = 0;
+    mountHandlers([http.post("*/api/v1/vessels/v1/photos", async () => {
+      attempts++;
+      await pending;
+      return HttpResponse.json({ ...ownerPhoto, id: "new-photo" }, { status: 201 });
+    })]);
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Add photos" }));
+    const dialog = screen.getByRole("dialog", { name: "Add photos" });
+    await user.upload(within(dialog).getByLabelText("Choose photos to upload"), new File(["a"], "a.jpg", { type: "image/jpeg" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+    await waitFor(() => expect(attempts).toBe(1));
+    expect(within(dialog).getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Adding photos…" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Add photos" })).toBe(dialog);
+    finish();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(attempts).toBe(1);
+  });
+
+  it("explains a failed profile selection without offering to upload the saved photo again", async () => {
+    let uploads = 0;
+    mountHandlers([
+      http.post("*/api/v1/vessels/v1/photos", () => { uploads++; return HttpResponse.json({ ...ownerPhoto, id: "new-profile" }, { status: 201 }); }),
+      http.put("*/api/v1/vessels/v1/hero", () => HttpResponse.json({ message: "Unavailable" }, { status: 503 })),
+    ]);
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Change profile photo" }));
+    const dialog = screen.getByRole("dialog", { name: "Add photos" });
+    await user.upload(within(dialog).getByLabelText("Choose photos to upload"), new File(["a"], "a.jpg", { type: "image/jpeg" }));
+    await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Photos were added, but the profile photo could not be changed.");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Close" })).toBeEnabled());
+    expect(within(dialog).getByRole("button", { name: "Add photos" })).toBeDisabled();
+    expect(uploads).toBe(1);
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

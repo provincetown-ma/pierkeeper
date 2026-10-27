@@ -60,7 +60,13 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 The vessel page uses PageShell at `max-w-7xl`, with a shared full-width header.
 Facts sit on the left and history on the right from the extra-large breakpoint.
 Below that breakpoint, facts come first. Both columns allow long values to wrap.
-The header stacks its photo and facts on phones. Add photos opens and focuses the upload controls.
+The header stacks its photo and facts on phones. Add photos sits below the photo at the same width.
+The owner's camera action sits inside the photo, clear of the button below.
+Both actions open one Add photos dialog without moving the Logbook. The camera preselects the profile-photo option.
+Choose photos, add an optional caption, then confirm Add photos. Staff retain their sharing choice.
+The dialog stacks actions on phones, fits the viewport, and scrolls inside when needed.
+Close receives focus; Tab stays inside; Escape or Cancel closes and restores focus. Uploading temporarily disables closing.
+Cancel discards the draft. A failed upload keeps its caption and unsaved files; retry skips photos already saved.
 Use the configured vessel field labels, including their units. Labels use at least slate-500.
 Owners read facts before opening the existing form with Edit vessel details. Save and Cancel return to facts.
 Staff see a read-only explanation for the global vessel record.
@@ -71,6 +77,7 @@ Staff retain date, search, minor-event and order filters, live state, pause cont
 The combined vessel view replaces activity categories and person selection with its own three history filters.
 Owner history never reads the admin activity feed.
 Header and history thumbnails open the same labeled modal viewer. Close receives focus; Escape closes it and restores focus.
+Upload and viewer dialogs share `ui/Dialog`: a portal, inert background, scroll lock and contained keyboard focus.
 Deletion returns focus to Add photos. Existing caption, sharing, deletion and profile-photo permissions remain in effect.
 Person details shows the authorized owner contacts and linked policy agent, with the source stated.
 Insurance and permit summaries describe recorded facts. Missing reads have retry states rather than empty-data claims.
