@@ -1,0 +1,333 @@
+# Inventory
+
+> Moved from `AGENTS.md` on October 26, 2026, without changes. `AGENTS.md` keeps
+> the rules for every change and an index of these files. Update this file in the same
+> change as the code it describes (convention #12).
+
+## Inventory (built; migration 0079, `internal/inventory`, `web/src/inventory/`)
+
+**Manifest record indexes (issue #133).** `/admin/inventory-records/:rootId` lists every unit in the selected tree,
+including nested and retired items, with its group path, availability and current holder/permit. Search matches paths,
+codes, names and holders. The page uses the existing admin tree endpoint, which enforces host tenancy and RLS.
+Each index highlights only its own menu entry. Management links open the existing tree editor, creation and import area.
+
+The places a permit can sell: a kayak-rack slot, a dock space, a parking spot. Spec:
+`docs/superpowers/specs/2026-10-01-inventory-design.md` (slice 1 of 4). Moorings are NOT
+inventory; they keep their own model (see "Geospatial / maps").
+
+- **A tree of any depth** (Town Beach → Rack 3 → Bottom row → Slot 7). A node is a **group**
+  or a **unit**; only a unit holds a permit, a unit has no children, a root is always a group.
+  A permit type links to nodes (`permit_type_inventory`) and **sells every active unit under
+  them**. Two types may share units (resident and non-resident parking). **A unit holds at most
+  one active permit, whichever type sold it** — the partial unique index
+  `permits_active_unit_key ON permits(inventory_unit_id) WHERE status='active'` is the backstop.
+- **Migration 0079** (tenant-scoped, RLS `ENABLE`+`FORCE`, `tenant_isolation` on all three):
+  `inventory_nodes` (`parent_id` RESTRICT FK, `root_id`, **`path uuid[]`** = ancestors from the
+  root then itself, GIN index; `kind`, `name`, `position`, `active`, `geom geometry(Geometry,4326)`
+  GiST, `traits jsonb`), `inventory_trait_defs` (`root_id`, `key`, `label`,
+  `field_type text|number|select|boolean`, `options`, `position`, `UNIQUE(root_id,key)`), and
+  `permit_type_inventory` (PK `(permit_type_id, node_id)`, node RESTRICT). It renames
+  `permits`/`permit_applications.permit_spot_id` → **`inventory_unit_id`** (FK →
+  `inventory_nodes ON DELETE SET NULL`), replaces `spatial_mode='spots'` with **`'inventory'`**
+  (`capacity_mode='inventory'` = one per active unit under the linked nodes), and **moves every
+  `permit_spots` row into a tree with the same id** (one root per spots type, named after it;
+  blank label → "Spot N"), so each existing permit keeps its spot; then drops `permit_spots`. It
+  refuses to run when two active permits share a spot. **Down** rebuilds `permit_spots` from the
+  linked trees (refuses when a unit sits under two linked types), and nulls — with a warning —
+  any `inventory_unit_id` whose unit is not under a linked tree. Known limit: it cannot restore
+  the spots of an unlinked (orphan) root. `PermitLocation.kind` keeps `spot` (its `point` comes
+  from the unit's shape, else the nearest group's — `unit_point_json` in the three
+  `GetPermitViewBy*` queries); `spotLabel` keeps its name but reads the unit's path ("Town
+  Beach › Rack 3 › Slot 7").
+  **Deploy caveat:** Railway runs `/migrate` (pre-deploy) BEFORE the new server starts. For the
+  seconds of the deploy, the OLD server still runs against the new schema and errors on permit
+  reads (it asks for `permit_spot_id` and `permit_spots`). This is expected and ends when the new
+  server is live. **To roll back the app, run `0079 down` first**, because the old server cannot
+  read the 0079 schema.
+- **Server.** `tree.go` is pure (`RollUp` open/total counts, `Prune`; unit-tested). `service.go` reads (`ListRoots`, `Tree(forAdmin)`,
+  `Available`); **`LoadSnapshot` reads the inventory ONCE per request** and `Snapshot.ForType`
+  serves the permits apply read from it. `mutate.go`: `CreateRoot`,
+  `CreateNode`, `BulkCreateUnits` (prefix + start + count, **≤ 500**), `Duplicate` (copies the
+  subtree with new ids, no permits), `UpdateNode` (name, position, geom, traits, active, move),
+  `DeleteNode`, `SaveTraitDefs`. Rules:
+  - **Locks.** Every structural mutation takes a per-root `FOR UPDATE` lock
+    (`LockInventoryRoot`); root-level ordering takes a tenant advisory lock
+    (`LockInventoryRootOrder`). **Delete locks the subtree rows** (`LockInventorySubtree`) before
+    its in-use check, because the SET NULL FK would otherwise drop the unit of a racing grant.
+  - **Retire vs delete.** Retire (`active=false`) flips ONLY that node; every sell query checks
+    **all ancestors** with an inline `NOT EXISTS` over `path`, and the roll-up does the same in Go,
+    so retiring a group retires its subtree. (`InventoryHasRetiredAncestor` is only the restore
+    check.) Retire is allowed with an active permit — the permit stays valid. Restore under a
+    retired parent → 400 "Restore its parent first." **Delete** only when no unit in the subtree
+    is on any permit or application (any status) and no type links into it; else **409** "…
+    Retire it instead."
+  - **Move** (`parentId`): the new parent must be a group, not the node or a descendant; a root
+    cannot move. `path`/`root_id` are rewritten in one statement (`MoveInventorySubtree`). A move
+    to another root re-validates the traits against that root's schema (400 on failure).
+  - **Traits** are validated with `internal/fields` (no trait is required; unknown key → 400).
+    Removing a trait key that a unit still uses → **409** naming the trait (`ErrTraitInUse`).
+  - **Geometry is checked in the DB** inside a savepoint (`CheckGeoJSON`): valid, non-empty,
+    Point/Polygon/MultiPolygon, inside lng/lat bounds; other SRIDs are reprojected, an unknown
+    `crs` is refused, CRS84 is accepted. **Length limits:** name 200, prefix 100, text trait 200.
+  - **Unlink** (a permit-type save drops a node) is allowed with permits under it: they stand and
+    stop counting toward that type's capacity.
+  - Admin mutations write `admin_audit_log` (`inventory.root.create`, `inventory.node.create|
+    bulk|duplicate|update|delete`, `inventory.traits.save`). Refusals are `ErrorResponse` with
+    `field` (`inventory.FieldError`).
+- **Selling** (see "Applications / lifecycle"): `UnitSoldByType` (active, no retired ancestor,
+  under a linked node; else `ErrUnitNotSold` 400 `field: inventoryUnitId`) and
+  `UnitHasActivePermit` run at submit AND grant; a taken unit → **409 "That spot was just
+  taken. Choose another."** `field: inventoryUnitId` on apply, grant, issue, accept-offer and
+  accept-proposal (the unique-index violation maps through `mapCreatePermitErr`). A waitlisted
+  application gets a unit at grant (`NextAvailableUnit`). Capacity counts with
+  `CountUnitsForType`/`CountTakenUnitsForType`.
+- **API.** Admin (`RequireAdmin`; apex → 404 on every route): `GET/POST /admin/inventory`
+  (`InventoryRoot`: id, name, slug, openCount, totalCount), `GET /admin/inventory/{rootId}`
+  (`InventoryTree`: root, traitDefs, flat `nodes[]` with `parentId`, counts, unit `status`, the
+  admin-only `holder`, `linkedTypes`), `PUT /admin/inventory/{rootId}/traits`,
+  `POST /admin/inventory/nodes`, `POST …/nodes/bulk`, `POST …/nodes/{id}/duplicate`,
+  `PATCH …/nodes/{id}` (`clearGeom: true` clears the shape, since the generator cannot tell an
+  explicit null from a missing field), `DELETE …/nodes/{id}`. Public (`RequireTenant`, auth
+  optional): **`GET /inventory/available?permitTypeId=`** → `[AvailableInventory]` per active
+  inventory type (traitDefs per root, active nodes with counts, unit `status open|taken`,
+  traits, geom, `markerPoint` = where a map draws the node). **The public read never carries a
+  holder.** Also `ApplyPermitType.inventory`, `PermitType.inventoryNodeIds`,
+  `ApplyRequest`/`IssueRequest.inventoryUnitId`.
+- **Unit codes (migration 0080, `inventory/codes.go`).** `inventory_nodes.code text NOT NULL
+  DEFAULT ''` is the town's own identity for a unit (the sticker number, "097"). The partial
+  unique index **`inventory_nodes_tenant_code_key ON (tenant_id, code) WHERE code <> ''`** keeps a
+  non-empty code unique in a municipality; empty codes repeat. A code is trimmed, at most 50
+  characters, and on units only (a group code → 400 `field: code`). Create, bulk and PATCH accept
+  `code` (PATCH `""` removes it); `InventoryNode.code` is always sent and REQUIRED in the contract (admin and public reads). A
+  used code → **409** `field: code` "Code 097 is already used by Ryder St. › 097." (a pre-check
+  `FirstInventoryCodeTaken` names the holder through `InventoryNodeLabels`; a race maps the
+  unique violation by the index name). Duplicate gives the copies EMPTY codes. **The permit
+  `spotLabel` uses a unit's code for the unit segment** ("Town Beach › Rack 2 › 097") in every
+  `granted_permits.sql` label; `name` is unchanged. **The label is live, not a snapshot:** it is
+  read from the unit at each request, so changing a unit's code (PATCH) renames it on existing
+  permits too. The change is audited (`inventory.node.update` carries `code`). The self check
+  in `FirstInventoryCodeTaken` excludes the node itself in SQL (`id <> self`).
+- **Multi-row bulk.** `POST …/nodes/bulk` takes `rows: [{prefix, start, count, codeStart?,
+  traits?}]` (the old single-row body, plus an optional `codeStart`, still works). All rows run in
+  one tx, **≤ 500 units in total**, positions continue across rows. `codeStart` is digits only
+  (else 400 `field: codeStart`) and keeps its width: "0097" → "0098", "240" → "241", "99" →
+  "100" (`codeSequence`, pure, `math/big`). A code given twice in the request, or already used,
+  → 409 `field: code`; nothing is written. With several rows a 400 message starts "Row N: ".
+  `rows` present but empty → 400 `field: rows` "Add at least one row.".
+  **A row may omit `prefix` (and `start`) when it has a `codeStart`: each unit's name is then its
+  code.** A row with neither → 400 `field: prefix` "Give a code start or a name." (in a
+  `rows` row only `count` is required in the contract).
+  **Web (the builder says "places", never "units"; code and API keep `unit`).** A group row in
+  `InventoryTreeList` has a visible **"+ Add places"** button (the root row: **"+ Add
+  location"**, which adds a group); an empty group shows "No places yet · + Add places". The
+  outlined **"⋯"** ("More actions for X") keeps the rarer actions: Add group (Add places on the
+  root), Duplicate, Move to…, Retire/Restore, Delete. `InventoryNodeActions` takes
+  `initialStep` so a row button opens its form at once. The **Add places** form is ONE grid with
+  a label row (labels never wrap): How many · Codes from · [Name prefix · Start] · each select
+  trait ("(optional)") · a preview ("→ 241 · 242 · 243", or "241 … 250" over 4,
+  `codePreview`) · ✕. Nothing is cut: the preview sits in the row only with names closed and
+  at most one select trait; otherwise it is a line under the row ("Makes 241 · 242 · 243 —
+  named Slot 1 to Slot 3"). With names open and two or more select traits, the selects also
+  go on a line under the fields ("Level (optional)"). "Codes from" starts at the next free code (`nextCode`); a row the admin
+  did not type continues from the row above (`chainCodes`, pure, tested), also after a count
+  change or a removed row. **"Give them names too (optional)"** is folded when the tree has a
+  numeric code: then no prefix is sent and each place is named by its code. The button says
+  "Add N places". The tree and detail panels are half and half (`md:grid-cols` 1fr/1fr) so
+  the form fits on one line.
+- **Tree slugs (migration 0081, `inventory/slugs.go`).** Every tree (a root) has a URL slug,
+  like a permit type: "Kayak racks" → `kayak-racks`. `inventory_nodes.slug text NOT NULL
+  DEFAULT ''`; roots only (a group or a unit keeps ''). The partial unique index
+  **`inventory_nodes_tenant_slug_key ON (tenant_id, slug) WHERE slug <> ''`** is the backstop.
+  0081 backfills every root from its name with 0031's dedupe loop (`-2`, `-3`, …; a name with
+  no letter or digit gives `inventory`). Format: the shared `internal/slug.Valid`, at most 80
+  characters. **Create** (`POST /admin/inventory {name, slug?}`), **Duplicate of a root**
+  (`{name, slug?}`) and the **import's new root** (`rootSlug`, with `rootName` only) derive an
+  omitted slug from the name (`slug.Slugify`, then `-2`, `-3`, … under the root-order lock,
+  cut to 80 characters with the suffix). A supplied slug is trimmed and lowercased; malformed
+  → 400 `field: slug` (`rootSlug` on the import); taken → **409** "kayak-racks is already used
+  by Kayak racks." (a pre-check `InventorySlugTaken` names the holder; a race maps the unique
+  violation by the index name, `mapSlugViolation`). `PATCH …/nodes/{id} {slug}` changes a
+  root's slug (a non-root → 400; `""` → 400). **Renaming a root never changes its slug.** A
+  copy of a group gets no slug. Audit: the slug rides on `inventory.root.create`,
+  `inventory.node.duplicate`, `inventory.node.update` and `inventory.import` (`rootSlug`).
+  `InventoryRoot.slug` and `InventoryNode.slug` are REQUIRED in the contract ('' on
+  non-roots). Reads: admin **`GET /admin/inventory/by-slug/{slug}`** → `InventoryTree` (404
+  unknown; a retired root still reads); public **`GET /inventory/by-slug/{slug}`** (tenant
+  required, auth optional, apex 404) → **`PublicInventory {root: {id, name, slug}, traitDefs,
+  nodes, permitTypes: [{id, name, slug, nodeIds}]}`** (`Service.PublicBySlug` →
+  `Snapshot.forRoot`): the union of the active types' links into the tree, active nodes only,
+  counts over those units, never a holder; each type lists its linked node ids in the tree (only
+  active ones), so the web knows which types sell a unit. Unknown slug, a retired root, or no
+  active type selling an active node of the tree → 404. Tests:
+  `db/migrate_inventory_slugs_test.go`, `inventory/slugs_test.go`,
+  `api/inventory_slugs_e2e_test.go`. A taken-slug message drops one trailing "." from the
+  holder's name, so "Ryder St." does not end in "..".
+  **Web.** The builder is at **`/admin/inventory/:slug`**: `AdminInventoryTree` reads by slug;
+  a UUID in the path (old links) reads by id and `navigate(replace)`s to the slug URL (query
+  kept). A reload of the same tree reads by id, so a slug change keeps working and moves the
+  page to the new URL. Every in-app link to a tree uses the slug (list rows, New inventory, the
+  import result, which reads the list back because the server may add `-2`). The root's panel
+  (`InventoryNodePanel`) has a **Link** field saved with the same `SaveButton` (400/409
+  inline) and "Public page: /inventory/{slug}" with a **Copy** button. New inventory and the
+  import wizard's new root fill the slug from the name (`lib/slugify`) until the admin edits
+  it (`slug` / `rootSlug`). The public page **`/inventory/:slug`** (`pages/InventoryPage.tsx`,
+  title = the root name, "Places" while loading and in the webui `routeTable`) shows the
+  `InventoryBrowser` (public mode, harbor map) and, on an open unit, one link per permit type
+  that sells it (`typesForUnit` in `inventory/tree.ts`: the type links the unit or a group
+  above it): "Apply for this" for one type, "Apply · {type}" for several → `/apply/{typeSlug}?unit={id}`.
+  404 → "We could not find these places" with a link to `/available`. `/available` links each
+  tree of the chosen type to its page ("Each place has its own page"). Tests:
+  `pages/AdminInventory.test.tsx` (slug + UUID redirect, link save + 409, New inventory slug),
+  `pages/InventoryPage.test.tsx`, `pages/Available.test.tsx`, `pages/AdminInventoryImport.test.tsx`,
+  `internal/webui/embed_test.go`.
+- **Spreadsheet import (`inventory/import.go`).** **`POST /admin/inventory/import`** (admin)
+  takes `InventoryImportRequest {rootId | rootName (exactly one), traitDefs, units: [{code,
+  group?, traits?, point?: [lng, lat]}]}` (≤ **5000** units; the web parses the CSV and sends
+  only these place columns). ONE `WithTenantTx`: a new root under `LockInventoryRootOrder`, an
+  existing one under its root lock. Trait defs MERGE into the root's schema (`mergeTraitDefs`: a
+  new key is added, an existing key keeps its label and type — a different type → 400 `field:
+  traitDefs` — and new select choices are appended; choices are trimmed, empty and repeated
+  ones dropped, and a NEW select key with no choice left is refused). Each group is found by its trimmed name
+  among the root's direct child groups (an active one first), else created last. **A retired
+  group takes no new unit and no moved unit** → row error `field: group` "Ryder St. is
+  retired. Restore it or use another group name." (its own units still update). Each unit is found by `code` in the
+  municipality (`ListInventoryNodesByCodes`): new → created last in its group (or straight under
+  the root when no group), `name = code`; under THIS root → traits merged (the file's non-empty
+  values win), point set when given, moved when a different group is named (no group named = it
+  stays); under ANOTHER root → a row error. Rows are written in two set statements
+  (`InsertInventoryUnits` / `UpdateInventoryUnits`, parallel arrays over `generate_series` —
+  sqlc does not take a multi-argument `unnest`); 2000 units take well under a second. A point is
+  checked in Go (`pointGeoJSON`: finite, inside lng ±180 / lat ±90), which is the same check
+  `CheckGeoJSON` makes for a Point, without a round trip per unit. **All or nothing:** any row
+  problem (no code, a code twice in the request, a code of another inventory, a bad group name,
+  a bad point, a trait value that does not fit the merged schema) → **400 `InventoryImportError`
+  = `{message, field?, rowErrors: [{index, code, field, message}]}`** (at most 100 rows listed,
+  the message counts them all), nothing written. The cheap row problems (code, duplicate,
+  group name, point) are returned BEFORE the transaction: no lock, no root, no trait defs. Request-level refusals (`rootId`/`rootName`,
+  `units`, `traitDefs`) use the same body with `field`. Success → `{rootId, created, updated,
+  groupsCreated}` and one `admin_audit_log` row `inventory.import` with the counts, the root's real name and
+  `newRoot`.
+  `cleanTraitDefs`/`writeTraitDefs` (in `mutate.go`) are shared with `SaveTraitDefs`.
+- **Import wizard (web, `/admin/inventory/import`, "Import places",
+  `pages/AdminInventoryImport.tsx`; an "Import places" link on `/admin/inventory`).** One page,
+  four numbered sections that appear once a file is loaded: **Upload** (CSV) → **Rows** (header
+  row, auto-found under title rows; an optional "column = value" filter with the distinct values)
+  → **Columns** (an existing inventory or a new name, the code column + "take the code before
+  ' - '", the group: none / a column / the code without its number, the GPS column, and trait
+  rows: name, type, and "the whole cell" or "find one of these choices" — the admin types the
+  choices, nothing is preset) → **Preview** (unit and group counts, the first units, and the
+  problems: duplicate codes and two traits with the same key BLOCK the Import button; "Check the
+  group name: X (N places)" for a small group (`smallGroups`: under half the median group size,
+  or 1), rows left out, no trait found, GPS not read — each list capped at 50 lines + "and N
+  more"; with an existing inventory, how many codes it will update). A mapped column whose header
+  looks like a person field (`looksPersonal`: owner, name, email, phone, address, balance,
+  occupant) gets a warning, not a block. **Lines are the SPREADSHEET's line numbers:** `parseCsv`
+  keeps blank rows (`skipEmptyLines: false`; only trailing blank rows go), and only
+  `detectHeaderRow`/`buildImport` skip them. A 400 with `rowErrors` lists each with its line
+  (`ImportPreview.unitRows` maps a unit index back to its data row); any change to the request
+  clears old row errors; success shows the counts and a link to the tree. The first guesses come
+  from `guessMapping` (columns named Type, Location and GPS) and `guessCode` (the first column
+  whose cells mostly look like "001 - …"); **`guessCode` runs again on the FILTERED rows when the
+  filter changes**, because a sheet mixes places with different codes (docks and moorings have no
+  " - "). Choice regexes are built once per mapping (`choiceMatcher`). `buildImport` drops a trait
+  that has no value in any row (the server refuses a select trait with no choices). The preview
+  shows each trait's values with counts (`traitValueCounts`). "Find one of these choices" is
+  offered only for a Choice or Text trait. The request
+  type is the generated `InventoryImportRequest` (the 400 body is `InventoryImportError`). No `<form>` on the page.
+- **Add units (web) is rows.** `InventoryNodeActions` → "Add units" shows one fieldset per row
+  (Name prefix · First number · How many · First code · one select per SELECT trait of the
+  tree) and "+ Add another row"; it always sends `rows`. The first code is pre-filled with the
+  code after the highest digits-only code in the tree (`nextCode` in `inventory/admin.ts`, width
+  kept); a new row starts after the last row's codes (`codeAfter`). Rows whose code ranges
+  overlap are refused before sending (`overlappingRows`). A server message "Row N: …" shows under
+  that row's field (`code` → the First code field); a code clash with no row number goes to the
+  row whose range holds the named code (`rowForCode`). **Codes in the builder:** the tree
+  list, `BrowserList` (so `/available` and Apply), the panel heading and breadcrumb, and
+  `pathLabel` (so Apply's "Chosen" line) name a unit by `unitTitle` (the code, else the name).
+  The node panel has a **Code** input for units, saved with the same `SaveButton` (`""` removes
+  it); a 409 shows under the field.
+- **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
+  **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a
+  trait filter row, and a `HarborMap` panel; `mode public|apply|admin`) — the ONE browser, used by
+  `/available`, Apply and Issue a permit. **`/available`** (`pages/Available.tsx`, "What's
+  available", resident bar) — permit-type chips + the browser; "Apply for this" →
+  `/apply/{slug}?unit={id}`. **Apply** (`PermitChoice`) preselects `?unit=` and says so when the
+  linked unit is gone; a 409 reloads the types so the taken unit shows as taken. **Harbor map:**
+  the inventory layers (`inventory/mapLayer.ts`) are added when
+  `/inventory/available` answers (the map does not wait for it). They have one count marker
+  ("Washington Ave · 11 open"; green with something open, **red `#dc2626` with nothing open**) per group that has its own place (`groupMarkerAt`): a group with its
+  own Point → that point; with its own Polygon/MultiPolygon → its `markerPoint`; with no own geom
+  but a DIRECT unit child that has its own point → its `markerPoint`. Any other group, a root with
+  no own geom included, has no marker, so each location in a tree shows on its own. (It once made
+  ONE marker per tree at the root's centroid, so a placed location never showed.) **The layer
+  panel has ONE ROW PER TREE**, labeled with the root's name ("Kayak racks", green dot swatch;
+  `inventoryTrees` → `MapData.inventoryTrees` → `inventoryTreeRows`), added late via
+  `addLayerToggles().refresh`, right after Moorings. There is no single "Available" row. Every
+  group and unit feature carries its tree's `rootId`; because all trees share the four
+  `inventory-*` layers, a row hides its tree with a MapLibre **filter**, not layout visibility
+  (`inventoryLayerFilters`: `["!", ["in", ["get","rootId"], ["literal", hidden]]]`, combined with
+  `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`). Every tree is on by
+  default for everyone, admins included; each choice is saved per browser as `inventory:<rootId>`
+  in `layerPrefs` (a saved choice wins). `renderHarborLayers` re-applies the filters from the saved choices on
+  every data change (`hiddenInventoryRoots`), and the panel re-applies its own on `refresh`. **Picking on the
+  map:** units with their own point (`geom` a Point) draw as dots (`inventoryUnitFeatures`; layer
+  `inventory-units-pt`, green open / red taken, from zoom 16; the code label from zoom 17;
+  `unitTitle` in `tree.ts` = the code, else the name). A group whose units ALL have points hides
+  its marker from zoom 16 (`pointed`, from `pointedNodes`: one pass over the units with a parent
+  index, linear in the units — the public map must not freeze on a 5000-unit tree; + a zoom filter); any other group keeps it. Each feature
+  carries `typeIds` (comma-joined; MapLibre returns arrays as text — `parseTypeIds`). `HarborMap`
+  calls `onInventoryGroupClick(nodeId, typeIds)` / `onInventoryUnitClick(unitId, typeIds,
+  status)`. `Harbor` opens the side box's form through `usePermitChoice.choose(typeId,
+  {levelId|unitId})` (the browser remounts on `focus.seq` and opens at `initialLevelId`); two
+  selling types → "Which permit?" chips first; a taken dot flashes "097 · Taken"; an unknown
+  type (types not loaded) flashes "Loading permits…". A click with no unit clears the chosen
+  unit; `focus.seq` grows only when the type, level or unit changes (a repeat click keeps the
+  filter). **While a mooring is being placed, the inventory layers do not answer** (no click,
+  no pointer cursor), and `choose` to another type clears the mooring state. Test:
+  `pages/Harbor.inventory.test.tsx` (HarborMap stubbed). **Admin:**
+  `/admin/inventory` (`AdminInventory.tsx`, page title "Inventory", Manage Inventory in Engine Room) lists the trees;
+  `/admin/inventory/:slug` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
+  a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,
+  Duplicate, Move to…, Retire/Restore, Delete), the detail panel (`InventoryNodePanel`: name,
+  traits via `DynamicField`, `InventoryShapeEditor` via `useMapEditor`, `SaveButton`, a holder
+  link for a taken unit; retiring a held unit warns first) and `InventoryTraitsEditor`; API
+  helpers in `inventory/admin.ts`. The permit-type builder's **Sells from** tree is
+  `InventoryTreePicker` (see "Permit types").
+- **Shared GPS + the missing-GPS flag (migration 0089, `shares_location`).** A node's
+  **effective GPS** is its own point, else the point of the nearest ancestor group whose
+  `inventory_nodes.shares_location` flag is on and that has its own point. The flag is a flag,
+  never a copy: the places beneath keep no point of their own, so moving the group's point moves
+  them with it, and a place with its own point overrides. A kayak rack (a group) places one
+  point and shares it with its spots; a floating dock leaves sharing off and each slip keeps its
+  own point. `UpdateInventoryNode` COALESCE-sets `shares_location`; `UpdateNode` allows turning
+  it **on** only for a **group that has its own geom** (else 400, field `sharesLocation`); it
+  rides the existing `inventory.node.update` audit (no new feed kind). `ListInventoryNodes`
+  selects it; the `Node`/`InventoryNode` contract carries `sharesLocation`. **Web:** the pure
+  `effectiveGps`/`gpsMissing`/`canShareLocation`/`gpsText` helpers (`inventory/tree.ts`); a small
+  amber **"GPS missing"** button on a tree row with no effective GPS (a **unit** nags when it has
+  no effective point; a **group** nags only when it has no own point, inherits none, **and** no
+  place beneath it is placed — so a dock whose slips are all placed never nags); the kebab
+  **"Spots inherit this location's GPS"** / **"Stop sharing GPS"** on a group that has its own
+  point (`InventoryNodeActions`); and the effective coordinates near the map in the detail pane
+  (`InventoryNodePanel` → `GpsLine`, e.g. `42.0506, -70.1831 (inherited from Washington Ave)`).
+  Spec: `docs/superpowers/specs/2026-10-23-inventory-gps-inheritance-design.md`. Tests:
+  `db/migrate_inventory_shares_location_test.go`, the share rule in `inventory/*_test.go`, web
+  `inventory/tree.test.ts` + the badge/toggle cases in `pages/AdminInventory.test.tsx`.
+- **Known limits:** the builder's Move is same-tree only (the API allows a move to another
+  root); the builder map draws only the shape being edited, not the other nodes' shapes; the web
+  suite under heavy parallel load runs 10–25× slower than alone (convention #17's wait budget
+  covers it).
+- **Tests:** `db/migrate_inventory_test.go` (up/down, spot ids and permit links survive, RLS, the
+  pre-check, the down warning), `db/migrate_inventory_codes_test.go` (0080 index, empty codes
+  repeat, down), `inventory/{tree,service,service_rules,codes,codes_service}_test.go`,
+  `api/inventory_import_e2e_test.go` (import a made-up sheet, re-import updates + moves without
+  duplicates, other-root code / duplicate code / bad choice / type clash / > 5000 refusals with
+  nothing written, 2000 units, resident 403, audit), `inventory/import_test.go`,
+  `api/inventory_e2e_test.go` (build, bulk, duplicate, traits, move, codes + the code in
+  `spotLabel`, multi-row bulk with codes, code 409, retire/delete rules, no
+  holder on the public read, 403/apex 404) + `inventory_sell_e2e_test.go` (two types on
+  overlapping nodes, exact-unit apply + grant, cross-type double sale → 409, the waitlisted auto-assign in tree order), `permit_renewal_e2e_test.go`
+  (a revoked permit does not renew: 409, stays revoked), the moved
+  capacity/apply/revoke/issue e2e tests, `applications/create_permit_err_test.go`; web
+  `inventory/{tree,mapLayer,admin}.test.ts`, `pages/{Available,AdminInventory,AdminInventoryImport,Apply,AdminPermitTypes,Harbor.inventory}.test.tsx`, `inventory/importParse.test.ts`,
+  `issue/IssuePermitPage.test.tsx`.

@@ -1,0 +1,259 @@
+# Auth and permissions
+
+> Moved from `AGENTS.md` on October 26, 2026, without changes. `AGENTS.md` keeps
+> the rules for every change and an index of these files. Update this file in the same
+> change as the code it describes (convention #12).
+
+## Auth (built — unified cross-municipality identity)
+
+Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque host-scoped cookie)
++ argon2id passwords. **One global identity per email across the whole platform** owns
+the credential, the super-admin capability, and globally-shared profile values; a person
+logs in once and is *visible* to each municipality they belong to.
+
+- **`identities`** (non-RLS, migration 0045): the global account — `email` (lowercased,
+  UNIQUE — the one credential key), `password_hash` (nullable ⇒ unclaimed), `email_verified_at`,
+  `display_name`, `status`, **`is_platform_admin`** (folds the former super-admin realm), and
+  global `profile_values jsonb`.
+- **`users` is now a per-municipality MEMBERSHIP** (`identity_id` FK + denormalized `email`,
+  migration 0046): roles `admin` and `user`. A person can be a member of many municipalities
+  (one `users` row each), all sharing one identity. (The dead credential columns on `users`
+  — `password_hash`/`email_verified_at` etc. — are slated for removal once the admin/detail
+  reads repoint to `identities`.)
+- **Tokens** (non-RLS, migration 0049): `identity_auth_tokens` (identity-wide claim/reset/verify
+  — one link covers every municipality, unlike the old tenant-scoped `auth_tokens`) +
+  `auth_handoff_tokens` (one-time, tenant-bound, short-TTL cross-host login handoff).
+- The legacy `platform_admins` / `platform_auth_tokens` / tenant-scoped `auth_tokens` tables
+  were **dropped in migration 0052** (folded into identities + identity_auth_tokens).
+
+Key mechanics (`backend/internal/auth`):
+- **One global credential authenticates at ANY host** (`Service.LoginIdentity`). The session
+  carries only `identity_id`; on each request `resolvePrincipal` loads the identity **plus the
+  membership resolved for the current host** (`Identity{IdentityID, IsPlatformAdmin, + per-host
+  TenantID/MembershipID/Role}`). Absent membership ⇒ a role-less but authenticated visitor.
+  Cookies stay host-scoped (no `Domain`), so a session minted at one host is never presented at
+  another in a browser; cross-host entry uses the handoff token below.
+- **Apex municipality chooser + cross-host handoff:** `GET /auth/memberships` (the identity's
+  navigable municipalities), `POST /auth/handoff {tenantId}` → a one-time token, hand-mounted
+  `GET /auth/accept?token=…` consumes it at the **target tenant host** and mints a fresh
+  host-scoped session, `GET /auth/known-municipalities` (public chooser empty-state directory).
+  The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
+  function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
+- Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
+  `RequireSuperAdmin` (`IsPlatformAdmin`, any host). Authorization is server-side on every route.
+  The web guards (`web/src/auth/guards.tsx`) redirect an unauthenticated visitor to
+  **`/login?next=<intended path>`**; `Login` returns them there after sign-in (`safeNext` rejects
+  open/protocol-relative redirects) — so an emailed deep link survives the login detour.
+- **CSRF:** session-bound token from `GET /auth/csrf`, required in `X-CSRF-Token` on
+  unsafe methods. The SPA client (`web/src/auth/csrf.ts`) attaches it automatically.
+- **Accounts can be passwordless ("unclaimed").** `Service.GetOrCreateMembership` mints an
+  unclaimed global identity + a membership (seamless apply calls it); the person **claims** it
+  later by setting a password via an emailed link. The same `set_password` token flow serves both
+  claim and forgot-password; tokens are single-use, expiring, **identity-wide** (consumable at any
+  host), and never issued for deactivated identities.
+- **Email** goes through a `Mailer` interface: `PostmarkMailer` in prod,
+  `LogMailer` (logs links) when `POSTMARK_API_TOKEN` is empty. **`AllowlistMailer`
+  (`internal/auth/allowlist.go`) wraps whichever one is chosen** and bounds who this
+  deployment may email: **`EMAIL_ALLOWLIST`** is a comma-separated list of addresses
+  (`dockmaster@town.example.gov`) or domains (`@harbormaster.boats`, or the bare domain).
+  A domain entry is an exact-domain suffix match, so it does **NOT** cover subdomains —
+  `@harbormaster.boats` permits `arel@harbormaster.boats` but not
+  `x@staging.harbormaster.boats`, and the lookalike `x@notharbormaster.boats` is rejected
+  too (the leading `@` is what stops it). List a subdomain separately if you need it.
+  **Empty ⇒ no restriction and no wrapper**, which is production's setting, so production
+  behavior is unchanged. A blocked message is **logged in full and reported as sent**
+  (`"", nil`) — every caller treats mail as best-effort, so returning an error would be
+  logged as a real failure, and the full log is how a tester reads a claim or reset link
+  for an address that is not on the list. **Any public non-production deployment MUST set
+  it:** the anonymous apply form emails whatever address a visitor types, so an unguarded
+  staging site lets a stranger send mail from our sending domain and spend the reputation
+  the municipalities' real mail depends on. All transactional mail is
+  rendered by **`internal/email`** (`email.Render(Message)` → branded, inline-styled,
+  email-client-safe HTML + a plaintext alternative that keeps link URLs). The package has
+  no auth/applications deps (no import cycle). **Branding is per-municipality:** auth mail
+  brands by host (`brandForHost` → tenant name/color, else default HarborMaster); application
+  mail brands by tenant (`brandForTenant` via `GetTenantByID`). `EMAIL_FROM` must be on the
+  Postmark-verified domain (prod: `no-reply@harbormaster.boats`). **`Mailer.Send` returns the
+  provider `MessageID`** (the open/click correlation key; `""` for `LogMailer`), and `auth.Email`
+  carries a **`Track`** flag enabling provider open + link-click tracking per message — set ONLY for
+  applicant-facing application emails (see "Email delivery tracking"), NEVER for single-use-token
+  auth mail (claim/reset), because click-tracking rewrites links and inbox security scanners
+  pre-click them, which would consume the token.
+
+### Email delivery tracking (open/click audit — migration 0057, `internal/applications` + webhook)
+
+An audit trail the harbormaster uses to **defend decisions** (e.g. reassigning a non-renewed
+mooring: "the notices were delivered, opened, and the link clicked, but the holder never acted").
+Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive via a webhook.
+
+- **Tables** (migration 0057, RLS `ENABLE`+`FORCE`, `tenant_isolation`): **`email_messages`** —
+  one row per applicant-facing email sent: `provider_message_id` (Postmark MessageID, the webhook
+  correlation key, partial-UNIQUE; null for the dev LogMailer), `kind` (`hm_message`/
+  `info_requested`/`status_granted`/`status_offered`/`waitlisted`/`application_received`/
+  `invoice`/`refund`/…),
+  `subject`, `recipient_email`, nullable `recipient_user_id`/`application_id`/`permit_id`/
+  **`invoice_id`** (migration 0077 — see "Emailing invoices") /
+  **`application_message_id`** (links a thread email to its exact message for inline status;
+  `ListEmailMessagesForRecord`, by permit id OR application id, feeds the permit page's
+  activity record), plus
+  denormalized **rollups** (`delivered_at`, `first/last_opened_at`, `open_count`,
+  `first/last_clicked_at`, `click_count`, `bounced_at`). **`email_events`** — one row per raw
+  webhook event: `type` (`delivered|opened|clicked|bounced|spam_complaint`), `occurred_at`,
+  `clicked_url`, `client_info` jsonb (IP/user-agent/mail-client — the evidence). 0057 also adds a
+  **SECURITY DEFINER `email_message_for_provider(text)`** resolver (the webhook arrives with only a
+  MessageID and no tenant/host; the NOBYPASSRLS app role can't read `email_messages` cross-tenant —
+  mirrors `identity_memberships()`), read via the hand-written `db.Store.EmailMessageTenant`.
+- **Recording (`internal/applications/tracking.go`):** the applicant send chokepoint `sendRendered`
+  sends with `Track:true`, captures the provider id, and records an `email_messages` row
+  (best-effort, own tenant tx) via an `emailMeta{Kind, RecipientUserID, ApplicationID, PermitID,
+  ApplicationMessageID}` threaded from every applicant send site (submit/waitlisted/status/offer/
+  grant/message/request-info). HM-facing admin notices (`notifyAdmins*`) are untracked.
+- **Webhook** `POST /api/v1/webhooks/postmark` (`internal/api/email_webhook_handler.go`,
+  hand-mounted at the `/api/v1` top level — resolved by MessageID, NOT tenant host, so it's outside
+  the tenant groups AND **exempt from CSRF** by the `/api/v1/webhooks/` prefix in `auth.CSRF`).
+  **Secret-guarded:** basic-auth password must equal **`POSTMARK_WEBHOOK_SECRET`** (empty ⇒ the
+  endpoint 503s, never accepts unauthenticated writes). Dispatches on Postmark `RecordType`
+  (Delivery/Open/Click/Bounce/SpamComplaint) → `applications.Service.RecordProviderEmailEvent`
+  (resolve tenant → RLS tx → `InsertEmailEvent` + the matching rollup update). Always 200-acks a
+  well-formed authorized request (even an unknown MessageID) so Postmark doesn't retry-storm.
+- **HM read/UI:** `AdminApplicationDetail.emailActivity` (`GetDetail` → `loadEmailActivity`, the
+  per-application `email_messages` + grouped `email_events`) on `GET /admin/applications/{id}`.
+  `record/PermitRecord.tsx` renders each sent email's lifecycle as a **vertical dots-and-line
+  timeline** (`EmailStatusTimeline`) — Sent → Delivered → Opened → Clicked (or Sent → Bounced);
+  stages that happened are colored + dated, pending stages muted. **Collapsed by default** to a
+  one-line summary of the furthest stage reached + an **expand caret** (an `aria-expanded` button);
+  expanding shows the full timeline. It sits **beside each thread message** (matched by
+  `applicationMessageId`; since the History merge, the server attaches it to the message's
+  history entry). Every tracked email of the record (incl. automated notices) is in the admin's
+  History, and its **Emails** filter is the old "Email activity" list. HM-view only. Note shown to the HM: open tracking can be
+  blocked by some mail apps, so "not opened" isn't proof it wasn't read.
+- **Prod setup (DONE):** **ONE Postmark webhook at the apex `https://harbormaster.boats/api/v1/webhooks/postmark`
+  covers EVERY tenant subdomain** — the handler resolves events by Postmark MessageID, not by Host, so the
+  apex URL is host-agnostic and there's no per-subdomain webhook to maintain. Configured via the Postmark
+  **Webhooks API** (one webhook, id 24647455, `MessageStream:"outbound"`, all triggers Open/Click/Delivery/
+  Bounce/SpamComplaint, `HttpAuth` basic-auth Username `postmark` / Password = `POSTMARK_WEBHOOK_SECRET`).
+  Open + Link tracking are enabled on the server. To rotate the secret: reset `POSTMARK_WEBHOOK_SECRET` on
+  the Railway web service AND update the webhook's `HttpAuth.Password` via `PUT /webhooks/24647455`.
+  Tracking only produces data in prod (the dev LogMailer returns no MessageID). **Holder renewal/
+  expiration NOTICES themselves are a follow-up** (Phase 2) — the engine doesn't yet email the
+  current holder before/at expiry; tracking is wired for every email that DOES send today.
+- **Tests:** migration 0057 up/down (`migrate_email_tracking_test.go`); the record→webhook-ingest→
+  read service loop (`applications/tracking_test.go`); the HTTP webhook e2e (auth 401 + SECURITY
+  DEFINER resolve + rollup, `api/email_webhook_e2e_test.go`); `PostmarkMailer` MessageID-parse +
+  Track-flag (`auth/postmark_test.go`); and the web `record/PermitRecord.admin.test.tsx` activity/inline UI.
+
+### Bootstrapping the first super-admin (terminal SQL, no CLI)
+
+```sql
+-- 1. Insert the super-admin as a global identity (no password yet):
+INSERT INTO identities (email, is_platform_admin, status)
+VALUES ('you@example.com', true, 'active');
+```
+2. Visit `https://<apex>/reset`, request a link for that email, and set a password.
+   In dev (no Postmark) the link is printed to the server log (`harbor logs`).
+
+Once in, a super-admin creates a municipality's first **admin** (`POST /admin/users`
+with `tenantSlug` — this mints/links a global identity and an admin membership); that admin then
+manages other admins in their municipality via
+the "Manage admins" UI — a list (`/admin/users`) of clickable rows → a per-admin **view**
+(`/admin/users/:id`, `people/PersonPage.tsx` in admin mode). Admin-user endpoints (all tenant-admin only —
+`RoleAdmin` at the host, RLS-scoped): `GET/POST /admin/users` (list/create),
+`GET /admin/users/{id}` (one admin), `POST /admin/users/{id}/{deactivate,reactivate}` (status
+toggle — reactivate re-enables a deactivated admin). (Tenant CRUD/branding + richer user admin =
+later platform-console deliverable.)
+
+## Permissions (built; migration 0078, `internal/auth/permissions.go`)
+
+The role says a person works for the municipality (`admin`); a **permission** says which
+sensitive things that admin may do. `users.permissions text[]` holds them on the admin
+membership. The catalog is code (`auth.Permissions`); today it has TWO entries,
+**`messages.send`** ("Send messages to customers") and **`sales.record`** ("Record counter
+sales", see "Products and counter sales"). Add a new one there and gate its routes
+with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
+
+- **`Identity.Can(perm)`**: a platform super-admin holds every permission; otherwise only an
+  admin membership that was granted it. `resolveIdentity` loads `permissions` with the
+  membership (`GetMembership`). **`/auth/me` returns `permissions`** (the effective list);
+  the web reads it through `can(me, perm)` (`web/src/auth/permissions.ts`), hides a
+  `NavItem` with a `permission` it lacks, and guards pages with `<RequirePermission>`.
+- **A permission spreads only from a holder.** `PUT /admin/users/{id}/permissions
+  {permissions}` (admin) replaces an admin member's set; the actor may add or remove only a
+  permission they hold (else **403** `ErrorResponse`), the target must be an admin (a
+  resident → 400), an unknown key → 400. `GET` returns the catalog with `granted` and
+  `canChange` per entry. Every change writes **`admin_audit_log`** (migration 0078; the
+  tenant's own audit log, RLS forced; `action='member.permissions'`, added/removed in
+  `detail`) — convention #11. Use this table for any new tenant admin audit.
+- **Who holds it:** 0078 granted `messages.send` to every admin that existed, and 0082
+  granted `sales.record` the same way. An admin a
+  **super-admin** creates (`POST /admin/users`, usually a municipality's first) gets every
+  permission (`GrantAllPermissions`); an admin a tenant admin creates gets none until a
+  holder grants it.
+- **Roles are a catalog too** (`internal/auth/roles.go`, `auth.Roles`): `user` (shown as
+  **Member**) and `admin` (**Admin**). The stored key never changes; the label is what people
+  read. To add a role: add it to `auth.Roles` AND widen `users_role_check` in a migration.
+  `GET /admin/roles` returns the catalog; **`PUT /admin/users/{id}/role {role}`** (admin) →
+  `{id, role}` changes a member's role. Refusals are `ErrorResponse` with `field: role`: an
+  unknown role → 400; **your own role → 409** (you could lock yourself out); **the last active
+  admin → 409** (the other active admins are locked `FOR UPDATE`, so two demotions cannot race
+  past it); unknown member → 404. A member who stops being an admin **loses their
+  permissions** (`SetMemberRole` clears them), so they do not come back with a later
+  promotion. Every change writes `admin_audit_log` (`action='member.role'`, `{from, to}`).
+  The role is read on every request, so it applies on the member's next request. **Web:**
+  each row of `/admin/users` has a **role dropdown** (disabled on your own row), and the
+  filter reads All / Admins / **Members**. Test: `api/member_role_e2e_test.go`.
+- **Web:** the admin person page (`PersonPage`, admin mode) shows a **Permissions** section
+  for an admin member (`people/MemberPermissions.tsx`): one checkbox per permission, saved
+  on change, read-only with a reason when the viewer lacks it.
+
+## Claude workload identity federation (built; migration 0094, `internal/workloadid`)
+
+The server calls the Claude API with short-lived tokens and holds no API key. Railway issues
+no workload identity token to a running service, so **the server is its own OIDC issuer**:
+
+- **The signing key lives only in memory.** At start each server makes an ECDSA P-256 key
+  (`workloadid.Issuer.Rotate`); the private half is never written to the environment, the
+  database or a file. Only the PUBLIC key goes into **`oidc_signing_keys`** (migration 0094;
+  a platform table, no RLS: `kid`, `public_jwk`, `expires_at`). A leaked Railway variable or
+  a copy of the database therefore gives no way to call Claude.
+- **The issuer URL is `https://<PLATFORM_HOST>/oidc`** (production
+  `https://harbormaster.boats/oidc`, staging `https://staging.harbormaster.boats/oidc`). The
+  router serves `GET /oidc/.well-known/openid-configuration` and `GET /oidc/jwks.json` (every
+  live public key, from all running servers) at the top level, before the SPA
+  (`api/oidc_handlers.go`). The issuer always runs (so the Console can read it before the IDs are set); only a failed start leaves both routes at 404.
+- **Tokens:** `Issuer.IdentityToken` signs a 5-minute ES256 JWT: `iss` = the issuer URL,
+  `sub` = **`harbor-master-web`**, `aud` = **`https://api.anthropic.com`**, `iat`/`nbf`/`exp`,
+  and a fresh `jti` (Anthropic refuses a replayed one). The SDK calls it on each exchange
+  (`option.WithFederationTokenProvider`) and caches the 1-hour access token.
+- **Rotation:** a new key every 12 hours (`RotateEvery`); a public key stays in the JWKS for
+  48 hours (`KeyLifetime`). A new key signs only after it has been published for 75 s
+  (`Warmup`; Anthropic caches the JWKS up to a minute); until then the previous key signs.
+  **Anthropic downloads the key list only when a token names a key id it does not know,
+  and it refuses that first exchange** (`jwks_unavailable` in the Console's Authentication
+  events; its fetch of the JWKS arrives about 3 s later). Found on staging on 2026-10-26:
+  the 75 s warm-up alone did not help, because Anthropic fetches nothing until a token
+  arrives. So `insurance.WarmAfter` makes one cheap call (`Warm`: list one model) 80 s after
+  start and **tries again** after a failure (4 tries, 20 s apart). After each scheduled
+  rotation the issuer calls its hook (`Issuer.SetOnRotate`), and
+  `insurance.RewarmOnNewKey` warms a FRESH reader (the old one holds a cached access token
+  and would not exchange), so Anthropic learns the new key before a certificate read needs
+  it. The log says "insurance: the Claude credential works credential=federation attempt=N",
+  or names the error.
+- **Configuration** (non-secret IDs from the Claude Console): `ANTHROPIC_FEDERATION_RULE_ID`,
+  `ANTHROPIC_ORGANIZATION_ID`, `ANTHROPIC_SERVICE_ACCOUNT_ID`, optional
+  `ANTHROPIC_WORKSPACE_ID` (`config.ClaudeFederation`). All set ⇒ federation; else the
+  `ANTHROPIC_API_KEY` fallback.
+- **One-time Console setup, per environment** (Settings → Workload identity federation):
+  1. An **issuer** with the issuer URL above and JWKS mode **discovery**.
+  2. A **rule** on that issuer: match `subject_prefix` exactly `harbor-master-web` and
+     `audience` `https://api.anthropic.com`; target the environment's service account and
+     workspace; scope **`workspace:developer`** (the Console offers only this and `org:admin`; never choose `org:admin`); token lifetime 3600 s.
+  3. Set the four IDs on the `web` service in that environment, then delete
+     `ANTHROPIC_API_KEY` there and revoke the key in the Console.
+- **Review environments** inherit staging's IDs and `PLATFORM_HOST`, but their keys are in
+  their own database copy, not in staging's JWKS, so their exchanges fail and certificate
+  reading is off there. That is intended: a preview never holds a usable Claude credential.
+- **Tests:** `workloadid/issuer_test.go` (signature against the published JWK, claims, unique
+  `jti`, warm-up, rotation, expiry), `db/migrate_oidc_signing_keys_test.go` (0094 up/down, the
+  key store, the app role's rights), `api/oidc_federation_test.go` (end to end: a fake
+  Anthropic reads the discovery document and JWKS over HTTP, verifies the token, mints an
+  access token, and the SDK calls the API with it, once).

@@ -1,0 +1,72 @@
+# Architecture overview
+
+> Moved from `AGENTS.md` on October 26, 2026, without changes. `AGENTS.md` keeps
+> the rules for every change and an index of these files. Update this file in the same
+> change as the code it describes (convention #12).
+
+## Architecture
+
+```
+openapi/openapi.yaml   API contract — SOURCE OF TRUTH, versioned (/api/v1)
+backend/               Go module (chi, pgx, sqlc, golang-migrate)
+  cmd/server           HTTP server entrypoint
+  cmd/migrate          applies embedded migrations
+  cmd/diffcover        CI: the share of added lines that tests cover (internal/diffcover)
+  internal/tenancy     injectable Resolver, request-context, middleware
+  internal/db          pgx pool, WithTenantTx, sqlc output (gen/), migrations runner
+  internal/api         oapi-codegen output (gen.go) + handlers + chi router
+  internal/config      env config
+  internal/testutil    integration-test DB setup (testcontainers | external DB)
+  internal/slug        shared slug helpers (Valid / Slugify)
+  internal/pgerr       Postgres error helpers (IsUniqueViolation)
+  internal/alerts      production alert emails: health monitor, 5xx spike, browser-error spike
+  internal/ratelimit   in-memory token bucket per key (the client-error endpoint)
+  internal/ingest      async raster-ingest job Service + background Worker (windowed sonar ingest)
+  internal/storage     durable upload staging (filesystem | S3) behind a Store interface
+  internal/previewdb   loads the demo seed into a Railway PR environment (run by cmd/migrate)
+  internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
+  internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
+  internal/insurance   reading a certificate of insurance into the policy form (Claude; limits; the pending row)
+  internal/workloadid  the server's own OIDC issuer: Claude workload identity federation, no API key
+  internal/sales       products, counter sales, customer accounts, billing the accounts
+  internal/feed        the live activity feed: the kind catalog, Record/RecordNow, the read
+  migrations/          ordered golang-migrate *.sql (embedded)
+  queries/             raw SQL for sqlc
+packages/core/         shared TS: generated OpenAPI types + typed api client
+tools/codegen/         runs openapi-typescript on the TypeScript 6 compatibility package (make generate)
+web/                   React + Vite + TS + React Router + Tailwind
+  src/ui               shared UI primitives (PageShell, TextField, Button, Card)
+  src/nav              the app navigation: AppLayout + the resident and admin bars (convention #20)
+  src/inventory        the inventory browser, tree picker and admin builder parts
+  src/lib              shared helpers (format, geojson+geo(), apiCall, slugify, formErrors)
+  src/test             Vitest+RTL+MSW harness (renderWithProviders + MSW server)
+docs/design-system/    the design system: brand book, tokens, component guides (convention #22)
+docs/designs/          design briefs, one folder per page or feature (README + canvas copy)
+e2e/                   Playwright smoke tests against a deployed site (.github/workflows/smoke.yml)
+.github/               CI, security scans, AI review, PR hygiene, smoke tests, Dependabot
+```
+
+`packages/core` is the framework-agnostic shared layer (generated types + client +
+validation). The web app consumes it today; a future Expo app could too. **No
+web-specific UI goes in `packages/core`.** Native (Expo) is deferred until a real
+need; do not share the UI layer.
+
+## Multi-tenancy mechanics (the spine)
+
+- Non-tenant-scoped (non-RLS) tables: `tenants`, `tenant_domains` (read before a tenant exists),
+  **`identities`** (the global account), **`auth_handoff_tokens`** + **`identity_auth_tokens`**,
+  `platform_audit_log`, and the global identity-owned `documents` + `insurance_extractions`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
+  cross-tenant `users` read (the apex chooser) goes through the SECURITY DEFINER
+  `identity_memberships()` function (the app role is NOBYPASSRLS). See **Auth (built)**.
+- `users` is **tenant-scoped (RLS) AND identity-linked** — a per-municipality membership
+  (`identity_id` → `identities`) rather than a standalone account.
+- Tenant-scoped tables: `tenant_id uuid NOT NULL REFERENCES tenants(id)`, plus
+  `ENABLE` + `FORCE ROW LEVEL SECURITY` and a `tenant_isolation` policy using
+  `current_setting('app.current_tenant_id', true)::uuid` (missing → NULL → 0 rows,
+  fail-closed).
+- Resolution is injectable behind `tenancy.Resolver`. Today: `HostResolver`
+  (Host → `tenant_domains`). The apex (`PLATFORM_HOST`) resolves to no tenant
+  (platform context). A future native app gets a different resolver, same interface.
+- Local multi-tenant testing uses `*.localhost` (e.g. `provincetown.localhost`),
+  which browsers auto-resolve to 127.0.0.1. **No dev header override** — that would
+  let the client influence tenant selection.

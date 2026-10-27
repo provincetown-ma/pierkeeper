@@ -19,6 +19,7 @@ Fixes #
 
 - [ ] New or changed behavior has tests (backend: `go test ./...`; web: `pnpm --filter web test`)
 - [ ] I checked it on the staging or the PR review environment (link below)
+- [ ] The issue has acceptance criteria. Claude verifies them on the review environment before the merge, or on staging after it (`docs/process/verifying.md`). Link the verification comment when there is one:
 
 Review environment:
 
@@ -30,4 +31,4 @@ Review environment:
 - [ ] New database migration? It has an up-and-down test.
 - [ ] New table holding municipality data? It has `tenant_id` and forced row-level security.
 - [ ] No secrets, passwords, tokens or real personal data are in the code, tests or fixtures.
-- [ ] `AGENTS.md` still matches how the code works (convention #12).
+- [ ] `AGENTS.md` and the matching file under `docs/` still match how the code works (convention #12).

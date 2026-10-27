@@ -1,0 +1,173 @@
+# Messages, vessel conversations and the inbox
+
+> Moved from `AGENTS.md` on October 26, 2026, without changes. `AGENTS.md` keeps
+> the rules for every change and an index of these files. Update this file in the same
+> change as the code it describes (convention #12).
+
+## Messages to customers (built; migration 0078, `internal/messaging`, `web/src/messages/`)
+
+The harbormaster sends ONE message to a group of customers — a storm warning to every boat
+owner, a reminder to everyone who owes money, a note to one person — by **email**, **in the
+app**, and (later) **text**. Gated by the `messages.send` permission (above).
+
+- **Audience** (`messaging.Audience`, OpenAPI `Audience`): `everyone`, OR filters where
+  **every filter that is set must match**: `permitTypeIds` (none = any type), `holderStatuses`
+  (holds a permit: active/expired/revoked), `applicantStatuses` (has an application in a
+  status; with holderStatuses, either matches), `owesMoney` (an `owed` charge), `hasVessel`
+  (a boat on an application, or a mooring permit), `roles`. **`userIds` are always added**
+  (people picked by hand). A permit type with no status means holders of an ACTIVE permit;
+  an audience with nothing chosen is refused (400, `field: audience`). One SQL query
+  resolves it (`ResolveAudience`, active members of active identities only).
+  `Audience.Summary` says it in words ("Holders of an active Mooring permit · who owe
+  money · plus 2 people picked by hand"), stored on the message.
+- **Endpoints** (all `RequirePermission(messages.send)`): `GET /admin/messages/channels`
+  (each channel + `available`), `POST /admin/messages/preview {audience}` → count, how many
+  have a phone, the first 25 people, the summary; `POST /admin/messages {subject, body,
+  channels, audience}` → **202** + the queued `Broadcast`; `GET /admin/messages` (newest
+  first, with delivery counts); `GET /admin/messages/{id}` (each recipient's delivery per
+  channel, with the email's delivered/opened/bounced from the tracking tables). Refusals are
+  `ErrorResponse` with `field` (subject/body/channels/audience). Limits: subject 200, body
+  10,000, a text 640 (subject + body).
+- **Tables (0078, RLS forced):** `broadcasts` (sender, subject, body, channels, the
+  audience JSON + summary, count) · `broadcast_recipients` (who, with email/name/phone as
+  sent, and `read_at` for in-app) · `broadcast_deliveries` (one per recipient per channel:
+  `pending → sending → sent | failed`, or `skipped` with the reason — no phone, no email;
+  `email_message_id` links the tracked email).
+- **Sending is in the background.** `Send` writes everything in one tenant tx (in-app is
+  `sent` at once — recording it IS the delivery) and pokes the worker. **`messaging.Worker`**
+  (started in `cmd/server/main.go`) claims pending deliveries in batches with `FOR UPDATE
+  SKIP LOCKED` (`ClaimPendingDeliveries`) and sends them one at a time; at start it resets
+  `sending` rows to `pending` (a stopped server can resend one message — a duplicate storm
+  warning beats a missing one), then drains on a poke or a 30 s tick. Email goes through the
+  normal `Mailer` (so `EMAIL_ALLOWLIST` bounds staging), tracked, recorded in
+  `email_messages` as kind `broadcast`; the body is plain text split on blank lines
+  (`messaging.Paragraphs`), with a "Read it in your account" button when it was also sent in
+  the app. Tests do not run the worker: they call `DeliverPending`.
+- **Adding texting:** implement `messaging.SMSSender` (`Send(ctx, to, body)`) for a
+  provider and call `SetSMSSender` in `main.go`. The channel then reports `available`, the
+  composer enables it, recipients with no profile `phone` are `skipped`, and the 640-
+  character limit applies. Nothing else changes. Note: bulk email may need a Postmark
+  broadcast stream and an unsubscribe line if it is used for non-urgent news.
+- **Resident side:** an unread in-app message is an **`announcement`** bell item
+  (`ActionItemsForHolder`, → `/account/messages/{id}`). `GET /me/messages` (their in-app
+  messages, newest first) and `POST /me/messages/{id}/read` (only a message sent to them,
+  else 404). Pages: **`/account/messages`** ("Messages", in the account menu) and
+  **`/account/messages/:id`**, which marks it read and updates the bell.
+- **Web (admin):** `/admin/messages` (list), **`/admin/messages/new`** (compose: 1 Who —
+  `AudienceBuilder`, with a live count from the preview; 2 How — channels, text shown as "Not
+  set up yet"; 3 What — subject + message; then "Send to N people" asks once more in words,
+  because a message cannot be taken back), `/admin/messages/:id` (the record; it reads again
+  every 3 s while deliveries are pending). The admin person page has **Send a message**
+  (`/admin/messages/new?to={id}`).
+- **Tests:** `api/messaging_e2e_test.go` (gating + grant rules + audit, every filter, AND
+  combination, by hand, sms refused, send → deliver → tracked email, the bell, read, 404 for
+  another person), `messaging/audience_test.go`, `db/migrate_broadcasts_test.go`, web
+  `messages/Messages.test.tsx` + `messageText.test.ts`.
+
+## Vessel conversations, the inbox and the vessel timeline (built; migration 0086, `internal/vessels/{chat,timeline}.go`, `internal/inbox`)
+
+The harbormaster photographs a boat, writes a note or a question, and sends it to the owner.
+The owner gets it by email with the photos inline, under the bell and in ONE inbox, and
+replies with text and photos. Each vessel has ONE timeline that both sides see. Spec:
+`docs/superpowers/specs/2026-10-19-vessel-conversations-inbox-design.md` (its "Review
+decisions" override the text above them).
+
+- **Tables (0086, tenant-scoped, RLS forced, uuid ids):** `vessel_threads` (one per vessel per
+  municipality, `UNIQUE (tenant_id, vessel_id)`; the owner's membership; `awaiting_owner`,
+  `last_message_at`), `vessel_messages` (`author_role` staff|owner|system, author + name
+  snapshot, `body` ≤ 5000, `asks_reply`), `vessel_message_photos` (→ the GLOBAL
+  `vessel_photos` ON DELETE CASCADE: a deleted photo leaves the message) and
+  `vessel_message_reads` (per person, like `application_message_reads`). Children use
+  composite FKs on `(tenant_id, …)`; `ON DELETE SET NULL (author_user_id)` names its column.
+- **Sending (`vessels.Service`).** `SendFromStaff` (one tenant tx): the usage-link, the
+  removed vessel (409 "The owner removed this vessel."), the owner's membership here (409
+  "The owner of this vessel has no account here."), each photo must be this municipality's
+  harbormaster photo of THIS vessel (400 `field: photoIds`; ≤ 10) and becomes shared, the
+  message + links, `awaiting_owner = asksReply`, read for a sender with a membership, audit
+  `vessel.message.send` `{vesselId, vesselName, photoIds, asksReply}`, feed
+  `vessel.message_from_staff`. Empty body and no photos → 400 `field: body`.
+  `ReplyFromOwner`: the owner (`Get`: 403 / removed 404), the usage-link (404), the membership
+  (409); the owner's own photos only; clears `awaiting_owner`; feed
+  `vessel.message_from_owner`. The web uploads the photos FIRST through the existing
+  multipart routes (the admin composer sends `shared=false` explicitly) and then sends the ids.
+- **Emails, after the commit, OFF the request (best-effort, logged).** `goChat` runs them in a
+  goroutine with `context.WithoutCancel(ctx)`; at most 2 image resizes run at once
+  (`emailResizeSem`); tests wait with `vessels.Service.WaitChatEmails()` (the e2e capture
+  mailer calls it before reading mail). Each upload also stores a 1200 px email rendition
+  (`vessel-photos/<vesselId>/<photoId>.email.jpg`, best-effort; deleted with the photo); an
+  older photo without one is resized from the original under the semaphore. The email reads
+  each photo again at send time (`GetVesselPhotoForEmail`: owner or still shared), so a photo
+  unshared in between is not sent. `vessels.ChatNotifier` is set with
+  `SetChatNotifier(applications.Service)` in `main.go` and the e2e env.
+  `applications.SendVesselMessageEmail` (kind `vessel_message`, tracked, recorded with the
+  owner): "{Town} harbormaster: a message about {Vessel}" / "… asked about {Vessel}" / "…
+  shared photos of {Vessel}"; up to 5 photos INLINE (the email renditions, CID `p1…p5`), "There are N more photos on your vessel page.";
+  button "View and reply" → `/account/vessels/{id}` (an owner with no password gets "Set your
+  password and reply", a claim link, untracked but recorded). `NotifyAdminsVesselReply`:
+  "{Owner} replied about {Vessel}" → `/admin/vessels/{id}` through `emailActiveAdmins`.
+  **Inline images are general:** `auth.Email.Inline []InlineImage{ContentID, Name,
+  ContentType, Data}` (Postmark `Attachments` with `ContentID: "cid:<id>"`, ≤ 10 MB in total;
+  LogMailer logs them; AllowlistMailer keeps them), `email.Message.Images []email.Image`
+  rendered as `src="cid:{{.ContentID}}"` (the `cid:` is literal in the template, or
+  html/template would replace the URL), and `applications.sendMessageInline`.
+- **Bells.** Resident `vessel_message`: an unread staff/system message, or an
+  `awaiting_owner` thread (it stays after it is read, until the owner replies): "The
+  harbormaster asked about Sea Breeze (1 photo)" / "New message about Sea Breeze" →
+  `/account/vessels/{id}`. Admin `vessel_message`: an unread owner message → `/admin/vessels/{id}`.
+- **Routes.** Owner: `GET/POST /vessels/{id}/messages`, `POST /vessels/{id}/messages/read`,
+  `GET /vessels/{id}/timeline`. Admin: the same under `/admin/vessels/{id}` (`asksReply` on the
+  POST). `VesselThread` carries `canSend` + `cannotSendReason`. Message photos are only the
+  ones the viewer may see; the web builds their URLs with `photoUrl.ts`.
+- **The timeline** (`Timeline`, pure `timelineVisibleTo`): messages with their photos, photos
+  added outside a message (admin: private ones too, `sharedWithOwner: false`), and the
+  vessel's applications and permits here (applied, granted, renewed, revoked from the events;
+  expired from `permits.status`, dated at `period_end`; a permit reaches a vessel only through
+  its application), each linked to the VIEWER's own record URL.
+- **The inbox (`internal/inbox`, a read model, no table).** `GET /me/inbox` (the member's
+  application threads, vessel threads and in-app announcements at this municipality; a
+  removed vessel's thread is left out) and `GET /admin/inbox` (every application and vessel
+  thread; announcements stay under Sent to groups), filters `kind`, `vessel`, `application` /
+  `person`, `unread`, `q`, paging `before` (an opaque cursor); sorted unread first, then the
+  newest. `Conversation {kind, id, title, lastAt, lastSnippet, lastFromRole, lastFromName,
+  unread, needsReply, link, vesselId?, …, counterpart…}`; `needsReply` = `awaiting_applicant` /
+  `awaiting_owner` for the resident, an unread resident message for the admin. Unread is per
+  person; a platform super-admin with no membership has none. `GET /me/inbox/count` and
+  `GET /admin/inbox/count` → `{unread, capped}` for the menu badges (dedicated count queries,
+  capped at 1000: `capped` true → the badge shows "999+", `CountBadge`). The `before` cursor
+  can repeat or skip a conversation that changes between pages; reading again from the first
+  page fixes it.
+- **The owner never sees a staff email address:** `feed.PublicStaffName` shows "The
+  harbormaster" for an empty name or one with "@" in the owner's thread, inbox and emails, and
+  owner reads omit `authorUserId` on staff and system messages. A message with no body and no
+  photo the viewer may see is hidden. The owner's timeline shows only this municipality's
+  harbormaster photos (and the owner's own).
+- **Sharing several photos at once:** `POST /admin/vessels/{id}/photos/batch` (hand-mounted
+  multipart, NOT in the spec: repeated `file` parts, 1–10; one `caption`; `shared`, default
+  true) → 201 `{photos}`; ONE tenant tx (`AddPhotosForTenant`), one audit row, one feed row,
+  and when shared ONE system entry ("The harbormaster shared N photos.") and ONE owner email.
+  Refusals `field: file` (none, > 10, too large 413, type 415, over 50 photos). The admin
+  gallery sends a multi-file selection through it (`uploadAdminVesselPhotos`, in batches of
+  `BATCH_MAX` = 10); a single file still uses the single route.
+- **Web.** The vessel page (both modes) has a **Timeline** (`vessels/VesselTimeline.tsx`: day
+  headings, messages with photo thumbnails that open the full image, muted system entries,
+  linked application/permit lines, "Not shared" on the admin's private photos) and the
+  composer under it (`VesselComposer.tsx`, a plain block, not a `<form>`): admin — text, "Add
+  photos to the message" (uploaded with `shared=false` first; ✕ takes one off the message and
+  it stays private in the gallery), "Ask the owner to reply", "Send to {owner}", disabled with
+  `cannotSendReason`; personal — text, photos, "Send reply". Opening the page marks the thread
+  read and sends `actionItemsChanged()`. **Resident inbox** `/account/messages`
+  (`messages/Inbox.tsx`, `useConversations`, `ConversationRow`/`ConversationList`): chips All ·
+  Permits · Vessels · Announcements, search, Unread only, vessel and permit selects, rows with
+  the unread dot, who wrote last, the snippet and "Needs your reply", Load more; an
+  announcement still opens `/account/messages/:id`. **Admin** `/admin/messages`
+  (`AdminMessages.tsx`) has tabs **Conversations** and **Sent to groups** (`?tab=groups`, only
+  with `messages.send`); the route is `RequireAdmin`, `/new` and `/:id` keep the permission.
+  Both "Messages" menu items show the unread count (`nav/useInboxCount.ts`). Tests:
+  `vessels/VesselConversation.test.tsx`, `messages/{Inbox,Messages}.test.tsx`,
+  `vessels/VesselPage.admin.test.tsx` (the batch upload), `nav/AppLayout.test.tsx` (badges,
+  999+).
+- **Tests:** `db/migrate_vessel_conversations_test.go`, `vessels/{chat,timeline}_test.go`,
+  `inbox/inbox_test.go`, `applications/vessel_email_test.go`,
+  `api/vessel_conversations_e2e_test.go` (the whole walk-through incl. the inline CID email,
+  privacy on both sides, a second municipality), `api/inbox_e2e_test.go`,
+  `api/vessel_photos_e2e_test.go` (the system entry + its email, no announcement).
