@@ -9,6 +9,10 @@ replace Pete's approval before a release.
 Verify after the build deploys to staging and the issue is in **on base**. When the build
 has a pull request with a review environment, you can verify there before the merge.
 
+The prompt can name the column: "Verify the issues in on base". Then verify each issue in
+**on base** that does not have the label `verified`, top first
+([lifecycle.md](lifecycle.md), "Work a column").
+
 ## What you need
 
 - The issue: its acceptance criteria and its test data.
