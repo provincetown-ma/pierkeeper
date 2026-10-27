@@ -263,6 +263,9 @@ type Identity struct {
 	PhotoContentType     string             `json:"photo_content_type"`
 	PhotoUpdatedAt       pgtype.Timestamptz `json:"photo_updated_at"`
 	AdminNavigationOrder []string           `json:"admin_navigation_order"`
+	FailedLoginAttempts  int32              `json:"failed_login_attempts"`
+	LoginWindowStartedAt pgtype.Timestamptz `json:"login_window_started_at"`
+	LoginLockedUntil     pgtype.Timestamptz `json:"login_locked_until"`
 }
 
 type IdentityAuthToken struct {

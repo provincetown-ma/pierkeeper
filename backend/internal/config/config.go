@@ -14,6 +14,10 @@ type Config struct {
 	Environment    string // "development" | "production"
 	PostmarkToken  string
 	EmailFrom      string
+	// EmailCaptureEndpoint is an opt-in, development-only Postmark-compatible loopback URL.
+	EmailCaptureEndpoint string
+	// RailwayDeployment prevents local mail capture in staging, production, or preview deployments.
+	RailwayDeployment bool
 	// Shared secret guarding the Postmark open/click webhook (POST /api/v1/webhooks/postmark).
 	// Set the same value as the basic-auth password on the Postmark webhook config. Empty ⇒ the
 	// endpoint rejects everything (tracking ingest disabled), never accepts unauthenticated writes.
@@ -93,6 +97,8 @@ func Load() Config {
 		Environment:           env("ENVIRONMENT", "development"),
 		PostmarkToken:         env("POSTMARK_API_TOKEN", ""),
 		EmailFrom:             env("EMAIL_FROM", "no-reply@harbor.app"),
+		EmailCaptureEndpoint:  env("EMAIL_CAPTURE_ENDPOINT", ""),
+		RailwayDeployment:     os.Getenv("RAILWAY_ENVIRONMENT_NAME") != "" || os.Getenv("RAILWAY_SERVICE_ID") != "",
 		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
 		EmailAllowlist:        env("EMAIL_ALLOWLIST", ""),
 		EnvironmentBanner:     env("ENVIRONMENT_BANNER", ""),

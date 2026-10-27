@@ -6226,7 +6226,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description account already exists for this municipality */
             409: {
@@ -6453,12 +6455,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description invalid or expired token */
+            /** @description invalid password or invalid or expired token */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

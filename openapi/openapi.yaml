@@ -87,7 +87,7 @@ paths:
       responses:
         "200": { description: registered, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
         "409": { description: account already exists for this municipality }
-        "400": { description: invalid input }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /auth/login:
     post:
       operationId: login
@@ -165,7 +165,7 @@ paths:
             schema: { $ref: "#/components/schemas/SetPasswordRequest" }
       responses:
         "204": { description: password set }
-        "400": { description: invalid or expired token }
+        "400": { description: invalid password or invalid or expired token, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /auth/memberships:
     get:
       operationId: getMemberships

@@ -146,6 +146,35 @@ func (q *Queries) GetIdentityByID(ctx context.Context, id uuid.UUID) (GetIdentit
 	return i, err
 }
 
+const getIdentityForLogin = `-- name: GetIdentityForLogin :one
+SELECT id, password_hash, status, failed_login_attempts, login_window_started_at, login_locked_until
+FROM identities WHERE email = $1 FOR UPDATE
+`
+
+type GetIdentityForLoginRow struct {
+	ID                   uuid.UUID          `json:"id"`
+	PasswordHash         *string            `json:"password_hash"`
+	Status               string             `json:"status"`
+	FailedLoginAttempts  int32              `json:"failed_login_attempts"`
+	LoginWindowStartedAt pgtype.Timestamptz `json:"login_window_started_at"`
+	LoginLockedUntil     pgtype.Timestamptz `json:"login_locked_until"`
+}
+
+// Lock the credential and its limit for the entire authentication transaction.
+func (q *Queries) GetIdentityForLogin(ctx context.Context, email string) (GetIdentityForLoginRow, error) {
+	row := q.db.QueryRow(ctx, getIdentityForLogin, email)
+	var i GetIdentityForLoginRow
+	err := row.Scan(
+		&i.ID,
+		&i.PasswordHash,
+		&i.Status,
+		&i.FailedLoginAttempts,
+		&i.LoginWindowStartedAt,
+		&i.LoginLockedUntil,
+	)
+	return i, err
+}
+
 const getIdentityPhoto = `-- name: GetIdentityPhoto :one
 SELECT photo_key, photo_thumb_key, photo_content_type, photo_updated_at FROM identities WHERE id = $1
 `
@@ -312,8 +341,32 @@ func (q *Queries) SetIdentityDisplayName(ctx context.Context, arg SetIdentityDis
 	return err
 }
 
+const setIdentityLoginAttempts = `-- name: SetIdentityLoginAttempts :exec
+UPDATE identities
+SET failed_login_attempts = $2, login_window_started_at = $3, login_locked_until = $4
+WHERE id = $1
+`
+
+type SetIdentityLoginAttemptsParams struct {
+	ID                   uuid.UUID          `json:"id"`
+	FailedLoginAttempts  int32              `json:"failed_login_attempts"`
+	LoginWindowStartedAt pgtype.Timestamptz `json:"login_window_started_at"`
+	LoginLockedUntil     pgtype.Timestamptz `json:"login_locked_until"`
+}
+
+func (q *Queries) SetIdentityLoginAttempts(ctx context.Context, arg SetIdentityLoginAttemptsParams) error {
+	_, err := q.db.Exec(ctx, setIdentityLoginAttempts,
+		arg.ID,
+		arg.FailedLoginAttempts,
+		arg.LoginWindowStartedAt,
+		arg.LoginLockedUntil,
+	)
+	return err
+}
+
 const setIdentityPassword = `-- name: SetIdentityPassword :exec
 UPDATE identities SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
+    , failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
 WHERE id = $1
 `
 
