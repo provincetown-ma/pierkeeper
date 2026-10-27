@@ -160,3 +160,92 @@ func TestAdminNavigationE2E(t *testing.T) {
 		t.Fatalf("global order: %v", initial.Order)
 	}
 }
+
+func TestAdminNavigationInventoryE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	admin := e.client(t, "provincetown.localhost")
+	admin.ensureCSRF()
+	r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))
+	if r.StatusCode != 200 {
+		t.Fatal(r.StatusCode)
+	}
+	r.Body.Close()
+	var root struct{ Id string }
+	decodeStatus(t, admin.post("/api/v1/admin/inventory", obj("name", "Town Beach")), 200, &root)
+	entry := "inventory:ptown:" + root.Id
+	sections := []string{"section:work", "section:cargo", entry, "section:setup", "section:platform"}
+	var saved struct{ Order []string }
+	decodeStatus(t, putJSON(admin, "/api/v1/admin/navigation", obj("order", sections)), 200, &saved)
+	if !reflect.DeepEqual(saved.Order, sections) {
+		t.Fatal(saved.Order)
+	}
+	// A nested unit is not a root destination.
+	var unit struct{ Id string }
+	decodeStatus(t, admin.post("/api/v1/admin/inventory/nodes", obj("parentId", root.Id, "kind", "unit", "name", "Slot 1")), 200, &unit)
+	for _, invalid := range []string{"inventory:gloucester:" + root.Id, "inventory:ptown:" + unit.Id, "inventory:ptown:00000000-0000-0000-0000-000000000001"} {
+		r = putJSON(admin, "/api/v1/admin/navigation", obj("order", []string{invalid}))
+		if r.StatusCode != 400 {
+			t.Fatalf("foreign or non-root %s: %d", invalid, r.StatusCode)
+		}
+		r.Body.Close()
+	}
+	// Renaming the tree and its public slug preserves its UUID preference.
+	decodeStatus(t, admin.patch("/api/v1/admin/inventory/nodes/"+root.Id, obj("name", "Beach storage", "slug", "beach-storage")), 200, &root)
+	var me struct {
+		Order []string `json:"adminNavigationOrder"`
+	}
+	decode(t, admin.get("/api/v1/auth/me"), &me)
+	if !reflect.DeepEqual(me.Order, sections) {
+		t.Fatal("rename lost placement", me.Order)
+	}
+	// A platform admin at a second municipality may retain, but not introduce,
+	// the first municipality's tree entry. The tree read itself must answer 404.
+	var otherID string
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('gloucester','Gloucester') RETURNING id`).Scan(&otherID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'gloucester.localhost',true)`, otherID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email=$1`, e.adminEmail); err != nil {
+		t.Fatal(err)
+	}
+	other := e.client(t, "gloucester.localhost")
+	other.ensureCSRF()
+	r = other.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))
+	if r.StatusCode != 200 {
+		t.Fatal(r.StatusCode)
+	}
+	r.Body.Close()
+	r = other.get("/api/v1/admin/inventory/" + root.Id)
+	if r.StatusCode != 404 {
+		t.Fatalf("cross-tenant read: %d", r.StatusCode)
+	}
+	r.Body.Close()
+	var secondRoot struct{ Id string }
+	decodeStatus(t, other.post("/api/v1/admin/inventory", obj("name", "Marina")), 200, &secondRoot)
+	secondEntry := "inventory:gloucester:" + secondRoot.Id
+	// No prior placement exists for this other municipality's root on the first host.
+	r = putJSON(admin, "/api/v1/admin/navigation", obj("order", []string{secondEntry}))
+	if r.StatusCode != 400 {
+		t.Fatal("introduced foreign tree", r.StatusCode)
+	}
+	r.Body.Close()
+	both := append(append([]string{}, sections...), secondEntry)
+	decodeStatus(t, putJSON(other, "/api/v1/admin/navigation", obj("order", both)), 200, &saved)
+	decodeStatus(t, putJSON(admin, "/api/v1/admin/navigation", obj("order", both)), 200, &saved)
+	// A deleted tree is refused on its own host, then a cleaned layout saves.
+	r = admin.del("/api/v1/admin/inventory/nodes/" + root.Id)
+	if r.StatusCode != 204 {
+		t.Fatal(r.StatusCode)
+	}
+	r.Body.Close()
+	r = putJSON(admin, "/api/v1/admin/navigation", obj("order", both))
+	if r.StatusCode != 400 {
+		t.Fatalf("removed tree: %d", r.StatusCode)
+	}
+	r.Body.Close()
+	clean := []string{"section:work", "section:cargo", "section:setup", "section:platform", secondEntry}
+	decodeStatus(t, putJSON(admin, "/api/v1/admin/navigation", obj("order", clean)), 200, &saved)
+}

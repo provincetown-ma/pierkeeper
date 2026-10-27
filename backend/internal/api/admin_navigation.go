@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
@@ -15,7 +17,7 @@ import (
 
 // This catalog validates preferences only. Routes still enforce their own permissions.
 var adminNavigationLinks = map[string]bool{
-	"section:work": true, "section:setup": true, "section:platform": true,
+	"section:work": true, "section:cargo": true, "section:setup": true, "section:platform": true,
 	"/admin/issue": true, "/admin/sell": true, "/admin/activity": true,
 	"/admin/permits?tab=queue": true, "/admin/messages": true, "/admin/accounting": true,
 	"/admin/users": true, "/admin/vessels": true, "/admin/harbor": true,
@@ -36,29 +38,34 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 	invalid := func() (SaveAdminNavigationResponseObject, error) {
 		return SaveAdminNavigation400JSONResponse{Message: "Choose each known menu item at most once.", Field: &field}, nil
 	}
-	if req.Body == nil || req.Body.Order == nil || len(req.Body.Order) > len(adminNavigationLinks) {
-		return invalid()
-	}
-	seen := map[string]bool{}
-	for _, link := range req.Body.Order {
-		if !adminNavigationLinks[link] || seen[link] {
-			return invalid()
-		}
-		seen[link] = true
-	}
-	sections := 0
-	for _, entry := range req.Body.Order {
-		if strings.HasPrefix(entry, "section:") {
-			sections++
-		}
-	}
-	if sections > 0 && (sections != 3 || !strings.HasPrefix(req.Body.Order[0], "section:")) {
+	if req.Body == nil || req.Body.Order == nil || len(req.Body.Order) > 4096 {
 		return invalid()
 	}
 	order := append([]string{}, req.Body.Order...)
 	detail, _ := json.Marshal(map[string]any{"order": order})
 	tenant, atTenant := tenancy.FromContext(ctx)
+	valid := false
 	save := func(q *gen.Queries) error {
+		// Read the persisted identity inside the save transaction. Foreign tree entries
+		// may only be retained, never introduced from a different municipality.
+		previous, err := q.GetIdentityByID(ctx, id.IdentityID)
+		if err != nil {
+			return err
+		}
+		var roots []uuid.UUID
+		municipality := ""
+		if atTenant {
+			municipality = tenant.Slug
+			roots, err = q.ListInventoryRootIDs(ctx)
+			if err != nil {
+				return err
+			}
+		}
+		if !validAdminNavigation(order, previous.AdminNavigationOrder, municipality, roots) {
+			return nil
+		}
+		valid = true
+
 		changed, err := q.SetIdentityAdminNavigation(ctx, gen.SetIdentityAdminNavigationParams{ID: id.IdentityID, AdminNavigationOrder: order})
 		if err != nil || changed == 0 {
 			return err
@@ -92,5 +99,48 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 	if err != nil {
 		return nil, err
 	}
+	if !valid {
+		return invalid()
+	}
 	return SaveAdminNavigation200JSONResponse{Order: order}, nil
+}
+
+var inventoryNavigationPattern = regexp.MustCompile(`^inventory:[a-z0-9][a-z0-9-]*:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// A root's UUID, rather than its name or editable slug, identifies its placement.
+// Other municipalities' saved entries remain opaque to this host. Its own stale roots
+// cannot be saved. The inventory read uses the same tenant transaction and RLS.
+func validAdminNavigation(order, previous []string, municipality string, roots []uuid.UUID) bool {
+	if order == nil || len(order) > 4096 {
+		return false
+	}
+	allowed := map[string]bool{}
+	for _, root := range roots {
+		allowed["inventory:"+municipality+":"+root.String()] = true
+	}
+	for _, entry := range previous {
+		if inventoryNavigationPattern.MatchString(entry) && !strings.HasPrefix(entry, "inventory:"+municipality+":") {
+			allowed[entry] = true
+		}
+	}
+	seen := map[string]bool{}
+	sections := 0
+	for _, entry := range order {
+		if len(entry) > 160 || seen[entry] || (!adminNavigationLinks[entry] && !allowed[entry]) {
+			return false
+		}
+		seen[entry] = true
+		if strings.HasPrefix(entry, "section:") {
+			sections++
+		}
+	}
+	if sections == 0 {
+		return true
+	}
+	if !strings.HasPrefix(order[0], "section:") {
+		return false
+	}
+	// Accept old three-heading layouts during the migration to four sections.
+	return seen["section:work"] && seen["section:setup"] && seen["section:platform"] &&
+		((sections == 3 && !seen["section:cargo"]) || (sections == 4 && seen["section:cargo"]))
 }

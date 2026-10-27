@@ -1,0 +1,58 @@
+package api
+
+import (
+	"github.com/google/uuid"
+	"testing"
+)
+
+func TestValidAdminNavigation(t *testing.T) {
+	root := uuid.New()
+	current := "inventory:provincetown:" + root.String()
+	foreign := "inventory:gloucester:" + uuid.NewString()
+	sections := []string{"section:work", "section:cargo", "section:setup", "section:platform"}
+	for _, test := range []struct {
+		name            string
+		order, previous []string
+		roots           []uuid.UUID
+		want            bool
+	}{
+		{"defaults", []string{}, nil, nil, true},
+		{"nil", nil, nil, nil, false},
+		{"four sections", sections, nil, nil, true},
+		{"legacy sections", []string{"section:setup", "/admin/activity", "section:work", "section:platform"}, nil, nil, true},
+		{"legacy links", []string{"/admin/users", "/admin/activity"}, nil, nil, true},
+		{"current root", append(append([]string{}, sections...), current), nil, []uuid.UUID{root}, true},
+		{"unknown root", []string{current}, nil, nil, false},
+		{"removed root", []string{current}, []string{current}, nil, false},
+		{"saved foreign", []string{foreign}, []string{foreign}, nil, true},
+		{"invented foreign", []string{foreign}, nil, nil, false},
+		{"foreign root in current namespace", []string{"inventory:provincetown:" + uuid.NewString()}, []string{foreign}, []uuid.UUID{root}, false},
+		{"malformed saved foreign", []string{"inventory:gloucester:not-a-uuid"}, []string{"inventory:gloucester:not-a-uuid"}, nil, false},
+		{"missing section", []string{"section:cargo", "section:work", "section:setup"}, nil, nil, false},
+		{"first marker", []string{"/admin/users", "section:work", "section:cargo", "section:setup", "section:platform"}, nil, nil, false},
+		{"duplicate marker", []string{"section:work", "section:cargo", "section:setup", "section:platform", "section:cargo"}, nil, nil, false},
+		{"duplicate link", []string{"/admin/users", "/admin/users"}, nil, nil, false},
+		{"invalid link", []string{"https://evil.example"}, nil, nil, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := validAdminNavigation(test.order, test.previous, "provincetown", test.roots); got != test.want {
+				t.Fatalf("valid=%v, want %v", got, test.want)
+			}
+		})
+	}
+	roots := make([]uuid.UUID, 100)
+	order := append([]string{}, sections...)
+	for i := range roots {
+		roots[i] = uuid.New()
+		order = append(order, "inventory:provincetown:"+roots[i].String())
+	}
+	if !validAdminNavigation(order, nil, "provincetown", roots) {
+		t.Fatal("100 tree entries refused")
+	}
+	if validAdminNavigation(make([]string, 4097), nil, "provincetown", roots) {
+		t.Fatal("unbounded request accepted")
+	}
+	if !validAdminNavigation([]string{foreign}, []string{foreign}, "", nil) {
+		t.Fatal("apex must retain saved tenant placements")
+	}
+}

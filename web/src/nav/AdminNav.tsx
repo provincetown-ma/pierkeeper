@@ -1,8 +1,12 @@
+import { useEffect, useState } from "react";
+import { useLocation } from "react-router";
+import type { InventoryRoot } from "@harbor/core";
+import { api } from "../auth/csrf";
 import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { can, PERMISSION_RECORD_SALES } from "../auth/permissions";
-import { ADMIN_GROUPS, PLATFORM_GROUP } from "./navLinks";
+import { ADMIN_GROUPS, PLATFORM_GROUP, inventoryMenuKey, type NavItem } from "./navLinks";
 import { useOpenCount } from "./useOpenCount";
 import { useInboxCount } from "./useInboxCount";
 import { AdminMenu } from "./AdminMenu";
@@ -41,7 +45,7 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
           )}
           {tenant && can(me, PERMISSION_RECORD_SALES) && (
             <Link to="/admin/sell" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
-              + Sell
+              + Sell a Product
             </Link>
           )}
           <NotificationBell area="admin" enabled={!!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin)} dark />
@@ -58,8 +62,7 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
   );
 }
 
-// AdminSidebar lists the admin pages by intent: Work (act on live records) and Setup
-// (configure what drives them). A platform super-admin also gets Platform. On a phone
+// AdminSidebar groups operations, records and configuration. A platform admin also gets Platform. On a phone
 // it is a drawer, opened from the AdminBar.
 export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
   const tenant = useTenant();
@@ -68,19 +71,52 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
   const openCount = useOpenCount(isTenantAdmin);
   const inboxCount = useInboxCount("admin", isTenantAdmin);
 
+  const { pathname } = useLocation();
+  const [roots, setRoots] = useState<InventoryRoot[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    if (!isTenantAdmin) return;
+    let live = true;
+    let generation = 0;
+    const load = async () => {
+      const request = ++generation;
+      try {
+        const { data, response } = await api.GET("/admin/inventory");
+        if (!live || generation !== request) return;
+        setLoadError(!response.ok);
+        if (response.ok) { setRoots(data ?? []); setLoaded(true); }
+      } catch { if (live && generation === request) setLoadError(true); }
+    };
+    void load();
+    window.addEventListener("inventory-updated", load);
+    window.addEventListener("focus", load);
+    return () => {
+      live = false;
+      window.removeEventListener("inventory-updated", load);
+      window.removeEventListener("focus", load);
+    };
+  }, [isTenantAdmin, tenant?.slug, pathname]);
+
   // The municipality's pages need a municipality; the apex has only the platform pages.
-  const groups = [...(tenant ? ADMIN_GROUPS : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP] : [])]
+  const groups = [...(tenant ? ADMIN_GROUPS.map((group) => ({ ...group,
+    links: group.heading === "Cargo Hold" ? [...roots.map((root): NavItem => ({
+      to: `/admin/inventory-records/${root.id}`, label: root.name, menuKey: inventoryMenuKey(tenant.slug, root.id),
+    })), ...group.links] : group.links,
+  })) : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP] : [])]
     .map((g) => ({ ...g, links: g.links.filter((l) => !l.permission || can(me, l.permission)) }));
 
   return (
     <aside
       aria-label="Admin pages"
-      className={`${drawerOpen ? "block" : "hidden"} absolute inset-y-0 left-0 z-20 w-60 h-[calc(100dvh-var(--env-banner-h,0px)-3.5rem)] shrink-0 overflow-hidden border-r border-slate-200 bg-white p-3 shadow-lg md:static md:block md:shadow-none`}
+      className={`${drawerOpen ? "flex" : "hidden"} absolute inset-y-0 left-0 z-20 w-60 h-[calc(100dvh-var(--env-banner-h,0px)-3.5rem)] shrink-0 overflow-hidden flex-col border-r border-slate-200 bg-white p-3 shadow-lg md:static md:flex md:shadow-none`}
     >
       {/* Only once the signed-in person is known: the links depend on their permissions, and
           the key remounts the menu for another person. Rendering it before /auth/me answered
           meant the key changed from empty to the id, and an arrangement in progress was lost. */}
-      {me && <AdminMenu key={me.id} groups={groups} openCount={openCount} inboxCount={inboxCount} />}
+      {loadError && <p role="alert" className="mb-2 text-xs text-red-700">Could not refresh inventory links. Open Manage Inventory or reload to try again.</p>}
+      {me && <div className="min-h-0 flex-1"><AdminMenu key={`${me.id}:${tenant?.slug ?? "platform"}`} groups={groups} openCount={openCount} inboxCount={inboxCount}
+        municipality={loaded ? tenant?.slug : undefined} loading={isTenantAdmin && (!loaded || loadError)} /></div>}
     </aside>
   );
 }

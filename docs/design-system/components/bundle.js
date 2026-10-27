@@ -217,7 +217,7 @@
           h("span", { className: "hm-chip-admin" }, tenant ? "Management Panel" : "Platform")),
         h("div", { className: "hm-bar-right" },
           tenant ? h("a", { href: "#", className: "hm-bar-btn-light" }, "+ Issue a permit") : null,
-          tenant && p.canSell ? h("a", { href: "#", className: "hm-bar-btn-light" }, "+ Sell") : null,
+          tenant && p.canSell ? h("a", { href: "#", className: "hm-bar-btn-light" }, "+ Sell a Product") : null,
           tenant ? bell : null,
           p.email ? h("span", { className: "hm-bar-email" }, p.email) : null,
           h("a", { href: "#", className: "hm-bar-btn-dark" }, "← Exit admin"),

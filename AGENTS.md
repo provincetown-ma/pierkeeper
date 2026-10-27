@@ -611,8 +611,11 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     with the open-applications count; it is the only door into the admin area. The **admin
     area** (every `/admin/*` path) has an ocean blue bar (`AdminBar`, "{municipality} · Management Panel",
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
-    a phone) grouped **Work** (Issue a permit, Sell, Logbook, Permits & applications, Messages [every admin: Conversations; the Sent to groups tab only with the `messages.send` permission], Accounting, Users, Vessels) and **Setup** (Harbor
-    settings, Finances, Permit types, Inventory, Vessel types, Applicant fields), plus **Platform**
+    a phone) grouped **Helm Station** (Logbook first, Issue a permit, Sell a Product [requires `sales.record`],
+    Review Applications [the combined queue/waitlist/permit destination], Send Messages [every admin reads conversations;
+    sending to groups requires `messages.send`]), **Cargo Hold** (one named record index per inventory tree,
+    Accounting, People, Vessels), and **Engine Room** (Harbor settings, Finances, Configure Permits,
+    Manage Products, Manage Inventory, Set up Vessels, Edit Applications), plus **Platform**
     (Municipalities) for a platform super-admin. The Management Panel chip and side menu identify the admin area.
     `OceanBar` shares decorative waves between both bars, with styles in `AdminNav.css`.
     The resident bar uses a sea-green gradient. The Management Panel keeps its ocean blue gradient.
@@ -646,22 +649,27 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `nav/AdminMenu.tsx` supports mouse and touch dragging, arrow keys, Home/End, Cancel, and Restore default.
     Arrange menu and the editing controls share a fixed footer. The links scroll above the footer.
     Save order stores the preference on the current global identity through `PUT /admin/navigation`.
-    Work, Setup, and Platform headings remain visible in saved layouts and during arrangement.
+    Helm Station, Cargo Hold, Engine Room and Platform headings remain visible in saved layouts and during arrangement.
     Each heading has a drag handle that moves the entire section. Links can move within or between sections.
     Empty sections remain as drop targets. Arrow keys and Home/End move headings and links.
-    `nav/adminMenuLayout.ts` reads and writes the layout. Section markers precede the links in each section.
-    Migration 0091 raises the stored order limit to 19 entries (three headings and sixteen links).
-    The API requires all three unique markers for section layouts. Legacy link-only orders remain accepted.
-    Legacy orders retain link order within each original section and section order by first appearance.
-    Work headings use navy briefcase icons; Setup uses teal sliders; Platform uses purple building icons and a divider.
-    Links moved between sections and all links during arrangement retain their original section icon and color.
-    `nav/AdminSection.tsx` defines these shared styles. Descriptions identify mixed links for screen readers without changing their names.
-    Section and link placement persist on the profile. An empty order restores the default sections and link placement.
-    The server stores `identities.admin_navigation_order` (migration 0090); `/auth/me` returns `adminNavigationOrder`.
-    Preferences follow the admin across sessions and municipalities. Permission and host filters still apply.
-    New links append to their original section in catalog order. Hidden links and sections remain in the stored layout.
-    Changes write an audit entry and `person.navigation_updated` feed activity at the current municipality.
-    Apex changes write the platform audit log. The API validates known, unique destinations and requires an admin session and CSRF.
+    `nav/adminMenuLayout.ts` reads and writes the layout. Section markers precede their links.
+    `section:work` and `section:setup` keep their stored identities after the heading renames; `section:cargo` is new.
+    Migration 0095 raises the preference bound to 4096 entries for dynamic trees and four headings.
+    The API accepts four-marker layouts, legacy three-marker layouts and legacy link-only orders.
+    Existing customization retains placement; missing sections and destinations receive application defaults.
+    Helm Station uses navy briefcase icons; Engine Room uses teal sliders; Cargo Hold uses teal storage icons;
+    Platform uses purple building icons and a divider. Moved links retain their original section description and icon.
+    Saving changes only `identities.admin_navigation_order` for the current identity; it cannot alter application defaults.
+    Empty restores defaults. `/auth/me` returns the layout, shared across sign-ins and municipalities.
+    Tree entries use `inventory:<municipality slug>:<root UUID>`, preserving placement through tree name and slug edits.
+    Only current municipality tree links render. Other municipalities' saved entries stay hidden and retain placement.
+    Saving validates current tree roots inside `WithTenantTx`; foreign tree entries may only be retained from this identity's stored order.
+    Removed current trees disappear and are pruned on the next layout save. New trees appear in Cargo Hold by default.
+    `AdminSidebar` refreshes roots on route changes, window focus and successful inventory mutations through the shared API client.
+    Failed root reads retain known links, explain the failure, and disable arrangement until a successful refresh.
+    Manage Inventory remains in Engine Room, including when no trees exist. Existing permission filters and notification badges apply.
+    Changes write an audit entry and `person.navigation_updated` feed activity in the current municipality.
+    Apex changes write the platform audit log. The API requires an admin session and CSRF.
     **One page per kind of record, with a `mode`.** The permit record is ONE page,
     **`web/src/record/PermitRecord.tsx`** (`mode="personal" | "admin"`), not a boater page
     plus an admin page: routes `/permits/:key` (personal), `/admin/permits/:key` and
@@ -827,7 +835,7 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
 - **Live polling.** Rows commit out of id order, so the page polls every 5 s with
   `since = latestRecordedAt − 5 minutes`, pages through `nextSinceKey`, and drops ids it has.
   A transaction longer than 5 minutes can be missed live and shows on reload.
-- **Web (`/admin/activity`, "Logbook", Work group after Sell).** `activity/feedState.ts`
+- **Web (`/admin/activity`, "Logbook", first in Helm Station).** `activity/feedState.ts`
   (pure, tested: categories, window, URL ↔ filters, ranges, merge, day groups, name linking),
   `ActivityFilters`, `ActivityRow`, `Logbook`, `LogbookPage`. "● Live" while polling; scrolled down →
   new rows wait ("Paused — N new · Show"); a hidden tab stops polling; a past range or oldest
@@ -2077,7 +2085,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   decision — the QueueRow list + Approve/Waitlist/Reject) · **Permits** (the registry, see below) ·
   **Waitlists** (per-type offer-to-next) · **Payments** (the charges ledger). Tab badges: Queue =
   apps awaiting review, Permits = permits pending a number (`/admin/permits/pending-count`). The
-  **admin side menu has ONE nav entry** "Permits & applications" → `/admin/permits?tab=queue`
+  **admin side menu has ONE nav entry** "Review Applications" → `/admin/permits?tab=queue`
   (open-count badge) — the old separate "Review applications"/"Payments"/"Permits" links are gone.
   **Legacy `/admin/applications` redirects** to `/admin/permits?tab=queue` (preserves the
   `notifyAdmins` email link + bookmarks; `PermitRecord` back/after-action nav points at the
@@ -2963,6 +2971,11 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
 
 ## Inventory (built; migration 0079, `internal/inventory`, `web/src/inventory/`)
 
+**Cargo Hold record indexes (issue #133).** `/admin/inventory-records/:rootId` lists every unit in the selected tree,
+including nested and retired items, with its group path, availability and current holder/permit. Search matches paths,
+codes, names and holders. The page uses the existing admin tree endpoint, which enforces host tenancy and RLS.
+Each index highlights only its own menu entry. Management links open the existing tree editor, creation and import area.
+
 The places a permit can sell: a kayak-rack slot, a dock space, a parking spot. Spec:
 `docs/superpowers/specs/2026-10-01-inventory-design.md` (slice 1 of 4). Moorings are NOT
 inventory; they keep their own model (see "Geospatial / maps").
@@ -3237,7 +3250,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   filter). **While a mooring is being placed, the inventory layers do not answer** (no click,
   no pointer cursor), and `choose` to another type clears the mooring state. Test:
   `pages/Harbor.inventory.test.tsx` (HarborMap stubbed). **Admin:**
-  `/admin/inventory` (`AdminInventory.tsx`, "Inventory", Setup) lists the trees;
+  `/admin/inventory` (`AdminInventory.tsx`, page title "Inventory", Manage Inventory in Engine Room) lists the trees;
   `/admin/inventory/:slug` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
   a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,
   Duplicate, Move to…, Retire/Restore, Delete), the detail panel (`InventoryNodePanel`: name,
@@ -4202,7 +4215,7 @@ Cart/instant purchase and reports remain future work.
   the missing details". No main button in any other state (future requirements get a secondary
   "Review future Stripe requirements"). The "US bank account in the platform's Stripe Dashboard"
   note is an operator's concern and shows to a platform admin only.
-- **Web:** **`/admin/finances`** ("Finances", Setup nav group) — Stripe connection status/CTA
+- **Web:** **`/admin/finances`** ("Finances", Engine Room nav group) — Stripe connection status/CTA
   (Connect → embedded `BankOnboarding`; action-required/review/restricted/closed states; "Ready to
   accept payments"), the GL registry
   (inline add row, blur-to-save description, Active toggle), and the convenience-fee form

@@ -1,3 +1,4 @@
+import AdminInventoryRecords from "./pages/AdminInventoryRecords";
 import { Routes, Route, Navigate, useParams } from "react-router";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
@@ -257,6 +258,7 @@ export default function App() {
               </RequireAdmin>
             }
           />
+          <Route path="/admin/inventory-records/:rootId" element={<RequireAdmin><AdminInventoryRecords /></RequireAdmin>} />
           <Route
             path="/admin/inventory"
             element={

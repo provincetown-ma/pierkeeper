@@ -303,3 +303,7 @@ FROM (SELECT (sqlc.arg(ids)::uuid[])[i] AS id, (sqlc.arg(parent_ids)::uuid[])[i]
       FROM generate_series(1, cardinality(sqlc.arg(ids)::uuid[])) AS i) AS v
 JOIN inventory_nodes p ON p.id = v.parent_id
 WHERE n.id = v.id AND n.kind = 'unit';
+
+-- name: ListInventoryRootIDs :many
+-- Only root identities are needed to validate the current municipality's menu entries.
+SELECT id FROM inventory_nodes WHERE parent_id IS NULL ORDER BY id;

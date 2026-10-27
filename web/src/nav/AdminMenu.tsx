@@ -4,7 +4,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { isActive, type AdminNavGroup, type AdminSection, type NavItem } from "./navLinks";
+import { isActive, menuDestination, ADMIN_GROUPS, PLATFORM_GROUP, type AdminNavGroup, type AdminSection, type NavItem } from "./navLinks";
 import { AdminSectionHeading, AdminSectionIcon, adminSectionDescription } from "./AdminSection";
 import { knownMenuEntry, moveMenuLink, moveMenuSection, originalSection, readMenuLayout, SECTION_MARKERS, writeMenuLayout, type MenuSection } from "./adminMenuLayout";
 import { CountBadge } from "./CountBadge";
@@ -13,8 +13,8 @@ import { SaveButton } from "../ui/SaveButton";
 type DragSource = { kind: "section"; id: AdminSection } | { kind: "link"; id: string };
 const sourceKey = (source: DragSource) => source.kind === "section" ? SECTION_MARKERS[source.id] : source.id;
 
-export function AdminMenu({ groups, openCount, inboxCount }: {
-  groups: AdminNavGroup[]; openCount: number; inboxCount: number;
+export function AdminMenu({ groups, openCount, inboxCount, municipality, loading = false }: {
+  groups: AdminNavGroup[]; openCount: number; inboxCount: number; municipality?: string; loading?: boolean;
 }) {
   const { me, refresh } = useAuth();
   const { pathname } = useLocation();
@@ -31,15 +31,17 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
   const wasEditing = useRef(false);
   const focusAfterMove = useRef<string | null>(null);
   const order = draft ?? saved;
-  const layout = readMenuLayout(order);
+  const layout = readMenuLayout(order, [...ADMIN_GROUPS.map((group) => ({
+    ...group, links: group.heading === "Cargo Hold" ? [...groups.flatMap((g) => g.links.filter((link) => link.menuKey)), ...group.links] : group.links,
+  })), PLATFORM_GROUP], municipality);
   const editing = draft !== null;
   const dirty = JSON.stringify(order) !== JSON.stringify(saved);
-  const allowed = new Map(groups.flatMap((group) => group.links.map((link) => [link.to, link] as const)));
+  const allowed = new Map(groups.flatMap((group) => group.links.map((link) => [menuDestination(link), link] as const)));
   const visibleGroups = layout.map((group) => ({
     heading: group.heading,
     links: group.destinations.flatMap((destination) => allowed.has(destination) ? [allowed.get(destination)!] : []),
   })).filter((group) => group.links.length > 0 || groups.some((original) => original.heading === group.heading));
-  const mixed = layout.some((group) => group.destinations.some((destination) => originalSection.get(destination) !== group.heading));
+  const mixed = layout.some((group) => group.destinations.some((destination) => originalSection(destination) !== group.heading));
 
   useEffect(() => {
     if (wasEditing.current && !editing) arrangeButton.current?.focus({ preventScroll: true });
@@ -127,9 +129,9 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
       if (target) update(moveMenuSection(layout, source.id, target.heading), `${source.id} section moved.`);
       return;
     }
-    const groupIndex = visibleGroups.findIndex((group) => group.links.some((link) => link.to === source.id));
+    const groupIndex = visibleGroups.findIndex((group) => group.links.some((link) => menuDestination(link) === source.id));
     const group = visibleGroups[groupIndex];
-    const index = group.links.findIndex((link) => link.to === source.id);
+    const index = group.links.findIndex((link) => menuDestination(link) === source.id);
     let heading = group.heading;
     let position = 0;
     if (event.key === "Home") {
@@ -140,7 +142,7 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
     } else {
       const target = group.links[index + (event.key === "ArrowUp" ? -1 : 1)];
       if (target) {
-        position = layout.find((entry) => entry.heading === heading)!.destinations.indexOf(target.to);
+        position = layout.find((entry) => entry.heading === heading)!.destinations.indexOf(menuDestination(target));
       } else {
         const next = visibleGroups[groupIndex + (event.key === "ArrowUp" ? -1 : 1)];
         if (!next) return;
@@ -152,10 +154,10 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
   }
 
   async function save() {
-    if (!dirty || busy) return;
+    if (!dirty || busy || loading) return;
     setBusy(true);
     try {
-      const result = await apiCall(() => api.PUT("/admin/navigation", { body: { order } }), { flash, success: "Menu order saved." });
+      const result = await apiCall(() => api.PUT("/admin/navigation", { body: { order: order.length === 0 ? [] : writeMenuLayout(layout) } }), { flash, success: "Menu order saved." });
       if (result.response.ok) {
         await refresh();
         setDraft(null);
@@ -178,7 +180,7 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
 
   const item = (link: NavItem) => {
     const active = isActive(link, pathname);
-    const original = originalSection.get(link.to)!;
+    const original = originalSection(menuDestination(link))!;
     const content = <>
       <span className="flex min-w-0 items-center gap-2">
         {(editing || mixed) && <AdminSectionIcon section={original} />}<span>{link.label}</span>
@@ -189,11 +191,11 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
     const appearance = `flex min-w-0 flex-1 items-center justify-between gap-2 rounded-md px-3 py-1.5 text-sm ${
       active ? "bg-slate-200 font-semibold text-slate-900" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
     }`;
-    if (!editing) return <Link key={link.to} to={link.to} aria-current={active ? "page" : undefined}
+    if (!editing) return <Link key={menuDestination(link)} to={link.to} aria-current={active ? "page" : undefined}
       aria-describedby={mixed ? adminSectionDescription(original) : undefined} className={appearance}>{content}</Link>;
-    return <div key={link.to} data-menu-destination={link.to}
-      className={`flex items-center rounded-md ${dragging === link.to ? "bg-sky-100 ring-2 ring-inset ring-sky-500" : ""}`}>
-      {handle({ kind: "link", id: link.to }, link.label, original)}<span className={appearance}>{content}</span>
+    return <div key={menuDestination(link)} data-menu-destination={menuDestination(link)}
+      className={`flex items-center rounded-md ${dragging === menuDestination(link) ? "bg-sky-100 ring-2 ring-inset ring-sky-500" : ""}`}>
+      {handle({ kind: "link", id: menuDestination(link) }, link.label, original)}<span className={appearance}>{content}</span>
     </div>;
   };
 
@@ -203,7 +205,7 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
       onPointerUp={(event) => { dropAt(event.clientX, event.clientY); drag.current = null; setDragging(null); }}
       onPointerCancel={() => { if (drag.current) setDraft(drag.current.original); drag.current = null; setDragging(null); }}>
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
-      {(["Work", "Setup", "Platform"] as const).map((section) =>
+      {(["Helm Station", "Cargo Hold", "Engine Room", "Platform"] as const).map((section) =>
         <span key={section} id={adminSectionDescription(section)} className="sr-only">{section} section</span>)}
       {visibleGroups.map((group, index) => <section key={group.heading} data-menu-section={group.heading} aria-label={group.heading}
         className={`mb-6 rounded-md ${dragging === SECTION_MARKERS[group.heading] ? "bg-sky-50 ring-2 ring-inset ring-sky-500" : ""} ${group.heading === "Platform" && index > 0 ? "border-t border-slate-200 pt-4" : ""}`}>
@@ -219,12 +221,12 @@ export function AdminMenu({ groups, openCount, inboxCount }: {
       {editing ? <>
         <p id="admin-menu-help" className="mb-2 text-xs text-slate-600">Drag headings to move sections. Drag links between sections. Arrow keys also move items.</p>
         <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-wrap items-center gap-2">
-          <SaveButton dirty={dirty} busy={busy} label="Save order" className="px-2 py-1 text-xs" />
+          <SaveButton dirty={dirty && !loading} busy={busy} label="Save order" className="px-2 py-1 text-xs" />
           <button type="button" disabled={busy} onClick={() => { setDraft(null); setAnnouncement(""); }} className="rounded-sm px-2 py-1 text-xs text-slate-600 hover:bg-slate-200">Cancel</button>
           <button type="button" disabled={busy || order.length === 0} onClick={() => { setDraft([]); setAnnouncement("Default menu order restored. Save to keep it."); }}
             className="rounded-sm px-2 py-1 text-xs text-slate-600 underline disabled:opacity-50">Restore default</button>
         </form>
-      </> : <button ref={arrangeButton} type="button" onClick={() => { setDraft([...saved]); setAnnouncement(""); }}
+      </> : <button ref={arrangeButton} type="button" disabled={loading} onClick={() => { setDraft([...saved]); setAnnouncement(""); }}
         className="rounded-sm px-3 py-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800">Arrange menu</button>}
     </footer>
   </div>;

@@ -68,6 +68,10 @@ api.use({
     // A browser error report quotes the last failed request, so it joins the server log.
     if (!response.ok) noteFailedRequestId(response.headers.get("X-Request-Id"));
     if (response.status === 401) signalUnauthorized(new URL(request.url).pathname);
+    if (response.ok && !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
+        new URL(request.url).pathname.startsWith("/api/v1/admin/inventory")) {
+      window.dispatchEvent(new Event("inventory-updated"));
+    }
     return response;
   },
 });

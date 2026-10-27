@@ -10,7 +10,7 @@ export type NavArea = "resident" | "admin" | "none";
 // review, "inbox" = unread conversations.
 // `activeFor` lists extra path prefixes that mark the link as the current page.
 // `permission` hides the link from an admin who does not hold that permission.
-export type NavItem = { to: string; label: string; badge?: "open" | "inbox"; activeFor?: string[]; permission?: string };
+export type NavItem = { to: string; label: string; badge?: "open" | "inbox"; activeFor?: string[]; permission?: string; menuKey?: string };
 
 export const RESIDENT_LINKS: NavItem[] = [
   { to: "/", label: "Map" },
@@ -33,45 +33,45 @@ export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account/insurance", label: "My insurance" },
 ];
 
-export type AdminSection = "Work" | "Setup" | "Platform";
+export type AdminSection = "Helm Station" | "Cargo Hold" | "Engine Room" | "Platform";
 export type AdminNavGroup = { heading: AdminSection; links: NavItem[] };
 
 export const ADMIN_GROUPS: AdminNavGroup[] = [
   {
-    heading: "Work",
+    heading: "Helm Station",
     links: [
-      // A walk-in sign-up is common enough to be the first thing in the admin menu.
-      { to: "/admin/issue", label: "Issue a permit" },
-      // A counter sale (ice, bait, a pump-out) sits beside it.
-      { to: "/admin/sell", label: "Sell", permission: "sales.record" },
-      // Everything that happens in the municipality, as it happens.
       { to: "/admin/activity", label: "Logbook" },
-      {
-        to: "/admin/permits?tab=queue",
-        label: "Permits & applications",
-        badge: "open",
-        activeFor: ["/admin/applications/", "/admin/invoices/"],
-      },
-      // Every admin reads the conversations; "Sent to groups" inside keeps the permission.
-      { to: "/admin/messages", label: "Messages", badge: "inbox" },
+      { to: "/admin/issue", label: "Issue a permit" },
+      { to: "/admin/sell", label: "Sell a Product", permission: "sales.record" },
+      { to: "/admin/permits?tab=queue", label: "Review Applications", badge: "open", activeFor: ["/admin/applications/", "/admin/invoices/"] },
+      { to: "/admin/messages", label: "Send Messages", badge: "inbox" },
+    ],
+  },
+  {
+    heading: "Cargo Hold",
+    links: [
       { to: "/admin/accounting", label: "Accounting" },
-      { to: "/admin/users", label: "Users" },
+      { to: "/admin/users", label: "People" },
       { to: "/admin/vessels", label: "Vessels" },
     ],
   },
   {
-    heading: "Setup",
+    heading: "Engine Room",
     links: [
       { to: "/admin/harbor", label: "Harbor settings" },
       { to: "/admin/finances", label: "Finances" },
-      { to: "/admin/permit-types", label: "Permit types" },
-      { to: "/admin/products", label: "Products" },
-      { to: "/admin/inventory", label: "Inventory" },
-      { to: "/admin/vessel-types", label: "Vessel types" },
-      { to: "/admin/profile-fields", label: "Applicant fields" },
+      { to: "/admin/permit-types", label: "Configure Permits" },
+      { to: "/admin/products", label: "Manage Products" },
+      { to: "/admin/inventory", label: "Manage Inventory" },
+      { to: "/admin/vessel-types", label: "Set up Vessels" },
+      { to: "/admin/profile-fields", label: "Edit Applications" },
     ],
   },
 ];
+
+export const menuDestination = (link: NavItem) => link.menuKey ?? link.to;
+export const inventoryMenuKey = (municipality: string, rootId: string) => `inventory:${municipality}:${rootId}`;
+export const inventoryMenuEntry = (entry: string) => /^inventory:[a-z0-9][a-z0-9-]*:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(entry);
 
 export const PLATFORM_GROUP: AdminNavGroup = {
   heading: "Platform",

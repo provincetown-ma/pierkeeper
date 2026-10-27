@@ -168,12 +168,15 @@ Account menu: My account · Payments · Messages · My profile · My vessels · 
   types and fields, finance, staff and roles
 - **Platform:** municipalities (apex, super-admins)
 
-**Actual.** Grouped by kind of work. An admin can reorder the menu.
-- **Work:** Issue a permit · Sell · Logbook · Permits & applications · Messages ·
-  Accounting · Users · Vessels
-- **Setup:** Harbor settings · Finances · Permit types · Products · Inventory · Vessel types ·
-  Applicant fields
-- **Platform:** Municipalities
+**Actual.** Grouped by purpose. An admin can save a personal arrangement without changing these application defaults.
+- **Helm Station:** Logbook · Issue a permit · Sell a Product · Review Applications · Send Messages
+- **Cargo Hold:** one named entry per municipality inventory tree · Accounting · People · Vessels
+- **Engine Room:** Harbor settings · Finances · Configure Permits · Manage Products · Manage Inventory · Set up Vessels · Edit Applications
+- **Platform:** Municipalities (platform admins only)
+
+Inventory tree entries open `/admin/inventory-records/:rootId`, listing all units, including nested and retired items.
+The existing tree editor remains under Manage Inventory. Stable root UUIDs keep personal placement through tree name and slug changes.
+Other municipalities' entries stay hidden and retain their saved placement. New trees join Cargo Hold by default.
 
 ## 5. Open questions
 

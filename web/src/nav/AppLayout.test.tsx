@@ -148,15 +148,15 @@ describe("admin area", () => {
 
     const menu = screen.getByRole("complementary", { name: "Admin pages" });
     // The menu fills in once the signed-in person is known (its links follow permissions).
-    expect(await within(menu).findByText("Work")).toBeInTheDocument();
-    expect(within(menu).getByText("Setup")).toBeInTheDocument();
-    expect(within(menu).getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
-    expect(within(menu).getByRole("link", { name: "Permit types" })).toHaveAttribute("href", "/admin/permit-types");
+    expect(await within(menu).findByText("Helm Station")).toBeInTheDocument();
+    expect(within(menu).getByText("Engine Room")).toBeInTheDocument();
+    expect(within(menu).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
+    expect(within(menu).getByRole("link", { name: "Configure Permits" })).toHaveAttribute("href", "/admin/permit-types");
     expect(within(menu).getByRole("link", { name: "Harbor settings" })).toHaveAttribute("href", "/admin/harbor");
     // Issuing a permit in person is a top-level action: first in the menu, and in the bar.
     expect(within(menu).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/admin/issue");
     expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute("href", "/admin/issue");
-    await waitFor(() => expect(within(adminMenuLink(/Permits & applications/)).getByText("3")).toBeInTheDocument());
+    await waitFor(() => expect(within(adminMenuLink(/Review Applications/)).getByText("3")).toBeInTheDocument());
     // A tenant admin who is not a platform admin has no Platform group.
     expect(within(menu).queryByText("Platform")).not.toBeInTheDocument();
   });
@@ -165,8 +165,8 @@ describe("admin area", () => {
     server.use(http.get("*/api/v1/admin/inbox/count", () => HttpResponse.json({ unread: 4 })));
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(await within(menu).findByRole("link", { name: /^Messages/ })).toHaveAttribute("href", "/admin/messages");
-    await waitFor(() => expect(within(adminMenuLink(/^Messages/)).getByLabelText("4 unread conversations")).toBeInTheDocument());
+    expect(await within(menu).findByRole("link", { name: /^Send Messages/ })).toHaveAttribute("href", "/admin/messages");
+    await waitFor(() => expect(within(adminMenuLink(/^Send Messages/)).getByLabelText("4 unread conversations")).toBeInTheDocument());
   });
 
   it("shows a capped unread count as 999+", async () => {
@@ -174,7 +174,7 @@ describe("admin area", () => {
     app("/admin/users");
     await screen.findByRole("complementary", { name: "Admin pages" });
     await waitFor(() =>
-      expect(within(adminMenuLink(/^Messages/)).getByLabelText("More than 999 unread conversations")).toHaveTextContent("999+"),
+      expect(within(adminMenuLink(/^Send Messages/)).getByLabelText("More than 999 unread conversations")).toHaveTextContent("999+"),
     );
   });
 
@@ -182,9 +182,9 @@ describe("admin area", () => {
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     // Wait for the real menu: before the person is known, Sell is absent for every admin.
-    expect(await within(menu).findByRole("link", { name: "Products" })).toHaveAttribute("href", "/admin/products");
-    expect(within(menu).queryByRole("link", { name: "Sell" })).toBeNull();
-    expect(screen.queryByRole("link", { name: "+ Sell" })).toBeNull();
+    expect(await within(menu).findByRole("link", { name: "Manage Products" })).toHaveAttribute("href", "/admin/products");
+    expect(within(menu).queryByRole("link", { name: "Sell a Product" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "+ Sell a Product" })).toBeNull();
   });
 
   it("puts Sell beside Issue a permit, in the menu and the bar, with the permission", async () => {
@@ -192,19 +192,19 @@ describe("admin area", () => {
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     const bar = screen.getByRole("navigation", { name: "Admin" });
-    expect(await within(menu).findByRole("link", { name: "Sell" })).toHaveAttribute("href", "/admin/sell");
-    expect(within(bar).getByRole("link", { name: "+ Sell" })).toHaveAttribute("href", "/admin/sell");
+    expect(await within(menu).findByRole("link", { name: "Sell a Product" })).toHaveAttribute("href", "/admin/sell");
+    expect(within(bar).getByRole("link", { name: "+ Sell a Product" })).toHaveAttribute("href", "/admin/sell");
     const work = within(menu).getAllByRole("link").map((l) => l.textContent);
-    expect(work.indexOf("Sell")).toBe(work.indexOf("Issue a permit") + 1);
+    expect(work.indexOf("Sell a Product")).toBe(work.indexOf("Issue a permit") + 1);
   });
 
-  it("lists Logbook in the Work group, right after Sell", async () => {
+  it("lists Logbook first in Helm Station by default", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["sales.record"] })));
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     expect(await within(menu).findByRole("link", { name: "Logbook" })).toHaveAttribute("href", "/admin/activity");
     const work = within(menu).getAllByRole("link").map((l) => l.textContent);
-    expect(work.indexOf("Logbook")).toBe(work.indexOf("Sell") + 1);
+    expect(work[0]).toBe("Logbook");
   });
 
   it("Exit admin returns to the resident area", async () => {
@@ -271,25 +271,25 @@ describe("personal admin menu", () => {
     const prefs = preferences([], true);
     const first = app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Users" });
+    await within(menu).findByRole("link", { name: "People" });
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    for (const section of ["Work", "Setup", "Platform"]) {
+    for (const section of ["Helm Station", "Cargo Hold", "Engine Room", "Platform"]) {
       expect(within(menu).getByRole("heading", { name: section })).toBeInTheDocument();
       expect(within(menu).getByRole("button", { name: `Move ${section} section` })).toBeInTheDocument();
     }
     expect(within(menu).getByRole("button", { name: "Save order" })).toBeDisabled();
-    const setup = within(menu).getByRole("button", { name: "Move Setup section" });
+    const setup = within(menu).getByRole("button", { name: "Move Engine Room section" });
     setup.focus(); await first.user.keyboard("{Home}");
     expect(setup).toHaveFocus();
-    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Setup");
-    expect(within(within(menu).getByRole("region", { name: "Setup" })).getByRole("button", { name: "Move Inventory" })).toBeInTheDocument();
+    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
+    expect(within(within(menu).getByRole("region", { name: "Engine Room" })).getByRole("button", { name: "Move Manage Inventory" })).toBeInTheDocument();
     await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0][0]).toBe("section:setup");
     expect(within(menu).getAllByRole("link")[0]).toHaveTextContent("Harbor settings");
     first.unmount(); app("/admin/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
-    await waitFor(() => expect(within(restored).getAllByRole("heading")[0]).toHaveTextContent("Setup"));
+    await waitFor(() => expect(within(restored).getAllByRole("heading")[0]).toHaveTextContent("Engine Room"));
     expect(within(restored).queryByRole("heading", { name: "Your menu" })).toBeNull();
   });
 
@@ -297,22 +297,22 @@ describe("personal admin menu", () => {
     const prefs = preferences();
     const first = app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Users" });
+    await within(menu).findByRole("link", { name: "People" });
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    within(menu).getByRole("button", { name: "Move Inventory" }).focus();
+    within(menu).getByRole("button", { name: "Move Manage Inventory" }).focus();
     await first.user.keyboard("{Home}");
-    const work = within(menu).getByRole("region", { name: "Work" });
-    expect(within(work).getByRole("button", { name: "Move Inventory" })).toHaveFocus();
-    expect(within(menu).getByRole("heading", { name: "Setup" })).toBeInTheDocument();
+    const work = within(menu).getByRole("region", { name: "Helm Station" });
+    expect(within(work).getByRole("button", { name: "Move Manage Inventory" })).toHaveFocus();
+    expect(within(menu).getByRole("heading", { name: "Engine Room" })).toBeInTheDocument();
     await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", "/admin/inventory"]);
-    expect(within(work).getByRole("link", { name: "Inventory" })).toHaveAccessibleDescription("Setup section");
-    expect(within(menu).getByRole("link", { name: "Users" })).toHaveAttribute("aria-current", "page");
+    expect(within(work).getByRole("link", { name: "Manage Inventory" })).toHaveAccessibleDescription("Engine Room section");
+    expect(within(menu).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
     first.unmount(); app("/admin/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(restored).findByRole("link", { name: "Inventory" });
-    expect(within(within(restored).getByRole("region", { name: "Work" })).getAllByRole("link")[0]).toHaveTextContent("Inventory");
+    await within(restored).findByRole("link", { name: "Manage Inventory" });
+    expect(within(within(restored).getByRole("region", { name: "Helm Station" })).getAllByRole("link")[0]).toHaveTextContent("Manage Inventory");
   });
 
   it("keeps an empty section as a drop target and permits reordering it", async () => {
@@ -320,25 +320,25 @@ describe("personal admin menu", () => {
     const first = app("/admin/users");
     const { user } = first;
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Users" });
+    await within(menu).findByRole("link", { name: "People" });
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    for (const name of ["Issue a permit", "Logbook", "Permits & applications", "Messages", "Accounting", "Users", "Vessels"]) {
+    for (const name of ["Issue a permit", "Logbook", "Review Applications", "Send Messages"]) {
       within(menu).getByRole("button", { name: `Move ${name}` }).focus();
       await user.keyboard("{End}");
     }
-    const work = within(menu).getByRole("region", { name: "Work" });
-    expect(within(work).getByRole("heading", { name: "Work" })).toBeInTheDocument();
+    const work = within(menu).getByRole("region", { name: "Helm Station" });
+    expect(within(work).getByRole("heading", { name: "Helm Station" })).toBeInTheDocument();
     expect(within(work).getByText("Drop links here.")).toBeInTheDocument();
-    within(work).getByRole("button", { name: "Move Work section" }).focus();
+    within(work).getByRole("button", { name: "Move Helm Station section" }).focus();
     await user.keyboard("{End}");
-    expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Work");
+    expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Helm Station");
     await user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     first.unmount(); app("/admin/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(restored).findByRole("link", { name: "Users" });
-    const empty = within(restored).getByRole("region", { name: "Work" });
-    expect(within(empty).getByRole("heading", { name: "Work" })).toBeInTheDocument();
+    await within(restored).findByRole("link", { name: "People" });
+    const empty = within(restored).getByRole("region", { name: "Helm Station" });
+    expect(within(empty).getByRole("heading", { name: "Helm Station" })).toBeInTheDocument();
     expect(within(empty).getByText("No menu items.")).toBeInTheDocument();
   });
 
@@ -346,21 +346,21 @@ describe("personal admin menu", () => {
     preferences(["/admin/inventory", "/admin/activity"]);
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Inventory" });
-    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Setup");
-    expect(within(within(menu).getByRole("region", { name: "Setup" })).getAllByRole("link")[0]).toHaveTextContent("Inventory");
-    expect(within(within(menu).getByRole("region", { name: "Work" })).getAllByRole("link")[0]).toHaveTextContent("Logbook");
+    await within(menu).findByRole("link", { name: "Manage Inventory" });
+    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
+    expect(within(within(menu).getByRole("region", { name: "Engine Room" })).getAllByRole("link")[0]).toHaveTextContent("Manage Inventory");
+    expect(within(within(menu).getByRole("region", { name: "Helm Station" })).getAllByRole("link")[0]).toHaveTextContent("Logbook");
   });
 
   it("preserves hidden links and sections without granting navigation access", async () => {
     const prefs = preferences(["section:platform", "/admin/municipalities", "section:work", "/admin/sell", "section:setup", "/admin/inventory"]);
     const { user } = app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Users" });
-    expect(within(menu).queryByRole("link", { name: "Sell" })).toBeNull();
+    await within(menu).findByRole("link", { name: "People" });
+    expect(within(menu).queryByRole("link", { name: "Sell a Product" })).toBeNull();
     expect(within(menu).queryByRole("heading", { name: "Platform" })).toBeNull();
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    within(menu).getByRole("button", { name: "Move Setup section" }).focus();
+    within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
     await user.keyboard("{Home}");
     await user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
@@ -374,18 +374,18 @@ describe("personal admin menu", () => {
     const prefs = preferences(["section:setup", "/admin/inventory", "section:work", "section:platform"]);
     const { user } = app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Inventory" });
+    await within(menu).findByRole("link", { name: "Manage Inventory" });
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    within(menu).getByRole("button", { name: "Move Setup section" }).focus();
+    within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
     await user.keyboard("{End}");
     await user.click(within(menu).getByRole("button", { name: "Cancel" }));
-    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Setup");
+    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
     expect(prefs.writes).toHaveLength(0);
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     await user.click(within(menu).getByRole("button", { name: "Restore default" }));
     await user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
-    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Work");
+    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Helm Station");
     expect(prefs.writes).toEqual([[]]);
   });
 
@@ -393,13 +393,13 @@ describe("personal admin menu", () => {
     const prefs = preferences(); prefs.fail();
     const { user } = app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Users" });
+    await within(menu).findByRole("link", { name: "People" });
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    within(menu).getByRole("button", { name: "Move Setup section" }).focus();
+    within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
     await user.keyboard("{Home}");
     await user.click(within(menu).getByRole("button", { name: "Save order" }));
     expect(await screen.findByText("Menu storage unavailable.")).toBeInTheDocument();
-    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Setup");
+    expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
     expect(within(menu).getByRole("button", { name: "Save order" })).toBeEnabled();
   });
 });

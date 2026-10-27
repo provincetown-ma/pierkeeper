@@ -23,7 +23,7 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 - **Say what happened and what to do next.** A refusal names the field and the reason: "Line 2: 9500-OFF is not an active GL code. Choose another one." Never "Something went wrong" when the server gave a reason.
 - **Address the reader as "you"; the municipality's staff are "the harbormaster".** "The harbormaster raises this fee when your application is approved." Use "You" for the viewer's own actions in a history.
 - **Buttons say what they do, with the amount.** "Issue permit · collect $40.00", "Put $10.00 on account", "Send to 42 people", "Pay $720.00". Not "Submit" or "OK".
-- **Sentence case** for headings, buttons and nav ("Permits & applications", "Make payment"). Section labels in DetailGrid and FormStep are set uppercase by style (`section-label`), but are written in sentence case.
+- **Sentence case** for headings, buttons and nav ("Make payment"). The Admin menu retains the exact labels confirmed in issue #133. Section labels in DetailGrid and FormStep are set uppercase by style (`section-label`), but are written in sentence case.
 - **Money as `$1,234.56`; dates as "Sep 29, 2026".** Never raw ISO dates or seconds. Never show a GL code to a resident.
 - **No emoji** as decoration. The only glyphs in use are `✓` ("Saved ✓", "Paid ✓"), `×` (dismiss), `←`/`→` in links ("← Back", "Open it in the admin view →") and `·` as a separator between facts.
 
@@ -36,7 +36,7 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 - **Contrast caveat:** white text on the default Provincetown brand (`#0ea5e9`) is 2.8:1 and fails WCAG AA. When a municipality chooses a brand, recommend one at least as dark as `#0369a1`.
 - Page ground is `slate-50`; surfaces (cards, inputs, the admin sidebar) are `white` with a `border-default` hairline.
 - Text: `slate-900` for values and headings, `slate-700` for labels and body, `slate-500` for secondary text, `slate-400` for small labels and back links. `slate-400` on white is 2.6:1 and fails AA; it is exact from the source, so do not use it for anything a person must read to act.
-- **The areas use distinct colors.** The user banner has a sea-green gradient (`resident-sea-start` → `resident-sea-end`). The Management Panel keeps its ocean blue gradient (`admin-ocean-start` → `admin-ocean-end`). `OceanBar` shares the static waves. The resident bar has white municipality text, light links and a translucent active link. Below 1024px, links and account actions move into the mobile menu. Both use white and `sky-100` text. The admin area adds its Management Panel chip and a white side menu. The side menu colors its section headings by intent: `admin-section-work`, `admin-section-setup`, `admin-section-platform`. An admin always knows whether they act for themselves or for the municipality.
+- **The areas use distinct colors.** The user banner has a sea-green gradient (`resident-sea-start` → `resident-sea-end`). The Management Panel keeps its ocean blue gradient (`admin-ocean-start` → `admin-ocean-end`). `OceanBar` shares the static waves. The resident bar has white municipality text, light links and a translucent active link. Below 1024px, links and account actions move into the mobile menu. Both use white and `sky-100` text. The admin area adds its Management Panel chip and a white side menu. The side menu colors its section headings by intent: `admin-section-work` (Helm Station), `admin-section-setup` (Engine Room and Cargo Hold), `admin-section-platform`. An admin always knows whether they act for themselves or for the municipality.
 - **Status badges** are a 100-tint ground with 800 text (`amber-100`/`amber-800` money due or under review, `green-100`/`green-800` active, granted, paid, `red-100`/`red-700` rejected or revoked, `violet-100` waitlisted, `emerald-100` offered, `sky-100` proposed, `blue-100` approved, `slate-100` neutral). Every badge carries a word, so color is never the only signal.
 - **Counts** on nav links are `red-600` with white bold text, a full pill. Nothing shows for 0; over 999 reads "999+".
 - **Map colors live once** (`web/src/map/featureStyles.ts`): mooring status dots (`mooring-available`, `mooring-applied-for`, `mooring-assigned`, …), `map-restricted`, `map-mooring-field` (dashed), `map-eelgrass`, and the 6-stop depth ramp `depth-1` (shallow, red) to `depth-6` (deep, indigo) with an `intertidal` crosshatch. The map legend, the popup pill and the dots read from the same values.
@@ -95,9 +95,23 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
   depth is its own line ("Deepest surveyed: 57 ft"), never a fourth label on the scale, where it collides
   with the 25 tick.
 
+### Admin menu and inventory records
+
+Default sections are Helm Station, Cargo Hold, Engine Room and Platform (platform admins only).
+Headings keep the existing uppercase styling. Helm Station starts with Logbook.
+Exact destination labels and order are recorded in `information-architecture.md` and `nav/navLinks.ts`.
+Arrange menu changes only the signed-in person's profile. Existing customization survives the renamed sections.
+Cargo Hold starts with one link per current municipality inventory tree, using its configured name.
+Tree links keep their identity through renames. New trees appear here; removed trees disappear.
+Manage Inventory stays in Engine Room and opens creation, configuration and import, even with no trees.
+An inventory record index shows all units, including those nested inside groups, in a responsive card list.
+Each row shows its path and an Open, Occupied or Retired word badge. Holder names link to admin permit records.
+Search matches item names, codes, paths and holders. Item links open the existing editor at the selected item.
+No new visual values are introduced. Cards, input fields, spacing and status colors follow the existing system.
+
 ### Logbook
 
-The Work menu calls the event feed **Logbook**. Its address stays `/admin/activity` for existing bookmarks.
+The Helm Station menu calls the event feed **Logbook**. Its address stays `/admin/activity` for existing bookmarks.
 `web/src/activity/Logbook.tsx` supplies the same feed on the main page and admin vessel and user details.
 Detail pages show a **Logbook** section below their existing content. They keep their own page title.
 The section locks reads to its record and hides that record's picker. Other filters stay inside the section.
@@ -129,7 +143,7 @@ The images are in `web/public/`. This folder does not copy them.
 
 ## Iconography
 
-- There is no icon library. The app uses words, a few text glyphs (`✓ × ← → ·`), the bell for action items, and three small line icons (16px, 1.7 stroke) beside the admin side menu's Work, Setup and Platform headings.
+- There is no icon library. The app uses words, a few text glyphs (`✓ × ← → ·`), the bell for action items, and four small line icons (16px, 1.7 stroke) beside the admin side menu's Helm Station, Cargo Hold, Engine Room and Platform headings.
 - The wave from the app icon returns as faint wave lines across both navigation bars.
 - The app icon (`Logos/favicon.svg`) is a white location pin over two white waves on a rounded sky-blue square (`logo-sky-top` → `logo-sky-bottom`). There is no separate wordmark: set "HarborMaster" (apex) or the municipality name in `nav-brand`.
 - The per-municipality link-preview image is generated at request time (name + brand color); `Logos/og-image.png` is the apex version.

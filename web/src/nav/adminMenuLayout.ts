@@ -1,38 +1,48 @@
-import { ADMIN_GROUPS, PLATFORM_GROUP, type AdminSection } from "./navLinks";
+import { ADMIN_GROUPS, PLATFORM_GROUP, inventoryMenuEntry, menuDestination, type AdminNavGroup, type AdminSection } from "./navLinks";
 
 export type MenuSection = { heading: AdminSection; destinations: string[] };
 export const SECTION_MARKERS: Record<AdminSection, string> = {
-  Work: "section:work", Setup: "section:setup", Platform: "section:platform",
+  "Helm Station": "section:work", "Cargo Hold": "section:cargo", "Engine Room": "section:setup", Platform: "section:platform",
 };
 const catalog = [...ADMIN_GROUPS, PLATFORM_GROUP];
-export const originalSection = new Map(catalog.flatMap((group) =>
-  group.links.map((link) => [link.to, group.heading] as const)));
+const staticSections = new Map(catalog.flatMap((group) =>
+  group.links.map((link) => [menuDestination(link), group.heading] as const)));
 const markerSections = new Map(Object.entries(SECTION_MARKERS).map(([section, marker]) => [marker, section as AdminSection]));
-export const knownMenuEntry = (value: string) => originalSection.has(value) || markerSections.has(value);
+export const knownMenuEntry = (value: string) => staticSections.has(value) || inventoryMenuEntry(value) || markerSections.has(value);
+
+export const originalSection = (entry: string): AdminSection | undefined => inventoryMenuEntry(entry) ? "Cargo Hold" : staticSections.get(entry);
 
 // Legacy flat orders retain each section's link order and the sections' first appearance.
 // Missing links append to their original section. Hidden links stay in the stored layout.
-export function readMenuLayout(order: string[]): MenuSection[] {
+export function readMenuLayout(order: string[], groups: AdminNavGroup[] = catalog, municipality?: string): MenuSection[] {
   const result: MenuSection[] = [];
   const seen = new Set<string>();
   let current: MenuSection | undefined;
-  const section = (heading: AdminSection) => {
+  const section = (heading: AdminSection, missing = false) => {
     let found = result.find((group) => group.heading === heading);
-    if (!found) { found = { heading, destinations: [] }; result.push(found); }
+    if (!found) {
+      found = { heading, destinations: [] };
+      const helm = result.findIndex((group) => group.heading === "Helm Station");
+      if (missing && heading === "Cargo Hold" && helm >= 0) result.splice(helm + 1, 0, found);
+      else result.push(found);
+    }
     return found;
   };
   for (const entry of order) {
     const heading = markerSections.get(entry);
     if (heading) { current = section(heading); continue; }
-    const original = originalSection.get(entry);
+    // Other municipalities' entries stay hidden but retain their section placement.
+    if (municipality && entry.startsWith(`inventory:${municipality}:`) &&
+        !groups.some((group) => group.links.some((link) => menuDestination(link) === entry))) continue;
+    const original = originalSection(entry);
     if (!original || seen.has(entry)) continue;
     seen.add(entry);
     (current ?? section(original)).destinations.push(entry);
   }
-  for (const group of catalog) {
-    const target = section(group.heading);
+  for (const group of groups) {
+    const target = section(group.heading, true);
     for (const link of group.links) {
-      if (!seen.has(link.to)) { target.destinations.push(link.to); seen.add(link.to); }
+      if (!seen.has(menuDestination(link))) { target.destinations.push(menuDestination(link)); seen.add(menuDestination(link)); }
     }
   }
   return result;

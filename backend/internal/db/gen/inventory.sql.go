@@ -627,6 +627,31 @@ func (q *Queries) ListInventoryPermitTypes(ctx context.Context, id pgtype.UUID) 
 	return items, nil
 }
 
+const listInventoryRootIDs = `-- name: ListInventoryRootIDs :many
+SELECT id FROM inventory_nodes WHERE parent_id IS NULL ORDER BY id
+`
+
+// Only root identities are needed to validate the current municipality's menu entries.
+func (q *Queries) ListInventoryRootIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listInventoryRootIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInventorySubtree = `-- name: ListInventorySubtree :many
 SELECT id, parent_id, root_id, path, kind, name, code, position, active,
        COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits

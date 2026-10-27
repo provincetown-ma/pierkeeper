@@ -40,6 +40,7 @@ export const defaultMe: Me = {
 // Only the two mount-time calls (GET /tenant, GET /auth/me) + the lazy CSRF
 // token fetch. Everything else must be supplied per-test (unhandled → error).
 export const handlers = [
+  http.get(`${API}/admin/inventory`, () => HttpResponse.json([])),
   http.get(`${API}/tenant`, () => HttpResponse.json(defaultTenant)),
   http.get(`${API}/auth/me`, () => HttpResponse.json(defaultMe)),
   http.get(`${API}/auth/csrf`, () => HttpResponse.json({ token: "test-csrf" })),
