@@ -61,6 +61,7 @@ export default defineRailway((ctx) => {
       ENVIRONMENT: preserve(),
       HARBOR_APP_DB_PASSWORD: preserve(),
       PLATFORM_HOST: preserve(),
+      PREVIEW_ADMIN_EMAILS: preserve(),
       POSTMARK_API_TOKEN: preserve(),
       POSTMARK_WEBHOOK_SECRET: preserve(),
       REGION: preserve(),
