@@ -26,6 +26,10 @@ const (
 // ok=false means "not a refusal: a 500".
 func chatRefusal(err error) (status int, msg, field string, ok bool) {
 	switch {
+	case errors.Is(err, vessels.ErrPhotoDraftNotFound), errors.Is(err, vessels.ErrPhotoDraftExpired), errors.Is(err, vessels.ErrPhotoDraftConflict):
+		return 400, "An attachment is no longer available. Remove it and add the photo again.", "photoDraftIds", true
+	case errors.Is(err, vessels.ErrTooManyPhotos):
+		return 400, "The vessel has reached its photo limit. Remove unused photos before sending more.", "photoDraftIds", true
 	case errors.Is(err, vessels.ErrMessageEmpty):
 		return 400, "Write a message or add a photo.", "body", true
 	case errors.Is(err, vessels.ErrMessageTooLong):
@@ -166,7 +170,7 @@ func (s *Server) ReplyToVesselThread(ctx context.Context, req ReplyToVesselThrea
 	if req.Body == nil {
 		return ReplyToVesselThread400JSONResponse(apiError("Send the message as JSON.", "body")), nil
 	}
-	m, err := s.vessels.ReplyFromOwner(ctx, t.ID, id.IdentityID, req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds))
+	m, err := s.vessels.ReplyFromOwnerWithDrafts(ctx, t.ID, id.IdentityID, req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), idsOf(req.Body.PhotoDraftIds))
 	if err != nil {
 		st, msg, field, ok := chatRefusal(err)
 		switch {
@@ -284,7 +288,7 @@ func (s *Server) SendAdminVesselMessage(ctx context.Context, req SendAdminVessel
 		return SendAdminVesselMessage400JSONResponse(apiError("Send the message as JSON.", "body")), nil
 	}
 	asks := req.Body.AsksReply != nil && *req.Body.AsksReply
-	m, err := s.vessels.SendFromStaffWithEmail(ctx, tid, vesselActor(id), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), asks, req.Body.NotifyEmail)
+	m, err := s.vessels.SendFromStaffWithDrafts(ctx, tid, vesselActor(id), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), asks, req.Body.NotifyEmail, id.IdentityID, idsOf(req.Body.PhotoDraftIds))
 	if err != nil {
 		st, msg, field, ok := chatRefusal(err)
 		switch {

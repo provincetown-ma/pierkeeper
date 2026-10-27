@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import VesselPage from "./VesselPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import * as draftTransport from "./uploadPhotoDraft";
 import { ACTION_ITEMS_CHANGED } from "../nav/useActionItems";
 
 const adminVessel = {
@@ -101,26 +102,24 @@ const timeline = (privatePhoto: boolean) => [
   },
 ];
 
-// The multipart body of an upload cannot be read back under jsdom (reading it never ends), so
-// the test records the FormData the page hands to fetch, by URL, and the handler looks it up.
-const uploadBodies = new Map<string, FormData[]>();
-const realFetch = globalThis.fetch;
+const draftUploads: string[] = [];
+const discarded: string[] = [];
 beforeEach(() => {
-  uploadBodies.clear();
-  vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    if (init?.body instanceof FormData) uploadBodies.set(url, [...(uploadBodies.get(url) ?? []), init.body]);
-    return realFetch(input, init);
-  });
+  draftUploads.length = 0;
+  discarded.length = 0;
+  server.use(
+    http.put("*/api/v1/*/photo-drafts/:draftId", ({ params }) => {
+      const id = String(params.draftId);
+      draftUploads.push(id);
+      return HttpResponse.json({ id, status: "ready", expiresAt: "2099-01-01T00:00:00Z" }, { status: 201 });
+    }),
+    http.delete("*/api/v1/*/photo-drafts/:draftId", ({ params }) => {
+      discarded.push(String(params.draftId));
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
 });
 afterEach(() => vi.restoreAllMocks());
-
-function sharedOf(url: string): string | null {
-  const bodies = uploadBodies.get(url) ?? [];
-  const fd = bodies.shift();
-  const v = fd?.get("shared");
-  return typeof v === "string" ? v : null;
-}
 
 function adminPage() {
   return renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
@@ -150,13 +149,11 @@ function ownerHandlers(extra: Parameters<typeof server.use> = []) {
 
 describe("vessel conversation — admin", () => {
   it("uploads photos as NOT shared, sends their ids with Ask the owner to reply, then clears and reloads", async () => {
-    const uploads: { shared: string | null }[] = [];
     const sent: unknown[] = [];
     const reads: string[] = [];
     let timelineReads = 0;
     let changed = 0;
     window.addEventListener(ACTION_ITEMS_CHANGED, () => changed++);
-    let n = 0;
     adminHandlers([
       http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread())),
       http.get("*/api/v1/admin/vessels/v1/timeline", () => {
@@ -166,11 +163,6 @@ describe("vessel conversation — admin", () => {
       http.post("*/api/v1/admin/vessels/v1/messages/read", () => {
         reads.push("admin");
         return new HttpResponse(null, { status: 204 });
-      }),
-      http.post("*/api/v1/admin/vessels/v1/photos", async ({ request }) => {
-        uploads.push({ shared: sharedOf(request.url) });
-        n++;
-        return HttpResponse.json(photo(`up${n}`, { caption: "" }), { status: 201 });
       }),
       http.post("*/api/v1/admin/vessels/v1/messages", async ({ request }) => {
         sent.push(await request.json());
@@ -186,7 +178,7 @@ describe("vessel conversation — admin", () => {
     expect(within(composer).getByText("Photos you send are shared with the owner and emailed to them.")).toBeInTheDocument();
     const files = [new File(["a"], "a.jpg", { type: "image/jpeg" }), new File(["b"], "b.jpg", { type: "image/jpeg" })];
     await user.upload(within(composer).getByLabelText("Add photos to the message"), files);
-    expect(uploads).toHaveLength(0);
+    await waitFor(() => expect(draftUploads).toHaveLength(2));
     const strip = await within(composer).findByRole("list", { name: "Photos to send" });
     expect(within(strip).getByText("a.jpg")).toBeInTheDocument();
     expect(within(strip).getByText("b.jpg")).toBeInTheDocument();
@@ -194,10 +186,10 @@ describe("vessel conversation — admin", () => {
     await user.click(within(strip).getByRole("button", { name: "Remove photo 1" }));
     await user.type(within(composer).getByLabelText("Message"), "Your bow line is chafed.");
     await user.click(within(composer).getByRole("checkbox", { name: "Ask the owner to reply" }));
+    await waitFor(() => expect(within(composer).getByRole("button", { name: "Send to Jane Doe" })).toBeEnabled());
     await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
-
-    await waitFor(() => expect(sent).toEqual([{ body: "Your bow line is chafed.", photoIds: ["up1"], asksReply: true }]));
-    expect(uploads).toEqual([{ shared: "false" }]);
+    await waitFor(() => expect(sent).toEqual([{ body: "Your bow line is chafed.", photoDraftIds: [draftUploads[1]], asksReply: true }]));
+    await waitFor(() => expect(discarded).toContain(draftUploads[0]));
     // The composer empties, and the timeline reads again with the new message.
     await waitFor(() => expect(within(composer).getByLabelText("Message")).toHaveValue(""));
     expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull();
@@ -233,7 +225,7 @@ describe("vessel conversation — admin", () => {
     expect(within(composer).getByText("Send to Jane Doe in the app. Photos you add go with it.")).toBeInTheDocument();
     await user.type(within(composer).getByLabelText("Message"), "In-app update");
     await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
-    await waitFor(() => expect(sent).toEqual({ body: "In-app update", photoIds: [], asksReply: false, notifyEmail: false }));
+    await waitFor(() => expect(sent).toEqual({ body: "In-app update", photoDraftIds: [], asksReply: false, notifyEmail: false }));
   });
 
   it("keeps a failed draft for retry and does not label a failed email as sent", async () => {
@@ -287,7 +279,6 @@ describe("vessel conversation — admin", () => {
 describe("vessel conversation — owner", () => {
   it("shows the owner's timeline with no private photo, and replies with an owner photo", async () => {
     const sent: unknown[] = [];
-    const uploads: { shared: string | null }[] = [];
     const reads: string[] = [];
     ownerHandlers([
       http.get("*/api/v1/vessels/v1/messages", () => HttpResponse.json(thread({ awaitingOwner: true }))),
@@ -295,10 +286,6 @@ describe("vessel conversation — owner", () => {
       http.post("*/api/v1/vessels/v1/messages/read", () => {
         reads.push("owner");
         return new HttpResponse(null, { status: 204 });
-      }),
-      http.post("*/api/v1/vessels/v1/photos", async ({ request }) => {
-        uploads.push({ shared: sharedOf(request.url) });
-        return HttpResponse.json(photo("own1", { source: "owner", sharedWithOwner: true }), { status: 201 });
       }),
       http.post("*/api/v1/vessels/v1/messages", async ({ request }) => {
         sent.push(await request.json());
@@ -316,134 +303,165 @@ describe("vessel conversation — owner", () => {
     expect(within(composer).queryByRole("checkbox", { name: "Ask the owner to reply" })).toBeNull();
     await user.upload(within(composer).getByLabelText("Add photos to the message"), new File(["a"], "a.jpg", { type: "image/jpeg" }));
     await within(composer).findByRole("list", { name: "Photos to send" });
-    expect(uploads).toHaveLength(0);
+    await waitFor(() => expect(draftUploads).toHaveLength(1));
     await user.type(within(composer).getByLabelText("Message"), "Fixed it.");
     await user.click(within(composer).getByRole("button", { name: "Send reply" }));
-    await waitFor(() => expect(sent).toEqual([{ body: "Fixed it.", photoIds: ["own1"] }]));
-    expect(uploads).toEqual([{ shared: null }]);
+    await waitFor(() => expect(sent).toEqual([{ body: "Fixed it.", photoDraftIds: [draftUploads[0]] }]));
+
     // The owner's page holds the vessel form too: the composer is never a nested form.
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 });
 
 
-it("queues multiple attachment drops locally and preserves successful private uploads across upload and send retries", async () => {
-  let uploads = 0;
-  const sharing: (string | null)[] = [];
+function image(name: string) { return new File([name], name, { type: "image/jpeg" }); }
+function drop(composer: HTMLElement, files: File[]) {
+  fireEvent.drop(within(composer).getByRole("region", { name: "Drop photos here" }), { dataTransfer: { types: ["Files"], files } });
+}
+function controlledUploads() {
+  const calls: { id: string; file: File; options: draftTransport.DraftUploadOptions; resolve: (value: draftTransport.DraftUploadResult) => void }[] = [];
+  vi.spyOn(draftTransport, "uploadPhotoDraft").mockImplementation((_mode, _vessel, id, file, options) => new Promise((resolve) => { calls.push({ id, file, options, resolve }); }));
+  const complete = async (index: number) => { await act(async () => { calls[index].resolve({ ok: true, draft: { id: calls[index].id, status: "ready", expiresAt: "2099-01-01T00:00:00Z" } }); }); };
+  return { calls, complete };
+}
+
+it("immediately previews eight photos, uploads two at a time and shows real or indeterminate progress without sending", async () => {
+  const upload = controlledUploads();
+  ownerHandlers();
+  ownerPage();
+  const composer = await screen.findByRole("group", { name: "Reply" });
+  drop(composer, Array.from({ length: 8 }, (_, i) => image(`boat${i}.jpg`)));
+  expect(within(composer).getAllByRole("img")).toHaveLength(8);
+  expect(upload.calls).toHaveLength(2);
+  expect(within(composer).getByRole("button", { name: "Send reply" })).toBeDisabled();
+  expect(within(composer).getByRole("button", { name: "Choose photos" })).toBeEnabled();
+  act(() => upload.calls[0].options.onProgress({ loaded: 25, total: 100 }));
+  expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat0.jpg" })).toHaveAttribute("value", "25");
+  expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat1.jpg" })).not.toHaveAttribute("value");
+  act(() => upload.calls[0].options.onProcessing());
+  expect(within(composer).getByRole("status", { name: "Upload status for boat0.jpg" })).toHaveTextContent("Processing photo");
+  await upload.complete(0);
+  expect(upload.calls).toHaveLength(3);
+  for (let i = 1; i < 8; i++) await upload.complete(i);
+  expect(within(composer).getAllByText("Ready to send")).toHaveLength(8);
+  expect(within(composer).getByText("Photos are ready. Send the message to share them.")).toBeInTheDocument();
+  expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled();
+});
+
+it("retains thumbnails and message text through upload and send retries, reusing successful drafts", async () => {
+  const upload = controlledUploads();
   const sent: unknown[] = [];
-  adminHandlers([
-    http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread())),
-    http.post("*/api/v1/admin/vessels/v1/photos", ({ request }) => {
-      uploads++;
-      sharing.push(sharedOf(request.url));
-      if (uploads === 2) return HttpResponse.json({ message: "Retry the second attachment." }, { status: 503 });
-      return HttpResponse.json(photo(`drop-${uploads}`, { caption: "" }), { status: 201 });
-    }),
-    http.post("*/api/v1/admin/vessels/v1/messages", async ({ request }) => {
-      sent.push(await request.json());
-      return sent.length === 1 ? HttpResponse.json({ message: "Retry this message." }, { status: 503 }) : HttpResponse.json(staffMessage, { status: 201 });
-    }),
-  ]);
+  adminHandlers([http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread())), http.post("*/api/v1/admin/vessels/v1/messages", async ({ request }) => {
+    sent.push(await request.json());
+    return sent.length === 1 ? HttpResponse.json({ message: "Retry this message." }, { status: 503 }) : HttpResponse.json(staffMessage, { status: 201 });
+  })]);
   const { user } = adminPage();
   const composer = await screen.findByRole("group", { name: "Write to the owner" });
-  const zone = within(composer).getByRole("region", { name: "Drop photos here" });
-  await user.type(within(composer).getByLabelText("Message"), "Please check this tackle.");
-  await user.click(within(composer).getByRole("checkbox", { name: "Ask the owner to reply" }));
-  const files = ["a.jpg", "b.jpg", "c.jpg"].map((name) => new File([name], name, { type: "image/jpeg" }));
-  fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: files.slice(0, 2) } });
-  fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: files.slice(2) } });
-  const strip = within(composer).getByRole("list", { name: "Photos to send" });
-  expect(within(strip).getAllByRole("listitem")).toHaveLength(3);
-  await user.click(within(strip).getByRole("button", { name: "Remove photo 2" }));
-  expect(uploads).toBe(0);
-  expect(sent).toHaveLength(0);
-  await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
-  expect(await within(composer).findByRole("alert")).toHaveTextContent("Retry the second attachment.");
-  expect(sent).toHaveLength(0);
-  expect(within(composer).getByText("c.jpg")).toBeInTheDocument();
-  expect(within(composer).getByLabelText("Message")).toHaveValue("Please check this tackle.");
+  await user.type(within(composer).getByLabelText("Message"), "My draft");
+  drop(composer, [image("a.jpg"), image("b.jpg")]);
+  await upload.complete(0);
+  await act(async () => upload.calls[1].resolve({ ok: false, status: 503, message: "Retry this photo." }));
+  expect(within(composer).getByRole("alert")).toHaveTextContent("Retry this photo.");
+  await user.click(within(composer).getByRole("button", { name: "Retry upload b.jpg" }));
+  expect(upload.calls[2].id).toBe(upload.calls[1].id);
+  expect(upload.calls[2].options.retry).toBe(true);
+  await upload.complete(2);
   await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
   expect(await within(composer).findByRole("alert")).toHaveTextContent("Retry this message.");
-  expect(uploads).toBe(3);
-  expect(sharing).toEqual(["false", "false", "false"]);
-  expect(within(composer).getByRole("checkbox", { name: "Ask the owner to reply" })).toBeChecked();
+  expect(within(composer).getByLabelText("Message")).toHaveValue("My draft");
+  expect(within(composer).getAllByRole("img")).toHaveLength(2);
   await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
   await waitFor(() => expect(within(composer).getByLabelText("Message")).toHaveValue(""));
-  expect(uploads).toBe(3);
-  expect(sent).toEqual(Array(2).fill({ body: "Please check this tackle.", photoIds: ["drop-1", "drop-3"], asksReply: true }));
-  expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull();
+  expect(upload.calls).toHaveLength(3);
+  expect(sent).toEqual(Array(2).fill({ body: "My draft", photoDraftIds: [upload.calls[0].id, upload.calls[1].id], asksReply: false }));
+});
+
+it("cancels and retries with a fresh reservation and ignores stale completion after removal", async () => {
+  const upload = controlledUploads();
+  const revoke = vi.spyOn(URL, "revokeObjectURL");
+  ownerHandlers();
+  const { user, unmount } = ownerPage();
+  const composer = await screen.findByRole("group", { name: "Reply" });
+  drop(composer, [image("cancel.jpg"), image("remove.jpg")]);
+  await user.click(within(composer).getByRole("button", { name: "Cancel upload cancel.jpg" }));
+  expect(upload.calls[0].options.signal.aborted).toBe(true);
+  await act(async () => upload.calls[0].resolve({ ok: false, status: 0, message: "Cancelled", aborted: true }));
+  await user.click(within(composer).getByRole("button", { name: "Retry upload cancel.jpg" }));
+  expect(upload.calls[2].id).not.toBe(upload.calls[0].id);
+  await user.click(within(composer).getByRole("button", { name: "Remove photo 2" }));
+  expect(upload.calls[1].options.signal.aborted).toBe(true);
+  await upload.complete(1);
+  expect(within(composer).queryByText("remove.jpg")).toBeNull();
+  await waitFor(() => expect(discarded).toContain(upload.calls[1].id));
+  unmount();
+  expect(upload.calls[2].options.signal.aborted).toBe(true);
+  expect(revoke).toHaveBeenCalledTimes(2);
+  await upload.complete(2);
+  await waitFor(() => expect(discarded).toContain(upload.calls[2].id));
 });
 
 it("preserves message drafts and selections after invalid or too many dropped files", async () => {
+  controlledUploads();
   ownerHandlers();
   const { user } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
-  const zone = within(composer).getByRole("region", { name: "Drop photos here" });
   await user.type(within(composer).getByLabelText("Message"), "My reply draft");
-  fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: [new File(["a"], "keep.jpg", { type: "image/jpeg" })] } });
-  fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: [new File(["pdf"], "bad.pdf", { type: "application/pdf" })] } });
+  drop(composer, [image("keep.jpg")]);
+  drop(composer, [new File(["pdf"], "bad.pdf", { type: "application/pdf" })]);
   expect(within(composer).getByRole("alert")).toHaveTextContent("bad.pdf: use a JPEG, PNG or WebP photo.");
-  expect(within(composer).getByText("keep.jpg")).toBeInTheDocument();
-  const excess = Array.from({ length: 10 }, (_, i) => new File(["a"], `${i}.jpg`, { type: "image/jpeg" }));
-  fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: excess } });
+  drop(composer, Array.from({ length: 10 }, (_, i) => image(`${i}.jpg`)));
   expect(within(composer).getByRole("alert")).toHaveTextContent("Attach at most 10 photos to one message.");
-  expect(within(composer).getByRole("list", { name: "Photos to send" }).children).toHaveLength(1);
+  expect(within(composer).getAllByRole("img")).toHaveLength(1);
   expect(within(composer).getByLabelText("Message")).toHaveValue("My reply draft");
   await user.click(within(composer).getByRole("button", { name: "Remove photo 1" }));
   expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull();
-  expect(uploadBodies.size).toBe(0);
 });
 
-it("blocks attachment drops and removal while sending", async () => {
+it("blocks attachment changes while explicitly sending and preserves the standalone modal draft", async () => {
+  const upload = controlledUploads();
   let finish!: () => void;
   const pending = new Promise<void>((resolve) => { finish = resolve; });
-  let uploads = 0;
   const sent: unknown[] = [];
-  ownerHandlers([
-    http.post("*/api/v1/vessels/v1/photos", async () => { uploads++; await pending; return HttpResponse.json(photo("busy-photo", { source: "owner" }), { status: 201 }); }),
-    http.post("*/api/v1/vessels/v1/messages", async ({ request }) => { sent.push(await request.json()); return HttpResponse.json(staffMessage, { status: 201 }); }),
-  ]);
+  ownerHandlers([http.post("*/api/v1/vessels/v1/messages", async ({ request }) => { sent.push(await request.json()); await pending; return HttpResponse.json(staffMessage, { status: 201 }); })]);
   const { user } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
-  const zone = within(composer).getByRole("region", { name: "Drop photos here" });
-  fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: [new File(["a"], "first.jpg", { type: "image/jpeg" })] } });
+  drop(composer, [image("message.jpg")]);
+  await upload.complete(0);
   await user.click(within(composer).getByRole("button", { name: "Send reply" }));
-  await waitFor(() => expect(uploads).toBe(1));
+  await waitFor(() => expect(sent).toHaveLength(1));
   expect(within(composer).getByRole("button", { name: "Remove photo 1" })).toBeDisabled();
   expect(within(composer).getByRole("button", { name: "Choose photos" })).toBeDisabled();
-  fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: [new File(["b"], "blocked.jpg", { type: "image/jpeg" })] } });
+  drop(composer, [image("blocked.jpg")]);
   expect(within(composer).queryByText("blocked.jpg")).toBeNull();
-  finish();
-  await waitFor(() => expect(sent).toEqual([{ body: "", photoIds: ["busy-photo"] }]));
-  expect(uploads).toBe(1);
-});
-
-it("keeps a separate modal draft when an in-flight message attachment finishes", async () => {
-  let finish!: () => void;
-  const pending = new Promise<void>((resolve) => { finish = resolve; });
-  let uploads = 0;
-  let messages = 0;
-  let photoReads = 0;
-  ownerHandlers([
-    http.get("*/api/v1/vessels/v1/photos", () => { photoReads++; return HttpResponse.json([]); }),
-    http.post("*/api/v1/vessels/v1/photos", async () => { uploads++; await pending; return HttpResponse.json(photo("message-attachment", { source: "owner" }), { status: 201 }); }),
-    http.post("*/api/v1/vessels/v1/messages", () => { messages++; return HttpResponse.json(staffMessage, { status: 201 }); }),
-  ]);
-  const { user } = ownerPage();
-  const composer = await screen.findByRole("group", { name: "Reply" });
-  fireEvent.drop(within(composer).getByRole("region", { name: "Drop photos here" }), { dataTransfer: { types: ["Files"], files: [new File(["a"], "message.jpg", { type: "image/jpeg" })] } });
-  await user.click(within(composer).getByRole("button", { name: "Send reply" }));
-  await waitFor(() => expect(uploads).toBe(1));
   await user.click(screen.getByRole("button", { name: "Add photos" }));
   const dialog = screen.getByRole("dialog", { name: "Add photos" });
   await user.type(within(dialog).getByLabelText("Caption (optional)"), "Keep this modal draft");
-  fireEvent.drop(within(dialog).getByRole("region", { name: "Drop photos here" }), { dataTransfer: { types: ["Files"], files: [new File(["b"], "standalone.jpg", { type: "image/jpeg" })] } });
-  const previousReads = photoReads;
+  drop(dialog, [image("standalone.jpg")]);
   finish();
-  await waitFor(() => expect(messages).toBe(1));
-  await waitFor(() => expect(photoReads).toBeGreaterThan(previousReads));
+  await waitFor(() => expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull());
   expect(screen.getByRole("dialog", { name: "Add photos" })).toBe(dialog);
   expect(within(dialog).getByLabelText("Caption (optional)")).toHaveValue("Keep this modal draft");
   expect(within(dialog).getByText("standalone.jpg")).toBeInTheDocument();
-  expect(uploads).toBe(1);
+  expect(upload.calls).toHaveLength(1);
+});
+
+it("retries expired drafts with a new identity and cancels queued files without starting them", async () => {
+  const upload = controlledUploads();
+  ownerHandlers();
+  const { user } = ownerPage();
+  const composer = await screen.findByRole("group", { name: "Reply" });
+  drop(composer, [image("expired.jpg"), image("active.jpg"), image("queued.jpg")]);
+  await user.click(within(composer).getByRole("button", { name: "Cancel upload queued.jpg" }));
+  expect(upload.calls).toHaveLength(2);
+  await act(async () => upload.calls[0].resolve({ ok: false, status: 410, expired: true, message: "Expired upload" }));
+  await user.click(within(composer).getByRole("button", { name: "Retry upload expired.jpg" }));
+  expect(upload.calls).toHaveLength(3);
+  expect(upload.calls[2].id).not.toBe(upload.calls[0].id);
+  expect(upload.calls[2].options.retry).toBe(false);
+  await upload.complete(1);
+  await upload.complete(2);
+  expect(within(composer).getByRole("button", { name: "Send reply" })).toBeDisabled();
+  expect(within(composer).getByText("Retry failed or cancelled photos, or remove them before sending.")).toBeInTheDocument();
+  await user.click(within(composer).getByRole("button", { name: "Remove photo 3" }));
+  expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled();
 });

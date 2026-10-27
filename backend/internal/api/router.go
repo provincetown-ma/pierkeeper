@@ -180,6 +180,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/vessels/{id}", si.GetVessel)
 			r.Put("/vessels/{id}", si.UpdateVessel)
 			r.Delete("/vessels/{id}", si.DeleteVessel)
+			r.Put("/vessels/{id}/photo-drafts/{draftId}", server.handleVesselPhotoDraftUpload)
+			r.Get("/vessels/{id}/photo-drafts/{draftId}", si.GetVesselPhotoDraft)
+			r.Delete("/vessels/{id}/photo-drafts/{draftId}", si.DiscardVesselPhotoDraft)
 			r.Get("/vessels/{id}/photos", si.ListVesselPhotos)
 			r.Post("/vessels/{id}/photos", server.handleVesselPhotoUpload) // multipart: hand-mounted
 			r.Patch("/vessels/{id}/photos/{photoId}", si.UpdateVesselPhoto)
@@ -308,6 +311,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessels", si.CreateAdminVessel)
 			r.Post("/admin/users/{id}/documents", server.handleAdminCustomerDocumentUpload)
 			r.Get("/admin/vessels/{id}", si.GetAdminVessel)
+			r.Put("/admin/vessels/{id}/photo-drafts/{draftId}", server.handleAdminVesselPhotoDraftUpload)
+			r.Get("/admin/vessels/{id}/photo-drafts/{draftId}", si.GetAdminVesselPhotoDraft)
+			r.Delete("/admin/vessels/{id}/photo-drafts/{draftId}", si.DiscardAdminVesselPhotoDraft)
 			r.Get("/admin/vessels/{id}/photos", si.ListAdminVesselPhotos)
 			r.Post("/admin/vessels/{id}/photos", server.handleAdminVesselPhotoUpload) // multipart: hand-mounted
 			// multipart batch (1–10 files, one system entry + one owner email): hand-mounted;

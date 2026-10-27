@@ -780,6 +780,27 @@ type VesselPhoto struct {
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 }
 
+type VesselPhotoDraft struct {
+	ID                 uuid.UUID          `json:"id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	VesselID           uuid.UUID          `json:"vessel_id"`
+	UploaderIdentityID uuid.UUID          `json:"uploader_identity_id"`
+	UploaderUserID     pgtype.UUID        `json:"uploader_user_id"`
+	Source             string             `json:"source"`
+	StorageKey         string             `json:"storage_key"`
+	ThumbStorageKey    string             `json:"thumb_storage_key"`
+	ContentHash        string             `json:"content_hash"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	Width              int32              `json:"width"`
+	Height             int32              `json:"height"`
+	ReadyAt            pgtype.Timestamptz `json:"ready_at"`
+	CancelledAt        pgtype.Timestamptz `json:"cancelled_at"`
+	CommittedAt        pgtype.Timestamptz `json:"committed_at"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
 type VesselThread struct {
 	ID            uuid.UUID          `json:"id"`
 	TenantID      uuid.UUID          `json:"tenant_id"`

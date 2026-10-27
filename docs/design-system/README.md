@@ -68,9 +68,11 @@ The modal and Logbook composer use `PhotoDropzone`: **Drop photos here** with a 
 File drags highlight the dashed target and show **Release to add photos**. Leaving or cancelling clears the highlight.
 Both selection methods accept JPEG, PNG and WebP, up to 20 MB per file. Invalid selections keep the current draft.
 Dropping outside the target does not navigate away. Busy controls do not accept files.
-The composer keeps selected files local until Send. Repeated selections append up to ten message attachments.
-Remove discards a pending attachment. Send uploads through the existing authorized route, then submits the message.
-Staff attachments remain private until send succeeds. Failed upload/send attempts preserve the draft and retry only unsaved files.
+The composer previews small thumbnails immediately and privately stages up to ten attachments, two at a time.
+Each card shows real byte progress when available, or an indeterminate bar, then Processing photo and Ready to send.
+Cancel stops one upload; Remove also clears its preview. Retry keeps the draft and reuses successful uploads.
+Send stays disabled while uploads need attention. Only explicit Send publishes or shares message attachments.
+The standalone Add photos modal retains its explicit publication action.
 The dialog stacks actions on phones, fits the viewport, and scrolls inside when needed.
 Close receives focus; Tab stays inside; Escape or Cancel closes and restores focus. Uploading temporarily disables closing.
 Cancel discards the draft. A failed upload keeps its caption and unsaved files; retry skips photos already saved.

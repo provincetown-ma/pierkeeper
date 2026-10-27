@@ -281,9 +281,14 @@ func (s *Service) SendFromStaff(ctx context.Context, tid uuid.UUID, actor Actor,
 
 // SendFromStaffWithEmail preserves omitted choices for older callers.
 func (s *Service) SendFromStaffWithEmail(ctx context.Context, tid uuid.UUID, actor Actor, vesselID uuid.UUID, body string, photoIDs []uuid.UUID, asksReply bool, emailChoice *bool) (VesselMessage, error) {
+	return s.SendFromStaffWithDrafts(ctx, tid, actor, vesselID, body, photoIDs, asksReply, emailChoice, uuid.Nil, nil)
+}
+
+func (s *Service) SendFromStaffWithDrafts(ctx context.Context, tid uuid.UUID, actor Actor, vesselID uuid.UUID, body string, photoIDs []uuid.UUID, asksReply bool, emailChoice *bool, identityID uuid.UUID, draftIDs []uuid.UUID) (VesselMessage, error) {
 	notifyEmail := emailChoice == nil || *emailChoice
 	photoIDs = cleanPhotoIDs(photoIDs)
-	body, err := checkMessage(body, photoIDs)
+	draftIDs = cleanPhotoIDs(draftIDs)
+	body, err := checkMessage(body, append(append([]uuid.UUID{}, photoIDs...), draftIDs...))
 	if err != nil {
 		return VesselMessage{}, err
 	}
@@ -304,6 +309,11 @@ func (s *Service) SendFromStaffWithEmail(ctx context.Context, tid uuid.UUID, act
 		if v.OwnerMemberID == nil {
 			return ErrOwnerNotMember
 		}
+		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, identityID, v, true, actor, draftIDs)
+		if e != nil {
+			return e
+		}
+		photoIDs = append(photoIDs, promoted...)
 		photos, e := messagePhotosTx(ctx, q, ViewerTenant(tid), v, photoIDs, func(p Photo) bool {
 			return p.Source == SourceHarbormaster && p.TenantID != nil && *p.TenantID == tid
 		})
@@ -395,8 +405,13 @@ func (s *Service) SendFromStaffWithEmail(ctx context.Context, tid uuid.UUID, act
 // here (else ErrOwnerNotMember). Photos must be the owner's own photos of this vessel. One
 // tenant tx; after the commit, the active admins are emailed (best-effort).
 func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID uuid.UUID, body string, photoIDs []uuid.UUID) (VesselMessage, error) {
+	return s.ReplyFromOwnerWithDrafts(ctx, tid, identityID, vesselID, body, photoIDs, nil)
+}
+
+func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID, vesselID uuid.UUID, body string, photoIDs, draftIDs []uuid.UUID) (VesselMessage, error) {
 	photoIDs = cleanPhotoIDs(photoIDs)
-	body, err := checkMessage(body, photoIDs)
+	draftIDs = cleanPhotoIDs(draftIDs)
+	body, err := checkMessage(body, append(append([]uuid.UUID{}, photoIDs...), draftIDs...))
 	if err != nil {
 		return VesselMessage{}, err
 	}
@@ -413,6 +428,14 @@ func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID 
 		if v.OwnerMemberID == nil {
 			return ErrOwnerNotMember
 		}
+		if v.RemovedAt != nil {
+			return ErrVesselRemovedOwner
+		}
+		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, identityID, v, false, Actor{}, draftIDs)
+		if e != nil {
+			return e
+		}
+		photoIDs = append(photoIDs, promoted...)
 		photos, e := messagePhotosTx(ctx, q, ViewerOwner(), v, photoIDs, func(p Photo) bool { return p.Source == SourceOwner })
 		if e != nil {
 			return e

@@ -489,3 +489,23 @@ values and saves. The certificate stays linked to the policy. Spec:
   cases. **`insurance/live_test.go` runs only with `HARBOR_CLAUDE_LIVE_TEST=1`** and a
   credential, reads the fixtures in `docs/superpowers/specs/fixtures/coi/` (real personal
   data, in `.gitignore`: **never commit them**), and prints the token counts.
+
+## Private Logbook attachment uploads (migration 0099)
+
+The composer creates local thumbnails and uploads two attachments at a time to uploader-private
+`vessel_photo_drafts`. They stay outside photo lists, image routes, history and notifications.
+PUT/GET/DELETE `/[admin/]vessels/{id}/photo-drafts/{draftId}` reserve immutable file identities,
+report status and cancel unpublished drafts. Tenant RLS, uploader identity, vessel and owner/staff
+context all apply. Only explicit message Send promotes `photoDraftIds` in the message transaction.
+The existing `photoIds` contract remains available. Cancellation cannot delete committed photos.
+
+The browser reports actual XHR byte progress, then Processing photo and Ready to send. It retains
+text and previews on failure, supports per-file cancel/remove/retry and reuses ready drafts after a
+lost response. Unmount revokes local URLs and discards unpublished drafts. An expiry sweep every
+ten minutes cleans private objects after 24 hours (cancelled drafts sooner), with a grace period
+beyond the maximum upload duration. Failed deletion retains metadata; preview NoDelete still applies.
+The standalone Add photos dialog keeps its explicit publication action.
+
+The rollout must integrate migrations 0097 and 0098 from their owning branches before applying
+0099 to a shared database. The standalone migration-gap test uses only a disposable database.
+Design and lifecycle details: `docs/designs/vessel-details/background-photo-uploads.md`.

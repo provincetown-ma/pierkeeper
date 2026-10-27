@@ -84,6 +84,8 @@ Multiple-policy selection and coverage aggregation require separate requirements
 
 ### Photo viewer and uploads
 
+The background Logbook attachment refinement is specified in [Background attachments](background-photo-uploads.md).
+
 Extract the viewer and actions from `VesselPhotos` for #141.
 A thumbnail or existing header photo opens the same viewer, using the viewer's authorized image route.
 Show source, caption, date and sharing state. Keep the full image and original file unchanged.
