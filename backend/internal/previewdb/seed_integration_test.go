@@ -133,3 +133,29 @@ func TestSeedRollsBackAFailedSeed(t *testing.T) {
 		t.Fatalf("tenants after a failed seed = %d, %v; want 0", n, err)
 	}
 }
+
+// TestSeedRefusesBadState: Seed stops the deploy on a database without the migrations,
+// on a preview host that is not a host name, and on a reviewer address that is not one
+// plain email address.
+func TestSeedRefusesBadState(t *testing.T) {
+	ctx := context.Background()
+	target := testutil.RequirePostgis(t)
+	base := previewdb.Config{TargetURL: target, EnvironmentName: "harbor-master-pr-9"}
+
+	if _, err := previewdb.Seed(ctx, base); err == nil || !strings.Contains(err.Error(), "run the migrations first") {
+		t.Fatalf("unmigrated: err = %v", err)
+	}
+	if err := db.RunMigrations(target); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	bad := base
+	bad.PublicDomain = "not a host"
+	if _, err := previewdb.Seed(ctx, bad); err == nil || !strings.Contains(err.Error(), "is not a host name") {
+		t.Fatalf("bad domain: err = %v", err)
+	}
+	bad = base
+	bad.AdminEmails = []string{"Reviewer <r@example.test>"}
+	if _, err := previewdb.Seed(ctx, bad); err == nil || !strings.Contains(err.Error(), "PREVIEW_ADMIN_EMAILS") {
+		t.Fatalf("bad admin email: err = %v", err)
+	}
+}
