@@ -22,7 +22,10 @@ export default defineRailway((ctx) => {
       dockerfilePath: "backend/Dockerfile",
       // Every push to the connected branch rebuilds — Railway's monorepo
       // auto-detection once stored "/web/**", silently skipping backend pushes.
-      watchPatterns: ["**"],
+      // Except a push that changes only words or CI: the image never contains them
+      // (.dockerignore drops *.md and docs/), so there is nothing to deploy. A negation
+      // works only after an include rule, so "**" stays first.
+      watchPatterns: ["**", "!docs/**", "!**/*.md", "!.github/**"],
       buildCommand: null, // stale Railpack leftover; the Dockerfile owns the build
     },
     deploy: {

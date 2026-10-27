@@ -13,7 +13,11 @@ COPY web/package.json web/
 # Every workspace package must be present for a frozen install (the smoke tests are not built).
 COPY e2e/package.json e2e/
 COPY tools/codegen/package.json tools/codegen/
-RUN pnpm install --frozen-lockfile
+# Railway keeps cache mounts between builds of this service (id = s/<service id>-<path>;
+# https://docs.railway.com/builds/dockerfiles#cache-mounts). The id is the `web` service, which is
+# the same in every environment. Outside Railway the id is only a name, so a local build works too.
+RUN --mount=type=cache,id=s/625b52e1-de12-48fd-9ce0-ef5060dab2c3-/pnpm/store,target=/pnpm/store \
+    pnpm install --frozen-lockfile --store-dir /pnpm/store
 COPY openapi/ openapi/
 COPY packages/ packages/
 COPY web/ web/
@@ -21,19 +25,32 @@ COPY web/ web/
 # their release (web/src/lib/errorReporter.ts). Empty outside Railway → "dev".
 ARG RAILWAY_GIT_COMMIT_SHA=""
 ENV VITE_RELEASE=$RAILWAY_GIT_COMMIT_SHA
-RUN pnpm --filter @harbor/core build && pnpm --filter web build
+# Only the bundle: CI already type-checked this commit (`tsc` in the web job, and `pnpm --filter
+# web build`), and Railway deploys a commit only after CI passes. @harbor/core's "build" is a type
+# check only (noEmit); the web app imports its source.
+RUN pnpm --filter web exec vite build
 
 # 2. Build the Go binaries with the SPA embedded
 # Go 1.27 (the go.mod toolchain is go1.27.3; keep this tag on the same minor version).
 FROM golang:1.27-alpine AS build
 WORKDIR /src
+ENV CGO_ENABLED=0
 COPY backend/go.mod backend/go.sum ./
-RUN go mod download
+RUN --mount=type=cache,id=s/625b52e1-de12-48fd-9ce0-ef5060dab2c3-/go/pkg/mod,target=/go/pkg/mod \
+    go mod download
 COPY backend/ ./
+# Compile everything once BEFORE the SPA arrives. This step does not need the web stage, so
+# BuildKit runs it at the same time as the SPA build. The Go build cache is a cache mount, so a
+# build after a small change recompiles only the changed packages (a cold compile took 3 min).
+RUN --mount=type=cache,id=s/625b52e1-de12-48fd-9ce0-ef5060dab2c3-/go/pkg/mod,target=/go/pkg/mod \
+    --mount=type=cache,id=s/625b52e1-de12-48fd-9ce0-ef5060dab2c3-/root/.cache/go-build,target=/root/.cache/go-build \
+    go build ./cmd/server ./cmd/migrate
 # Place the built SPA where go:embed expects it (overwrites the committed placeholder).
 COPY --from=web /app/web/dist/ ./internal/webui/public/
-RUN CGO_ENABLED=0 go build -o /out/server  ./cmd/server
-RUN CGO_ENABLED=0 go build -o /out/migrate ./cmd/migrate
+# Now only internal/webui (the embedded files) and the two main packages change: seconds.
+RUN --mount=type=cache,id=s/625b52e1-de12-48fd-9ce0-ef5060dab2c3-/go/pkg/mod,target=/go/pkg/mod \
+    --mount=type=cache,id=s/625b52e1-de12-48fd-9ce0-ef5060dab2c3-/root/.cache/go-build,target=/root/.cache/go-build \
+    go build -o /out/server ./cmd/server && go build -o /out/migrate ./cmd/migrate
 
 # 3. Runtime with both binaries + the GDAL CLI.
 # NOTE: this is debian:12-slim, NOT distroless-static. The async sonar-ingest worker shells out

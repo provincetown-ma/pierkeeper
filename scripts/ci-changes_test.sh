@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Tests for scripts/ci-changes.sh classify. CI runs this before it trusts the script.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+fail=0
+
+check() { # check NAME EXPECTED PATHS...
+  local name=$1 want=$2 got
+  shift 2
+  got=$(printf '%s\n' "$@" | "$here/ci-changes.sh" classify | paste -sd' ' -)
+  if [ "$got" != "$want" ]; then
+    echo "FAIL $name: want '$want', got '$got'"
+    fail=1
+  else
+    echo "ok   $name"
+  fi
+}
+
+check "nothing changed"        "backend=false web=false"
+check "docs only"              "backend=false web=false" docs/superpowers/specs/x.md AGENTS.md README.md
+check "markdown in a code dir" "backend=false web=false" backend/README.md web/src/README.md
+check "dependabot config"      "backend=false web=false" .github/dependabot.yml
+check "backend only"           "backend=true web=false"  backend/internal/api/router.go
+check "a migration"            "backend=true web=false"  backend/migrations/0095_x.up.sql
+check "web only"               "backend=false web=true"  web/src/App.tsx
+check "smoke tests"            "backend=false web=true"  e2e/tests/public.spec.ts
+check "both"                   "backend=true web=true"   backend/go.mod web/package.json
+check "the contract"           "backend=true web=true"   openapi/openapi.yaml
+check "shared package"         "backend=true web=true"   packages/core/src/index.ts
+check "lockfile"               "backend=true web=true"   pnpm-lock.yaml
+check "a workflow"             "backend=true web=true"   .github/workflows/ci.yml
+check "a script"               "backend=true web=true"   scripts/coverage-gate.sh
+check "an unknown file"        "backend=true web=true"   Makefile
+check "docs plus code"         "backend=true web=false"  docs/a.md backend/cmd/server/main.go
+
+exit $fail

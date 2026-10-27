@@ -234,11 +234,30 @@ reviewable work, **not** evidence that the feature has been approved for product
   `scripts/coverage-gate.sh`); web lines, statements, branches and functions ≥ the
   `thresholds` in `web/vitest.config.ts`. Raise a floor when coverage rises. **Never lower a
   floor to make a change pass**; add the tests (convention #17).
-  **Speed:** a newer push to `staging` cancels the CI run of the older commit (Railway
-  deploys only the newest commit; a `master` run is never cancelled). The backend job keeps
-  the GDAL `.deb` files in the Actions cache (`~/apt-archives`), because the Ubuntu mirror
-  sometimes sends them at a few kB/s. A healthy push to deploy takes about 15 minutes: CI
-  about 11, then the Railway build about 4 (Railway starts the build only after CI passes).
+  **Speed (CI runs only what changed).** The first job, `changes` (`scripts/ci-changes.sh`,
+  tested by `scripts/ci-changes_test.sh`), compares the commit with the newest commit that
+  passed CI and is its ancestor. Only the parts that changed since then run: `backend/` →
+  the backend jobs; `web/` or `e2e/` → the web job; the contract, `packages/`, lockfiles,
+  workflows, scripts and any unknown path → everything; `docs/`, `*.md` → nothing but gitleaks.
+  So a docs-only commit, or a promotion to `master` of a commit already green on `staging`,
+  passes in under a minute. Comparing with the last GREEN commit (not the previous push) is
+  what keeps this safe: a newer push to `staging` cancels the older commit's run, and its
+  changes are then tested and measured (diff coverage) in the newer run. To test everything
+  whatever changed, run CI by hand (Actions → CI → Run workflow); a "Re-run" of a green run
+  tests nothing. The backend suite runs as **4 parallel shards** (`scripts/backend-test-shard.sh`:
+  `internal/api` in two, `internal/db`, the rest); the job **Coverage floor and the changed
+  lines** joins their profiles, checks `BACKEND_COVERAGE_MIN` and runs diffcover. `go vet`
+  runs in the contract job. Each shard keeps its own Go build cache, and the GDAL `.deb`
+  files are cached (`~/apt-archives`), because the Ubuntu mirror sometimes sends them at a
+  few kB/s. A `master` run is never cancelled.
+  **Speed (Railway).** Railway builds only after CI passes. The Dockerfile keeps the Go
+  module and build caches and the pnpm store in Railway cache mounts (id
+  `s/<web service id>-<path>`), compiles Go at the same time as the SPA, and runs only
+  `vite build` (CI already type-checked the commit). The watch patterns skip a push that
+  changes only `docs/`, `*.md` or `.github/` (no deploy at all). **A secret change needs no
+  CI:** Railway redeploys the commit that is already deployed, without waiting for CI; to
+  skip even the rebuild, set the variable with `--skip-deploys` and then run
+  `railway redeploy` (it reuses the image).
 - **Nothing deploys without green CI.** Railway's **Wait for CI** (`checkSuites: true` in
   `.railway/railway.ts`) holds each deploy of both environments until the workflow finishes,
   and skips the deploy when it fails. GitHub's free plan cannot protect a branch of a private
@@ -275,7 +294,7 @@ change. Only CI blocks; the AI review advises.
 | Check | Where | When | Blocks? |
 |---|---|---|---|
 | Tests, coverage floors, contract | `ci.yml` jobs backend, web, contract | every push to staging/master, every PR | yes (CI) |
-| Diff coverage: ≥ `DIFF_COVERAGE_MIN` (80) % of the executable lines a change adds are covered | `ci.yml` job diff-coverage (`backend/cmd/diffcover`) | same | yes (CI) |
+| Diff coverage: ≥ `DIFF_COVERAGE_MIN` (80) % of the executable lines a change adds are covered | `ci.yml` job diff-coverage, "Coverage floor and the changed lines" (`backend/cmd/diffcover`) | same | yes (CI) |
 | Secrets in the whole history (gitleaks) | `ci.yml` job security | same | yes (CI) |
 | Known vulnerabilities the Go code reaches (govulncheck) | same | same | yes (CI) |
 | Go security lint (gosec, `G115` off) | same | same | yes (CI) |
@@ -286,9 +305,9 @@ change. Only CI blocks; the AI review advises.
 | Dependency updates | `.github/dependabot.yml` | weekly, PRs into staging | n/a |
 | Production alerts | `internal/alerts` ("Error reporting + observability") | always | n/a |
 
-- **Diff coverage.** The run measures `PR base...head` for a pull request and
-  `before..after` for a push (a new branch or a manual run measures from the merge base with
-  master). The report is in the run's summary. Only executable lines count: comments, blank
+- **Diff coverage.** The run measures `PR base...head` for a pull request and, for a push,
+  the lines added since the newest commit that passed CI (the `changes` job; a manual run
+  or no green ancestor measures from the merge base with master). The report is in the run's summary. Only executable lines count: comments, blank
   lines, types and test files do not.
 - **A gosec finding is fixed, or annotated where it is reviewed.** Write
   `// #nosec G204 -- <why this is safe>` on the reported line; the reason is required, and the
@@ -5642,7 +5661,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `railway.json` on 2026-09-18; the `railway` npm package is a root devDep so
   `railway config plan` can evaluate it): a `partial = "web"` managing ONLY the `web`
   service — builder DOCKERFILE + `dockerfilePath backend/Dockerfile`,
-  `watchPatterns ["**"]` (Railway's monorepo auto-detect once stored `/web/**`, silently
+  `watchPatterns ["**", "!docs/**", "!**/*.md", "!.github/**"]` (Railway's monorepo auto-detect once stored `/web/**`, silently
   skipping backend-only pushes), `preDeploy /migrate`, `start /server`, the **branch per
   environment** (`staging` env → `staging` branch, else `master`), and every env var as
   `preserve()` (values live only in Railway — NEVER let a plan delete them: an IaC service

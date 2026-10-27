@@ -6,6 +6,13 @@
 # by fast-forwarding to a staging commit whose CI is green (see AGENTS.md, "Git and release
 # workflow").
 #
+# Speed (AGENTS.md, "CI is the gate"): the first job, `changes`, compares the commit with the
+# newest commit that already passed CI (scripts/ci-changes.sh) and the other jobs run only for
+# the parts that changed. A docs-only commit, or a promotion of a commit already green on
+# staging, finishes in under a minute. The backend suite runs as 4 parallel shards
+# (scripts/backend-test-shard.sh); the coverage job joins their profiles. To test everything
+# whatever changed, run the workflow by hand (Actions → CI → Run workflow).
+#
 # The coverage floors live in two places: BACKEND_COVERAGE_MIN below and `thresholds` in
 # web/vitest.config.ts. Raise them when coverage rises; never lower them to make a change pass.
 name: CI
@@ -31,10 +38,44 @@ env:
   DIFF_COVERAGE_MIN: "80"
 
 jobs:
-  backend:
-    name: Backend tests and coverage
+  changes:
+    name: Decide what this commit needs
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to find the newest commit that passed CI
+    outputs:
+      base: ${{ steps.decide.outputs.base }}
+      backend: ${{ steps.decide.outputs.backend }}
+      web: ${{ steps.decide.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Test the decision rules
+        run: scripts/ci-changes_test.sh
+      - name: Compare with the newest commit that passed CI
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: scripts/ci-changes.sh
+
+  backend:
+    name: Backend tests (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # One failed shard fails the run; stop the others at once.
+      fail-fast: true
+      matrix:
+        # internal/api is about half the suite, so it is split in two (scripts/backend-test-shard.sh).
+        shard: [api-1, api-2, db, rest]
     services:
       postgres:
         image: postgis/postgis:16-3.4
@@ -53,12 +94,25 @@ jobs:
         working-directory: backend
     env:
       HARBOR_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
+          cache: false # each shard keeps its own build cache below
+      # Each shard keeps its own Go build cache. setup-go's cache has one key for every job, so
+      # whichever job finished first (usually the generators) saved it, and the tests compiled
+      # from nothing each run. The key changes only with go.sum, so a normal run restores the
+      # compiled dependencies and saves nothing.
+      - name: Restore the Go build cache of this shard
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-test-${{ runner.os }}-${{ matrix.shard }}-${{ hashFiles('backend/go.sum') }}
+          restore-keys: go-test-${{ runner.os }}-${{ matrix.shard }}-
       # The Ubuntu mirror is sometimes very slow: on 2026-10-26 it sent the 38.7 MB of GDAL
       # packages at 41 kB/s, and this step took 16 minutes instead of 20 seconds. Keep the
       # downloaded .deb files in the Actions cache, so a run downloads only packages that
@@ -83,20 +137,18 @@ jobs:
         run: psql "$HARBOR_TEST_DATABASE_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE harbor_app LOGIN PASSWORD 'harbor_app_dev_pw' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;"
       - name: Go version (go.mod sets the toolchain)
         run: go version
-      - name: Vet
-        run: go vet ./...
-      - name: Complete backend test suite, with coverage across every package
-        run: go test ./... -count=1 -p 2 -timeout 30m -coverpkg=./... -coverprofile=coverage.out
-      - name: Coverage floor
-        run: ../scripts/coverage-gate.sh coverage.out "$BACKEND_COVERAGE_MIN"
+      - name: This shard of the backend suite, with coverage across every package
+        run: ../scripts/backend-test-shard.sh "$SHARD" "coverage-$SHARD.out"
       - uses: actions/upload-artifact@v7
         with:
-          name: backend-coverage
-          path: backend/coverage.out
+          name: backend-coverage-${{ matrix.shard }}
+          path: backend/coverage-${{ matrix.shard }}.out
           retention-days: 7
 
   web:
     name: Web type check, tests, coverage and build
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -125,7 +177,9 @@ jobs:
         run: pnpm --filter web build
 
   contract:
-    name: Generated code matches the contract and the queries
+    name: Generated code matches the contract and the queries; go vet
+    needs: changes
+    if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -148,12 +202,23 @@ jobs:
           make generate
           git diff --exit-code -- backend/internal/api/gen.go backend/internal/db/gen packages/core/src/generated \
             || { echo "::error::Generated code is stale. Run 'make generate' and commit the result."; exit 1; }
+      # Vet runs here, beside the tests, not before them (it took 2 minutes of the critical path).
+      - name: Vet
+        if: needs.changes.outputs.backend == 'true'
+        working-directory: backend
+        run: go vet ./...
 
   diff-coverage:
-    name: Tests cover the changed lines
-    needs: [backend, web]
+    name: Coverage floor and the changed lines
+    needs: [changes, backend, web]
+    # A skipped backend or web job (nothing changed there) is not a failure.
+    if: ${{ !cancelled() && !failure() && (needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      BACKEND: ${{ needs.changes.outputs.backend }}
+      WEB: ${{ needs.changes.outputs.web }}
+      BASE: ${{ needs.changes.outputs.base }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -162,32 +227,54 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - uses: actions/download-artifact@v8
+      - if: needs.changes.outputs.backend == 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: backend-coverage-*
+          path: backend/shards
+          merge-multiple: true
+      - name: Join the shard profiles and check the backend floor
+        if: needs.changes.outputs.backend == 'true'
+        working-directory: backend
+        run: |
+          shopt -s nullglob
+          shards=(shards/coverage-*.out)
+          if [ "${#shards[@]}" -ne 4 ]; then
+            echo "::error::Expected 4 backend coverage profiles, found ${#shards[@]}."
+            exit 1
+          fi
+          { head -n 1 "${shards[0]}"; for f in "${shards[@]}"; do tail -n +2 "$f"; done; } > coverage.out
+          ../scripts/coverage-gate.sh coverage.out "$BACKEND_COVERAGE_MIN"
+      - if: needs.changes.outputs.backend == 'true'
+        uses: actions/upload-artifact@v7
         with:
           name: backend-coverage
-          path: backend
-      - uses: actions/download-artifact@v8
+          path: backend/coverage.out
+          retention-days: 7
+      - if: needs.changes.outputs.web == 'true'
+        uses: actions/download-artifact@v8
         with:
           name: web-coverage
           path: web/coverage
       - name: Measure the lines this change adds
         working-directory: backend
-        env:
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          # A pull request is measured against its base, a push against the commit it replaced.
-          # A new branch (no previous commit) or a manual run is measured against master.
-          base="${PR_BASE:-$PUSH_BEFORE}"
+          # Measured against the newest commit that passed CI (the changes job), so the lines of
+          # a commit whose run was cancelled by a newer push are measured too. With no such
+          # commit, against master.
+          base="$BASE"
           if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
             base=$(git merge-base origin/master HEAD)
           fi
+          args=()
+          if [ "$BACKEND" = true ]; then args+=(-go coverage.out); fi
+          if [ "$WEB" = true ]; then args+=(-lcov ../web/coverage/lcov.info); fi
           echo "Measuring $base..$GITHUB_SHA"
-          go run ./cmd/diffcover -repo .. -base "$base" -head "$GITHUB_SHA" \
-            -go coverage.out -lcov ../web/coverage/lcov.info -min "$DIFF_COVERAGE_MIN"
+          go run ./cmd/diffcover -repo .. -base "$base" -head "$GITHUB_SHA" "${args[@]}" -min "$DIFF_COVERAGE_MIN"
 
   security:
     name: Security scans
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -197,27 +284,33 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v7
+      - if: needs.changes.outputs.backend == 'true'
+        uses: actions/setup-go@v7
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - uses: actions/setup-node@v7
+      - if: needs.changes.outputs.web == 'true'
+        uses: actions/setup-node@v7
         with:
           node-version: 26
+      # gitleaks runs on every commit: a secret can be pasted into a document too.
       - name: Secrets in the whole history (gitleaks; reviewed false positives in .gitleaksignore)
         run: |
           curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz gitleaks
           ./gitleaks git --no-banner --redact --exit-code 1 .
       - name: Known vulnerabilities that the Go code reaches (govulncheck)
+        if: needs.changes.outputs.backend == 'true'
         working-directory: backend
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Go security lint (gosec; each exception is a reviewed #nosec with its reason)
+        if: needs.changes.outputs.backend == 'true'
         working-directory: backend
         # G115 (integer conversion) is off: it flags every int32 cast of a bounded value.
         run: |
           go install "github.com/securego/gosec/v2/cmd/gosec@${GOSEC_VERSION}"
           "$(go env GOPATH)/bin/gosec" -quiet -severity medium -confidence medium -exclude=G115 -exclude-generated ./...
       - name: Vulnerable npm packages, development tools included (pnpm audit, high and critical)
+        if: needs.changes.outputs.web == 'true'
         # Development tools run in CI and on contributors' machines, so they are audited too.
         run: |
           npm install -g pnpm@11
