@@ -114,7 +114,9 @@ slices 2 to 4, tenant theming end to end, and the audit-log viewer.
 
 **Specs/plans live in** `docs/superpowers/specs/` and `docs/superpowers/plans/`. **The design
 system** (how the UI looks, reads and behaves) lives in `docs/design-system/`; read its
-`README.md` before you change UI.
+`README.md` before you change UI. **Design briefs** for one page or feature live in
+`docs/designs/<feature>/`: a `README.md` that describes the design, and `canvas/`, a copy of
+its Claude Design canvas. The live canvas linked from the README is the working copy.
 
 ## Git and release workflow
 
@@ -399,6 +401,7 @@ web/                   React + Vite + TS + React Router + Tailwind
   src/lib              shared helpers (format, geojson+geo(), apiCall, slugify, formErrors)
   src/test             Vitest+RTL+MSW harness (renderWithProviders + MSW server)
 docs/design-system/    the design system: brand book, tokens, component guides (convention #22)
+docs/designs/          design briefs, one folder per page or feature (README + canvas copy)
 e2e/                   Playwright smoke tests against a deployed site (.github/workflows/smoke.yml)
 .github/               CI, security scans, AI review, PR hygiene, smoke tests, Dependabot
 ```

@@ -1,0 +1,96 @@
+{
+  "v": 3,
+  "attachments": {},
+  "boards": {
+    "ComposerStates.dc.html": {
+      "h": 1280,
+      "is_interactive": true,
+      "title": "Message composer · where it goes",
+      "w": 1280,
+      "x": 720,
+      "y": 3320
+    },
+    "Main.dc.html": {
+      "expand": "fill",
+      "h": 1640,
+      "is_interactive": true,
+      "title": "Admin vessel page · desktop",
+      "w": 1280,
+      "x": 0,
+      "y": 0
+    },
+    "MessageComposer.dc.html": {
+      "h": 270,
+      "is_interactive": true,
+      "title": "MessageComposer (component)",
+      "w": 640,
+      "x": 0,
+      "y": 3320
+    },
+    "Phone.dc.html": {
+      "h": 2900,
+      "is_interactive": true,
+      "title": "Admin vessel page · phone",
+      "w": 390,
+      "x": 1360,
+      "y": 0
+    }
+  },
+  "createdOnFiles": {
+    "at": "2026-10-26T18:05:18Z",
+    "v": 1
+  },
+  "designSystems": [
+    {
+      "artifact": "https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D",
+      "copiedAt": "2026-10-26T18:05:18Z",
+      "namespace": "harbormaster",
+      "title": "Harbor Master",
+      "version": "1793037717-838d"
+    }
+  ],
+  "launch": {
+    "view": "canvas"
+  },
+  "notes": {
+    "composerHeading": {
+      "kind": "title1",
+      "maxW": 2000,
+      "text": "Message composer · one design for every page",
+      "w": 240,
+      "x": 0,
+      "y": 3060
+    },
+    "composerProps": {
+      "fill": "blue",
+      "size": 24,
+      "text": "MessageComposer: what a page passes in\n\nrecipient: who gets it (\"Maria Costa\", \"the harbormaster\").\n\nabout: what it is about (a vessel, a permit). Empty shows nothing.\n\nphotos: show Add photos.\n\naskReply: show Ask for a reply (harbormaster only).\n\nchannels: show Send by (harbormaster only). In app is always on.\n\nsms: \"available\" when texting is set up and the person has a phone number.\n\ndisabledReason: one sentence. It replaces the form.\n\nbrand: the municipality color.\n\nThe logbook marks a message that went by email or SMS with a pill.",
+      "w": 380,
+      "x": 2080,
+      "y": 3320
+    },
+    "decisions": {
+      "size": 24,
+      "text": "Decisions to review\n\n1. The facts sit in a left column. The logbook is on the right. On a phone, the facts come first.\n\n2. The header shows the registration number, the owner and the permit status.\n\n3. The logbook shows a thumbnail of each photo where it was added. Filters show All, Photos or Messages. There is no separate photo gallery.\n\n4. The newest logbook entry is at the top, under the message box.\n\n5. Labels come from the vessel type (\"Beam\", not \"BEAM FT\").\n\n6. Small labels are slate-500, because slate-400 fails contrast.\n\n7. The message box is one shared component, MessageComposer. See the row below.\n\n8. When a permit here has a location, the header shows a small map of it. A click opens the harbor map.\n\n9. Person Details lists the owner and the other people tied to the vessel. Each has a role and says where the facts come from.\n\nTweaks: brand color, phone layout, removed vessel, location map, logbook filter.",
+      "w": 360,
+      "x": 1830,
+      "y": 0
+    },
+    "heading": {
+      "kind": "title1",
+      "maxW": 1750,
+      "text": "Vessel Detail Page",
+      "w": 240,
+      "x": -8,
+      "y": -168
+    }
+  },
+  "order": [
+    "Main.dc.html",
+    "Phone.dc.html",
+    "MessageComposer.dc.html",
+    "ComposerStates.dc.html"
+  ],
+  "pages": [],
+  "title": "Vessel page design"
+}

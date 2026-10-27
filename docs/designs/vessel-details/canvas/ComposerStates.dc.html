@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Message composer, where it goes</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #334155; width: 1280px; height: 1280px; box-sizing: border-box; padding: 48px; background: #f8fafc; overflow: hidden">
+
+<h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; color: #0f172a">Message composer</h1>
+<p style="margin: 8px 0 0; max-width: 760px; font-size: 14px; line-height: 20px; color: #475569">One component sends a message to a person from any page. The page says who gets it, what it is about, and which options to show. It looks and works the same everywhere.</p>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; row-gap: 32px; margin-top: 32px">
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div>
+<h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Vessel page · harbormaster</h2>
+<p style="margin: 2px 0 0; font-size: 12px; line-height: 16px; color: #64748b">Photos, ask for a reply, send by email.</p>
+</div>
+<dc-import name="MessageComposer" recipient="Maria Costa" about="Blue Heron" photos="{{ yes }}" ask-reply="{{ yes }}" brand="{{ brand }}" hint-size="100%,270px"></dc-import>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div>
+<h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Vessel page · owner</h2>
+<p style="margin: 2px 0 0; font-size: 12px; line-height: 16px; color: #64748b">The owner writes in the app only, so there is no Send by choice.</p>
+</div>
+<dc-import name="MessageComposer" recipient="the harbormaster" about="Blue Heron" photos="{{ yes }}" ask-reply="{{ no }}" channels="{{ no }}" brand="{{ brand }}" hint-size="100%,200px"></dc-import>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div>
+<h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Permit record · harbormaster</h2>
+<p style="margin: 2px 0 0; font-size: 12px; line-height: 16px; color: #64748b">Ask for a reply does the work of Request info.</p>
+</div>
+<dc-import name="MessageComposer" recipient="Maria Costa" about="Mooring permit M-114" photos="{{ no }}" ask-reply="{{ yes }}" brand="{{ brand }}" hint-size="100%,270px"></dc-import>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div>
+<h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Person page · harbormaster</h2>
+<p style="margin: 2px 0 0; font-size: 12px; line-height: 16px; color: #64748b">A general message, about nothing in particular.</p>
+</div>
+<dc-import name="MessageComposer" recipient="Maria Costa" about="" photos="{{ no }}" ask-reply="{{ no }}" brand="{{ brand }}" hint-size="100%,270px"></dc-import>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div>
+<h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Texting set up</h2>
+<p style="margin: 2px 0 0; font-size: 12px; line-height: 16px; color: #64748b">SMS shows when texting is set up and the person has a phone number.</p>
+</div>
+<dc-import name="MessageComposer" recipient="Maria Costa" about="Blue Heron" photos="{{ yes }}" ask-reply="{{ yes }}" sms="available" brand="{{ brand }}" hint-size="100%,270px"></dc-import>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px">
+<div>
+<h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Cannot send</h2>
+<p style="margin: 2px 0 0; font-size: 12px; line-height: 16px; color: #64748b">The reason replaces the form.</p>
+</div>
+<dc-import name="MessageComposer" recipient="Maria Costa" about="Blue Heron" disabled-reason="You cannot send a message. Maria Costa has no account at Provincetown." brand="{{ brand }}" hint-size="100%,120px"></dc-import>
+</div>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"brand":{"editor":"color","default":"#0369a1","options":["#0369a1","#0ea5e9","#15803d","#0f172a"]},"$preview":{"width":1280,"height":1280}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { yes: true, no: false, brand: this.props.brand ?? '#0369a1' };
+  }
+}
+</script>
+</body>
+</html>

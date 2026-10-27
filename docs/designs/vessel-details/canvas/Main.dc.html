@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vessel page, harbormaster view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #334155; background: #f8fafc; min-height: 800px; display: flex; flex-direction: column">
+
+<nav aria-label="Designs" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 16px; background: #1e293b; color: #cbd5e1; font-size: 14px; line-height: 20px">
+<a href="https://claude.ai/artifact/SxPiN8rWJHJMCm9XmXdeTE" style="color: #ffffff; font-weight: 600; text-decoration: none">← Designs</a>
+<span aria-hidden="true">/</span>
+<span>Vessel detail page · clickable mockup</span>
+</nav>
+
+<sc-if value="{{ desktop }}" hint-placeholder-val="{{ true }}">
+<header style="position: relative; overflow: hidden; height: 56px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 16px; background: linear-gradient(90deg, #17466b 0%, #185a80 50%, #1b698c 100%); color: #ffffff; box-shadow: 0 1px 0 rgba(10, 48, 73, 0.16), 0 2px 8px rgba(10, 48, 73, 0.06)">
+<svg aria-hidden="true" width="100%" height="56" viewBox="0 0 1200 56" preserveAspectRatio="none" style="position: absolute; left: 0; top: 0; pointer-events: none"><path d="M0 40 C 150 28, 300 52, 450 40 S 750 28, 900 40 S 1100 52, 1200 40" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" fill="none"></path><path d="M0 48 C 150 36, 300 60, 450 48 S 750 36, 900 48 S 1100 60, 1200 48" stroke="rgba(255,255,255,0.08)" stroke-width="1.5" fill="none"></path></svg>
+<div style="position: relative; display: flex; align-items: center; gap: 10px; min-width: 0">
+<span style="font-size: 16px; line-height: 24px; font-weight: 700; white-space: nowrap">Provincetown Harbor</span>
+<span style="font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #e0f2fe; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; padding: 2px 8px; white-space: nowrap">Management panel</span>
+</div>
+<div style="flex: 1 1 auto"></div>
+<a href="#" style="position: relative; display: inline-flex; align-items: center; background: #ffffff; color: #17466b; border-radius: 8px; padding: 6px 12px; font-size: 14px; line-height: 20px; font-weight: 600; text-decoration: none; white-space: nowrap">+ Issue a permit</a>
+<button type="button" aria-label="Action items, 2" style="position: relative; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; background: none; color: #ffffff; cursor: pointer; padding: 0">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+<span style="position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9999px; background: #dc2626; color: #ffffff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">2</span>
+</button>
+<a href="#" style="position: relative; color: #e0f2fe; font-size: 14px; line-height: 20px; text-decoration: none; white-space: nowrap">← Exit admin</a>
+<a href="#" style="position: relative; color: #e0f2fe; font-size: 14px; line-height: 20px; text-decoration: none; white-space: nowrap">Sign out</a>
+</header>
+</sc-if>
+
+<sc-if value="{{ phone }}" hint-placeholder-val="{{ false }}">
+<header style="position: relative; overflow: hidden; height: 64px; box-sizing: border-box; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: linear-gradient(90deg, #17466b 0%, #185a80 50%, #1b698c 100%); color: #ffffff">
+<button type="button" aria-label="Open menu" style="position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; background: none; color: #ffffff; cursor: pointer; padding: 0">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16"></path><path d="M4 12h16"></path><path d="M4 17h16"></path></svg>
+</button>
+<div style="position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; flex: 1 1 auto">
+<span style="font-size: 15px; line-height: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">Provincetown Harbor</span>
+<span style="font-size: 10px; line-height: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #e0f2fe; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; padding: 0 6px">Management panel</span>
+</div>
+<button type="button" aria-label="Action items, 2" style="position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; background: none; color: #ffffff; cursor: pointer; padding: 0">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+<span style="position: absolute; top: 4px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9999px; background: #dc2626; color: #ffffff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">2</span>
+</button>
+<a href="#" style="position: relative; color: #e0f2fe; font-size: 14px; line-height: 20px; text-decoration: none; white-space: nowrap">← Exit admin</a>
+</header>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; align-items: stretch; flex: 1 1 auto">
+
+<sc-if value="{{ desktop }}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Admin menu" style="flex: 1 1 240px; box-sizing: border-box; background: #ffffff; border-right: 1px solid #e5e7eb; padding: 16px 12px; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #1e3a8a">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+Work
+</div>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Issue a permit</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Sell</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Live activity</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Permits &amp; applications<span style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 9999px; background: #dc2626; color: #ffffff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">1</span></a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Messages<span style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 9999px; background: #dc2626; color: #ffffff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">1</span></a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Accounting</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Users</a>
+<a href="#" aria-current="page" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #0f172a; font-weight: 600; background: #f1f5f9; text-decoration: none">Vessels</a>
+<div style="display: flex; align-items: center; gap: 8px; padding: 20px 12px 8px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #0f766e">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h10"></path><path d="M18 6h2"></path><circle cx="16" cy="6" r="2"></circle><path d="M4 12h4"></path><path d="M12 12h8"></path><circle cx="10" cy="12" r="2"></circle><path d="M4 18h12"></path><circle cx="18" cy="18" r="2"></circle></svg>
+Setup
+</div>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Harbor settings</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Finances</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Permit types</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Products</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Inventory</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Vessel types</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Applicant fields</a>
+</nav>
+</sc-if>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: {{ pad }}">
+<div style="max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+
+<a href="#" style="align-self: flex-start; font-size: 14px; line-height: 20px; color: #64748b; text-decoration: none">← All vessels</a>
+
+<sc-if value="{{ removed }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-direction: column; gap: 4px; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 14px; line-height: 20px; color: #334155">
+<strong style="font-weight: 600; color: #0f172a">Removed by the owner on Oct 20, 2026.</strong>
+<span>The owner no longer sees this vessel. Its permits, photos and messages stay here.</span>
+</div>
+</sc-if>
+
+<section aria-labelledby="vessel-name" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+<div style="flex: 0 0 260px; width: 260px; display: flex; flex-direction: column; gap: 8px"><div role="img" aria-label="Example image: 2019 Sportsman 231 Heritage center console boat" style="flex: 0 0 156px; width: 260px; height: 156px; border-radius: 12px; background: #dbeafe; overflow: hidden" id="boat-img"><svg aria-hidden="true" width="260" height="156" viewBox="0 0 260 156" style="display: block"><rect width="260" height="156" fill="#dbeafe"></rect><rect y="96" width="260" height="60" fill="#7fb2d0"></rect><rect y="96" width="260" height="2" fill="#a5cde2"></rect><path d="M26 86H226L218 112Q214 119 205 119H72Q44 117 32 101Z" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"></path><path d="M36 106H216" stroke="#1e3a5f" stroke-width="4" fill="none"></path><path d="M26 86H226" stroke="#1e3a5f" stroke-width="2" fill="none"></path><rect x="104" y="30" width="72" height="5" rx="2" fill="#1e3a5f"></rect><path d="M108 35V86M172 35V86" stroke="#475569" stroke-width="3" fill="none"></path><rect x="118" y="58" width="34" height="28" rx="3" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"></rect><path d="M116 58L122 44H148L152 58Z" fill="#bfdbfe" stroke="#64748b" stroke-width="1.5"></path><rect x="160" y="66" width="12" height="20" rx="3" fill="#1e3a5f"></rect><rect x="226" y="68" width="16" height="42" rx="4" fill="#1e293b"></rect><rect x="232" y="108" width="6" height="24" fill="#334155"></rect><path d="M60 86V76M80 86V76" stroke="#94a3b8" stroke-width="3" fill="none"></path><path d="M0 128Q20 122 40 128T80 128T120 128T160 128T200 128T260 128V156H0Z" fill="#6aa3c4" fill-opacity="0.85"></path><path d="M20 144Q40 140 60 144M150 140Q170 136 190 140" stroke="#a5cde2" stroke-width="2" fill="none"></path></svg></div><button type="button" style="display: inline-flex; align-items: center; gap: 4px; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 2px 8px; font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; cursor: pointer; width: auto; box-sizing: border-box; justify-content: center; align-self: flex-start">
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+Add photos</button></div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; flex-wrap: nowrap; align-items: baseline; gap: 12px"><h1 id="vessel-name" style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; color: {{ brand }}; flex: 0 0 auto; white-space: nowrap">Blue Heron</h1><span style="font-size: 14px; line-height: 20px; color: #334155; flex: 0 1 auto; min-width: 0">2019 Sportsman 231 Heritage</span></div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Use <strong style="font-weight: 400; color: #0f172a">Recreational</strong> · LOA <strong style="font-weight: 400; color: #0f172a">23 ft</strong> · Draft <strong style="font-weight: 400; color: #0f172a">—</strong> · Weight <strong style="font-weight: 400; color: #0f172a">—</strong></p>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Registration <strong style="font-weight: 400; color: #0f172a">MS 4821 AB</strong> · Hull ID <strong style="font-weight: 400; color: #0f172a">SPM23145B919</strong></p>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Owner: <a href="#" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Maria Costa</a> · maria.costa@example.com · <a href="tel:+15085550142" aria-label="Call Maria Costa at (508) 555-0142" style="color: {{ brand }}; font-weight: 500; text-decoration: none" style-hover="text-decoration: underline">(508) 555-0142</a></p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px">
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #dcfce7; color: #166534">Mooring permit M-114 · Active</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #dcfce7; color: #166534">Insured until Jun 30, 2027</span>
+
+<sc-if value="{{ removed }}" hint-placeholder-val="{{ false }}">
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #e2e8f0; color: #334155">Removed by the owner</span>
+</sc-if>
+</div>
+</div>
+<sc-if value="{{ hasLocation }}" hint-placeholder-val="{{ true }}">
+<figure style="margin: 0; flex: {{ mapFlex }}; min-width: 0">
+<a href="#" aria-label="Open mooring M-114 on the harbor map" style="display: flex; flex-direction: column; gap: 6px; text-decoration: none">
+<span style="position: relative; display: block; height: 156px; border-radius: 12px; overflow: hidden; border: 1px solid #e5e7eb; background: #aad3df">
+<svg aria-hidden="true" width="100%" height="156" viewBox="0 0 260 156" preserveAspectRatio="xMidYMid slice" style="display: block">
+<rect width="260" height="156" fill="#aad3df"></rect>
+<path d="M0 0H170C158 20 132 30 104 34C76 38 44 52 0 64Z" fill="#f2efe9" stroke="#d4cfc4" stroke-width="1"></path>
+<rect x="66" y="38" width="5" height="30" fill="#d4cfc4"></rect>
+<path d="M260 92C240 102 226 122 230 156H260Z" fill="#f2efe9" stroke="#d4cfc4" stroke-width="1"></path>
+<path d="M98 70L196 60L212 118L112 130Z" fill="#16a34a" fill-opacity="0.08" stroke="#16a34a" stroke-width="1.2" stroke-dasharray="4 3"></path>
+<circle cx="118" cy="82" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="138" cy="78" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="160" cy="75" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="180" cy="72" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="124" cy="106" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="146" cy="104" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="190" cy="96" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="200" cy="110" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="172" cy="116" r="3" fill="#22c55e" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="132" cy="120" r="3" fill="#22c55e" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="108" cy="94" r="3" fill="#f59e0b" stroke="#ffffff" stroke-width="1"></circle>
+<circle cx="164" cy="98" r="14" fill="{{ brand }}" fill-opacity="0.16" stroke="{{ brand }}" stroke-width="1.2"></circle>
+<circle cx="164" cy="98" r="3.5" fill="#2563eb" stroke="#ffffff" stroke-width="1.5"></circle>
+<path d="M164 96c-6-7-9-11-9-15a9 9 0 0 1 18 0c0 4-3 8-9 15z" fill="{{ brand }}" stroke="#ffffff" stroke-width="1.5"></path>
+<circle cx="164" cy="81" r="3" fill="#ffffff"></circle>
+<text x="177" y="86" font-size="11" font-weight="700" fill="#0f172a" stroke="#ffffff" stroke-width="3" paint-order="stroke">M-114</text>
+</svg>
+<span style="position: absolute; right: 4px; bottom: 3px; padding: 0 4px; border-radius: 3px; background: rgba(255,255,255,0.85); color: #334155; font-size: 10px; line-height: 14px">© OpenStreetMap</span>
+</span>
+<span style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; font-size: 12px; line-height: 16px; color: #64748b">
+<span><strong style="font-weight: 400; color: #0f172a">Mooring M-114</strong> · Provincetown Harbor</span>
+<span style="font-weight: 500; color: {{ brand }}">Open map →</span>
+</span>
+</a>
+</figure>
+</sc-if>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+
+<div style="flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+<section aria-labelledby="facts-id" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; position: relative">
+<h2 id="facts-id" style="margin: 0 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Vessel Details</h2>
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; row-gap: 16px">
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Registration number</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">MS 4821 AB</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Hull ID</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">SPM23145B919</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Make</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Sportsman</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Model</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">231 Heritage</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Year</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">2019</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Color</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Blue</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Length</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">23 ft</dd></div><div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Beam</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">8.5 ft</dd></div><div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Draft</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">1.5 ft</dd></div><div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Propulsion</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Outboard</dd></div><div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Commercial</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">No</dd></div></dl>
+<a href="#" aria-label="Edit vessel details" style="position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Edit</a></section>
+
+<section aria-labelledby="facts-people" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; position: relative">
+<h2 id="facts-people" style="margin: 0 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Person Details</h2>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+<li style="display: flex; align-items: flex-start; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9">
+<span aria-hidden="true" style="flex: 0 0 36px; width: 36px; height: 36px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">MC</span>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<a href="#" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Maria Costa</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Owner</span>
+</div>
+<a href="tel:+15085550142" aria-label="Call Maria Costa at (508) 555-0142" style="font-size: 14px; line-height: 20px; color: {{ brand }}; text-decoration: none">(508) 555-0142</a>
+<a href="mailto:maria.costa@example.com" style="font-size: 14px; line-height: 20px; color: {{ brand }}; text-decoration: none; overflow-wrap: anywhere">maria.costa@example.com</a>
+<span style="font-size: 14px; line-height: 20px; color: #334155">12 Bradford St, Provincetown, MA 02657</span>
+<span style="font-size: 14px; line-height: 20px; color: #334155; font-style: italic">Emergency: <a href="#" aria-label="Open Ana Costa, emergency contact for Maria Costa" style="font-weight: 500; color: {{ brand }}; text-decoration: none; font-style: italic">Ana Costa →</a></span>
+</div>
+</li>
+<li style="display: flex; align-items: flex-start; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9">
+<span aria-hidden="true" style="flex: 0 0 36px; width: 36px; height: 36px; border-radius: 9999px; background: #e2e8f0; color: #334155; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">LC</span>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<span style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Luis Costa</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Operator</span>
+</div>
+<a href="tel:+15085550177" aria-label="Call Luis Costa at (508) 555-0177" style="font-size: 14px; line-height: 20px; color: {{ brand }}; text-decoration: none">(508) 555-0177</a>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Named on application 2026-0005 · no account</span>
+</div>
+</li>
+<li style="display: flex; align-items: flex-start; gap: 12px">
+<span aria-hidden="true" style="flex: 0 0 36px; width: 36px; height: 36px; border-radius: 9999px; background: #e2e8f0; color: #334155; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">SP</span>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<span style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Sam Pereira</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Insurance agent</span>
+</div>
+<a href="tel:+16175550190" aria-label="Call Sam Pereira at (617) 555-0190" style="font-size: 14px; line-height: 20px; color: {{ brand }}; text-decoration: none">(617) 555-0190</a>
+<a href="mailto:sam.pereira@example.com" style="font-size: 14px; line-height: 20px; color: {{ brand }}; text-decoration: none; overflow-wrap: anywhere">sam.pereira@example.com</a>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Harborline Mutual · from the insurance policy</span>
+</div>
+</li>
+</ul>
+<a href="#" aria-label="Edit person details" style="position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Edit</a></section>
+
+
+
+<section aria-labelledby="facts-permits" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px">
+<h2 id="facts-permits" style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Permits</h2>
+<a href="#" aria-label="Issue a permit for Maria Costa" style="display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 4px 10px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none; white-space: nowrap">+ Issue a permit</a>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+<li style="display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<a href="#" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Mooring permit M-114</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #dcfce7; color: #166534">Active</span>
+</div>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Sep 28, 2026 – Sep 27, 2027 · Paid</span>
+</li>
+<li style="display: flex; flex-direction: column; gap: 4px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<a href="#" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Application 2026-0003</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Withdrawn</span>
+</div>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Mooring permit · applied Sep 28, 2026</span>
+</li>
+</ul>
+</section>
+
+<section aria-labelledby="facts-ins" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; position: relative">
+<h2 id="facts-ins" style="margin: 0 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Insurance</h2>
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; row-gap: 16px">
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Provider</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Harborline Mutual</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Policy number</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">HL-2208841</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Expires</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Jun 30, 2027</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Liability limit</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a; font-variant-numeric: tabular-nums">$300,000</dd></div>
+</dl>
+<a href="#" style="display: inline-block; margin-top: 16px; font-size: 14px; line-height: 20px; font-weight: 500; color: {{ brand }}; text-decoration: none">View certificate →</a>
+<a href="#" aria-label="Edit insurance" style="position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Edit</a></section>
+
+</div>
+
+<div style="flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+<dc-import name="MessageComposer" recipient="Maria Costa" about="Blue Heron" photos="{{ yes }}" ask-reply="{{ yes }}" brand="{{ brand }}" disabled-reason="{{ composerBlocked }}" hint-size="100%,270px"></dc-import><div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<h2 id="logbook" style="margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; color: #1e293b">Logbook</h2>
+<div role="radiogroup" aria-label="Show in the logbook" style="display: inline-flex; overflow: hidden; border: 1px solid #e5e7eb; border-radius: 8px; background: #ffffff">
+<button type="button" role="radio" aria-checked="{{ allChecked }}" onClick="{{ showAll }}" style="border: 0; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; background: {{ allBg }}; color: {{ allColor }}">All</button>
+<button type="button" role="radio" aria-checked="{{ photosChecked }}" onClick="{{ showPhotos }}" style="border: 0; border-left: 1px solid #e5e7eb; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; background: {{ photosBg }}; color: {{ photosColor }}">Photos<span style="margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.8">6</span></button>
+<button type="button" role="radio" aria-checked="{{ messagesChecked }}" onClick="{{ showMessages }}" style="border: 0; border-left: 1px solid #e5e7eb; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; background: {{ messagesBg }}; color: {{ messagesColor }}">Messages<span style="margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.8">2</span></button>
+</div>
+</div>
+
+<div role="region" aria-labelledby="logbook" style="display: flex; flex-direction: column; gap: 20px">
+
+
+
+<section aria-labelledby="day-1" style="display: flex; flex-direction: column; gap: 10px">
+<h3 id="day-1" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Oct 22, 2026</h3>
+<sc-if value="{{ msgVisible }}" hint-placeholder-val="{{ true }}">
+<article style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Maria Costa</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Owner</span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">3:00 PM</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; border-radius: 9999px; padding: 1px 7px; border: 1px solid #cbd5e1; background: #ffffff; color: #475569; font-size: 12px; line-height: 16px; font-weight: 500"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg>SMS</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #fef3c7; color: #92400e">New</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Thank you for the photos. I will come down tomorrow at 8 AM and pump it out.</p>
+</article>
+</sc-if>
+<article style="background: #f0f9ff; border: 1px solid #e0f2fe; border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Dana Reyes</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #e0f2fe; color: #075985">Harbormaster</span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">2:45 PM</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; border-radius: 9999px; padding: 1px 7px; border: 1px solid #cbd5e1; background: #ffffff; color: #475569; font-size: 12px; line-height: 16px; font-weight: 500"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg>Email</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #fef3c7; color: #92400e">Asked for a reply</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Your vessel is low in the water at the mooring. Please call the office or come down today.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<div role="img" aria-label="Photo: low in the water at the mooring" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #d6e4ee"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#d6e4ee"></rect><rect y="26" width="96" height="5" fill="#8fa89f"></rect><rect y="31" width="96" height="41" fill="#5b85a6"></rect><path d="M30 30h26v6H30z" fill="#1e40af"></path><path d="M32 36v6M54 36v6" stroke="#e2e8f0" stroke-width="1"></path><path d="M18 42h58l-6 8H24z" fill="#f8fafc"></path><rect y="46" width="96" height="26" fill="#5b85a6" opacity="0.9"></rect><path d="M8 56h14M40 60h18M70 54h16" stroke="#9cc0da" stroke-width="1.2" stroke-linecap="round"></path></svg></div>
+<div role="img" aria-label="Photo: stern, rain cover off" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #d6e4ee"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#d6e4ee"></rect><rect y="38" width="96" height="34" fill="#5b85a6"></rect><path d="M24 30h30l4 10H22z" fill="#cbd5e1"></path><path d="M10 40h76l-8 16H18z" fill="#f8fafc"></path><path d="M10 40h76" stroke="#475569" stroke-width="1"></path><path d="M58 36c6-4 14-4 20 0v4H58z" fill="#1e40af"></path><path d="M6 62h16M44 66h20M74 60h14" stroke="#9cc0da" stroke-width="1.2" stroke-linecap="round"></path></svg></div>
+</div>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">2 photos · shared with the owner</span>
+</article>
+</section>
+
+<sc-if value="{{ photoEntriesVisible }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="day-2" style="display: flex; flex-direction: column; gap: 10px">
+<h3 id="day-2" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Oct 17, 2026</h3>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">9:50 AM</span>
+<span>Dana Reyes added 2 photos.</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Not shared</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; padding-left: 72px">
+<div role="img" aria-label="Photo: mooring pennant chafe, not shared" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #4f7799"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#4f7799"></rect><path d="M0 18h96M0 52h96M0 66h96" stroke="#6f97b8" stroke-width="1"></path><circle cx="34" cy="44" r="12" fill="#f8fafc"></circle><path d="M22 44a12 12 0 0 0 24 0z" fill="#f97316"></path><path d="M34 32c10-10 30-16 62-18" stroke="#e7d8b8" stroke-width="3" fill="none" stroke-linecap="round"></path><path d="M52 23l4 4M60 20l4 4" stroke="#92400e" stroke-width="1.5" stroke-linecap="round"></path></svg></div>
+<div role="img" aria-label="Photo: bow cleat, not shared" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #e7e5e4"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#e7e5e4"></rect><path d="M0 54L96 46V72H0z" fill="#d6d3d1"></path><rect x="30" y="34" width="36" height="6" rx="3" fill="#94a3b8"></rect><rect x="44" y="38" width="8" height="10" fill="#64748b"></rect><path d="M0 30c20 2 32 8 40 6s18-6 24-2 10 12 32 10" stroke="#c8a96e" stroke-width="3" fill="none" stroke-linecap="round"></path></svg></div>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">9:49 AM</span>
+<span>The owner added 2 photos.</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; padding-left: 72px">
+<div role="img" aria-label="Photo added by the owner on Oct 17, 2026: the vessel at the dock" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #d6e4ee"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#d6e4ee"></rect><rect y="30" width="96" height="42" fill="#6b8fa8"></rect><path d="M0 50h30v22H0z" fill="#a8a29e"></path><path d="M0 56h30M0 62h30M0 68h30" stroke="#78716c" stroke-width="1"></path><path d="M44 26h26v6H44z" fill="#1e40af"></path><path d="M46 32v8M68 32v8" stroke="#e2e8f0" stroke-width="1"></path><path d="M34 40h52l-7 12H40z" fill="#f8fafc"></path><path d="M34 40h52" stroke="#475569" stroke-width="1"></path></svg></div>
+<div role="img" aria-label="Photo added by the owner on Oct 17, 2026: the owner on board" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #cfdde8"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#cfdde8"></rect><rect y="36" width="96" height="36" fill="#6b8fa8"></rect><path d="M14 44h66l-8 14H22z" fill="#f8fafc"></path><path d="M14 44h66" stroke="#475569" stroke-width="1"></path><circle cx="62" cy="22" r="3" fill="#334155"></circle><path d="M62 26v10" stroke="#1e3a8a" stroke-width="4" stroke-linecap="round"></path><path d="M62 36v8" stroke="#334155" stroke-width="2.5" stroke-linecap="round"></path></svg></div>
+</div>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ permitsVisible }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="day-3" style="display: flex; flex-direction: column; gap: 8px">
+<h3 id="day-3" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Sep 28, 2026</h3>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">2:22 PM</span>
+<a href="#" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Granted mooring permit M-114</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">2:12 PM</span>
+<a href="#" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Applied for a Mooring permit (2026-0005)</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">1:40 PM</span>
+<a href="#" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Withdrew application 2026-0003</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">1:35 PM</span>
+<a href="#" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Applied for a Mooring permit (2026-0003)</a>
+</div>
+</section>
+</sc-if>
+
+</div>
+
+</div>
+</div>
+
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"brand":{"editor":"color","default":"#0369a1","options":["#0369a1","#0ea5e9","#15803d","#0f172a"]},"phone":{"editor":"boolean","default":false},"removed":{"editor":"boolean","default":false},"location":{"editor":"boolean","default":true},"filter":{"editor":"enum","options":["all","photos","messages"],"default":"all"},"$preview":{"width":1280,"height":1640}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const brand = this.props.brand ?? '#0369a1';
+    const phone = this.props.phone === true;
+    const removed = this.props.removed === true;
+    const base = this.props.filter ?? 'all';
+    const s = this.state || {};
+    const filter = s.filter && s.base === base ? s.filter : base;
+    const pick = (f) => () => this.setState({ filter: f, base: base });
+    const isAll = filter !== 'photos' && filter !== 'messages';
+    const isPhotos = filter === 'photos';
+    const isMessages = filter === 'messages';
+    return {
+      brand: brand,
+      phone: phone,
+      desktop: !phone,
+      removed: removed,
+      hasLocation: this.props.location !== false,
+      mapFlex: phone ? '1 1 100%' : '0 0 260px',
+      composerBlocked: removed ? 'You cannot send a message. The owner removed this vessel from their account.' : '',
+      pad: phone ? '16px' : '24px',
+      yes: true,
+      showAll: pick('all'),
+      showPhotos: pick('photos'),
+      showMessages: pick('messages'),
+      allChecked: isAll ? 'true' : 'false',
+      allBg: isAll ? brand : '#ffffff',
+      allColor: isAll ? '#ffffff' : '#475569',
+      photosChecked: isPhotos ? 'true' : 'false',
+      photosBg: isPhotos ? brand : '#ffffff',
+      photosColor: isPhotos ? '#ffffff' : '#475569',
+      messagesChecked: isMessages ? 'true' : 'false',
+      messagesBg: isMessages ? brand : '#ffffff',
+      messagesColor: isMessages ? '#ffffff' : '#475569',
+      msgVisible: isAll || isMessages,
+      photoEntriesVisible: isAll || isPhotos,
+      permitsVisible: isAll
+    };
+  }
+}
+</script>
+</body>
+</html>
