@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { usePageTitle } from "../usePageTitle";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
@@ -23,6 +23,10 @@ import { unitTitle } from "../inventory/tree";
 export default function Harbor() {
   usePageTitle("Harbor map");
   const tenant = useTenant();
+  const [search] = useSearchParams();
+  const lng = search.has("lng") ? Number(search.get("lng")) : NaN;
+  const lat = search.has("lat") ? Number(search.get("lat")) : NaN;
+  const focus = Number.isFinite(lng) && Number.isFinite(lat) && Math.abs(lng) <= 180 && Math.abs(lat) <= 90 ? { lng, lat } : null;
   const flash = useFlash();
   const { me, loading } = useAuth();
   const { data } = useMapData();
@@ -109,6 +113,7 @@ export default function Harbor() {
       {mapData ? (
         <HarborMap
           size="full"
+          focus={focus}
           data={mapData}
           brand={brand}
           admin={admin}

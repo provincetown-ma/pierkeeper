@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { components } from "@harbor/core";
-import { Logbook } from "../activity/Logbook";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -11,14 +10,16 @@ import { formatDay } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
-import { DetailGrid, DetailItem } from "../ui/DetailGrid";
 import { VesselForm } from "../account/VesselForm";
-import { InsuranceSummary } from "../people/InsuranceSummary";
-import { formatValue, humanizeKey } from "../people/display";
 import { VesselAvatar } from "./VesselAvatar";
 import { ProfilePhotoPicker } from "./ProfilePhotoPicker";
-import { VesselPhotos } from "./VesselPhotos";
+import { VesselPhotos, type VesselPhotoController } from "./VesselPhotos";
 import { VesselConversation } from "./VesselConversation";
+import { VesselHeader } from "./VesselHeader";
+import { VesselFacts } from "./VesselFacts";
+import { VesselPeople, useVesselOwnerContact } from "./VesselPeople";
+import { VesselInsurance, policySummary } from "./VesselInsurance";
+import { VesselPermits, VesselLocation, useVesselRecords, vesselPermitSummary, vesselLocations } from "./VesselPermits";
 import type { VesselMode } from "./photoUrl";
 
 type Vessel = components["schemas"]["Vessel"];
@@ -44,42 +45,83 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
   const [adminVessel, setAdminVessel] = useState<AdminVessel | null>(null);
   const [types, setTypes] = useState<VesselType[]>([]);
   const [policies, setPolicies] = useState<InsurancePolicy[]>([]);
-  const [state, setState] = useState<"loading" | "ready" | "missing">("loading");
+  const [policyLoadFailed, setPolicyLoadFailed] = useState(false);
+  const [state, setState] = useState<"loading" | "ready" | "missing" | "error">("loading");
   const [confirmRemove, setConfirmRemove] = useState(false);
-  // Bumped when the header's picker adds a photo, so the gallery below reads again.
+  const [editing, setEditing] = useState(false);
+  const photoUpload = useRef<HTMLInputElement>(null);
+  const photoController = useRef<VesselPhotoController>(null);
+  const addPhotosButton = useRef<HTMLButtonElement>(null);
+  const [addingPhotos, setAddingPhotos] = useState(false);
+  const [visiblePhotos, setVisiblePhotos] = useState<components["schemas"]["VesselPhoto"][]>([]);
+  const ownerContact = useVesselOwnerContact(asAdmin ? adminVessel?.ownerMemberId : null);
+  const permitRecords = useVesselRecords(id, mode);
+  // Refresh the photo manager after a composer or profile upload.
   const [photosKey, setPhotosKey] = useState(0);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const loadVersion = useRef(0);
+  const hasLoaded = useRef(false);
+  useEffect(() => {
+    if (addingPhotos) { photoUpload.current?.scrollIntoView({ block: "center" }); photoUpload.current?.focus(); }
+  }, [addingPhotos]);
 
   const name = (asAdmin ? adminVessel?.name : vessel?.name) ?? "";
   usePageTitle(name || "Vessel");
 
   const load = useCallback(async () => {
-    if (asAdmin) {
-      const res = await api.GET("/admin/vessels/{id}", { params: { path: { id } } });
-      if (!res.response.ok || !res.data) {
-        setState("missing");
+    const version = ++loadVersion.current;
+    const failed = (status?: number) => {
+      if (status === 403 || status === 404) setState("missing");
+      else if (hasLoaded.current) flash.error("Vessel details could not be refreshed.");
+      else setState("error");
+    };
+    try {
+      if (asAdmin) {
+        const [res, t] = await Promise.all([
+          api.GET("/admin/vessels/{id}", { params: { path: { id } } }),
+          api.GET("/vessel-types"),
+        ]);
+        if (version !== loadVersion.current) return;
+        if (!res.response.ok || !res.data) {
+          failed(res.response.status);
+          return;
+        }
+        setAdminVessel(res.data as AdminVessel);
+        setTypes(t.data ?? []);
+        hasLoaded.current = true;
+        setState("ready");
         return;
       }
-      setAdminVessel(res.data as AdminVessel);
+      const [v, t, p] = await Promise.all([
+        api.GET("/vessels/{id}", { params: { path: { id } } }),
+        api.GET("/vessel-types"),
+        api.GET("/insurance-policies/mine"),
+      ]);
+      if (version !== loadVersion.current) return;
+      if (!v.response.ok || !v.data) {
+        failed(v.response.status);
+        return;
+      }
+      setVessel(v.data as Vessel);
+      setTypes((t.data as VesselType[] | undefined) ?? []);
+      setPolicies((p.data as InsurancePolicy[] | undefined) ?? []);
+      setPolicyLoadFailed(!p.response.ok);
+      hasLoaded.current = true;
       setState("ready");
-      return;
-    }
-    const [v, t, p] = await Promise.all([
-      api.GET("/vessels/{id}", { params: { path: { id } } }),
-      api.GET("/vessel-types"),
-      api.GET("/insurance-policies/mine"),
-    ]);
-    if (!v.response.ok || !v.data) {
-      setState("missing");
-      return;
-    }
-    setVessel(v.data as Vessel);
-    setTypes((t.data as VesselType[] | undefined) ?? []);
-    setPolicies((p.data as InsurancePolicy[] | undefined) ?? []);
-    setState("ready");
+    } catch { if (version === loadVersion.current) failed(); }
   }, [asAdmin, id]);
 
   useEffect(() => {
+    hasLoaded.current = false;
+    setState("loading");
+    setAdminVessel(null);
+    setVessel(null);
+    setVisiblePhotos([]);
+    setEditing(false);
+    setConfirmRemove(false);
+    setAddingPhotos(false);
     void load();
+    return () => { ++loadVersion.current; };
   }, [load]);
 
   const loadPolicies = useCallback(async () => {
@@ -99,34 +141,64 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
 
   if (state === "loading") {
     return (
-      <PageShell title="Vessel" backLink={backLink} maxWidth="max-w-4xl">
-        <p className="text-sm text-slate-400">Loading…</p>
+      <PageShell title="Vessel" backLink={backLink} maxWidth="max-w-7xl">
+        <p className="text-sm text-slate-500">Loading…</p>
       </PageShell>
     );
   }
   if (state === "missing") {
     return (
-      <PageShell title="Vessel" backLink={backLink} maxWidth="max-w-4xl">
+      <PageShell title="Vessel" backLink={backLink} maxWidth="max-w-7xl">
         <p className="text-sm text-slate-500">We could not find this vessel.</p>
       </PageShell>
     );
   }
+  if (state === "error") {
+    return <PageShell title="Vessel" backLink={backLink} maxWidth="max-w-7xl">
+      <p className="mb-3 text-sm text-slate-700">Vessel details could not be loaded.</p>
+      <Button variant="secondary" onClick={() => { setState("loading"); void load(); }}>Try again</Button>
+    </PageShell>;
+  }
 
   const avatarVessel = asAdmin ? adminVessel! : vessel!;
-  const typeName = asAdmin ? adminVessel!.typeName : vessel!.typeName;
-  const lengthFt = asAdmin ? adminVessel!.lengthFt : vessel!.lengthFt;
-  const commercial = asAdmin ? adminVessel!.commercial : vessel!.commercial;
+  const type = types.find((t) => t.id === avatarVessel.vesselTypeId);
+  const insurance = asAdmin ? adminVessel?.insurance : policies.find((p) => p.id === vessel?.insurancePolicyId);
+  const missingPolicy = !!avatarVessel.insurancePolicyId && (!insurance || (!asAdmin && policyLoadFailed));
   const removedAt = asAdmin ? adminVessel!.removedAt : null;
+  const locations = vesselLocations(permitRecords.records);
 
   return (
-    <PageShell title={name || "(unnamed)"} backLink={backLink} maxWidth="max-w-4xl">
+    <PageShell title={name || "(unnamed)"} backLink={backLink} maxWidth="max-w-7xl">
       <div className="space-y-6">
-        <div className="flex items-start gap-4">
-          {asAdmin ? (
-            <VesselAvatar vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }} mode="admin" size="lg" />
+        {removedAt && (
+          <div role="note" aria-label="Removed vessel" className="rounded-lg border border-slate-200 bg-slate-100 p-4 text-sm text-slate-700">
+            <p className="font-semibold">Removed by the owner on {formatDay(removedAt.slice(0, 10))}</p>
+            <p>The owner no longer sees this vessel. Its permits, photos and messages stay here.</p>
+          </div>
+        )}
+        <VesselHeader
+          vessel={avatarVessel}
+          type={type}
+          summaries={<div className="space-y-1 text-sm text-slate-700">
+            <p>{permitRecords.loading ? "Loading permits…" : permitRecords.error ? "Permit details unavailable" : vesselPermitSummary(permitRecords.records)}</p>
+            {locations.length > 1 && <p>{locations.length} permitted locations</p>}
+            <p>{missingPolicy ? "Policy details unavailable" : policySummary(insurance)}</p>
+          </div>}
+          locationPreview={locations.length === 1 ? <VesselLocation location={locations[0]} /> : undefined}
+          onAddPhotos={() => {
+            setAddingPhotos(true);
+            photoUpload.current?.scrollIntoView({ block: "center" });
+            photoUpload.current?.focus();
+          }}
+          addPhotosRef={addPhotosButton}
+          photo={asAdmin ? (
+            avatarVessel.heroPhotoId ? <button type="button" aria-label="Open vessel photo" onClick={(event) => void photoController.current?.openPhoto(avatarVessel.heroPhotoId!, event.currentTarget)}>
+              <VesselAvatar vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }} mode="admin" size="lg" />
+            </button> : <VesselAvatar vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }} mode="admin" size="lg" />
           ) : (
             <ProfilePhotoPicker
               vessel={{ id, name, heroPhotoId: avatarVessel.heroPhotoId }}
+              onOpenPhoto={(photoId, invoker) => void photoController.current?.openPhoto(photoId, invoker)}
               size="lg"
               onChanged={(heroPhotoId) => {
                 setVessel((cur) => (cur ? { ...cur, heroPhotoId } : cur));
@@ -134,17 +206,8 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
               }}
             />
           )}
-          <div className="min-w-0 space-y-1">
-            <div className="text-slate-700">
-              {typeName} · {lengthFt} ft
-              {commercial && (
-                <span className="ml-2 inline-flex items-center rounded-full bg-amber-100 text-amber-800 text-xs font-medium px-2 py-0.5">
-                  commercial
-                </span>
-              )}
-            </div>
-            {asAdmin && adminVessel && (
-              <div className="text-sm text-slate-600">
+          owner={asAdmin && adminVessel && (
+              <div className="text-sm text-slate-700">
                 Owner:{" "}
                 {adminVessel.ownerMemberId ? (
                   <Link to={`/admin/users/${adminVessel.ownerMemberId}`} className="hover:underline" style={{ color: brand }}>
@@ -153,45 +216,20 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
                 ) : (
                   <span>{adminVessel.ownerName || adminVessel.ownerEmail || "Unknown"}</span>
                 )}
+                {adminVessel.ownerEmail && <div className="mt-1"><a className="underline" href={`mailto:${adminVessel.ownerEmail}`}>{adminVessel.ownerEmail}</a></div>}
+                {ownerContact.phone && <div className="mt-1"><a className="underline" href={`tel:${ownerContact.phone}`}>{ownerContact.phone}</a></div>}
               </div>
-            )}
-            {removedAt && (
-              <div className="inline-flex items-center rounded-full bg-slate-200 text-slate-700 text-xs font-medium px-2 py-0.5">
-                Removed by the owner on {formatDay(removedAt.slice(0, 10))}
-              </div>
-            )}
-          </div>
-        </div>
+          )}
+        />
 
-        <VesselConversation vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId} onPhotosChanged={() => setPhotosKey((k) => k + 1)} />
-
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-slate-800">Details</h2>
-          {asAdmin && adminVessel ? (
-            <Card className="p-4 space-y-4">
-              <DetailGrid>
-                <DetailItem label="Type">{adminVessel.typeName}</DetailItem>
-                <DetailItem label="Length">{adminVessel.lengthFt} ft</DetailItem>
-                <DetailItem label="Commercial">{adminVessel.commercial ? "Yes" : "No"}</DetailItem>
-                {Object.entries(adminVessel.fieldValues ?? {}).map(([k, val]) => (
-                  <DetailItem key={k} label={humanizeKey(k)}>
-                    {formatValue(val)}
-                  </DetailItem>
-                ))}
-              </DetailGrid>
-              <div>
-                <div className="text-xs font-semibold uppercase tracking-wide text-slate-400">Insurance</div>
-                {adminVessel.insurance ? (
-                  <div className="mt-1.5">
-                    <InsuranceSummary ins={adminVessel.insurance} mode="admin" />
-                  </div>
-                ) : (
-                  <div className="mt-1 text-sm text-slate-400">No insurance policy linked.</div>
-                )}
+        <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(20rem,0.85fr)_minmax(0,1.4fr)]">
+          <div className="min-w-0 space-y-6">
+            <section className="space-y-3" aria-labelledby="vessel-details-heading">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 id="vessel-details-heading" className="text-lg font-semibold text-slate-800">Vessel details</h2>
+                {!asAdmin && !editing && <Button variant="secondary" size="sm" onClick={() => setEditing(true)}>Edit vessel details</Button>}
               </div>
-            </Card>
-          ) : (
-            vessel && (
+              {!asAdmin && editing && vessel ? (
               <VesselForm
                 key={vessel.id}
                 types={types}
@@ -203,19 +241,17 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
                 onSaved={(saved) => {
                   if (saved) setVessel(saved);
                   else void load();
+                  setEditing(false);
                 }}
-                onCancel={() => void load()}
+                onCancel={() => setEditing(false)}
               />
-            )
-          )}
-        </section>
+              ) : <VesselFacts vessel={avatarVessel} type={type} />}
+              {asAdmin && <p className="text-sm text-slate-500">{adminVessel?.userId ? "The owner manages these vessel details." : "No owner is assigned. Vessel details cannot be edited here."}</p>}
+            </section>
 
-        <section className="space-y-3">
-          <h2 className="text-lg font-semibold text-slate-800">Photos</h2>
-          <VesselPhotos key={photosKey} vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId} onChanged={() => void load()} />
-        </section>
-
-        {asAdmin && <Logbook key={id} scope={{ kind: "vessel", id }} />}
+            <VesselPeople vessel={asAdmin ? adminVessel : undefined} contact={ownerContact} insurance={insurance} />
+            <VesselPermits data={permitRecords} mode={mode} vesselId={id} ownerMemberId={adminVessel?.ownerMemberId} removed={!!removedAt} />
+            <VesselInsurance policy={insurance} mode={mode} loadFailed={missingPolicy} />
 
         {!asAdmin && (
           <section className="space-y-2">
@@ -241,6 +277,27 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
             )}
           </section>
         )}
+          </div>
+
+          <div className="min-w-0 space-y-6">
+            <VesselPhotos key={photosKey} vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId}
+              uploadInputRef={photoUpload} controllerRef={photoController} returnFocusRef={addPhotosButton}
+              showGallery={false} showUpload={addingPhotos} onPhotosLoaded={setVisiblePhotos}
+              onChanged={() => { void load(); setHistoryRevision((n) => n + 1); }} />
+            <VesselConversation
+              key={id}
+              vesselId={id}
+              mode={mode}
+              ownerUnknown={asAdmin && !adminVessel?.userId}
+              disabledReason={removedAt ? "The owner removed this vessel. You cannot send a message." : undefined}
+              refreshKey={historyRevision}
+              photos={visiblePhotos}
+              onPhotosChanged={() => setPhotosKey((k) => k + 1)}
+              onHistoryRefreshed={() => void photoController.current?.refresh()}
+              onOpenPhoto={(photoId, invoker) => void photoController.current?.openPhoto(photoId, invoker)}
+            />
+          </div>
+        </div>
       </div>
     </PageShell>
   );

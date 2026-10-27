@@ -3,9 +3,9 @@ import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverMessage } from "../lib/apiCall";
-import { Button } from "../ui/Button";
+import { MessageComposer } from "../messages/MessageComposer";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
-import { uploadVesselPhoto } from "./uploadPhoto";
+import { BATCH_MAX, uploadVesselPhoto } from "./uploadPhoto";
 
 type VesselThread = components["schemas"]["VesselThread"];
 type VesselPhoto = components["schemas"]["VesselPhoto"];
@@ -37,6 +37,7 @@ export function VesselComposer({
   const [body, setBody] = useState("");
   const [photos, setPhotos] = useState<VesselPhoto[]>([]);
   const [asksReply, setAsksReply] = useState(false);
+  const [notifyEmail, setNotifyEmail] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,6 +46,10 @@ export function VesselComposer({
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     if (files.length === 0) return;
+    if (photos.length + files.length > BATCH_MAX) {
+      setError(`Attach at most ${BATCH_MAX} photos to one message.`);
+      return;
+    }
     setError(null);
     setUploading(true);
     try {
@@ -80,7 +85,7 @@ export function VesselComposer({
           () =>
             api.POST("/admin/vessels/{id}/messages", {
               params: { path: { id: vesselId } },
-              body: { body: body.trim(), photoIds, asksReply },
+              body: { body: body.trim(), photoIds, asksReply, ...(typeof thread.emailAvailable === "boolean" ? { notifyEmail: thread.emailAvailable && notifyEmail } : {}) },
             }),
           { flash, success: "Message sent.", onError },
         )
@@ -95,6 +100,7 @@ export function VesselComposer({
       setBody("");
       setPhotos([]);
       setAsksReply(false);
+      setNotifyEmail(true);
       onSent();
     }
   }
@@ -104,21 +110,28 @@ export function VesselComposer({
   const label = asAdmin ? `Send to ${thread.ownerName || "the owner"}` : "Send reply";
 
   return (
-    <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-4" aria-label={asAdmin ? "Write to the owner" : "Reply"} role="group">
-      {!thread.canSend && thread.cannotSendReason && (
-        <p className="rounded-md bg-slate-100 px-3 py-2 text-sm text-slate-700">{thread.cannotSendReason}</p>
-      )}
-      <label className="block">
-        <span className="text-sm font-medium text-slate-700">Message</span>
-        <textarea
-          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          rows={3}
-          maxLength={5000}
-          value={body}
-          onChange={(e) => setBody(e.target.value)}
-          disabled={!thread.canSend}
-        />
-      </label>
+    <MessageComposer
+      groupLabel={asAdmin ? "Write to the owner" : "Reply"}
+      recipient={asAdmin ? thread.ownerName || "the owner" : "the harbormaster"}
+      about={thread.vesselName}
+      body={body}
+      onBodyChange={setBody}
+      onSend={() => void send()}
+      sendLabel={label}
+      sending={sending}
+      disabled={disabled}
+      disabledReason={!thread.canSend ? thread.cannotSendReason || "You cannot send a message to this vessel's owner." : undefined}
+      askReply={asAdmin ? { checked: asksReply, onChange: setAsksReply, label: "Ask the owner to reply" } : undefined}
+      note={asAdmin ? typeof thread.emailAvailable === "boolean"
+        ? `Send to ${thread.ownerName || "the owner"} in the app${thread.emailAvailable && notifyEmail ? " and by email" : ""}. Photos you add go with it.`
+        : "Photos you send are shared with the owner and emailed to them." : "Your reply goes to the harbormaster in the app."}
+      channels={asAdmin && typeof thread.emailAvailable === "boolean" ? <div className="flex flex-wrap gap-4 text-sm text-slate-700">
+        <label className="flex items-center gap-2"><input type="checkbox" checked disabled />In app</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={thread.emailAvailable && notifyEmail} disabled={!thread.emailAvailable || sending} onChange={(event) => setNotifyEmail(event.target.checked)} />Email{!thread.emailAvailable && " · unavailable"}</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={false} disabled />SMS · not set up</label>
+      </div> : undefined}
+      error={error}
+      attachments={<>
       {photos.length > 0 && (
         <ul aria-label="Photos to send" className="flex flex-wrap gap-2">
           {photos.map((p, i) => (
@@ -146,26 +159,13 @@ export function VesselComposer({
             multiple
             aria-label="Add photos to the message"
             onChange={(e) => void addPhotos(e)}
-            disabled={!thread.canSend || uploading}
+            disabled={!thread.canSend || uploading || sending}
+            className="block w-full min-w-0"
           />
         </div>
         {uploading && <span className="text-sm text-slate-500">Uploading…</span>}
-        {asAdmin && (
-          <label className="flex items-center gap-2 text-sm text-slate-700">
-            <input type="checkbox" checked={asksReply} onChange={(e) => setAsksReply(e.target.checked)} disabled={!thread.canSend} />
-            Ask the owner to reply
-          </label>
-        )}
       </div>
-      {asAdmin && <p className="text-xs text-slate-500">Photos you send are shared with the owner and emailed to them.</p>}
-      {error && (
-        <p role="alert" className="text-sm text-red-600">
-          {error}
-        </p>
-      )}
-      <Button type="button" onClick={() => void send()} disabled={disabled} className="disabled:opacity-50">
-        {sending ? "Sending…" : label}
-      </Button>
-    </div>
+      </>}
+    />
   );
 }

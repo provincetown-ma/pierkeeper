@@ -1,6 +1,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { act, fireEvent } from "@testing-library/react";
+import { Link } from "react-router";
 import { POLL_MS } from "../activity/Logbook";
 import { logbookItem } from "../test/logbook";
 import VesselPage from "./VesselPage";
@@ -71,7 +72,7 @@ describe("VesselPage — admin", () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "Sea Breeze" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Jane Doe" })).toHaveAttribute("href", "/admin/users/m1");
-    expect(screen.getByText("MA123")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Vessel details" })).getByText("MA123")).toBeInTheDocument();
     expect(screen.getByText("Marine Mutual")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "No photo of Sea Breeze" })).toBeInTheDocument();
   });
@@ -81,7 +82,7 @@ describe("VesselPage — admin", () => {
     renderPage();
     await screen.findByRole("heading", { name: "Sea Breeze" });
     expect(screen.queryByRole("link", { name: "Jane Doe" })).not.toBeInTheDocument();
-    expect(screen.getByText("Jane Doe")).toBeInTheDocument();
+    expect(within(screen.getByRole("banner", { name: "Vessel overview" })).getByText("Jane Doe")).toBeInTheDocument();
   });
 
   it("uploads several gallery photos in one batch request (one entry, one owner email)", async () => {
@@ -99,6 +100,7 @@ describe("VesselPage — admin", () => {
     ]);
     const { user } = renderPage();
     await screen.findByRole("heading", { name: "Sea Breeze" });
+    await user.click(screen.getByRole("button", { name: "Add photos" }));
     const files = [new File(["a"], "a.jpg", { type: "image/jpeg" }), new File(["b"], "b.jpg", { type: "image/jpeg" })];
     await user.upload(screen.getByLabelText("Add photos"), files);
     expect(await screen.findByText("2 photos added.")).toBeInTheDocument();
@@ -111,6 +113,49 @@ describe("VesselPage — admin", () => {
     renderPage();
     await screen.findByRole("heading", { name: "Sea Breeze" });
     expect(screen.getByText("Removed by the owner on Oct 10, 2026")).toBeInTheDocument();
+    expect(screen.getByRole("note", { name: "Removed vessel" })).toHaveTextContent("The owner no longer sees this vessel.");
+    expect(screen.getByText("The owner removed this vessel. You cannot send a message.")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Write to the owner" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Logbook" })).toBeInTheDocument();
+  });
+
+  it("uses configured labels and keeps header identifiers and Add photos connected", async () => {
+    mountHandlers({ ...adminVessel, fieldValues: { make: "Acme", model: "Pilot", year: 1998, registration_number: "MA123", hull_id: "HIN123", beam_ft: 8, custom_field: "Saved fact" } }, [
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([{
+        id: "vt-power", fields: [
+          { key: "registration_number", label: "Registration #" },
+          { key: "hull_id", label: "Hull ID (HIN)" },
+          { key: "beam_ft", label: "Beam (ft)" },
+          { key: "custom_field", label: "Municipal description" },
+        ],
+      }])),
+    ]);
+    const { user } = renderPage();
+    const header = await screen.findByRole("banner", { name: "Vessel overview" });
+    expect(within(header).getByText("Acme · Pilot · 1998")).toBeInTheDocument();
+    expect(within(header).getByText("Registration #:")).toBeInTheDocument();
+    expect(within(header).getByText("HIN123")).toBeInTheDocument();
+    const facts = screen.getByRole("region", { name: "Vessel details" });
+    expect(within(facts).getByText("Beam (ft)")).toBeInTheDocument();
+    expect(within(facts).getByText("Municipal description")).toBeInTheDocument();
+    expect(within(facts).queryByRole("button", { name: "Edit vessel details" })).toBeNull();
+    await user.click(within(header).getByRole("button", { name: "Add photos" }));
+    expect(screen.getByLabelText("Add photos")).toHaveFocus();
+    // DOM order also supplies the mobile and keyboard reading order.
+    expect(facts.compareDocumentPosition(screen.getByRole("heading", { name: "Logbook" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("keeps sparse records usable when no field schema is available", async () => {
+    mountHandlers({ ...adminVessel, name: "", insurance: null, insurancePolicyId: null, fieldValues: { stored_fact: false, year: null } });
+    renderPage();
+    await screen.findByRole("heading", { name: "(unnamed)" });
+    const header = screen.getByRole("banner", { name: "Vessel overview" });
+    expect(within(header).queryByText(/Registration|Hull/)).toBeNull();
+    const facts = screen.getByRole("region", { name: "Vessel details" });
+    expect(within(facts).getByText("Stored Fact")).toBeInTheDocument();
+    expect(within(facts).getByText("No")).toBeInTheDocument();
+    expect(screen.getByText("No insurance policy linked.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "← All vessels" })).toHaveAttribute("href", "/admin/vessels");
   });
 
   it("marks an unshared photo, offers the share toggle, and never a profile-photo button", async () => {
@@ -122,6 +167,7 @@ describe("VesselPage — admin", () => {
       }),
     ]);
     const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Photos (2)" }));
     const gallery = await screen.findByRole("list", { name: "Photos" });
     expect(within(gallery).getByText(/Not shared with the owner/)).toBeInTheDocument();
     expect(within(gallery).getByText("Added by the owner")).toBeInTheDocument();
@@ -130,7 +176,87 @@ describe("VesselPage — admin", () => {
     expect(within(dialog).queryByRole("button", { name: "Make profile photo" })).not.toBeInTheDocument();
     await user.click(within(dialog).getByRole("checkbox", { name: "Share with the owner" }));
     await waitFor(() => expect(patched).toEqual({ sharedWithOwner: true }));
+    await user.click(screen.getByRole("button", { name: "Add photos" }));
     expect(screen.getByRole("checkbox", { name: "Share these with the owner" })).toBeChecked();
+  });
+
+  it("opens the shared viewer with keyboard focus and returns focus to the thumbnail", async () => {
+    mountHandlers(adminVessel);
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Photos (2)" }));
+    const opener = screen.getByRole("button", { name: "Open photo: Hull damage, port side" });
+    await user.click(opener);
+    const dialog = screen.getByRole("dialog");
+    const close = within(dialog).getByRole("button", { name: "Close" });
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(within(dialog).getByRole("button", { name: "Delete" })).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(opener).toHaveFocus();
+  });
+
+  it("keeps a caption draft after refusal and refreshes history after save and deletion", async () => {
+    let list = [ownerPhoto, privatePhoto];
+    let patches = 0;
+    mountHandlers(adminVessel, [
+      http.get("*/api/v1/admin/vessels/v1/photos", () => HttpResponse.json(list)),
+      http.patch("*/api/v1/admin/vessels/v1/photos/p2", async ({ request }) => {
+        patches++;
+        if (patches === 1) return HttpResponse.json({ message: "Caption could not be saved." }, { status: 503 });
+        const body = await request.json() as { caption: string };
+        list = list.map((p) => p.id === "p2" ? { ...p, caption: body.caption } : p);
+        return HttpResponse.json(list[1]);
+      }),
+      http.delete("*/api/v1/admin/vessels/v1/photos/p2", () => { list = list.filter((p) => p.id !== "p2"); return new HttpResponse(null, { status: 204 }); }),
+    ]);
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Photos (2)" }));
+    await user.click(screen.getByRole("button", { name: "Open photo: Hull damage, port side" }));
+    const dialog = screen.getByRole("dialog");
+    const caption = within(dialog).getByLabelText("Caption");
+    await user.clear(caption);
+    await user.type(caption, "Repaired hull");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Caption could not be saved.");
+    expect(caption).toHaveValue("Repaired hull");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+    await screen.findByText("Caption saved.");
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    expect(within(dialog).getByText("Delete this photo?")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await screen.findByRole("button", { name: "Photos (1)" });
+    expect(screen.getByRole("button", { name: "Add photos" })).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Open photo: Repaired hull" })).toBeNull();
+  });
+
+  it("retries an unavailable vessel read without calling it a missing vessel", async () => {
+    let reads = 0;
+    mountHandlers(adminVessel, [
+      http.get("*/api/v1/admin/vessels/v1", () => ++reads === 1 ? HttpResponse.json({ message: "Unavailable" }, { status: 503 }) : HttpResponse.json(adminVessel)),
+    ]);
+    const { user } = renderPage();
+    await screen.findByText("Vessel details could not be loaded.");
+    expect(screen.queryByText("We could not find this vessel.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByRole("heading", { name: "Sea Breeze" })).toBeInTheDocument();
+    expect(reads).toBe(2);
+  });
+
+  it("clears the previous vessel's photos when navigating to another record", async () => {
+    mountHandlers(adminVessel, [
+      http.get("*/api/v1/admin/vessels/v2", () => HttpResponse.json({ ...adminVessel, id: "v2", name: "Second vessel" })),
+      http.get("*/api/v1/admin/vessels/v2/photos", () => HttpResponse.json([])),
+    ]);
+    const { user } = renderWithProviders(<><Link to="/admin/vessels/v2">Next vessel</Link><VesselPage mode="admin" /></>, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+    await screen.findByRole("button", { name: "Photos (2)" });
+    await user.click(screen.getByRole("link", { name: "Next vessel" }));
+    await screen.findByRole("heading", { name: "Second vessel" });
+    expect(screen.queryByRole("img", { name: "Hull damage, port side" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Photos (0)" })).toBeInTheDocument();
   });
 
   it("offers no profile-photo overlay to the harbormaster", async () => {
@@ -151,7 +277,7 @@ it("shows an unknown owner, keeps the timeline and uploads photos privately", as
   const { user } = renderPage();
   await screen.findByText("Unknown");
   expect(await screen.findByText("The owner is unknown. You cannot send owner messages.")).toBeInTheDocument();
-  expect(screen.getByRole("heading", { name: "Timeline" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "Logbook" })).toBeInTheDocument();
   expect(screen.queryByRole("checkbox", { name: /Share.*owner/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Send to/ })).not.toBeInTheDocument();
   // jsdom multipart bodies cannot be parsed back by undici. Capture the actual FormData.
@@ -161,6 +287,7 @@ it("shows an unknown owner, keeps the timeline and uploads photos privately", as
     return realFetch(input, init);
   });
   try {
+    await user.click(screen.getByRole("button", { name: "Add photos" }));
     await user.upload(screen.getByLabelText("Add photos"), new File(["photo"], "discovery.jpg", { type: "image/jpeg" }));
     await screen.findByText("Photo added.");
     expect(form?.get("shared")).toBe("false");
@@ -199,10 +326,12 @@ it("keeps vessel scope for initial rows, counts, filters, paging and live update
     path: "/admin/vessels/:id",
   });
   const book = await screen.findByRole("region", { name: "Logbook" });
+  expect(within(book).queryByRole("group", { name: "Categories" })).toBeNull();
+  expect(within(book).queryByLabelText("Search customers")).toBeNull();
   await within(book).findByText("Staff photographed", { exact: false });
   expect(within(book).queryByRole("combobox", { name: "Vessel" })).toBeNull();
   expect(within(book).queryByRole("button", { name: "Sea Breeze" })).toBeNull();
-  expect(screen.getByRole("heading", { name: "Timeline" })).toBeInTheDocument();
+  expect(screen.getAllByRole("heading", { name: "Logbook" })).toHaveLength(1);
   expect(document.title).toContain("Sea Breeze");
   await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
   await within(book).findByText("New vessel event 3");

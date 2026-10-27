@@ -37,6 +37,7 @@ export function usePermitChoice({
   presetSlug,
   presetMooringId,
   initialUnitId,
+  presetVesselId,
 }: {
   mode: ChoiceMode;
   customerId?: string | null;
@@ -44,6 +45,7 @@ export function usePermitChoice({
   presetSlug?: string | null;
   presetMooringId?: string | null;
   initialUnitId?: string | null; // a deep link from What's available: /apply/{slug}?unit={id}
+  presetVesselId?: string | null;
 }) {
   const [types, setTypes] = useState<ApplyType[]>([]);
   // The harbor (shared with the page's own map): its moorings are the places to choose from.
@@ -79,6 +81,8 @@ export function usePermitChoice({
   // picker), or a typed one.
   const [customerVessels, setCustomerVessels] = useState<Vessel[]>([]);
   const [vesselId, setVesselId] = useState("");
+  const [vesselPresetError, setVesselPresetError] = useState(false);
+  const [vesselsLoading, setVesselsLoading] = useState(false);
   const [pickedVessel, setPickedVessel] = useState<Vessel | null>(null);
   const [vesselName, setVesselName] = useState("");
   const [vesselType, setVesselType] = useState("");
@@ -127,13 +131,23 @@ export function usePermitChoice({
     if (mode !== "admin") return;
     setCustomerVessels([]);
     setVesselId("");
+    setVesselPresetError(false);
+    setVesselsLoading(false);
     if (!customerId) return;
-    void api.GET("/admin/users/{id}/vessels", { params: { path: { id: customerId } } }).then(({ data }) => {
+    let current = true;
+    setVesselsLoading(true);
+    void api.GET("/admin/users/{id}/vessels", { params: { path: { id: customerId } } }).then(({ data, response }) => {
+      if (!current) return;
       const vs = data ?? [];
       setCustomerVessels(vs);
-      if (vs.length > 0) setVesselId(vs[0].id);
-    });
-  }, [mode, customerId]);
+      if (presetVesselId) {
+        if (response.ok && vs.some((v) => v.id === presetVesselId && !v.removedAt)) setVesselId(presetVesselId);
+        else setVesselPresetError(true);
+      } else if (vs.length > 0) setVesselId(vs[0].id);
+    }).catch(() => { if (current) setVesselPresetError(!!presetVesselId); })
+      .finally(() => { if (current) setVesselsLoading(false); });
+    return () => { current = false; };
+  }, [mode, customerId, presetVesselId]);
 
   const type = types.find((t) => t.id === typeId);
   const needsVessel = !!type && (type.requiresVessel || type.spatialMode === "mooring");
@@ -220,6 +234,8 @@ export function usePermitChoice({
 
   // The first thing still missing before the form can be sent, in words; null when complete.
   function missing(): string | null {
+    if (vesselsLoading) return "Loading the customer's vessels.";
+    if (vesselPresetError && !vesselId) return "The linked vessel is unavailable for this customer. Choose a vessel.";
     if (!type) return "Choose a permit.";
     if (type.spatialMode === "mooring") {
       if (mooringMode === "existing" && !mooringId) return "Choose a mooring, or place a new one.";
@@ -275,6 +291,8 @@ export function usePermitChoice({
   }
 
   return {
+    vesselPresetError,
+    vesselsLoading,
     mode,
     loggedIn,
     loaded,

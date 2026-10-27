@@ -110,6 +110,59 @@ func (q *Queries) InsertVesselMessagePhoto(ctx context.Context, arg InsertVessel
 	return err
 }
 
+const listVesselRecordKeys = `-- name: ListVesselRecordKeys :many
+SELECT x.id, x.application_id, x.permit_id, x.created_at
+FROM (
+  SELECT a.id, a.id AS application_id, NULL::uuid AS permit_id, a.created_at, a.user_id
+  FROM permit_applications a
+  WHERE a.vessel_id = $1 AND NOT EXISTS (SELECT 1 FROM permits p WHERE p.application_id = a.id)
+  UNION ALL
+  SELECT p.id, a.id, p.id, p.created_at, a.user_id
+  FROM permits p JOIN permit_applications a ON a.id = p.application_id
+  WHERE a.vessel_id = $1
+) x
+WHERE $2::uuid IS NULL OR x.user_id = $2
+ORDER BY x.created_at DESC, x.id
+`
+
+type ListVesselRecordKeysParams struct {
+	VesselID    pgtype.UUID `json:"vessel_id"`
+	OwnerUserID pgtype.UUID `json:"owner_user_id"`
+}
+
+type ListVesselRecordKeysRow struct {
+	ID            uuid.UUID          `json:"id"`
+	ApplicationID uuid.UUID          `json:"application_id"`
+	PermitID      pgtype.UUID        `json:"permit_id"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
+// One row per granted permit or ungranted application. Include historical applications.
+func (q *Queries) ListVesselRecordKeys(ctx context.Context, arg ListVesselRecordKeysParams) ([]ListVesselRecordKeysRow, error) {
+	rows, err := q.db.Query(ctx, listVesselRecordKeys, arg.VesselID, arg.OwnerUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListVesselRecordKeysRow
+	for rows.Next() {
+		var i ListVesselRecordKeysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ApplicationID,
+			&i.PermitID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listVesselThreadMessagePhotos = `-- name: ListVesselThreadMessagePhotos :many
 SELECT mp.message_id, mp.position, p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner,
        p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at
@@ -172,19 +225,21 @@ func (q *Queries) ListVesselThreadMessagePhotos(ctx context.Context, threadID uu
 }
 
 const listVesselThreadMessages = `-- name: ListVesselThreadMessages :many
-SELECT id, author_role, author_user_id, author_name, body, asks_reply, created_at
+SELECT id, author_role, author_user_id, author_name, body, asks_reply, created_at, email_requested, email_status
 FROM vessel_messages WHERE thread_id = $1
 ORDER BY created_at, id
 `
 
 type ListVesselThreadMessagesRow struct {
-	ID           uuid.UUID          `json:"id"`
-	AuthorRole   string             `json:"author_role"`
-	AuthorUserID pgtype.UUID        `json:"author_user_id"`
-	AuthorName   string             `json:"author_name"`
-	Body         string             `json:"body"`
-	AsksReply    bool               `json:"asks_reply"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ID             uuid.UUID          `json:"id"`
+	AuthorRole     string             `json:"author_role"`
+	AuthorUserID   pgtype.UUID        `json:"author_user_id"`
+	AuthorName     string             `json:"author_name"`
+	Body           string             `json:"body"`
+	AsksReply      bool               `json:"asks_reply"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	EmailRequested *bool              `json:"email_requested"`
+	EmailStatus    *string            `json:"email_status"`
 }
 
 // The messages of a thread, oldest first.
@@ -205,6 +260,8 @@ func (q *Queries) ListVesselThreadMessages(ctx context.Context, threadID uuid.UU
 			&i.Body,
 			&i.AsksReply,
 			&i.CreatedAt,
+			&i.EmailRequested,
+			&i.EmailStatus,
 		); err != nil {
 			return nil, err
 		}
@@ -238,6 +295,13 @@ FROM (
   LEFT JOIN LATERAL (SELECT p2.id, p2.permit_number FROM permits p2 WHERE p2.application_id = pa.id
                      ORDER BY p2.created_at DESC LIMIT 1) lp ON true
   WHERE pa.vessel_id = $1 AND e.to_status IN ('permit_renewed', 'permit_revoked')
+  UNION ALL
+  SELECT e.to_status, e.created_at, pa.id, NULL::uuid, '', pt.name, pa.application_number, pa.created_at
+  FROM permit_application_events e JOIN permit_applications pa ON pa.id = e.application_id
+  JOIN permit_types pt ON pt.id = pa.permit_type_id
+  WHERE pa.vessel_id = $1
+    AND e.from_status IS NOT NULL
+    AND e.to_status IN ('withdrawn', 'rejected', 'waitlisted', 'offered', 'awaiting_applicant', 'under_review', 'proposed', 'approved')
   UNION ALL
   SELECT 'expired', pm.period_end::timestamptz, pa.id, pm.id, pm.permit_number, pt.name, pa.application_number, pa.created_at
   FROM permits pm JOIN permit_applications pa ON pa.id = pm.application_id
@@ -304,6 +368,38 @@ type MarkVesselThreadReadParams struct {
 
 func (q *Queries) MarkVesselThreadRead(ctx context.Context, arg MarkVesselThreadReadParams) error {
 	_, err := q.db.Exec(ctx, markVesselThreadRead, arg.TenantID, arg.UserID, arg.ThreadID)
+	return err
+}
+
+const setVesselMessageEmailChoice = `-- name: SetVesselMessageEmailChoice :exec
+UPDATE vessel_messages
+SET email_requested = $1, email_status = $2
+WHERE id = $3
+`
+
+type SetVesselMessageEmailChoiceParams struct {
+	EmailRequested *bool     `json:"email_requested"`
+	EmailStatus    *string   `json:"email_status"`
+	ID             uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetVesselMessageEmailChoice(ctx context.Context, arg SetVesselMessageEmailChoiceParams) error {
+	_, err := q.db.Exec(ctx, setVesselMessageEmailChoice, arg.EmailRequested, arg.EmailStatus, arg.ID)
+	return err
+}
+
+const setVesselMessageEmailResult = `-- name: SetVesselMessageEmailResult :exec
+UPDATE vessel_messages SET email_status = $1
+WHERE id = $2 AND email_requested IS TRUE
+`
+
+type SetVesselMessageEmailResultParams struct {
+	EmailStatus *string   `json:"email_status"`
+	ID          uuid.UUID `json:"id"`
+}
+
+func (q *Queries) SetVesselMessageEmailResult(ctx context.Context, arg SetVesselMessageEmailResultParams) error {
+	_, err := q.db.Exec(ctx, setVesselMessageEmailResult, arg.EmailStatus, arg.ID)
 	return err
 }
 

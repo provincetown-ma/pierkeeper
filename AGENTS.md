@@ -3541,6 +3541,32 @@ the Phase 1b HM reads; the Phase 2 configurator).
 
 ### Vessel photos, the vessel page, and vessel removal (built; migration 0084, `internal/vessels/photos.go`, `web/src/vessels/`)
 
+**Vessel details redesign (#134).** The decisions and acceptance details live in
+`docs/designs/vessel-details/README.md`. Work on `vessel-details`, with `staging` as the PR base.
+The shared owner/admin page uses facts left and history right on desktop; facts come first on phones.
+`VesselHeader` supplies the photo, identifiers, owner contacts, policy/permit summaries and a single distinct permitted location.
+`VesselFacts` uses configured field labels. Owners open `VesselForm` with Edit vessel details; Save and Cancel return to facts.
+Staff have no new global vessel or policy write. Removed vessels show a dated banner and a message refusal.
+`VesselPeople` reads only the accessible owner's municipal profile and the linked policy's agent.
+`GET /[admin/]vessels/{id}/records` validates vessel access, then uses tenant-scoped record keys and existing permit/billing reads.
+It returns each granted permit or ungranted application, including historical applications, with the ledger's payment state.
+Several active permits and locations have explicit count summaries; the map never becomes a vessel Location field.
+Issue a permit presets the authorized customer and vessel. Invalid presets never silently choose another vessel.
+The issue endpoint retains its ownership validation. A validated return link opens the vessel after cancellation or issuance.
+One `VesselHistory` combines conversation entries, authorized photos and the scoped admin Logbook's activity rows.
+It uses source identities, newest-first local-day groups and All/Photos/Messages filters with distinct photo counts.
+The activity component retains paging, polling and pause behavior. Vessel history keeps date/search/minor/order controls and its own three facets.
+Main and person Logbooks retain their activity categories and person selection. Owners never mount that admin component.
+`VesselPhotos` manages uploads and photo actions without a separate gallery. Header and history thumbnails open `VesselPhotoViewer`.
+The viewer retains caption/share/profile/delete permissions, contains keyboard focus, closes with Escape and restores focus.
+`MessageComposer` supplies shared UI to vessel, permit and general-message adapters without nested forms.
+Permit Ask for a reply retains request-info transitions. General messages retain audience preview and confirmation.
+Migration 0096 adds nullable `vessel_messages.email_requested/email_status`; historical messages acquire no inferred delivery evidence.
+Staff vessel messages accept optional `notifyEmail`. Omission preserves notification behavior; false saves in app without an owner email.
+`VesselThread.emailAvailable` supplies capability. Explicit email requests fail when unavailable. SMS remains outside this conversation API.
+Email status records pending, provider acceptance, failure or unavailable confirmation. A sent badge does not claim delivery.
+The migration down refuses recorded choices. API, SQL and generated clients change together.
+
 Spec: `docs/superpowers/specs/2026-10-16-vessel-photos-design.md`. A person uploads photos of
 their vessel and picks a **profile photo** that shows beside the vessel everywhere it is listed.
 The harbormaster adds photos too (damage, tackle, the state before a storm), **shared with the
@@ -3649,16 +3675,16 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   BESIDE the card's expand button, never inside it (a button in a button is invalid HTML).
   **`uploadPhoto.ts`** (`uploadVesselPhoto(mode, vesselId, file, {caption, shared})`) is the
   ONE multipart upload call; it returns the server's message on a refusal. `VesselPhotos` is
-  the gallery in both modes (upload with a caption and, admin, "Share these with the owner";
+  the photo manager in both modes (upload with a caption and, admin, "Share these with the owner";
   the source line: "Added by the {municipality} harbormaster" for the owner, "Shared with the
   owner" / "Not shared with the owner · {name}" for the admin; a dialog with the full image,
   caption `SaveButton`, **Make profile photo** (personal only), the share checkbox (admin, own
   photos), Delete (click twice); a 4xx shows the server's message in a `role="alert"`).
   **`VesselPage`** (`mode`): `/account/vessels/:id` (`RequireAuth`: the header with the `lg`
-  avatar, the details as `VesselForm` saved IN PLACE — a multi-section page, convention #15 —
-  Photos, and **Remove this vessel** in two clicks) and `/admin/vessels/:id` (`RequireAdmin`:
+  avatar, facts with an in-place `VesselForm` editor, the combined Logbook,
+  and **Remove this vessel** in two clicks) and `/admin/vessels/:id` (`RequireAdmin`:
   the owner as a link to `/admin/users/{ownerMemberId}` when set, "Removed by the owner on
-  {date}", read-only details + insurance, Photos). `MyVessels` rows are `RowLink`s with the
+  {date}", read-only facts, contacts, permits, insurance and the combined Logbook). `MyVessels` rows are `RowLink`s with the
   `sm` avatar (Edit/Delete moved to the page); "Add a vessel" opens the new vessel's page on
   save. `AdminVessels` has a search box (`filterVessels`, pure: boat, type, owner, email,
   registration / town permit) and a **Removed** badge. `VesselCard` takes `mode`, shows the
@@ -4945,7 +4971,7 @@ decisions" override the text above them).
   ones the viewer may see; the web builds their URLs with `photoUrl.ts`.
 - **The timeline** (`Timeline`, pure `timelineVisibleTo`): messages with their photos, photos
   added outside a message (admin: private ones too, `sharedWithOwner: false`), and the
-  vessel's applications and permits here (applied, granted, renewed, revoked from the events;
+  vessel's applications and permits here (applied, granted, renewed, revoked and later application states, including withdrawal;
   expired from `permits.status`, dated at `period_end`; a permit reaches a vessel only through
   its application), each linked to the VIEWER's own record URL.
 - **The inbox (`internal/inbox`, a read model, no table).** `GET /me/inbox` (the member's
@@ -4971,14 +4997,14 @@ decisions" override the text above them).
   true) → 201 `{photos}`; ONE tenant tx (`AddPhotosForTenant`), one audit row, one feed row,
   and when shared ONE system entry ("The harbormaster shared N photos.") and ONE owner email.
   Refusals `field: file` (none, > 10, too large 413, type 415, over 50 photos). The admin
-  gallery sends a multi-file selection through it (`uploadAdminVesselPhotos`, in batches of
+  photo uploader sends a multi-file selection through it (`uploadAdminVesselPhotos`, in batches of
   `BATCH_MAX` = 10); a single file still uses the single route.
-- **Web.** The vessel page (both modes) has a **Timeline** (`vessels/VesselTimeline.tsx`: day
-  headings, messages with photo thumbnails that open the full image, muted system entries,
-  linked application/permit lines, "Not shared" on the admin's private photos) and the
-  composer under it (`VesselComposer.tsx`, a plain block, not a `<form>`): admin — text, "Add
+- **Web.** The vessel page has one **Logbook**, with the shared composer above its history.
+  `VesselTimelineEntry` supplies message/photo/lifecycle rows; `VesselHistory` combines them with authorized activity.
+  Photo thumbnails open the shared viewer. System entries stay muted; links use the viewer's own area.
+  The composer adapter (`VesselComposer.tsx`, a plain block, not a `<form>`): admin — text, "Add
   photos to the message" (uploaded with `shared=false` first; ✕ takes one off the message and
-  it stays private in the gallery), "Ask the owner to reply", "Send to {owner}", disabled with
+  it stays private in the Logbook), "Ask the owner to reply", "Send to {owner}", replaced with
   `cannotSendReason`; personal — text, photos, "Send reply". Opening the page marks the thread
   read and sends `actionItemsChanged()`. **Resident inbox** `/account/messages`
   (`messages/Inbox.tsx`, `useConversations`, `ConversationRow`/`ConversationList`): chips All ·

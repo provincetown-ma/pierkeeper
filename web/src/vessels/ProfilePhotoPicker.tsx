@@ -14,11 +14,13 @@ export function ProfilePhotoPicker({
   vessel,
   size = "md",
   onChanged,
+  onOpenPhoto,
 }: {
   vessel: { id: string; name: string; heroPhotoId?: string | null };
   size?: "sm" | "md" | "lg";
   /** Called with the new profile photo id once it is set. */
   onChanged: (heroPhotoId: string) => void;
+  onOpenPhoto?: (photoId: string, invoker: HTMLElement) => void;
 }) {
   const flash = useFlash();
 
@@ -38,5 +40,6 @@ export function ProfilePhotoPicker({
     return true;
   }
 
-  return <PhotoPicker picture={<VesselAvatar vessel={vessel} mode="personal" size={size} />} hasPhoto={!!vessel.heroPhotoId} size={size} onFile={onFile} />;
+  const picture = <VesselAvatar vessel={vessel} mode="personal" size={size} />;
+  return <PhotoPicker picture={vessel.heroPhotoId && onOpenPhoto ? <button type="button" aria-label="Open vessel photo" onClick={(event) => onOpenPhoto(vessel.heroPhotoId!, event.currentTarget)}>{picture}</button> : picture} hasPhoto={!!vessel.heroPhotoId} size={size} onFile={onFile} />;
 }

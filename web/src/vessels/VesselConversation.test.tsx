@@ -204,17 +204,61 @@ describe("vessel conversation — admin", () => {
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
-  it("disables the composer with the server's reason", async () => {
+  it("replaces the composer with the server's reason", async () => {
     adminHandlers([
       http.get("*/api/v1/admin/vessels/v1/messages", () =>
         HttpResponse.json(thread({ canSend: false, cannotSendReason: "The owner removed this vessel." })),
       ),
     ]);
     adminPage();
+    expect(await screen.findByText("The owner removed this vessel.")).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Write to the owner" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Send to Jane Doe" })).toBeNull();
+  });
+
+  it("offers supported email choices and keeps in-app and SMS availability explicit", async () => {
+    let sent: unknown;
+    adminHandlers([
+      http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread({ emailAvailable: true }))),
+      http.post("*/api/v1/admin/vessels/v1/messages", async ({ request }) => { sent = await request.json(); return HttpResponse.json(staffMessage, { status: 201 }); }),
+    ]);
+    const { user } = adminPage();
     const composer = await screen.findByRole("group", { name: "Write to the owner" });
-    expect(await within(composer).findByText("The owner removed this vessel.")).toBeInTheDocument();
-    expect(within(composer).getByRole("button", { name: "Send to Jane Doe" })).toBeDisabled();
-    expect(within(composer).getByLabelText("Message")).toBeDisabled();
+    expect(within(composer).getByRole("checkbox", { name: "Email" })).toBeChecked();
+    expect(within(composer).getByRole("checkbox", { name: "In app" })).toBeDisabled();
+    expect(within(composer).getByRole("checkbox", { name: "SMS · not set up" })).toBeDisabled();
+    await user.click(within(composer).getByRole("checkbox", { name: "Email" }));
+    expect(within(composer).getByText("Send to Jane Doe in the app. Photos you add go with it.")).toBeInTheDocument();
+    await user.type(within(composer).getByLabelText("Message"), "In-app update");
+    await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
+    await waitFor(() => expect(sent).toEqual({ body: "In-app update", photoIds: [], asksReply: false, notifyEmail: false }));
+  });
+
+  it("keeps a failed draft for retry and does not label a failed email as sent", async () => {
+    let posts = 0;
+    adminHandlers([
+      http.get("*/api/v1/admin/vessels/v1/messages", () => HttpResponse.json(thread({ emailAvailable: false }))),
+      http.get("*/api/v1/admin/vessels/v1/timeline", () => HttpResponse.json([
+        { kind: "message", at: staffMessage.createdAt, message: { ...staffMessage, photos: [], emailRequested: true, emailStatus: "failed" } },
+        { kind: "message", at: "2026-10-17T10:00:00Z", message: { ...staffMessage, id: "historic", body: "Historical", photos: [] } },
+      ])),
+      http.post("*/api/v1/admin/vessels/v1/messages", () => {
+        posts++;
+        return posts === 1 ? HttpResponse.json({ message: "Please retry this message." }, { status: 503 }) : HttpResponse.json(staffMessage, { status: 201 });
+      }),
+    ]);
+    const { user } = adminPage();
+    const composer = await screen.findByRole("group", { name: "Write to the owner" });
+    expect(within(composer).getByRole("checkbox", { name: "Email · unavailable" })).toBeDisabled();
+    expect(await screen.findByText("Email failed")).toBeInTheDocument();
+    expect(screen.queryByText("Email sent")).toBeNull();
+    await user.type(within(composer).getByLabelText("Message"), "Keep my draft");
+    await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
+    expect(await within(composer).findByRole("alert")).toHaveTextContent("Please retry this message.");
+    expect(within(composer).getByLabelText("Message")).toHaveValue("Keep my draft");
+    await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
+    await waitFor(() => expect(within(composer).getByLabelText("Message")).toHaveValue(""));
+    expect(posts).toBe(2);
   });
 
   it("shows the timeline with day headings, linked records, muted system entries and a private photo marked", async () => {
@@ -223,8 +267,8 @@ describe("vessel conversation — admin", () => {
       http.get("*/api/v1/admin/vessels/v1/timeline", () => HttpResponse.json(timeline(true))),
     ]);
     adminPage();
-    const tl = await screen.findByRole("list", { name: "Timeline" });
-    expect(within(tl).getByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/admin/permits/a1");
+    const tl = await screen.findByRole("list", { name: "Logbook history" });
+    expect(await within(tl).findByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/admin/permits/a1");
     expect(await within(tl).findByText("Oct 18, 2026")).toBeInTheDocument();
     expect(within(tl).getByText("Boss Admin added 1 photo.")).toBeInTheDocument();
     expect(within(tl).getByText("Not shared")).toBeInTheDocument();
@@ -234,7 +278,7 @@ describe("vessel conversation — admin", () => {
     // A message photo opens the full image in the admin's own area.
     const img = within(tl).getByRole("img", { name: "Chafed line" });
     expect(img).toHaveAttribute("src", "/api/v1/admin/vessels/v1/photos/p-sent/image?size=thumb");
-    expect(img.closest("a")).toHaveAttribute("href", "/api/v1/admin/vessels/v1/photos/p-sent/image?size=full");
+    expect(img.closest("button")).toHaveAccessibleName("Open photo: Chafed line");
   });
 });
 
@@ -260,8 +304,8 @@ describe("vessel conversation — owner", () => {
       }),
     ]);
     const { user } = ownerPage();
-    const tl = await screen.findByRole("list", { name: "Timeline" });
-    expect(within(tl).getByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/permits/a1");
+    const tl = await screen.findByRole("list", { name: "Logbook history" });
+    expect(await within(tl).findByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/permits/a1");
     expect(within(tl).queryByText("Not shared")).toBeNull();
     expect(within(tl).getByRole("img", { name: "Chafed line" })).toHaveAttribute("src", "/api/v1/vessels/v1/photos/p-sent/image?size=thumb");
     await waitFor(() => expect(reads).toEqual(["owner"]));

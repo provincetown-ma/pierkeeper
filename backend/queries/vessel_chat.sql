@@ -42,9 +42,18 @@ SELECT read_at FROM vessel_message_reads WHERE user_id = sqlc.arg(user_id) AND t
 
 -- name: ListVesselThreadMessages :many
 -- The messages of a thread, oldest first.
-SELECT id, author_role, author_user_id, author_name, body, asks_reply, created_at
+SELECT id, author_role, author_user_id, author_name, body, asks_reply, created_at, email_requested, email_status
 FROM vessel_messages WHERE thread_id = $1
 ORDER BY created_at, id;
+
+-- name: SetVesselMessageEmailChoice :exec
+UPDATE vessel_messages
+SET email_requested = sqlc.arg(email_requested), email_status = sqlc.narg(email_status)
+WHERE id = sqlc.arg(id);
+
+-- name: SetVesselMessageEmailResult :exec
+UPDATE vessel_messages SET email_status = sqlc.arg(email_status)
+WHERE id = sqlc.arg(id) AND email_requested IS TRUE;
 
 -- name: ListVesselThreadMessagePhotos :many
 -- The photos linked to the messages of a thread, with the columns the visibility rule needs.
@@ -82,9 +91,31 @@ FROM (
                      ORDER BY p2.created_at DESC LIMIT 1) lp ON true
   WHERE pa.vessel_id = sqlc.arg(vessel_id) AND e.to_status IN ('permit_renewed', 'permit_revoked')
   UNION ALL
+  SELECT e.to_status, e.created_at, pa.id, NULL::uuid, '', pt.name, pa.application_number, pa.created_at
+  FROM permit_application_events e JOIN permit_applications pa ON pa.id = e.application_id
+  JOIN permit_types pt ON pt.id = pa.permit_type_id
+  WHERE pa.vessel_id = sqlc.arg(vessel_id)
+    AND e.from_status IS NOT NULL
+    AND e.to_status IN ('withdrawn', 'rejected', 'waitlisted', 'offered', 'awaiting_applicant', 'under_review', 'proposed', 'approved')
+  UNION ALL
   SELECT 'expired', pm.period_end::timestamptz, pa.id, pm.id, pm.permit_number, pt.name, pa.application_number, pa.created_at
   FROM permits pm JOIN permit_applications pa ON pa.id = pm.application_id
   JOIN permit_types pt ON pt.id = pm.permit_type_id
   WHERE pa.vessel_id = sqlc.arg(vessel_id) AND pm.status = 'expired' AND pm.period_end IS NOT NULL
 ) x
 ORDER BY x.at, x.kind;
+
+-- name: ListVesselRecordKeys :many
+-- One row per granted permit or ungranted application. Include historical applications.
+SELECT x.id, x.application_id, x.permit_id, x.created_at
+FROM (
+  SELECT a.id, a.id AS application_id, NULL::uuid AS permit_id, a.created_at, a.user_id
+  FROM permit_applications a
+  WHERE a.vessel_id = sqlc.arg(vessel_id) AND NOT EXISTS (SELECT 1 FROM permits p WHERE p.application_id = a.id)
+  UNION ALL
+  SELECT p.id, a.id, p.id, p.created_at, a.user_id
+  FROM permits p JOIN permit_applications a ON a.id = p.application_id
+  WHERE a.vessel_id = sqlc.arg(vessel_id)
+) x
+WHERE sqlc.narg(owner_user_id)::uuid IS NULL OR x.user_id = sqlc.narg(owner_user_id)
+ORDER BY x.created_at DESC, x.id;

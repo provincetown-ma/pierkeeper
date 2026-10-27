@@ -735,15 +735,17 @@ type Vessel struct {
 }
 
 type VesselMessage struct {
-	ID           uuid.UUID          `json:"id"`
-	TenantID     uuid.UUID          `json:"tenant_id"`
-	ThreadID     uuid.UUID          `json:"thread_id"`
-	AuthorRole   string             `json:"author_role"`
-	AuthorUserID pgtype.UUID        `json:"author_user_id"`
-	AuthorName   string             `json:"author_name"`
-	Body         string             `json:"body"`
-	AsksReply    bool               `json:"asks_reply"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	ThreadID       uuid.UUID          `json:"thread_id"`
+	AuthorRole     string             `json:"author_role"`
+	AuthorUserID   pgtype.UUID        `json:"author_user_id"`
+	AuthorName     string             `json:"author_name"`
+	Body           string             `json:"body"`
+	AsksReply      bool               `json:"asks_reply"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	EmailRequested *bool              `json:"email_requested"`
+	EmailStatus    *string            `json:"email_status"`
 }
 
 type VesselMessagePhoto struct {

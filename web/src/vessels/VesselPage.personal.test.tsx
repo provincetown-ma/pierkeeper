@@ -75,14 +75,16 @@ function renderPage() {
 describe("VesselPage — personal", () => {
   it("shows the vessel, its profile photo, the gallery and who added each photo", async () => {
     mountHandlers();
-    renderPage();
+    const { user } = renderPage();
     expect(await screen.findByRole("heading", { name: "Lil Yak" })).toBeInTheDocument();
     await waitFor(() => expect(document.title).toContain("Lil Yak"));
-    expect(screen.queryByRole("region", { name: "Logbook" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Logbook" })).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Feed status" })).toBeNull();
     const avatar = screen.getByRole("img", { name: "Photo of Lil Yak" });
     expect(avatar.getAttribute("src")).toContain("/api/v1/vessels/v1/photos/p1/image?size=thumb");
+    await user.click(await screen.findByRole("button", { name: "Photos (2)" }));
     const gallery = await screen.findByRole("list", { name: "Photos" });
-    expect(within(gallery).getAllByRole("listitem")).toHaveLength(2);
+    expect(within(gallery).getAllByRole("img")).toHaveLength(2);
     expect(within(gallery).getByText("Added by the Provincetown harbormaster")).toBeInTheDocument();
     expect(within(gallery).getByText("Profile photo")).toBeInTheDocument();
   });
@@ -97,12 +99,14 @@ describe("VesselPage — personal", () => {
     ]);
     const { user } = renderPage();
     await screen.findByRole("heading", { name: "Lil Yak" });
+    await user.click(screen.getByRole("button", { name: "Edit vessel details" }));
     const name = await screen.findByLabelText(/^Name/);
     await user.clear(name);
     await user.type(name, "Big Yak");
     await user.click(screen.getByRole("button", { name: /^Save/ }));
     await waitFor(() => expect(saved).not.toBeNull());
     expect(await screen.findByRole("heading", { name: "Big Yak" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit vessel details" })).toBeInTheDocument();
     expect(screen.queryByText("Vessel list")).not.toBeInTheDocument();
   });
 
@@ -115,6 +119,7 @@ describe("VesselPage — personal", () => {
       }),
     ]);
     const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Photos (2)" }));
     const gallery = await screen.findByRole("list", { name: "Photos" });
     await user.click(within(gallery).getByRole("button", { name: /Tackle before the storm/ }));
     const dialog = await screen.findByRole("dialog");
@@ -128,6 +133,7 @@ describe("VesselPage — personal", () => {
     ]);
     const { user } = renderPage();
     await screen.findByRole("heading", { name: "Lil Yak" });
+    await user.click(screen.getByRole("button", { name: "Add photos" }));
     const input = screen.getByLabelText("Add photos") as HTMLInputElement;
     // The input's accept list keeps a HEIC out before any request, so the refusal is driven
     // through a JPEG the (mocked) server rejects.
@@ -178,6 +184,7 @@ describe("VesselPage — personal", () => {
     ]);
     const { user } = renderPage();
     await screen.findByRole("heading", { name: "Old Salt" });
+    await user.click(screen.getByRole("button", { name: "Edit vessel details" }));
     const yearInput = (await waitFor(() => {
       const el = document.getElementById("vessel-field-year") as HTMLInputElement | null;
       expect(el).not.toBeNull();
@@ -187,6 +194,24 @@ describe("VesselPage — personal", () => {
     await user.click(screen.getByRole("button", { name: /save vessel/i }));
     await waitFor(() => expect(putBody).not.toBeNull());
     expect(putBody!.fieldValues).toMatchObject({ registration_number: "MA9999", year: 1998 });
+  });
+
+  it("cancels an edit without saving and restores the saved facts", async () => {
+    let writes = 0;
+    mountHandlers([
+      http.put("*/api/v1/vessels/v1", () => { writes++; return HttpResponse.json(vessel); }),
+    ]);
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Edit vessel details" }));
+    await user.clear(screen.getByLabelText(/^Name/));
+    await user.type(screen.getByLabelText(/^Name/), "Discard this name");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("heading", { name: "Lil Yak" })).toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Name/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Edit vessel details" }));
+    expect(screen.getByLabelText(/^Name/)).toHaveValue("Lil Yak");
+    expect(writes).toBe(0);
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
   it("the overlay on the profile photo uploads a photo and makes it the profile photo", async () => {

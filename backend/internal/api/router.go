@@ -191,6 +191,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/vessels/{id}/messages", si.ReplyToVesselThread)
 			r.Post("/vessels/{id}/messages/read", si.MarkVesselThreadRead)
 			r.Get("/vessels/{id}/timeline", si.GetVesselTimeline)
+			r.Get("/vessels/{id}/records", si.GetVesselRecords)
 			// The inbox: every conversation the member has here.
 			r.Get("/me/inbox", si.ListMyInbox)
 			r.Get("/me/inbox/count", si.GetMyInboxCount)
@@ -320,6 +321,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessels/{id}/messages", si.SendAdminVesselMessage)
 			r.Post("/admin/vessels/{id}/messages/read", si.MarkAdminVesselThreadRead)
 			r.Get("/admin/vessels/{id}/timeline", si.GetAdminVesselTimeline)
+			r.Get("/admin/vessels/{id}/records", si.GetAdminVesselRecords)
 			// The admin inbox: every resident conversation here (no permission needed).
 			r.Get("/admin/inbox", si.ListAdminInbox)
 			r.Get("/admin/inbox/count", si.GetAdminInboxCount)

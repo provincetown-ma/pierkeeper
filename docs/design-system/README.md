@@ -55,6 +55,28 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 - Content sits in one centered column, `content-width` (672px) by default, `content-width-wide` (768px) for wide forms. Bars are `bar-height` (56px). The admin side menu is `sidebar-width` (240px) and becomes a drawer on a phone.
 - The map page fills the space under the bar. Maps have no page padding.
 
+### Vessel details
+
+The vessel page uses PageShell at `max-w-7xl`, with a shared full-width header.
+Facts sit on the left and history on the right from the extra-large breakpoint.
+Below that breakpoint, facts come first. Both columns allow long values to wrap.
+The header stacks its photo and facts on phones. Add photos opens and focuses the upload controls.
+Use the configured vessel field labels, including their units. Labels use at least slate-500.
+Owners read facts before opening the existing form with Edit vessel details. Save and Cancel return to facts.
+Staff see a read-only explanation for the global vessel record.
+A dated removal banner explains retained records. An unavailable composer shows its reason in place of the form.
+The history column has one Logbook with the composer first, local-day headings and newest entries first.
+All, Photos and Messages filters use the same visible records; Photos counts distinct photos, including message attachments.
+Staff retain date, search, minor-event and order filters, live state, pause controls and older-page controls.
+The combined vessel view replaces activity categories and person selection with its own three history filters.
+Owner history never reads the admin activity feed.
+Header and history thumbnails open the same labeled modal viewer. Close receives focus; Escape closes it and restores focus.
+Deletion returns focus to Add photos. Existing caption, sharing, deletion and profile-photo permissions remain in effect.
+Person details shows the authorized owner contacts and linked policy agent, with the source stated.
+Insurance and permit summaries describe recorded facts. Missing reads have retry states rather than empty-data claims.
+Several current permits or locations receive count summaries; only a single distinct location receives a map preview.
+See `docs/designs/vessel-details/README.md` for action flows and the remaining work under #134.
+
 ### Shape, borders and shadows
 
 - Radii: `radius-lg` (8px) for buttons, inputs, notices and menus; `radius-xl` (12px) for cards; `radius-full` for badges and pills; `radius-md` (6px) for nav links.
@@ -115,11 +137,13 @@ No new visual values are introduced. Cards, input fields, spacing and status col
 
 The Helm Station menu calls the event feed **Logbook**. Its address stays `/admin/activity` for existing bookmarks.
 `web/src/activity/Logbook.tsx` supplies the same feed on the main page and admin vessel and user details.
-Detail pages show a **Logbook** section below their existing content. They keep their own page title.
+Person details show a **Logbook** section below their existing content. Vessel details combine these activity rows with their conversation and photos.
 The section locks reads to its record and hides that record's picker. Other filters stay inside the section.
 Date ranges, category counts, search, minor events, order, live updates and paging use the existing feed controls.
 The main page saves filters in its URL. Detail pages keep them local.
-The feed appears only in the admin area. It uses existing cards, type, spacing and colors.
+The activity feed appears only in the admin area. The owner's vessel Logbook uses only authorized owner history.
+The `before` and `renderItems` slots keep the vessel composer and combined rows inside the shared admin feed.
+It uses existing cards, type, spacing and colors.
 
 ### Add vessel
 

@@ -1,9 +1,10 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 import { useBrand } from "../auth/ui";
 
 export function Button({ variant = "primary", size = "md", className, children, ...props }: {
   variant?: "primary" | "secondary";
   size?: "sm" | "md";
+  ref?: Ref<HTMLButtonElement>;
 } & ButtonHTMLAttributes<HTMLButtonElement>) {
   const brand = useBrand();
   // `size` owns the padding so callers don't fight the base `px-4 py-2` (conflicting

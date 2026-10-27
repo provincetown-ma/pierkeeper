@@ -1848,11 +1848,19 @@ func (e ShopProductBuyers) Valid() bool {
 
 // Defines values for TimelineEntryEvent.
 const (
-	TimelineEntryEventApplied TimelineEntryEvent = "applied"
-	TimelineEntryEventExpired TimelineEntryEvent = "expired"
-	TimelineEntryEventGranted TimelineEntryEvent = "granted"
-	TimelineEntryEventRenewed TimelineEntryEvent = "renewed"
-	TimelineEntryEventRevoked TimelineEntryEvent = "revoked"
+	TimelineEntryEventApplied           TimelineEntryEvent = "applied"
+	TimelineEntryEventApproved          TimelineEntryEvent = "approved"
+	TimelineEntryEventAwaitingApplicant TimelineEntryEvent = "awaiting_applicant"
+	TimelineEntryEventExpired           TimelineEntryEvent = "expired"
+	TimelineEntryEventGranted           TimelineEntryEvent = "granted"
+	TimelineEntryEventOffered           TimelineEntryEvent = "offered"
+	TimelineEntryEventProposed          TimelineEntryEvent = "proposed"
+	TimelineEntryEventRejected          TimelineEntryEvent = "rejected"
+	TimelineEntryEventRenewed           TimelineEntryEvent = "renewed"
+	TimelineEntryEventRevoked           TimelineEntryEvent = "revoked"
+	TimelineEntryEventUnderReview       TimelineEntryEvent = "under_review"
+	TimelineEntryEventWaitlisted        TimelineEntryEvent = "waitlisted"
+	TimelineEntryEventWithdrawn         TimelineEntryEvent = "withdrawn"
 )
 
 // Valid indicates whether the value is a known member of the TimelineEntryEvent enum.
@@ -1860,13 +1868,29 @@ func (e TimelineEntryEvent) Valid() bool {
 	switch e {
 	case TimelineEntryEventApplied:
 		return true
+	case TimelineEntryEventApproved:
+		return true
+	case TimelineEntryEventAwaitingApplicant:
+		return true
 	case TimelineEntryEventExpired:
 		return true
 	case TimelineEntryEventGranted:
 		return true
+	case TimelineEntryEventOffered:
+		return true
+	case TimelineEntryEventProposed:
+		return true
+	case TimelineEntryEventRejected:
+		return true
 	case TimelineEntryEventRenewed:
 		return true
 	case TimelineEntryEventRevoked:
+		return true
+	case TimelineEntryEventUnderReview:
+		return true
+	case TimelineEntryEventWaitlisted:
+		return true
+	case TimelineEntryEventWithdrawn:
 		return true
 	default:
 		return false
@@ -1930,6 +1954,57 @@ func (e VesselMessageAuthorRole) Valid() bool {
 	case VesselMessageAuthorRoleStaff:
 		return true
 	case VesselMessageAuthorRoleSystem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VesselMessageEmailStatus.
+const (
+	VesselMessageEmailStatusFailed      VesselMessageEmailStatus = "failed"
+	VesselMessageEmailStatusPending     VesselMessageEmailStatus = "pending"
+	VesselMessageEmailStatusSent        VesselMessageEmailStatus = "sent"
+	VesselMessageEmailStatusUnavailable VesselMessageEmailStatus = "unavailable"
+)
+
+// Valid indicates whether the value is a known member of the VesselMessageEmailStatus enum.
+func (e VesselMessageEmailStatus) Valid() bool {
+	switch e {
+	case VesselMessageEmailStatusFailed:
+		return true
+	case VesselMessageEmailStatusPending:
+		return true
+	case VesselMessageEmailStatusSent:
+		return true
+	case VesselMessageEmailStatusUnavailable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for VesselPermitRecordPaymentState.
+const (
+	VesselPermitRecordPaymentStateOpen     VesselPermitRecordPaymentState = "open"
+	VesselPermitRecordPaymentStatePaid     VesselPermitRecordPaymentState = "paid"
+	VesselPermitRecordPaymentStateRefunded VesselPermitRecordPaymentState = "refunded"
+	VesselPermitRecordPaymentStateUnbilled VesselPermitRecordPaymentState = "unbilled"
+	VesselPermitRecordPaymentStateVoid     VesselPermitRecordPaymentState = "void"
+)
+
+// Valid indicates whether the value is a known member of the VesselPermitRecordPaymentState enum.
+func (e VesselPermitRecordPaymentState) Valid() bool {
+	switch e {
+	case VesselPermitRecordPaymentStateOpen:
+		return true
+	case VesselPermitRecordPaymentStatePaid:
+		return true
+	case VesselPermitRecordPaymentStateRefunded:
+		return true
+	case VesselPermitRecordPaymentStateUnbilled:
+		return true
+	case VesselPermitRecordPaymentStateVoid:
 		return true
 	default:
 		return false
@@ -2563,6 +2638,9 @@ type AdminVesselMessageInput struct {
 
 	// Body may be empty when photos are attached
 	Body *string `json:"body,omitempty"`
+
+	// NotifyEmail Email the owner as well as saving in the app. Omitted preserves the existing email notification behavior. An explicit true requires email availability.
+	NotifyEmail *bool `json:"notifyEmail,omitempty"`
 
 	// PhotoIds this municipality's photos of this vessel, uploaded first (shared=false); they become shared with the owner
 	PhotoIds *[]openapi_types.UUID `json:"photoIds,omitempty"`
@@ -5441,7 +5519,13 @@ type VesselMessage struct {
 	AuthorUserId *openapi_types.UUID `json:"authorUserId,omitempty"`
 	Body         string              `json:"body"`
 	CreatedAt    time.Time           `json:"createdAt"`
-	Id           openapi_types.UUID  `json:"id"`
+
+	// EmailRequested Recorded email choice. Absent or null for historical messages without evidence.
+	EmailRequested *bool `json:"emailRequested,omitempty"`
+
+	// EmailStatus sent means the provider accepted the email. It does not establish delivery.
+	EmailStatus *VesselMessageEmailStatus `json:"emailStatus,omitempty"`
+	Id          openapi_types.UUID        `json:"id"`
 
 	// Photos only the photos the viewer may see
 	Photos []VesselPhoto `json:"photos"`
@@ -5453,6 +5537,9 @@ type VesselMessage struct {
 // VesselMessageAuthorRole defines model for VesselMessage.AuthorRole.
 type VesselMessageAuthorRole string
 
+// VesselMessageEmailStatus sent means the provider accepted the email. It does not establish delivery.
+type VesselMessageEmailStatus string
+
 // VesselMessageInput defines model for VesselMessageInput.
 type VesselMessageInput struct {
 	// Body may be empty when photos are attached
@@ -5461,6 +5548,23 @@ type VesselMessageInput struct {
 	// PhotoIds the owner's own photos of this vessel, uploaded first
 	PhotoIds *[]openapi_types.UUID `json:"photoIds,omitempty"`
 }
+
+// VesselPermitRecord defines model for VesselPermitRecord.
+type VesselPermitRecord struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Key The actual permit or ungranted application ID.
+	Key openapi_types.UUID `json:"key"`
+
+	// PaymentState The existing ledger's status for the record's charges.
+	PaymentState VesselPermitRecordPaymentState `json:"paymentState"`
+
+	// Record The read-only permit-show-page record. `phase` is `application` (not yet granted) or `granted` (immutable). Holder-or-admin scoped; holderEmail/approvedByName populated for granted permits.
+	Record PermitView `json:"record"`
+}
+
+// VesselPermitRecordPaymentState The existing ledger's status for the record's charges.
+type VesselPermitRecordPaymentState string
 
 // VesselPhoto defines model for VesselPhoto.
 type VesselPhoto struct {
@@ -5515,6 +5619,9 @@ type VesselThread struct {
 
 	// CannotSendReason why not, in words
 	CannotSendReason *string `json:"cannotSendReason,omitempty"`
+
+	// EmailAvailable The vessel service can send an owner email. SMS is not supported by this conversation API.
+	EmailAvailable *bool `json:"emailAvailable,omitempty"`
 
 	// Id null until the first message
 	Id *openapi_types.UUID `json:"id,omitempty"`
@@ -6649,6 +6756,9 @@ type ServerInterface interface {
 	// UpdateAdminVesselPhoto Change the caption or the sharing of this municipality's photo (admin)
 	// (PATCH /admin/vessels/{id}/photos/{photoId})
 	UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
+	// GetAdminVesselRecords The selected vessel's permits and applications in this municipality
+	// (GET /admin/vessels/{id}/records)
+	GetAdminVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetAdminVesselTimeline The vessel's timeline at this municipality, oldest first (admin; private photos marked)
 	// (GET /admin/vessels/{id}/timeline)
 	GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -6880,6 +6990,9 @@ type ServerInterface interface {
 	// UpdateVesselPhoto Change the caption of the owner's own photo
 	// (PATCH /vessels/{id}/photos/{photoId})
 	UpdateVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID)
+	// GetVesselRecords The owner's vessel permits and applications in this municipality
+	// (GET /vessels/{id}/records)
+	GetVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetVesselTimeline The vessel's timeline at this municipality, oldest first (the owner)
 	// (GET /vessels/{id}/timeline)
 	GetVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -7736,6 +7849,12 @@ func (_ Unimplemented) UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// GetAdminVesselRecords The selected vessel's permits and applications in this municipality
+// (GET /admin/vessels/{id}/records)
+func (_ Unimplemented) GetAdminVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetAdminVesselTimeline The vessel's timeline at this municipality, oldest first (admin; private photos marked)
 // (GET /admin/vessels/{id}/timeline)
 func (_ Unimplemented) GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -8191,6 +8310,12 @@ func (_ Unimplemented) DeleteVesselPhoto(w http.ResponseWriter, r *http.Request,
 // UpdateVesselPhoto Change the caption of the owner's own photo
 // (PATCH /vessels/{id}/photos/{photoId})
 func (_ Unimplemented) UpdateVesselPhoto(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, photoId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetVesselRecords The owner's vessel permits and applications in this municipality
+// (GET /vessels/{id}/records)
+func (_ Unimplemented) GetVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11748,6 +11873,32 @@ func (siw *ServerInterfaceWrapper) UpdateAdminVesselPhoto(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// GetAdminVesselRecords operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminVesselRecords(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminVesselRecords(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAdminVesselTimeline operation middleware
 func (siw *ServerInterfaceWrapper) GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request) {
 
@@ -13494,6 +13645,32 @@ func (siw *ServerInterfaceWrapper) UpdateVesselPhoto(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// GetVesselRecords operation middleware
+func (siw *ServerInterfaceWrapper) GetVesselRecords(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetVesselRecords(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetVesselTimeline operation middleware
 func (siw *ServerInterfaceWrapper) GetVesselTimeline(w http.ResponseWriter, r *http.Request) {
 
@@ -13944,6 +14121,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/applications/mine", wrapper.ListMyApplications)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/vessels/{id}/records", wrapper.GetVesselRecords)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/vessels/{id}/records", wrapper.GetAdminVesselRecords)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/permits/mine", wrapper.ListMyPermits)
@@ -21141,6 +21324,52 @@ func (response UpdateAdminVesselPhoto404Response) VisitUpdateAdminVesselPhotoRes
 	return nil
 }
 
+type GetAdminVesselRecordsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetAdminVesselRecordsResponseObject interface {
+	VisitGetAdminVesselRecordsResponse(w http.ResponseWriter) error
+}
+
+type GetAdminVesselRecords200JSONResponse []VesselPermitRecord
+
+func (response GetAdminVesselRecords200JSONResponse) VisitGetAdminVesselRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminVesselRecords401Response struct {
+}
+
+func (response GetAdminVesselRecords401Response) VisitGetAdminVesselRecordsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetAdminVesselRecords403Response struct {
+}
+
+func (response GetAdminVesselRecords403Response) VisitGetAdminVesselRecordsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetAdminVesselRecords404Response struct {
+}
+
+func (response GetAdminVesselRecords404Response) VisitGetAdminVesselRecordsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetAdminVesselTimelineRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -24224,6 +24453,52 @@ func (response UpdateVesselPhoto404Response) VisitUpdateVesselPhotoResponse(w ht
 	return nil
 }
 
+type GetVesselRecordsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetVesselRecordsResponseObject interface {
+	VisitGetVesselRecordsResponse(w http.ResponseWriter) error
+}
+
+type GetVesselRecords200JSONResponse []VesselPermitRecord
+
+func (response GetVesselRecords200JSONResponse) VisitGetVesselRecordsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetVesselRecords401Response struct {
+}
+
+func (response GetVesselRecords401Response) VisitGetVesselRecordsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetVesselRecords403Response struct {
+}
+
+func (response GetVesselRecords403Response) VisitGetVesselRecordsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetVesselRecords404Response struct {
+}
+
+func (response GetVesselRecords404Response) VisitGetVesselRecordsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetVesselTimelineRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -24707,6 +24982,9 @@ type StrictServerInterface interface {
 	// UpdateAdminVesselPhoto Change the caption or the sharing of this municipality's photo (admin)
 	// (PATCH /admin/vessels/{id}/photos/{photoId})
 	UpdateAdminVesselPhoto(ctx context.Context, request UpdateAdminVesselPhotoRequestObject) (UpdateAdminVesselPhotoResponseObject, error)
+	// GetAdminVesselRecords The selected vessel's permits and applications in this municipality
+	// (GET /admin/vessels/{id}/records)
+	GetAdminVesselRecords(ctx context.Context, request GetAdminVesselRecordsRequestObject) (GetAdminVesselRecordsResponseObject, error)
 	// GetAdminVesselTimeline The vessel's timeline at this municipality, oldest first (admin; private photos marked)
 	// (GET /admin/vessels/{id}/timeline)
 	GetAdminVesselTimeline(ctx context.Context, request GetAdminVesselTimelineRequestObject) (GetAdminVesselTimelineResponseObject, error)
@@ -24938,6 +25216,9 @@ type StrictServerInterface interface {
 	// UpdateVesselPhoto Change the caption of the owner's own photo
 	// (PATCH /vessels/{id}/photos/{photoId})
 	UpdateVesselPhoto(ctx context.Context, request UpdateVesselPhotoRequestObject) (UpdateVesselPhotoResponseObject, error)
+	// GetVesselRecords The owner's vessel permits and applications in this municipality
+	// (GET /vessels/{id}/records)
+	GetVesselRecords(ctx context.Context, request GetVesselRecordsRequestObject) (GetVesselRecordsResponseObject, error)
 	// GetVesselTimeline The vessel's timeline at this municipality, oldest first (the owner)
 	// (GET /vessels/{id}/timeline)
 	GetVesselTimeline(ctx context.Context, request GetVesselTimelineRequestObject) (GetVesselTimelineResponseObject, error)
@@ -29126,6 +29407,32 @@ func (sh *strictHandler) UpdateAdminVesselPhoto(w http.ResponseWriter, r *http.R
 	}
 }
 
+// GetAdminVesselRecords operation middleware
+func (sh *strictHandler) GetAdminVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetAdminVesselRecordsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetAdminVesselRecords(ctx, request.(GetAdminVesselRecordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminVesselRecords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminVesselRecordsResponseObject); ok {
+		if err := validResponse.VisitGetAdminVesselRecordsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetAdminVesselTimeline operation middleware
 func (sh *strictHandler) GetAdminVesselTimeline(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request GetAdminVesselTimelineRequestObject
@@ -31222,6 +31529,32 @@ func (sh *strictHandler) UpdateVesselPhoto(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateVesselPhotoResponseObject); ok {
 		if err := validResponse.VisitUpdateVesselPhotoResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetVesselRecords operation middleware
+func (sh *strictHandler) GetVesselRecords(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetVesselRecordsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetVesselRecords(ctx, request.(GetVesselRecordsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetVesselRecords")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetVesselRecordsResponseObject); ok {
+		if err := validResponse.VisitGetVesselRecordsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -34,10 +34,15 @@ type LogbookProps = {
   filters?: Filters;
   onFiltersChange?: (filters: Filters) => void;
   heading?: boolean;
+  before?: ReactNode;
+  renderItems?: (items: ActivityItem[], filters: Filters) => ReactNode;
+  refreshKey?: number;
+  showCategories?: boolean;
+  showPeople?: boolean;
 };
 
 // One feed for the municipality or a record, with the same polling, filters and paging.
-export function Logbook({ scope, filters: controlledFilters, onFiltersChange, heading = true }: LogbookProps) {
+export function Logbook({ scope, filters: controlledFilters, onFiltersChange, heading = true, before, renderItems, refreshKey, showCategories = true, showPeople = true }: LogbookProps) {
   const brand = useBrand();
   const flash = useFlash();
   const rootRef = useRef<HTMLElement>(null);
@@ -164,6 +169,7 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
   }, [filterKey, flashRows, loadCounts]);
 
   const pastRange = isPastRange(filters, new Date());
+  useEffect(() => { if (refreshKey !== undefined) void poll(); }, [refreshKey, poll]);
   const oldestFirst = filters.order === "oldest";
   const polling = !loading && !hidden && !pastRange && !oldestFirst;
 
@@ -292,9 +298,12 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
         </div>
       </div>
 
+      {before}
       <Card className="mb-4 p-4">
         <ActivityFilters
           scope={scope}
+          showCategories={showCategories}
+          showPeople={showPeople}
           filters={filters}
           onChange={setFilters}
           counts={counts}
@@ -307,8 +316,8 @@ export function Logbook({ scope, filters: controlledFilters, onFiltersChange, he
       </Card>
 
       <Card className="p-4">
-        {!loading && items.length === 0 && <p className="text-sm text-slate-500">Nothing matches these filters.</p>}
-        {groups.map((g) => (
+        {!renderItems && !loading && items.length === 0 && <p className="text-sm text-slate-500">Nothing matches these filters.</p>}
+        {renderItems ? renderItems(items, filters) : groups.map((g) => (
           <section key={`${g.key}-${g.items[0].id}`} aria-label={g.heading} className="mb-4 last:mb-0">
             <DayHeading className="mb-1 border-b pb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.heading}</DayHeading>
             <ul>

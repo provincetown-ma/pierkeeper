@@ -21,6 +21,8 @@ export function ActivityFilters({
   personName,
   vesselName,
   brand,
+  showCategories = true,
+  showPeople = true,
 }: {
   scope?: LogbookScope;
   filters: Filters;
@@ -33,6 +35,8 @@ export function ActivityFilters({
   /** A name for a vessel in the URL that the vessel list does not have (from the rows). */
   vesselName: string;
   brand: string;
+  showCategories?: boolean;
+  showPeople?: boolean;
 }) {
   const [q, setQ] = useState(filters.q);
   // A new URL (back, a shared link) puts its text in the box.
@@ -85,7 +89,7 @@ export function ActivityFilters({
         )}
       </div>
 
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Categories">
+      {showCategories && <div className="flex flex-wrap gap-2" role="group" aria-label="Categories">
         {CATEGORIES.map((c) => {
           const on = filters.categories.includes(c.key);
           return (
@@ -101,10 +105,10 @@ export function ActivityFilters({
             </button>
           );
         })}
-      </div>
+      </div>}
 
-      <div className={`grid gap-3 ${scope ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
-        {scope?.kind !== "person" && <div>
+      <div className={`grid gap-3 ${!showPeople && scope?.kind === "vessel" ? "" : scope ? "md:grid-cols-2" : "md:grid-cols-3"}`}>
+        {showPeople && scope?.kind !== "person" && <div>
           <div className="mb-1 text-xs font-medium text-slate-500">Person</div>
           {filters.person ? (
             chosenUser ? (
