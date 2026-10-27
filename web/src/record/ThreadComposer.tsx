@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { Button } from "../ui/Button";
+import { MessageComposer } from "../messages/MessageComposer";
 
 // ThreadComposer is the reply box of a record's conversation. One box, two contexts:
 //   personal — the applicant writes to the harbormaster (POST /applications/{id}/messages).
@@ -22,6 +22,7 @@ export function ThreadComposer({
   const flash = useFlash();
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asksReply, setAsksReply] = useState(false);
   const admin = mode === "admin";
 
   async function post(kind: "message" | "request-info") {
@@ -32,6 +33,7 @@ export function ThreadComposer({
     }
     const done = () => {
       setDraft("");
+      setAsksReply(false);
       onPosted();
     };
     setBusy(true);
@@ -60,26 +62,17 @@ export function ThreadComposer({
   }
 
   return (
-    <div className="mt-3">
-      <textarea
-        className={`w-full rounded-lg border p-2 text-sm ${emphasize ? "border-amber-400 ring-1 ring-amber-200" : "border-slate-300"}`}
-        rows={3}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+    <MessageComposer
+        recipient={admin ? "the applicant" : "the harbormaster"}
+        body={draft}
+        onBodyChange={setDraft}
+        emphasize={emphasize}
+        sending={busy}
         placeholder={admin ? "Write a message to the applicant…" : "Reply to the harbormaster…"}
-        aria-label={admin ? "Message to the applicant" : "Message to the harbormaster"}
-        autoFocus={emphasize}
-      />
-      <div className="mt-2 flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => void post("message")} disabled={busy}>
-          Send
-        </Button>
-        {admin && (
-          <Button size="sm" variant="secondary" onClick={() => void post("request-info")} disabled={busy}>
-            Request info
-          </Button>
-        )}
-      </div>
-    </div>
+        bodyLabel={admin ? "Message to the applicant" : "Message to the harbormaster"}
+        askReply={admin ? { checked: asksReply, onChange: setAsksReply } : undefined}
+        note={admin ? asksReply ? "The applicant receives a request for information through the existing permit workflow." : "The applicant receives the existing permit notification." : "Your reply goes to the harbormaster in the app."}
+        onSend={() => void post(admin && asksReply ? "request-info" : "message")}
+    />
   );
 }

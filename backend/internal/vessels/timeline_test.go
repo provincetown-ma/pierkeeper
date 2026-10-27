@@ -156,6 +156,10 @@ func TestRecordEntryAndGroups(t *testing.T) {
 		t.Fatal(e.Title)
 	}
 	row.TypeName = "Kayak rack"
+	row.Kind = "withdrawn"
+	if e := recordEntry(row, false); e.Kind != TimelineApplication || e.Title != "Application 2026-0004: withdrawn" {
+		t.Fatalf("withdrawal: %+v", e)
+	}
 	row.Kind = "applied"
 	if e := recordEntry(row, false); !strings.HasPrefix(e.Title, "Applied for a Kayak rack permit") {
 		t.Fatal(e.Title)

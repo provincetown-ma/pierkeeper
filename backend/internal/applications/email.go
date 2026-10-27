@@ -407,8 +407,9 @@ func (s *Service) sendMessage(ctx context.Context, tenantID uuid.UUID, to, subje
 
 // sendMessageInline is sendMessage with inline images: the bytes go as CID attachments
 // (auth.Email.Inline) and m.Images refers to them by ContentID.
-func (s *Service) sendMessageInline(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta, track bool, inline []auth.InlineImage) {
+func (s *Service) sendMessageInline(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta, track bool, inline []auth.InlineImage) (string, error) {
 	htmlBody, textBody := email.Render(m)
-	id, _ := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track, Inline: inline}) // best-effort
+	id, err := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track, Inline: inline})
 	s.recordSentEmail(ctx, tenantID, id, to, subject, meta)
+	return id, err
 }

@@ -1347,6 +1347,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/vessels/{id}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The owner's vessel permits and applications in this municipality */
+        get: operations["getVesselRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The selected vessel's permits and applications in this municipality */
+        get: operations["getAdminVesselRecords"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/permits/mine": {
         parameters: {
             query?: never;
@@ -2237,6 +2271,56 @@ export interface paths {
         put: operations["setMemberPermissions"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/vessels/{id}/photo-drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        /** Read this uploader's private attachment state */
+        get: operations["getVesselPhotoDraft"];
+        /**
+         * Stage one private message attachment (multipart, hand-mounted)
+         * @description An immutable, uploader-bound draft. It never appears in vessel photos or sends notifications. Reuse its UUID when retrying the same file.
+         */
+        put: operations["stageVesselPhotoDraft"];
+        post?: never;
+        /** Cancel an unpublished attachment without deleting a published photo */
+        delete: operations["discardVesselPhotoDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/vessels/{id}/photo-drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        /** Read this uploader's private attachment state */
+        get: operations["getAdminVesselPhotoDraft"];
+        /**
+         * Stage one private message attachment (multipart, hand-mounted)
+         * @description An immutable, uploader-bound draft. It never appears in vessel photos or sends notifications. Reuse its UUID when retrying the same file.
+         */
+        put: operations["stageAdminVesselPhotoDraft"];
+        post?: never;
+        /** Cancel an unpublished attachment without deleting a published photo */
+        delete: operations["discardAdminVesselPhotoDraft"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3639,6 +3723,21 @@ export interface components {
             /** @description the linked policy; the detail read only */
             insurance?: components["schemas"]["InsurancePolicy"];
         };
+        VesselPermitRecord: {
+            /**
+             * Format: uuid
+             * @description The actual permit or ungranted application ID.
+             */
+            key: string;
+            /** Format: date-time */
+            createdAt: string;
+            record: components["schemas"]["PermitView"];
+            /**
+             * @description The existing ledger's status for the record's charges.
+             * @enum {string}
+             */
+            paymentState: "unbilled" | "open" | "paid" | "refunded" | "void";
+        };
         VesselPhoto: {
             /** Format: uuid */
             id: string;
@@ -3661,22 +3760,43 @@ export interface components {
             /** @description harbormaster reads only */
             uploadedByName?: string | null;
         };
+        VesselPhotoDraft: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            status: "processing" | "ready";
+            /** Format: date-time */
+            expiresAt: string;
+        };
         VesselMessageInput: {
             /** @description may be empty when photos are attached */
             body?: string;
+            /** @description Ready private drafts belonging to this uploader, vessel, municipality and owner/staff context. Together with photoIds, at most ten photos. */
+            photoDraftIds?: string[];
             /** @description the owner's own photos of this vessel, uploaded first */
             photoIds?: string[];
         };
         AdminVesselMessageInput: {
             /** @description may be empty when photos are attached */
             body?: string;
+            /** @description Ready private drafts belonging to this uploader, vessel, municipality and owner/staff context. Together with photoIds, at most ten photos. */
+            photoDraftIds?: string[];
             /** @description this municipality's photos of this vessel, uploaded first (shared=false); they become shared with the owner */
             photoIds?: string[];
             /** @description ask the owner to reply: the bell item stays until they do */
             asksReply?: boolean;
+            /** @description Email the owner as well as saving in the app. Omitted preserves the existing email notification behavior. An explicit true requires email availability. */
+            notifyEmail?: boolean;
         };
         /** @description One entry of a vessel conversation. Photo images: /api/v1/vessels/{vesselId}/photos/{id}/image (owner) or /api/v1/admin/vessels/{vesselId}/photos/{id}/image (admin), with ?size=thumb. */
         VesselMessage: {
+            /** @description Recorded email choice. Absent or null for historical messages without evidence. */
+            emailRequested?: boolean | null;
+            /**
+             * @description sent means the provider accepted the email. It does not establish delivery.
+             * @enum {string|null}
+             */
+            emailStatus?: "pending" | "sent" | "failed" | "unavailable" | null;
             /** Format: uuid */
             id: string;
             /** @enum {string} */
@@ -3697,6 +3817,8 @@ export interface components {
             photos: components["schemas"]["VesselPhoto"][];
         };
         VesselThread: {
+            /** @description The vessel service can send an owner email. SMS is not supported by this conversation API. */
+            emailAvailable?: boolean;
             /**
              * Format: uuid
              * @description null until the first message
@@ -3750,7 +3872,7 @@ export interface components {
              * @description kind=application|permit
              * @enum {string}
              */
-            event?: "applied" | "granted" | "renewed" | "revoked" | "expired";
+            event?: "applied" | "granted" | "renewed" | "revoked" | "expired" | "withdrawn" | "rejected" | "waitlisted" | "offered" | "awaiting_applicant" | "under_review" | "proposed" | "approved";
             /** @description kind=application|permit: the sentence */
             title?: string;
             /** @description kind=application|permit: the viewer's own record URL */
@@ -10081,6 +10203,92 @@ export interface operations {
             };
         };
     };
+    getVesselRecords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPermitRecord"][];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not the owner */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminVesselRecords: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description records */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPermitRecord"][];
+                };
+            };
+            /** @description unauthenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description staff only */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel unavailable here */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     listMyPermits: {
         parameters: {
             query?: never;
@@ -12764,6 +12972,388 @@ export interface operations {
                 };
             };
             /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getVesselPhotoDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description draft state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPhotoDraft"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description expired */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    stageVesselPhotoDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG, PNG or WebP; at most 20 MiB.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description ready */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPhotoDraft"];
+                };
+            };
+            /** @description invalid photo */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description draft already consumed or file differs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description expired or cancelled */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unsupported image */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too many unfinished uploads */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    discardVesselPhotoDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description discarded or already absent; published photos are unchanged */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getAdminVesselPhotoDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description draft state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPhotoDraft"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description expired */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    stageAdminVesselPhotoDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description JPEG, PNG or WebP; at most 20 MiB.
+                     */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description ready */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VesselPhotoDraft"];
+                };
+            };
+            /** @description invalid photo */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description draft already consumed or file differs */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description expired or cancelled */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unsupported image */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description too many unfinished uploads */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    discardAdminVesselPhotoDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                draftId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description discarded or already absent; published photos are unchanged */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description vessel not found */
             404: {
                 headers: {
                     [name: string]: unknown;

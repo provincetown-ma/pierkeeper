@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { controlledPhotoUploads } from "../test/photoUploads";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import PersonPage from "./PersonPage";
 import userEvent from "@testing-library/user-event";
@@ -171,4 +172,27 @@ describe("PersonPage — personal view (My account)", () => {
     await waitFor(() => expect(heroBody).toEqual({ photoId: "p9" }));
     expect(await screen.findByText("Profile photo updated.")).toBeInTheDocument();
   });
+  it("retries setting a vessel profile photo without re-uploading the saved image", async () => {
+    const uploads = controlledPhotoUploads();
+    let attempts = 0;
+    server.use(http.put("*/api/v1/vessels/v1/hero", () => {
+      attempts++;
+      return attempts === 1 ? HttpResponse.json({ message: "Try again" }, { status: 503 }) : new HttpResponse(null, { status: 204 });
+    }));
+    const { user } = renderWithProviders(<PersonPage mode="personal" />, { route: "/account", path: "/account" });
+    const buttons = await screen.findAllByRole("button", { name: "Add a profile photo" });
+    await user.upload(buttons[1].parentElement!.querySelector('input[type="file"]') as HTMLInputElement, new File(["x"], "vessel-profile.jpg", { type: "image/jpeg" }));
+    const dialog = await screen.findByRole("dialog", { name: "Updating profile photo" });
+    uploads.progress(0, 40, 100);
+    expect(within(dialog).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "40");
+    await uploads.complete(0, { id: "saved-photo" });
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Retry to set it without uploading again");
+    await user.click(within(dialog).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(uploads.calls).toHaveLength(1);
+    expect(attempts).toBe(2);
+  });
+
 });
+
+afterEach(() => vi.restoreAllMocks());

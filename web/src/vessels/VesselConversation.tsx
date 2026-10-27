@@ -3,42 +3,66 @@ import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { actionItemsChanged } from "../nav/useActionItems";
 import type { VesselMode } from "./photoUrl";
-import { VesselTimeline } from "./VesselTimeline";
+import { Logbook, POLL_MS } from "../activity/Logbook";
+import { VesselHistory } from "./VesselHistory";
+import { Button } from "../ui/Button";
 import { VesselComposer } from "./VesselComposer";
 
 type VesselThread = components["schemas"]["VesselThread"];
 type TimelineEntry = components["schemas"]["TimelineEntry"];
 
 /**
- * VesselConversation is the Timeline section of the vessel page: the vessel's history and,
- * under it, the composer. Opening it marks the thread read for the viewer and tells the bell.
- * `onPhotosChanged` lets the page reload the gallery when the composer adds or shares photos.
+ * VesselConversation puts the shared composer above one combined Logbook.
+ * Opening it marks the thread read and updates the bell.
+ * Only staff mount the scoped activity feed. Photo mutations refresh the shared photo manager.
  */
 export function VesselConversation({
   vesselId,
   mode,
   ownerUnknown = false,
+  disabledReason,
+  onOpenPhoto,
+  refreshKey = 0,
+  photos = [],
   onPhotosChanged,
+  onHistoryRefreshed,
 }: {
   vesselId: string;
   mode: VesselMode;
   ownerUnknown?: boolean;
+  disabledReason?: string;
+  onOpenPhoto?: (photoId: string, invoker: HTMLElement) => void;
+  refreshKey?: number;
+  photos?: components["schemas"]["VesselPhoto"][];
   onPhotosChanged: () => void;
+  onHistoryRefreshed?: () => void;
 }) {
   const asAdmin = mode === "admin";
   const [thread, setThread] = useState<VesselThread | null>(null);
   const [entries, setEntries] = useState<TimelineEntry[] | null>(null);
   const markedRead = useRef(false);
+  const loadVersion = useRef(0);
+  const [loadError, setLoadError] = useState(false);
+  const [feedRevision, setFeedRevision] = useState(0);
+  const historyRefreshed = useRef(onHistoryRefreshed);
+  historyRefreshed.current = onHistoryRefreshed;
 
   const load = useCallback(async () => {
+    const version = ++loadVersion.current;
     const path = { params: { path: { id: vesselId } } };
-    const [t, tl] = await Promise.all(
-      asAdmin
-        ? [api.GET("/admin/vessels/{id}/messages", path), api.GET("/admin/vessels/{id}/timeline", path)]
-        : [api.GET("/vessels/{id}/messages", path), api.GET("/vessels/{id}/timeline", path)],
-    );
-    setThread((t.data as VesselThread | undefined) ?? null);
-    setEntries((tl.data as TimelineEntry[] | undefined) ?? []);
+    try {
+      const [t, tl] = await Promise.all(
+        asAdmin
+          ? [api.GET("/admin/vessels/{id}/messages", path), api.GET("/admin/vessels/{id}/timeline", path)]
+          : [api.GET("/vessels/{id}/messages", path), api.GET("/vessels/{id}/timeline", path)],
+      );
+      if (version !== loadVersion.current) return false;
+      if (!t.response.ok || !tl.response.ok || !t.data || !tl.data) { setLoadError(true); return false; }
+      setThread(t.data);
+      setEntries(tl.data);
+      setLoadError(false);
+      return true;
+    } catch { if (version === loadVersion.current) setLoadError(true); return false; }
   }, [asAdmin, vesselId]);
 
   const markRead = useCallback(async () => {
@@ -46,6 +70,8 @@ export function VesselConversation({
     try {
       if (asAdmin) await api.POST("/admin/vessels/{id}/messages/read", path);
       else await api.POST("/vessels/{id}/messages/read", path);
+    } catch {
+      // The next visible poll retries the read marker.
     } finally {
       actionItemsChanged();
     }
@@ -53,25 +79,37 @@ export function VesselConversation({
 
   useEffect(() => {
     markedRead.current = false;
-    void load().then(() => {
+    void load().then((loaded) => {
+      if (!loaded) return;
       if (markedRead.current) return;
       markedRead.current = true;
       void markRead();
     });
+    return () => { ++loadVersion.current; };
+  }, [load, markRead, refreshKey]);
+
+  useEffect(() => {
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = async () => {
+      if (document.visibilityState !== "hidden") {
+        const loaded = await load();
+        if (loaded) {
+          void markRead();
+          historyRefreshed.current?.();
+        }
+      }
+      if (!stopped) timer = setTimeout(tick, POLL_MS);
+    };
+    timer = setTimeout(tick, POLL_MS);
+    return () => { stopped = true; clearTimeout(timer); };
   }, [load, markRead]);
 
-  return (
-    <section className="space-y-3" aria-labelledby="vessel-timeline-heading">
-      <h2 id="vessel-timeline-heading" className="text-lg font-semibold text-slate-800">
-        Timeline
-      </h2>
-      {entries === null ? (
-        <p className="text-sm text-slate-400">Loading…</p>
-      ) : (
-        <VesselTimeline entries={entries} mode={mode} vesselId={vesselId} />
-      )}
-      {ownerUnknown && <p className="text-sm text-slate-500">The owner is unknown. You cannot send owner messages.</p>}
-      {thread && !ownerUnknown && (
+  const composer = <div className="mb-4 space-y-3">
+      {loadError && <div className="space-y-2"><p className="text-sm text-red-700">The vessel history could not be loaded.</p><Button variant="secondary" size="sm" onClick={() => void load()}>Retry history</Button></div>}
+      {entries === null && !loadError && <p className="text-sm text-slate-500">Loading history…</p>}
+      {(disabledReason || ownerUnknown) && <p className="text-sm text-slate-500">{disabledReason || "The owner is unknown. You cannot send owner messages."}</p>}
+      {thread && !ownerUnknown && !disabledReason && (
         <VesselComposer
           thread={thread}
           mode={mode}
@@ -79,10 +117,17 @@ export function VesselConversation({
           onPhotosUploaded={onPhotosChanged}
           onSent={() => {
             void load().then(() => void markRead());
+            setFeedRevision((n) => n + 1);
             onPhotosChanged();
           }}
         />
       )}
-    </section>
-  );
+    </div>;
+  if (asAdmin) return <Logbook scope={{ kind: "vessel", id: vesselId }} before={composer} refreshKey={refreshKey + feedRevision} showCategories={false} showPeople={false}
+    renderItems={(items, filters) => <VesselHistory entries={entries ?? []} photos={photos} activities={items} filters={filters} mode={mode} vesselId={vesselId} ownerMemberId={thread?.ownerMemberId} onOpenPhoto={onOpenPhoto} />} />;
+  return <section aria-label="Logbook" className="space-y-4">
+    <h2 className="text-lg font-semibold text-slate-800">Logbook</h2>
+    {composer}
+    <VesselHistory entries={entries ?? []} photos={photos} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} />
+  </section>;
 }

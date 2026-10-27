@@ -11,6 +11,7 @@ import { PageShell } from "../ui/PageShell";
 import { Card } from "../ui/Card";
 import { Button } from "../ui/Button";
 import { AudienceBuilder } from "./AudienceBuilder";
+import { MessageComposer } from "./MessageComposer";
 import { channelsSentence, hasAudience, type Audience } from "./messageText";
 
 type Channel = components["schemas"]["MessageChannel"];
@@ -165,14 +166,14 @@ export default function ComposeMessage() {
             placeholder="Storm warning: secure your boat by Wednesday"
           />
           <FieldError msg={fe.errors.subject} />
-          <label className="mt-4 block text-sm font-medium text-slate-700" htmlFor="msg-body">Message</label>
-          <textarea
-            id="msg-body"
+          <MessageComposer
+            bodyId="msg-body"
             rows={8}
-            className={`mt-1 w-full rounded-sm border px-3 py-2 ${fieldBorder(fe.errors.body)}`}
             maxLength={10000}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
+            body={body}
+            onBodyChange={setBody}
+            showSend={false}
+            error={fe.errors.body}
           />
           <div className="mt-1 flex justify-between text-xs text-slate-500">
             <span>A blank line starts a new paragraph.</span>
@@ -182,7 +183,6 @@ export default function ComposeMessage() {
               </span>
             )}
           </div>
-          <FieldError msg={fe.errors.body} />
         </Step>
 
         <Card className="p-5">

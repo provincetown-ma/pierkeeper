@@ -26,10 +26,16 @@ const (
 // ok=false means "not a refusal: a 500".
 func chatRefusal(err error) (status int, msg, field string, ok bool) {
 	switch {
+	case errors.Is(err, vessels.ErrPhotoDraftNotFound), errors.Is(err, vessels.ErrPhotoDraftExpired), errors.Is(err, vessels.ErrPhotoDraftConflict):
+		return 400, "An attachment is no longer available. Remove it and add the photo again.", "photoDraftIds", true
+	case errors.Is(err, vessels.ErrTooManyPhotos):
+		return 400, "The vessel has reached its photo limit. Remove unused photos before sending more.", "photoDraftIds", true
 	case errors.Is(err, vessels.ErrMessageEmpty):
 		return 400, "Write a message or add a photo.", "body", true
 	case errors.Is(err, vessels.ErrMessageTooLong):
 		return 400, "A message can have at most 5000 characters.", "body", true
+	case errors.Is(err, vessels.ErrEmailUnavailable):
+		return 400, "Email is not available. Send this message in the app.", "notifyEmail", true
 	case errors.Is(err, vessels.ErrMessagePhoto):
 		return 400, "One of the photos cannot be sent with this message. Use photos of this vessel that you added.", "photoIds", true
 	case errors.Is(err, vessels.ErrTooManyMsgPhotos):
@@ -51,6 +57,7 @@ func vesselMessageToAPI(m vessels.VesselMessage) VesselMessage {
 		Id: m.ID, AuthorRole: VesselMessageAuthorRole(m.AuthorRole), AuthorUserId: m.AuthorUserID,
 		AuthorName: m.AuthorName, Body: m.Body, AsksReply: m.AsksReply, CreatedAt: m.CreatedAt,
 		Unread: m.Unread, Photos: photosToAPI(m.Photos),
+		EmailRequested: m.EmailRequested, EmailStatus: (*VesselMessageEmailStatus)(m.EmailStatus),
 	}
 }
 
@@ -60,6 +67,7 @@ func vesselThreadToAPI(t vessels.VesselThread) VesselThread {
 		Id: t.ID, VesselId: t.VesselID, VesselName: t.VesselName, OwnerMemberId: t.OwnerMemberID,
 		OwnerName: t.OwnerName, RemovedAt: t.RemovedAt, AwaitingOwner: t.AwaitingOwner, ReadAt: t.ReadAt,
 		Messages: make([]VesselMessage, 0, len(t.Messages)), CanSend: true,
+		EmailAvailable: &t.EmailAvailable,
 	}
 	for _, m := range t.Messages {
 		out.Messages = append(out.Messages, vesselMessageToAPI(m))
@@ -162,7 +170,7 @@ func (s *Server) ReplyToVesselThread(ctx context.Context, req ReplyToVesselThrea
 	if req.Body == nil {
 		return ReplyToVesselThread400JSONResponse(apiError("Send the message as JSON.", "body")), nil
 	}
-	m, err := s.vessels.ReplyFromOwner(ctx, t.ID, id.IdentityID, req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds))
+	m, err := s.vessels.ReplyFromOwnerWithDrafts(ctx, t.ID, id.IdentityID, req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), idsOf(req.Body.PhotoDraftIds))
 	if err != nil {
 		st, msg, field, ok := chatRefusal(err)
 		switch {
@@ -280,7 +288,7 @@ func (s *Server) SendAdminVesselMessage(ctx context.Context, req SendAdminVessel
 		return SendAdminVesselMessage400JSONResponse(apiError("Send the message as JSON.", "body")), nil
 	}
 	asks := req.Body.AsksReply != nil && *req.Body.AsksReply
-	m, err := s.vessels.SendFromStaff(ctx, tid, vesselActor(id), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), asks)
+	m, err := s.vessels.SendFromStaffWithDrafts(ctx, tid, vesselActor(id), req.Id, strOrEmpty(req.Body.Body), idsOf(req.Body.PhotoIds), asks, req.Body.NotifyEmail, id.IdentityID, idsOf(req.Body.PhotoDraftIds))
 	if err != nil {
 		st, msg, field, ok := chatRefusal(err)
 		switch {

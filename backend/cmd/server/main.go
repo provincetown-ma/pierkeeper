@@ -260,6 +260,16 @@ func main() {
 		}
 	}()
 
+	// Private attachment cleanup uses tenant-scoped reservations. Never sweep published photos.
+	go func() {
+		ticker := time.NewTicker(10 * time.Minute)
+		defer ticker.Stop()
+		for {
+			vesselsvc.SweepAllPhotoDrafts(context.Background())
+			<-ticker.C
+		}
+	}()
+
 	// Async ingest worker: drains pending ingest_jobs (per tenant), runs the windowed sonar
 	// ingest, and clears the API tile cache when a new survey swaps in. An enqueue pokes it via
 	// the notifier so it picks up immediately rather than waiting for the poll tick.

@@ -1175,6 +1175,26 @@ paths:
       responses:
         "200": { description: applications, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Application" } } } } }
         "401": { description: not authenticated }
+  /vessels/{id}/records:
+    get:
+      operationId: getVesselRecords
+      summary: The owner's vessel permits and applications in this municipality
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: records, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselPermitRecord" } } } } }
+        "401": { description: unauthenticated }
+        "403": { description: not the owner }
+        "404": { description: vessel unavailable }
+  /admin/vessels/{id}/records:
+    get:
+      operationId: getAdminVesselRecords
+      summary: The selected vessel's permits and applications in this municipality
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: records, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/VesselPermitRecord" } } } } }
+        "401": { description: unauthenticated }
+        "403": { description: staff only }
+        "404": { description: vessel unavailable here }
   /permits/mine:
     get:
       operationId: listMyPermits
@@ -1946,6 +1966,96 @@ paths:
         "401": { description: unauth }
         "403": { description: you do not hold that permission, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
+  /vessels/{id}/photo-drafts/{draftId}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: draftId, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: stageVesselPhotoDraft
+      summary: Stage one private message attachment (multipart, hand-mounted)
+      description: An immutable, uploader-bound draft. It never appears in vessel photos or sends notifications. Reuse its UUID when retrying the same file.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "JPEG, PNG or WebP; at most 20 MiB." }
+      responses:
+        "201": { description: ready, content: { application/json: { schema: { $ref: "#/components/schemas/VesselPhotoDraft" } } } }
+        "400": { description: invalid photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "409": { description: draft already consumed or file differs }
+        "410": { description: expired or cancelled }
+        "413": { description: file too large }
+        "415": { description: unsupported image }
+        "429": { description: too many unfinished uploads }
+    get:
+      operationId: getVesselPhotoDraft
+      summary: Read this uploader's private attachment state
+      responses:
+        "200": { description: draft state, content: { application/json: { schema: { $ref: "#/components/schemas/VesselPhotoDraft" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "410": { description: expired, cancelled or consumed }
+    delete:
+      operationId: discardVesselPhotoDraft
+      summary: Cancel an unpublished attachment without deleting a published photo
+      responses:
+        "204": { description: discarded or already absent; published photos are unchanged }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: vessel not found }
+  /admin/vessels/{id}/photo-drafts/{draftId}:
+    parameters:
+      - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+      - { in: path, name: draftId, required: true, schema: { type: string, format: uuid } }
+    put:
+      operationId: stageAdminVesselPhotoDraft
+      summary: Stage one private message attachment (multipart, hand-mounted)
+      description: An immutable, uploader-bound draft. It never appears in vessel photos or sends notifications. Reuse its UUID when retrying the same file.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "JPEG, PNG or WebP; at most 20 MiB." }
+      responses:
+        "201": { description: ready, content: { application/json: { schema: { $ref: "#/components/schemas/VesselPhotoDraft" } } } }
+        "400": { description: invalid photo, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "409": { description: draft already consumed or file differs }
+        "410": { description: expired or cancelled }
+        "413": { description: file too large }
+        "415": { description: unsupported image }
+        "429": { description: too many unfinished uploads }
+    get:
+      operationId: getAdminVesselPhotoDraft
+      summary: Read this uploader's private attachment state
+      responses:
+        "200": { description: draft state, content: { application/json: { schema: { $ref: "#/components/schemas/VesselPhotoDraft" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "410": { description: expired, cancelled or consumed }
+    delete:
+      operationId: discardAdminVesselPhotoDraft
+      summary: Cancel an unpublished attachment without deleting a published photo
+      responses:
+        "204": { description: discarded or already absent; published photos are unchanged }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: vessel not found }
   /vessels/{id}/messages:
     get:
       operationId: getVesselThread
@@ -3040,6 +3150,14 @@ components:
         removedAt: { type: string, format: date-time, nullable: true, description: "set when the owner removed the vessel" }
         ownerMemberId: { type: string, format: uuid, nullable: true, description: "the owner's membership at this municipality" }
         insurance: { $ref: "#/components/schemas/InsurancePolicy", nullable: true, description: "the linked policy; the detail read only" }
+    VesselPermitRecord:
+      type: object
+      required: [key, createdAt, record, paymentState]
+      properties:
+        key: { type: string, format: uuid, description: "The actual permit or ungranted application ID." }
+        createdAt: { type: string, format: date-time }
+        record: { $ref: "#/components/schemas/PermitView" }
+        paymentState: { type: string, enum: [unbilled, open, paid, refunded, void], description: "The existing ledger's status for the record's charges." }
     VesselPhoto:
       type: object
       required: [id, vesselId, source, sharedWithOwner, caption, width, height, sizeBytes, createdAt, isHero]
@@ -3056,22 +3174,34 @@ components:
         isHero: { type: boolean, description: "the owner's profile photo of the vessel" }
         municipalityName: { type: string, nullable: true, description: "set on a harbormaster photo" }
         uploadedByName: { type: string, nullable: true, description: "harbormaster reads only" }
+    VesselPhotoDraft:
+      type: object
+      required: [id, status, expiresAt]
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [processing, ready] }
+        expiresAt: { type: string, format: date-time }
     VesselMessageInput:
       type: object
       properties:
         body: { type: string, maxLength: 5000, description: "may be empty when photos are attached" }
+        photoDraftIds: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "Ready private drafts belonging to this uploader, vessel, municipality and owner/staff context. Together with photoIds, at most ten photos." }
         photoIds: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "the owner's own photos of this vessel, uploaded first" }
     AdminVesselMessageInput:
       type: object
       properties:
         body: { type: string, maxLength: 5000, description: "may be empty when photos are attached" }
+        photoDraftIds: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "Ready private drafts belonging to this uploader, vessel, municipality and owner/staff context. Together with photoIds, at most ten photos." }
         photoIds: { type: array, maxItems: 10, items: { type: string, format: uuid }, description: "this municipality's photos of this vessel, uploaded first (shared=false); they become shared with the owner" }
         asksReply: { type: boolean, description: "ask the owner to reply: the bell item stays until they do" }
+        notifyEmail: { type: boolean, description: "Email the owner as well as saving in the app. Omitted preserves the existing email notification behavior. An explicit true requires email availability." }
     VesselMessage:
       type: object
       required: [id, authorRole, authorName, body, asksReply, createdAt, unread, photos]
       description: "One entry of a vessel conversation. Photo images: /api/v1/vessels/{vesselId}/photos/{id}/image (owner) or /api/v1/admin/vessels/{vesselId}/photos/{id}/image (admin), with ?size=thumb."
       properties:
+        emailRequested: { type: boolean, nullable: true, description: "Recorded email choice. Absent or null for historical messages without evidence." }
+        emailStatus: { type: string, nullable: true, enum: [pending, sent, failed, unavailable], description: "sent means the provider accepted the email. It does not establish delivery." }
         id: { type: string, format: uuid }
         authorRole: { type: string, enum: [staff, owner, system] }
         authorUserId: { type: string, format: uuid, nullable: true, description: "the author's membership here" }
@@ -3085,6 +3215,7 @@ components:
       type: object
       required: [vesselId, vesselName, ownerName, awaitingOwner, canSend, messages]
       properties:
+        emailAvailable: { type: boolean, description: "The vessel service can send an owner email. SMS is not supported by this conversation API." }
         id: { type: string, format: uuid, nullable: true, description: "null until the first message" }
         vesselId: { type: string, format: uuid }
         vesselName: { type: string }
@@ -3107,7 +3238,7 @@ components:
         photos: { type: array, items: { $ref: "#/components/schemas/VesselPhoto" }, description: "kind=photos: the photos added outside a message (admin: private ones have sharedWithOwner false)" }
         photosSource: { type: string, enum: [owner, harbormaster], description: "kind=photos" }
         uploadedBy: { type: string, description: "kind=photos: the uploader (admin view)" }
-        event: { type: string, enum: [applied, granted, renewed, revoked, expired], description: "kind=application|permit" }
+        event: { type: string, enum: [applied, granted, renewed, revoked, expired, withdrawn, rejected, waitlisted, offered, awaiting_applicant, under_review, proposed, approved], description: "kind=application|permit" }
         title: { type: string, description: "kind=application|permit: the sentence" }
         link: { type: string, description: "kind=application|permit: the viewer's own record URL" }
         applicationId: { type: string, format: uuid }

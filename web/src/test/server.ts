@@ -103,6 +103,8 @@ export const handlers = [
   ),
   http.get(`${API}/admin/activity/counts`, () => HttpResponse.json({ counts: {} })),
   // The vessel page reads the vessel's conversation and timeline and marks the thread read.
+  http.get(`${API}/vessel-types`, () => HttpResponse.json([])),
+  http.get(`${API}/admin/users/:id/profile`, () => HttpResponse.json({ fields: [], values: {} })),
   // An empty thread the viewer may write in by default; the vessel tests register their own.
   ...(["vessels", "admin/vessels"] as const).flatMap((base) => [
     http.get(`${API}/${base}/:id/messages`, ({ params }) =>
@@ -112,6 +114,7 @@ export const handlers = [
       }),
     ),
     http.get(`${API}/${base}/:id/timeline`, () => HttpResponse.json([])),
+    http.get(`${API}/${base}/:id/records`, () => HttpResponse.json([])),
     http.post(`${API}/${base}/:id/messages/read`, () => new HttpResponse(null, { status: 204 })),
   ]),
   // The inboxes and the unread counts behind the Messages menu items. Empty by default.

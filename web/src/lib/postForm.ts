@@ -1,3 +1,4 @@
+import { uploadForm, type UploadOptions } from "./uploadForm";
 import { csrfToken_, signalUnauthorized } from "../auth/csrf";
 
 export type PostFormResult = { ok: true; body: unknown; status: number } | { ok: false; message: string; status: number };
@@ -6,7 +7,8 @@ export type PostFormResult = { ok: true; body: unknown; status: number } | { ok:
  * postForm POSTs a multipart form to one of the hand-mounted routes (the openapi-fetch client
  * cannot model multipart). A refusal returns the server's message (convention #9).
  */
-export async function postForm(path: string, fd: FormData): Promise<PostFormResult> {
+export async function postForm(path: string, fd: FormData, options?: UploadOptions): Promise<PostFormResult> {
+  if (options) return uploadForm(path, fd, options);
   const failed: PostFormResult = {
     ok: false,
     message: "The upload did not go through. Check your connection and try again.",
