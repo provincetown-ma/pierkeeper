@@ -60,9 +60,10 @@ production access, credentials for real users, permission expansion, or publicat
 
 ## Integration order
 
-Migration 0096 belongs to #134; 0097 belongs to #10; this feature owns 0098.
-This isolated branch deliberately contains neither 0096 nor 0097 and has no placeholders.
-The migrator advances from 0095 directly to 0098 and rolls back directly to 0095 here.
-Integrate #134, then #10, then #36 before migrating a shared environment. A database already
-at 0098 will not automatically apply newly introduced lower-numbered migrations.
-Verify the combined migration chain before any separately authorized deployment.
+The combined integration of PRs #145, #146 and #147 contains the complete sequence:
+0096 vessel message email, 0097 identity login limits, 0098 public waitlists, and 0099 private photo drafts.
+All four up/down pairs must reach a shared database together. See
+[the integration review gate](process/feature-integration-145-146-147.md).
+The separate source branches retain their original migration gaps.
+A database already beyond a missing migration will not apply that lower version through normal `Up()`.
+Verify the live version and schema through a separately authorized read-only check before merging.

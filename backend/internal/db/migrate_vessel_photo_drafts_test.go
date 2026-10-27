@@ -13,7 +13,7 @@ func TestVesselPhotoDraftMigration(t *testing.T) {
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()
-	if err := m.Migrate(96); err != nil && err != migrate.ErrNoChange {
+	if err := m.Migrate(98); err != nil && err != migrate.ErrNoChange {
 		t.Fatal(err)
 	}
 	pool, err := pgxpool.New(ctx, dsn)
@@ -26,7 +26,7 @@ func TestVesselPhotoDraftMigration(t *testing.T) {
 	}
 	version, dirty, err := m.Version()
 	if err != nil || version != 99 || dirty {
-		t.Fatalf("standalone gap version=%d dirty=%v: %v", version, dirty, err)
+		t.Fatalf("integrated version=%d dirty=%v: %v", version, dirty, err)
 	}
 	var forced bool
 	if err := pool.QueryRow(ctx, "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE relname='vessel_photo_drafts'").Scan(&forced); err != nil || !forced {
@@ -44,12 +44,7 @@ func TestVesselPhotoDraftMigration(t *testing.T) {
  SELECT gen_random_uuid(),t.id,v.id,i.id,'owner' FROM t,v,i RETURNING id::text,vessel_id::text`).Scan(&draftID, &vesselID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Steps(-1); err == nil {
-		t.Fatal("down discarded an unpublished draft")
-	}
-	if err := m.Force(99); err != nil {
-		t.Fatal(err)
-	}
+	assertIntegrationRollbackGuard(t, pool, "0099_vessel_photo_drafts.down.sql", "unpublished photo drafts remain")
 	if _, err := pool.Exec(ctx, "UPDATE vessel_photo_drafts SET committed_at=now() WHERE id=$1", draftID); err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +52,7 @@ func TestVesselPhotoDraftMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	version, dirty, err = m.Version()
-	if err != nil || version != 96 || dirty {
+	if err != nil || version != 98 || dirty {
 		t.Fatalf("down version=%d dirty=%v: %v", version, dirty, err)
 	}
 	var count int

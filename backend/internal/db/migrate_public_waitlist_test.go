@@ -34,12 +34,12 @@ func TestPublicWaitlistMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Steps(1); err != nil {
+	if err := m.Migrate(98); err != nil {
 		t.Fatal(err)
 	}
-	// The source intentionally has no 0096/0097 here. One step reaches 0098.
+	// The integrated tree applies 0096 and 0097 before 0098.
 	if version, dirty, err := m.Version(); err != nil || dirty || version != 98 {
-		t.Fatalf("gap migration version=%d dirty=%v err=%v", version, dirty, err)
+		t.Fatalf("migration version=%d dirty=%v err=%v", version, dirty, err)
 	}
 	var count *int
 	var suppressed bool
@@ -57,8 +57,8 @@ func TestPublicWaitlistMigration(t *testing.T) {
 	if err := m.Steps(-1); err != nil {
 		t.Fatal(err)
 	}
-	if version, dirty, err := m.Version(); err != nil || dirty || version != 95 {
-		t.Fatalf("gap rollback version=%d dirty=%v err=%v", version, dirty, err)
+	if version, dirty, err := m.Version(); err != nil || dirty || version != 97 {
+		t.Fatalf("rollback version=%d dirty=%v err=%v", version, dirty, err)
 	}
 	if err := pool.QueryRow(ctx, `SELECT note FROM permit_applications WHERE id=$1`, appID).Scan(&note); err != nil || note != "preserve this" {
 		t.Fatal("down lost original data", err)

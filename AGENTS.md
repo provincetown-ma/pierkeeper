@@ -340,3 +340,4 @@ last column.
 | `docs/designs/<feature>/` | One design brief for each page or feature | — |
 | `docs/superpowers/` | Specs and plans | — |
 | `docs/prod-launch-checklist.md` | The checks before a release | — |
+| `docs/security/` | Security program draft, control assessment and incident procedure; adoption and evidence remain open | Security program |

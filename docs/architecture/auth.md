@@ -295,7 +295,7 @@ Only literal loopback HTTP targets with an explicit port and `/email` path are a
 Credentials, queries, fragments, hostnames, and redirects are refused. Invalid capture configuration stops startup.
 Capture uses the Postmark HTTP JSON contract and needs no provider credential. Existing recipient allowlists still apply.
 The environment setup owns the separate capture service. Application logs still omit message contents.
-Migration integration order: #134's 0096, then this issue's 0097, then #36's 0098.
+Migration integration order: #134's 0096, this issue's 0097, #36's 0098, then private photo drafts in 0099.
 Do not apply 0097 before the lower-numbered migration is integrated into the deployment source.
 Known gaps include historical log handling, verified infrastructure encryption, provider contracts,
 and evidence for staff and device controls.

@@ -78,6 +78,9 @@ func TestPublicWaitlistE2E(t *testing.T) {
 	if response.Header.Get("Cache-Control") != "no-store" {
 		t.Fatal("public data cacheable")
 	}
+	if response.Header.Get("Referrer-Policy") != "strict-origin" || response.Header.Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal("public waitlist lost the shared security headers")
+	}
 	body, _ := io.ReadAll(response.Body)
 	response.Body.Close()
 	var rows []map[string]any

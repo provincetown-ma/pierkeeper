@@ -25,7 +25,7 @@ func TestLoginLimitsMigration(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO identities (email,password_hash) VALUES ('login97@example.test','existing-hash')`); err != nil {
 		t.Fatal(err)
 	}
-	// Standalone, this branch has a gap after 0095. With #134 integrated, 0096 runs first.
+	// The complete integration applies 0096 before the login limits.
 	if err := m.Migrate(97); err != nil {
 		t.Fatal(err)
 	}
