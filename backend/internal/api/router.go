@@ -53,7 +53,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	}
 
 	r := chi.NewRouter()
-	r.Use(middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	r.Use(securityHeaders, middleware.RequestID, middleware.RealIP, middleware.Recoverer)
 	// Before anything else: one apex, one cookie jar. Runs ahead of CORS and tenancy so an
 	// alias host never gets far enough to mint a session that the canonical host cannot see.
 	r.Use(redirectToCanonicalHost(canonicalHost, canonicalAliases))

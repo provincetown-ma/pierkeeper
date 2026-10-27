@@ -146,10 +146,10 @@ slice adds its checklist entries there in the same change (convention #12 applie
   creating the webhook, or Postmark cannot verify the endpoint.
   **`EMAIL_ALLOWLIST` must stay set on staging** (see the allowlist under Auth → Email):
   staging is reachable by anyone and its anonymous apply form emails whatever address a
-  visitor types. Anything off the list is logged in full instead of sent, so claim/reset
-  links for other addresses still appear in the staging deploy logs (`railway logs` /
-  dashboard, environment staging) exactly as they did under LogMailer. Leaving
-  `POSTMARK_API_TOKEN` empty still falls back to LogMailer and remains a safe state.
+  visitor types. Anything off the list is not sent and records only a safe diagnostic.
+  Claim/reset links and message contents do not appear in deploy logs.
+  Use approved recipient addresses for deployed tests and synthetic in-memory capture for automated tests.
+  An empty `POSTMARK_API_TOKEN` disables delivery; it does not expose links through `LogMailer`.
 - **DB access:** no public port in either environment. The staging TCP proxy
   (`altaria.proxy.rlwy.net:32689`) was removed on 2026-10-25, because it made the
   superuser password usable from the internet. Use

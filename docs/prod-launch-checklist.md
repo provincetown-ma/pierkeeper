@@ -18,8 +18,34 @@ sandbox must pass `--api-key <sandbox sk_test>` (or `stripe login` into the sand
 Staging keeps two Stripe event destinations: v1 Connected-accounts payment/refund snapshots
 and Accounts v2 Your-account thin events. Their signing secrets are distinct. Staging: apex
 `https://web-staging-9cb1.up.railway.app`, tenant
-`https://provincetown-staging.harbormaster.boats`. Staging email lands in the service logs
-(LogMailer), never inboxes.
+`https://provincetown-staging.harbormaster.boats`. Staging email tests use the configured provider and approved recipients.
+Logs omit bodies, token links, and other message contents. Without a provider, delivery is disabled.
+
+## Security program — issue #10 remains open
+
+Use the [201 CMR 17.00 assessment](security/201-cmr-17-assessment.md) for the complete control matrix and completion conditions.
+The [written security program](security/wisp.md) and [incident procedure](security/incident-response.md) remain drafts until adoption.
+
+- [ ] Confirm the operator's legal role and actual covered information with management and counsel.
+- [ ] Adopt the program and name the responsible employee, backup, and incident contacts.
+- [ ] Resolve open technical gaps and retain operational evidence for each applicable control.
+- [ ] Verify provider contracts, encryption, staff training, devices, monitoring, and incident exercises.
+- [ ] After an authorized staging deployment, verify password rejection and security headers on the deployed commit.
+- [ ] Verify that rejected short passwords do not consume a reset token or create an account.
+- [ ] Check auth responses, token pages, redirects, and refusals for the documented cache and referrer headers.
+- [ ] Confirm document referrers contain only the origin, including after reset or verification returns to the map.
+- [ ] Confirm auth API responses retain `no-referrer` and sensitive pages retain `no-store`.
+- [ ] Apply migration 0097 through the normal release process; verify shared login limits and password-reset recovery on staging.
+- [ ] Integrate #134's migration 0096 before 0097, and #36's migration 0098 afterward. Do not deploy the standalone gap.
+- [ ] Keep `EMAIL_CAPTURE_ENDPOINT` unset on all deployed environments. Verify that production configuration rejects capture opt-ins.
+- [ ] Verify that five failed logins across different hosts trigger one 15-minute account lock.
+- [ ] Confirm that blocked requests do not extend the lock or grant a new session.
+- [ ] Verify that fallback and blocked mail logs contain no message contents or usable tokens.
+- [ ] Use approved test recipients for deployed email tests; confirm provider delivery before testing account recovery.
+- [ ] Review historical mail logs and their access, retention, and any exposed token lifetime.
+- [ ] Complete CI and the normal staging approval process before production promotion.
+
+These application fixes do not complete issue #10 or establish a compliance claim.
 
 ## A. Staging validation — slices 1+2 (GL registry, Connect, invoices) — BEFORE the next prod push
 
@@ -79,8 +105,8 @@ Human validation (Arel), on staging:
       Put that destination's secret in staging `STRIPE_V2_WEBHOOK_SECRET`. An unsigned POST
       returns 401; a delivered account event returns 200 and updates the Finances page.
 - [ ] **Invoices**: price a permit type → apply as a test boater → grant → invoice appears
-      on "My permits & applications" and at `/invoices/{id}`; the tracked invoice email is
-      in the staging logs with a working "View invoice" link.
+      on "My permits & applications" and at `/invoices/{id}`; the tracked invoice email reaches
+      an approved test recipient with a working "View invoice" link.
 - [ ] **Console Payments tab**: Invoices section lists it; create an ad-hoc invoice
       (New invoice → boater + GL-coded lines); record a check payment (invoice flips paid,
       lines stamped); void an open invoice; resend an email.

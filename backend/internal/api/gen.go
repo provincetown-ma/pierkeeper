@@ -22586,12 +22586,18 @@ func (response Register200JSONResponse) VisitRegisterResponse(w http.ResponseWri
 	return err
 }
 
-type Register400Response struct {
-}
+type Register400JSONResponse ErrorResponse
 
-func (response Register400Response) VisitRegisterResponse(w http.ResponseWriter) error {
+func (response Register400JSONResponse) VisitRegisterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type Register409Response struct {
@@ -22650,12 +22656,18 @@ func (response SetPassword204Response) VisitSetPasswordResponse(w http.ResponseW
 	return nil
 }
 
-type SetPassword400Response struct {
-}
+type SetPassword400JSONResponse ErrorResponse
 
-func (response SetPassword400Response) VisitSetPasswordResponse(w http.ResponseWriter) error {
+func (response SetPassword400JSONResponse) VisitSetPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type VerifyEmailRequestObject struct {

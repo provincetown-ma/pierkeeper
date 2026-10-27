@@ -51,8 +51,8 @@ Key mechanics (`backend/internal/auth`):
   later by setting a password via an emailed link. The same `set_password` token flow serves both
   claim and forgot-password; tokens are single-use, expiring, **identity-wide** (consumable at any
   host), and never issued for deactivated identities.
-- **Email** goes through a `Mailer` interface: `PostmarkMailer` in prod,
-  `LogMailer` (logs links) when `POSTMARK_API_TOKEN` is empty. **`AllowlistMailer`
+- **Email** goes through a `Mailer` interface: `PostmarkMailer` when configured,
+  `LogMailer` (records disabled delivery without content) when `POSTMARK_API_TOKEN` is empty. **`AllowlistMailer`
   (`internal/auth/allowlist.go`) wraps whichever one is chosen** and bounds who this
   deployment may email: **`EMAIL_ALLOWLIST`** is a comma-separated list of addresses
   (`dockmaster@town.example.gov`) or domains (`@harbormaster.boats`, or the bare domain).
@@ -61,10 +61,11 @@ Key mechanics (`backend/internal/auth`):
   `x@staging.harbormaster.boats`, and the lookalike `x@notharbormaster.boats` is rejected
   too (the leading `@` is what stops it). List a subdomain separately if you need it.
   **Empty ⇒ no restriction and no wrapper**, which is production's setting, so production
-  behavior is unchanged. A blocked message is **logged in full and reported as sent**
-  (`"", nil`) — every caller treats mail as best-effort, so returning an error would be
-  logged as a real failure, and the full log is how a tester reads a claim or reset link
-  for an address that is not on the list. **Any public non-production deployment MUST set
+  behavior is unchanged. A blocked message records only a safe diagnostic and returns
+  `"", nil`. Its contents, recipient, subject, and token links never enter the mail log.
+  Mail remains best-effort. Tests use an in-memory capture with synthetic data.
+  Deployed claim/reset tests use an approved recipient and the configured provider.
+  Do not retrieve tokens from service logs. **Any public non-production deployment MUST set
   it:** the anonymous apply form emails whatever address a visitor types, so an unguarded
   staging site lets a stranger send mail from our sending domain and spend the reputation
   the municipalities' real mail depends on. All transactional mail is
@@ -150,7 +151,7 @@ INSERT INTO identities (email, is_platform_admin, status)
 VALUES ('you@example.com', true, 'active');
 ```
 2. Visit `https://<apex>/reset`, request a link for that email, and set a password.
-   In dev (no Postmark) the link is printed to the server log (`harbor logs`).
+   Use a configured provider and an approved recipient. Logs do not contain the link.
 
 Once in, a super-admin creates a municipality's first **admin** (`POST /admin/users`
 with `tenantSlug` — this mints/links a global identity and an admin membership); that admin then
@@ -257,3 +258,47 @@ no workload identity token to a running service, so **the server is its own OIDC
   key store, the app role's rights), `api/oidc_federation_test.go` (end to end: a fake
   Anthropic reads the discovery document and JWKS over HTTP, verifies the token, mints an
   access token, and the SDK calls the API with it, once).
+
+## Security program and 201 CMR 17.00 (issue #10; open)
+
+The draft program is `docs/security/wisp.md`. The control review and open risks are in
+`docs/security/201-cmr-17-assessment.md`. The incident procedure is in
+`docs/security/incident-response.md`. Management must adopt the program, name responsible
+employees, and supply operational evidence. These documents do not establish compliance.
+Keep issue #10 open until its recorded completion conditions have evidence.
+
+`auth.Hash` enforces the API's 10-character minimum when creating or resetting passwords.
+It counts Unicode characters. Verification still accepts existing credentials.
+Registration and password reset return structured 400 errors for short passwords.
+The router sets `Referrer-Policy: strict-origin` and `X-Content-Type-Options: nosniff`.
+Origin-only referrers identify browser map requests without exposing paths or query tokens, including on same-origin requests.
+This policy also covers token pages, so client-side navigation back to the map keeps tiles working.
+Auth API responses retain `Referrer-Policy: no-referrer`.
+Auth API responses, `/set-password`, `/reset`, and `/verify-email` use `Cache-Control: no-store`,
+including early refusals and canonical redirects. Public asset caching still applies.
+These controls need deployment and staging validation before release.
+
+Migration `0097_identity_login_limits` stores failure counts and lock deadlines on each global identity.
+Five failed password attempts within 15 minutes lock that identity for 15 minutes.
+A transaction locks the identity row, so concurrent requests and different hosts share the limit.
+Blocked requests do not extend the lock. A successful login or verified password reset clears it.
+Login failures keep the generic 401 response. Unknown emails create no limit rows.
+These account limits do not replace controls for broad request floods or reset-email abuse.
+
+The company's designated employee owns its WISP. Municipal contacts have separate service responsibilities.
+Names remain unassigned. `LogMailer` and blocked `AllowlistMailer` messages log only a safe event.
+They omit recipients, subjects, bodies, token links, and attachment details.
+Tests capture synthetic mail in memory. Deployed email tests need a configured provider and an approved recipient.
+For local capture, set `EMAIL_CAPTURE_ENDPOINT=http://127.0.0.1:PORT/email` or the equivalent `[::1]` URL.
+It requires `ENVIRONMENT=development`, no `POSTMARK_API_TOKEN`, and no Railway deployment markers.
+Only literal loopback HTTP targets with an explicit port and `/email` path are accepted.
+Credentials, queries, fragments, hostnames, and redirects are refused. Invalid capture configuration stops startup.
+Capture uses the Postmark HTTP JSON contract and needs no provider credential. Existing recipient allowlists still apply.
+The environment setup owns the separate capture service. Application logs still omit message contents.
+Migration integration order: #134's 0096, then this issue's 0097, then #36's 0098.
+Do not apply 0097 before the lower-numbered migration is integrated into the deployment source.
+Known gaps include historical log handling, verified infrastructure encryption, provider contracts,
+and evidence for staff and device controls.
+Public-record disclosure policy is a separate review. This program does not select public
+waitlist fields or change their publication policy.
+

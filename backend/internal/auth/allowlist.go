@@ -7,8 +7,8 @@ import (
 )
 
 // AllowlistMailer wraps a Mailer and refuses to send to any address outside a configured
-// allowlist. A refused message is logged and reported as sent, because all transactional
-// mail here is best-effort and must never roll back the transaction that raised it.
+// allowlist. A refused message records only a safe diagnostic and returns no provider ID.
+// Mail remains best-effort and must never roll back the transaction that raised it.
 //
 // It exists for staging. That site is reachable by anyone, and its anonymous apply form
 // emails whatever address the visitor types, so an unguarded mailer there lets a stranger
@@ -73,9 +73,7 @@ func (m *AllowlistMailer) Allowed(to string) bool {
 
 func (m *AllowlistMailer) Send(ctx context.Context, msg Email) (string, error) {
 	if !m.Allowed(msg.To) {
-		// Log the whole message. On staging this is how a tester reads a claim or reset
-		// link for an address that is not on the list, exactly as LogMailer behaves.
-		log.Printf("[email] BLOCKED by allowlist: to=%s subject=%q\n%s", msg.To, msg.Subject, msg.TextBody)
+		log.Print("[email] blocked by allowlist; message content omitted")
 		return "", nil
 	}
 	return m.Inner.Send(ctx, msg)
