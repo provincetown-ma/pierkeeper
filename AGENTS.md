@@ -3536,7 +3536,7 @@ the Phase 1b HM reads; the Phase 2 configurator).
   document references, upload-in-progress protection and load retry. `TestAdminVesselCreateE2E` covers ownership, no permit/fee side effects,
   auth/CSRF, inactive/foreign customers and types, private insurance, documents, audit/feed, and cross-town detail access.
   `TestTenantVesselRegistrationsMigration` checks RLS on the table and security-invoker view, plus down/up.
-  `.github/workflows/vessel-registration.yml` runs these, vessel regressions and the complete backend gate on hosted PostGIS for staging pushes.
+  The main CI workflow (`ci.yml`) runs these with the complete backend suite on PostGIS (`vessel-registration.yml` was merged into it in b870bc6).
   No local app or database is needed. Migration down preserves vessels but drops the explicit town links;
   export registrations before a rollback if those links must be restored later.
 
