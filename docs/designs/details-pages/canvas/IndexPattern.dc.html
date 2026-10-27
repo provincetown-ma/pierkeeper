@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Index pages, the pattern</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #334155; background: #f8fafc; min-height: 800px; display: flex; flex-direction: column">
+
+<nav aria-label="Designs" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 16px; background: #1e293b; color: #cbd5e1; font-size: 14px; line-height: 20px">
+<a href="Main.dc.html" style="color: #ffffff; font-weight: 600; text-decoration: none">← Details pages</a>
+<span aria-hidden="true">/</span>
+<span>Index pages · the pattern</span>
+</nav>
+
+<main style="box-sizing: border-box; padding: 40px 24px 64px">
+<div style="max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 48px">
+
+<header style="display: flex; flex-direction: column; gap: 12px">
+<h1 style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; color: {{ brand }}">Index pages</h1>
+<p style="margin: 0; max-width: 800px; font-size: 16px; line-height: 24px; color: #334155">Every kind of Details page has an index: the list of every record of that kind. Staff use it to find a record, to see what needs action, and to act on many records at once. Each row opens its Details page. One component, IndexPage, draws every index.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px">
+<a href="IndexPage.dc.html" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid {{ brand }}; background: {{ brand }}; color: #ffffff; border-radius: 8px; padding: 8px 16px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none">People →</a>
+<a href="IndexVessels.dc.html" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none">Vessels →</a>
+<a href="IndexMoorings.dc.html" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none">Moorings →</a>
+<a href="IndexPlaces.dc.html" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none">Racks, slips and dock boxes →</a>
+<a href="IndexPermits.dc.html" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none">Permits and licenses →</a>
+<a href="IndexWaitlists.dc.html" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none">Waitlists →</a>
+<a href="IndexAreas.dc.html" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none">Mooring fields and areas →</a>
+</div>
+</header>
+
+<section aria-labelledby="ix-skel-h" style="display: flex; flex-direction: column; gap: 16px">
+<div>
+<h2 id="ix-skel-h" style="margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; color: #0f172a">The skeleton</h2>
+<p style="margin: 4px 0 0; max-width: 780px; font-size: 14px; line-height: 20px; color: #475569">The numbers match the rules on the right. The admin bar and side menu are the same as on every Management Panel page.</p>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px">
+
+<figure aria-label="Wireframe of an index page" style="margin: 0; flex: 1 1 560px; min-width: 0; box-sizing: border-box; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<div style="display: flex; align-items: center; gap: 6px"><span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">1</span><span style="display: block; width: 90px; height: 14px; border-radius: 4px; background: {{ brand }}; opacity: 0.85"></span><span style="display: block; width: 40px; height: 8px; border-radius: 4px; background: #cbd5e1"></span></div>
+<div style="display: flex; align-items: center; gap: 6px"><span style="display: block; width: 56px; height: 18px; border-radius: 6px; border: 1px solid #cbd5e1"></span><span style="display: block; width: 72px; height: 18px; border-radius: 6px; background: {{ brand }}"></span><span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">2</span></div>
+</div>
+<div style="display: flex; align-items: center; gap: 12px; border-bottom: 1px solid #e2e8f0; padding-bottom: 6px"><span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">3</span><span style="display: block; width: 44px; height: 8px; border-radius: 4px; background: {{ brand }}"></span><span style="display: block; width: 52px; height: 8px; border-radius: 4px; background: #cbd5e1"></span><span style="display: block; width: 48px; height: 8px; border-radius: 4px; background: #cbd5e1"></span><span style="display: block; width: 60px; height: 8px; border-radius: 4px; background: #cbd5e1"></span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px">
+<span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">4</span><span style="display: block; flex: 1 1 120px; height: 22px; border-radius: 6px; border: 1px solid #cbd5e1"></span>
+<span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">5</span><span style="display: block; width: 44px; height: 22px; border-radius: 6px; border: 1px solid #cbd5e1"></span><span style="display: block; width: 44px; height: 22px; border-radius: 6px; border: 1px solid #cbd5e1"></span>
+<span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">6</span><span style="display: inline-flex; border: 1px solid #e2e8f0; border-radius: 6px; overflow: hidden"><span style="display: block; width: 26px; height: 20px; background: {{ brand }}"></span><span style="display: block; width: 26px; height: 20px; background: #ffffff"></span></span>
+<span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">7</span><span style="display: block; width: 52px; height: 22px; border-radius: 6px; border: 1px solid #cbd5e1"></span>
+</div>
+<div style="display: flex; align-items: center; gap: 8px; background: #0f172a; border-radius: 8px; padding: 6px 8px"><span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: #ffffff; color: #0f172a; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">8</span><span style="font-size: 12px; line-height: 16px; color: #ffffff">2 selected</span><span style="flex: 1 1 auto"></span><span style="display: block; width: 48px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.4)"></span><span style="display: block; width: 40px; height: 16px; border-radius: 4px; border: 1px solid rgba(255,255,255,0.4)"></span></div>
+<div style="border: 1px solid #e2e8f0; border-radius: 8px; overflow: hidden">
+<div style="display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #f8fafc; border-bottom: 1px solid #e2e8f0"><span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">9</span><span style="display: block; width: 60px; height: 6px; border-radius: 3px; background: #94a3b8"></span><span style="display: block; width: 50px; height: 6px; border-radius: 3px; background: #cbd5e1"></span><span style="display: block; width: 50px; height: 6px; border-radius: 3px; background: #cbd5e1"></span><span style="display: block; width: 40px; height: 6px; border-radius: 3px; background: #cbd5e1"></span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #f1f5f9"><span style="display: block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #94a3b8"></span><span style="display: block; width: 80px; height: 8px; border-radius: 4px; background: {{ brand }}; opacity: 0.8"></span><span style="display: block; width: 50px; height: 8px; border-radius: 4px; background: #e2e8f0"></span><span style="display: block; width: 70px; height: 8px; border-radius: 4px; background: #e2e8f0"></span><span style="display: block; width: 40px; height: 12px; border-radius: 9999px; background: #dcfce7"></span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid #f1f5f9"><span style="display: block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #94a3b8"></span><span style="display: block; width: 70px; height: 8px; border-radius: 4px; background: {{ brand }}; opacity: 0.8"></span><span style="display: block; width: 60px; height: 8px; border-radius: 4px; background: #e2e8f0"></span><span style="display: block; width: 50px; height: 8px; border-radius: 4px; background: #e2e8f0"></span><span style="display: block; width: 52px; height: 12px; border-radius: 9999px; background: #fef3c7"></span></div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 8px 10px"><span style="display: block; width: 12px; height: 12px; border-radius: 3px; border: 1px solid #94a3b8"></span><span style="display: block; width: 90px; height: 8px; border-radius: 4px; background: {{ brand }}; opacity: 0.8"></span><span style="display: block; width: 44px; height: 8px; border-radius: 4px; background: #e2e8f0"></span><span style="display: block; width: 66px; height: 8px; border-radius: 4px; background: #e2e8f0"></span><span style="display: block; width: 40px; height: 12px; border-radius: 9999px; background: #dbeafe"></span></div>
+</div>
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px"><div style="display: flex; align-items: center; gap: 6px"><span style="flex: 0 0 20px; width: 20px; height: 20px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 700; text-align: center">10</span><span style="display: block; width: 90px; height: 8px; border-radius: 4px; background: #cbd5e1"></span></div><span style="display: block; width: 80px; height: 18px; border-radius: 6px; border: 1px solid #cbd5e1"></span></div>
+</figure>
+
+<ol style="margin: 0; padding: 0; list-style: none; flex: 1 1 360px; min-width: 0; display: flex; flex-direction: column; gap: 10px; font-size: 14px; line-height: 20px; color: #334155">
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">1</span><span><strong style="font-weight: 600; color: #0f172a">Title and count.</strong> The kind's name and how many there are in all.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">2</span><span><strong style="font-weight: 600; color: #0f172a">Actions.</strong> Export CSV, then the primary action: "+ Add a person", "+ Issue a permit", "Offer to the next person".</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">3</span><span><strong style="font-weight: 600; color: #0f172a">Saved views.</strong> Tabs with counts. The first tab is the default. Permits open on "Needs your action". Waitlists have one tab per waitlist.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">4</span><span><strong style="font-weight: 600; color: #0f172a">Search.</strong> Finds records by what staff know: names, numbers, email, phone, registration.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">5</span><span><strong style="font-weight: 600; color: #0f172a">Filters.</strong> One menu per field. A chosen filter shows on its button ("Residency: Resident"). Views, filters and sort live in the web address, so a list can be bookmarked and shared.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">6</span><span><strong style="font-weight: 600; color: #0f172a">List or Map.</strong> For moorings and areas. The map is HarborMap, showing the same records as the list.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">7</span><span><strong style="font-weight: 600; color: #0f172a">Columns.</strong> Staff choose and order the columns. The choice is saved for them, for that list only, like Arrange boxes on a Details page. The first column cannot be hidden.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">8</span><span><strong style="font-weight: 600; color: #0f172a">Act on many.</strong> Select rows, and a bar shows what you can do: Message (one group message), Export, and actions for the kind, such as Log inspections, Send invoices or Ask to renew.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">9</span><span><strong style="font-weight: 600; color: #0f172a">Rows.</strong> The first column opens the record's Details page. Other names link to their own pages. Status columns use the same pills as the Details pages.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">10</span><span><strong style="font-weight: 600; color: #0f172a">Pages of 25.</strong> "Showing 1–25 of 461". Sorted by the first column, except waitlists, which sort by place in line.</span></li>
+<li style="display: flex; gap: 10px"><span style="flex: 0 0 24px; font-weight: 700; color: #0f172a; font-variant-numeric: tabular-nums">·</span><span><strong style="font-weight: 600; color: #0f172a">On a phone,</strong> each row becomes a card: name, kind, one line of facts and the status pill. Columns and Act on many are desktop only.</span></li>
+</ol>
+</div>
+</section>
+
+<section aria-labelledby="ix-all-h" style="display: flex; flex-direction: column; gap: 16px">
+<div>
+<h2 id="ix-all-h" style="margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; color: #0f172a">Every index page</h2>
+<p style="margin: 4px 0 0; max-width: 780px; font-size: 14px; line-height: 20px; color: #475569">One row per kind of Details page. Organizations are a tab of People, not an index of their own. Tackle has no index: it lives on its mooring. Invoices stay in Accounting.</p>
+</div>
+<div style="overflow-x: auto; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px">
+<table style="width: 100%; min-width: 1080px; border-collapse: collapse; font-size: 14px; line-height: 20px; color: #334155">
+<thead>
+<tr style="background: #f8fafc; text-align: left">
+<th scope="col" style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; width: 13%">Index</th>
+<th scope="col" style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Saved views (first is the default)</th>
+<th scope="col" style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Default columns</th>
+<th scope="col" style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Filters</th>
+<th scope="col" style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Sort</th>
+<th scope="col" style="padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Primary action</th>
+</tr>
+</thead>
+<tbody>
+<tr style="vertical-align: top"><th scope="row" style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: left; font-weight: 600"><a href="IndexPage.dc.html" style="color: {{ brand }}; text-decoration: none">People</a></th><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">All · Holders · Waiting · Balance due · No account · Organizations</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Name, Residency, Contact, Holds, Vessels, Balance, Account</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Kind, Residency, Holds, Account</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Name</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">+ Add a person</td></tr>
+<tr style="vertical-align: top"><th scope="row" style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: left; font-weight: 600"><a href="IndexVessels.dc.html" style="color: {{ brand }}; text-decoration: none">Vessels</a></th><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">All · On a location · Insurance needed · Removed</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Vessel, Owner, LOA, Registration, On, Insurance</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Type, Insurance, Location, Commercial</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Vessel name</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">+ Add a vessel</td></tr>
+<tr style="vertical-align: top"><th scope="row" style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: left; font-weight: 600"><a href="IndexMoorings.dc.html" style="color: {{ brand }}; text-decoration: none">Moorings</a></th><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">All · Assigned · Available · Inspection due · Off position</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Mooring, Holder, Vessel, Use class, Next inspection, Status</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Field, Use class, Status, Inspection</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Mooring number</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">+ Add a mooring · List or Map</td></tr>
+<tr style="vertical-align: top"><th scope="row" style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: left; font-weight: 600"><a href="IndexPlaces.dc.html" style="color: {{ brand }}; text-decoration: none">Racks, slips and dock boxes</a></th><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">All · one tab per type · Available</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Place, Type, Holder, Vessel, Term, Status</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Site, Type, Status</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Place code</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">+ Add a place</td></tr>
+<tr style="vertical-align: top"><th scope="row" style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: left; font-weight: 600"><a href="IndexPermits.dc.html" style="color: {{ brand }}; text-decoration: none">Permits and licenses</a></th><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Needs your action · Payment due · Active · Ending in 30 days · All</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Permit, Holder, Location, Vessel, Term, Stage, Payment</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Type, Stage, Season, Rate class</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Permit</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">+ Issue a permit</td></tr>
+<tr style="vertical-align: top"><th scope="row" style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9; text-align: left; font-weight: 600"><a href="IndexWaitlists.dc.html" style="color: {{ brand }}; text-decoration: none">Waitlists</a></th><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">One tab per waitlist · All</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">#, Person, Waiting since, Rate class, Vessel, This season, Offer</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Rate class, Renewed, Offer</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Place in line</td><td style="padding: 12px 16px; border-bottom: 1px solid #f1f5f9">Offer to the next person</td></tr>
+<tr style="vertical-align: top"><th scope="row" style="padding: 12px 16px; text-align: left; font-weight: 600"><a href="IndexAreas.dc.html" style="color: {{ brand }}; text-decoration: none">Mooring fields and areas</a></th><td style="padding: 12px 16px">All · Mooring fields · Restricted · Other</td><td style="padding: 12px 16px">Area, Kind, Moorings, Waiting, Rules</td><td style="padding: 12px 16px">Kind, Rules</td><td style="padding: 12px 16px">Area name</td><td style="padding: 12px 16px">+ Add an area · List or Map</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section aria-labelledby="ix-menu-h" style="display: flex; flex-direction: column; gap: 12px">
+<h2 id="ix-menu-h" style="margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; color: #0f172a">A Records group in the side menu</h2>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 32px">
+<div style="flex: 0 0 240px; box-sizing: border-box; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="padding: 4px 12px 6px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #1e3a8a">Work</span>
+<span style="padding: 4px 12px">Issue a permit · Sell · Live activity · Messages · Accounting</span>
+<span style="padding: 12px 12px 6px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #6d28d9">Records</span>
+<span style="padding: 4px 12px">People</span><span style="padding: 4px 12px">Vessels</span><span style="padding: 4px 12px">Moorings</span><span style="padding: 4px 12px">Racks, slips and dock boxes</span><span style="padding: 4px 12px">Permits and licenses</span><span style="padding: 4px 12px">Waitlists</span><span style="padding: 4px 12px">Mooring fields and areas</span>
+<span style="padding: 12px 12px 6px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #0f766e">Setup</span>
+<span style="padding: 4px 12px">Harbor settings · Finances · Permit types · Products · Location types · Vessel types · Applicant fields</span>
+</div>
+<ul style="margin: 0; padding-left: 20px; flex: 1 1 420px; min-width: 0; max-width: 760px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<li>Every index gets a link in a new <strong style="font-weight: 600; color: #0f172a">Records</strong> group, between Work and Setup. Each Details page highlights its index in the menu.</li>
+<li>Today's Users and Vessels links move into Records. Users becomes People.</li>
+<li>Permits and applications becomes Permits and licenses, with its count of records that need action. Waitlists get their own link instead of a tab.</li>
+<li>Moorings, racks, slips and dock boxes come out of Inventory. Inventory in Setup becomes Location types: the setup of each kind of place, not the places themselves.</li>
+<li>The Details page mockups still show today's menu. They change to this one.</li>
+</ul>
+</div>
+</section>
+
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"brand":{"editor":"color","default":"#0369a1","options":["#0369a1","#0ea5e9","#15803d","#0f172a"]},"$preview":{"width":1280,"height":2360}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return { brand: this.props.brand ?? '#0369a1' };
+  }
+}
+</script>
+</body>
+</html>

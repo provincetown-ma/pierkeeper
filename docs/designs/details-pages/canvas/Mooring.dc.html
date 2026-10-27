@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mooring page, harbormaster view</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #334155; background: #f8fafc; min-height: 800px; display: flex; flex-direction: column">
+
+<nav aria-label="Designs" style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 16px; background: #1e293b; color: #cbd5e1; font-size: 14px; line-height: 20px">
+<a href="Main.dc.html" style="color: #ffffff; font-weight: 600; text-decoration: none">← Details pages</a>
+<span aria-hidden="true">/</span>
+<span>Mooring page · clickable mockup</span>
+</nav>
+
+<sc-if value="{{ desktop }}" hint-placeholder-val="{{ true }}">
+<header style="position: relative; overflow: hidden; height: 56px; box-sizing: border-box; padding: 0 16px; display: flex; align-items: center; gap: 16px; background: linear-gradient(90deg, #17466b 0%, #185a80 50%, #1b698c 100%); color: #ffffff; box-shadow: 0 1px 0 rgba(10, 48, 73, 0.16), 0 2px 8px rgba(10, 48, 73, 0.06)">
+<svg aria-hidden="true" width="100%" height="56" viewBox="0 0 1200 56" preserveAspectRatio="none" style="position: absolute; left: 0; top: 0; pointer-events: none"><path d="M0 40 C 150 28, 300 52, 450 40 S 750 28, 900 40 S 1100 52, 1200 40" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" fill="none"></path><path d="M0 48 C 150 36, 300 60, 450 48 S 750 36, 900 48 S 1100 60, 1200 48" stroke="rgba(255,255,255,0.08)" stroke-width="1.5" fill="none"></path></svg>
+<div style="position: relative; display: flex; align-items: center; gap: 10px; min-width: 0">
+<span style="font-size: 16px; line-height: 24px; font-weight: 700; white-space: nowrap">Provincetown Harbor</span>
+<span style="font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #e0f2fe; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; padding: 2px 8px; white-space: nowrap">Management panel</span>
+</div>
+<div style="flex: 1 1 auto"></div>
+<a href="#" style="position: relative; display: inline-flex; align-items: center; background: #ffffff; color: #17466b; border-radius: 8px; padding: 6px 12px; font-size: 14px; line-height: 20px; font-weight: 600; text-decoration: none; white-space: nowrap">+ Issue a permit</a>
+<button type="button" aria-label="Action items, 2" style="position: relative; display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 0; background: none; color: #ffffff; cursor: pointer; padding: 0">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+<span style="position: absolute; top: 2px; right: 0; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9999px; background: #dc2626; color: #ffffff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">2</span>
+</button>
+<a href="#" style="position: relative; color: #e0f2fe; font-size: 14px; line-height: 20px; text-decoration: none; white-space: nowrap">← Exit admin</a>
+<a href="#" style="position: relative; color: #e0f2fe; font-size: 14px; line-height: 20px; text-decoration: none; white-space: nowrap">Sign out</a>
+</header>
+</sc-if>
+
+<sc-if value="{{ phone }}" hint-placeholder-val="{{ false }}">
+<header style="position: relative; overflow: hidden; height: 64px; box-sizing: border-box; padding: 0 12px; display: flex; align-items: center; gap: 8px; background: linear-gradient(90deg, #17466b 0%, #185a80 50%, #1b698c 100%); color: #ffffff">
+<button type="button" aria-label="Open menu" style="position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; background: none; color: #ffffff; cursor: pointer; padding: 0">
+<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16"></path><path d="M4 12h16"></path><path d="M4 17h16"></path></svg>
+</button>
+<div style="position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; flex: 1 1 auto">
+<span style="font-size: 15px; line-height: 20px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%">Provincetown Harbor</span>
+<span style="font-size: 10px; line-height: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #e0f2fe; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); border-radius: 6px; padding: 0 6px">Management panel</span>
+</div>
+<button type="button" aria-label="Action items, 2" style="position: relative; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; background: none; color: #ffffff; cursor: pointer; padding: 0">
+<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"></path><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"></path></svg>
+<span style="position: absolute; top: 4px; right: 2px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9999px; background: #dc2626; color: #ffffff; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">2</span>
+</button>
+<a href="#" style="position: relative; color: #e0f2fe; font-size: 14px; line-height: 20px; text-decoration: none; white-space: nowrap">← Exit admin</a>
+</header>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; align-items: stretch; flex: 1 1 auto">
+
+<sc-if value="{{ desktop }}" hint-placeholder-val="{{ true }}">
+<nav aria-label="Admin menu" style="flex: 1 1 240px; box-sizing: border-box; background: #ffffff; border-right: 1px solid #e5e7eb; padding: 16px 12px; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; align-items: center; gap: 8px; padding: 4px 12px 8px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #1e3a8a">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="13" rx="2"></rect><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+Work
+</div>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Issue a permit</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Sell</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Live activity</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Permits &amp; applications<span style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 9999px; background: #dc2626; color: #ffffff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">1</span></a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Messages<span style="min-width: 20px; height: 20px; padding: 0 6px; box-sizing: border-box; border-radius: 9999px; background: #dc2626; color: #ffffff; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center">1</span></a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Accounting</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Users</a>
+<a href="#" style="display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Vessels</a>
+<div style="display: flex; align-items: center; gap: 8px; padding: 20px 12px 8px; font-size: 11px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #0f766e">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 6h10"></path><path d="M18 6h2"></path><circle cx="16" cy="6" r="2"></circle><path d="M4 12h4"></path><path d="M12 12h8"></path><circle cx="10" cy="12" r="2"></circle><path d="M4 18h12"></path><circle cx="18" cy="18" r="2"></circle></svg>
+Setup
+</div>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Harbor settings</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Finances</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Permit types</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Products</a>
+<a href="#" aria-current="page" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #0f172a; font-weight: 600; background: #f1f5f9; text-decoration: none">Inventory</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Vessel types</a>
+<a href="#" style="display: flex; align-items: center; padding: 8px 12px; border-radius: 6px; font-size: 14px; line-height: 20px; color: #334155; text-decoration: none">Applicant fields</a>
+</nav>
+</sc-if>
+
+<main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: {{ pad }}">
+<div style="max-width: 1120px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px">
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<a href="#" style="font-size: 14px; line-height: 20px; color: #64748b; text-decoration: none">← Moorings in Field B</a>
+<sc-if value="{{ notArranging }}" hint-placeholder-val="{{ true }}">
+<button type="button" onClick="{{ toggleArrange }}" style="display: inline-flex; align-items: center; gap: 6px; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 4px 10px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="3" width="7" height="18" rx="1.5"></rect><rect x="14" y="3" width="7" height="8" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect></svg>Arrange boxes</button>
+</sc-if>
+</div>
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 12px 16px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="flex: 1 1 320px; min-width: 0">Drag a box by its name to move it. Your layout is saved for every mooring page, on any computer. Other kinds of pages keep their own layout.</span>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer">Reset to default</button>
+<button type="button" onClick="{{ toggleArrange }}" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid {{ brand }}; background: {{ brand }}; color: #ffffff; border-radius: 8px; padding: 8px 16px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer">Done</button>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ available }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 8px; padding: 12px 16px; font-size: 14px; line-height: 20px; color: #334155">
+<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 4px">
+<strong style="font-weight: 600; color: #0f172a">Available since Aug 30, 2026.</strong>
+<span>Robert Silva surrendered his permit. Offer M-114 to the next person on the Field B waiting list, or issue a permit at the counter.</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<button type="button" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid {{ brand }}; background: {{ brand }}; color: #ffffff; border-radius: 8px; padding: 8px 16px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; white-space: nowrap">Offer to the next person</button>
+<a href="#" style="display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none; white-space: nowrap">Issue a permit</a>
+</div>
+</div>
+</sc-if>
+
+<section aria-labelledby="mooring-name" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px; position: relative; outline: {{ boxOutline }}; outline-offset: 3px">
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}"><span style="position: absolute; top: -12px; left: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border-radius: 9999px; padding: 2px 10px; background: #334155; color: #ffffff; font-size: 12px; line-height: 20px; font-weight: 600"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>A0 · FactsBox · stays at the top</span></sc-if>
+
+<div style="flex: 0 0 260px; width: 260px; display: flex; flex-direction: column; gap: 8px">
+<div role="img" aria-label="Example image: buoy M-114, a white ball with a blue band" style="width: 260px; height: 156px; border-radius: 12px; overflow: hidden; background: #d6e4ee"><svg aria-hidden="true" width="260" height="156" viewBox="0 0 260 156" style="display: block"><defs><clipPath id="buoy-clip"><circle cx="118" cy="92" r="24"></circle></clipPath></defs><rect width="260" height="156" fill="#d6e4ee"></rect><path d="M0 52C40 48 80 50 120 47S200 44 260 48V58H0Z" fill="#8fa89f"></path><rect y="56" width="260" height="100" fill="#5b85a6"></rect><path d="M140 96C170 88 210 80 260 70" stroke="#e7d8b8" stroke-width="3" fill="none" stroke-linecap="round"></path><circle cx="118" cy="92" r="24" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"></circle><rect x="90" y="80" width="56" height="9" fill="#1d4ed8" clip-path="url(#buoy-clip)"></rect><text x="118" y="104" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">M-114</text><path d="M94 112Q118 120 142 112" stroke="#3f6a8c" stroke-width="2" fill="none"></path><path d="M10 130h30M70 140h24M160 128h28M210 142h30" stroke="#9cc0da" stroke-width="1.5" stroke-linecap="round"></path></svg></div>
+<button type="button" style="display: inline-flex; align-items: center; gap: 4px; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 2px 8px; font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; cursor: pointer; align-self: flex-start">
+<svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+Add photos</button>
+</div>
+<div style="flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px"><h1 id="mooring-name" style="margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; color: {{ brand }}; white-space: nowrap">Mooring M-114</h1><span style="font-size: 14px; line-height: 20px; color: #334155">Provincetown Harbor › Field B</span></div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Use class <strong style="font-weight: 400; color: #0f172a">Resident</strong> · Season <strong style="font-weight: 400; color: #0f172a">Apr 15 – Nov 15</strong> · Rated to <strong style="font-weight: 400; color: #0f172a">30 ft LOA</strong></p>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Position <strong style="font-weight: 400; color: #0f172a">42°02.874′ N, 070°11.012′ W</strong> · Depth <strong style="font-weight: 400; color: #0f172a">11 ft</strong> at MLLW</p>
+<sc-if value="{{ assigned }}" hint-placeholder-val="{{ true }}">
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Holder: <a href="Person.dc.html" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Maria Costa</a> · <a href="tel:+15085550142" aria-label="Call Maria Costa at (508) 555-0142" style="color: {{ brand }}; font-weight: 500; text-decoration: none">(508) 555-0142</a> · Vessel: <a href="https://claude.ai/artifact/DnoHXwabpuL61RdqwB6pf3" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Blue Heron</a>, 23 ft</p>
+</sc-if>
+<sc-if value="{{ available }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Holder: none · 41 people wait for a Field B mooring</p>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px">
+<sc-if value="{{ assigned }}" hint-placeholder-val="{{ true }}">
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #dbeafe; color: #1e40af">Assigned · permit M-114</span>
+</sc-if>
+<sc-if value="{{ available }}" hint-placeholder-val="{{ false }}">
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #dcfce7; color: #166534">Available</span>
+</sc-if>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Set · in service</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Inspection due Jun 1, 2027</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">On position · 4 ft off</span>
+</div>
+</div>
+<figure style="margin: 0; flex: {{ mapFlex }}; min-width: 0">
+<a href="#" aria-label="Open mooring M-114 on the harbor map" style="display: flex; flex-direction: column; gap: 6px; text-decoration: none">
+<span style="position: relative; display: block; height: 156px; border-radius: 12px; overflow: hidden; border: 1px solid #e5e7eb; background: #aad3df">
+<svg aria-hidden="true" width="100%" height="156" viewBox="0 0 260 156" preserveAspectRatio="xMidYMid slice" style="display: block">
+<rect width="260" height="156" fill="#aad3df"></rect>
+<path d="M18 18L242 12L250 142L12 148Z" fill="#16a34a" fill-opacity="0.06" stroke="#16a34a" stroke-width="1.2" stroke-dasharray="4 3"></path>
+<circle cx="62" cy="48" r="22" fill="#2563eb" fill-opacity="0.06" stroke="#94a3b8" stroke-width="0.8"></circle>
+<circle cx="62" cy="48" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<text x="68" y="40" font-size="9" fill="#334155">M-113</text>
+<circle cx="204" cy="44" r="24" fill="#2563eb" fill-opacity="0.06" stroke="#94a3b8" stroke-width="0.8"></circle>
+<circle cx="204" cy="44" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<text x="210" y="36" font-size="9" fill="#334155">M-115</text>
+<circle cx="200" cy="118" r="20" fill="#2563eb" fill-opacity="0.06" stroke="#94a3b8" stroke-width="0.8"></circle>
+<circle cx="200" cy="118" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<text x="206" y="112" font-size="9" fill="#334155">M-117</text>
+<circle cx="58" cy="118" r="22" fill="#2563eb" fill-opacity="0.06" stroke="#94a3b8" stroke-width="0.8"></circle>
+<circle cx="58" cy="118" r="3" fill="#2563eb" stroke="#ffffff" stroke-width="1"></circle>
+<text x="64" y="110" font-size="9" fill="#334155">M-121</text>
+<circle cx="130" cy="82" r="34" fill="{{ brand }}" fill-opacity="0.12" stroke="{{ brand }}" stroke-width="1.2" stroke-dasharray="3 2"></circle>
+<path d="M126 82h8M130 78v8" stroke="#0f172a" stroke-width="1"></path>
+<circle cx="132" cy="80" r="4" fill="{{ dotColor }}" stroke="#ffffff" stroke-width="1.5"></circle>
+<text x="138" y="76" font-size="11" font-weight="700" fill="#0f172a" stroke="#ffffff" stroke-width="3" paint-order="stroke">M-114</text>
+<path d="M190 146h40" stroke="#334155" stroke-width="1.5"></path>
+<path d="M190 143v6M230 143v6" stroke="#334155" stroke-width="1.5"></path>
+<text x="210" y="140" text-anchor="middle" font-size="9" fill="#334155">100 ft</text>
+</svg>
+<span style="position: absolute; left: 4px; bottom: 3px; padding: 0 4px; border-radius: 3px; background: rgba(255,255,255,0.85); color: #334155; font-size: 10px; line-height: 14px">© OpenStreetMap</span>
+</span>
+<span style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; font-size: 12px; line-height: 16px; color: #64748b">
+<span><strong style="font-weight: 400; color: #0f172a">Field B</strong> · swing circle and neighbours</span>
+<span style="font-weight: 500; color: {{ brand }}">Open map →</span>
+</span>
+</a>
+</figure>
+</section>
+
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 20px">
+
+<div style="flex: 1 1 280px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+<section aria-labelledby="facts-id" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; position: relative; outline: {{ boxOutline }}; outline-offset: 3px">
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Move the Mooring details box, now at A1" style="position: absolute; top: -12px; left: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9999px; padding: 2px 10px 2px 8px; background: #0f172a; color: #ffffff; font: inherit; font-size: 12px; line-height: 20px; font-weight: 600; cursor: grab"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="4" cy="2" r="1.2"></circle><circle cx="8" cy="2" r="1.2"></circle><circle cx="4" cy="6" r="1.2"></circle><circle cx="8" cy="6" r="1.2"></circle><circle cx="4" cy="10" r="1.2"></circle><circle cx="8" cy="10" r="1.2"></circle></svg>A1 · FieldsBox</button></sc-if>
+<h2 id="facts-id" style="margin: 0 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Mooring details</h2>
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; row-gap: 16px">
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Mooring number</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">M-114</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Field</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Field B</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Use class</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Resident</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Season</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Apr 15 – Nov 15</dd></div>
+<div style="grid-column: 1 / -1"><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Permitted position</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a; font-variant-numeric: tabular-nums">42°02.874′ N, 070°11.012′ W</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Depth at MLLW</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">11 ft</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Bottom</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Sand / mud</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Rated to</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">30 ft LOA<span style="display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: #64748b">5 ft draft · 12,000 lb</span></dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Max swing radius</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">86 ft<span style="display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: #64748b">Computed for 30 ft</span></dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Physical state</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Set · in service</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Transient use</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 400; color: #64748b">Unknown · <a href="#" aria-label="Add transient use for M-114" style="font-weight: 500; color: {{ brand }}; text-decoration: none">Add</a></dd></div>
+</dl>
+<a href="#" style="display: inline-block; margin-top: 16px; font-size: 14px; line-height: 20px; font-weight: 500; color: {{ brand }}; text-decoration: none">Show all 16 fields</a>
+<a href="#" aria-label="Edit mooring details" style="position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Edit</a></section>
+
+<section aria-labelledby="facts-tackle" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; position: relative; outline: {{ boxOutline }}; outline-offset: 3px">
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Move the Tackle box, now at A2" style="position: absolute; top: -12px; left: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9999px; padding: 2px 10px 2px 8px; background: #0f172a; color: #ffffff; font: inherit; font-size: 12px; line-height: 20px; font-weight: 600; cursor: grab"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="4" cy="2" r="1.2"></circle><circle cx="8" cy="2" r="1.2"></circle><circle cx="4" cy="6" r="1.2"></circle><circle cx="8" cy="6" r="1.2"></circle><circle cx="4" cy="10" r="1.2"></circle><circle cx="8" cy="10" r="1.2"></circle></svg>A2 · TackleBox</button></sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px">
+<h2 id="facts-tackle" style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Tackle</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 6px">
+<a href="#" style="display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 4px 10px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none; white-space: nowrap">Log inspection</a>
+<a href="#" aria-label="Edit tackle" style="display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 4px 10px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none">Edit</a>
+</div>
+</div>
+<figure style="margin: 0 0 16px; display: flex; flex-direction: column; gap: 6px">
+<div role="img" aria-label="Tackle schematic, not to scale: mushroom anchor in 11 feet of water at MLLW, heavy bottom chain, swivel, lighter top chain, buoy, and a pennant to the bow of Blue Heron" style="border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb">
+<svg aria-hidden="true" width="100%" viewBox="0 0 300 150" style="display: block">
+<rect width="300" height="150" fill="#f0f9ff"></rect>
+<rect y="22" width="300" height="108" fill="#e0f2fe"></rect>
+<path d="M0 22H300" stroke="#0369a1" stroke-width="1" stroke-dasharray="4 3"></path>
+<text x="6" y="18" font-size="10" fill="#075985">MHW</text>
+<path d="M0 40H300" stroke="#0369a1" stroke-width="1"></path>
+<text x="6" y="52" font-size="10" fill="#075985">MLLW</text>
+<path d="M0 126C60 120 120 132 180 124S260 126 300 122V150H0Z" fill="#e7dcc4" stroke="#c8b78f" stroke-width="1"></path>
+<path d="M44 40V126" stroke="#334155" stroke-width="1"></path>
+<path d="M40 40h8M40 126h8" stroke="#334155" stroke-width="1"></path>
+<rect x="50" y="76" width="34" height="16" rx="3" fill="#ffffff" stroke="#cbd5e1" stroke-width="1"></rect>
+<text x="67" y="88" text-anchor="middle" font-size="10" font-weight="700" fill="#0f172a">11 ft</text>
+<path d="M98 128a12 8 0 0 1 24 0Z" fill="#334155"></path>
+<path d="M122 126C140 126 160 124 172 116" stroke="#475569" stroke-width="3" fill="none" stroke-dasharray="4 2"></path>
+<circle cx="175" cy="112" r="3" fill="#ffffff" stroke="#475569" stroke-width="1.5"></circle>
+<path d="M177 109C186 92 192 66 196 46" stroke="#64748b" stroke-width="2" fill="none" stroke-dasharray="3 2"></path>
+<circle cx="197" cy="38" r="8" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.2"></circle>
+<rect x="189" y="35" width="16" height="3" fill="#1d4ed8"></rect>
+<path d="M205 36L232 30" stroke="#b45309" stroke-width="2"></path>
+<path d="M230 28H292L287 42H240Z" fill="#ffffff" stroke="#64748b" stroke-width="1.2"></path>
+<rect x="256" y="18" width="14" height="10" rx="1" fill="#ffffff" stroke="#64748b" stroke-width="1"></rect>
+<path d="M254 18h18" stroke="#1e3a5f" stroke-width="2"></path>
+</svg>
+</div>
+<figcaption style="font-size: 12px; line-height: 16px; color: #64748b">Not to scale. Depth at MHW 20.8 ft · scope 2.2 : 1 · {{ swingNote }}.</figcaption>
+</figure>
+<dl style="margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 20px; row-gap: 16px">
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Anchor</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Mushroom · 500 lb</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Buoy</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">18″ ball · white, blue band</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Bottom chain</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">1″ × 30 ft</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Top chain</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">5/8″ × 15 ft</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Pennant</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">3/4″ nylon × 16 ft</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Swivel</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">5/8″ · moused</dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Last inspected</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Jun 1, 2025<span style="display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: #64748b">Flyer's Mooring Service</span></dd></div>
+<div><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Next due</dt><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a">Jun 1, 2027</dd></div>
+<div style="grid-column: 1 / -1"><dt style="font-size: 12px; line-height: 16px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Owner</dt>
+<sc-if value="{{ assigned }}" hint-placeholder-val="{{ true }}"><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a"><a href="Person.dc.html" style="color: {{ brand }}; text-decoration: none">Maria Costa</a><span style="display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: #64748b">Bought from Robert Silva · recorded Sep 28, 2026</span></dd></sc-if>
+<sc-if value="{{ available }}" hint-placeholder-val="{{ false }}"><dd style="margin: 4px 0 0; font-size: 14px; line-height: 20px; font-weight: 500; color: #0f172a"><a href="#" style="color: {{ brand }}; text-decoration: none">Robert Silva</a><span style="display: block; font-size: 12px; line-height: 16px; font-weight: 400; color: #64748b">Left in place when he surrendered the permit, Aug 30, 2026</span></dd></sc-if>
+</div>
+</dl>
+</section>
+
+<section aria-labelledby="facts-people" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; position: relative; outline: {{ boxOutline }}; outline-offset: 3px">
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Move the Related people box, now at A3" style="position: absolute; top: -12px; left: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9999px; padding: 2px 10px 2px 8px; background: #0f172a; color: #ffffff; font: inherit; font-size: 12px; line-height: 20px; font-weight: 600; cursor: grab"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="4" cy="2" r="1.2"></circle><circle cx="8" cy="2" r="1.2"></circle><circle cx="4" cy="6" r="1.2"></circle><circle cx="8" cy="6" r="1.2"></circle><circle cx="4" cy="10" r="1.2"></circle><circle cx="8" cy="10" r="1.2"></circle></svg>A3 · RelatedPeopleBox</button></sc-if>
+<h2 id="facts-people" style="margin: 0 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Related people</h2>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+<sc-if value="{{ assigned }}" hint-placeholder-val="{{ true }}">
+<li style="display: flex; align-items: flex-start; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9">
+<span aria-hidden="true" style="flex: 0 0 36px; width: 36px; height: 36px; border-radius: 9999px; background: {{ brand }}; color: #ffffff; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">MC</span>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<a href="Person.dc.html" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Maria Costa</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Holder</span>
+</div>
+<a href="tel:+15085550142" aria-label="Call Maria Costa at (508) 555-0142" style="font-size: 14px; line-height: 20px; color: {{ brand }}; text-decoration: none">(508) 555-0142</a>
+<a href="mailto:maria.costa@example.com" style="font-size: 14px; line-height: 20px; color: {{ brand }}; text-decoration: none; overflow-wrap: anywhere">maria.costa@example.com</a>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Mooring permit M-114 · since Sep 28, 2026</span>
+</div>
+</li>
+</sc-if>
+<sc-if value="{{ available }}" hint-placeholder-val="{{ false }}">
+<li style="padding-bottom: 12px; border-bottom: 1px solid #f1f5f9; font-size: 14px; line-height: 20px; color: #64748b">No holder.</li>
+</sc-if>
+<li style="display: flex; align-items: flex-start; gap: 12px">
+<span aria-hidden="true" style="flex: 0 0 36px; width: 36px; height: 36px; border-radius: 8px; background: #e2e8f0; color: #334155; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600">FM</span>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<a href="#" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Flyer's Mooring Service</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Mooring service</span>
+</div>
+<a href="tel:+15085550123" aria-label="Call Flyer's Mooring Service at (508) 555-0123" style="font-size: 14px; line-height: 20px; color: {{ brand }}; text-decoration: none">(508) 555-0123</a>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Organization · set the tackle in 2019 · inspected it Jun 1, 2025</span>
+</div>
+</li>
+</ul>
+<a href="#" aria-label="Edit people" style="position: absolute; top: 16px; right: 16px; display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Edit</a></section>
+
+<section aria-labelledby="facts-vessels" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; position: relative; outline: {{ boxOutline }}; outline-offset: 3px">
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Move the Vessels box, now at A4" style="position: absolute; top: -12px; left: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9999px; padding: 2px 10px 2px 8px; background: #0f172a; color: #ffffff; font: inherit; font-size: 12px; line-height: 20px; font-weight: 600; cursor: grab"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="4" cy="2" r="1.2"></circle><circle cx="8" cy="2" r="1.2"></circle><circle cx="4" cy="6" r="1.2"></circle><circle cx="8" cy="6" r="1.2"></circle><circle cx="4" cy="10" r="1.2"></circle><circle cx="8" cy="10" r="1.2"></circle></svg>A4 · VesselsBox</button></sc-if>
+<h2 id="facts-vessels" style="margin: 0 0 16px; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Vessels</h2>
+<sc-if value="{{ assigned }}" hint-placeholder-val="{{ true }}">
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+<li style="display: flex; align-items: flex-start; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9">
+<span role="img" aria-label="Photo of Blue Heron" style="flex: 0 0 56px; width: 56px; height: 40px; border-radius: 8px; overflow: hidden; background: #dbeafe"><svg aria-hidden="true" width="56" height="40" viewBox="0 0 56 40" style="display: block"><rect width="56" height="40" fill="#dbeafe"></rect><rect y="25" width="56" height="15" fill="#7fb2d0"></rect><path d="M5 21H51L49 27Q48 29 46 29H16Q10 29 8 25Z" fill="#ffffff" stroke="#94a3b8" stroke-width="1"></path><rect x="23" y="11" width="12" height="10" rx="1" fill="#ffffff" stroke="#94a3b8" stroke-width="1"></rect><path d="M22 11h14" stroke="#1e3a5f" stroke-width="2"></path><path d="M5 21H51" stroke="#1e3a5f" stroke-width="1.5"></path></svg></span>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<a href="https://claude.ai/artifact/DnoHXwabpuL61RdqwB6pf3" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Blue Heron</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Primary</span>
+</div>
+<span style="font-size: 14px; line-height: 20px; color: #334155">2019 Sportsman 231 Heritage · 23 ft · draft 1.5 ft</span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Within the rating · on permit M-114 since Sep 28, 2026</span>
+</div>
+</li>
+<li style="display: flex; align-items: flex-start; gap: 12px">
+<span role="img" aria-label="Photo of Pip" style="flex: 0 0 56px; width: 56px; height: 40px; border-radius: 8px; overflow: hidden; background: #e2e8f0"><svg aria-hidden="true" width="56" height="40" viewBox="0 0 56 40" style="display: block"><rect width="56" height="40" fill="#e2e8f0"></rect><rect y="26" width="56" height="14" fill="#94a3b8"></rect><path d="M14 22H42L39 29H18Z" fill="#f8fafc" stroke="#64748b" stroke-width="1"></path><path d="M14 22H42" stroke="#9a3412" stroke-width="2"></path></svg></span>
+<div style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px">
+<a href="#" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Pip</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Tender</span>
+</div>
+<span style="font-size: 14px; line-height: 20px; color: #334155">Dinghy · 9 ft</span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Kept on the mooring while Blue Heron is out</span>
+</div>
+</li>
+</ul>
+</sc-if>
+<sc-if value="{{ available }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #64748b">No vessel is assigned.</p>
+</sc-if>
+</section>
+
+</div>
+
+<div style="flex: 2 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+
+<section aria-labelledby="facts-permits" style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 20px; position: relative; outline: {{ boxOutline }}; outline-offset: 3px">
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Move the Permits box, now at B1" style="position: absolute; top: -12px; left: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9999px; padding: 2px 10px 2px 8px; background: #0f172a; color: #ffffff; font: inherit; font-size: 12px; line-height: 20px; font-weight: 600; cursor: grab"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="4" cy="2" r="1.2"></circle><circle cx="8" cy="2" r="1.2"></circle><circle cx="4" cy="6" r="1.2"></circle><circle cx="8" cy="6" r="1.2"></circle><circle cx="4" cy="10" r="1.2"></circle><circle cx="8" cy="10" r="1.2"></circle></svg>B1 · PermitsBox</button></sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px">
+<h2 id="facts-permits" style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Permits</h2>
+<a href="#" aria-label="Issue a permit for M-114" style="display: inline-flex; align-items: center; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 4px 10px; font-size: 14px; line-height: 20px; font-weight: 500; text-decoration: none; white-space: nowrap">+ Issue a permit</a>
+</div>
+<ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px">
+<sc-if value="{{ assigned }}" hint-placeholder-val="{{ true }}">
+<li style="display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<a href="#" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Mooring permit · Maria Costa</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #dcfce7; color: #166534">Active</span>
+</div>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Sep 28, 2026 – Sep 27, 2027 · Paid</span>
+</li>
+</sc-if>
+<li style="display: flex; flex-direction: column; gap: 4px; padding-bottom: 12px; border-bottom: 1px solid #f1f5f9">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+<a href="#" style="font-size: 14px; line-height: 20px; font-weight: 600; color: {{ brand }}; text-decoration: none">Mooring permit · Robert Silva</a>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Surrendered</span>
+</div>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">Held M-114 from 2011 · surrendered Aug 30, 2026</span>
+</li>
+</ul>
+<p style="margin: 12px 0 0; font-size: 14px; line-height: 20px; color: #334155">41 people wait for a Field B mooring. <a href="#" style="font-weight: 500; color: {{ brand }}; text-decoration: none">Open the waiting list →</a></p>
+</section>
+
+<div style="position: relative; border-radius: 12px; outline: {{ boxOutline }}; outline-offset: 3px">
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Move the Message box, now at B2" style="position: absolute; top: -12px; left: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9999px; padding: 2px 10px 2px 8px; background: #0f172a; color: #ffffff; font: inherit; font-size: 12px; line-height: 20px; font-weight: 600; cursor: grab"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="4" cy="2" r="1.2"></circle><circle cx="8" cy="2" r="1.2"></circle><circle cx="4" cy="6" r="1.2"></circle><circle cx="8" cy="6" r="1.2"></circle><circle cx="4" cy="10" r="1.2"></circle><circle cx="8" cy="10" r="1.2"></circle></svg>B2 · MessageComposer</button></sc-if>
+<dc-import name="MessageComposer" recipient="{{ recipient }}" about="Mooring M-114" photos="{{ yes }}" ask-reply="{{ yes }}" brand="{{ brand }}" disabled-reason="{{ composerBlocked }}" hint-size="100%,270px"></dc-import>
+</div>
+
+<section aria-label="Logbook" style="position: relative; display: flex; flex-direction: column; gap: 16px; padding-top: {{ logbookPad }}; border-radius: 12px; outline: {{ boxOutline }}; outline-offset: 3px">
+<sc-if value="{{ arranging }}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Move the Logbook box, now at B3" style="position: absolute; top: -12px; left: 12px; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 9999px; padding: 2px 10px 2px 8px; background: #0f172a; color: #ffffff; font: inherit; font-size: 12px; line-height: 20px; font-weight: 600; cursor: grab"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><circle cx="4" cy="2" r="1.2"></circle><circle cx="8" cy="2" r="1.2"></circle><circle cx="4" cy="6" r="1.2"></circle><circle cx="8" cy="6" r="1.2"></circle><circle cx="4" cy="10" r="1.2"></circle><circle cx="8" cy="10" r="1.2"></circle></svg>B3 · Logbook</button></sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px">
+<h2 id="logbook" style="margin: 0; font-size: 18px; line-height: 28px; font-weight: 600; color: #1e293b">Logbook</h2>
+<div role="radiogroup" aria-label="Show in the logbook" style="display: inline-flex; flex-wrap: wrap; overflow: hidden; border: 1px solid #e5e7eb; border-radius: 8px; background: #ffffff">
+<button type="button" role="radio" aria-checked="{{ allChecked }}" onClick="{{ showAll }}" style="border: 0; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; background: {{ allBg }}; color: {{ allColor }}">All</button>
+<button type="button" role="radio" aria-checked="{{ inspChecked }}" onClick="{{ showInspections }}" style="border: 0; border-left: 1px solid #e5e7eb; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; background: {{ inspBg }}; color: {{ inspColor }}">Inspections<span style="margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.8">{{ inspCount }}</span></button>
+<button type="button" role="radio" aria-checked="{{ photosChecked }}" onClick="{{ showPhotos }}" style="border: 0; border-left: 1px solid #e5e7eb; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; background: {{ photosBg }}; color: {{ photosColor }}">Photos<span style="margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.8">{{ photoCount }}</span></button>
+<button type="button" role="radio" aria-checked="{{ msgChecked }}" onClick="{{ showMessages }}" style="border: 0; border-left: 1px solid #e5e7eb; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer; background: {{ msgBg }}; color: {{ msgColor }}">Messages<span style="margin-left: 6px; font-variant-numeric: tabular-nums; opacity: 0.8">{{ msgCount }}</span></button>
+</div>
+</div>
+<p style="margin: -8px 0 0; font-size: 12px; line-height: 16px; color: #64748b">Entries about M-114 and its tackle, and entries about its holders and vessels while they held it.</p>
+
+<div role="region" aria-labelledby="logbook" style="display: flex; flex-direction: column; gap: 20px">
+
+<sc-if value="{{ showOct22 }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="mday-1" style="display: flex; flex-direction: column; gap: 10px">
+<h3 id="mday-1" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Oct 22, 2026</h3>
+<sc-if value="{{ showMariaMsg }}" hint-placeholder-val="{{ true }}">
+<article style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Maria Costa</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Holder</span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">3:00 PM</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; border-radius: 9999px; padding: 1px 7px; border: 1px solid #cbd5e1; background: #ffffff; color: #475569; font-size: 12px; line-height: 16px; font-weight: 500"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg>SMS</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #fef3c7; color: #92400e">New</span>
+<span style="flex: 1 1 auto"></span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">About</span>
+<a href="https://claude.ai/artifact/DnoHXwabpuL61RdqwB6pf3" style="display: inline-flex; align-items: center; border-radius: 6px; padding: 1px 6px; border: 1px solid #e2e8f0; background: #f8fafc; color: {{ brand }}; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Blue Heron</a>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Thank you for the photos. I will come down tomorrow at 8 AM and pump it out.</p>
+</article>
+</sc-if>
+<article style="background: #f0f9ff; border: 1px solid #e0f2fe; border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Dana Reyes</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #e0f2fe; color: #075985">Harbormaster</span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">2:45 PM</span>
+<span style="display: inline-flex; align-items: center; gap: 4px; border-radius: 9999px; padding: 1px 7px; border: 1px solid #cbd5e1; background: #ffffff; color: #475569; font-size: 12px; line-height: 16px; font-weight: 500"><svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg>Email</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #fef3c7; color: #92400e">Asked for a reply</span>
+<span style="flex: 1 1 auto"></span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">About</span>
+<a href="https://claude.ai/artifact/DnoHXwabpuL61RdqwB6pf3" style="display: inline-flex; align-items: center; border-radius: 6px; padding: 1px 6px; border: 1px solid #e2e8f0; background: #f8fafc; color: {{ brand }}; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Blue Heron</a>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Your vessel is low in the water at the mooring. Please call the office or come down today.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<div role="img" aria-label="Photo: low in the water at the mooring" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #d6e4ee"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#d6e4ee"></rect><rect y="26" width="96" height="5" fill="#8fa89f"></rect><rect y="31" width="96" height="41" fill="#5b85a6"></rect><path d="M30 30h26v6H30z" fill="#1e40af"></path><path d="M32 36v6M54 36v6" stroke="#e2e8f0" stroke-width="1"></path><path d="M18 42h58l-6 8H24z" fill="#f8fafc"></path><rect y="46" width="96" height="26" fill="#5b85a6" opacity="0.9"></rect><path d="M8 56h14M40 60h18M70 54h16" stroke="#9cc0da" stroke-width="1.2" stroke-linecap="round"></path></svg></div>
+<div role="img" aria-label="Photo: stern, rain cover off" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #d6e4ee"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#d6e4ee"></rect><rect y="38" width="96" height="34" fill="#5b85a6"></rect><path d="M24 30h30l4 10H22z" fill="#cbd5e1"></path><path d="M10 40h76l-8 16H18z" fill="#f8fafc"></path><path d="M10 40h76" stroke="#475569" stroke-width="1"></path><path d="M58 36c6-4 14-4 20 0v4H58z" fill="#1e40af"></path><path d="M6 62h16M44 66h20M74 60h14" stroke="#9cc0da" stroke-width="1.2" stroke-linecap="round"></path></svg></div>
+</div>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">2 photos · shared with the owner</span>
+</article>
+</section>
+</sc-if>
+
+<sc-if value="{{ showOct21 }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="mday-2" style="display: flex; flex-direction: column; gap: 8px">
+<h3 id="mday-2" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Oct 21, 2026</h3>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">7:40 AM</span>
+<span>Dana Reyes checked the position: the buoy is 4 ft from the permitted position. No action.</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Position check</span>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ showOct17 }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="mday-3" style="display: flex; flex-direction: column; gap: 10px">
+<h3 id="mday-3" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Oct 17, 2026</h3>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">9:50 AM</span>
+<span>Dana Reyes added 2 photos.</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Not shared</span>
+<a href="https://claude.ai/artifact/DnoHXwabpuL61RdqwB6pf3" style="display: inline-flex; align-items: center; border-radius: 6px; padding: 1px 6px; border: 1px solid #e2e8f0; background: #f8fafc; color: {{ brand }}; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Blue Heron</a>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px; padding-left: 72px">
+<div role="img" aria-label="Photo: mooring pennant chafe, not shared" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #4f7799"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#4f7799"></rect><path d="M0 18h96M0 52h96M0 66h96" stroke="#6f97b8" stroke-width="1"></path><circle cx="34" cy="44" r="12" fill="#f8fafc"></circle><path d="M22 44a12 12 0 0 0 24 0z" fill="#f97316"></path><path d="M34 32c10-10 30-16 62-18" stroke="#e7d8b8" stroke-width="3" fill="none" stroke-linecap="round"></path><path d="M52 23l4 4M60 20l4 4" stroke="#92400e" stroke-width="1.5" stroke-linecap="round"></path></svg></div>
+<div role="img" aria-label="Photo: bow cleat, not shared" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #e7e5e4"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#e7e5e4"></rect><path d="M0 54L96 46V72H0z" fill="#d6d3d1"></path><rect x="30" y="34" width="36" height="6" rx="3" fill="#94a3b8"></rect><rect x="44" y="38" width="8" height="10" fill="#64748b"></rect><path d="M0 30c20 2 32 8 40 6s18-6 24-2 10 12 32 10" stroke="#c8a96e" stroke-width="3" fill="none" stroke-linecap="round"></path></svg></div>
+</div>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ showSep28 }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="mday-4" style="display: flex; flex-direction: column; gap: 8px">
+<h3 id="mday-4" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Sep 28, 2026</h3>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">2:24 PM</span>
+<span>Maria Costa recorded as owner of the tackle. Bought from Robert Silva.</span>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">2:22 PM</span>
+<a href="#" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Granted mooring permit M-114 to Maria Costa</a>
+<a href="Person.dc.html" style="display: inline-flex; align-items: center; border-radius: 6px; padding: 1px 6px; border: 1px solid #e2e8f0; background: #f8fafc; color: {{ brand }}; font-size: 12px; line-height: 16px; font-weight: 500; text-decoration: none">Maria Costa</a>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ showAug30 }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="mday-5" style="display: flex; flex-direction: column; gap: 8px">
+<h3 id="mday-5" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Aug 30, 2026</h3>
+<sc-if value="{{ available }}" hint-placeholder-val="{{ false }}">
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">10:06 AM</span>
+<span>M-114 is available.</span>
+</div>
+</sc-if>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">10:05 AM</span>
+<a href="#" style="color: {{ brand }}; font-weight: 500; text-decoration: none">Robert Silva surrendered mooring permit M-114</a>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ showJun25 }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="mday-6" style="display: flex; flex-direction: column; gap: 10px">
+<h3 id="mday-6" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">Jun 1, 2025</h3>
+<article style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Flyer's Mooring Service</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #f1f5f9; color: #334155">Inspection</span>
+<span style="font-size: 12px; line-height: 16px; color: #64748b">11:30 AM</span>
+<span style="display: inline-flex; align-items: center; border-radius: 9999px; padding: 2px 8px; font-size: 12px; line-height: 16px; font-weight: 500; background: #dcfce7; color: #166534">Passed</span>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #334155">Top chain replaced with 5/8″ × 15 ft. Pennant and swivel in good order. Next inspection due Jun 1, 2027.</p>
+<sc-if value="{{ showJunPhotos }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<div role="img" aria-label="Photo: new top chain on deck before setting" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #e7e5e4"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#e7e5e4"></rect><path d="M10 50C30 40 50 56 86 42" stroke="#475569" stroke-width="4" fill="none" stroke-dasharray="5 3" stroke-linecap="round"></path><circle cx="86" cy="42" r="4" fill="none" stroke="#475569" stroke-width="2"></circle></svg></div>
+<div role="img" aria-label="Photo: buoy M-114 after inspection" style="width: 96px; height: 72px; border-radius: 8px; overflow: hidden; border: 1px solid #e5e7eb; background: #5b85a6"><svg aria-hidden="true" width="96" height="72" viewBox="0 0 96 72" style="display: block"><rect width="96" height="72" fill="#5b85a6"></rect><circle cx="48" cy="38" r="14" fill="#f8fafc"></circle><rect x="34" y="32" width="28" height="5" fill="#1d4ed8"></rect><path d="M10 60h18M60 64h22" stroke="#9cc0da" stroke-width="1.2" stroke-linecap="round"></path></svg></div>
+</div>
+</sc-if>
+<a href="#" style="align-self: flex-start; font-size: 14px; line-height: 20px; font-weight: 500; color: {{ brand }}; text-decoration: none">Inspection report (PDF) →</a>
+</article>
+</section>
+</sc-if>
+
+<sc-if value="{{ showMay19 }}" hint-placeholder-val="{{ true }}">
+<section aria-labelledby="mday-7" style="display: flex; flex-direction: column; gap: 8px">
+<h3 id="mday-7" style="margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b">May 12, 2019</h3>
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; font-size: 14px; line-height: 20px; color: #334155">
+<span style="min-width: 64px; font-size: 12px; line-height: 16px; color: #64748b; font-variant-numeric: tabular-nums">9:00 AM</span>
+<span>Flyer's Mooring Service set the tackle: mushroom anchor, 500 lb, at 42°02.874′ N, 070°11.012′ W.</span>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ emptyFilter }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; font-size: 14px; line-height: 20px; color: #64748b">No messages about M-114 since it became available.</p>
+</sc-if>
+
+<button type="button" style="align-self: flex-start; display: inline-flex; align-items: center; min-height: 40px; box-sizing: border-box; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 8px 16px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer">Show earlier entries (2011–2019)</button>
+
+</div>
+</section>
+
+</div>
+
+</div>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"brand":{"editor":"color","default":"#0369a1","options":["#0369a1","#0ea5e9","#15803d","#0f172a"]},"phone":{"editor":"boolean","default":false},"arrange":{"editor":"boolean","default":false},"state":{"editor":"enum","options":["assigned","available"],"default":"assigned"},"filter":{"editor":"enum","options":["all","inspections","photos","messages"],"default":"all"},"$preview":{"width":1280,"height":2320}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const brand = this.props.brand ?? '#0369a1';
+    const phone = this.props.phone === true;
+    const available = this.props.state === 'available';
+    const assigned = !available;
+    const base = this.props.filter ?? 'all';
+    const s = this.state || {};
+    const filter = s.filter && s.base === base ? s.filter : base;
+    const pick = (f) => () => this.setState({ filter: f, base: base });
+    const arranging = s.arranging !== undefined ? s.arranging === true : this.props.arrange === true;
+    const isInsp = filter === 'inspections';
+    const isPhotos = filter === 'photos';
+    const isMsg = filter === 'messages';
+    const isAll = !isInsp && !isPhotos && !isMsg;
+    const on = (yes) => yes ? 'true' : 'false';
+    const bg = (yes) => yes ? brand : '#ffffff';
+    const fg = (yes) => yes ? '#ffffff' : '#475569';
+    return {
+      brand: brand,
+      phone: phone,
+      desktop: !phone,
+      assigned: assigned,
+      available: available,
+      mapFlex: phone ? '1 1 100%' : '0 0 260px',
+      pad: phone ? '16px' : '24px',
+      arranging: arranging,
+      notArranging: !arranging,
+      toggleArrange: () => this.setState({ arranging: !arranging }),
+      boxOutline: arranging ? '2px dashed #94a3b8' : '0 solid transparent',
+      logbookPad: arranging ? '20px' : '0',
+      yes: true,
+      dotColor: available ? '#22c55e' : '#2563eb',
+      recipient: available ? 'the holder' : 'Maria Costa',
+      swingNote: available ? 'swing 86 ft for a 30 ft vessel' : 'swing 79 ft with Blue Heron',
+      composerBlocked: available ? 'No one holds this mooring. To write to someone, open their page.' : '',
+      inspCount: available ? 1 : 2,
+      photoCount: available ? 2 : 6,
+      msgCount: available ? 0 : 2,
+      showAll: pick('all'),
+      showInspections: pick('inspections'),
+      showPhotos: pick('photos'),
+      showMessages: pick('messages'),
+      allChecked: on(isAll), allBg: bg(isAll), allColor: fg(isAll),
+      inspChecked: on(isInsp), inspBg: bg(isInsp), inspColor: fg(isInsp),
+      photosChecked: on(isPhotos), photosBg: bg(isPhotos), photosColor: fg(isPhotos),
+      msgChecked: on(isMsg), msgBg: bg(isMsg), msgColor: fg(isMsg),
+      showOct22: assigned && (isAll || isMsg || isPhotos),
+      showMariaMsg: isAll || isMsg,
+      showOct21: assigned && (isAll || isInsp),
+      showOct17: assigned && (isAll || isPhotos),
+      showSep28: assigned && isAll,
+      showAug30: isAll,
+      showJun25: isAll || isInsp || isPhotos,
+      showJunPhotos: isAll || isPhotos || isInsp,
+      showMay19: isAll,
+      emptyFilter: available && isMsg
+    };
+  }
+}
+</script>
+</body>
+</html>
