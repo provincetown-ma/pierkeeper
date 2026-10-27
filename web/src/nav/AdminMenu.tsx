@@ -32,7 +32,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
   const focusAfterMove = useRef<string | null>(null);
   const order = draft ?? saved;
   const layout = readMenuLayout(order, [...ADMIN_GROUPS.map((group) => ({
-    ...group, links: group.heading === "Cargo Hold" ? [...groups.flatMap((g) => g.links.filter((link) => link.menuKey)), ...group.links] : group.links,
+    ...group, links: group.heading === "Manifest" ? [...groups.flatMap((g) => g.links.filter((link) => link.menuKey)), ...group.links] : group.links,
   })), PLATFORM_GROUP], municipality);
   const editing = draft !== null;
   const dirty = JSON.stringify(order) !== JSON.stringify(saved);
@@ -205,7 +205,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
       onPointerUp={(event) => { dropAt(event.clientX, event.clientY); drag.current = null; setDragging(null); }}
       onPointerCancel={() => { if (drag.current) setDraft(drag.current.original); drag.current = null; setDragging(null); }}>
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
-      {(["Helm Station", "Cargo Hold", "Engine Room", "Platform"] as const).map((section) =>
+      {(["Helm Station", "Manifest", "Engine Room", "Platform"] as const).map((section) =>
         <span key={section} id={adminSectionDescription(section)} className="sr-only">{section} section</span>)}
       {visibleGroups.map((group, index) => <section key={group.heading} data-menu-section={group.heading} aria-label={group.heading}
         className={`mb-6 rounded-md ${dragging === SECTION_MARKERS[group.heading] ? "bg-sky-50 ring-2 ring-inset ring-sky-500" : ""} ${group.heading === "Platform" && index > 0 ? "border-t border-slate-200 pt-4" : ""}`}>

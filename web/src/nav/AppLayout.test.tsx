@@ -273,7 +273,7 @@ describe("personal admin menu", () => {
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    for (const section of ["Helm Station", "Cargo Hold", "Engine Room", "Platform"]) {
+    for (const section of ["Helm Station", "Manifest", "Engine Room", "Platform"]) {
       expect(within(menu).getByRole("heading", { name: section })).toBeInTheDocument();
       expect(within(menu).getByRole("button", { name: `Move ${section} section` })).toBeInTheDocument();
     }

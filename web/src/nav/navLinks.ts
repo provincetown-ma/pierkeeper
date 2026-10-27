@@ -33,7 +33,7 @@ export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account/insurance", label: "My insurance" },
 ];
 
-export type AdminSection = "Helm Station" | "Cargo Hold" | "Engine Room" | "Platform";
+export type AdminSection = "Helm Station" | "Manifest" | "Engine Room" | "Platform";
 export type AdminNavGroup = { heading: AdminSection; links: NavItem[] };
 
 export const ADMIN_GROUPS: AdminNavGroup[] = [
@@ -48,7 +48,7 @@ export const ADMIN_GROUPS: AdminNavGroup[] = [
     ],
   },
   {
-    heading: "Cargo Hold",
+    heading: "Manifest",
     links: [
       { to: "/admin/accounting", label: "Accounting" },
       { to: "/admin/users", label: "People" },

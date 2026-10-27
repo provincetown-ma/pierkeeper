@@ -48,27 +48,27 @@ async function menuReady() {
 describe("municipality inventory navigation", () => {
   it("matches every application default without changing the catalog", async () => {
     fixture(); mount(); const menu = await menuReady();
-    expect(within(menu).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Helm Station", "Cargo Hold", "Engine Room", "Platform"]);
+    expect(within(menu).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Helm Station", "Manifest", "Engine Room", "Platform"]);
     const labels = (name: string) => within(within(menu).getByRole("region", { name })).getAllByRole("link").map((link) => link.querySelector("span")?.textContent);
     expect(labels("Helm Station")).toEqual(["Logbook", "Issue a permit", "Sell a Product", "Review Applications", "Send Messages"]);
-    expect(labels("Cargo Hold")).toEqual(["Kayak racks", "Accounting", "People", "Vessels"]);
+    expect(labels("Manifest")).toEqual(["Kayak racks", "Accounting", "People", "Vessels"]);
     expect(labels("Engine Room")).toEqual(["Harbor settings", "Finances", "Configure Permits", "Manage Products", "Manage Inventory", "Set up Vessels", "Edit Applications"]);
     expect(labels("Platform")).toEqual(["Municipalities"]);
     expect(ADMIN_GROUPS[1].links.map((link) => link.label)).toEqual(["Accounting", "People", "Vessels"]);
   });
 
-  it("preserves a personally moved Cargo Hold section across reloads", async () => {
+  it("preserves a personally moved Manifest section across reloads", async () => {
     const prefs = fixture(); const first = mount(); const menu = await menuReady();
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    within(menu).getByRole("button", { name: "Move Cargo Hold section" }).focus();
+    within(menu).getByRole("button", { name: "Move Manifest section" }).focus();
     await first.user.keyboard("{End}");
-    expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Cargo Hold");
+    expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Manifest");
     await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0].indexOf("section:cargo")).toBeGreaterThan(prefs.writes[0].indexOf("section:platform"));
     first.unmount(); mount(); const restored = await menuReady();
-    expect(within(restored).getAllByRole("heading").at(-1)).toHaveTextContent("Cargo Hold");
-    expect(within(within(restored).getByRole("region", { name: "Cargo Hold" })).getByRole("link", { name: "Kayak racks" })).toBeInTheDocument();
+    expect(within(restored).getAllByRole("heading").at(-1)).toHaveTextContent("Manifest");
+    expect(within(within(restored).getByRole("region", { name: "Manifest" })).getByRole("link", { name: "Kayak racks" })).toBeInTheDocument();
   });
 
   it("persists tree placement through renames, additions, removals and a new session", async () => {
@@ -82,7 +82,7 @@ describe("municipality inventory navigation", () => {
     expect(await within(menu).findByRole("link", { name: "Beach storage" })).toHaveAttribute("href", `/admin/inventory-records/${FIRST}`);
     expect(within(within(menu).getByRole("region", { name: "Helm Station" })).getAllByRole("link")[0]).toHaveTextContent("Beach storage");
     await act(async () => { await api.POST("/admin/inventory", { body: { name: "Dock slips" } }); });
-    expect(await within(within(menu).getByRole("region", { name: "Cargo Hold" })).findByRole("link", { name: "Dock slips" })).toBeInTheDocument();
+    expect(await within(within(menu).getByRole("region", { name: "Manifest" })).findByRole("link", { name: "Dock slips" })).toBeInTheDocument();
     await act(async () => { await api.DELETE("/admin/inventory/nodes/{id}", { params: { path: { id: FIRST } } }); });
     await waitFor(() => expect(within(menu).queryByRole("link", { name: "Beach storage" })).toBeNull());
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
@@ -101,7 +101,7 @@ describe("municipality inventory navigation", () => {
     server.use(http.get("*/api/v1/tenant", () => HttpResponse.json({ ...defaultTenant, slug: "gloucester" })));
     const second = mount(); const menu = await menuReady();
     expect(within(menu).queryByRole("link", { name: "Kayak racks" })).toBeNull();
-    expect(within(within(menu).getByRole("region", { name: "Cargo Hold" })).getByRole("link", { name: "Marina slips" })).toBeInTheDocument();
+    expect(within(within(menu).getByRole("region", { name: "Manifest" })).getByRole("link", { name: "Marina slips" })).toBeInTheDocument();
     await second.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     within(menu).getByRole("button", { name: "Move Marina slips" }).focus(); await second.user.keyboard("{Home}");
     await second.user.click(within(menu).getByRole("button", { name: "Save order" }));

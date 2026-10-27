@@ -616,7 +616,7 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
     a phone) grouped **Helm Station** (Logbook first, Issue a permit, Sell a Product [requires `sales.record`],
     Review Applications [the combined queue/waitlist/permit destination], Send Messages [every admin reads conversations;
-    sending to groups requires `messages.send`]), **Cargo Hold** (one named record index per inventory tree,
+    sending to groups requires `messages.send`]), **Manifest** (one named record index per inventory tree,
     Accounting, People, Vessels), and **Engine Room** (Harbor settings, Finances, Configure Permits,
     Manage Products, Manage Inventory, Set up Vessels, Edit Applications), plus **Platform**
     (Municipalities) for a platform super-admin. The Management Panel chip and side menu identify the admin area.
@@ -652,22 +652,22 @@ This rule applies to new text. Do not rewrite old text only to change the style.
     `nav/AdminMenu.tsx` supports mouse and touch dragging, arrow keys, Home/End, Cancel, and Restore default.
     Arrange menu and the editing controls share a fixed footer. The links scroll above the footer.
     Save order stores the preference on the current global identity through `PUT /admin/navigation`.
-    Helm Station, Cargo Hold, Engine Room and Platform headings remain visible in saved layouts and during arrangement.
+    Helm Station, Manifest, Engine Room and Platform headings remain visible in saved layouts and during arrangement.
     Each heading has a drag handle that moves the entire section. Links can move within or between sections.
     Empty sections remain as drop targets. Arrow keys and Home/End move headings and links.
     `nav/adminMenuLayout.ts` reads and writes the layout. Section markers precede their links.
-    `section:work` and `section:setup` keep their stored identities after the heading renames; `section:cargo` is new.
+    `section:work` and `section:setup` keep their stored identities after the heading renames; `section:cargo` remains the stable marker for Manifest (formerly Cargo Hold).
     Migration 0095 raises the preference bound to 4096 entries for dynamic trees and four headings.
     The API accepts four-marker layouts, legacy three-marker layouts and legacy link-only orders.
     Existing customization retains placement; missing sections and destinations receive application defaults.
-    Helm Station uses navy briefcase icons; Engine Room uses teal sliders; Cargo Hold uses teal storage icons;
+    Helm Station uses navy briefcase icons; Engine Room uses teal sliders; Manifest uses teal list icons;
     Platform uses purple building icons and a divider. Moved links retain their original section description and icon.
     Saving changes only `identities.admin_navigation_order` for the current identity; it cannot alter application defaults.
     Empty restores defaults. `/auth/me` returns the layout, shared across sign-ins and municipalities.
     Tree entries use `inventory:<municipality slug>:<root UUID>`, preserving placement through tree name and slug edits.
     Only current municipality tree links render. Other municipalities' saved entries stay hidden and retain placement.
     Saving validates current tree roots inside `WithTenantTx`; foreign tree entries may only be retained from this identity's stored order.
-    Removed current trees disappear and are pruned on the next layout save. New trees appear in Cargo Hold by default.
+    Removed current trees disappear and are pruned on the next layout save. New trees appear in Manifest by default.
     `AdminSidebar` refreshes roots on route changes, window focus and successful inventory mutations through the shared API client.
     Failed root reads retain known links, explain the failure, and disable arrangement until a successful refresh.
     Manage Inventory remains in Engine Room, including when no trees exist. Existing permission filters and notification badges apply.
@@ -2974,7 +2974,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
 
 ## Inventory (built; migration 0079, `internal/inventory`, `web/src/inventory/`)
 
-**Cargo Hold record indexes (issue #133).** `/admin/inventory-records/:rootId` lists every unit in the selected tree,
+**Manifest record indexes (issue #133).** `/admin/inventory-records/:rootId` lists every unit in the selected tree,
 including nested and retired items, with its group path, availability and current holder/permit. Search matches paths,
 codes, names and holders. The page uses the existing admin tree endpoint, which enforces host tenancy and RLS.
 Each index highlights only its own menu entry. Management links open the existing tree editor, creation and import area.

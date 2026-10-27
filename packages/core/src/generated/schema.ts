@@ -3256,7 +3256,7 @@ export interface components {
             features: components["schemas"]["MeFeatures"];
         };
         AdminNavigation: {
-            /** @description Personal layout with section:work (Helm Station), section:cargo (Cargo Hold), section:setup (Engine Room), section:platform, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all four markers. Legacy three-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults. */
+            /** @description Personal layout with section:work (Helm Station), section:cargo (Manifest), section:setup (Engine Room), section:platform, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all four markers. Legacy three-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults. */
             order: string[];
         };
         Membership: {

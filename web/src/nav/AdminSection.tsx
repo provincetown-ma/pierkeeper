@@ -4,7 +4,7 @@ import type { AdminSection } from "./navLinks";
 const sectionColors: Record<AdminSection, string> = {
   "Helm Station": "text-blue-900",
   "Engine Room": "text-teal-700",
-  "Cargo Hold": "text-teal-700",
+  "Manifest": "text-teal-700",
   Platform: "text-violet-700",
 };
 
@@ -23,8 +23,8 @@ export function AdminSectionIcon({ section }: { section: AdminSection }) {
         <path d="M4 7h6m4 0h6M4 17h10m4 0h2" />
         <circle cx="12" cy="7" r="2" /><circle cx="16" cy="17" r="2" />
       </>}
-      {section === "Cargo Hold" && <>
-        <rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 4v5M15 4v5" />
+      {section === "Manifest" && <>
+        <rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h6" />
       </>}
       {section === "Platform" && <>
         <path d="m3 9 9-6 9 6H3Zm2 0v11m5-11v11m4-11v11m5-11v11M3 21h18" />

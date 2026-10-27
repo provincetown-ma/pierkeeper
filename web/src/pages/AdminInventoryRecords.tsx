@@ -7,7 +7,7 @@ import { PageShell } from "../ui/PageShell";
 import { pathLabel, pathTo, unitTitle } from "../inventory/tree";
 import { formatDay } from "../lib/format";
 
-// The Cargo Hold directory includes every unit, even in nested or retired groups.
+// The Manifest directory includes every unit, even in nested or retired groups.
 // The existing builder remains the single place for configuration and editing.
 export default function AdminInventoryRecords() {
   const { rootId = "" } = useParams();

@@ -2,7 +2,7 @@ import { ADMIN_GROUPS, PLATFORM_GROUP, inventoryMenuEntry, menuDestination, type
 
 export type MenuSection = { heading: AdminSection; destinations: string[] };
 export const SECTION_MARKERS: Record<AdminSection, string> = {
-  "Helm Station": "section:work", "Cargo Hold": "section:cargo", "Engine Room": "section:setup", Platform: "section:platform",
+  "Helm Station": "section:work", "Manifest": "section:cargo", "Engine Room": "section:setup", Platform: "section:platform",
 };
 const catalog = [...ADMIN_GROUPS, PLATFORM_GROUP];
 const staticSections = new Map(catalog.flatMap((group) =>
@@ -10,7 +10,7 @@ const staticSections = new Map(catalog.flatMap((group) =>
 const markerSections = new Map(Object.entries(SECTION_MARKERS).map(([section, marker]) => [marker, section as AdminSection]));
 export const knownMenuEntry = (value: string) => staticSections.has(value) || inventoryMenuEntry(value) || markerSections.has(value);
 
-export const originalSection = (entry: string): AdminSection | undefined => inventoryMenuEntry(entry) ? "Cargo Hold" : staticSections.get(entry);
+export const originalSection = (entry: string): AdminSection | undefined => inventoryMenuEntry(entry) ? "Manifest" : staticSections.get(entry);
 
 // Legacy flat orders retain each section's link order and the sections' first appearance.
 // Missing links append to their original section. Hidden links stay in the stored layout.
@@ -23,7 +23,7 @@ export function readMenuLayout(order: string[], groups: AdminNavGroup[] = catalo
     if (!found) {
       found = { heading, destinations: [] };
       const helm = result.findIndex((group) => group.heading === "Helm Station");
-      if (missing && heading === "Cargo Hold" && helm >= 0) result.splice(helm + 1, 0, found);
+      if (missing && heading === "Manifest" && helm >= 0) result.splice(helm + 1, 0, found);
       else result.push(found);
     }
     return found;

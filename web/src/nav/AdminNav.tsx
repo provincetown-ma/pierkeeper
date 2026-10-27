@@ -100,7 +100,7 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
 
   // The municipality's pages need a municipality; the apex has only the platform pages.
   const groups = [...(tenant ? ADMIN_GROUPS.map((group) => ({ ...group,
-    links: group.heading === "Cargo Hold" ? [...roots.map((root): NavItem => ({
+    links: group.heading === "Manifest" ? [...roots.map((root): NavItem => ({
       to: `/admin/inventory-records/${root.id}`, label: root.name, menuKey: inventoryMenuKey(tenant.slug, root.id),
     })), ...group.links] : group.links,
   })) : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP] : [])]
