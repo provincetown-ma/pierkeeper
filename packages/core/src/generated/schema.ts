@@ -2659,6 +2659,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/public/waitlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPublicWaitlists"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/public/waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPublicWaitlist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/applications/{id}/public-waitlist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["setPublicWaitlistDetails"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/waitlist": {
         parameters: {
             query?: never;
@@ -6091,6 +6139,40 @@ export interface components {
             bouncedAt?: string | null;
             events: components["schemas"]["EmailEventEntry"][];
         };
+        PublicWaitlistType: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+        };
+        /** @description Verified publication values. Never infer residence from a mailing address or split a full name. Replaces publication settings only. */
+        PublicWaitlistDetails: {
+            firstName?: string | null;
+            lastName?: string | null;
+            town?: string | null;
+            /** Format: double */
+            vesselWeightLb?: number | null;
+            /** @description Verified total rejected mooring offers. Null means historical total unknown. */
+            deferrals?: number | null;
+            /** @description Required explicit publication decision. Null is rejected. */
+            suppressed: boolean | null;
+            redactedFields: ("firstName" | "lastName" | "town" | "vesselLengthFt" | "vesselDraftFt" | "vesselWeightLb" | "waitlistedAt" | "deferrals")[];
+        };
+        PublicWaitlistEntry: {
+            position: number;
+            firstName: string | null;
+            lastName: string | null;
+            town: string | null;
+            /** Format: double */
+            vesselLengthFt: number | null;
+            /** Format: double */
+            vesselDraftFt: number | null;
+            /** Format: double */
+            vesselWeightLb: number | null;
+            /** @description UTC RFC3339 waitlist entry time */
+            waitlistedAt: string | null;
+            /** @description Rejected mooring offers only. Unknown totals remain null. */
+            deferrals: number | null;
+        };
         WaitlistEntry: {
             /** Format: uuid */
             id: string;
@@ -6348,7 +6430,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description account already exists for this municipality */
             409: {
@@ -6575,12 +6659,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description invalid or expired token */
+            /** @description invalid password or invalid or expired token */
             400: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -14316,6 +14402,102 @@ export interface operations {
             };
             /** @description not in an offered state */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listPublicWaitlists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Waitlists for the resolved municipality, including closed types with queued entries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicWaitlistType"][];
+                };
+            };
+            /** @description Public waitlists unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getPublicWaitlist: {
+        parameters: {
+            query: {
+                permitTypeId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Approved public fields only. Missing or redacted values are null. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicWaitlistEntry"][];
+                };
+            };
+            /** @description Public waitlist unavailable */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setPublicWaitlistDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublicWaitlistDetails"];
+            };
+        };
+        responses: {
+            /** @description Publication details saved. This does not enable rollout. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid publication details */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Application not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

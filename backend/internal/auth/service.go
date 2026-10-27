@@ -78,23 +78,49 @@ type AdminMembership struct {
 // LoginIdentity authenticates the global credential at ANY host. Returns the identity id.
 // Distinct errors (collapsed to 401 by handlers) keep it testable without enabling enumeration.
 func (s *Service) LoginIdentity(ctx context.Context, email, password string) (uuid.UUID, error) {
-	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, ErrInvalidCredentials
-	} else if err != nil {
-		return uuid.Nil, err
-	}
-	if i.Status != "active" {
-		return uuid.Nil, ErrDeactivated
-	}
-	ok, err := Verify(password, deref(i.PasswordHash))
+	var identityID uuid.UUID
+	denied := ErrInvalidCredentials
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		i, err := q.GetIdentityForLogin(ctx, strings.ToLower(email))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if i.Status != "active" {
+			denied = ErrDeactivated
+			return nil
+		}
+		// Sample after taking the row lock. Concurrent attempts must see committed state.
+		now := s.now()
+		attempts := loginAttempts{failures: i.FailedLoginAttempts, windowStart: i.LoginWindowStartedAt.Time, lockedUntil: i.LoginLockedUntil.Time}
+		if attempts.blocked(now) {
+			return nil
+		}
+		ok, err := Verify(password, deref(i.PasswordHash))
+		if err != nil {
+			return err
+		}
+		if ok {
+			identityID = i.ID
+			attempts = loginAttempts{}
+		} else {
+			attempts = attempts.failed(now)
+		}
+		return q.SetIdentityLoginAttempts(ctx, gen.SetIdentityLoginAttemptsParams{
+			ID: i.ID, FailedLoginAttempts: attempts.failures,
+			LoginWindowStartedAt: pgtype.Timestamptz{Time: attempts.windowStart, Valid: !attempts.windowStart.IsZero()},
+			LoginLockedUntil:     pgtype.Timestamptz{Time: attempts.lockedUntil, Valid: !attempts.lockedUntil.IsZero()},
+		})
+	})
 	if err != nil {
 		return uuid.Nil, err
 	}
-	if !ok {
-		return uuid.Nil, ErrInvalidCredentials
+	if identityID == uuid.Nil {
+		// Return denial after commit, so failed attempts never roll back their counter.
+		return uuid.Nil, denied
 	}
-	return i.ID, nil
+	return identityID, nil
 }
 
 // Register creates a tenant `user` membership with a password and emails a verification link.

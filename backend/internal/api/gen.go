@@ -1651,6 +1651,42 @@ func (e ProfileFieldInputType) Valid() bool {
 	}
 }
 
+// Defines values for PublicWaitlistDetailsRedactedFields.
+const (
+	Deferrals      PublicWaitlistDetailsRedactedFields = "deferrals"
+	FirstName      PublicWaitlistDetailsRedactedFields = "firstName"
+	LastName       PublicWaitlistDetailsRedactedFields = "lastName"
+	Town           PublicWaitlistDetailsRedactedFields = "town"
+	VesselDraftFt  PublicWaitlistDetailsRedactedFields = "vesselDraftFt"
+	VesselLengthFt PublicWaitlistDetailsRedactedFields = "vesselLengthFt"
+	VesselWeightLb PublicWaitlistDetailsRedactedFields = "vesselWeightLb"
+	WaitlistedAt   PublicWaitlistDetailsRedactedFields = "waitlistedAt"
+)
+
+// Valid indicates whether the value is a known member of the PublicWaitlistDetailsRedactedFields enum.
+func (e PublicWaitlistDetailsRedactedFields) Valid() bool {
+	switch e {
+	case Deferrals:
+		return true
+	case FirstName:
+		return true
+	case LastName:
+		return true
+	case Town:
+		return true
+	case VesselDraftFt:
+		return true
+	case VesselLengthFt:
+		return true
+	case VesselWeightLb:
+		return true
+	case WaitlistedAt:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PurchaseRequestSettlement.
 const (
 	PurchaseRequestSettlementAccount PurchaseRequestSettlement = "account"
@@ -5061,6 +5097,45 @@ type PublicInventoryRoot struct {
 	Slug string             `json:"slug"`
 }
 
+// PublicWaitlistDetails Verified publication values. Never infer residence from a mailing address or split a full name. Replaces publication settings only.
+type PublicWaitlistDetails struct {
+	// Deferrals Verified total rejected mooring offers. Null means historical total unknown.
+	Deferrals      *int                                  `json:"deferrals,omitempty"`
+	FirstName      *string                               `json:"firstName,omitempty"`
+	LastName       *string                               `json:"lastName,omitempty"`
+	RedactedFields []PublicWaitlistDetailsRedactedFields `json:"redactedFields"`
+
+	// Suppressed Required explicit publication decision. Null is rejected.
+	Suppressed     *bool    `json:"suppressed"`
+	Town           *string  `json:"town,omitempty"`
+	VesselWeightLb *float64 `json:"vesselWeightLb,omitempty"`
+}
+
+// PublicWaitlistDetailsRedactedFields defines model for PublicWaitlistDetails.RedactedFields.
+type PublicWaitlistDetailsRedactedFields string
+
+// PublicWaitlistEntry defines model for PublicWaitlistEntry.
+type PublicWaitlistEntry struct {
+	// Deferrals Rejected mooring offers only. Unknown totals remain null.
+	Deferrals      *int     `json:"deferrals"`
+	FirstName      *string  `json:"firstName"`
+	LastName       *string  `json:"lastName"`
+	Position       int      `json:"position"`
+	Town           *string  `json:"town"`
+	VesselDraftFt  *float64 `json:"vesselDraftFt"`
+	VesselLengthFt *float64 `json:"vesselLengthFt"`
+	VesselWeightLb *float64 `json:"vesselWeightLb"`
+
+	// WaitlistedAt UTC RFC3339 waitlist entry time
+	WaitlistedAt *string `json:"waitlistedAt"`
+}
+
+// PublicWaitlistType defines model for PublicWaitlistType.
+type PublicWaitlistType struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
 // PurchaseRequest defines model for PurchaseRequest.
 type PurchaseRequest struct {
 	// Email a guest's email, for the receipt (required when not signed in)
@@ -6086,6 +6161,11 @@ type SaveMyProfileJSONBody struct {
 	Values map[string]interface{} `json:"values"`
 }
 
+// GetPublicWaitlistParams defines parameters for GetPublicWaitlist.
+type GetPublicWaitlistParams struct {
+	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
+}
+
 // ApproveApplicationJSONRequestBody defines body for ApproveApplication for application/json ContentType.
 type ApproveApplicationJSONRequestBody = TransitionRequest
 
@@ -6097,6 +6177,9 @@ type PostAdminMessageJSONRequestBody = MessageRequest
 
 // ProposeApplicationJSONRequestBody defines body for ProposeApplication for application/json ContentType.
 type ProposeApplicationJSONRequestBody = ProposeRequest
+
+// SetPublicWaitlistDetailsJSONRequestBody defines body for SetPublicWaitlistDetails for application/json ContentType.
+type SetPublicWaitlistDetailsJSONRequestBody = PublicWaitlistDetails
 
 // RejectApplicationJSONRequestBody defines body for RejectApplication for application/json ContentType.
 type RejectApplicationJSONRequestBody = TransitionRequest
@@ -6394,6 +6477,9 @@ type ServerInterface interface {
 	// ProposeApplication Propose a different location for the applicant to accept (→ proposed)
 	// (POST /admin/applications/{id}/propose)
 	ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+
+	// (PUT /admin/applications/{id}/public-waitlist)
+	SetPublicWaitlistDetails(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// MarkApplicationReadAdmin This admin has read the record's messages up to now (clears their unread-message item)
 	// (POST /admin/applications/{id}/read)
 	MarkApplicationReadAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -6982,6 +7068,12 @@ type ServerInterface interface {
 	// GetPublicProfileFields The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(w http.ResponseWriter, r *http.Request)
+
+	// (GET /public/waitlist)
+	GetPublicWaitlist(w http.ResponseWriter, r *http.Request, params GetPublicWaitlistParams)
+
+	// (GET /public/waitlists)
+	ListPublicWaitlists(w http.ResponseWriter, r *http.Request)
 	// ListShopProducts The products a person may buy online (public; tenant required; sign-in optional)
 	// (GET /shop/products)
 	ListShopProducts(w http.ResponseWriter, r *http.Request)
@@ -7122,6 +7214,11 @@ func (_ Unimplemented) OfferApplication(w http.ResponseWriter, r *http.Request, 
 // ProposeApplication Propose a different location for the applicant to accept (→ proposed)
 // (POST /admin/applications/{id}/propose)
 func (_ Unimplemented) ProposeApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (PUT /admin/applications/{id}/public-waitlist)
+func (_ Unimplemented) SetPublicWaitlistDetails(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -8275,6 +8372,16 @@ func (_ Unimplemented) GetPublicProfileFields(w http.ResponseWriter, r *http.Req
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// (GET /public/waitlist)
+func (_ Unimplemented) GetPublicWaitlist(w http.ResponseWriter, r *http.Request, params GetPublicWaitlistParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// (GET /public/waitlists)
+func (_ Unimplemented) ListPublicWaitlists(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListShopProducts The products a person may buy online (public; tenant required; sign-in optional)
 // (GET /shop/products)
 func (_ Unimplemented) ListShopProducts(w http.ResponseWriter, r *http.Request) {
@@ -8959,6 +9066,32 @@ func (siw *ServerInterfaceWrapper) ProposeApplication(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ProposeApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPublicWaitlistDetails operation middleware
+func (siw *ServerInterfaceWrapper) SetPublicWaitlistDetails(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPublicWaitlistDetails(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13423,6 +13556,53 @@ func (siw *ServerInterfaceWrapper) GetPublicProfileFields(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// GetPublicWaitlist operation middleware
+func (siw *ServerInterfaceWrapper) GetPublicWaitlist(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPublicWaitlistParams
+
+	// ------------- Required query parameter "permitTypeId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "permitTypeId", r.URL.Query(), &params.PermitTypeId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "permitTypeId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permitTypeId", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPublicWaitlist(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListPublicWaitlists operation middleware
+func (siw *ServerInterfaceWrapper) ListPublicWaitlists(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListPublicWaitlists(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListShopProducts operation middleware
 func (siw *ServerInterfaceWrapper) ListShopProducts(w http.ResponseWriter, r *http.Request) {
 
@@ -14588,6 +14768,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/applications/{id}/decline-offer", wrapper.DeclineOffer)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/public/waitlists", wrapper.ListPublicWaitlists)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/public/waitlist", wrapper.GetPublicWaitlist)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/applications/{id}/public-waitlist", wrapper.SetPublicWaitlistDetails)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/waitlist", wrapper.GetWaitlist)
 	})
 	r.Group(func(r chi.Router) {
@@ -15318,6 +15507,45 @@ func (response ProposeApplication422JSONResponse) VisitProposeApplicationRespons
 	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type SetPublicWaitlistDetailsRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetPublicWaitlistDetailsJSONRequestBody
+}
+
+type SetPublicWaitlistDetailsResponseObject interface {
+	VisitSetPublicWaitlistDetailsResponse(w http.ResponseWriter) error
+}
+
+type SetPublicWaitlistDetails204Response struct {
+}
+
+func (response SetPublicWaitlistDetails204Response) VisitSetPublicWaitlistDetailsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetPublicWaitlistDetails400JSONResponse ErrorResponse
+
+func (response SetPublicWaitlistDetails400JSONResponse) VisitSetPublicWaitlistDetailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPublicWaitlistDetails404Response struct {
+}
+
+func (response SetPublicWaitlistDetails404Response) VisitSetPublicWaitlistDetailsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
 }
 
 type MarkApplicationReadAdminRequestObject struct {
@@ -22586,12 +22814,18 @@ func (response Register200JSONResponse) VisitRegisterResponse(w http.ResponseWri
 	return err
 }
 
-type Register400Response struct {
-}
+type Register400JSONResponse ErrorResponse
 
-func (response Register400Response) VisitRegisterResponse(w http.ResponseWriter) error {
+func (response Register400JSONResponse) VisitRegisterResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type Register409Response struct {
@@ -22650,12 +22884,18 @@ func (response SetPassword204Response) VisitSetPasswordResponse(w http.ResponseW
 	return nil
 }
 
-type SetPassword400Response struct {
-}
+type SetPassword400JSONResponse ErrorResponse
 
-func (response SetPassword400Response) VisitSetPasswordResponse(w http.ResponseWriter) error {
+func (response SetPassword400JSONResponse) VisitSetPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type VerifyEmailRequestObject struct {
@@ -24041,6 +24281,65 @@ func (response GetPublicProfileFields404Response) VisitGetPublicProfileFieldsRes
 	return nil
 }
 
+type GetPublicWaitlistRequestObject struct {
+	Params GetPublicWaitlistParams
+}
+
+type GetPublicWaitlistResponseObject interface {
+	VisitGetPublicWaitlistResponse(w http.ResponseWriter) error
+}
+
+type GetPublicWaitlist200JSONResponse []PublicWaitlistEntry
+
+func (response GetPublicWaitlist200JSONResponse) VisitGetPublicWaitlistResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPublicWaitlist404Response struct {
+}
+
+func (response GetPublicWaitlist404Response) VisitGetPublicWaitlistResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type ListPublicWaitlistsRequestObject struct {
+}
+
+type ListPublicWaitlistsResponseObject interface {
+	VisitListPublicWaitlistsResponse(w http.ResponseWriter) error
+}
+
+type ListPublicWaitlists200JSONResponse []PublicWaitlistType
+
+func (response ListPublicWaitlists200JSONResponse) VisitListPublicWaitlistsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListPublicWaitlists404Response struct {
+}
+
+func (response ListPublicWaitlists404Response) VisitListPublicWaitlistsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListShopProductsRequestObject struct {
 }
 
@@ -25000,6 +25299,9 @@ type StrictServerInterface interface {
 	// ProposeApplication Propose a different location for the applicant to accept (→ proposed)
 	// (POST /admin/applications/{id}/propose)
 	ProposeApplication(ctx context.Context, request ProposeApplicationRequestObject) (ProposeApplicationResponseObject, error)
+
+	// (PUT /admin/applications/{id}/public-waitlist)
+	SetPublicWaitlistDetails(ctx context.Context, request SetPublicWaitlistDetailsRequestObject) (SetPublicWaitlistDetailsResponseObject, error)
 	// MarkApplicationReadAdmin This admin has read the record's messages up to now (clears their unread-message item)
 	// (POST /admin/applications/{id}/read)
 	MarkApplicationReadAdmin(ctx context.Context, request MarkApplicationReadAdminRequestObject) (MarkApplicationReadAdminResponseObject, error)
@@ -25588,6 +25890,12 @@ type StrictServerInterface interface {
 	// GetPublicProfileFields The tenant's applicant profile-field defs (public; tenant required; auth optional)
 	// (GET /profile-fields)
 	GetPublicProfileFields(ctx context.Context, request GetPublicProfileFieldsRequestObject) (GetPublicProfileFieldsResponseObject, error)
+
+	// (GET /public/waitlist)
+	GetPublicWaitlist(ctx context.Context, request GetPublicWaitlistRequestObject) (GetPublicWaitlistResponseObject, error)
+
+	// (GET /public/waitlists)
+	ListPublicWaitlists(ctx context.Context, request ListPublicWaitlistsRequestObject) (ListPublicWaitlistsResponseObject, error)
 	// ListShopProducts The products a person may buy online (public; tenant required; sign-in optional)
 	// (GET /shop/products)
 	ListShopProducts(ctx context.Context, request ListShopProductsRequestObject) (ListShopProductsResponseObject, error)
@@ -26048,6 +26356,39 @@ func (sh *strictHandler) ProposeApplication(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ProposeApplicationResponseObject); ok {
 		if err := validResponse.VisitProposeApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPublicWaitlistDetails operation middleware
+func (sh *strictHandler) SetPublicWaitlistDetails(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetPublicWaitlistDetailsRequestObject
+
+	request.Id = id
+
+	var body SetPublicWaitlistDetailsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPublicWaitlistDetails(ctx, request.(SetPublicWaitlistDetailsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPublicWaitlistDetails")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPublicWaitlistDetailsResponseObject); ok {
+		if err := validResponse.VisitSetPublicWaitlistDetailsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -31561,6 +31902,56 @@ func (sh *strictHandler) GetPublicProfileFields(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetPublicProfileFieldsResponseObject); ok {
 		if err := validResponse.VisitGetPublicProfileFieldsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPublicWaitlist operation middleware
+func (sh *strictHandler) GetPublicWaitlist(w http.ResponseWriter, r *http.Request, params GetPublicWaitlistParams) {
+	var request GetPublicWaitlistRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetPublicWaitlist(ctx, request.(GetPublicWaitlistRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPublicWaitlist")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPublicWaitlistResponseObject); ok {
+		if err := validResponse.VisitGetPublicWaitlistResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListPublicWaitlists operation middleware
+func (sh *strictHandler) ListPublicWaitlists(w http.ResponseWriter, r *http.Request) {
+	var request ListPublicWaitlistsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListPublicWaitlists(ctx, request.(ListPublicWaitlistsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListPublicWaitlists")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListPublicWaitlistsResponseObject); ok {
+		if err := validResponse.VisitListPublicWaitlistsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

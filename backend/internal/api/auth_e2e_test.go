@@ -248,11 +248,91 @@ func obj(kv ...any) map[string]any {
 	return m
 }
 
+func TestAuthLoginLimitsAcrossHosts(t *testing.T) {
+	e := setupAPI(t)
+	c := e.client(t, "provincetown.localhost")
+	c.ensureCSRF()
+	const email = "host-limit@example.test"
+	r := c.post("/api/v1/auth/register", obj("email", email, "password", "validpassword12"))
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	for attempt := range 6 {
+		host := "provincetown.localhost"
+		if attempt%2 == 0 {
+			host = "harbor.app"
+		}
+		// A fresh cookie or a different municipal host cannot reset the identity's limit.
+		client := e.client(t, host)
+		client.ensureCSRF()
+		password := "wrong"
+		if attempt == 5 {
+			password = "validpassword12"
+		}
+		r = client.post("/api/v1/auth/login", obj("email", email, "password", password))
+		r.Body.Close()
+		if r.StatusCode != 401 {
+			t.Fatalf("attempt %d at %s: %d", attempt+1, host, r.StatusCode)
+		}
+		me := client.get("/api/v1/auth/me")
+		me.Body.Close()
+		if me.StatusCode != 401 {
+			t.Fatalf("denied attempt authenticated the client: %d", me.StatusCode)
+		}
+	}
+}
+
 func TestAuthMatrix(t *testing.T) {
 	e := setupAPI(t)
 	const ptown = "provincetown.localhost"
 	const glou = "gloucester.localhost"
 	const apex = "harbor.app"
+
+	t.Run("password_minimum_and_reset_token_preserved", func(t *testing.T) {
+		c := e.client(t, ptown)
+		c.ensureCSRF()
+		const email = "password-policy@ptown.test"
+		checkPasswordRefusal := func(r *http.Response) {
+			t.Helper()
+			defer r.Body.Close()
+			var body api.ErrorResponse
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if r.StatusCode != 400 || body.Field == nil || *body.Field != "password" || body.Message == "" {
+				t.Fatalf("password refusal: %d %+v", r.StatusCode, body)
+			}
+		}
+		for _, password := range []string{"", "123456789", "ééééééééé"} {
+			checkPasswordRefusal(c.post("/api/v1/auth/register", obj("email", email, "password", password)))
+		}
+		// Reusing the email succeeds only if the refusals created no account.
+		r := c.post("/api/v1/auth/register", obj("email", email, "password", "1234567890"))
+		r.Body.Close()
+		if r.StatusCode != 200 {
+			t.Fatalf("register at minimum: %d", r.StatusCode)
+		}
+		r = c.post("/api/v1/auth/request-password-reset", obj("email", email))
+		r.Body.Close()
+		if r.StatusCode != 204 {
+			t.Fatalf("request reset: %d", r.StatusCode)
+		}
+		token := e.mailer.token()
+		checkPasswordRefusal(c.post("/api/v1/auth/set-password", obj("token", token, "password", "short")))
+		// The same token remains valid after the password refusal.
+		r = c.post("/api/v1/auth/set-password", obj("token", token, "password", "éééééééééé"))
+		r.Body.Close()
+		if r.StatusCode != 204 {
+			t.Fatalf("reset at minimum with the same token: %d", r.StatusCode)
+		}
+		c.ensureCSRF() // Reset invalidates the previous session.
+		r = c.post("/api/v1/auth/login", obj("email", email, "password", "éééééééééé"))
+		r.Body.Close()
+		if r.StatusCode != 200 {
+			t.Fatalf("login after reset: %d", r.StatusCode)
+		}
+	})
 
 	t.Run("register_verify_login_me_logout", func(t *testing.T) {
 		c := e.client(t, ptown)

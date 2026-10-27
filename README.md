@@ -97,8 +97,12 @@ Then open the two demo tenants — same code, different data and branding:
   with a role (`admin`/`user`). Cross-host sign-in uses a one-time handoff token.
 - **Insurance certificate reading** in the policy form needs `ANTHROPIC_API_KEY` (a service account key from the Claude Console). Without it the form has no picker.
 - **Email** (verification, claim, password reset) is sent via **Postmark** when
-  `POSTMARK_API_TOKEN` is set; otherwise links are printed to the server log
-  (`harbor logs`) so dev works without a provider. Applicant notices carry **open/click
+  `POSTMARK_API_TOKEN` is set. Otherwise delivery is disabled and logs omit message contents.
+  Deployed tests use approved recipients. Automated tests capture synthetic mail in memory.
+  Local development can opt into `EMAIL_CAPTURE_ENDPOINT=http://127.0.0.1:PORT/email` with no provider token.
+  It requires `ENVIRONMENT=development` and rejects Railway deployments, remote targets, URL credentials, and redirects.
+  A separately started capture service must implement the Postmark HTTP JSON contract; SMTP is not supported.
+  Do not retrieve reset or verification links from service logs. Applicant notices carry **open/click
   tracking** so the harbormaster can audit delivery (a dispute trail); Postmark posts events
   to `POST /api/v1/webhooks/postmark`, guarded by `POSTMARK_WEBHOOK_SECRET` (prod only).
 - **Online payments (Stripe Connect)** use Accounts v2 for connected-account creation,
@@ -124,15 +128,15 @@ Then open the two demo tenants — same code, different data and branding:
 - **Invoices** are generated automatically whenever fees arise (grant, renewal, waitlist)
   and emailed with a "View invoice" link; the harbormaster can also create ad-hoc
   invoices, resend, void, or record offline payments from the console's Payments tab.
-  On staging, invoice emails land in the service logs (LogMailer), not inboxes.
+  On staging, test delivery uses the configured provider and approved recipients. Logs omit message contents.
 - **First super-admin** is a global identity flagged `is_platform_admin`, created directly
   in the DB, then claims a password at the apex:
   ```sql
   INSERT INTO identities (email, is_platform_admin, status)
   VALUES ('you@example.com', true, 'active');
   ```
-  Then open `<your apex>/reset`, request a link, and set a password. In dev the link
-  is printed to the server log (`harbor logs`). A super-admin then creates each
+  Then open `<your apex>/reset`, request a link, and set a password through the approved recipient's inbox.
+  A provider must be configured; logs omit the link. A super-admin then creates each
   municipality's first admin, who manages their own admins from the "Manage admins"
   page.
 - **The apex host in dev.** `harbor start` sets `PLATFORM_HOST` to `harbor.app`. That

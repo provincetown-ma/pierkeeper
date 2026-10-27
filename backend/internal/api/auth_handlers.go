@@ -58,13 +58,16 @@ func (s *Server) GetCsrf(ctx context.Context, _ GetCsrfRequestObject) (GetCsrfRe
 func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (RegisterResponseObject, error) {
 	t, ok := tenancy.FromContext(ctx)
 	if !ok || req.Body == nil {
-		return Register400Response{}, nil // registration is tenant-host only
+		return Register400JSONResponse{Message: "Create an account on your municipality's website with your email and password."}, nil
 	}
 	var dn string
 	if req.Body.DisplayName != nil {
 		dn = *req.Body.DisplayName
 	}
 	id, err := s.auth.Register(ctx, t.ID, hostFrom(ctx), string(req.Body.Email), req.Body.Password, dn)
+	if errors.Is(err, auth.ErrWeakPassword) {
+		return Register400JSONResponse{Message: "Use at least 10 characters for your password.", Field: fieldPtr("password")}, nil
+	}
 	if errors.Is(err, auth.ErrEmailTaken) {
 		return Register409Response{}, nil
 	}
@@ -145,12 +148,15 @@ func (s *Server) RequestPasswordReset(ctx context.Context, req RequestPasswordRe
 
 func (s *Server) SetPassword(ctx context.Context, req SetPasswordRequestObject) (SetPasswordResponseObject, error) {
 	if req.Body == nil {
-		return SetPassword400Response{}, nil
+		return SetPassword400JSONResponse{Message: "Send the link token and your new password."}, nil
 	}
 	identityID, claimed, err := s.auth.SetPasswordFor(ctx, req.Body.Token, req.Body.Password)
 	if err != nil {
+		if errors.Is(err, auth.ErrWeakPassword) {
+			return SetPassword400JSONResponse{Message: "Use at least 10 characters for your password.", Field: fieldPtr("password")}, nil
+		}
 		if errors.Is(err, auth.ErrInvalidToken) {
-			return SetPassword400Response{}, nil
+			return SetPassword400JSONResponse{Message: "This link is invalid or has expired. Request a new one.", Field: fieldPtr("token")}, nil
 		}
 		return nil, err
 	}

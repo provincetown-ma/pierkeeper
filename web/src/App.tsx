@@ -42,6 +42,7 @@ import InvoicePage from "./invoice/InvoicePage";
 import CheckoutReturn from "./pages/CheckoutReturn";
 import MyProfile from "./pages/MyProfile";
 import Apply from "./pages/Apply";
+import PublicWaitlist from "./pages/PublicWaitlist";
 import Available from "./pages/Available";
 import InventoryPage from "./pages/InventoryPage";
 import MyApplications from "./pages/MyApplications";
@@ -80,6 +81,7 @@ export default function App() {
           {/* Every page is framed by the navigation of its area (nav/AppLayout). */}
           <Route element={<AppLayout />}>
           <Route path="/" element={<Root />} />
+          <Route path="/waitlists" element={<PublicWaitlist />} />
           <Route path="/available" element={<Available />} />
           <Route path="/inventory/:slug" element={<InventoryPage />} />
           <Route path="/apply" element={<Apply />} />

@@ -54,12 +54,7 @@ func TestVesselMessageEmailMigration(t *testing.T) {
       SELECT th.tenant_id,th.id,'staff','Keep this audit',true,'pending' FROM th RETURNING id::text`).Scan(&messageID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Steps(-1); err == nil {
-		t.Fatal("down discarded a recorded email choice")
-	}
-	if err := m.Force(96); err != nil {
-		t.Fatal(err)
-	}
+	assertIntegrationRollbackGuard(t, pool, "0096_vessel_message_email.down.sql", "Cannot remove recorded vessel message email choices")
 	if _, err := pool.Exec(ctx, "UPDATE vessel_messages SET email_requested=NULL,email_status=NULL WHERE id=$1", messageID); err != nil {
 		t.Fatal(err)
 	}

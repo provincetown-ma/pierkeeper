@@ -7,6 +7,16 @@
 SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin
 FROM identities WHERE email = $1;
 
+-- name: GetIdentityForLogin :one
+-- Lock the credential and its limit for the entire authentication transaction.
+SELECT id, password_hash, status, failed_login_attempts, login_window_started_at, login_locked_until
+FROM identities WHERE email = $1 FOR UPDATE;
+
+-- name: SetIdentityLoginAttempts :exec
+UPDATE identities
+SET failed_login_attempts = $2, login_window_started_at = $3, login_locked_until = $4
+WHERE id = $1;
+
 -- name: GetIdentityByID :one
 SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order
 FROM identities WHERE id = $1;
@@ -18,6 +28,7 @@ RETURNING id, email, password_hash, email_verified_at, display_name, status, is_
 
 -- name: SetIdentityPassword :exec
 UPDATE identities SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
+    , failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
 WHERE id = $1;
 
 -- name: SetIdentityVerified :exec

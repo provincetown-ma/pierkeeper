@@ -44,6 +44,10 @@ func main() {
 	if cfg.AppDatabaseURL == "" {
 		log.Fatal("APP_DATABASE_URL is required")
 	}
+	mailer, err := auth.NewMailer(cfg)
+	if err != nil {
+		log.Fatal(err)
+	}
 	ctx := context.Background()
 
 	pool, err := pgxpool.New(ctx, cfg.AppDatabaseURL)
@@ -61,18 +65,17 @@ func main() {
 
 	store := db.NewStore(pool)
 
-	// Mailer: Postmark when configured, otherwise log links to the console (dev).
-	var mailer auth.Mailer = auth.LogMailer{}
-	if cfg.PostmarkToken != "" {
-		mailer = &auth.PostmarkMailer{Token: cfg.PostmarkToken, From: cfg.EmailFrom}
+	// Mailer: Postmark when configured; otherwise record disabled delivery without content.
+	if cfg.EmailCaptureEndpoint != "" {
+		log.Println("email: using local capture; message content omitted from logs")
+	} else if cfg.PostmarkToken != "" {
 		log.Println("email: using Postmark")
 	} else {
-		log.Println("email: POSTMARK_API_TOKEN unset — links will be logged, not sent")
+		log.Println("email: POSTMARK_API_TOKEN unset — delivery disabled; message content omitted")
 	}
 	// An allowlist bounds who this deployment may email. Empty (production) wraps nothing.
-	if wrapped := auth.NewAllowlistMailer(mailer, cfg.EmailAllowlist); wrapped != mailer {
-		mailer = wrapped
-		log.Printf("email: allowlist active — only %s will be mailed, everything else is logged", cfg.EmailAllowlist)
+	if _, restricted := mailer.(*auth.AllowlistMailer); restricted {
+		log.Println("email: allowlist active; blocked message content is omitted")
 	}
 
 	scheme := "http"
@@ -154,6 +157,7 @@ func main() {
 
 	docsvc := documents.NewService(store, blob)
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, docsvc, financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
+	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
 	// sender yet, so the text channel shows as not set up.
