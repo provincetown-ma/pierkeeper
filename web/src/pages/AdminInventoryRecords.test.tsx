@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import { Route, Routes } from "react-router";
-import { renderWithProviders, screen, within } from "../test/renderWithProviders";
+import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { AppLayout } from "../nav/AppLayout";
 import AdminInventoryRecords from "./AdminInventoryRecords";
@@ -35,7 +35,7 @@ describe("inventory record directory", () => {
     );
     const { user } = render();
     expect(await screen.findByRole("heading", { name: "Town Beach" })).toBeInTheDocument();
-    expect(document.title).toContain("Town Beach");
+    await waitFor(() => expect(document.title).toContain("Town Beach"));
     expect(reads).toEqual([ROOT]);
     expect(screen.getByText("2 items")).toBeInTheDocument();
     expect(screen.getByText("Town Beach › Rack 1 › A-01")).toBeInTheDocument();

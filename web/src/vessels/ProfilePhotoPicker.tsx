@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import type { UploadOptions } from "../lib/uploadForm";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { PhotoPicker } from "../ui/PhotoPicker";
@@ -14,29 +16,35 @@ export function ProfilePhotoPicker({
   vessel,
   size = "md",
   onChanged,
+  onOpenPhoto,
 }: {
   vessel: { id: string; name: string; heroPhotoId?: string | null };
   size?: "sm" | "md" | "lg";
   /** Called with the new profile photo id once it is set. */
   onChanged: (heroPhotoId: string) => void;
+  onOpenPhoto?: (photoId: string, invoker: HTMLElement) => void;
 }) {
   const flash = useFlash();
 
-  async function onFile(file: File): Promise<boolean> {
-    const up = await uploadVesselPhoto("personal", vessel.id, file);
-    if (!up.ok) {
-      flash.error(up.message);
-      return false;
+  const saved = useRef<{ file: File; id: string } | null>(null);
+  async function onFile(file: File, options: UploadOptions) {
+    if (saved.current?.file !== file) {
+      const up = await uploadVesselPhoto("personal", vessel.id, file, options);
+      if (!up.ok) return { ok: false, message: up.message };
+      saved.current = { file, id: up.photo.id };
     }
-    const res = await api.PUT("/vessels/{id}/hero", { params: { path: { id: vessel.id } }, body: { photoId: up.photo.id } });
+    options.onProcessing?.();
+    if (options.signal?.aborted) return { ok: false, message: "Upload cancelled." };
+    const res = await api.PUT("/vessels/{id}/hero", { params: { path: { id: vessel.id } }, body: { photoId: saved.current!.id } });
     if (!res.response.ok) {
-      flash.error("The photo was added, but it could not be made the profile photo.");
-      return false;
+      return { ok: false, message: "The photo was added, but it could not be made the profile photo. Retry to set it without uploading again." };
     }
     flash.success("Profile photo updated.");
-    onChanged(up.photo.id);
-    return true;
+    onChanged(saved.current!.id);
+    saved.current = null;
+    return { ok: true };
   }
 
-  return <PhotoPicker picture={<VesselAvatar vessel={vessel} mode="personal" size={size} />} hasPhoto={!!vessel.heroPhotoId} size={size} onFile={onFile} />;
+  const picture = <VesselAvatar vessel={vessel} mode="personal" size={size} />;
+  return <PhotoPicker picture={vessel.heroPhotoId && onOpenPhoto ? <button type="button" aria-label="Open vessel photo" onClick={(event) => onOpenPhoto(vessel.heroPhotoId!, event.currentTarget)}>{picture}</button> : picture} hasPhoto={!!vessel.heroPhotoId} size={size} onFile={onFile} />;
 }

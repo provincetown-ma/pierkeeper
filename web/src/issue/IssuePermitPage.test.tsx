@@ -35,8 +35,9 @@ const slots = {
 };
 const jane = { id: "u-jane", email: "jane@x.test", displayName: "Jane Boater", role: "user", status: "active", emailVerified: true };
 
-function mount(route = "/admin/issue", issued?: (body: Record<string, unknown>) => void) {
+function mount(route = "/admin/issue", issued?: (body: Record<string, unknown>) => void, extra: Parameters<typeof server.use> = []) {
   server.use(
+    ...extra,
     http.get("*/api/v1/admin/users", () => HttpResponse.json([jane])),
     http.get("*/api/v1/apply/permit-types", () => HttpResponse.json([kayak, mooring, slots])),
     http.get("*/api/v1/map", () =>
@@ -67,6 +68,37 @@ function mount(route = "/admin/issue", issued?: (body: Record<string, unknown>) 
   );
   return renderWithProviders(<IssuePermitPage />, { route, path: "/admin/issue" });
 }
+
+it("validates a vessel preset, selects it instead of the first vessel and offers a safe return after issuance", async () => {
+  let sent: Record<string, unknown> | undefined;
+  const { user } = mount("/admin/issue?customer=u-jane&vessel=v-2", (body) => { sent = body; }, [
+    http.get("*/api/v1/admin/users/u-jane/vessels", () => HttpResponse.json([
+      { id: "v-1", typeName: "Sailboat", name: "First vessel", lengthFt: 24 },
+      { id: "v-2", typeName: "Sailboat", name: "Selected vessel", lengthFt: 26 },
+    ])),
+  ]);
+  expect(await screen.findByRole("link", { name: "← Back to vessel" })).toHaveAttribute("href", "/admin/vessels/v-2");
+  await user.click(await screen.findByRole("radio", { name: "Mooring" }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("v-2"));
+  await user.selectOptions(screen.getByRole("combobox", { name: "Existing mooring" }), "m-7");
+  await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
+  await user.click(screen.getByRole("button", { name: "Issue permit · collect $40.00" }));
+  await waitFor(() => expect(sent?.vesselId).toBe("v-2"));
+  expect(await screen.findByRole("link", { name: "Back to vessel" })).toHaveAttribute("href", "/admin/vessels/v-2");
+});
+
+it("refuses a missing or wrong-owner preset without silently selecting the first vessel", async () => {
+  let writes = 0;
+  const { user } = mount("/admin/issue?customer=u-jane&vessel=foreign-vessel", () => { writes++; });
+  expect(await screen.findByRole("alert")).toHaveTextContent("The linked vessel is unavailable for this customer. Choose a vessel.");
+  await user.click(await screen.findByRole("radio", { name: "Mooring" }));
+  expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("");
+  expect(screen.queryByRole("link", { name: /Back to vessel/ })).toBeNull();
+  expect(screen.getByRole("button", { name: /Issue permit/ })).toBeDisabled();
+  expect(writes).toBe(0);
+  await user.click(screen.getByRole("button", { name: "Clear vessel preset" }));
+  await waitFor(() => expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("v-1"));
+});
 
 describe("IssuePermitPage", () => {
   it("signs up a walk-in in one view: new customer, permit, paid at the counter", async () => {

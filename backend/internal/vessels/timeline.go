@@ -131,8 +131,8 @@ func recordEntry(r gen.ListVesselTimelineRecordsRow, staff bool) TimelineEntry {
 		e.Kind = TimelinePermit
 		e.Title = strings.ToUpper(permit[:1]) + permit[1:] + " expired"
 	default:
-		e.Kind = TimelinePermit
-		e.Title = r.Kind
+		e.Kind = TimelineApplication
+		e.Title = "Application " + ref + ": " + strings.ReplaceAll(r.Kind, "_", " ")
 	}
 	return e
 }

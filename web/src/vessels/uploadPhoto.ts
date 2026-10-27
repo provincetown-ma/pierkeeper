@@ -1,4 +1,5 @@
 import type { components } from "@harbor/core";
+import type { UploadOptions } from "../lib/uploadForm";
 import { postForm } from "../lib/postForm";
 import type { VesselMode } from "./photoUrl";
 
@@ -19,14 +20,14 @@ export async function uploadVesselPhoto(
   mode: VesselMode,
   vesselId: string,
   file: File,
-  opts: { caption?: string; shared?: boolean } = {},
+  opts: { caption?: string; shared?: boolean } & UploadOptions = {},
 ): Promise<UploadResult> {
   const base = mode === "admin" ? `/api/v1/admin/vessels/${vesselId}/photos` : `/api/v1/vessels/${vesselId}/photos`;
   const fd = new FormData();
   fd.append("caption", opts.caption ?? "");
   if (mode === "admin") fd.append("shared", String(opts.shared ?? true));
   fd.append("file", file);
-  const r = await postForm(base, fd);
+  const r = await postForm(base, fd, opts.onProgress || opts.onProcessing || opts.signal ? opts : undefined);
   return r.ok ? { ok: true, photo: r.body as VesselPhoto } : r;
 }
 
@@ -38,12 +39,12 @@ export async function uploadVesselPhoto(
 export async function uploadAdminVesselPhotos(
   vesselId: string,
   files: File[],
-  opts: { caption?: string; shared?: boolean } = {},
+  opts: { caption?: string; shared?: boolean } & UploadOptions = {},
 ): Promise<BatchUploadResult> {
   const fd = new FormData();
   fd.append("caption", opts.caption ?? "");
   fd.append("shared", String(opts.shared ?? true));
   for (const f of files) fd.append("file", f);
-  const r = await postForm(`/api/v1/admin/vessels/${vesselId}/photos/batch`, fd);
+  const r = await postForm(`/api/v1/admin/vessels/${vesselId}/photos/batch`, fd, opts.onProgress || opts.onProcessing || opts.signal ? opts : undefined);
   return r.ok ? { ok: true, photos: (r.body as { photos: VesselPhoto[] }).photos } : r;
 }

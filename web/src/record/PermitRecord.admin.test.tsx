@@ -344,7 +344,8 @@ describe("PermitRecord — admin view", () => {
     await screen.findAllByText("Jane Boater");
 
     await user.type(screen.getByPlaceholderText(/write a message|message|reply/i), "Please send your registration.");
-    await user.click(screen.getByRole("button", { name: /request info/i }));
+    await user.click(screen.getByRole("checkbox", { name: "Ask for a reply" }));
+    await user.click(screen.getByRole("button", { name: "Send" }));
 
     await waitFor(() => expect(captured.body).toBe("Please send your registration."));
   });

@@ -35,6 +35,8 @@ export default function IssuePermitPage() {
   const brand = useBrand();
   const flash = useFlash();
   const [params] = useSearchParams();
+  const [presetVessel, setPresetVessel] = useState(params.get("vessel"));
+  const [presetCustomerError, setPresetCustomerError] = useState(false);
 
   // 1. Customer: an existing one, or a new one.
   const [users, setUsers] = useState<AdminUser[]>([]);
@@ -45,7 +47,15 @@ export default function IssuePermitPage() {
   const [phone, setPhone] = useState("");
 
   // 2. Permit: the shared choice, plus the permit number.
-  const c = usePermitChoice({ mode: "admin", customerId: customer?.id, presetMooringId: params.get("mooring") });
+  const c = usePermitChoice({ mode: "admin", customerId: customer?.id, presetMooringId: params.get("mooring"), presetVesselId: presetVessel });
+  const returnTo = presetVessel && customer && !c.vesselsLoading && !c.vesselPresetError && c.customerVessels.some((v) => v.id === presetVessel)
+    ? `/admin/vessels/${encodeURIComponent(presetVessel)}` : undefined;
+
+  function chooseCustomer(next: AdminUser | null) {
+    setPresetVessel(null);
+    setPresetCustomerError(false);
+    setCustomer(next);
+  }
   const [permitNumber, setPermitNumber] = useState("");
   const numberTouched = useRef(false);
 
@@ -75,7 +85,11 @@ export default function IssuePermitPage() {
       setUsers(list);
       // Opened from a person's page: that customer is already chosen.
       const pre = params.get("customer");
-      if (pre) setCustomer(list.find((x) => x.id === pre) ?? null);
+      if (pre) {
+        const chosen = list.find((x) => x.id === pre && x.status === "active") ?? null;
+        setCustomer(chosen);
+        setPresetCustomerError(!chosen);
+      }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -124,7 +138,7 @@ export default function IssuePermitPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || presetCustomerError || c.missing() || !permitNumber.trim() || !(customer || (isNew && email.trim()))) return;
     setErrorField(null);
     setErrorMessage(null);
     const sel = c.selection();
@@ -171,21 +185,23 @@ export default function IssuePermitPage() {
     if (data.payment === "failed") flash.error(data.message ?? "The payment was not recorded.");
   }
 
-  if (result) return <IssueDone result={result} brand={brand} onAnother={reset} />;
+  if (result) return <IssueDone result={result} brand={brand} onAnother={reset} returnTo={returnTo} />;
 
   const needCustomer = !customer && !(isNew && email.trim());
   const choiceMissing = c.missing();
-  const canIssue = !needCustomer && !choiceMissing && !!permitNumber.trim() && !busy;
+  const canIssue = !needCustomer && !choiceMissing && !presetCustomerError && !!permitNumber.trim() && !busy;
   const errBorder = (f: string) => (errorField === f ? "border-red-500 ring-1 ring-red-300" : "border-slate-300");
   const input = "w-full rounded-lg border px-3 py-2 text-sm";
   const type = c.type;
 
   return (
-    <PageShell title="Issue a permit" subtitle="Sign a customer up in person: choose or add them, choose the permit, take the payment." maxWidth="max-w-3xl">
+    <PageShell title="Issue a permit" subtitle="Sign a customer up in person: choose or add them, choose the permit, take the payment." maxWidth="max-w-3xl" backLink={returnTo ? { to: returnTo, label: "Back to vessel" } : undefined}>
+      {presetCustomerError && <p role="alert" className="mb-3 text-sm text-red-700">The linked customer is unavailable. Choose an active customer.</p>}
+      {c.vesselPresetError && <div className="mb-3 space-y-2 text-sm text-red-700"><p role="alert">The linked vessel is unavailable for this customer. Choose a vessel.</p><Button variant="secondary" size="sm" onClick={() => setPresetVessel(null)}>Clear vessel preset</Button></div>}
       <form onSubmit={(e) => void submit(e)} className="space-y-5">
         <FormStep n={1} title="Customer">
           {customer ? (
-            <ChosenCustomer customer={customer} onChange={() => setCustomer(null)} />
+            <ChosenCustomer customer={customer} onChange={() => chooseCustomer(null)} />
           ) : isNew ? (
             <div className="grid gap-3 sm:grid-cols-3">
               <label className="text-sm sm:col-span-3">
@@ -205,7 +221,7 @@ export default function IssuePermitPage() {
               </button>
             </div>
           ) : (
-            <CustomerSearch users={users} brand={brand} onPick={setCustomer} onNew={startNew} />
+            <CustomerSearch users={users} brand={brand} onPick={chooseCustomer} onNew={(value) => { setPresetVessel(null); setPresetCustomerError(false); startNew(value); }} />
           )}
         </FormStep>
 
@@ -298,7 +314,7 @@ export default function IssuePermitPage() {
 }
 
 // IssueDone is the result: what was issued, how the fee was settled, and the next steps.
-function IssueDone({ result, brand, onAnother }: { result: { res: IssueResult; who: string; type: string }; brand: string; onAnother: (keepCustomer: boolean) => void }) {
+function IssueDone({ result, brand, onAnother, returnTo }: { result: { res: IssueResult; who: string; type: string }; brand: string; onAnother: (keepCustomer: boolean) => void; returnTo?: string }) {
   const { res, who, type } = result;
   const settled: Record<string, string> = {
     paid: `Paid ${money(res.feeCents)}.`,
@@ -323,6 +339,7 @@ function IssueDone({ result, brand, onAnother }: { result: { res: IssueResult; w
         </ul>
         {res.payment === "invoice" && res.invoiceId && <InvoiceWatch invoiceId={res.invoiceId} canResend={!res.newCustomer} />}
         <div className="mt-4 flex flex-wrap gap-2">
+          {returnTo && <Link className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700" to={returnTo}>Back to vessel</Link>}
           <Link to={`/admin/permits/${res.permitNumber || res.applicationId}`} className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: brand }}>
             Open the permit
           </Link>

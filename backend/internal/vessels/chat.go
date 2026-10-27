@@ -48,6 +48,7 @@ var (
 	ErrTooManyMsgPhotos   = errors.New("too many photos in one message")
 	ErrOwnerNotMember     = errors.New("the owner of this vessel has no account here")
 	ErrVesselRemovedOwner = errors.New("the owner removed this vessel")
+	ErrEmailUnavailable   = errors.New("email is not available for vessel messages")
 )
 
 // ChatNotifier sends the emails of a conversation. applications.Service implements it
@@ -129,30 +130,33 @@ func (v ChatViewer) photoViewer(tid uuid.UUID) Viewer {
 
 // VesselMessage is one entry of a thread.
 type VesselMessage struct {
-	ID           uuid.UUID
-	AuthorRole   string // staff | owner | system
-	AuthorUserID *uuid.UUID
-	AuthorName   string
-	Body         string
-	AsksReply    bool
-	CreatedAt    time.Time
-	Photos       []Photo // only the ones the viewer may see
-	Unread       bool    // from the other side, newer than the viewer's read
+	ID             uuid.UUID
+	AuthorRole     string // staff | owner | system
+	AuthorUserID   *uuid.UUID
+	AuthorName     string
+	Body           string
+	AsksReply      bool
+	CreatedAt      time.Time
+	Photos         []Photo // only the ones the viewer may see
+	Unread         bool    // from the other side, newer than the viewer's read
+	EmailRequested *bool
+	EmailStatus    *string // sent records provider acceptance, not delivery
 }
 
 // VesselThread is a vessel's conversation here, as the viewer sees it. ID is nil when no
 // message exists yet.
 type VesselThread struct {
-	ID            *uuid.UUID
-	VesselID      uuid.UUID
-	VesselName    string
-	OwnerMemberID *uuid.UUID
-	OwnerName     string
-	OwnerEmail    string
-	RemovedAt     *time.Time
-	AwaitingOwner bool
-	ReadAt        *time.Time
-	Messages      []VesselMessage
+	ID             *uuid.UUID
+	VesselID       uuid.UUID
+	VesselName     string
+	OwnerMemberID  *uuid.UUID
+	OwnerName      string
+	OwnerEmail     string
+	RemovedAt      *time.Time
+	AwaitingOwner  bool
+	ReadAt         *time.Time
+	Messages       []VesselMessage
+	EmailAvailable bool
 
 	// linkedPhotos holds every photo linked to a message of the thread, visible or not: the
 	// timeline leaves them out of its loose photo groups.
@@ -272,8 +276,19 @@ type pendingEmail struct {
 // tenant tx: the usage-link, the thread, the message, the read for the sender, the audit row
 // and the feed row. After the commit: the owner's email (best-effort).
 func (s *Service) SendFromStaff(ctx context.Context, tid uuid.UUID, actor Actor, vesselID uuid.UUID, body string, photoIDs []uuid.UUID, asksReply bool) (VesselMessage, error) {
+	return s.SendFromStaffWithEmail(ctx, tid, actor, vesselID, body, photoIDs, asksReply, nil)
+}
+
+// SendFromStaffWithEmail preserves omitted choices for older callers.
+func (s *Service) SendFromStaffWithEmail(ctx context.Context, tid uuid.UUID, actor Actor, vesselID uuid.UUID, body string, photoIDs []uuid.UUID, asksReply bool, emailChoice *bool) (VesselMessage, error) {
+	return s.SendFromStaffWithDrafts(ctx, tid, actor, vesselID, body, photoIDs, asksReply, emailChoice, uuid.Nil, nil)
+}
+
+func (s *Service) SendFromStaffWithDrafts(ctx context.Context, tid uuid.UUID, actor Actor, vesselID uuid.UUID, body string, photoIDs []uuid.UUID, asksReply bool, emailChoice *bool, identityID uuid.UUID, draftIDs []uuid.UUID) (VesselMessage, error) {
+	notifyEmail := emailChoice == nil || *emailChoice
 	photoIDs = cleanPhotoIDs(photoIDs)
-	body, err := checkMessage(body, photoIDs)
+	draftIDs = cleanPhotoIDs(draftIDs)
+	body, err := checkMessage(body, append(append([]uuid.UUID{}, photoIDs...), draftIDs...))
 	if err != nil {
 		return VesselMessage{}, err
 	}
@@ -287,9 +302,18 @@ func (s *Service) SendFromStaff(ctx context.Context, tid uuid.UUID, actor Actor,
 		if v.RemovedAt != nil {
 			return ErrVesselRemovedOwner
 		}
+		available := s.chatNotify != nil && v.OwnerEmail != ""
+		if emailChoice != nil && *emailChoice && !available {
+			return ErrEmailUnavailable
+		}
 		if v.OwnerMemberID == nil {
 			return ErrOwnerNotMember
 		}
+		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, identityID, v, true, actor, draftIDs)
+		if e != nil {
+			return e
+		}
+		photoIDs = append(photoIDs, promoted...)
 		photos, e := messagePhotosTx(ctx, q, ViewerTenant(tid), v, photoIDs, func(p Photo) bool {
 			return p.Source == SourceHarbormaster && p.TenantID != nil && *p.TenantID == tid
 		})
@@ -317,12 +341,23 @@ func (s *Service) SendFromStaff(ctx context.Context, tid uuid.UUID, actor Actor,
 		if e != nil {
 			return e
 		}
+		var emailStatus *string
+		if notifyEmail {
+			status := "pending"
+			if !available {
+				status = "unavailable"
+			}
+			emailStatus = &status
+		}
+		if e := q.SetVesselMessageEmailChoice(ctx, gen.SetVesselMessageEmailChoiceParams{ID: m.ID, EmailRequested: &notifyEmail, EmailStatus: emailStatus}); e != nil {
+			return e
+		}
 		if memberID != nil {
 			if e := q.MarkVesselThreadRead(ctx, gen.MarkVesselThreadReadParams{TenantID: tid, UserID: *memberID, ThreadID: thread.ID}); e != nil {
 				return e
 			}
 		}
-		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoIds": photoIDs, "asksReply": asksReply}
+		detail := map[string]any{"vesselId": vesselID, "vesselName": v.Name, "photoIds": photoIDs, "asksReply": asksReply, "notifyEmail": notifyEmail}
 		b, e := json.Marshal(detail)
 		if e != nil {
 			return e
@@ -347,12 +382,15 @@ func (s *Service) SendFromStaff(ctx context.Context, tid uuid.UUID, actor Actor,
 		out = VesselMessage{
 			ID: m.ID, AuthorRole: AuthorStaff, AuthorUserID: memberID, AuthorName: name, Body: body,
 			AsksReply: asksReply, CreatedAt: m.CreatedAt.Time, Photos: photos,
+			EmailRequested: &notifyEmail, EmailStatus: emailStatus,
 		}
-		pending = &pendingEmail{in: VesselMessageEmail{
-			Kind: EmailKindMessage, MessageID: m.ID, VesselID: vid, VesselName: v.Name,
-			OwnerMemberID: *v.OwnerMemberID, OwnerEmail: v.OwnerEmail, OwnerName: owner,
-			AuthorName: feed.PublicStaffName(name), Body: body, AsksReply: asksReply, PhotoCount: len(photoIDs),
-		}, photoIDs: photoIDs}
+		if notifyEmail && available {
+			pending = &pendingEmail{in: VesselMessageEmail{
+				Kind: EmailKindMessage, MessageID: m.ID, VesselID: vid, VesselName: v.Name,
+				OwnerMemberID: *v.OwnerMemberID, OwnerEmail: v.OwnerEmail, OwnerName: owner,
+				AuthorName: feed.PublicStaffName(name), Body: body, AsksReply: asksReply, PhotoCount: len(photoIDs),
+			}, photoIDs: photoIDs}
+		}
 		return nil
 	})
 	if err != nil {
@@ -367,8 +405,13 @@ func (s *Service) SendFromStaff(ctx context.Context, tid uuid.UUID, actor Actor,
 // here (else ErrOwnerNotMember). Photos must be the owner's own photos of this vessel. One
 // tenant tx; after the commit, the active admins are emailed (best-effort).
 func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID uuid.UUID, body string, photoIDs []uuid.UUID) (VesselMessage, error) {
+	return s.ReplyFromOwnerWithDrafts(ctx, tid, identityID, vesselID, body, photoIDs, nil)
+}
+
+func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID, vesselID uuid.UUID, body string, photoIDs, draftIDs []uuid.UUID) (VesselMessage, error) {
 	photoIDs = cleanPhotoIDs(photoIDs)
-	body, err := checkMessage(body, photoIDs)
+	draftIDs = cleanPhotoIDs(draftIDs)
+	body, err := checkMessage(body, append(append([]uuid.UUID{}, photoIDs...), draftIDs...))
 	if err != nil {
 		return VesselMessage{}, err
 	}
@@ -385,6 +428,14 @@ func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID 
 		if v.OwnerMemberID == nil {
 			return ErrOwnerNotMember
 		}
+		if v.RemovedAt != nil {
+			return ErrVesselRemovedOwner
+		}
+		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, identityID, v, false, Actor{}, draftIDs)
+		if e != nil {
+			return e
+		}
+		photoIDs = append(photoIDs, promoted...)
 		photos, e := messagePhotosTx(ctx, q, ViewerOwner(), v, photoIDs, func(p Photo) bool { return p.Source == SourceOwner })
 		if e != nil {
 			return e
@@ -457,6 +508,13 @@ func (s *Service) systemPhotosShared(ctx context.Context, q *gen.Queries, tid uu
 	if err != nil {
 		return nil, err
 	}
+	requested, status := true, "pending"
+	if s.chatNotify == nil || v.OwnerEmail == "" {
+		status = "unavailable"
+	}
+	if err := q.SetVesselMessageEmailChoice(ctx, gen.SetVesselMessageEmailChoiceParams{ID: m.ID, EmailRequested: &requested, EmailStatus: &status}); err != nil {
+		return nil, err
+	}
 	return &pendingEmail{in: VesselMessageEmail{
 		Kind: EmailKindPhotosShared, MessageID: m.ID, VesselID: v.ID, VesselName: v.Name,
 		OwnerMemberID: *v.OwnerMemberID, OwnerEmail: v.OwnerEmail, OwnerName: strOr(v.OwnerName, v.OwnerEmail),
@@ -501,8 +559,18 @@ func (s *Service) sendOwnerEmail(ctx context.Context, tid uuid.UUID, p *pendingE
 	in, ids := p.in, p.photoIDs
 	s.goChat(ctx, func(ctx context.Context) {
 		in.Inline = s.inlinePhotos(ctx, in.VesselID, ids)
+		status := "sent"
 		if err := s.chatNotify.SendVesselMessageEmail(ctx, tid, in); err != nil {
+			status = "failed"
+			if errors.Is(err, ErrEmailUnavailable) {
+				status = "unavailable"
+			}
 			slog.Error("vessel chat: owner email", "tenant", tid, "vessel", in.VesselID, "kind", in.Kind, "err", err)
+		}
+		if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+			return q.SetVesselMessageEmailResult(ctx, gen.SetVesselMessageEmailResultParams{ID: in.MessageID, EmailStatus: &status})
+		}); err != nil {
+			slog.Error("vessel chat: record email result", "tenant", tid, "message", in.MessageID, "err", err)
 		}
 	})
 }
@@ -662,7 +730,8 @@ func (s *Service) threadTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, v
 	out := VesselThread{
 		VesselID: tv.ID, VesselName: tv.Name, OwnerMemberID: tv.OwnerMemberID,
 		OwnerName: strOr(tv.OwnerName, tv.OwnerEmail), OwnerEmail: tv.OwnerEmail, RemovedAt: tv.RemovedAt,
-		Messages: []VesselMessage{},
+		Messages:       []VesselMessage{},
+		EmailAvailable: s.chatNotify != nil && tv.OwnerEmail != "",
 	}
 	th, err := q.GetVesselThreadByVessel(ctx, tv.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -711,6 +780,7 @@ func (s *Service) threadTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, v
 		m := VesselMessage{
 			ID: r.ID, AuthorRole: r.AuthorRole, AuthorUserID: fromPgUUID(r.AuthorUserID), AuthorName: r.AuthorName,
 			Body: r.Body, AsksReply: r.AsksReply, CreatedAt: r.CreatedAt.Time, Photos: byMsg[r.ID],
+			EmailRequested: r.EmailRequested, EmailStatus: r.EmailStatus,
 		}
 		// A message with no text and no photo the viewer may see is hidden (as in the timeline).
 		if strings.TrimSpace(m.Body) == "" && len(m.Photos) == 0 {

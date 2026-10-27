@@ -1,7 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { controlledPhotoUploads } from "../test/photoUploads";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import MyProfile from "./MyProfile";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 
 // A profile schema with a required text field, an optional address field, and a select.
@@ -105,4 +106,42 @@ describe("MyProfile", () => {
     expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Remove photo" })).toBeInTheDocument();
   });
+});
+
+afterEach(() => vi.restoreAllMocks());
+
+it("shows profile replacement upload progress and retains the same thumbnail after a failure", async () => {
+  const uploads = controlledPhotoUploads();
+  let saved = false;
+  server.use(loadHandler(), http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, displayName: "Jo Boater", photoUpdatedAt: saved ? "2026-10-27T05:00:00Z" : null })));
+  const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+  const button = await screen.findByRole("button", { name: "Add a profile photo" });
+  await user.upload(button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement, new File(["x"], "profile.jpg", { type: "image/jpeg" }));
+  const dialog = await screen.findByRole("dialog", { name: "Updating profile photo" });
+  expect(within(dialog).getByRole("img", { name: "profile.jpg" })).toBeInTheDocument();
+  uploads.progress(0, 30, 100);
+  expect(within(dialog).getByRole("progressbar")).toHaveAttribute("aria-valuenow", "30");
+  await uploads.fail(0, "Profile upload interrupted");
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("Profile upload interrupted");
+  await user.click(within(dialog).getByRole("button", { name: "Retry" }));
+  expect(uploads.calls[1].form.get("file")).toBe(uploads.calls[0].form.get("file"));
+  saved = true;
+  await uploads.complete(1, { photoUpdatedAt: "2026-10-27T05:00:00Z" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByRole("button", { name: "Change profile photo" })).toBeInTheDocument();
+});
+
+it("keeps a rejected profile file local and allows cancelling without another request", async () => {
+  const uploads = controlledPhotoUploads();
+  const revoke = vi.spyOn(URL, "revokeObjectURL");
+  server.use(loadHandler());
+  const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile", path: "/account/profile" });
+  const button = await screen.findByRole("button", { name: "Add a profile photo" });
+  await user.upload(button.parentElement!.querySelector('input[type="file"]') as HTMLInputElement, new File(["x"], "cancel-profile.jpg", { type: "image/jpeg" }));
+  const dialog = await screen.findByRole("dialog", { name: "Updating profile photo" });
+  await uploads.fail(0, "Not saved");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(uploads.calls).toHaveLength(1);
+  await waitFor(() => expect(revoke).toHaveBeenCalled());
 });

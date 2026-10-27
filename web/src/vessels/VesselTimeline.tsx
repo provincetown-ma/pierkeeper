@@ -3,10 +3,20 @@ import type { components } from "@harbor/core";
 import { formatDay } from "../lib/format";
 import { Paragraphs } from "../messages/Paragraphs";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
+import { photoSourceLine } from "./VesselPhotos";
 
 type TimelineEntry = components["schemas"]["TimelineEntry"];
 type VesselMessage = components["schemas"]["VesselMessage"];
 type VesselPhoto = components["schemas"]["VesselPhoto"];
+
+function EmailEvidence({ message }: { message: VesselMessage }) {
+  if (!message.emailRequested || !message.emailStatus) return null;
+  const status = message.emailStatus;
+  return <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700"
+    title={status === "sent" ? "The email provider accepted this email. Delivery is not confirmed." : undefined}>
+    Email {status}
+  </span>;
+}
 
 /** The local calendar day of a timestamp, as YYYY-MM-DD (the key of a day heading). */
 export function localDay(ts: string): string {
@@ -38,8 +48,8 @@ function photoCount(n: number): string {
   return n === 1 ? "1 photo" : `${n} photos`;
 }
 
-/** PhotoStrip shows photos as thumbnails; each opens the full image. */
-function PhotoStrip({ photos, mode, vesselId }: { photos: VesselPhoto[]; mode: VesselMode; vesselId: string }) {
+/** PhotoStrip opens the shared viewer from an authorized thumbnail. */
+function PhotoStrip({ photos, mode, vesselId, onOpenPhoto }: { photos: VesselPhoto[]; mode: VesselMode; vesselId: string; onOpenPhoto?: OpenPhoto }) {
   if (photos.length === 0) return null;
   return (
     <ul className="mt-2 flex flex-wrap gap-2" aria-label="Photos in this entry">
@@ -47,13 +57,16 @@ function PhotoStrip({ photos, mode, vesselId }: { photos: VesselPhoto[]; mode: V
         const notShared = mode === "admin" && p.source === "harbormaster" && !p.sharedWithOwner;
         return (
           <li key={p.id} className="w-24">
-            <a href={vesselPhotoUrl(mode, vesselId, p.id, "full")} target="_blank" rel="noreferrer" className="block">
+            <button type="button" onClick={(event) => onOpenPhoto?.(p.id, event.currentTarget)} className="block" aria-label={`Open photo: ${p.caption || "Photo"}`}>
               <img
                 src={vesselPhotoUrl(mode, vesselId, p.id, "thumb")}
                 alt={p.caption || "Photo"}
                 className="h-24 w-24 rounded-md bg-slate-100 object-cover"
               />
-            </a>
+            </button>
+            {p.caption && <p className="mt-1 text-xs text-slate-700 wrap-anywhere">{p.caption}</p>}
+            {p.isHero && <p className="text-xs font-medium text-emerald-700">Profile photo</p>}
+            {photoSourceLine(p, mode) && <p className="text-xs text-slate-500">{photoSourceLine(p, mode)}</p>}
             {notShared && (
               <span className="mt-1 inline-block rounded-full bg-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-700">
                 Not shared
@@ -72,13 +85,16 @@ function authorLabel(m: VesselMessage, mode: VesselMode): string {
   return "";
 }
 
-function MessageEntry({ m, mode, vesselId }: { m: VesselMessage; mode: VesselMode; vesselId: string }) {
+type OpenPhoto = (photoId: string, invoker: HTMLElement) => void;
+
+function MessageEntry({ m, mode, vesselId, onOpenPhoto }: { m: VesselMessage; mode: VesselMode; vesselId: string; onOpenPhoto?: OpenPhoto }) {
   if (m.authorRole === "system") {
     return (
       <div className="text-sm text-slate-500">
         <span className="mr-2 text-xs text-slate-400">{timeOf(m.createdAt)}</span>
         {m.body}
-        <PhotoStrip photos={m.photos} mode={mode} vesselId={vesselId} />
+        <EmailEvidence message={m} />
+        <PhotoStrip photos={m.photos} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} />
       </div>
     );
   }
@@ -88,7 +104,10 @@ function MessageEntry({ m, mode, vesselId }: { m: VesselMessage; mode: VesselMod
       <div className="flex flex-wrap items-baseline gap-2 text-sm">
         {m.unread && <span className="inline-block h-2 w-2 rounded-full bg-sky-500" aria-label="Unread" />}
         <span className="font-semibold text-slate-800">{authorLabel(m, mode)}</span>
+        <span className="text-xs text-slate-500">{m.authorRole === "owner" ? "Owner" : "Harbormaster"}</span>
+        {m.unread && <span className="text-xs font-medium text-sky-700">New</span>}
         <span className="text-xs text-slate-500">{timeOf(m.createdAt)}</span>
+        <EmailEvidence message={m} />
         {m.asksReply && (
           <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800">Asked for a reply</span>
         )}
@@ -98,13 +117,13 @@ function MessageEntry({ m, mode, vesselId }: { m: VesselMessage; mode: VesselMod
           <Paragraphs text={m.body} />
         </div>
       )}
-      <PhotoStrip photos={m.photos} mode={mode} vesselId={vesselId} />
+      <PhotoStrip photos={m.photos} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} />
     </div>
   );
 }
 
-function Entry({ e, mode, vesselId }: { e: TimelineEntry; mode: VesselMode; vesselId: string }) {
-  if (e.kind === "message" && e.message) return <MessageEntry m={e.message} mode={mode} vesselId={vesselId} />;
+export function VesselTimelineEntry({ e, mode, vesselId, onOpenPhoto }: { e: TimelineEntry; mode: VesselMode; vesselId: string; onOpenPhoto?: OpenPhoto }) {
+  if (e.kind === "message" && e.message) return <MessageEntry m={e.message} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} />;
   if (e.kind === "photos") {
     const photos = e.photos ?? [];
     const who =
@@ -117,7 +136,7 @@ function Entry({ e, mode, vesselId }: { e: TimelineEntry; mode: VesselMode; vess
       <div className="text-sm text-slate-500">
         <span className="mr-2 text-xs text-slate-400">{timeOf(e.at)}</span>
         {who} added {photoCount(photos.length)}.
-        <PhotoStrip photos={photos} mode={mode} vesselId={vesselId} />
+        <PhotoStrip photos={photos} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} />
       </div>
     );
   }
@@ -142,7 +161,7 @@ function Entry({ e, mode, vesselId }: { e: TimelineEntry; mode: VesselMode; vess
  * added, and the vessel's applications and permits, oldest first under day headings. The
  * server decides what the viewer may see; the page only draws it.
  */
-export function VesselTimeline({ entries, mode, vesselId }: { entries: TimelineEntry[]; mode: VesselMode; vesselId: string }) {
+export function VesselTimeline({ entries, mode, vesselId, onOpenPhoto }: { entries: TimelineEntry[]; mode: VesselMode; vesselId: string; onOpenPhoto?: OpenPhoto }) {
   if (entries.length === 0) {
     return <p className="text-sm text-slate-500">Nothing here yet.</p>;
   }
@@ -154,7 +173,7 @@ export function VesselTimeline({ entries, mode, vesselId }: { entries: TimelineE
           <ul className="space-y-2">
             {g.entries.map((e, i) => (
               <li key={`${e.kind}-${e.message?.id ?? e.at}-${i}`}>
-                <Entry e={e} mode={mode} vesselId={vesselId} />
+                <VesselTimelineEntry e={e} mode={mode} vesselId={vesselId} onOpenPhoto={onOpenPhoto} />
               </li>
             ))}
           </ul>

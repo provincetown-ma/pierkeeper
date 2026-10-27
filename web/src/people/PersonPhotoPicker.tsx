@@ -1,3 +1,6 @@
+import { useRef } from "react";
+import { postForm } from "../lib/postForm";
+import type { UploadOptions } from "../lib/uploadForm";
 import { csrfToken_, signalUnauthorized } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useBrand } from "../auth/ui";
@@ -6,8 +9,8 @@ import { PhotoPicker } from "../ui/PhotoPicker";
 import { PersonAvatar, personPhotoUrl } from "./PersonAvatar";
 
 // The profile photo routes are multipart + binary, hand-mounted and not in the OpenAPI spec
-// (like /documents), so they are called with fetch.
-async function photoRequest(method: "POST" | "DELETE", body?: FormData): Promise<Response> {
+// (like /documents). Replacement uses the shared progress transport; removal uses fetch.
+async function photoRequest(method: "DELETE", body?: FormData): Promise<Response> {
   const res = await fetch(`${window.location.origin}/api/v1/me/photo`, {
     method,
     body,
@@ -40,17 +43,20 @@ export function PersonPhotoPicker({ size = "lg" }: { size?: "sm" | "md" | "lg" }
   const brand = useBrand();
   const name = me?.displayName || me?.email || "you";
 
-  async function onFile(file: File): Promise<boolean> {
+  const saved = useRef<File | null>(null);
+  async function onFile(file: File, options: UploadOptions) {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await photoRequest("POST", fd);
-    if (!res.ok) {
-      flash.error(await serverMessage(res, "The upload failed. Try again."));
-      return false;
+    if (saved.current !== file) {
+      const res = await postForm("/api/v1/me/photo", fd, options);
+      if (!res.ok) return { ok: false, message: res.message };
+      saved.current = file;
     }
+    options.onProcessing?.();
     await refresh();
     flash.success("Profile photo updated.");
-    return true;
+    saved.current = null;
+    return { ok: true };
   }
 
   return (

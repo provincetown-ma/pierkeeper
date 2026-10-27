@@ -180,6 +180,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/vessels/{id}", si.GetVessel)
 			r.Put("/vessels/{id}", si.UpdateVessel)
 			r.Delete("/vessels/{id}", si.DeleteVessel)
+			r.Put("/vessels/{id}/photo-drafts/{draftId}", server.handleVesselPhotoDraftUpload)
+			r.Get("/vessels/{id}/photo-drafts/{draftId}", si.GetVesselPhotoDraft)
+			r.Delete("/vessels/{id}/photo-drafts/{draftId}", si.DiscardVesselPhotoDraft)
 			r.Get("/vessels/{id}/photos", si.ListVesselPhotos)
 			r.Post("/vessels/{id}/photos", server.handleVesselPhotoUpload) // multipart: hand-mounted
 			r.Patch("/vessels/{id}/photos/{photoId}", si.UpdateVesselPhoto)
@@ -191,6 +194,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/vessels/{id}/messages", si.ReplyToVesselThread)
 			r.Post("/vessels/{id}/messages/read", si.MarkVesselThreadRead)
 			r.Get("/vessels/{id}/timeline", si.GetVesselTimeline)
+			r.Get("/vessels/{id}/records", si.GetVesselRecords)
 			// The inbox: every conversation the member has here.
 			r.Get("/me/inbox", si.ListMyInbox)
 			r.Get("/me/inbox/count", si.GetMyInboxCount)
@@ -307,6 +311,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessels", si.CreateAdminVessel)
 			r.Post("/admin/users/{id}/documents", server.handleAdminCustomerDocumentUpload)
 			r.Get("/admin/vessels/{id}", si.GetAdminVessel)
+			r.Put("/admin/vessels/{id}/photo-drafts/{draftId}", server.handleAdminVesselPhotoDraftUpload)
+			r.Get("/admin/vessels/{id}/photo-drafts/{draftId}", si.GetAdminVesselPhotoDraft)
+			r.Delete("/admin/vessels/{id}/photo-drafts/{draftId}", si.DiscardAdminVesselPhotoDraft)
 			r.Get("/admin/vessels/{id}/photos", si.ListAdminVesselPhotos)
 			r.Post("/admin/vessels/{id}/photos", server.handleAdminVesselPhotoUpload) // multipart: hand-mounted
 			// multipart batch (1–10 files, one system entry + one owner email): hand-mounted;
@@ -320,6 +327,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/vessels/{id}/messages", si.SendAdminVesselMessage)
 			r.Post("/admin/vessels/{id}/messages/read", si.MarkAdminVesselThreadRead)
 			r.Get("/admin/vessels/{id}/timeline", si.GetAdminVesselTimeline)
+			r.Get("/admin/vessels/{id}/records", si.GetAdminVesselRecords)
 			// The admin inbox: every resident conversation here (no permission needed).
 			r.Get("/admin/inbox", si.ListAdminInbox)
 			r.Get("/admin/inbox/count", si.GetAdminInboxCount)

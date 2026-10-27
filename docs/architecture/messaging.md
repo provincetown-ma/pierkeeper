@@ -120,7 +120,7 @@ decisions" override the text above them).
   ones the viewer may see; the web builds their URLs with `photoUrl.ts`.
 - **The timeline** (`Timeline`, pure `timelineVisibleTo`): messages with their photos, photos
   added outside a message (admin: private ones too, `sharedWithOwner: false`), and the
-  vessel's applications and permits here (applied, granted, renewed, revoked from the events;
+  vessel's applications and permits here (applied, granted, renewed, revoked and later application states, including withdrawal;
   expired from `permits.status`, dated at `period_end`; a permit reaches a vessel only through
   its application), each linked to the VIEWER's own record URL.
 - **The inbox (`internal/inbox`, a read model, no table).** `GET /me/inbox` (the member's
@@ -146,14 +146,16 @@ decisions" override the text above them).
   true) → 201 `{photos}`; ONE tenant tx (`AddPhotosForTenant`), one audit row, one feed row,
   and when shared ONE system entry ("The harbormaster shared N photos.") and ONE owner email.
   Refusals `field: file` (none, > 10, too large 413, type 415, over 50 photos). The admin
-  gallery sends a multi-file selection through it (`uploadAdminVesselPhotos`, in batches of
+  photo uploader sends a multi-file selection through it (`uploadAdminVesselPhotos`, in batches of
   `BATCH_MAX` = 10); a single file still uses the single route.
-- **Web.** The vessel page (both modes) has a **Timeline** (`vessels/VesselTimeline.tsx`: day
-  headings, messages with photo thumbnails that open the full image, muted system entries,
-  linked application/permit lines, "Not shared" on the admin's private photos) and the
-  composer under it (`VesselComposer.tsx`, a plain block, not a `<form>`): admin — text, "Add
-  photos to the message" (uploaded with `shared=false` first; ✕ takes one off the message and
-  it stays private in the gallery), "Ask the owner to reply", "Send to {owner}", disabled with
+- **Web.** The vessel page has one **Logbook**, with the shared composer above its history.
+  `VesselTimelineEntry` supplies message/photo/lifecycle rows; `VesselHistory` combines them with authorized activity.
+  Photo thumbnails open the shared viewer. System entries stay muted; links use the viewer's own area.
+  The composer adapter (`VesselComposer.tsx`, a plain block, not a `<form>`): admin — text, "Add
+  photos to the message" (drop or choose; files stay local until Send). Send first uploads with `shared=false`,
+  then posts the message. Remove discards a queued file, or removes an uploaded attachment while leaving it private.
+  Failed upload/send attempts retain text, selections and saved photo IDs; retries skip saved files.
+  "Ask the owner to reply", "Send to {owner}", replaced with
   `cannotSendReason`; personal — text, photos, "Send reply". Opening the page marks the thread
   read and sends `actionItemsChanged()`. **Resident inbox** `/account/messages`
   (`messages/Inbox.tsx`, `useConversations`, `ConversationRow`/`ConversationList`): chips All ·

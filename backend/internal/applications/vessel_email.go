@@ -2,6 +2,7 @@ package applications
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -90,7 +91,7 @@ func paragraphs(body string) []string {
 // NOT tracked (a single-use token), but it is recorded.
 func (s *Service) SendVesselMessageEmail(ctx context.Context, tid uuid.UUID, in vessels.VesselMessageEmail) error {
 	if in.OwnerEmail == "" {
-		return nil
+		return fmt.Errorf("the vessel owner has no email address")
 	}
 	brand := s.brandForTenant(ctx, tid)
 	host := s.tenantHost(ctx, tid)
@@ -121,7 +122,13 @@ func (s *Service) SendVesselMessageEmail(ctx context.Context, tid uuid.UUID, in 
 		Body: vesselMessageBody(brand.Name, in), Images: images, Button: btn,
 	}
 	meta := emailMeta{Kind: "vessel_message", RecipientUserID: &owner}
-	s.sendMessageInline(ctx, tid, in.OwnerEmail, vesselMessageSubject(brand.Name, in), m, meta, track, in.Inline)
+	providerID, err := s.sendMessageInline(ctx, tid, in.OwnerEmail, vesselMessageSubject(brand.Name, in), m, meta, track, in.Inline)
+	if err != nil {
+		return err
+	}
+	if providerID == "" {
+		return vessels.ErrEmailUnavailable
+	}
 	return nil
 }
 
