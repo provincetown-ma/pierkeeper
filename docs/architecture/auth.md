@@ -301,4 +301,3 @@ Known gaps include historical log handling, verified infrastructure encryption, 
 and evidence for staff and device controls.
 Public-record disclosure policy is a separate review. This program does not select public
 waitlist fields or change their publication policy.
-
