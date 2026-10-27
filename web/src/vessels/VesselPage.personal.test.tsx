@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import VesselPage from "./VesselPage";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
@@ -389,4 +390,26 @@ describe("Vessel photo upload dialog", () => {
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+});
+
+
+it("selects dropped modal photos without uploading and retains the draft after an invalid drop", async () => {
+  let uploads = 0;
+  mountHandlers([http.post("*/api/v1/vessels/v1/photos", () => { uploads++; return HttpResponse.json(ownerPhoto, { status: 201 }); })]);
+  const { user } = renderPage();
+  await user.click(await screen.findByRole("button", { name: "Add photos" }));
+  const dialog = screen.getByRole("dialog", { name: "Add photos" });
+  const zone = within(dialog).getByRole("region", { name: "Drop photos here" });
+  await user.type(within(dialog).getByLabelText("Caption (optional)"), "Photo draft");
+  const data = { types: ["Files"], files: [new File(["a"], "a.jpg", { type: "image/jpeg" })] };
+  fireEvent.drop(zone, { dataTransfer: data });
+  expect(within(dialog).getByText("a.jpg")).toBeInTheDocument();
+  expect(uploads).toBe(0);
+  fireEvent.drop(zone, { dataTransfer: { types: ["Files"], files: [new File(["x"], "bad.heic", { type: "image/heic" })] } });
+  expect(within(dialog).getByRole("alert")).toHaveTextContent("bad.heic: use a JPEG, PNG or WebP photo.");
+  expect(within(dialog).getByText("a.jpg")).toBeInTheDocument();
+  expect(within(dialog).getByLabelText("Caption (optional)")).toHaveValue("Photo draft");
+  await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(uploads).toBe(1);
 });

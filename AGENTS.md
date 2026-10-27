@@ -3563,6 +3563,9 @@ The camera preselects the profile-photo option. File selection does not upload u
 Cancel resets the draft; a refusal retains captions and unsaved files. Partial-upload retries skip saved photos.
 Uploads and the viewer share `ui/Dialog` for focus containment, an inert background, scroll lock and focus return.
 Closing is disabled while uploads run. Message-composer attachments remain separate and retain their existing visibility rules.
+`ui/PhotoDropzone` supplies visible Drop photos here targets in the upload modal and a compact composer variant.
+It validates JPEG/PNG/WebP and the 20 MiB file limit for both picker and drops, tracks nested drag entry/leave,
+blocks file navigation while mounted, and ignores disabled/busy drops. Invalid selections preserve the prior files and caption.
 The viewer retains caption/share/profile/delete permissions, contains keyboard focus, closes with Escape and restores focus.
 `MessageComposer` supplies shared UI to vessel, permit and general-message adapters without nested forms.
 Permit Ask for a reply retains request-info transitions. General messages retain audience preview and confirmation.
@@ -5008,8 +5011,10 @@ decisions" override the text above them).
   `VesselTimelineEntry` supplies message/photo/lifecycle rows; `VesselHistory` combines them with authorized activity.
   Photo thumbnails open the shared viewer. System entries stay muted; links use the viewer's own area.
   The composer adapter (`VesselComposer.tsx`, a plain block, not a `<form>`): admin — text, "Add
-  photos to the message" (uploaded with `shared=false` first; ✕ takes one off the message and
-  it stays private in the Logbook), "Ask the owner to reply", "Send to {owner}", replaced with
+  photos to the message" (drop or choose; files stay local until Send). Send first uploads with `shared=false`,
+  then posts the message. Remove discards a queued file, or removes an uploaded attachment while leaving it private.
+  Failed upload/send attempts retain text, selections and saved photo IDs; retries skip saved files.
+  "Ask the owner to reply", "Send to {owner}", replaced with
   `cannotSendReason`; personal — text, photos, "Send reply". Opening the page marks the thread
   read and sends `actionItemsChanged()`. **Resident inbox** `/account/messages`
   (`messages/Inbox.tsx`, `useConversations`, `ConversationRow`/`ConversationList`): chips All ·

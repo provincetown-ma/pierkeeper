@@ -10,10 +10,9 @@ import { Dialog } from "../ui/Dialog";
 import { vesselPhotoUrl, type VesselMode } from "./photoUrl";
 import { BATCH_MAX, uploadAdminVesselPhotos, uploadVesselPhoto } from "./uploadPhoto";
 import { VesselPhotoViewer } from "./VesselPhotoViewer";
+import { PhotoDropzone } from "../ui/PhotoDropzone";
 
 type VesselPhoto = components["schemas"]["VesselPhoto"];
-
-const ACCEPT = "image/jpeg,image/png,image/webp";
 
 export type VesselPhotoController = {
   openPhoto: (photoId: string, invoker: HTMLElement) => Promise<void>;
@@ -77,7 +76,6 @@ export function VesselPhotos({
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const invoker = useRef<HTMLElement | null>(null);
-  const uploadInput = useRef<HTMLInputElement | null>(null);
   const loadVersion = useRef(0);
   const dialogVersion = useRef(0);
 
@@ -264,19 +262,11 @@ export function VesselPhotos({
       {photoLoadError && <div className="space-y-2"><p role="alert" className="text-sm text-red-700">Photos could not be loaded.</p><Button variant="secondary" size="sm" onClick={() => void load()}>Retry photos</Button></div>}
       {uploadOpen && <Dialog name="Add photos" title="Add photos" description="Choose photos of this vessel. Add a caption before uploading." busy={uploading !== null} onClose={closeUpload}>
         <form className="min-w-0 space-y-5" onSubmit={(event) => { event.preventDefault(); void upload(); }}>
-          <div className="min-w-0 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-center">
-            <input ref={uploadInput} type="file" className="sr-only" tabIndex={-1} accept={ACCEPT} multiple
-              aria-label="Choose photos to upload" disabled={uploading !== null} onChange={(event) => {
-                setFiles(Array.from(event.target.files ?? []));
-                event.target.value = "";
-                setUploadError(null);
-              }} />
-            <Button type="button" variant="secondary" className="min-h-10 bg-white text-sm font-medium" disabled={uploading !== null} onClick={() => uploadInput.current?.click()}>Choose photos</Button>
-            <p className="mt-2 text-xs text-slate-600">JPEG, PNG or WebP. Up to 20 MB each.</p>
+          <PhotoDropzone busy={uploading !== null} onFiles={(selected) => { setFiles(selected); setUploadError(null); }} onError={setUploadError}>
             {files.length > 0 && <ul aria-label="Selected photos" className="mt-3 space-y-1 text-left text-sm text-slate-700">
               {files.map((file, index) => <li key={index} className="wrap-anywhere">{file.name}</li>)}
             </ul>}
-          </div>
+          </PhotoDropzone>
           <label className="block text-sm font-medium text-slate-700">
             Caption (optional)
             <input value={caption} onChange={(event) => setCaption(event.target.value)} maxLength={300} disabled={uploading !== null}

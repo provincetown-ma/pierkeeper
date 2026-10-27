@@ -54,8 +54,6 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
   const [visiblePhotos, setVisiblePhotos] = useState<components["schemas"]["VesselPhoto"][]>([]);
   const ownerContact = useVesselOwnerContact(asAdmin ? adminVessel?.ownerMemberId : null);
   const permitRecords = useVesselRecords(id, mode);
-  // Refresh the photo manager after a composer or profile upload.
-  const [photosKey, setPhotosKey] = useState(0);
   const [historyRevision, setHistoryRevision] = useState(0);
   const loadVersion = useRef(0);
   const hasLoaded = useRef(false);
@@ -266,7 +264,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
           </div>
 
           <div className="min-w-0 space-y-6">
-            <VesselPhotos key={photosKey} vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId}
+            <VesselPhotos vesselId={id} mode={mode} ownerUnknown={asAdmin && !adminVessel?.userId}
               controllerRef={photoController} returnFocusRef={addPhotosButton}
               showGallery={false} onPhotosLoaded={setVisiblePhotos}
               onChanged={() => { void load(); setHistoryRevision((n) => n + 1); }} />
@@ -278,7 +276,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
               disabledReason={removedAt ? "The owner removed this vessel. You cannot send a message." : undefined}
               refreshKey={historyRevision}
               photos={visiblePhotos}
-              onPhotosChanged={() => setPhotosKey((k) => k + 1)}
+              onPhotosChanged={() => void photoController.current?.refresh()}
               onHistoryRefreshed={() => void photoController.current?.refresh()}
               onOpenPhoto={(photoId, invoker) => void photoController.current?.openPhoto(photoId, invoker)}
             />

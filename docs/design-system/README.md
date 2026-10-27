@@ -64,6 +64,13 @@ The header stacks its photo and facts on phones. Add photos sits below the photo
 The owner's camera action sits inside the photo, clear of the button below.
 Both actions open one Add photos dialog without moving the Logbook. The camera preselects the profile-photo option.
 Choose photos, add an optional caption, then confirm Add photos. Staff retain their sharing choice.
+The modal and Logbook composer use `PhotoDropzone`: **Drop photos here** with a keyboard-accessible **or choose photos** action.
+File drags highlight the dashed target and show **Release to add photos**. Leaving or cancelling clears the highlight.
+Both selection methods accept JPEG, PNG and WebP, up to 20 MB per file. Invalid selections keep the current draft.
+Dropping outside the target does not navigate away. Busy controls do not accept files.
+The composer keeps selected files local until Send. Repeated selections append up to ten message attachments.
+Remove discards a pending attachment. Send uploads through the existing authorized route, then submits the message.
+Staff attachments remain private until send succeeds. Failed upload/send attempts preserve the draft and retry only unsaved files.
 The dialog stacks actions on phones, fits the viewport, and scrolls inside when needed.
 Close receives focus; Tab stays inside; Escape or Cancel closes and restores focus. Uploading temporarily disables closing.
 Cancel discards the draft. A failed upload keeps its caption and unsaved files; retry skips photos already saved.

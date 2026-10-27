@@ -99,6 +99,10 @@ At phone width, wrap controls and fit the image within the viewport.
 **Add photos** below the header photo opens a modal with file selection, caption and staff sharing choices.
 The owner's camera opens the same modal with **Use the first photo as the profile photo** selected.
 Choose files first, then confirm Add photos. Cancel discards the draft; errors preserve caption and unsaved files.
+The modal and Logbook composer both say **Drop photos here**, with drag-over feedback and **or choose photos**.
+JPEG, PNG and WebP files must be at most 20 MB each. Bad selections keep the existing draft.
+Composer selections stay local until Send; Send uploads authorized attachments before submitting the message.
+Repeated drops append attachments, up to the existing ten-photo message limit. Partial retries skip files already saved.
 Retry skips photos already saved. Closing is disabled during upload, so saved photos cannot be mistaken for cancelled work.
 The dialog uses the viewer's shared focus, background and scroll behavior. It does not insert a panel above the Logbook.
 Keep composer uploads separate: staff attachments stay private until a successful send shares them.
