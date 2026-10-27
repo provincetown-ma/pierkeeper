@@ -48,11 +48,11 @@ jobs:
             echo "::notice::No site URL for $DEPLOY_ENV; nothing to check."
           fi
           { echo "tenant=$tenant"; echo "apex=$apex"; echo "signed_in=$signed_in"; } >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.site.outputs.tenant != ''
         with:
           ref: ${{ github.event.deployment.sha || github.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         if: steps.site.outputs.tenant != ''
         with:
           node-version: 26
@@ -83,7 +83,7 @@ jobs:
           SMOKE_EMAIL: ${{ steps.site.outputs.signed_in == 'true' && secrets.SMOKE_EMAIL || '' }}
           SMOKE_PASSWORD: ${{ steps.site.outputs.signed_in == 'true' && secrets.SMOKE_PASSWORD || '' }}
         run: pnpm exec playwright test
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: smoke-report

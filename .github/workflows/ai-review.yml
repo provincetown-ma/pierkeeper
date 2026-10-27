@@ -38,7 +38,7 @@ jobs:
       - name: No API key
         if: env.HAS_KEY != 'true'
         run: echo "::notice::AI review skipped. Set up workload identity federation (repository variables ANTHROPIC_FEDERATION_RULE_ID and ANTHROPIC_ORGANIZATION_ID) or the secret ANTHROPIC_API_KEY."
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.HAS_KEY == 'true'
         with:
           fetch-depth: 0
