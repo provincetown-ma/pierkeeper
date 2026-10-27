@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mooring page, harbormaster view, phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 390px; height: 4920px; overflow: hidden; background: #f8fafc">
+<dc-import name="Mooring" phone="{{ yes }}" brand="{{ brand }}" state="{{ state }}" filter="{{ filter }}" hint-size="390px,4920px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"brand":{"editor":"color","default":"#0369a1","options":["#0369a1","#0ea5e9","#15803d","#0f172a"]},"state":{"editor":"enum","options":["assigned","available"],"default":"assigned"},"filter":{"editor":"enum","options":["all","inspections","photos","messages"],"default":"all"},"$preview":{"width":390,"height":4920}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {
+      yes: true,
+      brand: this.props.brand ?? '#0369a1',
+      state: this.props.state ?? 'assigned',
+      filter: this.props.filter ?? 'all'
+    };
+  }
+}
+</script>
+</body>
+</html>

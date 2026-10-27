@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Message composer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; color: #334155; box-sizing: border-box; width: 100%; background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+
+<div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px">
+<sc-if value="{{ enabled }}" hint-placeholder-val="{{ true }}">
+<label for="{{ fieldId }}" style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Message to {{ recipient }}</label>
+</sc-if>
+<sc-if value="{{ disabled }}" hint-placeholder-val="{{ false }}">
+<span style="font-size: 14px; line-height: 20px; font-weight: 600; color: #0f172a">Message to {{ recipient }}</span>
+</sc-if>
+<sc-if value="{{ hasAbout }}" hint-placeholder-val="{{ true }}">
+<span style="font-size: 12px; line-height: 16px; color: #64748b">About {{ about }}</span>
+</sc-if>
+</div>
+
+<sc-if value="{{ enabled }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 12px">
+<textarea id="{{ fieldId }}" rows="3" style="box-sizing: border-box; width: 100%; resize: vertical; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 12px; font: inherit; font-size: 14px; line-height: 20px; color: #0f172a; background: #ffffff"></textarea>
+
+<sc-if value="{{ showChannels }}" hint-placeholder-val="{{ true }}">
+<div role="group" aria-label="Send by" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-size: 12px; line-height: 16px; font-weight: 500; color: #64748b">Send by</span>
+<span style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; box-sizing: border-box; border-radius: 9999px; padding: 0 12px; border: 1px solid #e2e8f0; background: #f1f5f9; color: #334155; font-size: 14px; line-height: 20px; font-weight: 500"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg>In app</span>
+<button type="button" aria-pressed="{{ emailPressed }}" onClick="{{ toggleEmail }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; box-sizing: border-box; border-radius: 9999px; padding: 0 12px; border: 1px solid {{ emailBorder }}; background: #ffffff; color: {{ emailColor }}; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer">
+<sc-if value="{{ emailOn }}" hint-placeholder-val="{{ true }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></sc-if>
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"></rect><path d="M3 7l9 6 9-6"></path></svg>Email</button>
+<sc-if value="{{ smsAvailable }}" hint-placeholder-val="{{ false }}">
+<button type="button" aria-pressed="{{ smsPressed }}" onClick="{{ toggleSms }}" style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; box-sizing: border-box; border-radius: 9999px; padding: 0 12px; border: 1px solid {{ smsBorder }}; background: #ffffff; color: {{ smsColor }}; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer">
+<sc-if value="{{ smsOn }}" hint-placeholder-val="{{ false }}"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></sc-if>
+<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg>SMS</button>
+</sc-if>
+<sc-if value="{{ smsUnavailable }}" hint-placeholder-val="{{ true }}">
+<span style="display: inline-flex; align-items: center; gap: 6px; min-height: 32px; box-sizing: border-box; border-radius: 9999px; padding: 0 12px; border: 1px dashed #cbd5e1; background: #ffffff; color: #64748b; font-size: 14px; line-height: 20px; font-weight: 500"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"></path></svg>SMS · not set up</span>
+</sc-if>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px">
+<sc-if value="{{ photos }}" hint-placeholder-val="{{ true }}">
+<button type="button" style="display: inline-flex; align-items: center; gap: 6px; border: 1px solid #cbd5e1; background: #ffffff; color: #334155; border-radius: 8px; padding: 6px 12px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer">
+<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+Add photos</button>
+</sc-if>
+<sc-if value="{{ askReply }}" hint-placeholder-val="{{ true }}">
+<label style="display: inline-flex; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: #334155"><input type="checkbox"> Ask for a reply</label>
+</sc-if>
+<div style="flex: 1 1 auto"></div>
+<button type="button" style="display: inline-flex; align-items: center; border: 1px solid {{ brand }}; background: {{ brand }}; color: #ffffff; border-radius: 8px; padding: 8px 16px; font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; cursor: pointer">{{ sendLabel }}</button>
+</div>
+
+<p style="margin: 0; font-size: 12px; line-height: 16px; color: #64748b">{{ note }}</p>
+</div>
+</sc-if>
+
+<sc-if value="{{ disabled }}" hint-placeholder-val="{{ false }}">
+<p style="margin: 0; background: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; font-size: 14px; line-height: 20px; color: #334155">{{ disabledReason }}</p>
+</sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"recipient":{"editor":"text","default":"Maria Costa"},"about":{"editor":"text","default":"Blue Heron"},"photos":{"editor":"boolean","default":true},"askReply":{"editor":"boolean","default":true},"channels":{"editor":"boolean","default":true},"sms":{"editor":"enum","options":["not set up","available"],"default":"not set up"},"disabledReason":{"editor":"text","default":""},"brand":{"editor":"color","default":"#0369a1","options":["#0369a1","#0ea5e9","#15803d","#0f172a"]},"$preview":{"width":640,"height":270}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const p = this.props;
+    const s = this.state || {};
+    if (!this._id) this._id = 'msg-' + Math.random().toString(36).slice(2, 8);
+    const brand = p.brand ?? '#0369a1';
+    const recipient = p.recipient ?? 'Maria Costa';
+    const about = p.about ?? 'Blue Heron';
+    const reason = p.disabledReason ?? '';
+    const channels = p.channels !== false;
+    const smsAvailable = channels && p.sms === 'available';
+    const email = channels && s.email !== false;
+    const sms = smsAvailable && s.sms === true;
+    const photos = p.photos !== false;
+    const ways = ['in the app'];
+    if (email) ways.push('by email');
+    if (sms) ways.push('by text message');
+    const how = ways.length === 1 ? ways[0] : ways.slice(0, -1).join(', ') + ' and ' + ways[ways.length - 1];
+    const who = recipient.charAt(0).toUpperCase() + recipient.slice(1);
+    let note = who + ' gets this ' + how + '.';
+    if (photos) note += ' Photos you add go with it.';
+    return {
+      brand: brand,
+      recipient: recipient,
+      about: about,
+      hasAbout: about !== '',
+      fieldId: this._id,
+      enabled: reason === '',
+      disabled: reason !== '',
+      disabledReason: reason,
+      showChannels: channels,
+      smsAvailable: smsAvailable,
+      smsUnavailable: channels && !smsAvailable,
+      emailOn: email,
+      emailPressed: email ? 'true' : 'false',
+      emailBorder: email ? brand : '#cbd5e1',
+      emailColor: email ? brand : '#475569',
+      toggleEmail: () => this.setState({ email: !email }),
+      smsOn: sms,
+      smsPressed: sms ? 'true' : 'false',
+      smsBorder: sms ? brand : '#cbd5e1',
+      smsColor: sms ? brand : '#475569',
+      toggleSms: () => this.setState({ sms: !sms }),
+      photos: photos,
+      askReply: p.askReply !== false,
+      sendLabel: 'Send to ' + recipient,
+      note: note
+    };
+  }
+}
+</script>
+</body>
+</html>
