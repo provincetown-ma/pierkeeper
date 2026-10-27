@@ -25,6 +25,10 @@ The app fills in a field from the records of the municipality and the claim. A p
 | `{{agreement.date}}` | The date the app makes the agreement | The app | October 27, 2026 |
 | `{{agreement.go_live_target}}` | The target date for go-live | The town official, with HarborMaster.boats | May 1, 2027 |
 | `{{agreement.procurement_reference}}` | PO number, contract number or procurement method | The town official | PO 2027-0113 |
+| `{{exhibit_b.kickoff_date}}` | Target date for phase 1 of Exhibit B (Kickoff) | The town official, with HarborMaster.boats | January 15, 2027 |
+| `{{exhibit_b.setup_date}}` | Target date for phase 2 (Setup) | The town official, with HarborMaster.boats | February 15, 2027 |
+| `{{exhibit_b.migration_date}}` | Target date for phase 3 (Data migration) | The town official, with HarborMaster.boats | March 15, 2027 |
+| `{{exhibit_b.training_date}}` | Target date for phase 4 (Training) | The town official, with HarborMaster.boats | April 15, 2027 |
 
 ## Choices: `[…]`
 
@@ -33,6 +37,20 @@ Text in square brackets is a choice that the parties make or confirm before they
 - **Initial Term:** `[12 months] from go-live, or through [June 30, 20__]` to match the town's fiscal year.
 - **Insurance minimums (8.7):** technology errors and omissions, and cyber liability, `$[2,000,000]` each.
 - **Additional customer signatures:** the roles that a town needs, for example `[Town Manager / Select Board]`, `[Department head]` and `[Town Counsel]`.
+- **Review periods (1.10 and 1.11):** `[10]` business days for the town to review go-live, and `[10]` business days for HarborMaster.boats to answer a change request.
+- **Not included in onboarding (B.4):** `[converting paper records into electronic form]` and `[custom development or integrations with other Customer systems]`. The Order Form says that data migration is included, so remove an item if HarborMaster.boats will do that work.
+
+## Clauses that are drafts
+
+These clauses came in on October 27, 2026, because the insurance broker asked for them. Arel and counsel have not approved them yet:
+
+- 1.10 Go-live and acceptance
+- 1.11 Change control
+- The exclusive-remedy sentences at the end of 7.2, 8.5 and A.2
+- The changes to 9.3 (Exhibit B and change orders)
+- Exhibit B, Statement of Work
+
+When they are approved, remove this section. If one is rejected, remove it from the agreement and from the Word file.
 
 ## How the app uses this text
 

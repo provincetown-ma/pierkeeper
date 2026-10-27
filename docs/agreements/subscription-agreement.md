@@ -2,7 +2,7 @@
 
 *Plain terms for a better-run waterfront.*
 
-Order Form · Subscription Terms · Service Level Commitment
+Order Form · Subscription Terms · Service Level Commitment · Statement of Work
 
 | | |
 |---|---|
@@ -34,13 +34,13 @@ This Order Form and the Subscription Terms that follow are one agreement between
 | **HarborMaster.boats** | Menantic Aviation LLC, a New York State LLC, 255 W 94th Street Apt 19E New York, New York 10025, arel@harbormaster.boats |
 | **HarborMaster.boats contact** | Arel English, Founder, HarborMaster.boats |
 | **Effective Date** | Date of the last signature below |
-| **Go-live target** | {{agreement.go_live_target}} |
+| **Go-live target** | {{agreement.go_live_target}} (go-live is defined in Section 1.10) |
 | **Initial Term** | [12 months] from go-live, or through [June 30, 20__] to match Customer’s fiscal year |
 | **Renewal** | No automatic renewal. The parties will negotiate any renewal before the Initial Term ends. |
 | **Functionality Included** | Full platform, enabling all types of waterfront permits to be managed and issued, vessel data tracking, customer data tracking, payments via Stripe, reporting, and communications. |
 | **Users** | Unlimited staff users and unlimited End User accounts |
 | **Annual Subscription Fee** | $6,000 for the term |
-| **Setup, training and data migration** | Free / included |
+| **Setup, training and data migration** | Free / included; scope and milestones in Exhibit B |
 | **Per-permit or per-transaction fees to Customer** | None. |
 | **Card processing** | Processor’s rate passed through at cost, no HarborMaster.boats markup. Customer decides whether Customer or the transacting End User pays it. |
 | **Document and photo storage** | Unlimited within reasonable use and design intent of those features |
@@ -55,7 +55,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 
 **1.1 What HarborMaster.boats provides:** online harbor & vessel management platform with the modules listed in the Order Form (the “Service”). The Service includes the staff Admin pages, the End User platform delivered via browser, onboarding, training, support and all updates.
 
-**1.2 Onboarding:** HarborMaster.boats will enable the Customer to set up permit types, fee schedules, forms and workflows, assist in importing Customer’s existing records, including records held by a prior vendor, and train Customer’s staff.
+**1.2 Onboarding:** HarborMaster.boats will enable the Customer to set up permit types, fee schedules, forms and workflows, assist in importing Customer’s existing records, including records held by a prior vendor, and train Customer’s staff. The onboarding work, its phases and milestones, and what each party will do are set out in Exhibit B (Statement of Work).
 
 **1.3 Users:** Customer decides who may use the Service and what each person may see and do. Staff user and End User accounts are unlimited.
 
@@ -70,6 +70,10 @@ This Order Form and the Subscription Terms that follow are one agreement between
 **1.8 Accessibility:** Pages used by End Users will conform to WCAG 2.1 Level AA. HarborMaster.boats will treat a reported accessibility barrier as a Normal severity issue under Exhibit A.
 
 **1.9 Ownership:** HarborMaster.boats owns the Service, its software and its documentation. Customer owns Customer Data (Section 2). HarborMaster.boats may freely use suggestions Customer chooses to share, but Customer is never required to provide them.
+
+**1.10 Go-live and acceptance:** When onboarding under Exhibit B is complete, HarborMaster.boats will notify Customer in writing that the Service is ready to go live. Customer then has [10] business days to accept the Service in writing, or to report in writing any way it does not perform materially as described in this Agreement. HarborMaster.boats will fix any reported issue and notify Customer again, and a new review period begins. Go-live occurs on the earliest of (a) Customer’s written acceptance, (b) the end of a review period in which Customer reports no issue, or (c) Customer’s first use of the Service to issue live permits or accept End User payments.
+
+**1.11 Change control:** Either party may ask to change the scope of the Service or of the onboarding work in Exhibit B. HarborMaster.boats will respond within [10] business days with a written change order describing the change and any effect on schedule or fees. A change takes effect only when both parties sign the change order, and no added fee is owed without one. Settings Customer manages itself in the Service, such as adding permit types, fees or forms, are not changes and need no change order.
 
 ### Section 2. Customer Data
 
@@ -164,7 +168,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 - HarborMaster.boats will comply with all laws that apply to providing the Service, including data security and accessibility laws;
 - HarborMaster.boats has every right needed to provide the Service.
 
-**7.2 If HarborMaster.boats falls short:** HarborMaster.boats will fix any breach of Section 7.1 within 30 days after Customer reports it. If HarborMaster.boats cannot, Customer may end this Agreement and receive a refund of prepaid fees for the remaining term.
+**7.2 If HarborMaster.boats falls short:** HarborMaster.boats will fix any breach of Section 7.1 within 30 days after Customer reports it. If HarborMaster.boats cannot, Customer may end this Agreement and receive a refund of prepaid fees for the remaining term. Except for Customer’s rights under Section 6.3, Section 8.5 and Exhibit A, the remedies in this Section 7.2 are Customer’s sole and exclusive remedies for a breach of Section 7.1.
 
 **7.3 Customer promises that:** the person signing has authority to bind Customer, funds are appropriated for the current fiscal year, and Customer has the right to the data it uploads.
 
@@ -186,7 +190,7 @@ This Order Form and the Subscription Terms that follow are one agreement between
 - a security incident was caused by the failure of HarborMaster.boats to meet Section 6; or
 - bodily injury or property damage was caused by the negligence of HarborMaster.boats.
 
-HarborMaster.boats will pay the resulting damages, costs and settlements. Customer will notify HarborMaster.boats promptly and cooperate, and may take part with its own counsel. HarborMaster.boats will not settle any claim in a way that admits fault for Customer or requires Customer to act without Customer’s written consent. If the Service is found to infringe, HarborMaster.boats will modify it, license it, or end this Agreement and refund prepaid fees for the remaining term.
+HarborMaster.boats will pay the resulting damages, costs and settlements. Customer will notify HarborMaster.boats promptly and cooperate, and may take part with its own counsel. HarborMaster.boats will not settle any claim in a way that admits fault for Customer or requires Customer to act without Customer’s written consent. If the Service is found to infringe, HarborMaster.boats will modify it, license it, or end this Agreement and refund prepaid fees for the remaining term. This Section 8.5 states the entire obligation of HarborMaster.boats, and Customer’s exclusive remedy, for any claim that the Service infringes.
 
 **8.6 No indemnity from Customer:** Nothing in this Agreement requires Customer to indemnify HarborMaster.boats. Customer’s liability is governed by applicable law, including M.G.L. c. 258 for Massachusetts customers, and Customer waives none of its governmental immunities.
 
@@ -207,7 +211,7 @@ HarborMaster.boats will provide certificates on request and name Customer as an 
 
 **9.2 Resolving disputes:** The parties’ named contacts will meet within 10 business days of a written request to resolve any dispute. If they cannot, senior officials will meet within another 10 business days before either party goes to court. HarborMaster.boats will keep providing the Service while a dispute is open.
 
-**9.3 The whole agreement:** This Agreement (the Order Form, these Subscription Terms and Exhibit A) is the entire agreement. If they conflict, the Order Form controls, then these Terms, then Exhibit A. No terms on a website, click-through screen, invoice or purchase order apply, and nothing is incorporated by link. Changes require a written amendment signed by both parties.
+**9.3 The whole agreement:** This Agreement (the Order Form, these Subscription Terms, Exhibit A, Exhibit B and any signed change orders) is the entire agreement. If they conflict, a signed change order controls for the matters it changes, then the Order Form, then these Terms, then Exhibit A, then Exhibit B. No terms on a website, click-through screen, invoice or purchase order apply, and nothing is incorporated by link. Changes require a written amendment or change order (Section 1.11) signed by both parties.
 
 **9.4 Assignment:** Neither party may assign this Agreement without the other’s written consent. HarborMaster.boats may assign it without consent to a successor that takes over the Service and agrees in writing to every term, with 30 days’ notice to Customer. Customer may then end this Agreement and receive a refund of prepaid fees for the remaining term.
 
@@ -252,7 +256,7 @@ Each person signing below confirms they are authorized to bind their party to th
 
 **A.1 Availability:** The Service, meaning the staff workspace and the End User platform, will be available at least 99.9% of each calendar month. HarborMaster.boats measures availability with independent external monitoring and publishes it on a public status page. Exclusions: Scheduled maintenance under Section 5.5; problems with Customer’s own equipment, data, system configuration inputs, & internet connection; and documented outages of third-party providers unrelated to Harbormaster.boats’ specific service.
 
-**A.2 Automatic service credits:** Credits are applied to the next invoice without any request from Customer. Credits still owed when this Agreement ends are refunded.
+**A.2 Automatic service credits:** Credits are applied to the next invoice without any request from Customer. Credits still owed when this Agreement ends are refunded. These credits, and Customer’s right to end this Agreement under A.3, are Customer’s sole and exclusive remedies for any failure to meet the availability commitment in A.1.
 
 | Monthly availability | Credit (share of that month’s fee) |
 |---|---|
@@ -280,3 +284,23 @@ Each person signing below confirms they are authorized to bind their party to th
 **A.6 Backup and recovery:** If the Service fails, HarborMaster.boats will restore it as soon as practicable, with no more than 1 day of Customer Data lost.
 
 **A.7 Incident reports:** Within 5 business days after any Severity 1 incident, HarborMaster.boats will send all affected Customers a written report of the cause, the impact and the steps taken to prevent it from happening again.
+
+---
+
+## Exhibit B. Statement of Work
+
+**B.1 Purpose:** This Exhibit is the agreed statement of work for onboarding. It lists the work each party will do to bring Customer live on the Service, in phases, with a milestone and target date for each. After go-live, the Service is as described in Section 1 and the Order Form.
+
+**B.2 Phases and milestones:**
+
+| Phase | HarborMaster.boats will | Customer will | Milestone | Target date |
+|---|---|---|---|---|
+| 1 Kickoff | Hold a kickoff meeting; confirm scope and target dates; send a list of the records and settings needed. | Name a project lead; provide current permit types, fee schedules, forms and existing records, including exports from any prior vendor. | Kickoff held; Customer’s materials received | {{exhibit_b.kickoff_date}} |
+| 2 Setup | Help Customer set up permit types, fee schedules, forms and workflows; connect card payments to Customer’s bank account through the card processor. | Make permit, fee and policy decisions; complete the card processor’s account application. | Setup complete | {{exhibit_b.setup_date}} |
+| 3 Data migration | Import Customer’s existing records and list any that could not be imported, with the reason. | Review the imported records and confirm them in writing (email is enough) or report corrections. | Customer confirms migrated data | {{exhibit_b.migration_date}} |
+| 4 Training | Train Customer’s staff on the Admin pages and the End User experience. | Make staff available for training sessions. | Staff trained | {{exhibit_b.training_date}} |
+| 5 Go-live | Send the go-live notice under Section 1.10 and fix any issues reported. | Review and accept the Service under Section 1.10. | Go-live (Section 1.10) | Go-live target in Order Form |
+
+**B.3 Schedule:** Target dates are estimates. The parties’ named contacts may move them by agreement in writing, including by email, without a change order. If Customer is late providing something listed in this Exhibit, the dates that depend on it move by the same amount of time.
+
+**B.4 Not included:** Unless added by a change order under Section 1.11, onboarding does not include [converting paper records into electronic form] or [custom development or integrations with other Customer systems].
