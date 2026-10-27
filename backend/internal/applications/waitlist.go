@@ -391,14 +391,20 @@ func (s *Service) DeclineOffer(ctx context.Context, tenantID, appID, userID uuid
 	var nextOffered bool
 	var nextAppID uuid.UUID
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		if e := q.LockWaitlistApplication(ctx, appID); e != nil {
+			return e
+		}
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
 			return ErrBadRequest
 		} else if e != nil {
 			return e
 		}
-		if !CanTransition(app.Status, to) {
+		if app.Status != StatusOffered || !CanTransition(app.Status, to) {
 			return ErrIllegalTransition
+		}
+		if e := q.RecordRejectedMooringOffer(ctx, appID); e != nil {
+			return e
 		}
 		permitTypeID := app.PermitTypeID
 

@@ -160,3 +160,12 @@ Every component here is hand-written from the matching file in `web/src/ui/`, `w
 - Not included: map components (`HarborMap` and its hooks need MapLibre), Stripe payment components, form helpers that need the API (`GLCodeSelect`, `DocumentField`, `DynamicField`, `PhotoPicker`), and page-level views.
 - The default border color `border-default` (`#e5e7eb`, Tailwind's gray-200) is not written in the code; it comes from Tailwind's defaults behind the bare `border` class.
 - No dark theme: the app has none.
+
+### Public waitlists
+
+`/waitlists` uses PageShell, a labeled waitlist selector, and DetailGrid cards.
+Each card has a position heading and the approved public fields. Units appear in field labels.
+The entry timestamp includes time, seconds and UTC because the timestamp is a public queue fact.
+Missing and redacted fields say **Not published**. Disabled publication, loading, failures and
+empty lists each have separate inline states. The layout uses existing tokens and fits one
+column on a phone. No navigation link is added before rollout approval.

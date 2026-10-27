@@ -2186,6 +2186,58 @@ paths:
         "401": { description: not authenticated }
         "403": { description: not the applicant }
         "409": { description: not in an offered state }
+  /public/waitlists:
+    get:
+      operationId: listPublicWaitlists
+      security: []
+      responses:
+        '200':
+          description: Waitlists for the resolved municipality, including closed types with queued entries.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PublicWaitlistType' }
+        '404': { description: Public waitlists unavailable }
+  /public/waitlist:
+    get:
+      operationId: getPublicWaitlist
+      security: []
+      parameters:
+        - name: permitTypeId
+          in: query
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: Approved public fields only. Missing or redacted values are null.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/PublicWaitlistEntry' }
+        '404': { description: Public waitlist unavailable }
+  /admin/applications/{id}/public-waitlist:
+    put:
+      operationId: setPublicWaitlistDetails
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PublicWaitlistDetails' }
+      responses:
+        '204': { description: Publication details saved. This does not enable rollout. }
+        '404': { description: Application not found }
+        '400':
+          description: Invalid publication details
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
   /admin/waitlist:
     get:
       operationId: getWaitlist
@@ -4777,6 +4829,44 @@ components:
         clickCount: { type: integer }
         bouncedAt: { type: string, nullable: true }
         events: { type: array, items: { $ref: "#/components/schemas/EmailEventEntry" } }
+    PublicWaitlistType:
+      type: object
+      additionalProperties: false
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    PublicWaitlistDetails:
+      type: object
+      additionalProperties: false
+      description: Verified publication values. Never infer residence from a mailing address or split a full name. Replaces publication settings only.
+      required: [suppressed, redactedFields]
+      properties:
+        firstName: { type: string, nullable: true, maxLength: 200 }
+        lastName: { type: string, nullable: true, maxLength: 200 }
+        town: { type: string, nullable: true, maxLength: 200 }
+        vesselWeightLb: { type: number, format: double, nullable: true, minimum: 0 }
+        deferrals: { type: integer, nullable: true, minimum: 0, description: Verified total rejected mooring offers. Null means historical total unknown. }
+        suppressed: { type: boolean, nullable: true, description: Required explicit publication decision. Null is rejected. }
+        redactedFields:
+          type: array
+          items:
+            type: string
+            enum: [firstName, lastName, town, vesselLengthFt, vesselDraftFt, vesselWeightLb, waitlistedAt, deferrals]
+    PublicWaitlistEntry:
+      type: object
+      additionalProperties: false
+      required: [position, firstName, lastName, town, vesselLengthFt, vesselDraftFt, vesselWeightLb, waitlistedAt, deferrals]
+      properties:
+        position: { type: integer }
+        firstName: { type: string, nullable: true }
+        lastName: { type: string, nullable: true }
+        town: { type: string, nullable: true }
+        vesselLengthFt: { type: number, format: double, nullable: true }
+        vesselDraftFt: { type: number, format: double, nullable: true }
+        vesselWeightLb: { type: number, format: double, nullable: true }
+        waitlistedAt: { type: string, nullable: true, description: UTC RFC3339 waitlist entry time }
+        deferrals: { type: integer, nullable: true, description: Rejected mooring offers only. Unknown totals remain null. }
     WaitlistEntry:
       type: object
       required: [id, status, position, email]
