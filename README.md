@@ -214,7 +214,7 @@ pnpm --filter @harbor/e2e exec playwright install chromium   # once
 SMOKE_TENANT_URL=https://provincetown.staging.harbormaster.boats pnpm --filter @harbor/e2e smoke
 ```
 
-`AGENTS.md` ("Automated checks on every change") lists every check.
+`docs/process/git-and-release.md` ("Automated checks on every change") lists every check.
 
 ## Regenerating from the contract
 

@@ -1,0 +1,172 @@
+# Local development, testing and the toolchain
+
+> Moved from `AGENTS.md` on October 26, 2026, without changes. `AGENTS.md` keeps
+> the rules for every change and an index of these files. Update this file in the same
+> change as the code it describes (convention #12).
+
+## Local setup reference (only when explicitly requested)
+
+The optional `dev.local/` directory is ignored by Git. It contains this Mac's setup and local tools.
+
+- Inspect services: `./dev.local/dev status`.
+- Start services: `./dev.local/dev start`. Keep that terminal session open.
+- Stop API and frontend: `./dev.local/dev stop`.
+- Read logs: `./dev.local/dev logs`.
+- Frontend tests: `./dev.local/dev test-web`.
+- Backend tests: `./dev.local/dev test-api`.
+- Frontend build: `./dev.local/dev build`.
+- Apply migrations: `./dev.local/dev migrate`.
+- Regenerate API and SQL code: `./dev.local/dev generate`.
+
+Reuse healthy services. Do not start duplicate servers or reset the database to begin a new chat.
+Open `http://gloucester.localhost:5173/admin/permits?tab=queue` for the local admin interface.
+The local setup uses demo data. See `dev.local/README.md` for accounts and service details.
+
+## Local development
+
+**One command for everything** (DB → migrate → seed → API + web):
+
+```bash
+harbor start        # Ctrl-C stops API + web; DB stays up. (or: ./harbor start)
+```
+
+`harbor` subcommands (self-locating script at repo root; symlink onto PATH for global use):
+
+| Command | Does |
+|---------|------|
+| `harbor start`  | DB (Docker, :5544) → migrate → seed → API (:8080) + web (:5173) |
+| `harbor stop`   | Stop API + web (leaves the DB running) |
+| `harbor down`   | Stop API + web **and** the DB container |
+| `harbor reset`  | Destroy the DB volume, recreate, then start |
+| `harbor logs`   | Tail API + web logs |
+| `harbor status` | Show what's running |
+
+Demo tenants: http://provincetown.localhost:5173 (blue) · http://gloucester.localhost:5173 (green).
+
+Manual equivalents (also available as `make` targets):
+
+```bash
+make db-up                       # docker compose postgis on localhost:5544
+DATABASE_URL=postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable make migrate
+DATABASE_URL=... make seed       # two demo tenants
+
+# Backend (connects as the non-superuser app role)
+APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable \
+  PLATFORM_HOST=harbor.app ALLOWED_ORIGINS=http://provincetown.localhost:5173 make dev-api
+
+make dev-web                     # Vite proxies /api → :8080, preserving Host
+make generate                    # regenerate Go + TS from the OpenAPI spec
+```
+
+> **Docker note:** if a local Docker daemon is unavailable, integration tests fall
+> back to an external PostgreSQL+PostGIS via `HARBOR_TEST_DATABASE_URL`
+> (each test gets a throwaway database). Requires PostGIS available on that server.
+
+## Testing
+
+```bash
+cd backend && go test ./... -timeout 1500s     # unit + integration
+# Integration tests use internal/testutil: testcontainers by default, or an
+# external DB when HARBOR_TEST_DATABASE_URL is set. The api package alone runs
+# 10+ minutes of container-backed e2e — don't trim the timeout.
+```
+
+## Toolchain versions
+
+- **Go 1.27.** `backend/go.mod` sets `go 1.27.0` and `toolchain go1.27.3`; the go command
+  downloads that toolchain when the installed Go is older. The Docker builder is
+  `golang:1.27-alpine` (keep it on the go.mod minor version). Go 1.27 runs `encoding/json`
+  on the v2 implementation: invalid UTF-8 and duplicate object keys in a request body are
+  now refused. After a Go upgrade, run `go fix ./...` twice (the second pass inlines the
+  helpers the first pass marked with `//go:fix inline`), then `make generate` to check that
+  the generated code did not change.
+- **TypeScript 7** (the native compiler) in `web`, `packages/core`, `e2e` and the root: about
+  7 times faster (`web` type-checks in 1.5 s; TypeScript 5 took 11 s). TypeScript 7 ships no
+  compiler API, so `tools/codegen` alone uses `@typescript/typescript6` under the name
+  `typescript` for openapi-typescript. A peer dependency resolves from the package that
+  declares it, which is why this is a separate workspace package: pnpm `overrides` and
+  `packageExtensions` do not change a declared peer. Remove the package when openapi-typescript
+  supports the TypeScript 7.1 API. TypeScript 7 forces `esModuleInterop` and
+  `allowSyntheticDefaultImports` on, defaults `types` to `[]` (list global types such as
+  `vitest/globals` explicitly), and turns on `noUncheckedSideEffectImports`. Editor: install
+  the VS Code extension **"TypeScript 7"** (`TypeScriptTeam.native-preview`).
+- **Vite 8 + Vitest 5.** Vite 8 builds with Rolldown and Oxc (the `esbuild` and
+  `build.rollupOptions` options are now `oxc` and `build.rolldownOptions`) and targets
+  Chrome 111, Firefox 114 and Safari 16.4 or newer. Vitest 5 clears mocks between tests
+  (`clearMocks: true`), fails an async assertion that is not awaited, and measures coverage
+  with AST-aware v8 remapping: it counts executable statements only, so the web floors in
+  `web/vitest.config.ts` were re-based on 2026-10-25 (see the comment there).
+- **React 19.** A context renders as `<Ctx value={…}>` (no `.Provider`); `ref` is an
+  ordinary prop (no `forwardRef`); the global `JSX` namespace is gone (use `React.JSX`).
+  React 19 commits some updates later than React 18, which exposed two real bugs, now
+  fixed: the permit-type and vessel-type builders closed a "New" form when the list loaded
+  after the click (`lib/useChangeTracker.ts` now limits the close to a change of URL), and
+  the admin menu remounted when `/auth/me` arrived after it was drawn, losing an
+  arrangement in progress (`AdminSidebar` now draws the menu only once the person is known).
+  Tests must wait for content that arrives in a separate request (`findBy…`), not read it
+  right after an unrelated element appears.
+- **React Router 8** (`react-router`; `react-router-dom` is gone, so import from
+  `react-router`). We use declarative mode only (`BrowserRouter`, `Routes`, hooks). It needs
+  React 19.2.7+ and Node 22.22+.
+- **Tailwind 4**, through the `@tailwindcss/vite` plugin. There is no `tailwind.config.js`
+  and no PostCSS (Tailwind 4 adds the browser prefixes itself); the CSS entry is
+  `@import 'tailwindcss'` in `web/src/index.css`, which also keeps three Tailwind 3 defaults
+  (gray-200 borders, the pointer cursor on buttons, gray-400 placeholders). Tailwind 4
+  renamed classes: `rounded` → `rounded-sm`, `shadow-sm` → `shadow-xs`, `shadow` →
+  `shadow-sm`, `outline-none` → `outline-hidden`, `ring` → `ring-3`, `break-words` →
+  `wrap-break-word`. The values did not change. It targets Safari 16.4, Chrome 111 and
+  Firefox 128 or newer.
+- **MSW stays on 2.x** (2.15). MSW 3 (interceptors 0.45) passes an idle kept-alive
+  connection to the real network, and the next mocked request on it fails at random with
+  `SocketError: closed` (open upstream: mswjs/interceptors#881). Try MSW 3 again when that is
+  fixed: handlers move to `msw/http` and `onUnhandledRequest` becomes `onUnhandledFrame`.
+  No request in a test ever reaches the network: the test server's LAST handler
+  (`src/test/server.ts`, a catch-all reading `src/test/testState.ts`) answers every request
+  no other handler takes, with a 500 that names the missing handler during a test and a 503
+  after it (`src/test/catchAll.test.ts`). In MSW 2 a handler that matches and returns
+  nothing sends the request on to the network, where it failed at random, so the catch-all
+  never returns nothing. The server is never closed (Vitest gives each file a fresh worker).
+  A test must find an element again inside `waitFor` when the page can re-render it
+  (`adminMenuLink` in `nav/AppLayout.test.tsx`).
+- **Node 26** (`.nvmrc`; `engines` `>=26.0.0` in the root `package.json`), the newest
+  release; it becomes the LTS line on 2026-10-28. CI, the smoke tests and the Docker image
+  (`node:26-alpine`) run it. Node 22 and 24 are in maintenance. jsdom 30 and undici 8 need
+  Node ^22.22.2, ^24.15 or 26+, so an odd-numbered Node (23, 25) cannot run the web tests:
+  undici 8 needs zstd, which Node 23.6 lacks, and every test worker fails to start.
+- **The runtime image is Debian 13** (`debian:13-slim`) with GDAL 3.10 from Debian. It has no
+  PostgreSQL client programs (the PR previews load the demo seed through pgx).
+- **Dependabot** opens pull requests into staging; they are exempt from the PR hygiene issue
+  and size rules. `.github/dependabot.yml` skips, with the reason beside each: the Stripe
+  majors (each one is an API version move, reviewed by hand; endive was done on 2026-10-26), MSW 3 (upstream bug), and `scs/postgresstore` (Dependabot
+  misreads it). A failed Dependabot job is a check on the master commit, and a failed check
+  makes Railway skip the production deploy, so a Dependabot failure is fixed at its cause.
+  **Dependabot reads `.github/dependabot.yml` from the default branch (`master`)**, so a new
+  ignore rule works only after it is promoted. Until then a job can still fail on the staging
+  head; promote a later commit that has no failed check (found 2026-10-26).
+- **Stripe at API `2026-09-30.endive`** (2026-10-26): stripe-go v87, `@stripe/stripe-js` 10,
+  `@stripe/react-stripe-js` 7. We never used `payment_method_types` (removed in endive).
+  Checkout now narrows with endive's **`allowed_payment_method_types`** (a closed list,
+  `allowedMethodsFor`: card → `card`, `link`; bank → `us_bank_account`) instead of the open
+  `excluded_payment_method_types` denylist. A live check on staging's connected account
+  (2026-10-26) showed Stripe offering exactly those lists with both forms. The new Accounts
+  v2 capability state `rejected` is stored as `restricted` (`normalizeCapabilityStatus`): it
+  fails closed and the Finances page says to contact Stripe. A checkout attempt that was
+  started before this deploy and whose Stripe response was lost cannot be resumed (its
+  idempotency key now carries a different request); its session expires within 24 hours,
+  and the expiry webhook fails the attempt through `metadata.paymentId`.
+- **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
+  it; without it Dependabot guessed pnpm 10).
+
+The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gate:
+unscoped SELECT returns only the current tenant's rows; `WITH CHECK` rejects
+cross-tenant writes. Keep it green.
+
+**Backend tests with Colima:** testcontainers looks for `/var/run/docker.sock` and reports
+"rootless Docker not found" when Docker runs in Colima. Point it at the active context:
+`DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock go test ./...`.
+
+**Web tests under Node 26:** Node 26 defines its own global `localStorage`/`sessionStorage`,
+which are undefined unless Node starts with `--localstorage-file`. Vitest does not copy jsdom's
+storage over a global that exists, so `src/test/setup.ts` puts jsdom's storage back. Node prints
+an `ExperimentalWarning` about it on each worker; the warning is harmless.
