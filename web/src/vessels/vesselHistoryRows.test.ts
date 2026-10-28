@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { components } from "@harbor/core";
 import { DEFAULT_FILTERS } from "../activity/feedState";
 import { logbookItem } from "../test/logbook";
-import { filterVesselHistory, humanMessage, mergeVesselHistory, rowPhotos } from "./vesselHistory";
+import { filterVesselHistory, humanMessage, mergeVesselHistory, rowPhotos } from "./vesselHistoryRows";
 
 type Photo = components["schemas"]["VesselPhoto"];
 type Entry = components["schemas"]["TimelineEntry"];

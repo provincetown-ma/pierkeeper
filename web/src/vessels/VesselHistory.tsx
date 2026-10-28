@@ -4,7 +4,7 @@ import { ActivityRow } from "../activity/ActivityRow";
 import type { ActivityItem, Filters } from "../activity/feedState";
 import { formatDay } from "../lib/format";
 import { localDay, VesselTimelineEntry } from "./VesselTimeline";
-import { filterVesselHistory, humanMessage, mergeVesselHistory, rowPhotos, type VesselHistoryRow } from "./vesselHistory";
+import { filterVesselHistory, humanMessage, mergeVesselHistory, rowPhotos, type VesselHistoryRow } from "./vesselHistoryRows";
 import type { VesselMode } from "./photoUrl";
 
 export function VesselHistory({ entries, photos, activities = [], filters, mode, vesselId, ownerMemberId, onOpenPhoto }: {
