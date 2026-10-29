@@ -34,6 +34,7 @@ type AuthState = {
   loading: boolean;
   refresh: () => Promise<void>;
   login: (email: string, password: string) => Promise<{ ok: boolean; status: number }>;
+  testLogin: (identityId: string) => Promise<{ ok: boolean; status: number }>;
   register: (
     email: string,
     password: string,
@@ -107,6 +108,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: response.status === 200, status: response.status };
   };
 
+  const testLogin: AuthState["testLogin"] = async (identityId) => {
+    const { response } = await api.POST("/auth/test-login/select", { body: { identityId } });
+    if (response.status === 200) await refresh();
+    return { ok: response.status === 200, status: response.status };
+  };
+
   const register: AuthState["register"] = async (email, password, displayName) => {
     const { response } = await api.POST("/auth/register", {
       body: { email, password, displayName },
@@ -163,6 +170,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loading,
         refresh,
         login,
+        testLogin,
         register,
         logout,
         retainConnectInstance,

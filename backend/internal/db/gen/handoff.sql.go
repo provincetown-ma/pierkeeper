@@ -15,32 +15,41 @@ import (
 const consumeHandoffToken = `-- name: ConsumeHandoffToken :one
 UPDATE auth_handoff_tokens SET used_at = now()
 WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()
-RETURNING identity_id, tenant_id
+RETURNING identity_id, tenant_id, test_login_grant, test_login_expires_at
 `
 
 type ConsumeHandoffTokenRow struct {
-	IdentityID uuid.UUID `json:"identity_id"`
-	TenantID   uuid.UUID `json:"tenant_id"`
+	IdentityID         uuid.UUID          `json:"identity_id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	TestLoginGrant     string             `json:"test_login_grant"`
+	TestLoginExpiresAt pgtype.Timestamptz `json:"test_login_expires_at"`
 }
 
 func (q *Queries) ConsumeHandoffToken(ctx context.Context, tokenHash string) (ConsumeHandoffTokenRow, error) {
 	row := q.db.QueryRow(ctx, consumeHandoffToken, tokenHash)
 	var i ConsumeHandoffTokenRow
-	err := row.Scan(&i.IdentityID, &i.TenantID)
+	err := row.Scan(
+		&i.IdentityID,
+		&i.TenantID,
+		&i.TestLoginGrant,
+		&i.TestLoginExpiresAt,
+	)
 	return i, err
 }
 
 const insertHandoffToken = `-- name: InsertHandoffToken :exec
 
-INSERT INTO auth_handoff_tokens (token_hash, identity_id, tenant_id, expires_at)
-VALUES ($1, $2, $3, $4)
+INSERT INTO auth_handoff_tokens (token_hash, identity_id, tenant_id, expires_at, test_login_grant, test_login_expires_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 `
 
 type InsertHandoffTokenParams struct {
-	TokenHash  string             `json:"token_hash"`
-	IdentityID uuid.UUID          `json:"identity_id"`
-	TenantID   uuid.UUID          `json:"tenant_id"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	TokenHash          string             `json:"token_hash"`
+	IdentityID         uuid.UUID          `json:"identity_id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	TestLoginGrant     string             `json:"test_login_grant"`
+	TestLoginExpiresAt pgtype.Timestamptz `json:"test_login_expires_at"`
 }
 
 // queries/handoff.sql — cross-host auth handoff tokens (non-RLS; run via store.Queries()).
@@ -52,6 +61,8 @@ func (q *Queries) InsertHandoffToken(ctx context.Context, arg InsertHandoffToken
 		arg.IdentityID,
 		arg.TenantID,
 		arg.ExpiresAt,
+		arg.TestLoginGrant,
+		arg.TestLoginExpiresAt,
 	)
 	return err
 }

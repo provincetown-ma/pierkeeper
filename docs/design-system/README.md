@@ -212,3 +212,12 @@ The entry timestamp includes time, seconds and UTC because the timestamp is a pu
 Missing and redacted fields say **Not published**. Disabled publication, loading, failures and
 empty lists each have separate inline states. The layout uses existing tokens and fits one
 column on a phone. No navigation link is added before rollout approval.
+
+## Test sign-in
+
+The optional nonproduction picker stays inside AuthShell and uses existing TextField, Button, and Notice controls.
+A visible Test sign-in notice names the mode. The reviewer unlock form precedes any account list.
+Members, Admins, and Platform admins have separate headings. Each full-width user button includes the name and email.
+Emails wrap at narrow widths, including duplicate or long names. Accessible button names state the sign-in action.
+Loading, empty, and recoverable error states remain inline. All sign-in choices are disabled while selection runs.
+Use email and password keeps the real credential form available. No new design tokens or shared-control styles are introduced.

@@ -301,3 +301,54 @@ Known gaps include historical log handling, verified infrastructure encryption, 
 and evidence for staff and device controls.
 Public-record disclosure policy is a separate review. This program does not select public
 waitlist fields or change their publication policy.
+
+## Test sign-in (issue #262; disabled by default)
+
+An operator can enable a user picker at `/login` on an approved nonproduction Railway deployment.
+Any known non-`master` branch is eligible. The branch does not authorize access by itself.
+The server requires provider-injected branch, environment name, and environment UUID.
+`TEST_LOGIN_ENVIRONMENT_ID` must pin that deployment's approved nonproduction UUID.
+Production names, `master`, missing identity, and contradictory identity stop startup when the flag is enabled.
+`ENVIRONMENT=production` continues to select Secure cookies and HTTPS behavior on staging too.
+It does not authorize the picker. Cookie security settings remain unchanged.
+
+A reviewer enters a deployment access code before either listing accounts or creating test sessions.
+The operator stores only its SHA-256 digest in `TEST_LOGIN_REVIEWER_KEY_SHA256`.
+Generate the code from at least 32 random bytes and share it through a private channel.
+Never store a real code or digest in git, browser configuration, URLs, or application logs.
+Unlock requires CSRF and rotates the session token. Five unlock attempts per minute are allowed across one server process.
+Multiple replicas have separate rate limits. The random code provides the primary resistance to guessing.
+The shared code identifies an authorized browser, not a named reviewer.
+
+The gate lasts one hour and remains in the host-scoped HttpOnly session.
+Tenant hosts list all active, claimed identities with an active membership in that municipality.
+Accounts with a current password lock do not appear. Unclaimed and deactivated identities do not appear.
+A separate test-account marker is not required because this deployment contains only reviewed nonproduction data.
+The apex lists claimed, active platform admins only. Unknown hosts cannot act as the apex.
+Tenant lists include platform admins only when they have an active membership there.
+Members and Admins use their stored membership roles. Platform admins appear in a separate capability group.
+No cross-tenant directory or RLS bypass is added. Duplicate names remain distinguishable by email.
+
+Selection requires CSRF and rechecks both gates and the account's current eligibility.
+The server ignores client role, permission, and tenant claims. It resolves the identity through normal authentication code.
+Selection rotates the session token and returns the normal `Me` representation.
+The web refreshes identity-dependent state and preserves the existing safe `next` navigation.
+**Use email and password** retains normal login, reset, registration, and claim flows.
+Loading, empty, and error states remain inline. All sign-in choices are disabled during a selection.
+
+Test sessions store a deployment grant and the original gate deadline.
+Their absolute session expiry is at most one hour after unlock.
+The platform audit records authorized selections as `auth.test_login`; municipal sign-in feed entries include `method: test_login`.
+Neither record includes the access code, its digest, or session tokens.
+An audit failure prevents creation of the new test session.
+Migration `0100_test_login_handoff` preserves the grant and deadline in normal cross-host handoff records.
+A handoff cannot turn test access into an ordinary session or extend its deadline.
+Its down migration removes outstanding test handoffs before removing the columns.
+
+Disable `TEST_LOGIN_ENABLED` and restart every replica to refuse new picker requests.
+Every subsequent request rejects marked sessions on that replica, including sessions from a handoff.
+The middleware destroys revoked sessions before resolving an authenticated identity.
+Rotating the reviewer key, changing the deployment identity, or reaching the original deadline also revokes access.
+Ordinary credential sessions remain valid. A successful credential login clears the test marker.
+Sign-out destroys the reviewer grant too. Enter the reviewer code again to choose another account after sign-out.
+Disable the feature and revoke test access before rolling back to a server version without these controls.

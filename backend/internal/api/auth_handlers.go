@@ -45,10 +45,15 @@ func meFrom(id *auth.Identity, insuranceExtraction bool) Me {
 }
 
 // startSession renews the session id (prevents fixation) and stores the global identity.
-func (s *Server) startSession(ctx context.Context, identityID uuid.UUID) {
-	s.sessions.RenewToken(ctx) //nolint:errcheck
+func (s *Server) startSession(ctx context.Context, identityID uuid.UUID) error {
+	if err := s.sessions.RenewToken(ctx); err != nil {
+		return err
+	}
+	s.sessions.Remove(ctx, auth.TestLoginGrantKey)
+	s.sessions.Remove(ctx, auth.TestLoginUntilKey)
 	auth.PutSession(ctx, s.sessions, identityID)
 	auth.EnsureCSRF(ctx, s.sessions)
+	return nil
 }
 
 func (s *Server) GetCsrf(ctx context.Context, _ GetCsrfRequestObject) (GetCsrfResponseObject, error) {
@@ -74,7 +79,9 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 	if err != nil {
 		return nil, err
 	}
-	s.startSession(ctx, id.IdentityID)
+	if err := s.startSession(ctx, id.IdentityID); err != nil {
+		return nil, err
+	}
 	return Register200JSONResponse(meFrom(id, s.extraction != nil)), nil
 }
 
@@ -88,7 +95,9 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		// Collapse all login errors to a single 401 (no enumeration).
 		return Login401Response{}, nil
 	}
-	s.startSession(ctx, identityID)
+	if err := s.startSession(ctx, identityID); err != nil {
+		return nil, err
+	}
 	// Re-resolve the principal for THIS host so the response reflects role-here.
 	id := s.auth.Resolve(ctx, identityID)
 	if id == nil {

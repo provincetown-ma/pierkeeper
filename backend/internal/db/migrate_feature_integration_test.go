@@ -37,7 +37,7 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 			if err := db.RunMigrations(dsn); err != nil {
 				t.Fatal(err)
 			}
-			if version, dirty, err := m.Version(); err != nil || dirty || version != 99 {
+			if version, dirty, err := m.Version(); err != nil || dirty || version != 100 {
 				t.Fatalf("normal Up: version=%d dirty=%v error=%v", version, dirty, err)
 			}
 			// Check every feature's schema, so a skipped lower migration fails.
@@ -46,6 +46,7 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 				{"identities", "failed_login_attempts"}, {"identities", "login_locked_until"},
 				{"permit_applications", "public_waitlist_details"}, {"permit_applications", "rejected_mooring_offers"},
 				{"vessel_photo_drafts", "committed_at"},
+				{"auth_handoff_tokens", "test_login_grant"}, {"auth_handoff_tokens", "test_login_expires_at"},
 			} {
 				var exists bool
 				if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM information_schema.columns
@@ -75,7 +76,7 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 				t.Fatalf("second normal Up: %v", err)
 			}
 			// With no feature records to discard, every down step remains available.
-			for _, want := range []uint{98, 97, 96, 95} {
+			for _, want := range []uint{99, 98, 97, 96, 95} {
 				if err := m.Steps(-1); err != nil {
 					t.Fatal(err)
 				}
@@ -83,7 +84,7 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 					t.Fatalf("down: version=%d want=%d dirty=%v error=%v", version, want, dirty, err)
 				}
 			}
-			for _, want := range []uint{96, 97, 98, 99} {
+			for _, want := range []uint{96, 97, 98, 99, 100} {
 				if err := m.Steps(1); err != nil {
 					t.Fatal(err)
 				}

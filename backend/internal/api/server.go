@@ -14,6 +14,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
 	"github.com/arelenglish/harbor_master/backend/internal/feed"
@@ -36,6 +37,8 @@ import (
 
 // Server implements the generated StrictServerInterface.
 type Server struct {
+	testLogin              config.TestLogin
+	testLoginLimit         *ratelimit.Limiter
 	publicWaitlistsEnabled bool
 	// issuer is the server's own OIDC issuer for Claude workload identity federation
 	// (nil = no federation: /oidc answers 404).

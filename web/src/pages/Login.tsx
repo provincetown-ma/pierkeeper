@@ -6,6 +6,9 @@ import { AuthShell } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
+import type { components } from "@harbor/core";
+import { api, resetCsrf } from "../auth/csrf";
+import { TestLoginPicker } from "../auth/TestLoginPicker";
 import { safeNext } from "../auth/safeNext";
 
 export default function Login() {
@@ -17,6 +20,22 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [testState, setTestState] = useState<components["schemas"]["TestLoginState"] | null>(null);
+  const [credentials, setCredentials] = useState(false);
+  const [testError, setTestError] = useState(false);
+  async function loadTestState() {
+    setTestError(false);
+    try {
+      const { data, response } = await api.GET("/auth/test-login");
+      if (!response.ok || !data) throw new Error("state unavailable");
+      if (!data.unlocked) resetCsrf();
+      setTestState(data);
+    } catch {
+      setTestError(true);
+      setTestState({ enabled: false, unlocked: false });
+    }
+  }
+  useEffect(() => { void loadTestState(); }, []);
 
   // A failed cross-host handoff (/auth/accept) redirects here with ?handoff=invalid.
   useEffect(() => {
@@ -41,11 +60,20 @@ export default function Login() {
 
   return (
     <AuthShell title="Sign in">
+      {testError && <p role="alert" className="mb-4 text-sm text-slate-700">
+        Could not check test sign-in. <button type="button" onClick={() => void loadTestState()} className="underline">Retry</button>
+      </p>}
+      {testState === null ? <p role="status">Loading sign-in options…</p> : testState.enabled && !credentials ? <>
+        <TestLoginPicker initiallyUnlocked={testState.unlocked} onSignedIn={() => nav(next)} onBusyChange={setBusy} />
+        <Button type="button" variant="secondary" className="mt-4 w-full disabled:opacity-50" disabled={busy} onClick={() => setCredentials(true)}>Use email and password</Button>
+      </> : <>
       <form onSubmit={onSubmit}>
         <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <TextField label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
       </form>
+      {testState.enabled && <Button type="button" variant="secondary" className="mt-4 w-full disabled:opacity-50" disabled={busy} onClick={() => setCredentials(false)}>Use test sign-in</Button>}
+      </>}
       <div className="mt-4 text-sm text-slate-500 flex justify-between">
         <Link to={next !== "/" ? `/register?next=${encodeURIComponent(next)}` : "/register"} className="hover:underline">Create account</Link>
         <Link to="/reset" className="hover:underline">Forgot / set password</Link>

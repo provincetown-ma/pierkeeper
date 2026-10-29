@@ -19,6 +19,11 @@ const handoffTTL = 60 * time.Second
 // a membership there. Returns the raw token; the caller redirects to the tenant host's
 // /auth/accept?token=... . The raw token only ever rides in that URL — it is hashed at rest.
 func (s *Service) MintHandoff(ctx context.Context, identityID, tenantID uuid.UUID) (string, error) {
+	return s.MintTestHandoff(ctx, identityID, tenantID, "", time.Time{})
+}
+
+// MintTestHandoff preserves test provenance across the normal host-bound handoff.
+func (s *Service) MintTestHandoff(ctx context.Context, identityID, tenantID uuid.UUID, grant string, expires time.Time) (string, error) {
 	var ok bool
 	if e := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		_, err := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID})
@@ -42,7 +47,8 @@ func (s *Service) MintHandoff(ctx context.Context, identityID, tenantID uuid.UUI
 	}
 	err = s.store.Queries().InsertHandoffToken(ctx, gen.InsertHandoffTokenParams{
 		TokenHash: HashToken(raw), IdentityID: identityID, TenantID: tenantID,
-		ExpiresAt: pgtype.Timestamptz{Time: s.now().Add(handoffTTL), Valid: true},
+		ExpiresAt:      pgtype.Timestamptz{Time: s.now().Add(handoffTTL), Valid: true},
+		TestLoginGrant: grant, TestLoginExpiresAt: pgtype.Timestamptz{Time: expires, Valid: grant != ""},
 	})
 	if err != nil {
 		return "", err
@@ -54,15 +60,21 @@ func (s *Service) MintHandoff(ctx context.Context, identityID, tenantID uuid.UUI
 // token's tenant matches expectedTenant (the resolved host's tenant). Replay/expiry/wrong-tenant
 // all yield ErrInvalidToken.
 func (s *Service) ConsumeHandoff(ctx context.Context, rawToken string, expectedTenant uuid.UUID) (uuid.UUID, error) {
+	row, err := s.ConsumeTestHandoff(ctx, rawToken, expectedTenant)
+	return row.IdentityID, err
+}
+
+// ConsumeTestHandoff returns stored provenance; it never trusts a query parameter.
+func (s *Service) ConsumeTestHandoff(ctx context.Context, rawToken string, expectedTenant uuid.UUID) (gen.ConsumeHandoffTokenRow, error) {
 	row, err := s.store.Queries().ConsumeHandoffToken(ctx, HashToken(rawToken))
 	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, ErrInvalidToken
+		return gen.ConsumeHandoffTokenRow{}, ErrInvalidToken
 	}
 	if err != nil {
-		return uuid.Nil, err
+		return gen.ConsumeHandoffTokenRow{}, err
 	}
 	if row.TenantID != expectedTenant {
-		return uuid.Nil, ErrInvalidToken
+		return gen.ConsumeHandoffTokenRow{}, ErrInvalidToken
 	}
-	return row.IdentityID, nil
+	return row, nil
 }

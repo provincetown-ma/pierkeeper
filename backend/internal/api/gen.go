@@ -1882,6 +1882,27 @@ func (e ShopProductBuyers) Valid() bool {
 	}
 }
 
+// Defines values for TestLoginUserGroup.
+const (
+	TestLoginUserGroupAdmin         TestLoginUserGroup = "admin"
+	TestLoginUserGroupMember        TestLoginUserGroup = "member"
+	TestLoginUserGroupPlatformAdmin TestLoginUserGroup = "platformAdmin"
+)
+
+// Valid indicates whether the value is a known member of the TestLoginUserGroup enum.
+func (e TestLoginUserGroup) Valid() bool {
+	switch e {
+	case TestLoginUserGroupAdmin:
+		return true
+	case TestLoginUserGroupMember:
+		return true
+	case TestLoginUserGroupPlatformAdmin:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TimelineEntryEvent.
 const (
 	TimelineEntryEventApplied           TimelineEntryEvent = "applied"
@@ -5456,6 +5477,23 @@ type TenantDomain struct {
 	IsPrimary bool               `json:"isPrimary"`
 }
 
+// TestLoginState defines model for TestLoginState.
+type TestLoginState struct {
+	Enabled  bool `json:"enabled"`
+	Unlocked bool `json:"unlocked"`
+}
+
+// TestLoginUser defines model for TestLoginUser.
+type TestLoginUser struct {
+	DisplayName string             `json:"displayName"`
+	Email       string             `json:"email"`
+	Group       TestLoginUserGroup `json:"group"`
+	IdentityId  openapi_types.UUID `json:"identityId"`
+}
+
+// TestLoginUserGroup defines model for TestLoginUser.Group.
+type TestLoginUserGroup string
+
 // Theme defines model for Theme.
 type Theme struct {
 	LogoUrl *string `json:"logoUrl,omitempty"`
@@ -6084,6 +6122,16 @@ type QuoteApplyPermitTypeParams struct {
 	LoaFt *float32 `form:"loaFt,omitempty" json:"loaFt,omitempty"`
 }
 
+// SelectTestLoginUserJSONBody defines parameters for SelectTestLoginUser.
+type SelectTestLoginUserJSONBody struct {
+	IdentityId openapi_types.UUID `json:"identityId"`
+}
+
+// UnlockTestLoginJSONBody defines parameters for UnlockTestLogin.
+type UnlockTestLoginJSONBody struct {
+	AccessCode string `json:"accessCode"`
+}
+
 // CancelCheckoutJSONBody defines parameters for CancelCheckout.
 type CancelCheckoutJSONBody struct {
 	InvoiceId openapi_types.UUID `json:"invoiceId"`
@@ -6390,6 +6438,12 @@ type ResendVerificationJSONRequestBody = EmailRequest
 
 // SetPasswordJSONRequestBody defines body for SetPassword for application/json ContentType.
 type SetPasswordJSONRequestBody = SetPasswordRequest
+
+// SelectTestLoginUserJSONRequestBody defines body for SelectTestLoginUser for application/json ContentType.
+type SelectTestLoginUserJSONRequestBody SelectTestLoginUserJSONBody
+
+// UnlockTestLoginJSONRequestBody defines body for UnlockTestLogin for application/json ContentType.
+type UnlockTestLoginJSONRequestBody UnlockTestLoginJSONBody
 
 // VerifyEmailJSONRequestBody defines body for VerifyEmail for application/json ContentType.
 type VerifyEmailJSONRequestBody = TokenRequest
@@ -6963,6 +7017,18 @@ type ServerInterface interface {
 	// SetPassword Set/reset a password via an emailed token (claim or reset)
 	// (POST /auth/set-password)
 	SetPassword(w http.ResponseWriter, r *http.Request)
+	// GetTestLogin Test-login availability and reviewer gate state; never returns accounts
+	// (GET /auth/test-login)
+	GetTestLogin(w http.ResponseWriter, r *http.Request)
+	// SelectTestLoginUser Create a marked test session; reviewer gate and CSRF required
+	// (POST /auth/test-login/select)
+	SelectTestLoginUser(w http.ResponseWriter, r *http.Request)
+	// UnlockTestLogin Unlock the test-user picker with the deployment reviewer access code
+	// (POST /auth/test-login/unlock)
+	UnlockTestLogin(w http.ResponseWriter, r *http.Request)
+	// ListTestLoginUsers Eligible users at the current host; reviewer gate required
+	// (GET /auth/test-login/users)
+	ListTestLoginUsers(w http.ResponseWriter, r *http.Request)
 
 	// (POST /auth/verify-email)
 	VerifyEmail(w http.ResponseWriter, r *http.Request)
@@ -8160,6 +8226,30 @@ func (_ Unimplemented) ResendVerification(w http.ResponseWriter, r *http.Request
 // SetPassword Set/reset a password via an emailed token (claim or reset)
 // (POST /auth/set-password)
 func (_ Unimplemented) SetPassword(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTestLogin Test-login availability and reviewer gate state; never returns accounts
+// (GET /auth/test-login)
+func (_ Unimplemented) GetTestLogin(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SelectTestLoginUser Create a marked test session; reviewer gate and CSRF required
+// (POST /auth/test-login/select)
+func (_ Unimplemented) SelectTestLoginUser(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UnlockTestLogin Unlock the test-user picker with the deployment reviewer access code
+// (POST /auth/test-login/unlock)
+func (_ Unimplemented) UnlockTestLogin(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTestLoginUsers Eligible users at the current host; reviewer gate required
+// (GET /auth/test-login/users)
+func (_ Unimplemented) ListTestLoginUsers(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12703,6 +12793,62 @@ func (siw *ServerInterfaceWrapper) SetPassword(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetTestLogin operation middleware
+func (siw *ServerInterfaceWrapper) GetTestLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTestLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SelectTestLoginUser operation middleware
+func (siw *ServerInterfaceWrapper) SelectTestLoginUser(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SelectTestLoginUser(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnlockTestLogin operation middleware
+func (siw *ServerInterfaceWrapper) UnlockTestLogin(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnlockTestLogin(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListTestLoginUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListTestLoginUsers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTestLoginUsers(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // VerifyEmail operation middleware
 func (siw *ServerInterfaceWrapper) VerifyEmail(w http.ResponseWriter, r *http.Request) {
 
@@ -14217,6 +14363,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/login", wrapper.Login)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/auth/test-login", wrapper.GetTestLogin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/test-login/unlock", wrapper.UnlockTestLogin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/auth/test-login/users", wrapper.ListTestLoginUsers)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/auth/test-login/select", wrapper.SelectTestLoginUser)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/auth/logout", wrapper.Logout)
@@ -22898,6 +23056,142 @@ func (response SetPassword400JSONResponse) VisitSetPasswordResponse(w http.Respo
 	return err
 }
 
+type GetTestLoginRequestObject struct {
+}
+
+type GetTestLoginResponseObject interface {
+	VisitGetTestLoginResponse(w http.ResponseWriter) error
+}
+
+type GetTestLogin200JSONResponse TestLoginState
+
+func (response GetTestLogin200JSONResponse) VisitGetTestLoginResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SelectTestLoginUserRequestObject struct {
+	Body *SelectTestLoginUserJSONRequestBody
+}
+
+type SelectTestLoginUserResponseObject interface {
+	VisitSelectTestLoginUserResponse(w http.ResponseWriter) error
+}
+
+type SelectTestLoginUser200JSONResponse Me
+
+func (response SelectTestLoginUser200JSONResponse) VisitSelectTestLoginUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SelectTestLoginUser403Response struct {
+}
+
+func (response SelectTestLoginUser403Response) VisitSelectTestLoginUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SelectTestLoginUser404Response struct {
+}
+
+func (response SelectTestLoginUser404Response) VisitSelectTestLoginUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UnlockTestLoginRequestObject struct {
+	Body *UnlockTestLoginJSONRequestBody
+}
+
+type UnlockTestLoginResponseObject interface {
+	VisitUnlockTestLoginResponse(w http.ResponseWriter) error
+}
+
+type UnlockTestLogin204Response struct {
+}
+
+func (response UnlockTestLogin204Response) VisitUnlockTestLoginResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type UnlockTestLogin403Response struct {
+}
+
+func (response UnlockTestLogin403Response) VisitUnlockTestLoginResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UnlockTestLogin404Response struct {
+}
+
+func (response UnlockTestLogin404Response) VisitUnlockTestLoginResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UnlockTestLogin429Response struct {
+}
+
+func (response UnlockTestLogin429Response) VisitUnlockTestLoginResponse(w http.ResponseWriter) error {
+	w.WriteHeader(429)
+	return nil
+}
+
+type ListTestLoginUsersRequestObject struct {
+}
+
+type ListTestLoginUsersResponseObject interface {
+	VisitListTestLoginUsersResponse(w http.ResponseWriter) error
+}
+
+type ListTestLoginUsers200JSONResponse []TestLoginUser
+
+func (response ListTestLoginUsers200JSONResponse) VisitListTestLoginUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTestLoginUsers403Response struct {
+}
+
+func (response ListTestLoginUsers403Response) VisitListTestLoginUsersResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListTestLoginUsers404Response struct {
+}
+
+func (response ListTestLoginUsers404Response) VisitListTestLoginUsersResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type VerifyEmailRequestObject struct {
 	Body *VerifyEmailJSONRequestBody
 }
@@ -25785,6 +26079,18 @@ type StrictServerInterface interface {
 	// SetPassword Set/reset a password via an emailed token (claim or reset)
 	// (POST /auth/set-password)
 	SetPassword(ctx context.Context, request SetPasswordRequestObject) (SetPasswordResponseObject, error)
+	// GetTestLogin Test-login availability and reviewer gate state; never returns accounts
+	// (GET /auth/test-login)
+	GetTestLogin(ctx context.Context, request GetTestLoginRequestObject) (GetTestLoginResponseObject, error)
+	// SelectTestLoginUser Create a marked test session; reviewer gate and CSRF required
+	// (POST /auth/test-login/select)
+	SelectTestLoginUser(ctx context.Context, request SelectTestLoginUserRequestObject) (SelectTestLoginUserResponseObject, error)
+	// UnlockTestLogin Unlock the test-user picker with the deployment reviewer access code
+	// (POST /auth/test-login/unlock)
+	UnlockTestLogin(ctx context.Context, request UnlockTestLoginRequestObject) (UnlockTestLoginResponseObject, error)
+	// ListTestLoginUsers Eligible users at the current host; reviewer gate required
+	// (GET /auth/test-login/users)
+	ListTestLoginUsers(ctx context.Context, request ListTestLoginUsersRequestObject) (ListTestLoginUsersResponseObject, error)
 
 	// (POST /auth/verify-email)
 	VerifyEmail(ctx context.Context, request VerifyEmailRequestObject) (VerifyEmailResponseObject, error)
@@ -30959,6 +31265,116 @@ func (sh *strictHandler) SetPassword(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetPasswordResponseObject); ok {
 		if err := validResponse.VisitSetPasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTestLogin operation middleware
+func (sh *strictHandler) GetTestLogin(w http.ResponseWriter, r *http.Request) {
+	var request GetTestLoginRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTestLogin(ctx, request.(GetTestLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTestLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTestLoginResponseObject); ok {
+		if err := validResponse.VisitGetTestLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SelectTestLoginUser operation middleware
+func (sh *strictHandler) SelectTestLoginUser(w http.ResponseWriter, r *http.Request) {
+	var request SelectTestLoginUserRequestObject
+
+	var body SelectTestLoginUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SelectTestLoginUser(ctx, request.(SelectTestLoginUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SelectTestLoginUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SelectTestLoginUserResponseObject); ok {
+		if err := validResponse.VisitSelectTestLoginUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnlockTestLogin operation middleware
+func (sh *strictHandler) UnlockTestLogin(w http.ResponseWriter, r *http.Request) {
+	var request UnlockTestLoginRequestObject
+
+	var body UnlockTestLoginJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UnlockTestLogin(ctx, request.(UnlockTestLoginRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlockTestLogin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnlockTestLoginResponseObject); ok {
+		if err := validResponse.VisitUnlockTestLoginResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTestLoginUsers operation middleware
+func (sh *strictHandler) ListTestLoginUsers(w http.ResponseWriter, r *http.Request) {
+	var request ListTestLoginUsersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTestLoginUsers(ctx, request.(ListTestLoginUsersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTestLoginUsers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTestLoginUsersResponseObject); ok {
+		if err := validResponse.VisitListTestLoginUsersResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

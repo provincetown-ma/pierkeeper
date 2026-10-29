@@ -7,6 +7,7 @@ import (
 )
 
 type Config struct {
+	TestLogin      TestLogin
 	Port           string
 	AppDatabaseURL string
 	PlatformHost   string
@@ -90,6 +91,7 @@ type Config struct {
 
 func Load() Config {
 	return Config{
+		TestLogin:             loadTestLogin(),
 		Port:                  env("PORT", "8080"),
 		AppDatabaseURL:        env("APP_DATABASE_URL", ""),
 		PlatformHost:          env("PLATFORM_HOST", "harbor.app"),

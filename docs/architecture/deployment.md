@@ -357,3 +357,30 @@ the PR environment that name is the PR's own database.
   `previewdb/seed_integration_test.go` (the demo data, the primary preview host, the
   reviewer, RLS for `harbor_app`, a second Seed is a no-op, a failed seed leaves no
   municipality).
+
+### Enable test sign-in on a reviewed nonproduction branch
+
+Issue #262 adds an optional reviewer picker. The feature stays off until an operator enables it.
+Keep `TEST_LOGIN_ENABLED` absent or `false` in production and in inherited preview defaults.
+Before enabling it, review the deployment's synthetic accounts, tenant boundaries, email allowlist, and test integrations.
+The account eligibility and one-hour session policy are in [auth.md](auth.md#test-sign-in-issue-262-disabled-by-default).
+
+Set these variables only in the approved nonproduction environment:
+
+- `TEST_LOGIN_ENABLED=true`.
+- `TEST_LOGIN_ENVIRONMENT_ID`: that environment's exact Railway UUID.
+- `TEST_LOGIN_REVIEWER_KEY_SHA256`: the lowercase SHA-256 hex digest of a privately shared random access code.
+
+Railway must inject `RAILWAY_GIT_BRANCH`, `RAILWAY_ENVIRONMENT_ID`, and `RAILWAY_ENVIRONMENT_NAME`.
+Do not supply a fallback branch name. Missing or contradictory evidence fails closed.
+The environment UUID pin requires explicit review for each preview; it must not inherit staging's approval.
+`PLATFORM_HOST` identifies the only apex that can list platform admins.
+Existing Secure cookie and HTTPS settings remain required on public deployments.
+The IaC file preserves the three operator variables. No values or provider variables are added to browser configuration.
+Do not apply IaC or modify production variables as part of this feature's development.
+
+To disable the feature, set the flag to false and restart every replica.
+New picker requests fail, and marked sessions lose access on their next request.
+Also rotate the reviewer code when its distribution changes. Ordinary credential sessions remain valid.
+Run the synthetic integration and migration tests before deployment. Independent review must then check 1440 px and 390 px layouts.
+No production identities, data, live payments, or external messages are needed for these checks.

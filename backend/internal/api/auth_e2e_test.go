@@ -87,6 +87,7 @@ func (m *captureMailer) token() string {
 }
 
 type env struct {
+	server   *api.Server
 	addr     string
 	mailer   *captureMailer
 	authsvc  *auth.Service
@@ -95,7 +96,7 @@ type env struct {
 	superDSN string    // superuser DSN for direct row setup/asserts (bypasses RLS)
 }
 
-func setupAPI(t *testing.T) *env {
+func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
 	t.Helper()
 	ctx := context.Background()
 	superDSN := testutil.RequirePostgis(t)
@@ -154,12 +155,15 @@ func setupAPI(t *testing.T) *env {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store)), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), finance.NewService(store, finance.NewFakeProvider()), "test-webhook-secret", "stripe-test-secret")
+	for _, apply := range configure {
+		apply(server)
+	}
 	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
 	handler := api.NewRouter(server, resolver, sessions, store, nil, "", "", nil)
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &env{addr: ts.Listener.Addr().String(), mailer: mailer, authsvc: authsvc, store: store, tenantA: tenantA, superDSN: superDSN}
+	return &env{server: server, addr: ts.Listener.Addr().String(), mailer: mailer, authsvc: authsvc, store: store, tenantA: tenantA, superDSN: superDSN}
 }
 
 // client routes all requests to the test server while preserving the URL's Host,

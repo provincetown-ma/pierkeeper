@@ -231,3 +231,6 @@ make generate    # regenerates Go server types + the TS client/types
 ## Project layout
 
 See [AGENTS.md](AGENTS.md).
+
+The optional test-user picker stays disabled by default. It requires a reviewed nonproduction Railway environment and a reviewer access code.
+See [test sign-in deployment](docs/architecture/deployment.md#enable-test-sign-in-on-a-reviewed-nonproduction-branch) before enabling it on a non-`master` branch.

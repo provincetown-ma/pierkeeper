@@ -61,13 +61,15 @@ type ApplicationMessageRead struct {
 }
 
 type AuthHandoffToken struct {
-	ID         uuid.UUID          `json:"id"`
-	TokenHash  string             `json:"token_hash"`
-	IdentityID uuid.UUID          `json:"identity_id"`
-	TenantID   uuid.UUID          `json:"tenant_id"`
-	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
-	UsedAt     pgtype.Timestamptz `json:"used_at"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ID                 uuid.UUID          `json:"id"`
+	TokenHash          string             `json:"token_hash"`
+	IdentityID         uuid.UUID          `json:"identity_id"`
+	TenantID           uuid.UUID          `json:"tenant_id"`
+	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
+	UsedAt             pgtype.Timestamptz `json:"used_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	TestLoginGrant     string             `json:"test_login_grant"`
+	TestLoginExpiresAt pgtype.Timestamptz `json:"test_login_expires_at"`
 }
 
 type Broadcast struct {

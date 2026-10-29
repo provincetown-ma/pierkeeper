@@ -61,6 +61,10 @@ export default defineRailway((ctx) => {
       EMAIL_FROM: preserve(),
       ENDPOINT: preserve(),
       ENVIRONMENT: preserve(),
+      // Opt-in test sign-in. Values must only be set on a reviewed nonproduction environment.
+      TEST_LOGIN_ENABLED: preserve(),
+      TEST_LOGIN_ENVIRONMENT_ID: preserve(),
+      TEST_LOGIN_REVIEWER_KEY_SHA256: preserve(),
       HARBOR_APP_DB_PASSWORD: preserve(),
       PLATFORM_HOST: preserve(),
       PREVIEW_ADMIN_EMAILS: preserve(),

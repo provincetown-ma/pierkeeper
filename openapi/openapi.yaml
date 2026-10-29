@@ -100,6 +100,57 @@ paths:
       responses:
         "200": { description: logged in, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
         "401": { description: invalid credentials }
+  /auth/test-login:
+    get:
+      operationId: getTestLogin
+      summary: Test-login availability and reviewer gate state; never returns accounts
+      responses:
+        "200": { description: state, content: { application/json: { schema: { $ref: "#/components/schemas/TestLoginState" } } } }
+  /auth/test-login/unlock:
+    post:
+      operationId: unlockTestLogin
+      summary: Unlock the test-user picker with the deployment reviewer access code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accessCode]
+              properties:
+                accessCode: { type: string, minLength: 32, maxLength: 256 }
+      responses:
+        "204": { description: unlocked }
+        "403": { description: reviewer access refused }
+        "404": { description: disabled }
+        "429": { description: too many attempts }
+  /auth/test-login/users:
+    get:
+      operationId: listTestLoginUsers
+      summary: Eligible users at the current host; reviewer gate required
+      responses:
+        "200": { description: users, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TestLoginUser" } } } } }
+        "403": { description: reviewer access required }
+        "404": { description: disabled }
+  /auth/test-login/select:
+    post:
+      operationId: selectTestLoginUser
+      summary: Create a marked test session; reviewer gate and CSRF required
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [identityId]
+              properties:
+                identityId: { type: string, format: uuid }
+      responses:
+        "200": { description: signed in, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
+        "403": { description: reviewer access or eligible account required }
+        "404": { description: disabled }
   /auth/logout:
     post:
       operationId: logout
@@ -2880,6 +2931,20 @@ components:
       properties:
         token: { type: string }
         password: { type: string, minLength: 10 }
+    TestLoginState:
+      type: object
+      required: [enabled, unlocked]
+      properties:
+        enabled: { type: boolean }
+        unlocked: { type: boolean }
+    TestLoginUser:
+      type: object
+      required: [identityId, email, displayName, group]
+      properties:
+        identityId: { type: string, format: uuid }
+        email: { type: string }
+        displayName: { type: string }
+        group: { type: string, enum: [member, admin, platformAdmin] }
     Me:
       type: object
       required: [id, email, role, realm, emailVerified, isPlatformAdmin, features]

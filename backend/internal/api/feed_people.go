@@ -27,6 +27,9 @@ func (s *Server) recordSignIn(ctx context.Context, id *auth.Identity, how string
 		SubjectUserID: mid, SubjectName: name, Summary: name + " signed in" + how,
 		Detail: map[string]any{"email": id.Email},
 	}
+	if s.sessions.GetString(ctx, auth.TestLoginGrantKey) != "" {
+		e.Detail["method"] = "test_login"
+	}
 	if mid != nil {
 		e.Link = "/admin/users/" + mid.String()
 	}

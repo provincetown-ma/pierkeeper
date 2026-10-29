@@ -68,6 +68,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.Use(HostMiddleware)
 	r.Use(sessions.LoadAndSave)
 	r.Use(tenancy.Middleware(resolver))
+	r.Use(server.validateTestLoginSession)
 	r.Use(auth.LoadIdentity(store, sessions))
 	r.Use(feedActor) // the live feed's actor: the signed-in person
 	r.Use(auth.CSRF(sessions))
@@ -77,6 +78,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 		// Auth: open endpoints; realm (tenant vs platform) derived from the host.
 		r.Get("/auth/csrf", si.GetCsrf)
+		r.Get("/auth/test-login", si.GetTestLogin)
+		r.With(server.limitTestLoginUnlock).Post("/auth/test-login/unlock", si.UnlockTestLogin)
+		r.Get("/auth/test-login/users", si.ListTestLoginUsers)
+		r.Post("/auth/test-login/select", si.SelectTestLoginUser)
 		r.Post("/auth/register", si.Register)
 		r.Post("/auth/login", si.Login)
 		r.Post("/auth/logout", si.Logout)

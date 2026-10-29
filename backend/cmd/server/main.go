@@ -41,6 +41,9 @@ import (
 
 func main() {
 	cfg := config.Load()
+	if err := cfg.TestLogin.Validate(); err != nil {
+		log.Fatal(err)
+	}
 	if cfg.AppDatabaseURL == "" {
 		log.Fatal("APP_DATABASE_URL is required")
 	}
@@ -157,6 +160,7 @@ func main() {
 
 	docsvc := documents.NewService(store, blob)
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, docsvc, financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
+	server.SetTestLogin(cfg.TestLogin)
 	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
