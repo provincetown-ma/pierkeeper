@@ -18,8 +18,8 @@ require (
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/oapi-codegen/runtime v1.8.0
-	github.com/pdfcpu/pdfcpu v0.16.3
-	github.com/stripe/stripe-go/v87 v87.0.0
+	github.com/pdfcpu/pdfcpu v0.16.4
+	github.com/stripe/stripe-go/v87 v87.1.0
 	github.com/testcontainers/testcontainers-go v0.44.0
 	github.com/testcontainers/testcontainers-go/modules/postgres v0.44.0
 	golang.org/x/image v0.47.0
