@@ -31,6 +31,22 @@ func latestMigration(t *testing.T) uint {
 	return latest
 }
 
+// countMigrations is the number of embedded up migrations.
+func countMigrations(t *testing.T) int {
+	t.Helper()
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".up.sql") {
+			n++
+		}
+	}
+	return n
+}
+
 // Exercise the same Up path used by /migrate, with the complete feature tree.
 func TestFeatureIntegrationMigrations(t *testing.T) {
 	for _, upgrade := range []bool{false, true} {

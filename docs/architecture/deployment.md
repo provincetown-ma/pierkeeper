@@ -299,9 +299,13 @@ slice adds its checklist entries there in the same change (convention #12 applie
   linear). On November 2, 2026 staging was at 0103 without 0097 and 0098: a feature branch
   had deployed 0099 to staging before those two existed, so sign-in and password reset
   failed (`column "failed_login_attempts" does not exist`) since about October 27. Migration
-  0104 restores the missing objects where they are absent. **Never deploy a branch to
-  staging whose migration numbers are above ones not yet on `staging`.** To check a
-  database, compare its columns with the migrations, not only `schema_migrations.version`.
+  0104 restores the missing objects where they are absent.
+- **`/migrate` now refuses a skipped migration** (`db.RunMigrations`). It records each
+  migration that ran in `schema_migration_ledger` (the first run on an existing database
+  records the versions up to its version as `baseline`). Before it applies anything, it
+  stops when a migration at or below the database's version never ran, and names it: the
+  pre-deploy step fails, and Railway keeps the previous deployment. To fix it, renumber the
+  new migration above the database's version, or write a repair migration like 0104.
 
 ### PR review environments (`internal/previewdb`)
 
