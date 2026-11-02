@@ -79,3 +79,51 @@ func TestMigrationLedger(t *testing.T) {
 		t.Fatalf("a refused run changed the ledger: %d rows", n)
 	}
 }
+
+// The refusals besides a skipped migration: a dirty database, a damaged ledger, and a role
+// that may not create the ledger. Each stops the run with a message, before any change.
+func TestMigrationLedgerRefusals(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatal(err)
+	}
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	exec := func(q string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(name, want string) {
+		t.Helper()
+		err := db.RunMigrations(superDSN)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: %v, want an error containing %q", name, err, want)
+		}
+	}
+
+	exec(`UPDATE schema_migrations SET dirty = true`)
+	refused("dirty", "dirty at version")
+	exec(`UPDATE schema_migrations SET dirty = false`)
+
+	// A ledger with the wrong shape: the baseline insert fails.
+	exec(`DROP TABLE schema_migration_ledger; CREATE TABLE schema_migration_ledger (version text)`)
+	refused("ledger without its columns", "baseline the migration ledger")
+	// A ledger whose versions are not numbers: reading it fails.
+	exec(`INSERT INTO schema_migration_ledger VALUES ('x')`)
+	refused("ledger with a bad version", "converting")
+
+	// The app role may not create tables: the ledger cannot be made.
+	exec(`DROP TABLE schema_migration_ledger`)
+	if err := db.RunMigrations(testutil.AppDSN(t, superDSN)); err == nil {
+		t.Fatal("the app role created the migration ledger")
+	}
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatalf("the owner recovers: %v", err)
+	}
+}
