@@ -118,6 +118,24 @@ func TestMigrationLedgerRefusals(t *testing.T) {
 	exec(`INSERT INTO schema_migration_ledger VALUES ('x')`)
 	refused("ledger with a bad version", "converting")
 
+	// A migration that fails stops the run, names its version, and is not recorded.
+	exec(`DROP TABLE schema_migration_ledger`)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatal(err)
+	}
+	m, closeM := depthMigrator(t, superDSN)
+	if err := m.Migrate(100); err != nil {
+		t.Fatal(err)
+	}
+	closeM()
+	exec(`DELETE FROM schema_migration_ledger WHERE version > 100; CREATE TABLE compliance_program (id int)`)
+	refused("a failing migration", "migrate up to 0101")
+	var recorded int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM schema_migration_ledger WHERE version = 101`).Scan(&recorded); err != nil || recorded != 0 {
+		t.Fatalf("the failed migration was recorded: %d %v", recorded, err)
+	}
+	exec(`DROP TABLE compliance_program; UPDATE schema_migrations SET dirty = false, version = 100`)
+
 	// The app role may not create tables: the ledger cannot be made.
 	exec(`DROP TABLE schema_migration_ledger`)
 	if err := db.RunMigrations(testutil.AppDSN(t, superDSN)); err == nil {
