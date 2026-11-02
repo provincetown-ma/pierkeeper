@@ -166,7 +166,7 @@ Record the restored sample, access checks, result, recovery time, and cleanup.
 
 ## Monitoring, incidents, and personnel
 
-Assign a person to review security signals each working day and receive urgent incident reports.
+Assign a person to receive urgent incident reports.
 Each week, the designated employee reads the Logbook (`/admin/activity`) of each municipality.
 Look for staff document downloads ("opened … document") that no task explains, and for account locks.
 Record the review date and any follow-up in the restricted evidence register.
