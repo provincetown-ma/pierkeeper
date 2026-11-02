@@ -50,11 +50,15 @@ func (m *memBlob) Delete(_ context.Context, key string) error {
 type mailbox struct {
 	mu   sync.Mutex
 	sent []auth.Email
+	fail bool // every send fails (the provider is down)
 }
 
 func (m *mailbox) Send(_ context.Context, e auth.Email) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.fail {
+		return "", errors.New("provider down")
+	}
 	m.sent = append(m.sent, e)
 	return "", nil
 }
@@ -315,5 +319,69 @@ func TestReminders(t *testing.T) {
 	}
 	if states["program.review"] != compliance.StateDueSoon || states["program.people"] != compliance.StateOK || states["drill"] != compliance.StateMissing {
 		t.Fatalf("overview: %v", states)
+	}
+}
+
+// The Overview reads every kind of record: providers, devices, training, drills and evidence.
+func TestOverviewReadsEveryRecord(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := f.super.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO compliance_providers (name, terms_state, next_review_on) VALUES ('Stripe','accepted','2026-11-20'), ('Railway','action_needed','2027-11-02')`)
+	exec(`INSERT INTO compliance_devices (owner_identity_id, name, disk_encrypted, automatic_updates, firewall_on, malware_protection, checked_on, next_check_on)
+		VALUES ($1, 'Arel''s Mac', false, false, true, false, '2026-11-02', '2027-11-02')`, f.arel)
+	exec(`INSERT INTO compliance_training (identity_id, briefing_version, confirmed_at) VALUES ($1, '2026-11', '2026-11-02 12:00-05')`, f.arel)
+	exec(`INSERT INTO compliance_incidents (kind, occurred_on, title) VALUES ('drill', '2025-11-01', 'Lost laptop drill')`)
+	exec(`INSERT INTO compliance_evidence (requirement, title, recorded_on, next_review_on) VALUES ('17.04(5)', 'FileVault', '2026-11-01', '2026-11-03')`)
+
+	items, err := f.svc.Overview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]compliance.Item{}
+	for _, it := range items {
+		got[it.Title] = it
+	}
+	for title, want := range map[string]compliance.State{
+		"Stripe: security terms":         compliance.StateDueSoon,
+		"Railway: security terms":        compliance.StateMissing,
+		"Arel's Mac: device check":       compliance.StateMissing,
+		"arel@x.test: security briefing": compliance.StateOK,
+		"Yearly incident drill":          compliance.StateLate, // the last drill was more than a year ago
+		"FileVault":                      compliance.StateDueSoon,
+	} {
+		if it, ok := got[title]; !ok || it.State != want {
+			t.Errorf("%s: %+v, want %s", title, it, want)
+		}
+	}
+	if a := got["Arel's Mac: device check"].Action; a != "Fix Arel's Mac: turn on disk encryption, turn on automatic updates, turn on malware protection." {
+		t.Errorf("device action: %q", a)
+	}
+}
+
+// A failed send forgets the reminder, so the next run sends it.
+func TestRemindersRetryAfterAFailedSend(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	f.mail.fail = true
+	if n, err := f.svc.SendReminders(ctx); err != nil || n != 0 {
+		t.Fatalf("failed run: %d %v", n, err)
+	}
+	var marks int
+	if err := f.super.QueryRow(ctx, `SELECT count(*) FROM compliance_reminders_sent`).Scan(&marks); err != nil || marks != 0 {
+		t.Fatalf("a failed send kept %d marks: %v", marks, err)
+	}
+	f.mail.fail = false
+	if n, err := f.svc.SendReminders(ctx); err != nil || n != 1 {
+		t.Fatalf("retry: %d %v", n, err)
+	}
+	mail := f.mail.take()
+	if len(mail) != 1 || mail[0].To != "arel@x.test" || !strings.Contains(mail[0].Subject, "need you") || !strings.Contains(mail[0].HTMLBody, "Not done") {
+		t.Fatalf("retry email: %+v", mail)
 	}
 }

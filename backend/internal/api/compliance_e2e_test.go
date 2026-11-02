@@ -3,9 +3,12 @@ package api_test
 import (
 	"context"
 	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 )
@@ -172,4 +175,111 @@ func TestComplianceE2E(t *testing.T) {
 	if states["program.people"] != "ok" || states["program.adopted"] != "ok" || states["program.review"] != "ok" || states["drill"] != "missing" {
 		t.Fatalf("overview: %v", states)
 	}
+}
+
+// TestComplianceRefusalsE2E covers the refusals the pages show, the unknown ids, and the
+// account status round trip.
+func TestComplianceRefusalsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.anon(t, "harbor.app")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("login: %d", r.StatusCode)
+	}
+	status := func(name string, r *http.Response, want int, field string) {
+		t.Helper()
+		defer r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("%s: %d, want %d", name, r.StatusCode, want)
+		}
+		if field != "" {
+			var body struct{ Message, Field string }
+			decode(t, r, &body)
+			if body.Field != field || body.Message == "" {
+				t.Fatalf("%s: %+v, want field %s", name, body, field)
+			}
+		}
+	}
+	unknown := uuid.NewString()
+	status("long query", ops.get("/api/v1/admin/platform/people?q="+strings.Repeat("a", 101)), 400, "q")
+	status("unknown account role", ops.put("/api/v1/admin/platform/people/"+unknown+"/super-user", obj("superUser", true)), 404, "")
+	status("unknown account status", ops.put("/api/v1/admin/platform/people/"+unknown+"/status", obj("status", "deactivated")), 404, "")
+
+	// Deactivate and reactivate the municipal admin.
+	var bossID string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM identities WHERE email=$1`, e.adminEmail).Scan(&bossID); err != nil {
+		t.Fatal(err)
+	}
+	var p struct{ Status string }
+	decode(t, ops.put("/api/v1/admin/platform/people/"+bossID+"/status", obj("status", "deactivated")), &p)
+	if p.Status != "deactivated" {
+		t.Fatalf("deactivate: %+v", p)
+	}
+	boss := e.anon(t, "provincetown.localhost")
+	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 401 {
+		t.Fatalf("a deactivated account signed in: %d", r.StatusCode)
+	}
+	status("promote a deactivated account", ops.put("/api/v1/admin/platform/people/"+bossID+"/super-user", obj("superUser", true)), 409, "")
+	decode(t, ops.put("/api/v1/admin/platform/people/"+bossID+"/status", obj("status", "active")), &p)
+	if p.Status != "active" {
+		t.Fatalf("reactivate: %+v", p)
+	}
+
+	// Dates the server cannot read, and rules it refuses.
+	status("program adopted date", ops.put("/api/v1/admin/compliance/program", obj("legalEntity", "X", "adoptedOn", "11/02/2026")), 400, "adoptedOn")
+	status("program next date", ops.put("/api/v1/admin/compliance/program", obj("legalEntity", "X", "nextReviewOn", "soon")), 400, "nextReviewOn")
+	status("program unknown person", ops.put("/api/v1/admin/compliance/program", obj("legalEntity", "X", "responsibleId", unknown)), 400, "responsibleId")
+	status("review date", ops.post("/api/v1/admin/compliance/reviews", obj("reviewedOn", "yesterday", "nextReviewOn", "2027-01-01", "answers", obj())), 400, "reviewedOn")
+	status("review next date", ops.post("/api/v1/admin/compliance/reviews", obj("reviewedOn", "2026-01-01", "nextReviewOn", "x", "answers", obj())), 400, "nextReviewOn")
+	status("review rule", ops.post("/api/v1/admin/compliance/reviews", obj("reviewedOn", "2026-01-01", "nextReviewOn", "2025-01-01", "answers", obj())), 400, "nextReviewOn")
+
+	// Evidence: the list, an entry with no file, the refusals, the unknown ids.
+	status("evidence date", uploadTo(ops, "/api/v1/admin/compliance/evidence", "application/pdf", "a.pdf", []byte("%PDF-1.4"),
+		map[string]string{"requirement": "17.04(5)", "title": "x", "recordedOn": "tomorrow"}), 400, "recordedOn")
+	status("evidence next date", uploadTo(ops, "/api/v1/admin/compliance/evidence", "application/pdf", "a.pdf", []byte("%PDF-1.4"),
+		map[string]string{"requirement": "17.04(5)", "title": "x", "recordedOn": "2026-01-01", "nextReviewOn": "later"}), 400, "nextReviewOn")
+	status("evidence title", uploadTo(ops, "/api/v1/admin/compliance/evidence", "application/pdf", "a.pdf", []byte("%PDF-1.4"),
+		map[string]string{"requirement": "17.04(5)", "recordedOn": "2026-01-01"}), 400, "title")
+	req, _ := http.NewRequest(http.MethodPost, ops.base+"/api/v1/admin/compliance/evidence", strings.NewReader("not a form"))
+	req.Header.Set("Content-Type", "multipart/form-data; boundary=x")
+	req.Header.Set("X-CSRF-Token", ops.csrf)
+	r, err := ops.http.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status("unreadable form", r, 400, "file")
+
+	noFile := uploadTo(ops, "/api/v1/admin/compliance/evidence", "text/plain", "", nil,
+		map[string]string{"requirement": "17.03(2)(f)", "title": "Railway DPA signed", "recordedOn": "2026-01-01", "nextReviewOn": "2027-01-01"})
+	var ev struct {
+		Id           string
+		HasFile      bool
+		NextReviewOn string
+	}
+	decode(t, noFile, &ev)
+	var list []struct{ Id, Title string }
+	decode(t, ops.get("/api/v1/admin/compliance/evidence"), &list)
+	if len(list) != 1 || list[0].Title != "Railway DPA signed" || ev.NextReviewOn != "2027-01-01" {
+		t.Fatalf("list: %+v %+v", list, ev)
+	}
+	status("file of an entry with none", ops.get("/api/v1/admin/compliance/evidence/"+ev.Id+"/file"), 404, "")
+	status("file of a bad id", ops.get("/api/v1/admin/compliance/evidence/not-a-uuid/file"), 404, "")
+	status("delete unknown", ops.del("/api/v1/admin/compliance/evidence/"+unknown), 404, "")
+
+	// A municipal admin cannot add evidence or open a file either.
+	boss = e.anon(t, "provincetown.localhost")
+	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	status("admin adds evidence", uploadTo(boss, "/api/v1/admin/compliance/evidence", "application/pdf", "a.pdf", []byte("%PDF-1.4"),
+		map[string]string{"requirement": "17.04(5)", "title": "x", "recordedOn": "2026-01-01"}), 403, "")
+	status("admin opens a file", boss.get("/api/v1/admin/compliance/evidence/"+ev.Id+"/file"), 403, "")
 }

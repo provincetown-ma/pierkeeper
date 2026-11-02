@@ -212,3 +212,94 @@ describe("dates", () => {
     expect(oneYearAfter("2028-02-29")).toBe("2029-03-01");
   });
 });
+
+describe("compliance forms: the other paths", () => {
+  const pete = { id: PETE, email: "peter.whinn@gmail.com", name: "Pete Whinn", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
+
+  it("deactivates after a confirm, then reactivates", async () => {
+    let current = { ...pete };
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json([current])),
+      http.put(`${API}/admin/platform/people/${PETE}/status`, async ({ request }) => {
+        current = { ...current, status: ((await request.json()) as { status: string }).status };
+        return HttpResponse.json(current);
+      }),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Deactivate" }));
+    expect(within(row).getByText(/cannot sign in at any municipality/)).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Cancel" }));
+    await user.click(within(row).getByRole("button", { name: "Deactivate" }));
+    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Deactivate" }));
+    expect(await screen.findByText("Pete Whinn's account is deactivated. They cannot sign in anywhere.")).toBeInTheDocument();
+    expect(await within(row).findByText("Deactivated")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: "Make super user" })).not.toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Reactivate" }));
+    expect(await screen.findByText("Pete Whinn's account is active again.")).toBeInTheDocument();
+  });
+
+  it("says when no account matches", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, ({ request }) => HttpResponse.json(new URL(request.url).searchParams.get("q") ? [] : [])),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    expect(await screen.findByText("No super users.")).toBeInTheDocument();
+    await user.type(screen.getByRole("searchbox", { name: "Email or name" }), "nobody");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("No account matches. The person must create an account first.")).toBeInTheDocument();
+  });
+
+  it("shows a review's field error, and Cancel closes the review form", async () => {
+    const program = {
+      legalEntity: "Menantic Aviation LLC", superUsers: [], reviews: [],
+      reviewQuestions: [{ key: "program_text", text: "The program still describes how we work." }],
+    };
+    server.use(
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
+      http.post(`${API}/admin/compliance/reviews`, () => HttpResponse.json({ message: "Review the program at least once a year.", field: "nextReviewOn" }, { status: 400 })),
+    );
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    expect(await screen.findByText("No review recorded yet.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Record a review" }));
+    const form = screen.getByRole("form", { name: "Record a review" });
+    await user.clear(within(form).getByLabelText(/^Reviewed on/));
+    await user.type(within(form).getByLabelText(/^Reviewed on/), "2026-10-01");
+    await user.click(within(form).getByRole("button", { name: "Save the review" }));
+    expect(await screen.findAllByText("Review the program at least once a year.")).not.toHaveLength(0);
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form", { name: "Record a review" })).not.toBeInTheDocument();
+  });
+
+  it("adds evidence with notes and a review date, and Cancel closes the form", async () => {
+    let sent = "";
+    server.use(
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json([])),
+      http.post(`${API}/admin/compliance/evidence`, async ({ request }) => {
+        sent = await request.text();
+        return HttpResponse.json({ message: "The file is larger than 25 MB." }, { status: 413 });
+      }),
+    );
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/admin/compliance/evidence", path: "/admin/compliance/evidence", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Add evidence" }));
+    let form = screen.getByRole("form", { name: "Add evidence" });
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form", { name: "Add evidence" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add evidence" }));
+    form = screen.getByRole("form", { name: "Add evidence" });
+    await user.selectOptions(within(form).getByLabelText("Requirement"), "17.03(2)(f)");
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(within(form).getByText("Enter a title.")).toBeInTheDocument();
+    await user.type(within(form).getByLabelText(/^Title/), "Railway DPA");
+    await user.type(within(form).getByLabelText("Notes (optional)"), "Signed by DocuSign.");
+    await user.clear(within(form).getByLabelText("Date of the evidence"));
+    await user.type(within(form).getByLabelText("Date of the evidence"), "2026-11-01");
+    await user.type(within(form).getByLabelText("Review again by (optional)"), "2027-11-01");
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText("The file is larger than 25 MB.")).toBeInTheDocument();
+    expect(sent).toMatch(/name="nextReviewOn"\r\n\r\n2027-11-01/);
+    expect(sent).toMatch(/name="notes"\r\n\r\nSigned by DocuSign\./);
+  });
+});

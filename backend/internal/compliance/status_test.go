@@ -63,6 +63,14 @@ func TestStage(t *testing.T) {
 			t.Errorf("missing on %s: %q %v, want week of %s", c.today, stage, key, c.monday)
 		}
 	}
+	// A missing item whose date has passed (a failed device check that is also overdue)
+	// follows its date, like a late item.
+	if stage, key := Stage(day("2026-12-16"), Item{DueOn: due, State: StateMissing}); stage != "late-2" || !key.Equal(*due) {
+		t.Errorf("missing and past due: %q %v", stage, key)
+	}
+	if got := itoa(0); got != "0" {
+		t.Errorf("itoa(0) = %q", got)
+	}
 	if stage, _ := Stage(day("2026-11-02"), Item{DueOn: dp("2027-11-02"), State: StateOK}); stage != "" {
 		t.Errorf("an OK item reminded: %q", stage)
 	}
