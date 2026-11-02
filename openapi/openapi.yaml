@@ -537,6 +537,143 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
 
+  /admin/platform/people:
+    get:
+      operationId: searchPlatformPeople
+      summary: Search accounts by email or name; empty q lists the super users (super-admin only)
+      parameters: [{ in: query, name: q, required: false, schema: { type: string, maxLength: 100 } }]
+      responses:
+        "200": { description: accounts, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PlatformPerson" } } } } }
+        "400": { description: invalid query, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/platform/people/{id}/super-user:
+    put:
+      operationId: setPlatformSuperUser
+      summary: Give or remove the super user role (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetSuperUserRequest" }
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPerson" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no such account }
+        "409": { description: "a rule refuses: own role, last super user, named in the program, deactivated", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/platform/people/{id}/status:
+    put:
+      operationId: setPlatformAccountStatus
+      summary: Deactivate or reactivate an account everywhere (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetAccountStatusRequest" }
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPerson" } } } }
+        "400": { description: invalid status, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no such account }
+        "409": { description: "a rule refuses: own account, last super user, named in the program", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/compliance/overview:
+    get:
+      operationId: getComplianceOverview
+      summary: Every requirement of the security program and its state today (super-admin only)
+      responses:
+        "200": { description: overview, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceOverview" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/compliance/program:
+    get:
+      operationId: getComplianceProgram
+      summary: The security program, its people and its reviews (super-admin only)
+      responses:
+        "200": { description: program, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceProgram" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    put:
+      operationId: updateComplianceProgram
+      summary: Save the legal entity, the responsible person, the backup and the dates (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateComplianceProgramRequest" }
+      responses:
+        "200": { description: program, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceProgram" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/compliance/reviews:
+    post:
+      operationId: recordComplianceReview
+      summary: Record a program review and set the next review date (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RecordComplianceReviewRequest" }
+      responses:
+        "200": { description: program, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceProgram" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/compliance/evidence:
+    get:
+      operationId: listComplianceEvidence
+      summary: The evidence register (super-admin only)
+      responses:
+        "200": { description: entries, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ComplianceEvidence" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: addComplianceEvidence
+      summary: Add an entry, with an optional file (super-admin only; hand-mounted multipart)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [requirement, title, recordedOn]
+              properties:
+                requirement: { type: string, description: "For example 17.04(5)." }
+                title: { type: string }
+                notes: { type: string }
+                recordedOn: { type: string, description: "YYYY-MM-DD" }
+                nextReviewOn: { type: string, description: "YYYY-MM-DD" }
+                file: { type: string, format: binary, description: "PDF, PNG, JPEG or text, at most 25 MB." }
+      responses:
+        "200": { description: the entry, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceEvidence" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "413": { description: file too large }
+  /admin/compliance/evidence/{id}:
+    delete:
+      operationId: deleteComplianceEvidence
+      summary: Delete an entry and its file (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/compliance/evidence/{id}/file:
+    get:
+      operationId: downloadComplianceEvidence
+      summary: The entry's file (super-admin only; hand-mounted stream)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: the file, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no entry or no file }
   /admin/tenants:
     get:
       operationId: listTenants
@@ -2968,7 +3105,7 @@ components:
           type: array
           maxItems: 4096
           uniqueItems: true
-          description: "Personal layout with section:work (Helm Station), section:cargo (Manifest), section:setup (Engine Room), section:platform, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all four markers. Legacy three-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults."
+          description: "Personal layout with section:work (Helm Station), section:cargo (Manifest), section:setup (Engine Room), section:platform, section:compliance, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all five markers. Legacy three- and four-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults."
           items: { type: string, maxLength: 160 }
     Membership:
       type: object
@@ -3907,6 +4044,110 @@ components:
           description: the X-Request-Id of the last API response that failed, so the report joins the server log
         userAgent: { type: string, maxLength: 300 }
         release: { type: string, maxLength: 64, description: "the web build that sent the report" }
+    PlatformPerson:
+      type: object
+      required: [id, email, name, status, superUser, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        name: { type: string, description: "The display name, else the email." }
+        status: { type: string, enum: [active, deactivated] }
+        superUser: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    SetSuperUserRequest:
+      type: object
+      required: [superUser]
+      properties:
+        superUser: { type: boolean }
+    SetAccountStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [active, deactivated] }
+    PersonRef:
+      type: object
+      required: [id, name, email]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+    ComplianceItem:
+      type: object
+      required: [key, area, title, state, action, link]
+      properties:
+        key: { type: string }
+        area: { type: string, enum: [program, providers, devices, training, incidents, evidence] }
+        title: { type: string }
+        state: { type: string, enum: [ok, due_soon, late, missing] }
+        action: { type: string, description: "What a super user must do now; empty when OK." }
+        link: { type: string, description: "The console page that fixes it." }
+        dueOn: { type: string, description: "YYYY-MM-DD; absent when there is no date yet." }
+    ComplianceOverview:
+      type: object
+      required: [today, items]
+      properties:
+        today: { type: string, description: "YYYY-MM-DD in Massachusetts." }
+        items: { type: array, items: { $ref: "#/components/schemas/ComplianceItem" } }
+    ComplianceReviewQuestion:
+      type: object
+      required: [key, text]
+      properties:
+        key: { type: string }
+        text: { type: string }
+    ComplianceReview:
+      type: object
+      required: [id, reviewedOn, reviewerEmail, answers, notes, nextReviewOn]
+      properties:
+        id: { type: string, format: uuid }
+        reviewedOn: { type: string }
+        reviewerEmail: { type: string }
+        answers: { type: object, additionalProperties: { type: boolean } }
+        notes: { type: string }
+        nextReviewOn: { type: string }
+    ComplianceProgram:
+      type: object
+      required: [legalEntity, superUsers, reviewQuestions, reviews]
+      properties:
+        legalEntity: { type: string }
+        responsibleId: { type: string, format: uuid }
+        backupId: { type: string, format: uuid }
+        adoptedOn: { type: string }
+        adoptedBy: { $ref: "#/components/schemas/PersonRef" }
+        nextReviewOn: { type: string }
+        superUsers: { type: array, items: { $ref: "#/components/schemas/PersonRef" } }
+        reviewQuestions: { type: array, items: { $ref: "#/components/schemas/ComplianceReviewQuestion" } }
+        reviews: { type: array, items: { $ref: "#/components/schemas/ComplianceReview" } }
+    UpdateComplianceProgramRequest:
+      type: object
+      required: [legalEntity]
+      properties:
+        legalEntity: { type: string, maxLength: 200 }
+        responsibleId: { type: string, format: uuid }
+        backupId: { type: string, format: uuid }
+        adoptedOn: { type: string, description: "YYYY-MM-DD" }
+        nextReviewOn: { type: string, description: "YYYY-MM-DD" }
+    RecordComplianceReviewRequest:
+      type: object
+      required: [reviewedOn, answers, nextReviewOn]
+      properties:
+        reviewedOn: { type: string, description: "YYYY-MM-DD" }
+        answers: { type: object, additionalProperties: { type: boolean } }
+        notes: { type: string, maxLength: 5000 }
+        nextReviewOn: { type: string, description: "YYYY-MM-DD" }
+    ComplianceEvidence:
+      type: object
+      required: [id, requirement, title, notes, recordedOn, recordedByEmail, hasFile, filename, sizeBytes]
+      properties:
+        id: { type: string, format: uuid }
+        requirement: { type: string }
+        title: { type: string }
+        notes: { type: string }
+        recordedOn: { type: string }
+        recordedByEmail: { type: string }
+        nextReviewOn: { type: string }
+        hasFile: { type: boolean }
+        filename: { type: string }
+        sizeBytes: { type: integer, format: int64 }
     ErrorResponse:
       type: object
       description: >

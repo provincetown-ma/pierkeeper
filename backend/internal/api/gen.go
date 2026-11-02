@@ -556,6 +556,60 @@ func (e CheckoutStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for ComplianceItemArea.
+const (
+	Devices   ComplianceItemArea = "devices"
+	Evidence  ComplianceItemArea = "evidence"
+	Incidents ComplianceItemArea = "incidents"
+	Program   ComplianceItemArea = "program"
+	Providers ComplianceItemArea = "providers"
+	Training  ComplianceItemArea = "training"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceItemArea enum.
+func (e ComplianceItemArea) Valid() bool {
+	switch e {
+	case Devices:
+		return true
+	case Evidence:
+		return true
+	case Incidents:
+		return true
+	case Program:
+		return true
+	case Providers:
+		return true
+	case Training:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ComplianceItemState.
+const (
+	ComplianceItemStateDueSoon ComplianceItemState = "due_soon"
+	ComplianceItemStateLate    ComplianceItemState = "late"
+	ComplianceItemStateMissing ComplianceItemState = "missing"
+	ComplianceItemStateOk      ComplianceItemState = "ok"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceItemState enum.
+func (e ComplianceItemState) Valid() bool {
+	switch e {
+	case ComplianceItemStateDueSoon:
+		return true
+	case ComplianceItemStateLate:
+		return true
+	case ComplianceItemStateMissing:
+		return true
+	case ComplianceItemStateOk:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConversationKind.
 const (
 	ConversationKindAnnouncement ConversationKind = "announcement"
@@ -738,16 +792,16 @@ func (e FinanceStatusReadiness) Valid() bool {
 
 // Defines values for HealthStatus.
 const (
-	Degraded HealthStatus = "degraded"
-	Ok       HealthStatus = "ok"
+	HealthStatusDegraded HealthStatus = "degraded"
+	HealthStatusOk       HealthStatus = "ok"
 )
 
 // Valid indicates whether the value is a known member of the HealthStatus enum.
 func (e HealthStatus) Valid() bool {
 	switch e {
-	case Degraded:
+	case HealthStatusDegraded:
 		return true
-	case Ok:
+	case HealthStatusOk:
 		return true
 	default:
 		return false
@@ -1543,6 +1597,24 @@ func (e PermitViewPricingMode) Valid() bool {
 	}
 }
 
+// Defines values for PlatformPersonStatus.
+const (
+	PlatformPersonStatusActive      PlatformPersonStatus = "active"
+	PlatformPersonStatusDeactivated PlatformPersonStatus = "deactivated"
+)
+
+// Valid indicates whether the value is a known member of the PlatformPersonStatus enum.
+func (e PlatformPersonStatus) Valid() bool {
+	switch e {
+	case PlatformPersonStatusActive:
+		return true
+	case PlatformPersonStatusDeactivated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProfileFieldRequirement.
 const (
 	ProfileFieldRequirementOptional          ProfileFieldRequirement = "optional"
@@ -1840,6 +1912,24 @@ func (e SaleResultSettlement) Valid() bool {
 	case SaleResultSettlementPaid:
 		return true
 	case SaleResultSettlementPayOnPhone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SetAccountStatusRequestStatus.
+const (
+	SetAccountStatusRequestStatusActive      SetAccountStatusRequestStatus = "active"
+	SetAccountStatusRequestStatusDeactivated SetAccountStatusRequestStatus = "deactivated"
+)
+
+// Valid indicates whether the value is a known member of the SetAccountStatusRequestStatus enum.
+func (e SetAccountStatusRequestStatus) Valid() bool {
+	switch e {
+	case SetAccountStatusRequestStatusActive:
+		return true
+	case SetAccountStatusRequestStatusDeactivated:
 		return true
 	default:
 		return false
@@ -2643,7 +2733,7 @@ type AdminApplicationDetail struct {
 
 // AdminNavigation defines model for AdminNavigation.
 type AdminNavigation struct {
-	// Order Personal layout with section:work (Helm Station), section:cargo (Manifest), section:setup (Engine Room), section:platform, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all four markers. Legacy three-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults.
+	// Order Personal layout with section:work (Helm Station), section:cargo (Manifest), section:setup (Engine Room), section:platform, section:compliance, admin destinations, and inventory:<municipality slug>:<root UUID> entries. Include all five markers. Legacy three- and four-marker and link-only orders remain accepted. Current municipality trees are validated. Previously saved entries for other municipalities remain hidden and unchanged. Empty restores defaults.
 	Order []string `json:"order"`
 }
 
@@ -3237,6 +3327,79 @@ type ClientErrorReport struct {
 	// Stack the stack trace, when there is one
 	Stack     *string `json:"stack,omitempty"`
 	UserAgent *string `json:"userAgent,omitempty"`
+}
+
+// ComplianceEvidence defines model for ComplianceEvidence.
+type ComplianceEvidence struct {
+	Filename        string             `json:"filename"`
+	HasFile         bool               `json:"hasFile"`
+	Id              openapi_types.UUID `json:"id"`
+	NextReviewOn    *string            `json:"nextReviewOn,omitempty"`
+	Notes           string             `json:"notes"`
+	RecordedByEmail string             `json:"recordedByEmail"`
+	RecordedOn      string             `json:"recordedOn"`
+	Requirement     string             `json:"requirement"`
+	SizeBytes       int64              `json:"sizeBytes"`
+	Title           string             `json:"title"`
+}
+
+// ComplianceItem defines model for ComplianceItem.
+type ComplianceItem struct {
+	// Action What a super user must do now; empty when OK.
+	Action string             `json:"action"`
+	Area   ComplianceItemArea `json:"area"`
+
+	// DueOn YYYY-MM-DD; absent when there is no date yet.
+	DueOn *string `json:"dueOn,omitempty"`
+	Key   string  `json:"key"`
+
+	// Link The console page that fixes it.
+	Link  string              `json:"link"`
+	State ComplianceItemState `json:"state"`
+	Title string              `json:"title"`
+}
+
+// ComplianceItemArea defines model for ComplianceItem.Area.
+type ComplianceItemArea string
+
+// ComplianceItemState defines model for ComplianceItem.State.
+type ComplianceItemState string
+
+// ComplianceOverview defines model for ComplianceOverview.
+type ComplianceOverview struct {
+	Items []ComplianceItem `json:"items"`
+
+	// Today YYYY-MM-DD in Massachusetts.
+	Today string `json:"today"`
+}
+
+// ComplianceProgram defines model for ComplianceProgram.
+type ComplianceProgram struct {
+	AdoptedBy       *PersonRef                 `json:"adoptedBy,omitempty"`
+	AdoptedOn       *string                    `json:"adoptedOn,omitempty"`
+	BackupId        *openapi_types.UUID        `json:"backupId,omitempty"`
+	LegalEntity     string                     `json:"legalEntity"`
+	NextReviewOn    *string                    `json:"nextReviewOn,omitempty"`
+	ResponsibleId   *openapi_types.UUID        `json:"responsibleId,omitempty"`
+	ReviewQuestions []ComplianceReviewQuestion `json:"reviewQuestions"`
+	Reviews         []ComplianceReview         `json:"reviews"`
+	SuperUsers      []PersonRef                `json:"superUsers"`
+}
+
+// ComplianceReview defines model for ComplianceReview.
+type ComplianceReview struct {
+	Answers       map[string]bool    `json:"answers"`
+	Id            openapi_types.UUID `json:"id"`
+	NextReviewOn  string             `json:"nextReviewOn"`
+	Notes         string             `json:"notes"`
+	ReviewedOn    string             `json:"reviewedOn"`
+	ReviewerEmail string             `json:"reviewerEmail"`
+}
+
+// ComplianceReviewQuestion defines model for ComplianceReviewQuestion.
+type ComplianceReviewQuestion struct {
+	Key  string `json:"key"`
+	Text string `json:"text"`
 }
 
 // ConnectRequest defines model for ConnectRequest.
@@ -4979,12 +5142,34 @@ type PermitViewPaymentState string
 // PermitViewPricingMode how priceCents is interpreted
 type PermitViewPricingMode string
 
+// PersonRef defines model for PersonRef.
+type PersonRef struct {
+	Email string             `json:"email"`
+	Id    openapi_types.UUID `json:"id"`
+	Name  string             `json:"name"`
+}
+
 // PickerUser defines model for PickerUser.
 type PickerUser struct {
 	DisplayName *string            `json:"displayName,omitempty"`
 	Email       string             `json:"email"`
 	Id          openapi_types.UUID `json:"id"`
 }
+
+// PlatformPerson defines model for PlatformPerson.
+type PlatformPerson struct {
+	CreatedAt time.Time          `json:"createdAt"`
+	Email     string             `json:"email"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Name The display name, else the email.
+	Name      string               `json:"name"`
+	Status    PlatformPersonStatus `json:"status"`
+	SuperUser bool                 `json:"superUser"`
+}
+
+// PlatformPersonStatus defines model for PlatformPerson.Status.
+type PlatformPersonStatus string
 
 // Product defines model for Product.
 type Product struct {
@@ -5248,6 +5433,18 @@ type QueueApplication struct {
 // QueueApplicationPaymentState what the record's charges amount to, with the invoice's own precedence. unbilled = no charges yet. Never infer this from balanceCents: unbilled, refunded and void all have a zero balance.
 type QueueApplicationPaymentState string
 
+// RecordComplianceReviewRequest defines model for RecordComplianceReviewRequest.
+type RecordComplianceReviewRequest struct {
+	Answers map[string]bool `json:"answers"`
+
+	// NextReviewOn YYYY-MM-DD
+	NextReviewOn string  `json:"nextReviewOn"`
+	Notes        *string `json:"notes,omitempty"`
+
+	// ReviewedOn YYYY-MM-DD
+	ReviewedOn string `json:"reviewedOn"`
+}
+
 // RefundRequest defines model for RefundRequest.
 type RefundRequest struct {
 	// CancelPermit also revoke every permit the payment paid for (default false: the permit stays active and its fee is owed again)
@@ -5392,10 +5589,23 @@ type SendOpenInvoicesResult struct {
 	Skipped int `json:"skipped"`
 }
 
+// SetAccountStatusRequest defines model for SetAccountStatusRequest.
+type SetAccountStatusRequest struct {
+	Status SetAccountStatusRequestStatus `json:"status"`
+}
+
+// SetAccountStatusRequestStatus defines model for SetAccountStatusRequest.Status.
+type SetAccountStatusRequestStatus string
+
 // SetPasswordRequest defines model for SetPasswordRequest.
 type SetPasswordRequest struct {
 	Password string `json:"password"`
 	Token    string `json:"token"`
+}
+
+// SetSuperUserRequest defines model for SetSuperUserRequest.
+type SetSuperUserRequest struct {
+	SuperUser bool `json:"superUser"`
 }
 
 // SettingsInput defines model for SettingsInput.
@@ -5551,6 +5761,18 @@ type TokenRequest struct {
 // TransitionRequest defines model for TransitionRequest.
 type TransitionRequest struct {
 	Note *string `json:"note,omitempty"`
+}
+
+// UpdateComplianceProgramRequest defines model for UpdateComplianceProgramRequest.
+type UpdateComplianceProgramRequest struct {
+	// AdoptedOn YYYY-MM-DD
+	AdoptedOn   *string             `json:"adoptedOn,omitempty"`
+	BackupId    *openapi_types.UUID `json:"backupId,omitempty"`
+	LegalEntity string              `json:"legalEntity"`
+
+	// NextReviewOn YYYY-MM-DD
+	NextReviewOn  *string             `json:"nextReviewOn,omitempty"`
+	ResponsibleId *openapi_types.UUID `json:"responsibleId,omitempty"`
 }
 
 // UpdateMunicipalityRequest defines model for UpdateMunicipalityRequest.
@@ -5969,6 +6191,23 @@ type RecordChargePaymentJSONBody struct {
 	Reference *string `json:"reference,omitempty"`
 }
 
+// AddComplianceEvidenceMultipartBody defines parameters for AddComplianceEvidence.
+type AddComplianceEvidenceMultipartBody struct {
+	// File PDF, PNG, JPEG or text, at most 25 MB.
+	File *openapi_types.File `json:"file,omitempty"`
+
+	// NextReviewOn YYYY-MM-DD
+	NextReviewOn *string `json:"nextReviewOn,omitempty"`
+	Notes        *string `json:"notes,omitempty"`
+
+	// RecordedOn YYYY-MM-DD
+	RecordedOn string `json:"recordedOn"`
+
+	// Requirement For example 17.04(5).
+	Requirement string `json:"requirement"`
+	Title       string `json:"title"`
+}
+
 // UploadDepthSurveyMultipartBody defines parameters for UploadDepthSurvey.
 type UploadDepthSurveyMultipartBody struct {
 	// File The bathymetry GeoTIFF.
@@ -6062,6 +6301,11 @@ type QuoteIssuePermitParams struct {
 type AssignPermitNumberJSONBody struct {
 	// PermitNumber the permit number to assign (non-empty)
 	PermitNumber string `json:"permitNumber"`
+}
+
+// SearchPlatformPeopleParams defines parameters for SearchPlatformPeople.
+type SearchPlatformPeopleParams struct {
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
 // SaveProfileSchemaJSONBody defines parameters for SaveProfileSchema.
@@ -6244,6 +6488,15 @@ type WaitlistApplicationJSONRequestBody = TransitionRequest
 // RecordChargePaymentJSONRequestBody defines body for RecordChargePayment for application/json ContentType.
 type RecordChargePaymentJSONRequestBody RecordChargePaymentJSONBody
 
+// AddComplianceEvidenceMultipartRequestBody defines body for AddComplianceEvidence for multipart/form-data ContentType.
+type AddComplianceEvidenceMultipartRequestBody AddComplianceEvidenceMultipartBody
+
+// UpdateComplianceProgramJSONRequestBody defines body for UpdateComplianceProgram for application/json ContentType.
+type UpdateComplianceProgramJSONRequestBody = UpdateComplianceProgramRequest
+
+// RecordComplianceReviewJSONRequestBody defines body for RecordComplianceReview for application/json ContentType.
+type RecordComplianceReviewJSONRequestBody = RecordComplianceReviewRequest
+
 // UploadDepthSurveyMultipartRequestBody defines body for UploadDepthSurvey for multipart/form-data ContentType.
 type UploadDepthSurveyMultipartRequestBody UploadDepthSurveyMultipartBody
 
@@ -6342,6 +6595,12 @@ type RefundPermitJSONRequestBody = RefundRequest
 
 // RevokePermitJSONRequestBody defines body for RevokePermit for application/json ContentType.
 type RevokePermitJSONRequestBody = RevokeRequest
+
+// SetPlatformAccountStatusJSONRequestBody defines body for SetPlatformAccountStatus for application/json ContentType.
+type SetPlatformAccountStatusJSONRequestBody = SetAccountStatusRequest
+
+// SetPlatformSuperUserJSONRequestBody defines body for SetPlatformSuperUser for application/json ContentType.
+type SetPlatformSuperUserJSONRequestBody = SetSuperUserRequest
 
 // CreateProductJSONRequestBody defines body for CreateProduct for application/json ContentType.
 type CreateProductJSONRequestBody = ProductInput
@@ -6558,6 +6817,30 @@ type ServerInterface interface {
 	// VoidCharge Void an owed charge (admin)
 	// (POST /admin/charges/{id}/void)
 	VoidCharge(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListComplianceEvidence The evidence register (super-admin only)
+	// (GET /admin/compliance/evidence)
+	ListComplianceEvidence(w http.ResponseWriter, r *http.Request)
+	// AddComplianceEvidence Add an entry, with an optional file (super-admin only; hand-mounted multipart)
+	// (POST /admin/compliance/evidence)
+	AddComplianceEvidence(w http.ResponseWriter, r *http.Request)
+	// DeleteComplianceEvidence Delete an entry and its file (super-admin only)
+	// (DELETE /admin/compliance/evidence/{id})
+	DeleteComplianceEvidence(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// DownloadComplianceEvidence The entry's file (super-admin only; hand-mounted stream)
+	// (GET /admin/compliance/evidence/{id}/file)
+	DownloadComplianceEvidence(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetComplianceOverview Every requirement of the security program and its state today (super-admin only)
+	// (GET /admin/compliance/overview)
+	GetComplianceOverview(w http.ResponseWriter, r *http.Request)
+	// GetComplianceProgram The security program, its people and its reviews (super-admin only)
+	// (GET /admin/compliance/program)
+	GetComplianceProgram(w http.ResponseWriter, r *http.Request)
+	// UpdateComplianceProgram Save the legal entity, the responsible person, the backup and the dates (super-admin only)
+	// (PUT /admin/compliance/program)
+	UpdateComplianceProgram(w http.ResponseWriter, r *http.Request)
+	// RecordComplianceReview Record a program review and set the next review date (super-admin only)
+	// (POST /admin/compliance/reviews)
+	RecordComplianceReview(w http.ResponseWriter, r *http.Request)
 	// DeleteDepthSurvey Remove the tenant's depth survey (admin)
 	// (DELETE /admin/depth-survey)
 	DeleteDepthSurvey(w http.ResponseWriter, r *http.Request)
@@ -6759,6 +7042,15 @@ type ServerInterface interface {
 	// RevokePermit HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SearchPlatformPeople Search accounts by email or name; empty q lists the super users (super-admin only)
+	// (GET /admin/platform/people)
+	SearchPlatformPeople(w http.ResponseWriter, r *http.Request, params SearchPlatformPeopleParams)
+	// SetPlatformAccountStatus Deactivate or reactivate an account everywhere (super-admin only)
+	// (PUT /admin/platform/people/{id}/status)
+	SetPlatformAccountStatus(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SetPlatformSuperUser Give or remove the super user role (super-admin only)
+	// (PUT /admin/platform/people/{id}/super-user)
+	SetPlatformSuperUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListProducts The counter-sale catalog, in display order (admin)
 	// (GET /admin/products)
 	ListProducts(w http.ResponseWriter, r *http.Request)
@@ -7334,6 +7626,54 @@ func (_ Unimplemented) VoidCharge(w http.ResponseWriter, r *http.Request, id ope
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListComplianceEvidence The evidence register (super-admin only)
+// (GET /admin/compliance/evidence)
+func (_ Unimplemented) ListComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddComplianceEvidence Add an entry, with an optional file (super-admin only; hand-mounted multipart)
+// (POST /admin/compliance/evidence)
+func (_ Unimplemented) AddComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteComplianceEvidence Delete an entry and its file (super-admin only)
+// (DELETE /admin/compliance/evidence/{id})
+func (_ Unimplemented) DeleteComplianceEvidence(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DownloadComplianceEvidence The entry's file (super-admin only; hand-mounted stream)
+// (GET /admin/compliance/evidence/{id}/file)
+func (_ Unimplemented) DownloadComplianceEvidence(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetComplianceOverview Every requirement of the security program and its state today (super-admin only)
+// (GET /admin/compliance/overview)
+func (_ Unimplemented) GetComplianceOverview(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetComplianceProgram The security program, its people and its reviews (super-admin only)
+// (GET /admin/compliance/program)
+func (_ Unimplemented) GetComplianceProgram(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateComplianceProgram Save the legal entity, the responsible person, the backup and the dates (super-admin only)
+// (PUT /admin/compliance/program)
+func (_ Unimplemented) UpdateComplianceProgram(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RecordComplianceReview Record a program review and set the next review date (super-admin only)
+// (POST /admin/compliance/reviews)
+func (_ Unimplemented) RecordComplianceReview(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // DeleteDepthSurvey Remove the tenant's depth survey (admin)
 // (DELETE /admin/depth-survey)
 func (_ Unimplemented) DeleteDepthSurvey(w http.ResponseWriter, r *http.Request) {
@@ -7721,6 +8061,24 @@ func (_ Unimplemented) RefundPermit(w http.ResponseWriter, r *http.Request, id o
 // RevokePermit HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 // (POST /admin/permits/{id}/revoke)
 func (_ Unimplemented) RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SearchPlatformPeople Search accounts by email or name; empty q lists the super users (super-admin only)
+// (GET /admin/platform/people)
+func (_ Unimplemented) SearchPlatformPeople(w http.ResponseWriter, r *http.Request, params SearchPlatformPeopleParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetPlatformAccountStatus Deactivate or reactivate an account everywhere (super-admin only)
+// (PUT /admin/platform/people/{id}/status)
+func (_ Unimplemented) SetPlatformAccountStatus(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetPlatformSuperUser Give or remove the super user role (super-admin only)
+// (PUT /admin/platform/people/{id}/super-user)
+func (_ Unimplemented) SetPlatformSuperUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9406,6 +9764,142 @@ func (siw *ServerInterfaceWrapper) VoidCharge(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListComplianceEvidence operation middleware
+func (siw *ServerInterfaceWrapper) ListComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListComplianceEvidence(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddComplianceEvidence operation middleware
+func (siw *ServerInterfaceWrapper) AddComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddComplianceEvidence(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteComplianceEvidence operation middleware
+func (siw *ServerInterfaceWrapper) DeleteComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteComplianceEvidence(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DownloadComplianceEvidence operation middleware
+func (siw *ServerInterfaceWrapper) DownloadComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadComplianceEvidence(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetComplianceOverview operation middleware
+func (siw *ServerInterfaceWrapper) GetComplianceOverview(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetComplianceOverview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetComplianceProgram operation middleware
+func (siw *ServerInterfaceWrapper) GetComplianceProgram(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetComplianceProgram(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateComplianceProgram operation middleware
+func (siw *ServerInterfaceWrapper) UpdateComplianceProgram(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateComplianceProgram(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordComplianceReview operation middleware
+func (siw *ServerInterfaceWrapper) RecordComplianceReview(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordComplianceReview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteDepthSurvey operation middleware
 func (siw *ServerInterfaceWrapper) DeleteDepthSurvey(w http.ResponseWriter, r *http.Request) {
 
@@ -10827,6 +11321,91 @@ func (siw *ServerInterfaceWrapper) RevokePermit(w http.ResponseWriter, r *http.R
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RevokePermit(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SearchPlatformPeople operation middleware
+func (siw *ServerInterfaceWrapper) SearchPlatformPeople(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchPlatformPeopleParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchPlatformPeople(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPlatformAccountStatus operation middleware
+func (siw *ServerInterfaceWrapper) SetPlatformAccountStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPlatformAccountStatus(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPlatformSuperUser operation middleware
+func (siw *ServerInterfaceWrapper) SetPlatformSuperUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPlatformSuperUser(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14467,6 +15046,39 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/users/{id}/profile", wrapper.SaveAdminUserProfile)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/platform/people", wrapper.SearchPlatformPeople)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/platform/people/{id}/super-user", wrapper.SetPlatformSuperUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/platform/people/{id}/status", wrapper.SetPlatformAccountStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/overview", wrapper.GetComplianceOverview)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/program", wrapper.GetComplianceProgram)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/compliance/program", wrapper.UpdateComplianceProgram)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/compliance/reviews", wrapper.RecordComplianceReview)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/evidence", wrapper.ListComplianceEvidence)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/compliance/evidence", wrapper.AddComplianceEvidence)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/compliance/evidence/{id}", wrapper.DeleteComplianceEvidence)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/evidence/{id}/file", wrapper.DownloadComplianceEvidence)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants", wrapper.ListTenants)
 	})
 	r.Group(func(r chi.Router) {
@@ -16026,6 +16638,373 @@ type VoidCharge409Response struct {
 
 func (response VoidCharge409Response) VisitVoidChargeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
+	return nil
+}
+
+type ListComplianceEvidenceRequestObject struct {
+}
+
+type ListComplianceEvidenceResponseObject interface {
+	VisitListComplianceEvidenceResponse(w http.ResponseWriter) error
+}
+
+type ListComplianceEvidence200JSONResponse []ComplianceEvidence
+
+func (response ListComplianceEvidence200JSONResponse) VisitListComplianceEvidenceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComplianceEvidence401Response struct {
+}
+
+func (response ListComplianceEvidence401Response) VisitListComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListComplianceEvidence403Response struct {
+}
+
+func (response ListComplianceEvidence403Response) VisitListComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AddComplianceEvidenceRequestObject struct {
+	Body *multipart.Reader
+}
+
+type AddComplianceEvidenceResponseObject interface {
+	VisitAddComplianceEvidenceResponse(w http.ResponseWriter) error
+}
+
+type AddComplianceEvidence200JSONResponse ComplianceEvidence
+
+func (response AddComplianceEvidence200JSONResponse) VisitAddComplianceEvidenceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComplianceEvidence400JSONResponse ErrorResponse
+
+func (response AddComplianceEvidence400JSONResponse) VisitAddComplianceEvidenceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComplianceEvidence401Response struct {
+}
+
+func (response AddComplianceEvidence401Response) VisitAddComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddComplianceEvidence403Response struct {
+}
+
+func (response AddComplianceEvidence403Response) VisitAddComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AddComplianceEvidence413Response struct {
+}
+
+func (response AddComplianceEvidence413Response) VisitAddComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(413)
+	return nil
+}
+
+type DeleteComplianceEvidenceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteComplianceEvidenceResponseObject interface {
+	VisitDeleteComplianceEvidenceResponse(w http.ResponseWriter) error
+}
+
+type DeleteComplianceEvidence204Response struct {
+}
+
+func (response DeleteComplianceEvidence204Response) VisitDeleteComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteComplianceEvidence401Response struct {
+}
+
+func (response DeleteComplianceEvidence401Response) VisitDeleteComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteComplianceEvidence403Response struct {
+}
+
+func (response DeleteComplianceEvidence403Response) VisitDeleteComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteComplianceEvidence404Response struct {
+}
+
+func (response DeleteComplianceEvidence404Response) VisitDeleteComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type DownloadComplianceEvidenceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DownloadComplianceEvidenceResponseObject interface {
+	VisitDownloadComplianceEvidenceResponse(w http.ResponseWriter) error
+}
+
+type DownloadComplianceEvidence200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response DownloadComplianceEvidence200ApplicationoctetStreamResponse) VisitDownloadComplianceEvidenceResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type DownloadComplianceEvidence401Response struct {
+}
+
+func (response DownloadComplianceEvidence401Response) VisitDownloadComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DownloadComplianceEvidence403Response struct {
+}
+
+func (response DownloadComplianceEvidence403Response) VisitDownloadComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DownloadComplianceEvidence404Response struct {
+}
+
+func (response DownloadComplianceEvidence404Response) VisitDownloadComplianceEvidenceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type GetComplianceOverviewRequestObject struct {
+}
+
+type GetComplianceOverviewResponseObject interface {
+	VisitGetComplianceOverviewResponse(w http.ResponseWriter) error
+}
+
+type GetComplianceOverview200JSONResponse ComplianceOverview
+
+func (response GetComplianceOverview200JSONResponse) VisitGetComplianceOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComplianceOverview401Response struct {
+}
+
+func (response GetComplianceOverview401Response) VisitGetComplianceOverviewResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetComplianceOverview403Response struct {
+}
+
+func (response GetComplianceOverview403Response) VisitGetComplianceOverviewResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetComplianceProgramRequestObject struct {
+}
+
+type GetComplianceProgramResponseObject interface {
+	VisitGetComplianceProgramResponse(w http.ResponseWriter) error
+}
+
+type GetComplianceProgram200JSONResponse ComplianceProgram
+
+func (response GetComplianceProgram200JSONResponse) VisitGetComplianceProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComplianceProgram401Response struct {
+}
+
+func (response GetComplianceProgram401Response) VisitGetComplianceProgramResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetComplianceProgram403Response struct {
+}
+
+func (response GetComplianceProgram403Response) VisitGetComplianceProgramResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateComplianceProgramRequestObject struct {
+	Body *UpdateComplianceProgramJSONRequestBody
+}
+
+type UpdateComplianceProgramResponseObject interface {
+	VisitUpdateComplianceProgramResponse(w http.ResponseWriter) error
+}
+
+type UpdateComplianceProgram200JSONResponse ComplianceProgram
+
+func (response UpdateComplianceProgram200JSONResponse) VisitUpdateComplianceProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceProgram400JSONResponse ErrorResponse
+
+func (response UpdateComplianceProgram400JSONResponse) VisitUpdateComplianceProgramResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceProgram401Response struct {
+}
+
+func (response UpdateComplianceProgram401Response) VisitUpdateComplianceProgramResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateComplianceProgram403Response struct {
+}
+
+func (response UpdateComplianceProgram403Response) VisitUpdateComplianceProgramResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RecordComplianceReviewRequestObject struct {
+	Body *RecordComplianceReviewJSONRequestBody
+}
+
+type RecordComplianceReviewResponseObject interface {
+	VisitRecordComplianceReviewResponse(w http.ResponseWriter) error
+}
+
+type RecordComplianceReview200JSONResponse ComplianceProgram
+
+func (response RecordComplianceReview200JSONResponse) VisitRecordComplianceReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordComplianceReview400JSONResponse ErrorResponse
+
+func (response RecordComplianceReview400JSONResponse) VisitRecordComplianceReviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordComplianceReview401Response struct {
+}
+
+func (response RecordComplianceReview401Response) VisitRecordComplianceReviewResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RecordComplianceReview403Response struct {
+}
+
+func (response RecordComplianceReview403Response) VisitRecordComplianceReviewResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
 	return nil
 }
 
@@ -19242,6 +20221,194 @@ func (response RevokePermit503JSONResponse) VisitRevokePermitResponse(w http.Res
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchPlatformPeopleRequestObject struct {
+	Params SearchPlatformPeopleParams
+}
+
+type SearchPlatformPeopleResponseObject interface {
+	VisitSearchPlatformPeopleResponse(w http.ResponseWriter) error
+}
+
+type SearchPlatformPeople200JSONResponse []PlatformPerson
+
+func (response SearchPlatformPeople200JSONResponse) VisitSearchPlatformPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchPlatformPeople400JSONResponse ErrorResponse
+
+func (response SearchPlatformPeople400JSONResponse) VisitSearchPlatformPeopleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchPlatformPeople401Response struct {
+}
+
+func (response SearchPlatformPeople401Response) VisitSearchPlatformPeopleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SearchPlatformPeople403Response struct {
+}
+
+func (response SearchPlatformPeople403Response) VisitSearchPlatformPeopleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetPlatformAccountStatusRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetPlatformAccountStatusJSONRequestBody
+}
+
+type SetPlatformAccountStatusResponseObject interface {
+	VisitSetPlatformAccountStatusResponse(w http.ResponseWriter) error
+}
+
+type SetPlatformAccountStatus200JSONResponse PlatformPerson
+
+func (response SetPlatformAccountStatus200JSONResponse) VisitSetPlatformAccountStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlatformAccountStatus400JSONResponse ErrorResponse
+
+func (response SetPlatformAccountStatus400JSONResponse) VisitSetPlatformAccountStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlatformAccountStatus401Response struct {
+}
+
+func (response SetPlatformAccountStatus401Response) VisitSetPlatformAccountStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetPlatformAccountStatus403Response struct {
+}
+
+func (response SetPlatformAccountStatus403Response) VisitSetPlatformAccountStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetPlatformAccountStatus404Response struct {
+}
+
+func (response SetPlatformAccountStatus404Response) VisitSetPlatformAccountStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SetPlatformAccountStatus409JSONResponse ErrorResponse
+
+func (response SetPlatformAccountStatus409JSONResponse) VisitSetPlatformAccountStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlatformSuperUserRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetPlatformSuperUserJSONRequestBody
+}
+
+type SetPlatformSuperUserResponseObject interface {
+	VisitSetPlatformSuperUserResponse(w http.ResponseWriter) error
+}
+
+type SetPlatformSuperUser200JSONResponse PlatformPerson
+
+func (response SetPlatformSuperUser200JSONResponse) VisitSetPlatformSuperUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlatformSuperUser401Response struct {
+}
+
+func (response SetPlatformSuperUser401Response) VisitSetPlatformSuperUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetPlatformSuperUser403Response struct {
+}
+
+func (response SetPlatformSuperUser403Response) VisitSetPlatformSuperUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetPlatformSuperUser404Response struct {
+}
+
+func (response SetPlatformSuperUser404Response) VisitSetPlatformSuperUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SetPlatformSuperUser409JSONResponse ErrorResponse
+
+func (response SetPlatformSuperUser409JSONResponse) VisitSetPlatformSuperUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -25620,6 +26787,30 @@ type StrictServerInterface interface {
 	// VoidCharge Void an owed charge (admin)
 	// (POST /admin/charges/{id}/void)
 	VoidCharge(ctx context.Context, request VoidChargeRequestObject) (VoidChargeResponseObject, error)
+	// ListComplianceEvidence The evidence register (super-admin only)
+	// (GET /admin/compliance/evidence)
+	ListComplianceEvidence(ctx context.Context, request ListComplianceEvidenceRequestObject) (ListComplianceEvidenceResponseObject, error)
+	// AddComplianceEvidence Add an entry, with an optional file (super-admin only; hand-mounted multipart)
+	// (POST /admin/compliance/evidence)
+	AddComplianceEvidence(ctx context.Context, request AddComplianceEvidenceRequestObject) (AddComplianceEvidenceResponseObject, error)
+	// DeleteComplianceEvidence Delete an entry and its file (super-admin only)
+	// (DELETE /admin/compliance/evidence/{id})
+	DeleteComplianceEvidence(ctx context.Context, request DeleteComplianceEvidenceRequestObject) (DeleteComplianceEvidenceResponseObject, error)
+	// DownloadComplianceEvidence The entry's file (super-admin only; hand-mounted stream)
+	// (GET /admin/compliance/evidence/{id}/file)
+	DownloadComplianceEvidence(ctx context.Context, request DownloadComplianceEvidenceRequestObject) (DownloadComplianceEvidenceResponseObject, error)
+	// GetComplianceOverview Every requirement of the security program and its state today (super-admin only)
+	// (GET /admin/compliance/overview)
+	GetComplianceOverview(ctx context.Context, request GetComplianceOverviewRequestObject) (GetComplianceOverviewResponseObject, error)
+	// GetComplianceProgram The security program, its people and its reviews (super-admin only)
+	// (GET /admin/compliance/program)
+	GetComplianceProgram(ctx context.Context, request GetComplianceProgramRequestObject) (GetComplianceProgramResponseObject, error)
+	// UpdateComplianceProgram Save the legal entity, the responsible person, the backup and the dates (super-admin only)
+	// (PUT /admin/compliance/program)
+	UpdateComplianceProgram(ctx context.Context, request UpdateComplianceProgramRequestObject) (UpdateComplianceProgramResponseObject, error)
+	// RecordComplianceReview Record a program review and set the next review date (super-admin only)
+	// (POST /admin/compliance/reviews)
+	RecordComplianceReview(ctx context.Context, request RecordComplianceReviewRequestObject) (RecordComplianceReviewResponseObject, error)
 	// DeleteDepthSurvey Remove the tenant's depth survey (admin)
 	// (DELETE /admin/depth-survey)
 	DeleteDepthSurvey(ctx context.Context, request DeleteDepthSurveyRequestObject) (DeleteDepthSurveyResponseObject, error)
@@ -25821,6 +27012,15 @@ type StrictServerInterface interface {
 	// RevokePermit HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(ctx context.Context, request RevokePermitRequestObject) (RevokePermitResponseObject, error)
+	// SearchPlatformPeople Search accounts by email or name; empty q lists the super users (super-admin only)
+	// (GET /admin/platform/people)
+	SearchPlatformPeople(ctx context.Context, request SearchPlatformPeopleRequestObject) (SearchPlatformPeopleResponseObject, error)
+	// SetPlatformAccountStatus Deactivate or reactivate an account everywhere (super-admin only)
+	// (PUT /admin/platform/people/{id}/status)
+	SetPlatformAccountStatus(ctx context.Context, request SetPlatformAccountStatusRequestObject) (SetPlatformAccountStatusResponseObject, error)
+	// SetPlatformSuperUser Give or remove the super user role (super-admin only)
+	// (PUT /admin/platform/people/{id}/super-user)
+	SetPlatformSuperUser(ctx context.Context, request SetPlatformSuperUserRequestObject) (SetPlatformSuperUserResponseObject, error)
 	// ListProducts The counter-sale catalog, in display order (admin)
 	// (GET /admin/products)
 	ListProducts(ctx context.Context, request ListProductsRequestObject) (ListProductsResponseObject, error)
@@ -26947,6 +28147,223 @@ func (sh *strictHandler) VoidCharge(w http.ResponseWriter, r *http.Request, id o
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(VoidChargeResponseObject); ok {
 		if err := validResponse.VisitVoidChargeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListComplianceEvidence operation middleware
+func (sh *strictHandler) ListComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+	var request ListComplianceEvidenceRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListComplianceEvidence(ctx, request.(ListComplianceEvidenceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListComplianceEvidence")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListComplianceEvidenceResponseObject); ok {
+		if err := validResponse.VisitListComplianceEvidenceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddComplianceEvidence operation middleware
+func (sh *strictHandler) AddComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+	var request AddComplianceEvidenceRequestObject
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddComplianceEvidence(ctx, request.(AddComplianceEvidenceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddComplianceEvidence")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddComplianceEvidenceResponseObject); ok {
+		if err := validResponse.VisitAddComplianceEvidenceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteComplianceEvidence operation middleware
+func (sh *strictHandler) DeleteComplianceEvidence(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteComplianceEvidenceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteComplianceEvidence(ctx, request.(DeleteComplianceEvidenceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteComplianceEvidence")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteComplianceEvidenceResponseObject); ok {
+		if err := validResponse.VisitDeleteComplianceEvidenceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DownloadComplianceEvidence operation middleware
+func (sh *strictHandler) DownloadComplianceEvidence(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DownloadComplianceEvidenceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DownloadComplianceEvidence(ctx, request.(DownloadComplianceEvidenceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DownloadComplianceEvidence")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DownloadComplianceEvidenceResponseObject); ok {
+		if err := validResponse.VisitDownloadComplianceEvidenceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetComplianceOverview operation middleware
+func (sh *strictHandler) GetComplianceOverview(w http.ResponseWriter, r *http.Request) {
+	var request GetComplianceOverviewRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetComplianceOverview(ctx, request.(GetComplianceOverviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetComplianceOverview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetComplianceOverviewResponseObject); ok {
+		if err := validResponse.VisitGetComplianceOverviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetComplianceProgram operation middleware
+func (sh *strictHandler) GetComplianceProgram(w http.ResponseWriter, r *http.Request) {
+	var request GetComplianceProgramRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetComplianceProgram(ctx, request.(GetComplianceProgramRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetComplianceProgram")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetComplianceProgramResponseObject); ok {
+		if err := validResponse.VisitGetComplianceProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateComplianceProgram operation middleware
+func (sh *strictHandler) UpdateComplianceProgram(w http.ResponseWriter, r *http.Request) {
+	var request UpdateComplianceProgramRequestObject
+
+	var body UpdateComplianceProgramJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateComplianceProgram(ctx, request.(UpdateComplianceProgramRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateComplianceProgram")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateComplianceProgramResponseObject); ok {
+		if err := validResponse.VisitUpdateComplianceProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordComplianceReview operation middleware
+func (sh *strictHandler) RecordComplianceReview(w http.ResponseWriter, r *http.Request) {
+	var request RecordComplianceReviewRequestObject
+
+	var body RecordComplianceReviewJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RecordComplianceReview(ctx, request.(RecordComplianceReviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordComplianceReview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordComplianceReviewResponseObject); ok {
+		if err := validResponse.VisitRecordComplianceReviewResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -28861,6 +30278,98 @@ func (sh *strictHandler) RevokePermit(w http.ResponseWriter, r *http.Request, id
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokePermitResponseObject); ok {
 		if err := validResponse.VisitRevokePermitResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchPlatformPeople operation middleware
+func (sh *strictHandler) SearchPlatformPeople(w http.ResponseWriter, r *http.Request, params SearchPlatformPeopleParams) {
+	var request SearchPlatformPeopleRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SearchPlatformPeople(ctx, request.(SearchPlatformPeopleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchPlatformPeople")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchPlatformPeopleResponseObject); ok {
+		if err := validResponse.VisitSearchPlatformPeopleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPlatformAccountStatus operation middleware
+func (sh *strictHandler) SetPlatformAccountStatus(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetPlatformAccountStatusRequestObject
+
+	request.Id = id
+
+	var body SetPlatformAccountStatusJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPlatformAccountStatus(ctx, request.(SetPlatformAccountStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPlatformAccountStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPlatformAccountStatusResponseObject); ok {
+		if err := validResponse.VisitSetPlatformAccountStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPlatformSuperUser operation middleware
+func (sh *strictHandler) SetPlatformSuperUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetPlatformSuperUserRequestObject
+
+	request.Id = id
+
+	var body SetPlatformSuperUserJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPlatformSuperUser(ctx, request.(SetPlatformSuperUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPlatformSuperUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPlatformSuperUserResponseObject); ok {
+		if err := validResponse.VisitSetPlatformSuperUserResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -6,6 +6,7 @@ const sectionColors: Record<AdminSection, string> = {
   "Engine Room": "text-teal-700",
   "Manifest": "text-teal-700",
   Platform: "text-violet-700",
+  Compliance: "text-violet-700",
 };
 
 export function adminSectionDescription(section: AdminSection) {
@@ -28,6 +29,9 @@ export function AdminSectionIcon({ section }: { section: AdminSection }) {
       </>}
       {section === "Platform" && <>
         <path d="m3 9 9-6 9 6H3Zm2 0v11m5-11v11m4-11v11m5-11v11M3 21h18" />
+      </>}
+      {section === "Compliance" && <>
+        <path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" /><path d="m9 12 2 2 4-4" />
       </>}
     </svg>
   </span>;

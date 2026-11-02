@@ -17,13 +17,14 @@ import (
 
 // This catalog validates preferences only. Routes still enforce their own permissions.
 var adminNavigationLinks = map[string]bool{
-	"section:work": true, "section:cargo": true, "section:setup": true, "section:platform": true,
+	"section:work": true, "section:cargo": true, "section:setup": true, "section:platform": true, "section:compliance": true,
 	"/admin/issue": true, "/admin/sell": true, "/admin/activity": true,
 	"/admin/permits?tab=queue": true, "/admin/messages": true, "/admin/accounting": true,
 	"/admin/users": true, "/admin/vessels": true, "/admin/harbor": true,
 	"/admin/finances": true, "/admin/permit-types": true, "/admin/products": true,
 	"/admin/inventory": true, "/admin/vessel-types": true, "/admin/profile-fields": true,
-	"/admin/municipalities": true,
+	"/admin/municipalities": true, "/admin/platform/people": true,
+	"/admin/compliance": true, "/admin/compliance/program": true, "/admin/compliance/evidence": true,
 }
 
 func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error) {
@@ -140,7 +141,9 @@ func validAdminNavigation(order, previous []string, municipality string, roots [
 	if !strings.HasPrefix(order[0], "section:") {
 		return false
 	}
-	// Accept old three-heading layouts during the migration to four sections.
+	// Accept the older three- and four-heading layouts; the fifth heading is Compliance (#266).
 	return seen["section:work"] && seen["section:setup"] && seen["section:platform"] &&
-		((sections == 3 && !seen["section:cargo"]) || (sections == 4 && seen["section:cargo"]))
+		((sections == 3 && !seen["section:cargo"] && !seen["section:compliance"]) ||
+			(sections == 4 && seen["section:cargo"] && !seen["section:compliance"]) ||
+			(sections == 5 && seen["section:cargo"] && seen["section:compliance"]))
 }

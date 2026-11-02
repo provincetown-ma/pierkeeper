@@ -6,7 +6,7 @@ import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { can, PERMISSION_RECORD_SALES } from "../auth/permissions";
-import { ADMIN_GROUPS, PLATFORM_GROUP, inventoryMenuKey, type NavItem } from "./navLinks";
+import { ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, inventoryMenuKey, type NavItem } from "./navLinks";
 import { useOpenCount } from "./useOpenCount";
 import { useInboxCount } from "./useInboxCount";
 import { AdminMenu } from "./AdminMenu";
@@ -103,7 +103,7 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
     links: group.heading === "Manifest" ? [...roots.map((root): NavItem => ({
       to: `/admin/inventory-records/${root.id}`, label: root.name, menuKey: inventoryMenuKey(tenant.slug, root.id),
     })), ...group.links] : group.links,
-  })) : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP] : [])]
+  })) : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP, COMPLIANCE_GROUP] : [])]
     .map((g) => ({ ...g, links: g.links.filter((l) => !l.permission || can(me, l.permission)) }));
 
   return (

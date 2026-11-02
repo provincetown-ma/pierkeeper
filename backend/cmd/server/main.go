@@ -20,6 +20,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/compliance"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
@@ -161,6 +162,8 @@ func main() {
 	docsvc := documents.NewService(store, blob)
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, docsvc, financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetTestLogin(cfg.TestLogin)
+	compliancesvc := compliance.NewService(store, blob, mailer, scheme+"://"+cfg.PlatformHost)
+	server.SetCompliance(compliancesvc)
 	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
@@ -239,6 +242,22 @@ func main() {
 		defer ticker.Stop()
 		for range ticker.C {
 			runSweep()
+		}
+	}()
+
+	// Compliance reminders (#266): once on startup, then every 24h. SendReminders keys each
+	// reminder (item, date, stage), so a restart or a second run the same day sends nothing new.
+	// Untested-by-design here (the tested logic is in the compliance service).
+	go func() {
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			if n, err := compliancesvc.SendReminders(context.Background()); err != nil {
+				log.Printf("compliance reminders error: %v", err)
+			} else if n > 0 {
+				log.Printf("compliance reminders: %d email(s) sent", n)
+			}
+			<-ticker.C
 		}
 	}()
 

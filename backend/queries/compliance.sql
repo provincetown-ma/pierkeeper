@@ -1,0 +1,172 @@
+-- The company's security program (#10, #266). Platform tables (no RLS): run on the plain
+-- pool or db.WithTx, never WithTenantTx. Only RequireSuperAdmin routes reach them.
+
+-- ---------- super users and accounts ----------
+
+-- name: SearchPlatformPeople :many
+-- pattern is an ILIKE pattern the caller escaped; '' lists the super users only.
+SELECT id, email, display_name, status, is_platform_admin, created_at
+FROM identities
+WHERE (sqlc.arg('pattern')::text = '' AND is_platform_admin)
+   OR (sqlc.arg('pattern')::text <> '' AND (email ILIKE sqlc.arg('pattern') OR display_name ILIKE sqlc.arg('pattern')))
+ORDER BY is_platform_admin DESC, email
+LIMIT 50;
+
+-- name: GetPlatformPerson :one
+SELECT id, email, display_name, status, is_platform_admin, created_at
+FROM identities WHERE id = $1;
+
+-- name: LockActiveSuperUsers :many
+-- Locks the active super users, so two changes cannot both remove "the last one".
+SELECT id FROM identities WHERE is_platform_admin AND status = 'active' ORDER BY id FOR UPDATE;
+
+-- name: ListActiveSuperUsers :many
+SELECT id, email, display_name FROM identities
+WHERE is_platform_admin AND status = 'active' ORDER BY email;
+
+-- name: SetIdentityPlatformAdmin :execrows
+UPDATE identities SET is_platform_admin = $2 WHERE id = $1;
+
+-- name: SetIdentityStatus :execrows
+UPDATE identities SET status = $2 WHERE id = $1;
+
+-- ---------- program and reviews ----------
+
+-- name: GetComplianceProgram :one
+SELECT * FROM compliance_program WHERE id = 1;
+
+-- name: EnsureComplianceProgram :exec
+INSERT INTO compliance_program (id) VALUES (1) ON CONFLICT (id) DO NOTHING;
+
+-- name: UpdateComplianceProgram :one
+UPDATE compliance_program SET
+  legal_entity = $1, responsible_identity_id = sqlc.narg('responsible_identity_id'),
+  backup_identity_id = sqlc.narg('backup_identity_id'), adopted_on = sqlc.narg('adopted_on'),
+  adopted_by_identity_id = sqlc.narg('adopted_by_identity_id'), next_review_on = sqlc.narg('next_review_on'),
+  updated_at = now()
+WHERE id = 1
+RETURNING *;
+
+-- name: SetComplianceProgramNextReview :exec
+UPDATE compliance_program SET next_review_on = $1, updated_at = now() WHERE id = 1;
+
+-- name: InsertComplianceReview :one
+INSERT INTO compliance_reviews (reviewed_on, reviewer_identity_id, reviewer_email, checklist, notes, next_review_on)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING *;
+
+-- name: ListComplianceReviews :many
+SELECT * FROM compliance_reviews ORDER BY reviewed_on DESC, created_at DESC LIMIT 50;
+
+-- ---------- evidence ----------
+
+-- name: ListComplianceEvidence :many
+SELECT * FROM compliance_evidence ORDER BY recorded_on DESC, created_at DESC;
+
+-- name: GetComplianceEvidence :one
+SELECT * FROM compliance_evidence WHERE id = $1;
+
+-- name: InsertComplianceEvidence :one
+INSERT INTO compliance_evidence (requirement, title, notes, recorded_on, recorded_by_identity_id, recorded_by_email,
+  next_review_on, storage_key, filename, content_type, size_bytes)
+VALUES ($1, $2, $3, $4, $5, $6, sqlc.narg('next_review_on'), $7, $8, $9, $10)
+RETURNING *;
+
+-- name: DeleteComplianceEvidence :one
+DELETE FROM compliance_evidence WHERE id = $1 RETURNING storage_key;
+
+-- ---------- providers ----------
+
+-- name: ListComplianceProviders :many
+SELECT * FROM compliance_providers ORDER BY name;
+
+-- name: UpdateComplianceProvider :one
+UPDATE compliance_providers SET
+  purpose = $2, data_shared = $3, certifications = $4, terms_state = $5, terms_notes = $6,
+  incident_terms = $7, actions = $8, links = $9, reviewed_on = sqlc.narg('reviewed_on'),
+  next_review_on = sqlc.narg('next_review_on'), updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: InsertComplianceProvider :one
+INSERT INTO compliance_providers (name, purpose, data_shared, certifications, terms_state, terms_notes,
+  incident_terms, actions, links, reviewed_on, next_review_on)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, sqlc.narg('reviewed_on'), sqlc.narg('next_review_on'))
+RETURNING *;
+
+-- ---------- devices ----------
+
+-- name: ListComplianceDevices :many
+SELECT d.*, COALESCE(i.email, '')::text AS owner_email, COALESCE(i.display_name, '')::text AS owner_name
+FROM compliance_devices d LEFT JOIN identities i ON i.id = d.owner_identity_id
+ORDER BY d.name;
+
+-- name: InsertComplianceDevice :one
+INSERT INTO compliance_devices (owner_identity_id, name, operating_system, disk_encrypted, automatic_updates,
+  firewall_on, malware_protection, notes, checked_on, next_check_on)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+RETURNING *;
+
+-- name: UpdateComplianceDevice :one
+UPDATE compliance_devices SET owner_identity_id = $2, name = $3, operating_system = $4, disk_encrypted = $5,
+  automatic_updates = $6, firewall_on = $7, malware_protection = $8, notes = $9, checked_on = $10,
+  next_check_on = $11, updated_at = now()
+WHERE id = $1
+RETURNING *;
+
+-- name: DeleteComplianceDevice :execrows
+DELETE FROM compliance_devices WHERE id = $1;
+
+-- ---------- training ----------
+
+-- name: InsertComplianceTraining :one
+INSERT INTO compliance_training (identity_id, briefing_version) VALUES ($1, $2) RETURNING *;
+
+-- name: LatestComplianceTraining :many
+-- The last confirmation of each active super user (none = a null confirmed_at).
+SELECT i.id AS identity_id, i.email, COALESCE(i.display_name, '')::text AS display_name,
+       t.confirmed_at, COALESCE(t.briefing_version, '')::text AS briefing_version
+FROM identities i
+LEFT JOIN LATERAL (
+  SELECT confirmed_at, briefing_version FROM compliance_training
+  WHERE identity_id = i.id ORDER BY confirmed_at DESC LIMIT 1
+) t ON true
+WHERE i.is_platform_admin AND i.status = 'active'
+ORDER BY i.email;
+
+-- ---------- offboarding ----------
+
+-- name: ListComplianceOffboarding :many
+SELECT * FROM compliance_offboarding ORDER BY started_on DESC, created_at DESC;
+
+-- name: InsertComplianceOffboarding :one
+INSERT INTO compliance_offboarding (person_name, person_email, steps, notes, started_on, recorded_by_email)
+VALUES ($1, $2, $3, $4, $5, $6) RETURNING *;
+
+-- name: UpdateComplianceOffboarding :one
+UPDATE compliance_offboarding SET steps = $2, notes = $3, completed_on = sqlc.narg('completed_on')
+WHERE id = $1 RETURNING *;
+
+-- ---------- incidents and drills ----------
+
+-- name: ListComplianceIncidents :many
+SELECT * FROM compliance_incidents ORDER BY occurred_on DESC, created_at DESC;
+
+-- name: InsertComplianceIncident :one
+INSERT INTO compliance_incidents (kind, occurred_on, title, summary, participants, actions,
+  personal_info_involved, notices, follow_up, recorded_by_email)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *;
+
+-- name: LastComplianceDrill :one
+SELECT COALESCE(max(occurred_on), '0001-01-01')::date FROM compliance_incidents WHERE kind = 'drill';
+
+-- ---------- reminders ----------
+
+-- name: MarkComplianceReminderSent :execrows
+-- 1 = this reminder is new (send it); 0 = it was sent before.
+INSERT INTO compliance_reminders_sent (item_key, due_on, stage) VALUES ($1, $2, $3)
+ON CONFLICT DO NOTHING;
+
+-- name: UnmarkComplianceReminderSent :exec
+-- A send that failed: forget the mark, so the next run tries again.
+DELETE FROM compliance_reminders_sent WHERE item_key = $1 AND due_on = $2 AND stage = $3;

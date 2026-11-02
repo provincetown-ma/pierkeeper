@@ -14,6 +14,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/compliance"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
@@ -82,6 +83,7 @@ type Server struct {
 	clientErrors *alerts.Spike
 	// clientErrLimit allows 30 browser error reports per minute for each client address.
 	clientErrLimit *ratelimit.Limiter
+	compliance     *compliance.Service // the platform console's compliance section (#266)
 }
 
 func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, documentsvc *documents.Service, financesvc *finance.Service, postmarkWebhookSecret, stripeWebhookSecret string, stripeV2WebhookSecrets ...string) *Server {

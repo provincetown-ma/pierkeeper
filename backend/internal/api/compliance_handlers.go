@@ -1,0 +1,367 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/arelenglish/harbor_master/backend/internal/compliance"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+)
+
+// The compliance section of the platform console (#10, #266): super users, the program and
+// its reviews, the evidence register and the Overview. The routes sit in the
+// RequireSuperAdmin group; complianceActor checks again (defense in depth).
+
+// SetCompliance wires the compliance service (cmd/server and the e2e tests).
+func (s *Server) SetCompliance(c *compliance.Service) { s.compliance = c }
+
+// complianceActor is the super user acting. false when there is none, or when no compliance
+// service is wired (a test server built without it).
+func (s *Server) complianceActor(ctx context.Context) (compliance.Actor, bool) {
+	a, ok := platformActor(ctx)
+	return compliance.Actor{ID: a.ID, Email: a.Email}, ok && s.compliance != nil
+}
+
+// refusal splits a service error: a rule's refusal (400 or 409, safe to show), else a 500.
+func refusal(err error) (*compliance.Refusal, bool) {
+	var r *compliance.Refusal
+	return r, errors.As(err, &r)
+}
+
+func errBody(r *compliance.Refusal) ErrorResponse {
+	e := ErrorResponse{Message: r.Message}
+	if r.Field != "" {
+		e.Field = &r.Field
+	}
+	return e
+}
+
+func optDay(field string, v *string) (*time.Time, error) {
+	if v == nil || strings.TrimSpace(*v) == "" {
+		return nil, nil
+	}
+	d, err := compliance.ParseDay(field, strings.TrimSpace(*v))
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func pgDayStr(valid bool, t time.Time) *string {
+	if !valid {
+		return nil
+	}
+	s := t.Format("2006-01-02")
+	return &s
+}
+
+func personOut(p gen.GetPlatformPersonRow) PlatformPerson {
+	return PlatformPerson{Id: p.ID, Email: p.Email, Name: compliance.PersonName(p.DisplayName, p.Email),
+		Status: PlatformPersonStatus(p.Status), SuperUser: p.IsPlatformAdmin, CreatedAt: p.CreatedAt.Time}
+}
+
+// ---------- super users ----------
+
+func (s *Server) SearchPlatformPeople(ctx context.Context, req SearchPlatformPeopleRequestObject) (SearchPlatformPeopleResponseObject, error) {
+	if _, ok := s.complianceActor(ctx); !ok {
+		return SearchPlatformPeople403Response{}, nil
+	}
+	q := ""
+	if req.Params.Q != nil {
+		q = *req.Params.Q
+	}
+	rows, err := s.compliance.SearchPeople(ctx, q)
+	if r, ok := refusal(err); ok {
+		return SearchPlatformPeople400JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	out := make(SearchPlatformPeople200JSONResponse, 0, len(rows))
+	for _, p := range rows {
+		out = append(out, personOut(gen.GetPlatformPersonRow(p)))
+	}
+	return out, nil
+}
+
+func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperUserRequestObject) (SetPlatformSuperUserResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok || req.Body == nil {
+		return SetPlatformSuperUser403Response{}, nil
+	}
+	p, err := s.compliance.SetSuperUser(ctx, actor, req.Id, req.Body.SuperUser)
+	if errors.Is(err, compliance.ErrNotFound) {
+		return SetPlatformSuperUser404Response{}, nil
+	} else if r, ok := refusal(err); ok {
+		return SetPlatformSuperUser409JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return SetPlatformSuperUser200JSONResponse(personOut(p)), nil
+}
+
+func (s *Server) SetPlatformAccountStatus(ctx context.Context, req SetPlatformAccountStatusRequestObject) (SetPlatformAccountStatusResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok || req.Body == nil {
+		return SetPlatformAccountStatus403Response{}, nil
+	}
+	p, err := s.compliance.SetStatus(ctx, actor, req.Id, string(req.Body.Status))
+	if errors.Is(err, compliance.ErrNotFound) {
+		return SetPlatformAccountStatus404Response{}, nil
+	} else if r, ok := refusal(err); ok {
+		if r.Status == http.StatusBadRequest {
+			return SetPlatformAccountStatus400JSONResponse(errBody(r)), nil
+		}
+		return SetPlatformAccountStatus409JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return SetPlatformAccountStatus200JSONResponse(personOut(p)), nil
+}
+
+// ---------- overview ----------
+
+func (s *Server) GetComplianceOverview(ctx context.Context, _ GetComplianceOverviewRequestObject) (GetComplianceOverviewResponseObject, error) {
+	if _, ok := s.complianceActor(ctx); !ok {
+		return GetComplianceOverview403Response{}, nil
+	}
+	items, err := s.compliance.Overview(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := GetComplianceOverview200JSONResponse{Today: s.compliance.Today().Format("2006-01-02"), Items: make([]ComplianceItem, 0, len(items))}
+	for _, it := range items {
+		ci := ComplianceItem{Key: it.Key, Area: ComplianceItemArea(it.Area), Title: it.Title, State: ComplianceItemState(it.State), Action: it.Action, Link: it.Link}
+		if it.DueOn != nil {
+			d := it.DueOn.Format("2006-01-02")
+			ci.DueOn = &d
+		}
+		out.Items = append(out.Items, ci)
+	}
+	return out, nil
+}
+
+// ---------- program and reviews ----------
+
+func programOut(v compliance.ProgramView) ComplianceProgram {
+	p := v.Program
+	out := ComplianceProgram{LegalEntity: p.LegalEntity, AdoptedOn: pgDayStr(p.AdoptedOn.Valid, p.AdoptedOn.Time),
+		NextReviewOn: pgDayStr(p.NextReviewOn.Valid, p.NextReviewOn.Time),
+		SuperUsers:   []PersonRef{}, ReviewQuestions: []ComplianceReviewQuestion{}, Reviews: []ComplianceReview{}}
+	if p.ResponsibleIdentityID.Valid {
+		id := openapi_types.UUID(p.ResponsibleIdentityID.Bytes)
+		out.ResponsibleId = &id
+	}
+	if p.BackupIdentityID.Valid {
+		id := openapi_types.UUID(p.BackupIdentityID.Bytes)
+		out.BackupId = &id
+	}
+	for _, u := range v.SuperUsers {
+		ref := PersonRef{Id: u.ID, Email: u.Email, Name: compliance.PersonName(u.DisplayName, u.Email)}
+		out.SuperUsers = append(out.SuperUsers, ref)
+		if p.AdoptedByIdentityID.Valid && uuid.UUID(p.AdoptedByIdentityID.Bytes) == u.ID {
+			adopter := ref
+			out.AdoptedBy = &adopter
+		}
+	}
+	for _, q := range compliance.ReviewQuestions {
+		out.ReviewQuestions = append(out.ReviewQuestions, ComplianceReviewQuestion{Key: q.Key, Text: q.Text})
+	}
+	for _, r := range v.Reviews {
+		rv := ComplianceReview{Id: r.ID, ReviewedOn: r.ReviewedOn.Time.Format("2006-01-02"), ReviewerEmail: r.ReviewerEmail,
+			Notes: r.Notes, NextReviewOn: r.NextReviewOn.Time.Format("2006-01-02"), Answers: map[string]bool{}}
+		_ = json.Unmarshal(r.Checklist, &rv.Answers)
+		out.Reviews = append(out.Reviews, rv)
+	}
+	return out
+}
+
+func (s *Server) GetComplianceProgram(ctx context.Context, _ GetComplianceProgramRequestObject) (GetComplianceProgramResponseObject, error) {
+	if _, ok := s.complianceActor(ctx); !ok {
+		return GetComplianceProgram403Response{}, nil
+	}
+	v, err := s.compliance.Program(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return GetComplianceProgram200JSONResponse(programOut(v)), nil
+}
+
+func (s *Server) UpdateComplianceProgram(ctx context.Context, req UpdateComplianceProgramRequestObject) (UpdateComplianceProgramResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok || req.Body == nil {
+		return UpdateComplianceProgram403Response{}, nil
+	}
+	b := req.Body
+	adopted, err := optDay("adoptedOn", b.AdoptedOn)
+	if r, ok := refusal(err); ok {
+		return UpdateComplianceProgram400JSONResponse(errBody(r)), nil
+	}
+	next, err := optDay("nextReviewOn", b.NextReviewOn)
+	if r, ok := refusal(err); ok {
+		return UpdateComplianceProgram400JSONResponse(errBody(r)), nil
+	}
+	v, err := s.compliance.UpdateProgram(ctx, actor, compliance.ProgramInput{LegalEntity: b.LegalEntity,
+		ResponsibleID: b.ResponsibleId, BackupID: b.BackupId, AdoptedOn: adopted, NextReviewOn: next})
+	if r, ok := refusal(err); ok {
+		return UpdateComplianceProgram400JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return UpdateComplianceProgram200JSONResponse(programOut(v)), nil
+}
+
+func (s *Server) RecordComplianceReview(ctx context.Context, req RecordComplianceReviewRequestObject) (RecordComplianceReviewResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok || req.Body == nil {
+		return RecordComplianceReview403Response{}, nil
+	}
+	b := req.Body
+	reviewed, err := compliance.ParseDay("reviewedOn", b.ReviewedOn)
+	if r, ok := refusal(err); ok {
+		return RecordComplianceReview400JSONResponse(errBody(r)), nil
+	}
+	next, err := compliance.ParseDay("nextReviewOn", b.NextReviewOn)
+	if r, ok := refusal(err); ok {
+		return RecordComplianceReview400JSONResponse(errBody(r)), nil
+	}
+	notes := ""
+	if b.Notes != nil {
+		notes = *b.Notes
+	}
+	v, err := s.compliance.RecordReview(ctx, actor, compliance.ReviewInput{ReviewedOn: reviewed, Answers: b.Answers, Notes: notes, NextReviewOn: next})
+	if r, ok := refusal(err); ok {
+		return RecordComplianceReview400JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return RecordComplianceReview200JSONResponse(programOut(v)), nil
+}
+
+// ---------- evidence ----------
+
+func evidenceOut(e gen.ComplianceEvidence) ComplianceEvidence {
+	return ComplianceEvidence{Id: e.ID, Requirement: e.Requirement, Title: e.Title, Notes: e.Notes,
+		RecordedOn: e.RecordedOn.Time.Format("2006-01-02"), RecordedByEmail: e.RecordedByEmail,
+		NextReviewOn: pgDayStr(e.NextReviewOn.Valid, e.NextReviewOn.Time), HasFile: e.StorageKey != "",
+		Filename: e.Filename, SizeBytes: e.SizeBytes}
+}
+
+func (s *Server) ListComplianceEvidence(ctx context.Context, _ ListComplianceEvidenceRequestObject) (ListComplianceEvidenceResponseObject, error) {
+	if _, ok := s.complianceActor(ctx); !ok {
+		return ListComplianceEvidence403Response{}, nil
+	}
+	rows, err := s.compliance.ListEvidence(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(ListComplianceEvidence200JSONResponse, 0, len(rows))
+	for _, e := range rows {
+		out = append(out, evidenceOut(e))
+	}
+	return out, nil
+}
+
+func (s *Server) DeleteComplianceEvidence(ctx context.Context, req DeleteComplianceEvidenceRequestObject) (DeleteComplianceEvidenceResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok {
+		return DeleteComplianceEvidence403Response{}, nil
+	}
+	err := s.compliance.DeleteEvidence(ctx, actor, req.Id)
+	if errors.Is(err, compliance.ErrNotFound) {
+		return DeleteComplianceEvidence404Response{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return DeleteComplianceEvidence204Response{}, nil
+}
+
+// AddComplianceEvidence and DownloadComplianceEvidence satisfy the generated interface but
+// are NOT mounted: handleAddComplianceEvidence (multipart) and handleComplianceEvidenceFile
+// (a stream) win in router.go, as for the depth survey upload.
+func (s *Server) AddComplianceEvidence(_ context.Context, _ AddComplianceEvidenceRequestObject) (AddComplianceEvidenceResponseObject, error) {
+	return AddComplianceEvidence403Response{}, nil
+}
+
+func (s *Server) DownloadComplianceEvidence(_ context.Context, _ DownloadComplianceEvidenceRequestObject) (DownloadComplianceEvidenceResponseObject, error) {
+	return DownloadComplianceEvidence404Response{}, nil
+}
+
+// handleAddComplianceEvidence (RequireSuperAdmin) reads the multipart form: the fields and an
+// optional `file` (at most 25 MB).
+func (s *Server) handleAddComplianceEvidence(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.complianceActor(r.Context())
+	if !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, compliance.EvidenceMaxBytes+1<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		if tooLarge(err) {
+			writeAPIError(w, http.StatusRequestEntityTooLarge, "The file is larger than 25 MB.")
+			return
+		}
+		writeAPIErrorField(w, http.StatusBadRequest, "The form could not be read. Please try again.", "file")
+		return
+	}
+	in := compliance.EvidenceInput{Requirement: r.FormValue("requirement"), Title: r.FormValue("title"), Notes: r.FormValue("notes")}
+	var err error
+	if in.RecordedOn, err = compliance.ParseDay("recordedOn", r.FormValue("recordedOn")); err == nil {
+		next := r.FormValue("nextReviewOn")
+		in.NextReviewOn, err = optDay("nextReviewOn", &next)
+	}
+	if err == nil {
+		if f, hdr, ferr := r.FormFile("file"); ferr == nil {
+			in.Filename = sanitizeFilename(hdr.Filename)
+			in.File, err = io.ReadAll(io.LimitReader(f, compliance.EvidenceMaxBytes+1))
+			f.Close()
+		}
+	}
+	var row gen.ComplianceEvidence
+	if err == nil {
+		row, err = s.compliance.CreateEvidence(r.Context(), actor, in)
+	}
+	if ref, ok := refusal(err); ok {
+		writeAPIErrorField(w, ref.Status, ref.Message, ref.Field)
+		return
+	} else if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "The evidence could not be saved. Please try again.")
+		return
+	}
+	writeJSON(w, http.StatusOK, evidenceOut(row))
+}
+
+// handleComplianceEvidenceFile (RequireSuperAdmin) streams an entry's file.
+func (s *Server) handleComplianceEvidenceFile(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.complianceActor(r.Context()); !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	row, rc, err := s.compliance.OpenEvidenceFile(r.Context(), id)
+	if errors.Is(err, compliance.ErrNotFound) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	} else if err != nil {
+		http.Error(w, "error", http.StatusInternalServerError)
+		return
+	}
+	defer rc.Close()
+	w.Header().Set("Content-Type", row.ContentType)
+	w.Header().Set("Content-Disposition", "inline; filename=\""+sanitizeFilename(row.Filename)+"\"")
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.Copy(w, rc)
+}

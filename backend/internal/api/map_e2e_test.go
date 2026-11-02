@@ -19,6 +19,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/compliance"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
@@ -149,6 +150,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	certReader := &insurance.FakeReader{Answer: insurance.RawAnswer{IsProofOfInsurance: true}}
 	extraction := insurance.NewService(store, documents.NewService(store, blob), certReader, "claude-test")
 	srv.SetInsuranceExtraction(extraction)
+	srv.SetCompliance(compliance.NewService(store, blob, mail, "https://harbor.app"))
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)

@@ -357,6 +357,18 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 				r.Delete("/admin/tenants/{id}/domains/{domainId}", si.DeleteTenantDomain)
 				r.Post("/admin/tenants/{id}/domains/{domainId}/primary", si.SetPrimaryTenantDomain)
 				r.Put("/admin/tenants/{id}/location", si.SetTenantLocation)
+				// Super users and the compliance section (#10, #266).
+				r.Get("/admin/platform/people", si.SearchPlatformPeople)
+				r.Put("/admin/platform/people/{id}/super-user", si.SetPlatformSuperUser)
+				r.Put("/admin/platform/people/{id}/status", si.SetPlatformAccountStatus)
+				r.Get("/admin/compliance/overview", si.GetComplianceOverview)
+				r.Get("/admin/compliance/program", si.GetComplianceProgram)
+				r.Put("/admin/compliance/program", si.UpdateComplianceProgram)
+				r.Post("/admin/compliance/reviews", si.RecordComplianceReview)
+				r.Get("/admin/compliance/evidence", si.ListComplianceEvidence)
+				r.Post("/admin/compliance/evidence", server.handleAddComplianceEvidence) // multipart
+				r.Delete("/admin/compliance/evidence/{id}", si.DeleteComplianceEvidence)
+				r.Get("/admin/compliance/evidence/{id}/file", server.handleComplianceEvidenceFile) // a stream
 			})
 
 			// Harbor geometry editing (tenant admins).

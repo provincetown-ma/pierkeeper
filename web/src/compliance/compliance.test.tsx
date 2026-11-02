@@ -1,0 +1,214 @@
+import { describe, it, expect } from "vitest";
+import { http, HttpResponse } from "msw";
+import { renderWithProviders, screen, within } from "../test/renderWithProviders";
+import { server, defaultMe } from "../test/server";
+import ComplianceOverview from "./ComplianceOverview";
+import PlatformPeople from "./PlatformPeople";
+import ProgramPage from "./ProgramPage";
+import EvidencePage from "./EvidencePage";
+import { oneYearAfter, todayInMassachusetts } from "./shared";
+
+const API = `${window.location.origin}/api/v1`;
+const ops = { ...defaultMe, email: "ops@harbor.app", displayName: "Olive Ops", realm: "platform", role: "", isPlatformAdmin: true };
+const OPS = "11111111-1111-1111-1111-111111111111";
+const PETE = "22222222-2222-2222-2222-222222222222";
+
+describe("compliance overview", () => {
+  it("lists each requirement with its state, action and link (AC 8)", async () => {
+    server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
+      today: "2026-11-02",
+      items: [
+        { key: "drill", area: "incidents", title: "Yearly incident drill", state: "missing", action: "Run a practice incident drill and record it.", link: "/admin/compliance/incidents" },
+        { key: "program.review", area: "program", title: "Yearly program review", state: "ok", action: "", link: "/admin/compliance/program", dueOn: "2027-11-02" },
+      ],
+    })));
+    renderWithProviders(<ComplianceOverview />, { route: "/admin/compliance", path: "/admin/compliance", apex: true });
+    expect(await screen.findByText("1 of 2 requirements need a super user.")).toBeInTheDocument();
+    const drill = screen.getByText("Yearly incident drill", { selector: "div" }).closest("li")!;
+    expect(within(drill).getByText("Not done")).toBeInTheDocument();
+    expect(within(drill).getByText("Run a practice incident drill and record it.")).toBeInTheDocument();
+    expect(within(drill).getByRole("link", { name: /Open/ })).toHaveAttribute("href", "/admin/compliance/incidents");
+    const review = screen.getByText("Yearly program review", { selector: "div" }).closest("li")!;
+    expect(within(review).getByText("OK")).toBeInTheDocument();
+    expect(within(review).getByText("Due November 2, 2027")).toBeInTheDocument();
+  });
+});
+
+describe("super users", () => {
+  const people = [
+    { id: OPS, email: "ops@harbor.app", name: "Olive Ops", status: "active", superUser: true, createdAt: "2026-01-01T00:00:00Z" },
+  ];
+  const pete = { id: PETE, email: "peter.whinn@gmail.com", name: "Pete Whinn", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
+
+  it("finds an account and makes it a super user (AC 2)", async () => {
+    let promoted = false;
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q");
+        return HttpResponse.json(q ? [{ ...pete, superUser: promoted }] : people);
+      }),
+      http.put(`${API}/admin/platform/people/${PETE}/super-user`, async ({ request }) => {
+        promoted = ((await request.json()) as { superUser: boolean }).superUser;
+        return HttpResponse.json({ ...pete, superUser: promoted });
+      }),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    expect(await screen.findByText("Current super users")).toBeInTheDocument();
+    // You cannot remove your own role: the button is disabled.
+    const me = (await screen.findByText("Olive Ops")).closest("li")!;
+    expect(within(me).getByRole("button", { name: "Remove super user role" })).toBeDisabled();
+
+    await user.type(screen.getByRole("searchbox", { name: "Email or name" }), "pete");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Make super user" }));
+    expect(await screen.findByText("Pete Whinn is now a super user. They get an email that says so.")).toBeInTheDocument();
+    expect(await within(row).findByText("Super user")).toBeInTheDocument();
+  });
+
+  it("asks before it removes a role, and shows the server's reason (AC 3, AC 4)", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json([...people, { ...pete, superUser: true }])),
+      http.put(`${API}/admin/platform/people/${PETE}/super-user`, () =>
+        HttpResponse.json({ message: "This person is the program's backup. Name someone else on the Program page first." }, { status: 409 })),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
+    expect(within(row).getByText(/Remove Pete Whinn's super user role\?/)).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Remove the role" }));
+    expect(await screen.findByText("This person is the program's backup. Name someone else on the Program page first.")).toBeInTheDocument();
+  });
+});
+
+describe("program", () => {
+  const program = {
+    legalEntity: "Menantic Aviation LLC", responsibleId: OPS, backupId: PETE,
+    superUsers: [{ id: OPS, name: "Arel English", email: "arel@x.test" }, { id: PETE, name: "Pete Whinn", email: "pete@x.test" }],
+    reviewQuestions: [{ key: "program_text", text: "The program still describes how we work." }, { key: "access", text: "Only people who need it have access." }],
+    reviews: [],
+  };
+
+  it("shows and saves the program (AC 5)", async () => {
+    let saved: Record<string, unknown> | null = null;
+    server.use(
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
+      http.put(`${API}/admin/compliance/program`, async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...program, ...saved });
+      }),
+    );
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    const entity = await screen.findByLabelText("Legal entity that operates Harbor Master");
+    expect(entity).toHaveValue("Menantic Aviation LLC");
+    expect(screen.getByLabelText("Responsible person")).toHaveDisplayValue("Arel English");
+    expect(screen.getByLabelText("Backup")).toHaveDisplayValue("Pete Whinn");
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    await user.clear(entity);
+    await user.type(entity, "Harbor Master Inc.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Program saved.")).toBeInTheDocument();
+    expect(saved).toMatchObject({ legalEntity: "Harbor Master Inc.", responsibleId: OPS, backupId: PETE });
+    expect(screen.getByLabelText("Legal entity that operates Harbor Master")).toHaveValue("Harbor Master Inc.");
+  });
+
+  it("shows the server's field error under the field", async () => {
+    server.use(
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
+      http.put(`${API}/admin/compliance/program`, () => HttpResponse.json({ message: "The backup must be a different person.", field: "backupId" }, { status: 400 })),
+    );
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    await user.selectOptions(await screen.findByLabelText("Backup"), OPS);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findAllByText("The backup must be a different person.")).not.toHaveLength(0);
+  });
+
+  it("records a review with the checklist and a default next date one year later (AC 6)", async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
+      http.post(`${API}/admin/compliance/reviews`, async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...program, nextReviewOn: body.nextReviewOn, reviews: [{ id: "r1", reviewedOn: body.reviewedOn, reviewerEmail: "arel@x.test", answers: body.answers, notes: body.notes, nextReviewOn: body.nextReviewOn }] });
+      }),
+    );
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Record a review" }));
+    const form = screen.getByRole("form", { name: "Record a review" });
+    await user.click(within(form).getByLabelText("The program still describes how we work."));
+    await user.type(within(form).getByLabelText("Notes: what changed, and what to fix"), "Remove Seth from GitHub.");
+    await user.click(within(form).getByRole("button", { name: "Save the review" }));
+    expect(await screen.findByText("Review recorded.")).toBeInTheDocument();
+    const today = todayInMassachusetts();
+    expect(body).toEqual({ reviewedOn: today, nextReviewOn: oneYearAfter(today), answers: { program_text: true, access: false }, notes: "Remove Seth from GitHub." });
+    expect(screen.queryByRole("form", { name: "Record a review" })).not.toBeInTheDocument();
+    expect(screen.getByText("Open: Only people who need it have access.")).toBeInTheDocument();
+    expect(screen.getByText("Remove Seth from GitHub.")).toBeInTheDocument();
+  });
+});
+
+describe("evidence", () => {
+  const entry = { id: "e1", requirement: "17.04(5)", title: "FileVault is on", notes: "", recordedOn: "2026-11-02", recordedByEmail: "arel@x.test", hasFile: true, filename: "filevault.pdf", sizeBytes: 12 };
+
+  it("adds an entry with a file, links the file and deletes after a confirm (AC 7)", async () => {
+    let rows: typeof entry[] = [];
+    let sent = "";
+    server.use(
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json(rows)),
+      http.post(`${API}/admin/compliance/evidence`, async ({ request }) => {
+        sent = await request.text(); // jsdom files do not survive formData() parsing here
+        rows = [entry];
+        return HttpResponse.json(entry);
+      }),
+      http.delete(`${API}/admin/compliance/evidence/e1`, () => {
+        rows = [];
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/admin/compliance/evidence", path: "/admin/compliance/evidence", apex: true });
+    expect(await screen.findByText("No evidence yet. Add the first entry above.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add evidence" }));
+    const form = screen.getByRole("form", { name: "Add evidence" });
+    // The form says what is missing before it sends anything.
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(within(form).getByText("Choose the requirement this evidence is for.")).toBeInTheDocument();
+    await user.selectOptions(within(form).getByLabelText(/^Requirement/), "17.04(5)");
+    await user.type(within(form).getByLabelText("Title"), "FileVault is on");
+    await user.upload(within(form).getByLabelText(/^File/), new File(["%PDF-1.4"], "filevault.pdf", { type: "application/pdf" }));
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findByText("Evidence added.")).toBeInTheDocument();
+    expect(sent).toMatch(/name="requirement"\r\n\r\n17\.04\(5\)/);
+    // The file part is sent (this test environment renames a jsdom File to "blob").
+    expect(sent).toMatch(/name="file"; filename="[^"]+"\r\nContent-Type: application\/pdf/);
+    expect(screen.queryByRole("form", { name: "Add evidence" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Open filevault.pdf" })).toHaveAttribute("href", "/api/v1/admin/compliance/evidence/e1/file");
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.click(screen.getByRole("button", { name: "Delete it" }));
+    expect(await screen.findByText("Evidence deleted.")).toBeInTheDocument();
+    expect(await screen.findByText("No evidence yet. Add the first entry above.")).toBeInTheDocument();
+  });
+
+  it("shows the server's reason for a refused file", async () => {
+    server.use(
+      http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json([])),
+      http.post(`${API}/admin/compliance/evidence`, () => HttpResponse.json({ message: "Upload a PDF, a PNG or JPEG image, or a text file.", field: "file" }, { status: 400 })),
+    );
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/admin/compliance/evidence", path: "/admin/compliance/evidence", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Add evidence" }));
+    const form = screen.getByRole("form", { name: "Add evidence" });
+    await user.selectOptions(within(form).getByLabelText("Requirement"), "17.04(5)");
+    await user.type(within(form).getByLabelText("Title"), "x");
+    await user.click(within(form).getByRole("button", { name: "Add the evidence" }));
+    expect(await screen.findAllByText("Upload a PDF, a PNG or JPEG image, or a text file.")).not.toHaveLength(0);
+  });
+});
+
+describe("dates", () => {
+  it("takes the next year's same day, and a leap day to March 1", () => {
+    expect(oneYearAfter("2026-11-02")).toBe("2027-11-02");
+    expect(oneYearAfter("2028-02-29")).toBe("2029-03-01");
+  });
+});

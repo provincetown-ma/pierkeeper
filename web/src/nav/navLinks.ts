@@ -33,7 +33,7 @@ export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account/insurance", label: "My insurance" },
 ];
 
-export type AdminSection = "Helm Station" | "Manifest" | "Engine Room" | "Platform";
+export type AdminSection = "Helm Station" | "Manifest" | "Engine Room" | "Platform" | "Compliance";
 export type AdminNavGroup = { heading: AdminSection; links: NavItem[] };
 
 export const ADMIN_GROUPS: AdminNavGroup[] = [
@@ -75,7 +75,20 @@ export const inventoryMenuEntry = (entry: string) => /^inventory:[a-z0-9][a-z0-9
 
 export const PLATFORM_GROUP: AdminNavGroup = {
   heading: "Platform",
-  links: [{ to: "/admin/municipalities", label: "Municipalities" }],
+  links: [
+    { to: "/admin/municipalities", label: "Municipalities" },
+    { to: "/admin/platform/people", label: "Super users" },
+  ],
+};
+
+// The company's security program (201 CMR 17.00, #266). Super users only, like Platform.
+export const COMPLIANCE_GROUP: AdminNavGroup = {
+  heading: "Compliance",
+  links: [
+    { to: "/admin/compliance", label: "Overview" },
+    { to: "/admin/compliance/program", label: "Program" },
+    { to: "/admin/compliance/evidence", label: "Evidence" },
+  ],
 };
 
 // navAreaForPath gives the area for a path. The URL decides the context, never who the

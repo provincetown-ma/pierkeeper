@@ -172,7 +172,8 @@ Account menu: My account · Payments · Messages · My profile · My vessels · 
 - **Helm Station:** Logbook · Issue a permit · Sell a Product · Review Applications · Send Messages
 - **Manifest:** one named entry per municipality inventory tree · Accounting · People · Vessels
 - **Engine Room:** Harbor settings · Finances · Configure Permits · Manage Products · Manage Inventory · Set up Vessels · Edit Applications
-- **Platform:** Municipalities (platform admins only)
+- **Platform:** Municipalities · Super users (platform admins only)
+- **Compliance:** Overview · Program · Evidence (platform admins only; the company's security program, #266)
 
 Inventory tree entries open `/admin/inventory-records/:rootId`, listing all units, including nested and retired items.
 The existing tree editor remains under Manage Inventory. Stable root UUIDs keep personal placement through tree name and slug changes.

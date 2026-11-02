@@ -1,0 +1,319 @@
+package compliance_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/compliance"
+	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+)
+
+type memBlob struct {
+	mu   sync.Mutex
+	objs map[string][]byte
+}
+
+func (m *memBlob) Put(_ context.Context, key string, r io.Reader, _ int64) error {
+	b, err := io.ReadAll(r)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.objs[key] = b
+	return err
+}
+func (m *memBlob) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b, ok := m.objs[key]
+	if !ok {
+		return nil, errors.New("absent")
+	}
+	return io.NopCloser(bytes.NewReader(b)), nil
+}
+func (m *memBlob) Delete(_ context.Context, key string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.objs, key)
+	return nil
+}
+
+type mailbox struct {
+	mu   sync.Mutex
+	sent []auth.Email
+}
+
+func (m *mailbox) Send(_ context.Context, e auth.Email) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.sent = append(m.sent, e)
+	return "", nil
+}
+func (m *mailbox) take() []auth.Email {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sent
+	m.sent = nil
+	return s
+}
+
+type fixture struct {
+	svc        *compliance.Service
+	super      *pgxpool.Pool
+	blob       *memBlob
+	mail       *mailbox
+	arel, pete uuid.UUID
+	clerk      uuid.UUID // an ordinary account
+}
+
+func setup(t *testing.T) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatal(err)
+	}
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(superPool.Close)
+	f := &fixture{super: superPool, blob: &memBlob{objs: map[string][]byte{}}, mail: &mailbox{}}
+	for _, p := range []struct {
+		id    *uuid.UUID
+		email string
+		super bool
+	}{{&f.arel, "arel@x.test", true}, {&f.pete, "pete@x.test", false}, {&f.clerk, "clerk@x.test", false}} {
+		if err := superPool.QueryRow(ctx, `INSERT INTO identities (email, status, is_platform_admin, display_name) VALUES ($1,'active',$2,$1) RETURNING id`,
+			p.email, p.super).Scan(p.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(appPool.Close)
+	f.svc = compliance.NewService(db.NewStore(appPool), f.blob, f.mail, "https://console.test")
+	f.svc.SetClock(func() time.Time { return time.Date(2026, 11, 2, 15, 0, 0, 0, time.UTC) })
+	return f
+}
+
+func refused(t *testing.T, err error, status int, inMessage string) {
+	t.Helper()
+	var r *compliance.Refusal
+	if !errors.As(err, &r) || r.Status != status || !strings.Contains(r.Message, inMessage) {
+		t.Fatalf("want a %d refusal containing %q, got %v", status, inMessage, err)
+	}
+}
+
+func TestSuperUserRules(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+
+	// Arel is the only super user: cannot remove his own role, cannot be the last one removed.
+	_, err := f.svc.SetSuperUser(ctx, arel, f.arel, false)
+	refused(t, err, 409, "your own super user role")
+	_, err = f.svc.SetStatus(ctx, arel, f.arel, "deactivated")
+	refused(t, err, 409, "your own account")
+
+	// Arel makes Pete a super user: Pete gets an email, the change is audited.
+	p, err := f.svc.SetSuperUser(ctx, arel, f.pete, true)
+	if err != nil || !p.IsPlatformAdmin {
+		t.Fatalf("grant: %+v %v", p, err)
+	}
+	mail := f.mail.take()
+	if len(mail) != 1 || mail[0].To != "pete@x.test" || !strings.Contains(mail[0].TextBody, "You are now a super user") {
+		t.Fatalf("grant email: %+v", mail)
+	}
+	var audits int
+	if err := f.super.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action='platform.super_user.grant' AND actor_email='arel@x.test'`).Scan(&audits); err != nil || audits != 1 {
+		t.Fatalf("grant audit: %d %v", audits, err)
+	}
+	// Granting again changes nothing and sends nothing.
+	if _, err := f.svc.SetSuperUser(ctx, arel, f.pete, true); err != nil || len(f.mail.take()) != 0 {
+		t.Fatalf("second grant: %v", err)
+	}
+
+	// Pete is the backup: his role cannot be removed, his account cannot be deactivated.
+	if _, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "Menantic Aviation LLC", ResponsibleID: &f.arel, BackupID: &f.pete}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = f.svc.SetSuperUser(ctx, arel, f.pete, false)
+	refused(t, err, 409, "backup")
+	_, err = f.svc.SetStatus(ctx, arel, f.pete, "deactivated")
+	refused(t, err, 409, "backup")
+
+	// Pete, now a super user, removes nothing of Arel's: Arel is the responsible person.
+	pete := compliance.Actor{ID: f.pete, Email: "pete@x.test"}
+	_, err = f.svc.SetSuperUser(ctx, pete, f.arel, false)
+	refused(t, err, 409, "responsible person")
+
+	// An ordinary account can be deactivated and reactivated; a deactivated one cannot be promoted.
+	if p, err := f.svc.SetStatus(ctx, arel, f.clerk, "deactivated"); err != nil || p.Status != "deactivated" {
+		t.Fatalf("deactivate: %+v %v", p, err)
+	}
+	_, err = f.svc.SetSuperUser(ctx, arel, f.clerk, true)
+	refused(t, err, 409, "Reactivate")
+	if p, err := f.svc.SetStatus(ctx, arel, f.clerk, "active"); err != nil || p.Status != "active" {
+		t.Fatalf("reactivate: %+v %v", p, err)
+	}
+	_, err = f.svc.SetStatus(ctx, arel, f.clerk, "gone")
+	refused(t, err, 400, "active or deactivated")
+	if _, err := f.svc.SetSuperUser(ctx, arel, uuid.New(), true); !errors.Is(err, compliance.ErrNotFound) {
+		t.Fatalf("unknown account: %v", err)
+	}
+
+	// Search: the empty query lists the super users; a query finds by email, and % is literal.
+	rows, err := f.svc.SearchPeople(ctx, "")
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("super users: %d %v", len(rows), err)
+	}
+	if rows, err := f.svc.SearchPeople(ctx, "clerk"); err != nil || len(rows) != 1 || rows[0].Email != "clerk@x.test" {
+		t.Fatalf("search: %+v %v", rows, err)
+	}
+	if rows, err := f.svc.SearchPeople(ctx, "%"); err != nil || len(rows) != 0 {
+		t.Fatalf("a literal %%: %+v %v", rows, err)
+	}
+}
+
+func TestProgramAndReviews(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	day := func(s string) *time.Time { d, _ := time.Parse("2006-01-02", s); return &d }
+
+	_, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "  "})
+	refused(t, err, 400, "legal entity")
+	_, err = f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "X", ResponsibleID: &f.arel, BackupID: &f.arel})
+	refused(t, err, 400, "different person")
+	_, err = f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "X", BackupID: &f.clerk})
+	refused(t, err, 400, "active super user")
+	_, err = f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "X", AdoptedOn: day("2026-11-03")})
+	refused(t, err, 400, "future")
+
+	v, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "Harbor Master Inc.", ResponsibleID: &f.arel, AdoptedOn: day("2026-11-02")})
+	if err != nil || v.Program.LegalEntity != "Harbor Master Inc." || !v.Program.AdoptedByIdentityID.Valid || uuid.UUID(v.Program.AdoptedByIdentityID.Bytes) != f.arel {
+		t.Fatalf("save: %+v %v", v.Program, err)
+	}
+
+	_, err = f.svc.RecordReview(ctx, arel, compliance.ReviewInput{ReviewedOn: *day("2026-11-02"), NextReviewOn: *day("2027-12-01")})
+	refused(t, err, 400, "once a year")
+	_, err = f.svc.RecordReview(ctx, arel, compliance.ReviewInput{ReviewedOn: *day("2026-11-02"), NextReviewOn: *day("2027-11-02"), Answers: map[string]bool{"nope": true}})
+	refused(t, err, 400, "Unknown review question")
+	v, err = f.svc.RecordReview(ctx, arel, compliance.ReviewInput{ReviewedOn: *day("2026-11-02"), NextReviewOn: *day("2027-11-02"),
+		Answers: map[string]bool{"program_text": true, "access": false}, Notes: "Seth's GitHub access to review."})
+	if err != nil || len(v.Reviews) != 1 || v.Reviews[0].Notes != "Seth's GitHub access to review." {
+		t.Fatalf("review: %+v %v", v.Reviews, err)
+	}
+	if !v.Program.NextReviewOn.Valid || v.Program.NextReviewOn.Time.Format("2006-01-02") != "2027-11-02" {
+		t.Fatalf("next review: %+v", v.Program.NextReviewOn)
+	}
+}
+
+func TestEvidence(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	on, _ := time.Parse("2006-01-02", "2026-11-02")
+	pdf := []byte("%PDF-1.4 synthetic evidence")
+
+	_, err := f.svc.CreateEvidence(ctx, arel, compliance.EvidenceInput{Requirement: "17.04(5)", Title: "x", RecordedOn: on, File: []byte{0x00, 0x01, 0x02}})
+	refused(t, err, 400, "PDF")
+	_, err = f.svc.CreateEvidence(ctx, arel, compliance.EvidenceInput{Title: "x", RecordedOn: on})
+	refused(t, err, 400, "requirement")
+
+	row, err := f.svc.CreateEvidence(ctx, arel, compliance.EvidenceInput{Requirement: "17.04(5)", Title: "FileVault on Arel's MacBook", RecordedOn: on, Filename: "filevault.pdf", File: pdf})
+	if err != nil || row.ContentType != "application/pdf" || row.StorageKey == "" || row.RecordedByEmail != "arel@x.test" {
+		t.Fatalf("create: %+v %v", row, err)
+	}
+	got, rc, err := f.svc.OpenEvidenceFile(ctx, row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(rc)
+	rc.Close()
+	if !bytes.Equal(b, pdf) || got.Filename != "filevault.pdf" {
+		t.Fatalf("open: %q %+v", b, got)
+	}
+	note, err := f.svc.CreateEvidence(ctx, arel, compliance.EvidenceInput{Requirement: "17.03(2)(f)", Title: "Railway DPA signed", RecordedOn: on})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.svc.OpenEvidenceFile(ctx, note.ID); !errors.Is(err, compliance.ErrNotFound) {
+		t.Fatalf("an entry with no file: %v", err)
+	}
+	if err := f.svc.DeleteEvidence(ctx, arel, row.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.blob.objs) != 0 {
+		t.Fatalf("the file stayed in the bucket: %d", len(f.blob.objs))
+	}
+	if err := f.svc.DeleteEvidence(ctx, arel, row.ID); !errors.Is(err, compliance.ErrNotFound) {
+		t.Fatalf("second delete: %v", err)
+	}
+}
+
+func TestReminders(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	if _, err := f.svc.SetSuperUser(ctx, arel, f.pete, true); err != nil {
+		t.Fatal(err)
+	}
+	f.mail.take()
+	day := func(s string) *time.Time { d, _ := time.Parse("2006-01-02", s); return &d }
+	// The program review is due in 30 days (2026-12-02).
+	if _, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "Menantic Aviation LLC", ResponsibleID: &f.arel, BackupID: &f.pete,
+		AdoptedOn: day("2026-11-02"), NextReviewOn: day("2026-12-02")}); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := f.svc.SendReminders(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("first run: %d emails, %v", n, err)
+	}
+	mail := f.mail.take()
+	to := map[string]bool{}
+	for _, m := range mail {
+		to[m.To] = true
+		if !strings.Contains(m.TextBody, "Yearly program review (due December 2, 2026)") || !strings.Contains(m.TextBody, "https://console.test/admin/compliance/program") {
+			t.Fatalf("email body: %s", m.TextBody)
+		}
+	}
+	if !to["arel@x.test"] || !to["pete@x.test"] {
+		t.Fatalf("recipients: %v", to)
+	}
+	// The same day again: nothing new to say.
+	if n, err := f.svc.SendReminders(ctx); err != nil || n != 0 || len(f.mail.take()) != 0 {
+		t.Fatalf("second run: %d %v", n, err)
+	}
+	// The due date: a new stage, a new email.
+	f.svc.SetClock(func() time.Time { return time.Date(2026, 12, 2, 15, 0, 0, 0, time.UTC) })
+	if n, err := f.svc.SendReminders(ctx); err != nil || n != 2 {
+		t.Fatalf("due date: %d %v", n, err)
+	}
+	f.mail.take()
+
+	items, err := f.svc.Overview(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]compliance.State{}
+	for _, it := range items {
+		states[it.Key] = it.State
+	}
+	if states["program.review"] != compliance.StateDueSoon || states["program.people"] != compliance.StateOK || states["drill"] != compliance.StateMissing {
+		t.Fatalf("overview: %v", states)
+	}
+}

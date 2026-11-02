@@ -38,5 +38,24 @@ creation (`internal/platform`).
 - **MapLibre maps are created ONCE** (`map/useBaseMap.ts`, used only by `HarborMap`): the map is
   created the first time its start view is known, never again, and handlers read live values via
   refs — recreating a map on every edit/refetch reset the view to its start position.
+- **Super users (`/admin/platform/people`, #266).** Search accounts by email or name; give
+  or remove the super user role; deactivate or reactivate an account everywhere
+  (`internal/compliance`, `SetSuperUser`, `SetStatus`). Rules, checked in one transaction
+  that locks the active super users: not your own role or account; not the last active super
+  user; not the program's responsible person or backup; not a deactivated account. A new
+  super user gets an email. Every change writes `platform_audit_log`
+  (`platform.super_user.grant|revoke`, `platform.account.deactivate|reactivate`).
+- **Compliance (`/admin/compliance/*`, #266).** The company's security program (201 CMR
+  17.00), its own section in the left bar (`COMPLIANCE_GROUP`, marker `section:compliance`).
+  Spec: `docs/superpowers/specs/2026-11-02-compliance-console-design.md`. Migration 0101
+  adds the platform tables (no RLS) and sets Menantic Aviation LLC, Arel English
+  (responsible) and Pete Whinn (backup, made a super user). Pages: Overview (`Evaluate` in
+  `compliance/status.go` gives each requirement OK, due soon, late or not done), Program
+  (the legal entity, the two people, adoption, the yearly review with its checklist),
+  Evidence (the register; files in the bucket under `compliance/`, at most 25 MB, PDF,
+  PNG, JPEG or text, sniffed). Reminders: a daily job in `cmd/server/main.go`
+  (`SendReminders`) emails every active super user when an item is 30 days from due, due,
+  each week while late, or each week while not done. `compliance_reminders_sent` keeps each
+  stage to one email; a failed send is unmarked and retried the next day.
 - **Reachability is operational:** the console records `tenant_domains`; serving a new host
   still needs DNS + a Railway custom domain (in dev, a `*.localhost` host).

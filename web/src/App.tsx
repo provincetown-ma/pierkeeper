@@ -11,6 +11,10 @@ import Landing from "./pages/Landing";
 import ChooseMunicipality from "./pages/ChooseMunicipality";
 import Municipalities from "./pages/Municipalities";
 import Municipality from "./pages/Municipality";
+import PlatformPeople from "./compliance/PlatformPeople";
+import ComplianceOverview from "./compliance/ComplianceOverview";
+import ProgramPage from "./compliance/ProgramPage";
+import EvidencePage from "./compliance/EvidencePage";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
@@ -419,6 +423,10 @@ export default function App() {
               </RequireSuperAdmin>
             }
           />
+          <Route path="/admin/platform/people" element={<RequireSuperAdmin><PlatformPeople /></RequireSuperAdmin>} />
+          <Route path="/admin/compliance" element={<RequireSuperAdmin><ComplianceOverview /></RequireSuperAdmin>} />
+          <Route path="/admin/compliance/program" element={<RequireSuperAdmin><ProgramPage /></RequireSuperAdmin>} />
+          <Route path="/admin/compliance/evidence" element={<RequireSuperAdmin><EvidencePage /></RequireSuperAdmin>} />
           </Route>
           </Routes>
         </AuthProvider>

@@ -15,14 +15,14 @@ Role names below assign duties; they do not confirm that anyone has accepted the
 
 | Field | Required record |
 | --- | --- |
-| Legal entity operating Harbor Master | Pending management confirmation |
-| Management approver and adoption date | Pending |
-| Designated employee responsible for this program | Pending name and acceptance |
-| Backup employee and incident contact method | Pending |
+| Legal entity operating Harbor Master | Menantic Aviation LLC (November 2, 2026; editable on the console's Program page) |
+| Management approver and adoption date | Pending: record it on the console's Program page |
+| Designated employee responsible for this program | Arel English (November 2, 2026) |
+| Backup employee and incident contact method | Pete Whinn (November 2, 2026); contact method pending |
 | Engineering and operations lead | Pending |
 | Personnel and vendor lead | Pending |
 | Counsel and municipal incident contacts | Pending; keep contact details in the restricted evidence register |
-| Restricted evidence register and access group | Pending location and authorized people |
+| Restricted evidence register and access group | The platform console, Compliance → Evidence; access: the super users only |
 | Next review date | Set at adoption, no later than one year after adoption |
 
 Management provides resources and resolves overdue risks.

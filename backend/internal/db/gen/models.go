@@ -139,6 +139,116 @@ type Charge struct {
 	SoldByUserID   pgtype.UUID        `json:"sold_by_user_id"`
 }
 
+type ComplianceDevice struct {
+	ID                uuid.UUID          `json:"id"`
+	OwnerIdentityID   pgtype.UUID        `json:"owner_identity_id"`
+	Name              string             `json:"name"`
+	OperatingSystem   string             `json:"operating_system"`
+	DiskEncrypted     bool               `json:"disk_encrypted"`
+	AutomaticUpdates  bool               `json:"automatic_updates"`
+	FirewallOn        bool               `json:"firewall_on"`
+	MalwareProtection bool               `json:"malware_protection"`
+	Notes             string             `json:"notes"`
+	CheckedOn         pgtype.Date        `json:"checked_on"`
+	NextCheckOn       pgtype.Date        `json:"next_check_on"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ComplianceEvidence struct {
+	ID                   uuid.UUID          `json:"id"`
+	Requirement          string             `json:"requirement"`
+	Title                string             `json:"title"`
+	Notes                string             `json:"notes"`
+	RecordedOn           pgtype.Date        `json:"recorded_on"`
+	RecordedByIdentityID pgtype.UUID        `json:"recorded_by_identity_id"`
+	RecordedByEmail      string             `json:"recorded_by_email"`
+	NextReviewOn         pgtype.Date        `json:"next_review_on"`
+	StorageKey           string             `json:"storage_key"`
+	Filename             string             `json:"filename"`
+	ContentType          string             `json:"content_type"`
+	SizeBytes            int64              `json:"size_bytes"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+}
+
+type ComplianceIncident struct {
+	ID                   uuid.UUID          `json:"id"`
+	Kind                 string             `json:"kind"`
+	OccurredOn           pgtype.Date        `json:"occurred_on"`
+	Title                string             `json:"title"`
+	Summary              string             `json:"summary"`
+	Participants         string             `json:"participants"`
+	Actions              string             `json:"actions"`
+	PersonalInfoInvolved bool               `json:"personal_info_involved"`
+	Notices              string             `json:"notices"`
+	FollowUp             string             `json:"follow_up"`
+	RecordedByEmail      string             `json:"recorded_by_email"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+}
+
+type ComplianceOffboarding struct {
+	ID              uuid.UUID          `json:"id"`
+	PersonName      string             `json:"person_name"`
+	PersonEmail     string             `json:"person_email"`
+	Steps           []byte             `json:"steps"`
+	Notes           string             `json:"notes"`
+	StartedOn       pgtype.Date        `json:"started_on"`
+	CompletedOn     pgtype.Date        `json:"completed_on"`
+	RecordedByEmail string             `json:"recorded_by_email"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
+type ComplianceProgram struct {
+	ID                    int16              `json:"id"`
+	LegalEntity           string             `json:"legal_entity"`
+	ResponsibleIdentityID pgtype.UUID        `json:"responsible_identity_id"`
+	BackupIdentityID      pgtype.UUID        `json:"backup_identity_id"`
+	AdoptedOn             pgtype.Date        `json:"adopted_on"`
+	AdoptedByIdentityID   pgtype.UUID        `json:"adopted_by_identity_id"`
+	NextReviewOn          pgtype.Date        `json:"next_review_on"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ComplianceProvider struct {
+	ID             uuid.UUID          `json:"id"`
+	Name           string             `json:"name"`
+	Purpose        string             `json:"purpose"`
+	DataShared     string             `json:"data_shared"`
+	Certifications string             `json:"certifications"`
+	TermsState     string             `json:"terms_state"`
+	TermsNotes     string             `json:"terms_notes"`
+	IncidentTerms  string             `json:"incident_terms"`
+	Actions        string             `json:"actions"`
+	Links          []byte             `json:"links"`
+	ReviewedOn     pgtype.Date        `json:"reviewed_on"`
+	NextReviewOn   pgtype.Date        `json:"next_review_on"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}
+
+type ComplianceRemindersSent struct {
+	ItemKey string             `json:"item_key"`
+	DueOn   pgtype.Date        `json:"due_on"`
+	Stage   string             `json:"stage"`
+	SentAt  pgtype.Timestamptz `json:"sent_at"`
+}
+
+type ComplianceReview struct {
+	ID                 uuid.UUID          `json:"id"`
+	ReviewedOn         pgtype.Date        `json:"reviewed_on"`
+	ReviewerIdentityID pgtype.UUID        `json:"reviewer_identity_id"`
+	ReviewerEmail      string             `json:"reviewer_email"`
+	Checklist          []byte             `json:"checklist"`
+	Notes              string             `json:"notes"`
+	NextReviewOn       pgtype.Date        `json:"next_review_on"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
+type ComplianceTraining struct {
+	ID              uuid.UUID          `json:"id"`
+	IdentityID      uuid.UUID          `json:"identity_id"`
+	BriefingVersion string             `json:"briefing_version"`
+	ConfirmedAt     pgtype.Timestamptz `json:"confirmed_at"`
+}
+
 type DepthRasterTile struct {
 	ID       uuid.UUID   `json:"id"`
 	TenantID uuid.UUID   `json:"tenant_id"`
