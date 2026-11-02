@@ -92,7 +92,7 @@ func setup(t *testing.T) *fixture {
 	}
 	t.Cleanup(superPool.Close)
 	// Start from no records: migration 0102 adds the providers and records of November 2, 2026.
-	if _, err := superPool.Exec(ctx, `DELETE FROM compliance_providers; DELETE FROM compliance_devices; DELETE FROM compliance_evidence`); err != nil {
+	if _, err := superPool.Exec(ctx, `DELETE FROM compliance_providers; DELETE FROM compliance_devices; DELETE FROM compliance_evidence; DELETE FROM compliance_offboarding`); err != nil {
 		t.Fatal(err)
 	}
 	f := &fixture{super: superPool, blob: &memBlob{objs: map[string][]byte{}}, mail: &mailbox{}}
@@ -295,7 +295,8 @@ func TestReminders(t *testing.T) {
 	to := map[string]bool{}
 	for _, m := range mail {
 		to[m.To] = true
-		if !strings.Contains(m.TextBody, "Yearly program review (due December 2, 2026)") || !strings.Contains(m.TextBody, "https://console.test/admin/compliance/program") {
+		if !strings.Contains(m.TextBody, "Due soon: Yearly program review (due December 2, 2026). Review the program and record the review.") ||
+			!strings.Contains(m.TextBody, "Open the Overview: https://console.test/admin/compliance") || !strings.Contains(m.HTMLBody, "<!DOCTYPE html>") {
 			t.Fatalf("email body: %s", m.TextBody)
 		}
 	}
@@ -477,5 +478,103 @@ func TestDevices(t *testing.T) {
 	}
 	if err := f.svc.DeleteDevice(ctx, arel, row.ID); !errors.Is(err, compliance.ErrNotFound) {
 		t.Fatalf("second delete: %v", err)
+	}
+}
+
+func TestTraining(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	refused(t, f.svc.ConfirmTraining(ctx, arel, "2025-01"), 400, "briefing has changed")
+	rows, err := f.svc.Training(ctx)
+	if err != nil || len(rows) != 1 || rows[0].State != compliance.StateMissing || rows[0].DueOn != nil {
+		t.Fatalf("before: %+v %v", rows, err)
+	}
+	if err := f.svc.ConfirmTraining(ctx, arel, compliance.BriefingVersion); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = f.svc.Training(ctx)
+	if err != nil || rows[0].State != compliance.StateOK || rows[0].DueOn == nil || rows[0].DueOn.Format("2006-01-02") != "2027-11-02" || rows[0].Version != compliance.BriefingVersion {
+		t.Fatalf("after: %+v %v", rows, err)
+	}
+}
+
+func TestOffboarding(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	on, _ := time.Parse("2006-01-02", "2026-11-02")
+	_, err := f.svc.StartOffboarding(ctx, arel, compliance.OffboardingInput{StartedOn: on})
+	refused(t, err, 400, "name of the person")
+	_, err = f.svc.StartOffboarding(ctx, arel, compliance.OffboardingInput{PersonName: "Seth", StartedOn: on.AddDate(0, 0, 1)})
+	refused(t, err, 400, "future")
+	row, err := f.svc.StartOffboarding(ctx, arel, compliance.OffboardingInput{PersonName: "Seth Webster", PersonEmail: "seth@x.test", StartedOn: on})
+	if err != nil || row.CompletedOn.Valid || !strings.Contains(string(row.Steps), `"github": "open"`) && !strings.Contains(string(row.Steps), `"github":"open"`) {
+		t.Fatalf("start: %+v %v", row, err)
+	}
+	items, _ := f.svc.Overview(ctx)
+	found := false
+	for _, it := range items {
+		found = found || (it.Key == "offboarding."+row.ID.String() && it.State == compliance.StateMissing)
+	}
+	if !found {
+		t.Fatal("an open offboarding is not on the Overview")
+	}
+
+	_, err = f.svc.UpdateOffboarding(ctx, arel, row.ID, map[string]string{"github": "maybe"}, "")
+	refused(t, err, 400, "open, done or not applicable")
+	_, err = f.svc.UpdateOffboarding(ctx, arel, row.ID, map[string]string{"nope": "done"}, "")
+	refused(t, err, 400, "Unknown step")
+	part, err := f.svc.UpdateOffboarding(ctx, arel, row.ID, map[string]string{"github": "done"}, "Removed from the organization.")
+	if err != nil || part.CompletedOn.Valid || part.Notes != "Removed from the organization." {
+		t.Fatalf("partial: %+v %v", part, err)
+	}
+	all := map[string]string{}
+	for _, st := range compliance.OffboardingSteps {
+		all[st.Key] = compliance.StepNotApplicable
+	}
+	all["github"] = compliance.StepDone
+	full, err := f.svc.UpdateOffboarding(ctx, arel, row.ID, all, "")
+	if err != nil || !full.CompletedOn.Valid {
+		t.Fatalf("complete: %+v %v", full, err)
+	}
+	if _, err := f.svc.UpdateOffboarding(ctx, arel, uuid.New(), all, ""); !errors.Is(err, compliance.ErrNotFound) {
+		t.Fatalf("unknown: %v", err)
+	}
+	if rows, err := f.svc.ListOffboarding(ctx); err != nil || len(rows) != 1 {
+		t.Fatalf("list: %d %v", len(rows), err)
+	}
+}
+
+func TestIncidents(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	on, _ := time.Parse("2006-01-02", "2026-11-01")
+	_, err := f.svc.RecordIncident(ctx, arel, compliance.IncidentInput{Kind: "rumor", Title: "x", OccurredOn: on})
+	refused(t, err, 400, "drill or a real incident")
+	_, err = f.svc.RecordIncident(ctx, arel, compliance.IncidentInput{Kind: "drill", OccurredOn: on})
+	refused(t, err, 400, "short title")
+	_, err = f.svc.RecordIncident(ctx, arel, compliance.IncidentInput{Kind: "drill", Title: "x", OccurredOn: on.AddDate(0, 0, 5)})
+	refused(t, err, 400, "future")
+	_, err = f.svc.RecordIncident(ctx, arel, compliance.IncidentInput{Kind: "drill", Title: "x", OccurredOn: on, Summary: strings.Repeat("a", 5001)})
+	refused(t, err, 400, "5000")
+
+	drill, err := f.svc.RecordIncident(ctx, arel, compliance.IncidentInput{Kind: "drill", Title: "Lost license document", OccurredOn: on,
+		Participants: "Arel, Pete", Actions: "Called the backup; checked the logbook.", FollowUp: "Test the backup's phone number."})
+	if err != nil || drill.Kind != "drill" || drill.RecordedByEmail != "arel@x.test" {
+		t.Fatalf("drill: %+v %v", drill, err)
+	}
+	items, _ := f.svc.Overview(ctx)
+	for _, it := range items {
+		if it.Key == "drill" && (it.State != compliance.StateOK || it.DueOn.Format("2006-01-02") != "2027-11-01") {
+			t.Fatalf("drill item: %+v", it)
+		}
+	}
+	if _, err := f.svc.RecordIncident(ctx, arel, compliance.IncidentInput{Kind: "incident", Title: "Wrong recipient", OccurredOn: on, PersonalInfoInvolved: true}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, err := f.svc.ListIncidents(ctx); err != nil || len(rows) != 2 {
+		t.Fatalf("list: %d %v", len(rows), err)
 	}
 }

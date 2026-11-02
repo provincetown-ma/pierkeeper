@@ -103,6 +103,7 @@ sql:
       - "migrations/0100_test_login_handoff.up.sql"
       - "migrations/0101_compliance.up.sql"
       - "migrations/0102_compliance_records.up.sql"
+      - "migrations/0103_compliance_offboarding_seth.up.sql"
     queries: "queries"
     gen:
       go:

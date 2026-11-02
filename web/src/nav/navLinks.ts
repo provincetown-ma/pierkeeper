@@ -90,6 +90,9 @@ export const COMPLIANCE_GROUP: AdminNavGroup = {
     { to: "/admin/compliance/evidence", label: "Evidence" },
     { to: "/admin/compliance/providers", label: "Providers" },
     { to: "/admin/compliance/devices", label: "Devices" },
+    { to: "/admin/compliance/training", label: "Training" },
+    { to: "/admin/compliance/offboarding", label: "Offboarding" },
+    { to: "/admin/compliance/incidents", label: "Incidents and drills" },
   ],
 };
 

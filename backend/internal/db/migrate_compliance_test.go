@@ -126,3 +126,37 @@ func TestComplianceRecordsMigration(t *testing.T) {
 		t.Fatalf("0102 up again: %v", err)
 	}
 }
+
+// TestComplianceOffboardingSethMigration applies 0103: Seth's record, GitHub done, the rest open.
+func TestComplianceOffboardingSethMigration(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	m, closeM := depthMigrator(t, superDSN)
+	defer closeM()
+	if err := m.Migrate(103); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 103: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var github, app string
+	var complete bool
+	if err := pool.QueryRow(ctx, `SELECT steps->>'github', steps->>'app_account', completed_on IS NOT NULL FROM compliance_offboarding WHERE person_name='Seth Webster'`).Scan(&github, &app, &complete); err != nil {
+		t.Fatal(err)
+	}
+	if github != "done" || app != "open" || complete {
+		t.Fatalf("Seth's record: github=%s app=%s complete=%v", github, app, complete)
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("0103 down: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM compliance_offboarding`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("down left %d rows: %v", n, err)
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("0103 up again: %v", err)
+	}
+}

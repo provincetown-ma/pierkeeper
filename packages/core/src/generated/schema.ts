@@ -783,6 +783,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/compliance/training": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Each super user's last confirmation of the security briefing (super-admin only) */
+        get: operations["getComplianceTraining"];
+        put?: never;
+        /** The signed-in super user confirms that they read the briefing (super-admin only) */
+        post: operations["confirmComplianceTraining"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/compliance/offboarding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The records of people whose access was removed, and the steps (super-admin only) */
+        get: operations["listComplianceOffboarding"];
+        put?: never;
+        /** Start removing a person's access (super-admin only) */
+        post: operations["startComplianceOffboarding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/compliance/offboarding/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save the steps and notes; complete when no step is open (super-admin only) */
+        put: operations["updateComplianceOffboarding"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/compliance/incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The drills and the real incidents (super-admin only) */
+        get: operations["listComplianceIncidents"];
+        put?: never;
+        /** Record a drill or a real incident (super-admin only) */
+        post: operations["recordComplianceIncident"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/compliance/evidence": {
         parameters: {
             query?: never;
@@ -4952,7 +5023,7 @@ export interface components {
         ComplianceItem: {
             key: string;
             /** @enum {string} */
-            area: "program" | "providers" | "devices" | "training" | "incidents" | "evidence";
+            area: "program" | "providers" | "devices" | "training" | "incidents" | "evidence" | "offboarding";
             title: string;
             /** @enum {string} */
             state: "ok" | "due_soon" | "late" | "missing";
@@ -5086,6 +5157,88 @@ export interface components {
             notes: string;
             checkedOn: string;
             nextCheckOn: string;
+        };
+        ComplianceTrainingPerson: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            email: string;
+            /** @description YYYY-MM-DD; absent when never confirmed. */
+            confirmedOn?: string;
+            /** @description The version that was confirmed. */
+            briefingVersion?: string;
+            /** @description YYYY-MM-DD; absent when never confirmed (due now). */
+            dueOn?: string;
+            /** @enum {string} */
+            state: "ok" | "due_soon" | "late" | "missing";
+        };
+        ComplianceTraining: {
+            /** @description The current briefing (web/src/compliance/briefing.ts). */
+            briefingVersion: string;
+            people: components["schemas"]["ComplianceTrainingPerson"][];
+        };
+        ConfirmComplianceTrainingRequest: {
+            briefingVersion: string;
+        };
+        ComplianceOffboarding: {
+            /** Format: uuid */
+            id: string;
+            personName: string;
+            personEmail: string;
+            steps: {
+                [key: string]: "open" | "done" | "not_applicable";
+            };
+            notes: string;
+            startedOn: string;
+            /** @description Absent while a step is open. */
+            completedOn?: string;
+            recordedByEmail: string;
+        };
+        ComplianceOffboardingList: {
+            /** @description The steps, in order. */
+            steps: components["schemas"]["ComplianceReviewQuestion"][];
+            records: components["schemas"]["ComplianceOffboarding"][];
+        };
+        StartComplianceOffboardingRequest: {
+            personName: string;
+            personEmail?: string;
+            notes?: string;
+            /** @description YYYY-MM-DD */
+            startedOn: string;
+        };
+        UpdateComplianceOffboardingRequest: {
+            steps: {
+                [key: string]: "open" | "done" | "not_applicable";
+            };
+            notes?: string;
+        };
+        ComplianceIncidentInput: {
+            /** @enum {string} */
+            kind: "drill" | "incident";
+            /** @description YYYY-MM-DD: the drill, or when the incident was found. */
+            occurredOn: string;
+            title: string;
+            summary?: string;
+            participants?: string;
+            actions?: string;
+            personalInfoInvolved: boolean;
+            notices?: string;
+            followUp?: string;
+        };
+        ComplianceIncident: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "drill" | "incident";
+            occurredOn: string;
+            title: string;
+            summary: string;
+            participants: string;
+            actions: string;
+            personalInfoInvolved: boolean;
+            notices: string;
+            followUp: string;
+            recordedByEmail: string;
         };
         ComplianceEvidence: {
             /** Format: uuid */
@@ -8889,6 +9042,305 @@ export interface operations {
             };
             /** @description not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getComplianceTraining: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceTraining"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    confirmComplianceTraining: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmComplianceTrainingRequest"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceTraining"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listComplianceOffboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceOffboardingList"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    startComplianceOffboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartComplianceOffboardingRequest"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceOffboarding"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateComplianceOffboarding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateComplianceOffboardingRequest"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceOffboarding"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listComplianceIncidents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceIncident"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    recordComplianceIncident: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComplianceIncidentInput"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceIncident"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

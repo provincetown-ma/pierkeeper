@@ -707,6 +707,85 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/compliance/training:
+    get:
+      operationId: getComplianceTraining
+      summary: Each super user's last confirmation of the security briefing (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceTraining" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: confirmComplianceTraining
+      summary: The signed-in super user confirms that they read the briefing (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmComplianceTrainingRequest" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceTraining" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/compliance/offboarding:
+    get:
+      operationId: listComplianceOffboarding
+      summary: The records of people whose access was removed, and the steps (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceOffboardingList" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: startComplianceOffboarding
+      summary: Start removing a person's access (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StartComplianceOffboardingRequest" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceOffboarding" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/compliance/offboarding/{id}:
+    put:
+      operationId: updateComplianceOffboarding
+      summary: Save the steps and notes; complete when no step is open (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateComplianceOffboardingRequest" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceOffboarding" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/compliance/incidents:
+    get:
+      operationId: listComplianceIncidents
+      summary: The drills and the real incidents (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ComplianceIncident" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: recordComplianceIncident
+      summary: Record a drill or a real incident (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceIncidentInput" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceIncident" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/compliance/evidence:
     get:
       operationId: listComplianceEvidence
@@ -4160,7 +4239,7 @@ components:
       required: [key, area, title, state, action, link]
       properties:
         key: { type: string }
-        area: { type: string, enum: [program, providers, devices, training, incidents, evidence] }
+        area: { type: string, enum: [program, providers, devices, training, incidents, evidence, offboarding] }
         title: { type: string }
         state: { type: string, enum: [ok, due_soon, late, missing] }
         action: { type: string, description: "What a super user must do now; empty when OK." }
@@ -4286,6 +4365,88 @@ components:
         notes: { type: string }
         checkedOn: { type: string }
         nextCheckOn: { type: string }
+    ComplianceTrainingPerson:
+      type: object
+      required: [id, name, email, state]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string }
+        confirmedOn: { type: string, description: "YYYY-MM-DD; absent when never confirmed." }
+        briefingVersion: { type: string, description: "The version that was confirmed." }
+        dueOn: { type: string, description: "YYYY-MM-DD; absent when never confirmed (due now)." }
+        state: { type: string, enum: [ok, due_soon, late, missing] }
+    ComplianceTraining:
+      type: object
+      required: [briefingVersion, people]
+      properties:
+        briefingVersion: { type: string, description: "The current briefing (web/src/compliance/briefing.ts)." }
+        people: { type: array, items: { $ref: "#/components/schemas/ComplianceTrainingPerson" } }
+    ConfirmComplianceTrainingRequest:
+      type: object
+      required: [briefingVersion]
+      properties:
+        briefingVersion: { type: string }
+    ComplianceOffboarding:
+      type: object
+      required: [id, personName, personEmail, steps, notes, startedOn, recordedByEmail]
+      properties:
+        id: { type: string, format: uuid }
+        personName: { type: string }
+        personEmail: { type: string }
+        steps: { type: object, additionalProperties: { type: string, enum: [open, done, not_applicable] } }
+        notes: { type: string }
+        startedOn: { type: string }
+        completedOn: { type: string, description: "Absent while a step is open." }
+        recordedByEmail: { type: string }
+    ComplianceOffboardingList:
+      type: object
+      required: [steps, records]
+      properties:
+        steps: { type: array, items: { $ref: "#/components/schemas/ComplianceReviewQuestion" }, description: "The steps, in order." }
+        records: { type: array, items: { $ref: "#/components/schemas/ComplianceOffboarding" } }
+    StartComplianceOffboardingRequest:
+      type: object
+      required: [personName, startedOn]
+      properties:
+        personName: { type: string, maxLength: 100 }
+        personEmail: { type: string, maxLength: 200 }
+        notes: { type: string }
+        startedOn: { type: string, description: "YYYY-MM-DD" }
+    UpdateComplianceOffboardingRequest:
+      type: object
+      required: [steps]
+      properties:
+        steps: { type: object, additionalProperties: { type: string, enum: [open, done, not_applicable] } }
+        notes: { type: string }
+    ComplianceIncidentInput:
+      type: object
+      required: [kind, occurredOn, title, personalInfoInvolved]
+      properties:
+        kind: { type: string, enum: [drill, incident] }
+        occurredOn: { type: string, description: "YYYY-MM-DD: the drill, or when the incident was found." }
+        title: { type: string, maxLength: 200 }
+        summary: { type: string }
+        participants: { type: string }
+        actions: { type: string }
+        personalInfoInvolved: { type: boolean }
+        notices: { type: string }
+        followUp: { type: string }
+    ComplianceIncident:
+      type: object
+      required: [id, kind, occurredOn, title, summary, participants, actions, personalInfoInvolved, notices, followUp, recordedByEmail]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [drill, incident] }
+        occurredOn: { type: string }
+        title: { type: string }
+        summary: { type: string }
+        participants: { type: string }
+        actions: { type: string }
+        personalInfoInvolved: { type: boolean }
+        notices: { type: string }
+        followUp: { type: string }
+        recordedByEmail: { type: string }
     ComplianceEvidence:
       type: object
       required: [id, requirement, title, notes, recordedOn, recordedByEmail, hasFile, filename, sizeBytes]

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -20,6 +19,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/email"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
@@ -272,11 +272,18 @@ func (s *Service) emailNewSuperUser(ctx context.Context, p gen.GetPlatformPerson
 	if s.mailer == nil {
 		return
 	}
-	link := s.baseURL + "/admin/compliance"
 	name := PersonName(p.DisplayName, p.Email)
-	text := fmt.Sprintf("Hello %s,\n\nYou are now a super user of Harbor Master. You can manage the municipalities, the super users and the company's security program.\n\nYou are also asked to read the security briefing and record the check of your computer: %s\n", name, link)
-	htmlBody := fmt.Sprintf(`<p>Hello %s,</p><p>You are now a super user of Harbor Master. You can manage the municipalities, the super users and the company's security program.</p><p>You are also asked to read the security briefing and record the check of your computer: <a href="%s">%s</a></p>`,
-		html.EscapeString(name), link, link)
+	htmlBody, text := email.Render(email.Message{
+		Brand:     email.DefaultBrand,
+		Preheader: "You can now manage the platform and the security program.",
+		Heading:   "You are now a super user",
+		Body: []string{
+			"Hello " + name + ",",
+			"You are now a super user of Harbor Master. You can manage the municipalities, the super users and the company's security program.",
+			"Please read the security briefing and record the check of your computer. The Compliance section shows what to do.",
+		},
+		Button: &email.Button{Text: "Open Compliance", URL: s.baseURL + "/admin/compliance"},
+	})
 	if _, err := s.mailer.Send(ctx, auth.Email{To: p.Email, Subject: "You are now a Harbor Master super user", TextBody: text, HTMLBody: htmlBody}); err != nil {
 		slog.Warn("compliance: super user email failed", "identity", p.ID, "err", err)
 	}
@@ -646,6 +653,13 @@ func (s *Service) Overview(ctx context.Context) ([]Item, error) {
 			in.EvidenceReview = append(in.EvidenceReview, Evidence{Key: e.ID.String(), Title: e.Title, NextReviewOn: dayOf(e.NextReviewOn)})
 		}
 	}
+	offboarding, err := q.ListComplianceOffboarding(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, o := range offboarding {
+		in.Offboardings = append(in.Offboardings, Offboarding{Key: o.ID.String(), Name: o.PersonName, Complete: o.CompletedOn.Valid})
+	}
 	return Evaluate(in), nil
 }
 
@@ -717,23 +731,25 @@ func (s *Service) SendReminders(ctx context.Context) (int, error) {
 
 var stateWords = map[State]string{StateLate: "Late", StateMissing: "Not done", StateDueSoon: "Due soon", StateOK: "OK"}
 
-// reminderEmail is the reminder: one line per item, worst first, with the action and the page.
+// reminderEmail is the reminder, in the shared email design (internal/email): one paragraph
+// per item, worst first, with what to do. The button opens the Overview, which links to
+// each page.
 func reminderEmail(baseURL string, open []Item) (subject, text, htmlBody string) {
 	subject = fmt.Sprintf("Harbor Master compliance: %d item(s) need you", len(open))
-	var t, h strings.Builder
-	t.WriteString("These parts of the security program need a super user:\n\n")
-	h.WriteString("<p>These parts of the security program need a super user:</p><ul>")
+	body := []string{"These parts of the security program need a super user:"}
 	for _, it := range open {
 		when := ""
 		if it.DueOn != nil {
 			when = " (due " + it.DueOn.Format("January 2, 2006") + ")"
 		}
-		fmt.Fprintf(&t, "- %s: %s%s\n  %s\n  %s%s\n", stateWords[it.State], it.Title, when, it.Action, baseURL, it.Link)
-		fmt.Fprintf(&h, `<li><strong>%s:</strong> %s%s<br>%s <a href="%s%s">Open</a></li>`,
-			stateWords[it.State], html.EscapeString(it.Title), html.EscapeString(when), html.EscapeString(it.Action), baseURL, it.Link)
+		body = append(body, stateWords[it.State]+": "+it.Title+when+". "+it.Action)
 	}
-	link := baseURL + "/admin/compliance"
-	fmt.Fprintf(&t, "\nThe Overview shows everything: %s\n", link)
-	fmt.Fprintf(&h, `</ul><p>The <a href="%s">Overview</a> shows everything.</p>`, link)
-	return subject, t.String(), h.String()
+	htmlBody, text = email.Render(email.Message{
+		Brand:     email.DefaultBrand,
+		Preheader: fmt.Sprintf("%d item(s) of the security program need you.", len(open)),
+		Heading:   "The security program needs you",
+		Body:      body,
+		Button:    &email.Button{Text: "Open the Overview", URL: baseURL + "/admin/compliance"},
+	})
+	return subject, text, htmlBody
 }

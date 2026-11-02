@@ -556,14 +556,51 @@ func (e CheckoutStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for ComplianceIncidentKind.
+const (
+	ComplianceIncidentKindDrill    ComplianceIncidentKind = "drill"
+	ComplianceIncidentKindIncident ComplianceIncidentKind = "incident"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceIncidentKind enum.
+func (e ComplianceIncidentKind) Valid() bool {
+	switch e {
+	case ComplianceIncidentKindDrill:
+		return true
+	case ComplianceIncidentKindIncident:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ComplianceIncidentInputKind.
+const (
+	ComplianceIncidentInputKindDrill    ComplianceIncidentInputKind = "drill"
+	ComplianceIncidentInputKindIncident ComplianceIncidentInputKind = "incident"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceIncidentInputKind enum.
+func (e ComplianceIncidentInputKind) Valid() bool {
+	switch e {
+	case ComplianceIncidentInputKindDrill:
+		return true
+	case ComplianceIncidentInputKindIncident:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ComplianceItemArea.
 const (
-	Devices   ComplianceItemArea = "devices"
-	Evidence  ComplianceItemArea = "evidence"
-	Incidents ComplianceItemArea = "incidents"
-	Program   ComplianceItemArea = "program"
-	Providers ComplianceItemArea = "providers"
-	Training  ComplianceItemArea = "training"
+	Devices     ComplianceItemArea = "devices"
+	Evidence    ComplianceItemArea = "evidence"
+	Incidents   ComplianceItemArea = "incidents"
+	Offboarding ComplianceItemArea = "offboarding"
+	Program     ComplianceItemArea = "program"
+	Providers   ComplianceItemArea = "providers"
+	Training    ComplianceItemArea = "training"
 )
 
 // Valid indicates whether the value is a known member of the ComplianceItemArea enum.
@@ -574,6 +611,8 @@ func (e ComplianceItemArea) Valid() bool {
 	case Evidence:
 		return true
 	case Incidents:
+		return true
+	case Offboarding:
 		return true
 	case Program:
 		return true
@@ -604,6 +643,51 @@ func (e ComplianceItemState) Valid() bool {
 	case ComplianceItemStateMissing:
 		return true
 	case ComplianceItemStateOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ComplianceOffboardingSteps.
+const (
+	ComplianceOffboardingStepsDone          ComplianceOffboardingSteps = "done"
+	ComplianceOffboardingStepsNotApplicable ComplianceOffboardingSteps = "not_applicable"
+	ComplianceOffboardingStepsOpen          ComplianceOffboardingSteps = "open"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceOffboardingSteps enum.
+func (e ComplianceOffboardingSteps) Valid() bool {
+	switch e {
+	case ComplianceOffboardingStepsDone:
+		return true
+	case ComplianceOffboardingStepsNotApplicable:
+		return true
+	case ComplianceOffboardingStepsOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ComplianceTrainingPersonState.
+const (
+	ComplianceTrainingPersonStateDueSoon ComplianceTrainingPersonState = "due_soon"
+	ComplianceTrainingPersonStateLate    ComplianceTrainingPersonState = "late"
+	ComplianceTrainingPersonStateMissing ComplianceTrainingPersonState = "missing"
+	ComplianceTrainingPersonStateOk      ComplianceTrainingPersonState = "ok"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceTrainingPersonState enum.
+func (e ComplianceTrainingPersonState) Valid() bool {
+	switch e {
+	case ComplianceTrainingPersonStateDueSoon:
+		return true
+	case ComplianceTrainingPersonStateLate:
+		return true
+	case ComplianceTrainingPersonStateMissing:
+		return true
+	case ComplianceTrainingPersonStateOk:
 		return true
 	default:
 		return false
@@ -2086,6 +2170,27 @@ func (e TimelineEntryPhotosSource) Valid() bool {
 	}
 }
 
+// Defines values for UpdateComplianceOffboardingRequestSteps.
+const (
+	UpdateComplianceOffboardingRequestStepsDone          UpdateComplianceOffboardingRequestSteps = "done"
+	UpdateComplianceOffboardingRequestStepsNotApplicable UpdateComplianceOffboardingRequestSteps = "not_applicable"
+	UpdateComplianceOffboardingRequestStepsOpen          UpdateComplianceOffboardingRequestSteps = "open"
+)
+
+// Valid indicates whether the value is a known member of the UpdateComplianceOffboardingRequestSteps enum.
+func (e UpdateComplianceOffboardingRequestSteps) Valid() bool {
+	switch e {
+	case UpdateComplianceOffboardingRequestStepsDone:
+		return true
+	case UpdateComplianceOffboardingRequestStepsNotApplicable:
+		return true
+	case UpdateComplianceOffboardingRequestStepsOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for VesselMessageAuthorRole.
 const (
 	VesselMessageAuthorRoleOwner  VesselMessageAuthorRole = "owner"
@@ -3378,6 +3483,42 @@ type ComplianceEvidence struct {
 	Title           string             `json:"title"`
 }
 
+// ComplianceIncident defines model for ComplianceIncident.
+type ComplianceIncident struct {
+	Actions              string                 `json:"actions"`
+	FollowUp             string                 `json:"followUp"`
+	Id                   openapi_types.UUID     `json:"id"`
+	Kind                 ComplianceIncidentKind `json:"kind"`
+	Notices              string                 `json:"notices"`
+	OccurredOn           string                 `json:"occurredOn"`
+	Participants         string                 `json:"participants"`
+	PersonalInfoInvolved bool                   `json:"personalInfoInvolved"`
+	RecordedByEmail      string                 `json:"recordedByEmail"`
+	Summary              string                 `json:"summary"`
+	Title                string                 `json:"title"`
+}
+
+// ComplianceIncidentKind defines model for ComplianceIncident.Kind.
+type ComplianceIncidentKind string
+
+// ComplianceIncidentInput defines model for ComplianceIncidentInput.
+type ComplianceIncidentInput struct {
+	Actions  *string                     `json:"actions,omitempty"`
+	FollowUp *string                     `json:"followUp,omitempty"`
+	Kind     ComplianceIncidentInputKind `json:"kind"`
+	Notices  *string                     `json:"notices,omitempty"`
+
+	// OccurredOn YYYY-MM-DD: the drill, or when the incident was found.
+	OccurredOn           string  `json:"occurredOn"`
+	Participants         *string `json:"participants,omitempty"`
+	PersonalInfoInvolved bool    `json:"personalInfoInvolved"`
+	Summary              *string `json:"summary,omitempty"`
+	Title                string  `json:"title"`
+}
+
+// ComplianceIncidentInputKind defines model for ComplianceIncidentInput.Kind.
+type ComplianceIncidentInputKind string
+
 // ComplianceItem defines model for ComplianceItem.
 type ComplianceItem struct {
 	// Action What a super user must do now; empty when OK.
@@ -3406,6 +3547,30 @@ type ComplianceLink struct {
 
 	// Url A full https:// address.
 	Url string `json:"url"`
+}
+
+// ComplianceOffboarding defines model for ComplianceOffboarding.
+type ComplianceOffboarding struct {
+	// CompletedOn Absent while a step is open.
+	CompletedOn     *string                               `json:"completedOn,omitempty"`
+	Id              openapi_types.UUID                    `json:"id"`
+	Notes           string                                `json:"notes"`
+	PersonEmail     string                                `json:"personEmail"`
+	PersonName      string                                `json:"personName"`
+	RecordedByEmail string                                `json:"recordedByEmail"`
+	StartedOn       string                                `json:"startedOn"`
+	Steps           map[string]ComplianceOffboardingSteps `json:"steps"`
+}
+
+// ComplianceOffboardingSteps defines model for ComplianceOffboarding.Steps.
+type ComplianceOffboardingSteps string
+
+// ComplianceOffboardingList defines model for ComplianceOffboardingList.
+type ComplianceOffboardingList struct {
+	Records []ComplianceOffboarding `json:"records"`
+
+	// Steps The steps, in order.
+	Steps []ComplianceReviewQuestion `json:"steps"`
 }
 
 // ComplianceOverview defines model for ComplianceOverview.
@@ -3483,6 +3648,37 @@ type ComplianceReview struct {
 type ComplianceReviewQuestion struct {
 	Key  string `json:"key"`
 	Text string `json:"text"`
+}
+
+// ComplianceTraining defines model for ComplianceTraining.
+type ComplianceTraining struct {
+	// BriefingVersion The current briefing (web/src/compliance/briefing.ts).
+	BriefingVersion string                     `json:"briefingVersion"`
+	People          []ComplianceTrainingPerson `json:"people"`
+}
+
+// ComplianceTrainingPerson defines model for ComplianceTrainingPerson.
+type ComplianceTrainingPerson struct {
+	// BriefingVersion The version that was confirmed.
+	BriefingVersion *string `json:"briefingVersion,omitempty"`
+
+	// ConfirmedOn YYYY-MM-DD; absent when never confirmed.
+	ConfirmedOn *string `json:"confirmedOn,omitempty"`
+
+	// DueOn YYYY-MM-DD; absent when never confirmed (due now).
+	DueOn *string                       `json:"dueOn,omitempty"`
+	Email string                        `json:"email"`
+	Id    openapi_types.UUID            `json:"id"`
+	Name  string                        `json:"name"`
+	State ComplianceTrainingPersonState `json:"state"`
+}
+
+// ComplianceTrainingPersonState defines model for ComplianceTrainingPerson.State.
+type ComplianceTrainingPersonState string
+
+// ConfirmComplianceTrainingRequest defines model for ConfirmComplianceTrainingRequest.
+type ConfirmComplianceTrainingRequest struct {
+	BriefingVersion string `json:"briefingVersion"`
 }
 
 // ConnectRequest defines model for ConnectRequest.
@@ -5747,6 +5943,16 @@ type SonarSurvey struct {
 	SourceSrid int `json:"sourceSrid"`
 }
 
+// StartComplianceOffboardingRequest defines model for StartComplianceOffboardingRequest.
+type StartComplianceOffboardingRequest struct {
+	Notes       *string `json:"notes,omitempty"`
+	PersonEmail *string `json:"personEmail,omitempty"`
+	PersonName  string  `json:"personName"`
+
+	// StartedOn YYYY-MM-DD
+	StartedOn string `json:"startedOn"`
+}
+
 // SurveyLayerInput A GeoJSON FeatureCollection of survey display features (may carry a native CRS).
 type SurveyLayerInput map[string]interface{}
 
@@ -5845,6 +6051,15 @@ type TokenRequest struct {
 type TransitionRequest struct {
 	Note *string `json:"note,omitempty"`
 }
+
+// UpdateComplianceOffboardingRequest defines model for UpdateComplianceOffboardingRequest.
+type UpdateComplianceOffboardingRequest struct {
+	Notes *string                                            `json:"notes,omitempty"`
+	Steps map[string]UpdateComplianceOffboardingRequestSteps `json:"steps"`
+}
+
+// UpdateComplianceOffboardingRequestSteps defines model for UpdateComplianceOffboardingRequest.Steps.
+type UpdateComplianceOffboardingRequestSteps string
 
 // UpdateComplianceProgramRequest defines model for UpdateComplianceProgramRequest.
 type UpdateComplianceProgramRequest struct {
@@ -6580,6 +6795,15 @@ type UpdateComplianceDeviceJSONRequestBody = ComplianceDeviceInput
 // AddComplianceEvidenceMultipartRequestBody defines body for AddComplianceEvidence for multipart/form-data ContentType.
 type AddComplianceEvidenceMultipartRequestBody AddComplianceEvidenceMultipartBody
 
+// RecordComplianceIncidentJSONRequestBody defines body for RecordComplianceIncident for application/json ContentType.
+type RecordComplianceIncidentJSONRequestBody = ComplianceIncidentInput
+
+// StartComplianceOffboardingJSONRequestBody defines body for StartComplianceOffboarding for application/json ContentType.
+type StartComplianceOffboardingJSONRequestBody = StartComplianceOffboardingRequest
+
+// UpdateComplianceOffboardingJSONRequestBody defines body for UpdateComplianceOffboarding for application/json ContentType.
+type UpdateComplianceOffboardingJSONRequestBody = UpdateComplianceOffboardingRequest
+
 // UpdateComplianceProgramJSONRequestBody defines body for UpdateComplianceProgram for application/json ContentType.
 type UpdateComplianceProgramJSONRequestBody = UpdateComplianceProgramRequest
 
@@ -6591,6 +6815,9 @@ type UpdateComplianceProviderJSONRequestBody = ComplianceProviderInput
 
 // RecordComplianceReviewJSONRequestBody defines body for RecordComplianceReview for application/json ContentType.
 type RecordComplianceReviewJSONRequestBody = RecordComplianceReviewRequest
+
+// ConfirmComplianceTrainingJSONRequestBody defines body for ConfirmComplianceTraining for application/json ContentType.
+type ConfirmComplianceTrainingJSONRequestBody = ConfirmComplianceTrainingRequest
 
 // UploadDepthSurveyMultipartRequestBody defines body for UploadDepthSurvey for multipart/form-data ContentType.
 type UploadDepthSurveyMultipartRequestBody UploadDepthSurveyMultipartBody
@@ -6936,6 +7163,21 @@ type ServerInterface interface {
 	// DownloadComplianceEvidence The entry's file (super-admin only; hand-mounted stream)
 	// (GET /admin/compliance/evidence/{id}/file)
 	DownloadComplianceEvidence(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListComplianceIncidents The drills and the real incidents (super-admin only)
+	// (GET /admin/compliance/incidents)
+	ListComplianceIncidents(w http.ResponseWriter, r *http.Request)
+	// RecordComplianceIncident Record a drill or a real incident (super-admin only)
+	// (POST /admin/compliance/incidents)
+	RecordComplianceIncident(w http.ResponseWriter, r *http.Request)
+	// ListComplianceOffboarding The records of people whose access was removed, and the steps (super-admin only)
+	// (GET /admin/compliance/offboarding)
+	ListComplianceOffboarding(w http.ResponseWriter, r *http.Request)
+	// StartComplianceOffboarding Start removing a person's access (super-admin only)
+	// (POST /admin/compliance/offboarding)
+	StartComplianceOffboarding(w http.ResponseWriter, r *http.Request)
+	// UpdateComplianceOffboarding Save the steps and notes; complete when no step is open (super-admin only)
+	// (PUT /admin/compliance/offboarding/{id})
+	UpdateComplianceOffboarding(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetComplianceOverview Every requirement of the security program and its state today (super-admin only)
 	// (GET /admin/compliance/overview)
 	GetComplianceOverview(w http.ResponseWriter, r *http.Request)
@@ -6957,6 +7199,12 @@ type ServerInterface interface {
 	// RecordComplianceReview Record a program review and set the next review date (super-admin only)
 	// (POST /admin/compliance/reviews)
 	RecordComplianceReview(w http.ResponseWriter, r *http.Request)
+	// GetComplianceTraining Each super user's last confirmation of the security briefing (super-admin only)
+	// (GET /admin/compliance/training)
+	GetComplianceTraining(w http.ResponseWriter, r *http.Request)
+	// ConfirmComplianceTraining The signed-in super user confirms that they read the briefing (super-admin only)
+	// (POST /admin/compliance/training)
+	ConfirmComplianceTraining(w http.ResponseWriter, r *http.Request)
 	// DeleteDepthSurvey Remove the tenant's depth survey (admin)
 	// (DELETE /admin/depth-survey)
 	DeleteDepthSurvey(w http.ResponseWriter, r *http.Request)
@@ -7790,6 +8038,36 @@ func (_ Unimplemented) DownloadComplianceEvidence(w http.ResponseWriter, r *http
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListComplianceIncidents The drills and the real incidents (super-admin only)
+// (GET /admin/compliance/incidents)
+func (_ Unimplemented) ListComplianceIncidents(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RecordComplianceIncident Record a drill or a real incident (super-admin only)
+// (POST /admin/compliance/incidents)
+func (_ Unimplemented) RecordComplianceIncident(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListComplianceOffboarding The records of people whose access was removed, and the steps (super-admin only)
+// (GET /admin/compliance/offboarding)
+func (_ Unimplemented) ListComplianceOffboarding(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// StartComplianceOffboarding Start removing a person's access (super-admin only)
+// (POST /admin/compliance/offboarding)
+func (_ Unimplemented) StartComplianceOffboarding(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateComplianceOffboarding Save the steps and notes; complete when no step is open (super-admin only)
+// (PUT /admin/compliance/offboarding/{id})
+func (_ Unimplemented) UpdateComplianceOffboarding(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetComplianceOverview Every requirement of the security program and its state today (super-admin only)
 // (GET /admin/compliance/overview)
 func (_ Unimplemented) GetComplianceOverview(w http.ResponseWriter, r *http.Request) {
@@ -7829,6 +8107,18 @@ func (_ Unimplemented) UpdateComplianceProvider(w http.ResponseWriter, r *http.R
 // RecordComplianceReview Record a program review and set the next review date (super-admin only)
 // (POST /admin/compliance/reviews)
 func (_ Unimplemented) RecordComplianceReview(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetComplianceTraining Each super user's last confirmation of the security briefing (super-admin only)
+// (GET /admin/compliance/training)
+func (_ Unimplemented) GetComplianceTraining(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ConfirmComplianceTraining The signed-in super user confirms that they read the briefing (super-admin only)
+// (POST /admin/compliance/training)
+func (_ Unimplemented) ConfirmComplianceTraining(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10082,6 +10372,88 @@ func (siw *ServerInterfaceWrapper) DownloadComplianceEvidence(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// ListComplianceIncidents operation middleware
+func (siw *ServerInterfaceWrapper) ListComplianceIncidents(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListComplianceIncidents(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RecordComplianceIncident operation middleware
+func (siw *ServerInterfaceWrapper) RecordComplianceIncident(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RecordComplianceIncident(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListComplianceOffboarding operation middleware
+func (siw *ServerInterfaceWrapper) ListComplianceOffboarding(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListComplianceOffboarding(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartComplianceOffboarding operation middleware
+func (siw *ServerInterfaceWrapper) StartComplianceOffboarding(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartComplianceOffboarding(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateComplianceOffboarding operation middleware
+func (siw *ServerInterfaceWrapper) UpdateComplianceOffboarding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateComplianceOffboarding(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetComplianceOverview operation middleware
 func (siw *ServerInterfaceWrapper) GetComplianceOverview(w http.ResponseWriter, r *http.Request) {
 
@@ -10183,6 +10555,34 @@ func (siw *ServerInterfaceWrapper) RecordComplianceReview(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RecordComplianceReview(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetComplianceTraining operation middleware
+func (siw *ServerInterfaceWrapper) GetComplianceTraining(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetComplianceTraining(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ConfirmComplianceTraining operation middleware
+func (siw *ServerInterfaceWrapper) ConfirmComplianceTraining(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ConfirmComplianceTraining(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15380,6 +15780,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/compliance/devices/{id}", wrapper.UpdateComplianceDevice)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/training", wrapper.GetComplianceTraining)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/compliance/training", wrapper.ConfirmComplianceTraining)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/offboarding", wrapper.ListComplianceOffboarding)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/compliance/offboarding", wrapper.StartComplianceOffboarding)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/compliance/offboarding/{id}", wrapper.UpdateComplianceOffboarding)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/incidents", wrapper.ListComplianceIncidents)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/compliance/incidents", wrapper.RecordComplianceIncident)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/compliance/evidence", wrapper.ListComplianceEvidence)
 	})
 	r.Group(func(r chi.Router) {
@@ -17333,6 +17754,245 @@ func (response DownloadComplianceEvidence404Response) VisitDownloadComplianceEvi
 	return nil
 }
 
+type ListComplianceIncidentsRequestObject struct {
+}
+
+type ListComplianceIncidentsResponseObject interface {
+	VisitListComplianceIncidentsResponse(w http.ResponseWriter) error
+}
+
+type ListComplianceIncidents200JSONResponse []ComplianceIncident
+
+func (response ListComplianceIncidents200JSONResponse) VisitListComplianceIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComplianceIncidents401Response struct {
+}
+
+func (response ListComplianceIncidents401Response) VisitListComplianceIncidentsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListComplianceIncidents403Response struct {
+}
+
+func (response ListComplianceIncidents403Response) VisitListComplianceIncidentsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RecordComplianceIncidentRequestObject struct {
+	Body *RecordComplianceIncidentJSONRequestBody
+}
+
+type RecordComplianceIncidentResponseObject interface {
+	VisitRecordComplianceIncidentResponse(w http.ResponseWriter) error
+}
+
+type RecordComplianceIncident200JSONResponse ComplianceIncident
+
+func (response RecordComplianceIncident200JSONResponse) VisitRecordComplianceIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordComplianceIncident400JSONResponse ErrorResponse
+
+func (response RecordComplianceIncident400JSONResponse) VisitRecordComplianceIncidentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RecordComplianceIncident401Response struct {
+}
+
+func (response RecordComplianceIncident401Response) VisitRecordComplianceIncidentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RecordComplianceIncident403Response struct {
+}
+
+func (response RecordComplianceIncident403Response) VisitRecordComplianceIncidentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ListComplianceOffboardingRequestObject struct {
+}
+
+type ListComplianceOffboardingResponseObject interface {
+	VisitListComplianceOffboardingResponse(w http.ResponseWriter) error
+}
+
+type ListComplianceOffboarding200JSONResponse ComplianceOffboardingList
+
+func (response ListComplianceOffboarding200JSONResponse) VisitListComplianceOffboardingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComplianceOffboarding401Response struct {
+}
+
+func (response ListComplianceOffboarding401Response) VisitListComplianceOffboardingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListComplianceOffboarding403Response struct {
+}
+
+func (response ListComplianceOffboarding403Response) VisitListComplianceOffboardingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type StartComplianceOffboardingRequestObject struct {
+	Body *StartComplianceOffboardingJSONRequestBody
+}
+
+type StartComplianceOffboardingResponseObject interface {
+	VisitStartComplianceOffboardingResponse(w http.ResponseWriter) error
+}
+
+type StartComplianceOffboarding200JSONResponse ComplianceOffboarding
+
+func (response StartComplianceOffboarding200JSONResponse) VisitStartComplianceOffboardingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartComplianceOffboarding400JSONResponse ErrorResponse
+
+func (response StartComplianceOffboarding400JSONResponse) VisitStartComplianceOffboardingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartComplianceOffboarding401Response struct {
+}
+
+func (response StartComplianceOffboarding401Response) VisitStartComplianceOffboardingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type StartComplianceOffboarding403Response struct {
+}
+
+func (response StartComplianceOffboarding403Response) VisitStartComplianceOffboardingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateComplianceOffboardingRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateComplianceOffboardingJSONRequestBody
+}
+
+type UpdateComplianceOffboardingResponseObject interface {
+	VisitUpdateComplianceOffboardingResponse(w http.ResponseWriter) error
+}
+
+type UpdateComplianceOffboarding200JSONResponse ComplianceOffboarding
+
+func (response UpdateComplianceOffboarding200JSONResponse) VisitUpdateComplianceOffboardingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceOffboarding400JSONResponse ErrorResponse
+
+func (response UpdateComplianceOffboarding400JSONResponse) VisitUpdateComplianceOffboardingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceOffboarding401Response struct {
+}
+
+func (response UpdateComplianceOffboarding401Response) VisitUpdateComplianceOffboardingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateComplianceOffboarding403Response struct {
+}
+
+func (response UpdateComplianceOffboarding403Response) VisitUpdateComplianceOffboardingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateComplianceOffboarding404Response struct {
+}
+
+func (response UpdateComplianceOffboarding404Response) VisitUpdateComplianceOffboardingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetComplianceOverviewRequestObject struct {
 }
 
@@ -17671,6 +18331,95 @@ type RecordComplianceReview403Response struct {
 }
 
 func (response RecordComplianceReview403Response) VisitRecordComplianceReviewResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetComplianceTrainingRequestObject struct {
+}
+
+type GetComplianceTrainingResponseObject interface {
+	VisitGetComplianceTrainingResponse(w http.ResponseWriter) error
+}
+
+type GetComplianceTraining200JSONResponse ComplianceTraining
+
+func (response GetComplianceTraining200JSONResponse) VisitGetComplianceTrainingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComplianceTraining401Response struct {
+}
+
+func (response GetComplianceTraining401Response) VisitGetComplianceTrainingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetComplianceTraining403Response struct {
+}
+
+func (response GetComplianceTraining403Response) VisitGetComplianceTrainingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ConfirmComplianceTrainingRequestObject struct {
+	Body *ConfirmComplianceTrainingJSONRequestBody
+}
+
+type ConfirmComplianceTrainingResponseObject interface {
+	VisitConfirmComplianceTrainingResponse(w http.ResponseWriter) error
+}
+
+type ConfirmComplianceTraining200JSONResponse ComplianceTraining
+
+func (response ConfirmComplianceTraining200JSONResponse) VisitConfirmComplianceTrainingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmComplianceTraining400JSONResponse ErrorResponse
+
+func (response ConfirmComplianceTraining400JSONResponse) VisitConfirmComplianceTrainingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ConfirmComplianceTraining401Response struct {
+}
+
+func (response ConfirmComplianceTraining401Response) VisitConfirmComplianceTrainingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ConfirmComplianceTraining403Response struct {
+}
+
+func (response ConfirmComplianceTraining403Response) VisitConfirmComplianceTrainingResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
 }
@@ -27478,6 +28227,21 @@ type StrictServerInterface interface {
 	// DownloadComplianceEvidence The entry's file (super-admin only; hand-mounted stream)
 	// (GET /admin/compliance/evidence/{id}/file)
 	DownloadComplianceEvidence(ctx context.Context, request DownloadComplianceEvidenceRequestObject) (DownloadComplianceEvidenceResponseObject, error)
+	// ListComplianceIncidents The drills and the real incidents (super-admin only)
+	// (GET /admin/compliance/incidents)
+	ListComplianceIncidents(ctx context.Context, request ListComplianceIncidentsRequestObject) (ListComplianceIncidentsResponseObject, error)
+	// RecordComplianceIncident Record a drill or a real incident (super-admin only)
+	// (POST /admin/compliance/incidents)
+	RecordComplianceIncident(ctx context.Context, request RecordComplianceIncidentRequestObject) (RecordComplianceIncidentResponseObject, error)
+	// ListComplianceOffboarding The records of people whose access was removed, and the steps (super-admin only)
+	// (GET /admin/compliance/offboarding)
+	ListComplianceOffboarding(ctx context.Context, request ListComplianceOffboardingRequestObject) (ListComplianceOffboardingResponseObject, error)
+	// StartComplianceOffboarding Start removing a person's access (super-admin only)
+	// (POST /admin/compliance/offboarding)
+	StartComplianceOffboarding(ctx context.Context, request StartComplianceOffboardingRequestObject) (StartComplianceOffboardingResponseObject, error)
+	// UpdateComplianceOffboarding Save the steps and notes; complete when no step is open (super-admin only)
+	// (PUT /admin/compliance/offboarding/{id})
+	UpdateComplianceOffboarding(ctx context.Context, request UpdateComplianceOffboardingRequestObject) (UpdateComplianceOffboardingResponseObject, error)
 	// GetComplianceOverview Every requirement of the security program and its state today (super-admin only)
 	// (GET /admin/compliance/overview)
 	GetComplianceOverview(ctx context.Context, request GetComplianceOverviewRequestObject) (GetComplianceOverviewResponseObject, error)
@@ -27499,6 +28263,12 @@ type StrictServerInterface interface {
 	// RecordComplianceReview Record a program review and set the next review date (super-admin only)
 	// (POST /admin/compliance/reviews)
 	RecordComplianceReview(ctx context.Context, request RecordComplianceReviewRequestObject) (RecordComplianceReviewResponseObject, error)
+	// GetComplianceTraining Each super user's last confirmation of the security briefing (super-admin only)
+	// (GET /admin/compliance/training)
+	GetComplianceTraining(ctx context.Context, request GetComplianceTrainingRequestObject) (GetComplianceTrainingResponseObject, error)
+	// ConfirmComplianceTraining The signed-in super user confirms that they read the briefing (super-admin only)
+	// (POST /admin/compliance/training)
+	ConfirmComplianceTraining(ctx context.Context, request ConfirmComplianceTrainingRequestObject) (ConfirmComplianceTrainingResponseObject, error)
 	// DeleteDepthSurvey Remove the tenant's depth survey (admin)
 	// (DELETE /admin/depth-survey)
 	DeleteDepthSurvey(ctx context.Context, request DeleteDepthSurveyRequestObject) (DeleteDepthSurveyResponseObject, error)
@@ -29063,6 +29833,149 @@ func (sh *strictHandler) DownloadComplianceEvidence(w http.ResponseWriter, r *ht
 	}
 }
 
+// ListComplianceIncidents operation middleware
+func (sh *strictHandler) ListComplianceIncidents(w http.ResponseWriter, r *http.Request) {
+	var request ListComplianceIncidentsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListComplianceIncidents(ctx, request.(ListComplianceIncidentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListComplianceIncidents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListComplianceIncidentsResponseObject); ok {
+		if err := validResponse.VisitListComplianceIncidentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RecordComplianceIncident operation middleware
+func (sh *strictHandler) RecordComplianceIncident(w http.ResponseWriter, r *http.Request) {
+	var request RecordComplianceIncidentRequestObject
+
+	var body RecordComplianceIncidentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RecordComplianceIncident(ctx, request.(RecordComplianceIncidentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RecordComplianceIncident")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RecordComplianceIncidentResponseObject); ok {
+		if err := validResponse.VisitRecordComplianceIncidentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListComplianceOffboarding operation middleware
+func (sh *strictHandler) ListComplianceOffboarding(w http.ResponseWriter, r *http.Request) {
+	var request ListComplianceOffboardingRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListComplianceOffboarding(ctx, request.(ListComplianceOffboardingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListComplianceOffboarding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListComplianceOffboardingResponseObject); ok {
+		if err := validResponse.VisitListComplianceOffboardingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartComplianceOffboarding operation middleware
+func (sh *strictHandler) StartComplianceOffboarding(w http.ResponseWriter, r *http.Request) {
+	var request StartComplianceOffboardingRequestObject
+
+	var body StartComplianceOffboardingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.StartComplianceOffboarding(ctx, request.(StartComplianceOffboardingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartComplianceOffboarding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartComplianceOffboardingResponseObject); ok {
+		if err := validResponse.VisitStartComplianceOffboardingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateComplianceOffboarding operation middleware
+func (sh *strictHandler) UpdateComplianceOffboarding(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateComplianceOffboardingRequestObject
+
+	request.Id = id
+
+	var body UpdateComplianceOffboardingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateComplianceOffboarding(ctx, request.(UpdateComplianceOffboardingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateComplianceOffboarding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateComplianceOffboardingResponseObject); ok {
+		if err := validResponse.VisitUpdateComplianceOffboardingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetComplianceOverview operation middleware
 func (sh *strictHandler) GetComplianceOverview(w http.ResponseWriter, r *http.Request) {
 	var request GetComplianceOverviewRequestObject
@@ -29254,6 +30167,61 @@ func (sh *strictHandler) RecordComplianceReview(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RecordComplianceReviewResponseObject); ok {
 		if err := validResponse.VisitRecordComplianceReviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetComplianceTraining operation middleware
+func (sh *strictHandler) GetComplianceTraining(w http.ResponseWriter, r *http.Request) {
+	var request GetComplianceTrainingRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetComplianceTraining(ctx, request.(GetComplianceTrainingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetComplianceTraining")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetComplianceTrainingResponseObject); ok {
+		if err := validResponse.VisitGetComplianceTrainingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ConfirmComplianceTraining operation middleware
+func (sh *strictHandler) ConfirmComplianceTraining(w http.ResponseWriter, r *http.Request) {
+	var request ConfirmComplianceTrainingRequestObject
+
+	var body ConfirmComplianceTrainingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ConfirmComplianceTraining(ctx, request.(ConfirmComplianceTrainingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ConfirmComplianceTraining")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ConfirmComplianceTrainingResponseObject); ok {
+		if err := validResponse.VisitConfirmComplianceTrainingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

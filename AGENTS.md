@@ -321,6 +321,8 @@ The full text of each convention, with its reasons and examples, is in
 22. **The design system follows the UI.** A change to the look updates `docs/design-system/`
     in the same change. The code is the source of truth. Never import
     `docs/design-system/components/*/preview.html` or `components/bundle.*` into `web/`.
+23. **Every email uses the shared email design** (`email.Render` in `backend/internal/email`).
+    Never write an email's HTML by hand. A guard test enforces it.
 
 ## Where everything else is
 

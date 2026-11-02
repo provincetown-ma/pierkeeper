@@ -91,6 +91,7 @@ func TestEvaluate(t *testing.T) {
 		Trainings:      []Training{{PersonID: arel, Name: "Arel English", ConfirmedOn: dp("2026-11-02")}, {PersonID: pete, Name: "Pete Whinn"}},
 		LastDrill:      nil,
 		EvidenceReview: []Evidence{{Key: "e1", Title: "Railway SOC 2", NextReviewOn: dp("2026-11-20")}},
+		Offboardings:   []Offboarding{{Key: "o1", Name: "Seth", Complete: false}, {Key: "o2", Name: "Done Person", Complete: true}},
 	}
 	got := map[string]Item{}
 	for _, it := range Evaluate(in) {
@@ -107,11 +108,15 @@ func TestEvaluate(t *testing.T) {
 		"training." + pete.String():     StateMissing,
 		"drill":                         StateMissing,
 		"evidence.e1":                   StateDueSoon,
+		"offboarding.o1":                StateMissing,
 	}
 	for k, w := range want {
 		if it, ok := got[k]; !ok || it.State != w {
 			t.Errorf("%s: %+v, want %s", k, it, w)
 		}
+	}
+	if _, ok := got["offboarding.o2"]; ok {
+		t.Error("a complete offboarding is listed")
 	}
 	if a := got["device.d1"].Action; a != "Fix Arel's MacBook: turn on the firewall." {
 		t.Errorf("device action: %q", a)

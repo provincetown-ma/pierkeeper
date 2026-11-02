@@ -59,7 +59,14 @@ creation (`internal/platform`).
   reach personal information: owner (an active super user), disk encryption, automatic
   updates, firewall, malware protection; a failed check is an open action on the
   Overview). Migration 0102 adds the providers reviewed on November 2, 2026, the check of
-  Arel's Mac, and the record of who can reach production data. Reminders: a daily job in `cmd/server/main.go`
+  Arel's Mac, and the record of who can reach production data. Training (the briefing
+  text is `web/src/compliance/briefing.ts`; each super user confirms it once a year; a
+  confirmation records `BriefingVersion`, which must match in `compliance/people.go`, and a
+  web test checks that), Offboarding (nine steps, each open, done or not applicable; the
+  record is complete when none is open; an open record is an Overview item; migration 0103
+  adds Seth Webster's record), Incidents and drills (a drill is due once a year; a real
+  incident with personal information shows the chapter 93H notice duties). Every email
+  uses `email.Render` (convention #23). Reminders: a daily job in `cmd/server/main.go`
   (`SendReminders`) emails every active super user when an item is 30 days from due, due,
   each week while late, or each week while not done. `compliance_reminders_sent` keeps each
   stage to one email; a failed send is unmarked and retried the next day.

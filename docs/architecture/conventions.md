@@ -335,3 +335,11 @@
     the SAME change. The `components/*/preview.html` files and `components/bundle.*` are
     hand-written copies for the published artifact's live previews
     (https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D); never import them into `web/`.
+23. **Every email uses the shared email design.** `backend/internal/email` (`email.Render`)
+    renders every message: a 600px table layout with inline styles (the only layout that
+    renders the same in Gmail, Outlook and Apple Mail), the brand name and color, a heading,
+    paragraphs, at most one button, and a plaintext part that keeps the button's address.
+    Municipal mail uses the municipality's brand; platform mail (alerts, the compliance
+    emails) uses `email.DefaultBrand`. Never write an email's HTML by hand.
+    `email/template_guard_test.go` fails when a backend file sets `HTMLBody` without calling
+    `email.Render` (added November 2, 2026, after the first compliance emails skipped it).

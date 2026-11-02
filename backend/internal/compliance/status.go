@@ -64,6 +64,13 @@ type Training struct {
 	ConfirmedOn *time.Time
 }
 
+// Offboarding is a record of a person who left, complete when every step is done.
+type Offboarding struct {
+	Key      string
+	Name     string
+	Complete bool
+}
+
 type Evidence struct {
 	Key          string
 	Title        string
@@ -83,6 +90,7 @@ type Inputs struct {
 	Trainings      []Training
 	LastDrill      *time.Time
 	EvidenceReview []Evidence // only entries with a next review date
+	Offboardings   []Offboarding
 }
 
 func stateFor(today time.Time, due *time.Time) State {
@@ -195,6 +203,13 @@ func Evaluate(in Inputs) []Item {
 	drill := Item{Key: "drill", Area: "incidents", Title: "Yearly incident drill", Link: "/admin/compliance/incidents", DueOn: drillDue}
 	drill.State = stateFor(in.Today, drillDue)
 	add(drill, "Run a practice incident drill and record it.")
+
+	for _, o := range in.Offboardings {
+		if !o.Complete {
+			add(Item{Key: "offboarding." + o.Key, Area: "offboarding", Title: o.Name + ": access removal", Link: "/admin/compliance/offboarding", State: StateMissing},
+				"Finish removing "+o.Name+"'s access.")
+		}
+	}
 
 	for _, e := range in.EvidenceReview {
 		it := Item{Key: "evidence." + e.Key, Area: "evidence", Title: e.Title, Link: "/admin/compliance/evidence", DueOn: e.NextReviewOn}

@@ -54,7 +54,7 @@ describe("municipality inventory navigation", () => {
     expect(labels("Manifest")).toEqual(["Kayak racks", "Accounting", "People", "Vessels"]);
     expect(labels("Engine Room")).toEqual(["Harbor settings", "Finances", "Configure Permits", "Manage Products", "Manage Inventory", "Set up Vessels", "Edit Applications"]);
     expect(labels("Platform")).toEqual(["Municipalities", "Super users"]);
-    expect(labels("Compliance")).toEqual(["Overview", "Program", "Evidence", "Providers", "Devices"]);
+    expect(labels("Compliance")).toEqual(["Overview", "Program", "Evidence", "Providers", "Devices", "Training", "Offboarding", "Incidents and drills"]);
     expect(ADMIN_GROUPS[1].links.map((link) => link.label)).toEqual(["Accounting", "People", "Vessels"]);
   });
 

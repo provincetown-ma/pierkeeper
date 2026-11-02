@@ -407,3 +407,122 @@ func TestComplianceProvidersDevicesE2E(t *testing.T) {
 	expect("admin providers", boss.get("/api/v1/admin/compliance/providers"), 403, "")
 	expect("admin devices", boss.get("/api/v1/admin/compliance/devices"), 403, "")
 }
+
+// TestComplianceTrainingOffboardingIncidentsE2E covers step 3 over HTTP (AC 12-14).
+func TestComplianceTrainingOffboardingIncidentsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.anon(t, "harbor.app")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("login: %d", r.StatusCode)
+	}
+	ny, _ := time.LoadLocation("America/New_York")
+	today := time.Now().In(ny).Format("2006-01-02")
+	expect := func(name string, r *http.Response, want int, field string) {
+		t.Helper()
+		defer r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("%s: %d, want %d", name, r.StatusCode, want)
+		}
+		if field != "" {
+			var b struct{ Field string }
+			decode(t, r, &b)
+			if b.Field != field {
+				t.Fatalf("%s: field %q, want %q", name, b.Field, field)
+			}
+		}
+	}
+
+	// Training (AC 12).
+	var tr struct {
+		BriefingVersion string
+		People          []struct {
+			Name, State string
+			ConfirmedOn *string
+		}
+	}
+	decode(t, ops.get("/api/v1/admin/compliance/training"), &tr)
+	if tr.BriefingVersion == "" || len(tr.People) != 1 || tr.People[0].State != "missing" {
+		t.Fatalf("training before: %+v", tr)
+	}
+	expect("old briefing", ops.post("/api/v1/admin/compliance/training", obj("briefingVersion", "1999-01")), 400, "briefingVersion")
+	decode(t, ops.post("/api/v1/admin/compliance/training", obj("briefingVersion", tr.BriefingVersion)), &tr)
+	if tr.People[0].State != "ok" || tr.People[0].ConfirmedOn == nil || *tr.People[0].ConfirmedOn != today {
+		t.Fatalf("training after: %+v", tr)
+	}
+
+	// Offboarding (AC 13). Migration 0103 adds Seth's record.
+	var list struct {
+		Steps   []struct{ Key, Text string }
+		Records []struct {
+			Id, PersonName string
+			Steps          map[string]string
+			CompletedOn    *string
+		}
+	}
+	decode(t, ops.get("/api/v1/admin/compliance/offboarding"), &list)
+	if len(list.Steps) != 9 || len(list.Records) != 1 || list.Records[0].PersonName != "Seth Webster" || list.Records[0].Steps["github"] != "done" {
+		t.Fatalf("offboarding list: %+v", list)
+	}
+	expect("no name", ops.post("/api/v1/admin/compliance/offboarding", obj("personName", "", "startedOn", today)), 400, "personName")
+	expect("bad date", ops.post("/api/v1/admin/compliance/offboarding", obj("personName", "X", "startedOn", "x")), 400, "startedOn")
+	var rec struct {
+		Id          string
+		Steps       map[string]string
+		CompletedOn *string
+	}
+	decode(t, ops.post("/api/v1/admin/compliance/offboarding", obj("personName", "Casey Contractor", "personEmail", "casey@x.test", "startedOn", today)), &rec)
+	if rec.Steps["railway"] != "open" || rec.CompletedOn != nil {
+		t.Fatalf("start: %+v", rec)
+	}
+	all := map[string]any{}
+	for _, st := range list.Steps {
+		all[st.Key] = "not_applicable"
+	}
+	all["github"] = "done"
+	decode(t, ops.put("/api/v1/admin/compliance/offboarding/"+rec.Id, obj("steps", all, "notes", "Contract ended.")), &rec)
+	if rec.CompletedOn == nil || *rec.CompletedOn != today {
+		t.Fatalf("complete: %+v", rec)
+	}
+	expect("unknown step", ops.put("/api/v1/admin/compliance/offboarding/"+rec.Id, obj("steps", obj("nope", "done"))), 400, "steps")
+	expect("unknown record", ops.put("/api/v1/admin/compliance/offboarding/"+uuid.NewString(), obj("steps", all)), 404, "")
+
+	// Incidents and drills (AC 14).
+	expect("bad kind", ops.post("/api/v1/admin/compliance/incidents", obj("kind", "drill", "occurredOn", today, "title", "", "personalInfoInvolved", false)), 400, "title")
+	expect("bad date", ops.post("/api/v1/admin/compliance/incidents", obj("kind", "drill", "occurredOn", "x", "title", "x", "personalInfoInvolved", false)), 400, "occurredOn")
+	var inc struct{ Id, Kind, Title string }
+	decode(t, ops.post("/api/v1/admin/compliance/incidents", obj("kind", "drill", "occurredOn", today, "title", "Lost license document",
+		"participants", "Olive", "actions", "Called the backup.", "personalInfoInvolved", false)), &inc)
+	if inc.Kind != "drill" || inc.Title != "Lost license document" {
+		t.Fatalf("drill: %+v", inc)
+	}
+	var incidents []struct{ Id string }
+	decode(t, ops.get("/api/v1/admin/compliance/incidents"), &incidents)
+	if len(incidents) != 1 {
+		t.Fatalf("incidents: %+v", incidents)
+	}
+	var ov struct{ Items []struct{ Key, State string } }
+	decode(t, ops.get("/api/v1/admin/compliance/overview"), &ov)
+	for _, it := range ov.Items {
+		if it.Key == "drill" && it.State != "ok" {
+			t.Fatalf("the drill row after a drill: %s", it.State)
+		}
+	}
+
+	// A municipal admin is refused.
+	boss := e.anon(t, "provincetown.localhost")
+	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	for _, path := range []string{"/api/v1/admin/compliance/training", "/api/v1/admin/compliance/offboarding", "/api/v1/admin/compliance/incidents"} {
+		expect("admin "+path, boss.get(path), 403, "")
+	}
+}

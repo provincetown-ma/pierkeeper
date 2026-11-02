@@ -71,7 +71,10 @@ Key mechanics (`backend/internal/auth`):
   the municipalities' real mail depends on. All transactional mail is
   rendered by **`internal/email`** (`email.Render(Message)` → branded, inline-styled,
   email-client-safe HTML + a plaintext alternative that keeps link URLs). The package has
-  no auth/applications deps (no import cycle). **Branding is per-municipality:** auth mail
+  no auth/applications deps (no import cycle). **Every email uses this design, without
+  exception:** `email/template_guard_test.go` fails when a backend file sets `HTMLBody`
+  without calling `email.Render`. Platform mail (alerts, the compliance emails) uses
+  `email.DefaultBrand`. **Branding is per-municipality:** auth mail
   brands by host (`brandForHost` → tenant name/color, else default HarborMaster); application
   mail brands by tenant (`brandForTenant` via `GetTenantByID`). `EMAIL_FROM` must be on the
   Postmark-verified domain (prod: `no-reply@harbormaster.boats`). **`Mailer.Send` returns the

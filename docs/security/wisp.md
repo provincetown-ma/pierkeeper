@@ -195,6 +195,7 @@ Apply those measures consistently and in accordance with applicable agreements a
 
 Keep this program readily accessible to authorized workers.
 Keep operational evidence in the restricted register, outside this repository when it contains sensitive details.
+The register is the platform console's Compliance section: Evidence, Providers, Devices, Training, Offboarding, and Incidents and drills.
 Each record needs a control reference, environment, date, responsible person, result, restricted evidence link, and next review date.
 Record exceptions with scope, risk, temporary safeguards, an expiry date, and management approval.
 Exceptions cannot waive statutory requirements.

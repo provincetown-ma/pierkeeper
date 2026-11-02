@@ -151,6 +151,9 @@ var routeTable = []route{
 	{[]string{"admin", "compliance", "evidence"}, "Evidence", "HarborMaster platform administration."},
 	{[]string{"admin", "compliance", "providers"}, "Providers", "HarborMaster platform administration."},
 	{[]string{"admin", "compliance", "devices"}, "Devices", "HarborMaster platform administration."},
+	{[]string{"admin", "compliance", "training"}, "Security training", "HarborMaster platform administration."},
+	{[]string{"admin", "compliance", "offboarding"}, "Offboarding", "HarborMaster platform administration."},
+	{[]string{"admin", "compliance", "incidents"}, "Incidents and drills", "HarborMaster platform administration."},
 }
 
 // routeMeta returns the per-path title + description template for a known route, or
