@@ -295,6 +295,14 @@ slice adds its checklist entries there in the same change (convention #12 applie
   uploads + deploys the working tree directly (an *ephemeral* override — it does not persist
   builder/watch to the service, so prefer pushing `master`).
 
+- **A migration number lower than the database's version is skipped** (golang-migrate is
+  linear). On November 2, 2026 staging was at 0103 without 0097 and 0098: a feature branch
+  had deployed 0099 to staging before those two existed, so sign-in and password reset
+  failed (`column "failed_login_attempts" does not exist`) since about October 27. Migration
+  0104 restores the missing objects where they are absent. **Never deploy a branch to
+  staging whose migration numbers are above ones not yet on `staging`.** To check a
+  database, compare its columns with the migrations, not only `schema_migrations.version`.
+
 ### PR review environments (`internal/previewdb`)
 
 Railway makes a temporary environment for each pull request (Project Settings →
