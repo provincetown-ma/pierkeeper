@@ -64,7 +64,7 @@ describe("offboarding (AC 13)", () => {
     { key: "app_account", text: "Deactivate their Harbor Master account." },
     { key: "github", text: "Remove them from the GitHub organization and the repository." },
   ];
-  const seth = { id: "o1", personName: "Seth Webster", personEmail: "", steps: { app_account: "open", github: "done" }, notes: "Removed from GitHub.", startedOn: "2026-11-02", recordedByEmail: "x" };
+  const seth = { id: "o1", personName: "Seth Webster", personEmail: "", steps: { app_account: "open", github: "done" } as Record<string, string>, notes: "Removed from GitHub.", startedOn: "2026-11-02", recordedByEmail: "x" };
 
   it("shows the open steps, saves a step, and shows the record complete", async () => {
     let body: { steps: Record<string, string>; notes: string } | null = null;
