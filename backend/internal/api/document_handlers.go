@@ -240,11 +240,34 @@ func (s *Server) handleAdminDocumentDownload(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	defer rc.Close()
+	s.recordStaffDownload(r.Context(), t.ID, doc)
 	w.Header().Set("Content-Type", doc.ContentType)
 	w.Header().Set("Content-Disposition", "inline; filename=\""+sanitizeFilename(doc.OriginalFilename)+"\"")
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, rc)
+}
+
+// recordStaffDownload writes document.downloaded: a harbormaster opened a person's document,
+// for example a license scan (201 CMR 17.04(4), #10). Best-effort: a feed failure never stops
+// the download. The owner's own download is not recorded (feed.Exempt).
+func (s *Server) recordStaffDownload(ctx context.Context, tenantID uuid.UUID, doc documents.Document) {
+	e := feed.Event{Kind: "document.downloaded", Detail: map[string]any{"documentId": doc.ID}}
+	whose := "a person's"
+	if owner := s.auth.Resolve(ctx, doc.IdentityID); owner != nil {
+		_, mid, name := feed.Actor(owner.Role, false, owner.MembershipID, owner.DisplayName, owner.Email)
+		e.SubjectUserID, e.SubjectName, whose = mid, name, name+"'s"
+		if mid != nil {
+			e.Link = "/admin/users/" + mid.String()
+		}
+	}
+	what := "opened " + whose + " document " + feed.Or(doc.OriginalFilename, "(no name)")
+	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		return feed.RecordActing(ctx, q, tenantID, e, func(actor string) string { return actor + " " + what })
+	})
+	if err != nil {
+		slog.Warn("feed: document download not recorded", "document", doc.ID, "err", err)
+	}
 }
 
 // handleDocumentDelete (RequireAuth) lets the owner remove a document until it's finalized (part of

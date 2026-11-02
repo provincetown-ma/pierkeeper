@@ -26,6 +26,14 @@ var (
 	ErrDeactivated        = errors.New("account deactivated")
 )
 
+// LockedOutError is the refusal of the attempt that locked the identity. It is an
+// ErrInvalidCredentials, so the response does not change. It carries the identity so the
+// handler can record the lock for monitoring (201 CMR 17.04(4), #10).
+type LockedOutError struct{ IdentityID uuid.UUID }
+
+func (e *LockedOutError) Error() string        { return ErrInvalidCredentials.Error() }
+func (e *LockedOutError) Is(target error) bool { return target == ErrInvalidCredentials }
+
 const tokenTTL = 24 * time.Hour
 
 const (
@@ -106,6 +114,9 @@ func (s *Service) LoginIdentity(ctx context.Context, email, password string) (uu
 			attempts = loginAttempts{}
 		} else {
 			attempts = attempts.failed(now)
+			if attempts.blocked(now) {
+				denied = &LockedOutError{IdentityID: i.ID} // this attempt caused the lock
+			}
 		}
 		return q.SetIdentityLoginAttempts(ctx, gen.SetIdentityLoginAttemptsParams{
 			ID: i.ID, FailedLoginAttempts: attempts.failures,

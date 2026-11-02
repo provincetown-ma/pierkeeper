@@ -282,6 +282,9 @@ Migration `0097_identity_login_limits` stores failure counts and lock deadlines 
 Five failed password attempts within 15 minutes lock that identity for 15 minutes.
 A transaction locks the identity row, so concurrent requests and different hosts share the limit.
 Blocked requests do not extend the lock. A successful login or verified password reset clears it.
+The attempt that causes the lock returns `auth.LockedOutError`. It is an `ErrInvalidCredentials`, so the response stays the same 401.
+`Login` records it as `person.locked_out` in the Logbook (`recordLockout`, `api/feed_people.go`), only at a municipality where the person has a membership.
+At the apex or another municipality, the server writes only a log line with the identity id (201 CMR 17.04(4), #10).
 Login failures keep the generic 401 response. Unknown emails create no limit rows.
 These account limits do not replace controls for broad request floods or reset-email abuse.
 

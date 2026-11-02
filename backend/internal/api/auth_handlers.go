@@ -92,6 +92,10 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 	// One global credential authenticates at any host.
 	identityID, err := s.auth.LoginIdentity(ctx, string(req.Body.Email), req.Body.Password)
 	if err != nil {
+		var locked *auth.LockedOutError
+		if errors.As(err, &locked) {
+			s.recordLockout(ctx, locked.IdentityID)
+		}
 		// Collapse all login errors to a single 401 (no enumeration).
 		return Login401Response{}, nil
 	}

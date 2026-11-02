@@ -840,6 +840,60 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("municipality row: %+v", it)
 	}
 
+	// ===== Monitoring access to personal information (201 CMR 17.04(4), #10) =====
+	// A harbormaster opens a resident's document: one row. The owner opens it: no row.
+	up = uploadDoc(res, "application/pdf", "license.pdf", []byte("%PDF-1.4 license"), nil)
+	if up.StatusCode != 200 {
+		t.Fatalf("upload license: %d", up.StatusCode)
+	}
+	var license struct {
+		ID string `json:"id"`
+	}
+	decode(t, up, &license)
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, permit_number, status, field_values)
+		VALUES ($1, $2, $3, 'DOC-WALK-1', 'active', jsonb_build_object('license', $4::text))`, e.tenantID, pt.ID, jane, license.ID); err != nil {
+		t.Fatalf("reference the license: %v", err)
+	}
+	if r := admin.get("/api/v1/admin/documents/" + license.ID); r.StatusCode != 200 {
+		t.Fatalf("admin opens the license: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	opened := newest("document.downloaded")
+	check("staff opened a document", opened, "major", "staff", "Boss Admin", boss, "Jane Doe", "/admin/users/"+jane,
+		"Boss Admin opened Jane Doe's document license.pdf")
+	if opened.Category != "vessels" || opened.Detail["documentId"] != license.ID {
+		t.Fatalf("document.downloaded row: %+v", opened)
+	}
+	if r := res.get("/api/v1/documents/" + license.ID); r.StatusCode != 200 {
+		t.Fatalf("owner opens the license: %d", r.StatusCode)
+	} else {
+		r.Body.Close()
+	}
+	if n := count("document.downloaded"); n != 1 {
+		t.Fatalf("the owner's own download was recorded: %d rows", n)
+	}
+
+	// Five wrong passwords lock the account: one row, and the same 401 as the others. An
+	// attempt during the lock adds no row.
+	locked := e.anon(t, ptown)
+	if r := locked.post("/api/v1/auth/register", obj("email", "locked@x.test", "password", "rightpassword12", "displayName", "Lou Locked")); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	lockedID := userID("locked@x.test")
+	for attempt := 1; attempt <= 6; attempt++ {
+		r := e.anon(t, ptown).post("/api/v1/auth/login", obj("email", "locked@x.test", "password", "wrong"))
+		r.Body.Close()
+		if r.StatusCode != 401 {
+			t.Fatalf("wrong password %d: %d", attempt, r.StatusCode)
+		}
+	}
+	check("lock", newest("person.locked_out"), "major", "system", "System", "", "Lou Locked", "/admin/users/"+lockedID,
+		"Lou Locked's account was locked for 15 minutes after 5 wrong passwords")
+	if n := count("person.locked_out"); n != 1 {
+		t.Fatalf("lock rows: %d, want 1", n)
+	}
+
 	// ===== Coverage: every catalog kind is written by an activity e2e test, or listed. =====
 	var seen []string
 	rows, err := e.superPool.Query(ctx, `SELECT DISTINCT kind FROM activity_feed WHERE tenant_id=$1`, e.tenantID)

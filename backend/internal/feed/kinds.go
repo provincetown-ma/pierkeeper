@@ -108,9 +108,11 @@ var Kinds = map[string]Kind{
 	"insurance.certificate_read": minor(CategoryVessels), // a certificate was uploaded and read
 	"document.uploaded":          major(CategoryVessels),
 	"document.removed":           major(CategoryVessels),
+	"document.downloaded":        major(CategoryVessels), // staff opened a person's document (201 CMR 17.04(4), #10)
 
 	// people
 	"person.signed_in":          minor(CategoryPeople),
+	"person.locked_out":         major(CategoryPeople), // 5 wrong passwords locked the account (201 CMR 17.04(4), #10)
 	"person.signed_up":          major(CategoryPeople),
 	"person.account_created":    major(CategoryPeople), // an unclaimed account
 	"person.claimed":            major(CategoryPeople), // password set
@@ -156,7 +158,7 @@ var Kinds = map[string]Kind{
 var Exempt = []string{
 	"announcement.read",  // a resident reads a message to customers: too frequent, no action
 	"broadcast.delivery", // one per recipient; the broadcast.sent row carries the counts
-	"document.download",  // a read, not a change
+	"document.download",  // the owner reads their own document (staff reads are document.downloaded)
 }
 
 // AuditKind maps an admin_audit_log action to its feed kind. ok is false for an action that

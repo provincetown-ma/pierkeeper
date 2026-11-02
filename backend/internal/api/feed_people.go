@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/google/uuid"
 
@@ -34,6 +35,28 @@ func (s *Server) recordSignIn(ctx context.Context, id *auth.Identity, how string
 		e.Link = "/admin/users/" + mid.String()
 	}
 	s.feed.RecordNow(ctx, t.ID, e)
+}
+
+// recordLockout writes person.locked_out (major, actor system) when wrong passwords lock an
+// account, so staff can review it (201 CMR 17.04(4), #10). Only at a municipality where the
+// person has a membership: at the apex, or at another town, a row would tell that town's
+// staff that the email has an account somewhere. The log line names only the identity id.
+func (s *Server) recordLockout(ctx context.Context, identityID uuid.UUID) {
+	slog.Warn("auth: account locked after wrong passwords", "identity", identityID)
+	t, ok := tenancy.FromContext(ctx)
+	if !ok {
+		return
+	}
+	id := s.auth.Resolve(ctx, identityID)
+	if id == nil || id.MembershipID == uuid.Nil {
+		return
+	}
+	_, mid, name := feed.Actor(id.Role, false, id.MembershipID, id.DisplayName, id.Email)
+	s.feed.RecordNow(ctx, t.ID, feed.Event{
+		Kind: "person.locked_out", ActorKind: feed.ActorSystem, ActorName: feed.SystemName,
+		SubjectUserID: mid, SubjectName: name, Link: "/admin/users/" + id.MembershipID.String(),
+		Summary: name + "'s account was locked for 15 minutes after 5 wrong passwords",
+	})
 }
 
 // recordClaimed writes person.claimed: the person set the first password of an account that

@@ -135,6 +135,25 @@ func TestLoginAttemptLimits(t *testing.T) {
 		denied(f.svc, "parallel@example.test", password)
 	})
 
+	// The attempt that causes the lock names the identity, so the handler can record the lock
+	// for monitoring (201 CMR 17.04(4), #10). It is still the generic denial.
+	t.Run("the_locking_attempt_names_the_identity", func(t *testing.T) {
+		id := register("lockout-signal@example.test")
+		var locked *auth.LockedOutError
+		for attempt := 1; attempt <= 6; attempt++ {
+			got, err := f.svc.LoginIdentity(ctx, "lockout-signal@example.test", "wrong")
+			if got != uuid.Nil || !errors.Is(err, auth.ErrInvalidCredentials) {
+				t.Fatalf("attempt %d: expected generic denial: id=%s err=%v", attempt, got, err)
+			}
+			if isLock := errors.As(err, &locked); isLock != (attempt == 5) {
+				t.Fatalf("attempt %d: lock signal=%v, want it only on attempt 5", attempt, isLock)
+			}
+			if attempt == 5 && locked.IdentityID != id {
+				t.Fatalf("lock names %s, want %s", locked.IdentityID, id)
+			}
+		}
+	})
+
 	t.Run("unknown_accounts_create_no_state", func(t *testing.T) {
 		for i := range 6 {
 			denied(f.svc, fmt.Sprintf("unknown%d@example.test", i), "wrong")

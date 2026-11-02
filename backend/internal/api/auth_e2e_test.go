@@ -287,6 +287,75 @@ func TestAuthLoginLimitsAcrossHosts(t *testing.T) {
 	}
 }
 
+// A lock is recorded only in the Logbook of the municipality where it happened, and only
+// when the person belongs there (201 CMR 17.04(4), #10). At the apex, or at a municipality
+// the person does not belong to, nothing is written: it would tell that town's staff that
+// the email has an account somewhere else.
+func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
+	e := setupAPI(t)
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, e.superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	lockRows := func() map[string]int {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT t.slug, count(*) FROM activity_feed f JOIN tenants t ON t.id = f.tenant_id
+			WHERE f.kind = 'person.locked_out' GROUP BY t.slug`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		got := map[string]int{}
+		for rows.Next() {
+			var slug string
+			var n int
+			if err := rows.Scan(&slug, &n); err != nil {
+				t.Fatal(err)
+			}
+			got[slug] = n
+		}
+		return got
+	}
+	lockAt := func(host, email string) {
+		t.Helper()
+		for attempt := 1; attempt <= 5; attempt++ {
+			c := e.client(t, host)
+			c.ensureCSRF()
+			r := c.post("/api/v1/auth/login", obj("email", email, "password", "wrong"))
+			r.Body.Close()
+			if r.StatusCode != 401 {
+				t.Fatalf("%s attempt %d: %d", host, attempt, r.StatusCode)
+			}
+		}
+	}
+	register := func(email string) {
+		t.Helper()
+		c := e.client(t, "provincetown.localhost")
+		c.ensureCSRF()
+		r := c.post("/api/v1/auth/register", obj("email", email, "password", "validpassword12"))
+		r.Body.Close()
+		if r.StatusCode != 200 {
+			t.Fatalf("register %s: %d", email, r.StatusCode)
+		}
+	}
+
+	register("apex-lock@example.test")
+	lockAt("harbor.app", "apex-lock@example.test")
+	register("other-town-lock@example.test")
+	lockAt("gloucester.localhost", "other-town-lock@example.test")
+	if got := lockRows(); len(got) != 0 {
+		t.Fatalf("a lock away from the person's municipality was recorded: %v", got)
+	}
+
+	register("home-lock@example.test")
+	lockAt("provincetown.localhost", "home-lock@example.test")
+	if got := lockRows(); len(got) != 1 || got["ptown"] != 1 {
+		t.Fatalf("lock rows: %v, want one at ptown", got)
+	}
+}
+
 func TestAuthMatrix(t *testing.T) {
 	e := setupAPI(t)
 	const ptown = "provincetown.localhost"
