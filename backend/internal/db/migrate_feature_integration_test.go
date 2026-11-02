@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -11,6 +12,24 @@ import (
 	"github.com/arelenglish/harbor_master/backend/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+// latestMigration is the highest version among the embedded up migrations, so this test
+// keeps checking "normal Up reaches the newest migration" as migrations are added.
+func latestMigration(t *testing.T) uint {
+	t.Helper()
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var latest uint
+	for _, e := range entries {
+		var n uint
+		if _, err := fmt.Sscanf(e.Name(), "%d_", &n); err == nil && strings.HasSuffix(e.Name(), ".up.sql") && n > latest {
+			latest = n
+		}
+	}
+	return latest
+}
 
 // Exercise the same Up path used by /migrate, with the complete feature tree.
 func TestFeatureIntegrationMigrations(t *testing.T) {
@@ -37,7 +56,7 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 			if err := db.RunMigrations(dsn); err != nil {
 				t.Fatal(err)
 			}
-			if version, dirty, err := m.Version(); err != nil || dirty || version != 100 {
+			if version, dirty, err := m.Version(); err != nil || dirty || version != latestMigration(t) {
 				t.Fatalf("normal Up: version=%d dirty=%v error=%v", version, dirty, err)
 			}
 			// Check every feature's schema, so a skipped lower migration fails.
@@ -47,6 +66,7 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 				{"permit_applications", "public_waitlist_details"}, {"permit_applications", "rejected_mooring_offers"},
 				{"vessel_photo_drafts", "committed_at"},
 				{"auth_handoff_tokens", "test_login_grant"}, {"auth_handoff_tokens", "test_login_expires_at"},
+				{"compliance_program", "legal_entity"}, {"compliance_reminders_sent", "stage"},
 			} {
 				var exists bool
 				if err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM information_schema.columns
@@ -74,6 +94,11 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 			}
 			if err := db.RunMigrations(dsn); err != nil {
 				t.Fatalf("second normal Up: %v", err)
+			}
+			// This test covers the integrated feature migrations 0096-0100: start at 0100, so
+			// newer migrations do not change the steps below.
+			if err := m.Migrate(100); err != nil {
+				t.Fatalf("migrate to 100: %v", err)
 			}
 			// With no feature records to discard, every down step remains available.
 			for _, want := range []uint{99, 98, 97, 96, 95} {
