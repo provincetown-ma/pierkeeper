@@ -1,4 +1,4 @@
-.PHONY: db-up db-down migrate seed sqlc gen-go gen-ts generate test-backend dev-api dev-web
+.PHONY: db-up db-down migrate seed sqlc gen-go gen-ts generate schema test-backend dev-api dev-web
 
 db-up:
 	docker compose up -d db
@@ -22,6 +22,12 @@ gen-ts:
 	pnpm gen:ts
 
 generate: gen-go sqlc gen-ts
+
+# schema writes backend/internal/db/schema.sql from a fresh database built from the
+# migrations. Run it after adding or changing a migration, and commit the file. Needs PostGIS:
+# Docker, or HARBOR_TEST_DATABASE_URL.
+schema:
+	cd backend && UPDATE_SCHEMA=1 go test ./internal/db/ -run '^TestSchemaFile$$' -count=1 -v | grep -E 'wrote|FAIL|ok'
 
 test-backend:
 	cd backend && go test ./... -timeout 300s

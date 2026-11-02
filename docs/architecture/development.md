@@ -56,6 +56,7 @@ APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?s
 
 make dev-web                     # Vite proxies /api → :8080, preserving Host
 make generate                    # regenerate Go + TS from the OpenAPI spec
+make schema                      # rewrite backend/internal/db/schema.sql after a migration (needs PostGIS)
 ```
 
 > **Docker note:** if a local Docker daemon is unavailable, integration tests fall

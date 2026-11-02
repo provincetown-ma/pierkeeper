@@ -1,6 +1,7 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -30,8 +31,19 @@ const ledgerDDL = `CREATE TABLE IF NOT EXISTS schema_migration_ledger (
 )`
 
 // RunMigrations applies all up migrations using the given (superuser/owner) DSN, one at a
-// time, and records each in schema_migration_ledger.
+// time, and records each in schema_migration_ledger. Then it compares the database with
+// internal/db/schema.sql and fails on a difference (schema.go).
 func RunMigrations(databaseURL string) error {
+	return runMigrations(databaseURL, true)
+}
+
+// MigrateWithoutSchemaCheck is RunMigrations without the comparison with schema.sql. Only
+// `make schema` uses it, to write that file from a fresh database.
+func MigrateWithoutSchemaCheck(databaseURL string) error {
+	return runMigrations(databaseURL, false)
+}
+
+func runMigrations(databaseURL string, checkFile bool) error {
 	src, err := iofs.New(migrations.FS, ".")
 	if err != nil {
 		return fmt.Errorf("migration source: %w", err)
@@ -84,6 +96,9 @@ func RunMigrations(databaseURL string) error {
 		if _, err := sqlDB.Exec(`INSERT INTO schema_migration_ledger (version, how) VALUES ($1, 'applied') ON CONFLICT (version) DO NOTHING`, v); err != nil {
 			return fmt.Errorf("record migration %04d: %w", v, err)
 		}
+	}
+	if checkFile {
+		return checkSchema(context.Background(), sqlDB)
 	}
 	return nil
 }

@@ -306,6 +306,13 @@ slice adds its checklist entries there in the same change (convention #12 applie
   stops when a migration at or below the database's version never ran, and names it: the
   pre-deploy step fails, and Railway keeps the previous deployment. To fix it, renumber the
   new migration above the database's version, or write a repair migration like 0104.
+- **`/migrate` then compares the database with `backend/internal/db/schema.sql`** (`db/schema.go`).
+  The file lists every fact of the public schema (tables, columns, constraints, indexes, RLS,
+  policies, triggers, functions, the app role's grants, extensions), read from the catalog,
+  so PostgreSQL 16 (Railway) and 17 give the same text; PostGIS's own objects are left out,
+  and extra extensions are allowed. A difference stops the deploy and names each fact. A
+  migration without its `make schema` update fails every database test, and so
+  `scripts/check.sh`. Live staging matched the first file (1,423 facts) on November 2, 2026.
 
 ### PR review environments (`internal/previewdb`)
 
