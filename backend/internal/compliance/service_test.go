@@ -91,6 +91,10 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(superPool.Close)
+	// Start from no records: migration 0102 adds the providers and records of November 2, 2026.
+	if _, err := superPool.Exec(ctx, `DELETE FROM compliance_providers; DELETE FROM compliance_devices; DELETE FROM compliance_evidence`); err != nil {
+		t.Fatal(err)
+	}
 	f := &fixture{super: superPool, blob: &memBlob{objs: map[string][]byte{}}, mail: &mailbox{}}
 	for _, p := range []struct {
 		id    *uuid.UUID
@@ -383,5 +387,95 @@ func TestRemindersRetryAfterAFailedSend(t *testing.T) {
 	mail := f.mail.take()
 	if len(mail) != 1 || mail[0].To != "arel@x.test" || !strings.Contains(mail[0].Subject, "need you") || !strings.Contains(mail[0].HTMLBody, "Not done") {
 		t.Fatalf("retry email: %+v", mail)
+	}
+}
+
+func TestProviders(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	day := func(s string) *time.Time { d, _ := time.Parse("2006-01-02", s); return &d }
+
+	_, err := f.svc.CreateProvider(ctx, arel, compliance.ProviderInput{Name: " "})
+	refused(t, err, 400, "provider's name")
+	_, err = f.svc.CreateProvider(ctx, arel, compliance.ProviderInput{Name: "X", Links: []compliance.Link{{Label: "DPA", URL: "http://insecure.test"}}})
+	refused(t, err, 400, "https://")
+	_, err = f.svc.CreateProvider(ctx, arel, compliance.ProviderInput{Name: "X", Links: []compliance.Link{{Label: "", URL: "https://a.test"}}})
+	refused(t, err, 400, "label")
+	_, err = f.svc.CreateProvider(ctx, arel, compliance.ProviderInput{Name: "X", ReviewedOn: day("2026-11-02"), NextReviewOn: day("2028-01-01")})
+	refused(t, err, 400, "once a year")
+	_, err = f.svc.CreateProvider(ctx, arel, compliance.ProviderInput{Name: "X", ReviewedOn: day("2026-11-03")})
+	refused(t, err, 400, "future")
+	_, err = f.svc.CreateProvider(ctx, arel, compliance.ProviderInput{Name: "X", Purpose: strings.Repeat("a", 5001)})
+	refused(t, err, 400, "5000")
+
+	row, err := f.svc.CreateProvider(ctx, arel, compliance.ProviderInput{Name: "Postmark", Purpose: "Email", TermsAccepted: false,
+		Links: []compliance.Link{{Label: "DPA", URL: "https://postmarkapp.com/dpa"}}, ReviewedOn: day("2026-11-02"), NextReviewOn: day("2027-11-02")})
+	if err != nil || row.TermsState != "action_needed" || !strings.Contains(string(row.Links), "postmarkapp.com/dpa") {
+		t.Fatalf("create: %+v %v", row, err)
+	}
+	_, err = f.svc.CreateProvider(ctx, arel, compliance.ProviderInput{Name: "Postmark"})
+	refused(t, err, 409, "exists already")
+
+	upd, err := f.svc.UpdateProvider(ctx, arel, row.ID, compliance.ProviderInput{Name: "Renamed", Purpose: "Transactional email", TermsAccepted: true,
+		ReviewedOn: day("2026-11-02"), NextReviewOn: day("2027-11-02")})
+	if err != nil || upd.Name != "Postmark" || upd.TermsState != "accepted" || upd.Purpose != "Transactional email" || string(upd.Links) != "[]" {
+		t.Fatalf("update: %+v %v", upd, err)
+	}
+	if _, err := f.svc.UpdateProvider(ctx, arel, uuid.New(), compliance.ProviderInput{}); !errors.Is(err, compliance.ErrNotFound) {
+		t.Fatalf("unknown provider: %v", err)
+	}
+	if rows, err := f.svc.ListProviders(ctx); err != nil || len(rows) != 1 {
+		t.Fatalf("list: %d %v", len(rows), err)
+	}
+}
+
+func TestDevices(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	on, _ := time.Parse("2006-01-02", "2026-11-02")
+	next := on.AddDate(1, 0, 0)
+	in := compliance.DeviceInput{OwnerID: &f.arel, Name: "Arel's Mac", OperatingSystem: "macOS 26.5.1", DiskEncrypted: true,
+		AutomaticUpdates: true, MalwareProtection: true, CheckedOn: on, NextCheckOn: next}
+
+	bad := in
+	bad.Name = ""
+	_, err := f.svc.CreateDevice(ctx, arel, bad)
+	refused(t, err, 400, "name for the computer")
+	bad = in
+	bad.OwnerID = nil
+	_, err = f.svc.CreateDevice(ctx, arel, bad)
+	refused(t, err, 400, "super user who uses")
+	bad = in
+	bad.OwnerID = &f.clerk
+	_, err = f.svc.CreateDevice(ctx, arel, bad)
+	refused(t, err, 400, "active super user")
+	bad = in
+	bad.NextCheckOn = on
+	_, err = f.svc.CreateDevice(ctx, arel, bad)
+	refused(t, err, 400, "after the last one")
+
+	row, err := f.svc.CreateDevice(ctx, arel, in)
+	if err != nil || row.FirewallOn || !row.DiskEncrypted {
+		t.Fatalf("create: %+v %v", row, err)
+	}
+	in.FirewallOn = true
+	upd, err := f.svc.UpdateDevice(ctx, arel, row.ID, in)
+	if err != nil || !upd.FirewallOn {
+		t.Fatalf("update: %+v %v", upd, err)
+	}
+	rows, err := f.svc.ListDevices(ctx)
+	if err != nil || len(rows) != 1 || rows[0].OwnerEmail != "arel@x.test" {
+		t.Fatalf("list: %+v %v", rows, err)
+	}
+	if _, err := f.svc.UpdateDevice(ctx, arel, uuid.New(), in); !errors.Is(err, compliance.ErrNotFound) {
+		t.Fatalf("unknown device: %v", err)
+	}
+	if err := f.svc.DeleteDevice(ctx, arel, row.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.DeleteDevice(ctx, arel, row.ID); !errors.Is(err, compliance.ErrNotFound) {
+		t.Fatalf("second delete: %v", err)
 	}
 }

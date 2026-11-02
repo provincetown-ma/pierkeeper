@@ -25,6 +25,7 @@ var adminNavigationLinks = map[string]bool{
 	"/admin/inventory": true, "/admin/vessel-types": true, "/admin/profile-fields": true,
 	"/admin/municipalities": true, "/admin/platform/people": true,
 	"/admin/compliance": true, "/admin/compliance/program": true, "/admin/compliance/evidence": true,
+	"/admin/compliance/providers": true, "/admin/compliance/devices": true,
 }
 
 func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error) {

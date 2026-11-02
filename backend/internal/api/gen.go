@@ -3329,6 +3329,41 @@ type ClientErrorReport struct {
 	UserAgent *string `json:"userAgent,omitempty"`
 }
 
+// ComplianceDevice defines model for ComplianceDevice.
+type ComplianceDevice struct {
+	AutomaticUpdates  bool                `json:"automaticUpdates"`
+	CheckedOn         string              `json:"checkedOn"`
+	DiskEncrypted     bool                `json:"diskEncrypted"`
+	FirewallOn        bool                `json:"firewallOn"`
+	Id                openapi_types.UUID  `json:"id"`
+	MalwareProtection bool                `json:"malwareProtection"`
+	Name              string              `json:"name"`
+	NextCheckOn       string              `json:"nextCheckOn"`
+	Notes             string              `json:"notes"`
+	OperatingSystem   string              `json:"operatingSystem"`
+	OwnerEmail        string              `json:"ownerEmail"`
+	OwnerId           *openapi_types.UUID `json:"ownerId,omitempty"`
+	OwnerName         string              `json:"ownerName"`
+}
+
+// ComplianceDeviceInput defines model for ComplianceDeviceInput.
+type ComplianceDeviceInput struct {
+	AutomaticUpdates bool `json:"automaticUpdates"`
+
+	// CheckedOn YYYY-MM-DD
+	CheckedOn         string `json:"checkedOn"`
+	DiskEncrypted     bool   `json:"diskEncrypted"`
+	FirewallOn        bool   `json:"firewallOn"`
+	MalwareProtection bool   `json:"malwareProtection"`
+	Name              string `json:"name"`
+
+	// NextCheckOn YYYY-MM-DD
+	NextCheckOn     string             `json:"nextCheckOn"`
+	Notes           *string            `json:"notes,omitempty"`
+	OperatingSystem *string            `json:"operatingSystem,omitempty"`
+	OwnerId         openapi_types.UUID `json:"ownerId"`
+}
+
 // ComplianceEvidence defines model for ComplianceEvidence.
 type ComplianceEvidence struct {
 	Filename        string             `json:"filename"`
@@ -3365,6 +3400,14 @@ type ComplianceItemArea string
 // ComplianceItemState defines model for ComplianceItem.State.
 type ComplianceItemState string
 
+// ComplianceLink defines model for ComplianceLink.
+type ComplianceLink struct {
+	Label string `json:"label"`
+
+	// Url A full https:// address.
+	Url string `json:"url"`
+}
+
 // ComplianceOverview defines model for ComplianceOverview.
 type ComplianceOverview struct {
 	Items []ComplianceItem `json:"items"`
@@ -3384,6 +3427,46 @@ type ComplianceProgram struct {
 	ReviewQuestions []ComplianceReviewQuestion `json:"reviewQuestions"`
 	Reviews         []ComplianceReview         `json:"reviews"`
 	SuperUsers      []PersonRef                `json:"superUsers"`
+}
+
+// ComplianceProvider defines model for ComplianceProvider.
+type ComplianceProvider struct {
+	Actions        string             `json:"actions"`
+	Certifications string             `json:"certifications"`
+	DataShared     string             `json:"dataShared"`
+	Id             openapi_types.UUID `json:"id"`
+	IncidentTerms  string             `json:"incidentTerms"`
+	Links          []ComplianceLink   `json:"links"`
+	Name           string             `json:"name"`
+	NextReviewOn   *string            `json:"nextReviewOn,omitempty"`
+	Purpose        string             `json:"purpose"`
+	ReviewedOn     *string            `json:"reviewedOn,omitempty"`
+	TermsAccepted  bool               `json:"termsAccepted"`
+	TermsNotes     string             `json:"termsNotes"`
+}
+
+// ComplianceProviderInput defines model for ComplianceProviderInput.
+type ComplianceProviderInput struct {
+	// Actions The open actions; empty when there is none.
+	Actions        *string          `json:"actions,omitempty"`
+	Certifications *string          `json:"certifications,omitempty"`
+	DataShared     *string          `json:"dataShared,omitempty"`
+	IncidentTerms  *string          `json:"incidentTerms,omitempty"`
+	Links          []ComplianceLink `json:"links"`
+
+	// Name Ignored on update: the name does not change.
+	Name string `json:"name"`
+
+	// NextReviewOn YYYY-MM-DD
+	NextReviewOn *string `json:"nextReviewOn,omitempty"`
+	Purpose      *string `json:"purpose,omitempty"`
+
+	// ReviewedOn YYYY-MM-DD
+	ReviewedOn *string `json:"reviewedOn,omitempty"`
+
+	// TermsAccepted The provider's security terms are in place (signed or part of the terms).
+	TermsAccepted bool    `json:"termsAccepted"`
+	TermsNotes    *string `json:"termsNotes,omitempty"`
 }
 
 // ComplianceReview defines model for ComplianceReview.
@@ -6488,11 +6571,23 @@ type WaitlistApplicationJSONRequestBody = TransitionRequest
 // RecordChargePaymentJSONRequestBody defines body for RecordChargePayment for application/json ContentType.
 type RecordChargePaymentJSONRequestBody RecordChargePaymentJSONBody
 
+// AddComplianceDeviceJSONRequestBody defines body for AddComplianceDevice for application/json ContentType.
+type AddComplianceDeviceJSONRequestBody = ComplianceDeviceInput
+
+// UpdateComplianceDeviceJSONRequestBody defines body for UpdateComplianceDevice for application/json ContentType.
+type UpdateComplianceDeviceJSONRequestBody = ComplianceDeviceInput
+
 // AddComplianceEvidenceMultipartRequestBody defines body for AddComplianceEvidence for multipart/form-data ContentType.
 type AddComplianceEvidenceMultipartRequestBody AddComplianceEvidenceMultipartBody
 
 // UpdateComplianceProgramJSONRequestBody defines body for UpdateComplianceProgram for application/json ContentType.
 type UpdateComplianceProgramJSONRequestBody = UpdateComplianceProgramRequest
+
+// AddComplianceProviderJSONRequestBody defines body for AddComplianceProvider for application/json ContentType.
+type AddComplianceProviderJSONRequestBody = ComplianceProviderInput
+
+// UpdateComplianceProviderJSONRequestBody defines body for UpdateComplianceProvider for application/json ContentType.
+type UpdateComplianceProviderJSONRequestBody = ComplianceProviderInput
 
 // RecordComplianceReviewJSONRequestBody defines body for RecordComplianceReview for application/json ContentType.
 type RecordComplianceReviewJSONRequestBody = RecordComplianceReviewRequest
@@ -6817,6 +6912,18 @@ type ServerInterface interface {
 	// VoidCharge Void an owed charge (admin)
 	// (POST /admin/charges/{id}/void)
 	VoidCharge(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListComplianceDevices The computers that can reach personal information, and their checks (super-admin only)
+	// (GET /admin/compliance/devices)
+	ListComplianceDevices(w http.ResponseWriter, r *http.Request)
+	// AddComplianceDevice Record a computer and its check (super-admin only)
+	// (POST /admin/compliance/devices)
+	AddComplianceDevice(w http.ResponseWriter, r *http.Request)
+	// DeleteComplianceDevice Remove a computer that no longer reaches personal information (super-admin only)
+	// (DELETE /admin/compliance/devices/{id})
+	DeleteComplianceDevice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UpdateComplianceDevice Save a new check of a computer (super-admin only)
+	// (PUT /admin/compliance/devices/{id})
+	UpdateComplianceDevice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListComplianceEvidence The evidence register (super-admin only)
 	// (GET /admin/compliance/evidence)
 	ListComplianceEvidence(w http.ResponseWriter, r *http.Request)
@@ -6838,6 +6945,15 @@ type ServerInterface interface {
 	// UpdateComplianceProgram Save the legal entity, the responsible person, the backup and the dates (super-admin only)
 	// (PUT /admin/compliance/program)
 	UpdateComplianceProgram(w http.ResponseWriter, r *http.Request)
+	// ListComplianceProviders The providers that receive personal information (super-admin only)
+	// (GET /admin/compliance/providers)
+	ListComplianceProviders(w http.ResponseWriter, r *http.Request)
+	// AddComplianceProvider Add a provider (super-admin only)
+	// (POST /admin/compliance/providers)
+	AddComplianceProvider(w http.ResponseWriter, r *http.Request)
+	// UpdateComplianceProvider Save a provider; the name does not change (super-admin only)
+	// (PUT /admin/compliance/providers/{id})
+	UpdateComplianceProvider(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// RecordComplianceReview Record a program review and set the next review date (super-admin only)
 	// (POST /admin/compliance/reviews)
 	RecordComplianceReview(w http.ResponseWriter, r *http.Request)
@@ -7626,6 +7742,30 @@ func (_ Unimplemented) VoidCharge(w http.ResponseWriter, r *http.Request, id ope
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListComplianceDevices The computers that can reach personal information, and their checks (super-admin only)
+// (GET /admin/compliance/devices)
+func (_ Unimplemented) ListComplianceDevices(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddComplianceDevice Record a computer and its check (super-admin only)
+// (POST /admin/compliance/devices)
+func (_ Unimplemented) AddComplianceDevice(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DeleteComplianceDevice Remove a computer that no longer reaches personal information (super-admin only)
+// (DELETE /admin/compliance/devices/{id})
+func (_ Unimplemented) DeleteComplianceDevice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateComplianceDevice Save a new check of a computer (super-admin only)
+// (PUT /admin/compliance/devices/{id})
+func (_ Unimplemented) UpdateComplianceDevice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ListComplianceEvidence The evidence register (super-admin only)
 // (GET /admin/compliance/evidence)
 func (_ Unimplemented) ListComplianceEvidence(w http.ResponseWriter, r *http.Request) {
@@ -7665,6 +7805,24 @@ func (_ Unimplemented) GetComplianceProgram(w http.ResponseWriter, r *http.Reque
 // UpdateComplianceProgram Save the legal entity, the responsible person, the backup and the dates (super-admin only)
 // (PUT /admin/compliance/program)
 func (_ Unimplemented) UpdateComplianceProgram(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListComplianceProviders The providers that receive personal information (super-admin only)
+// (GET /admin/compliance/providers)
+func (_ Unimplemented) ListComplianceProviders(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddComplianceProvider Add a provider (super-admin only)
+// (POST /admin/compliance/providers)
+func (_ Unimplemented) AddComplianceProvider(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateComplianceProvider Save a provider; the name does not change (super-admin only)
+// (PUT /admin/compliance/providers/{id})
+func (_ Unimplemented) UpdateComplianceProvider(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9764,6 +9922,86 @@ func (siw *ServerInterfaceWrapper) VoidCharge(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListComplianceDevices operation middleware
+func (siw *ServerInterfaceWrapper) ListComplianceDevices(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListComplianceDevices(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddComplianceDevice operation middleware
+func (siw *ServerInterfaceWrapper) AddComplianceDevice(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddComplianceDevice(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteComplianceDevice operation middleware
+func (siw *ServerInterfaceWrapper) DeleteComplianceDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteComplianceDevice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateComplianceDevice operation middleware
+func (siw *ServerInterfaceWrapper) UpdateComplianceDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateComplianceDevice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListComplianceEvidence operation middleware
 func (siw *ServerInterfaceWrapper) ListComplianceEvidence(w http.ResponseWriter, r *http.Request) {
 
@@ -9877,6 +10115,60 @@ func (siw *ServerInterfaceWrapper) UpdateComplianceProgram(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateComplianceProgram(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListComplianceProviders operation middleware
+func (siw *ServerInterfaceWrapper) ListComplianceProviders(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListComplianceProviders(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddComplianceProvider operation middleware
+func (siw *ServerInterfaceWrapper) AddComplianceProvider(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddComplianceProvider(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateComplianceProvider operation middleware
+func (siw *ServerInterfaceWrapper) UpdateComplianceProvider(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateComplianceProvider(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15067,6 +15359,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/compliance/reviews", wrapper.RecordComplianceReview)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/providers", wrapper.ListComplianceProviders)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/compliance/providers", wrapper.AddComplianceProvider)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/compliance/providers/{id}", wrapper.UpdateComplianceProvider)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/devices", wrapper.ListComplianceDevices)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/compliance/devices", wrapper.AddComplianceDevice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/compliance/devices/{id}", wrapper.DeleteComplianceDevice)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/compliance/devices/{id}", wrapper.UpdateComplianceDevice)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/compliance/evidence", wrapper.ListComplianceEvidence)
 	})
 	r.Group(func(r chi.Router) {
@@ -16641,6 +16954,196 @@ func (response VoidCharge409Response) VisitVoidChargeResponse(w http.ResponseWri
 	return nil
 }
 
+type ListComplianceDevicesRequestObject struct {
+}
+
+type ListComplianceDevicesResponseObject interface {
+	VisitListComplianceDevicesResponse(w http.ResponseWriter) error
+}
+
+type ListComplianceDevices200JSONResponse []ComplianceDevice
+
+func (response ListComplianceDevices200JSONResponse) VisitListComplianceDevicesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComplianceDevices401Response struct {
+}
+
+func (response ListComplianceDevices401Response) VisitListComplianceDevicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListComplianceDevices403Response struct {
+}
+
+func (response ListComplianceDevices403Response) VisitListComplianceDevicesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AddComplianceDeviceRequestObject struct {
+	Body *AddComplianceDeviceJSONRequestBody
+}
+
+type AddComplianceDeviceResponseObject interface {
+	VisitAddComplianceDeviceResponse(w http.ResponseWriter) error
+}
+
+type AddComplianceDevice200JSONResponse ComplianceDevice
+
+func (response AddComplianceDevice200JSONResponse) VisitAddComplianceDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComplianceDevice400JSONResponse ErrorResponse
+
+func (response AddComplianceDevice400JSONResponse) VisitAddComplianceDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComplianceDevice401Response struct {
+}
+
+func (response AddComplianceDevice401Response) VisitAddComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddComplianceDevice403Response struct {
+}
+
+func (response AddComplianceDevice403Response) VisitAddComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteComplianceDeviceRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type DeleteComplianceDeviceResponseObject interface {
+	VisitDeleteComplianceDeviceResponse(w http.ResponseWriter) error
+}
+
+type DeleteComplianceDevice204Response struct {
+}
+
+func (response DeleteComplianceDevice204Response) VisitDeleteComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteComplianceDevice401Response struct {
+}
+
+func (response DeleteComplianceDevice401Response) VisitDeleteComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DeleteComplianceDevice403Response struct {
+}
+
+func (response DeleteComplianceDevice403Response) VisitDeleteComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DeleteComplianceDevice404Response struct {
+}
+
+func (response DeleteComplianceDevice404Response) VisitDeleteComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UpdateComplianceDeviceRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateComplianceDeviceJSONRequestBody
+}
+
+type UpdateComplianceDeviceResponseObject interface {
+	VisitUpdateComplianceDeviceResponse(w http.ResponseWriter) error
+}
+
+type UpdateComplianceDevice200JSONResponse ComplianceDevice
+
+func (response UpdateComplianceDevice200JSONResponse) VisitUpdateComplianceDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceDevice400JSONResponse ErrorResponse
+
+func (response UpdateComplianceDevice400JSONResponse) VisitUpdateComplianceDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceDevice401Response struct {
+}
+
+func (response UpdateComplianceDevice401Response) VisitUpdateComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateComplianceDevice403Response struct {
+}
+
+func (response UpdateComplianceDevice403Response) VisitUpdateComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateComplianceDevice404Response struct {
+}
+
+func (response UpdateComplianceDevice404Response) VisitUpdateComplianceDeviceResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListComplianceEvidenceRequestObject struct {
 }
 
@@ -16953,6 +17456,170 @@ type UpdateComplianceProgram403Response struct {
 
 func (response UpdateComplianceProgram403Response) VisitUpdateComplianceProgramResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type ListComplianceProvidersRequestObject struct {
+}
+
+type ListComplianceProvidersResponseObject interface {
+	VisitListComplianceProvidersResponse(w http.ResponseWriter) error
+}
+
+type ListComplianceProviders200JSONResponse []ComplianceProvider
+
+func (response ListComplianceProviders200JSONResponse) VisitListComplianceProvidersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListComplianceProviders401Response struct {
+}
+
+func (response ListComplianceProviders401Response) VisitListComplianceProvidersResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListComplianceProviders403Response struct {
+}
+
+func (response ListComplianceProviders403Response) VisitListComplianceProvidersResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AddComplianceProviderRequestObject struct {
+	Body *AddComplianceProviderJSONRequestBody
+}
+
+type AddComplianceProviderResponseObject interface {
+	VisitAddComplianceProviderResponse(w http.ResponseWriter) error
+}
+
+type AddComplianceProvider200JSONResponse ComplianceProvider
+
+func (response AddComplianceProvider200JSONResponse) VisitAddComplianceProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComplianceProvider400JSONResponse ErrorResponse
+
+func (response AddComplianceProvider400JSONResponse) VisitAddComplianceProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddComplianceProvider401Response struct {
+}
+
+func (response AddComplianceProvider401Response) VisitAddComplianceProviderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddComplianceProvider403Response struct {
+}
+
+func (response AddComplianceProvider403Response) VisitAddComplianceProviderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AddComplianceProvider409JSONResponse ErrorResponse
+
+func (response AddComplianceProvider409JSONResponse) VisitAddComplianceProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceProviderRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *UpdateComplianceProviderJSONRequestBody
+}
+
+type UpdateComplianceProviderResponseObject interface {
+	VisitUpdateComplianceProviderResponse(w http.ResponseWriter) error
+}
+
+type UpdateComplianceProvider200JSONResponse ComplianceProvider
+
+func (response UpdateComplianceProvider200JSONResponse) VisitUpdateComplianceProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceProvider400JSONResponse ErrorResponse
+
+func (response UpdateComplianceProvider400JSONResponse) VisitUpdateComplianceProviderResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateComplianceProvider401Response struct {
+}
+
+func (response UpdateComplianceProvider401Response) VisitUpdateComplianceProviderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateComplianceProvider403Response struct {
+}
+
+func (response UpdateComplianceProvider403Response) VisitUpdateComplianceProviderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateComplianceProvider404Response struct {
+}
+
+func (response UpdateComplianceProvider404Response) VisitUpdateComplianceProviderResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -26787,6 +27454,18 @@ type StrictServerInterface interface {
 	// VoidCharge Void an owed charge (admin)
 	// (POST /admin/charges/{id}/void)
 	VoidCharge(ctx context.Context, request VoidChargeRequestObject) (VoidChargeResponseObject, error)
+	// ListComplianceDevices The computers that can reach personal information, and their checks (super-admin only)
+	// (GET /admin/compliance/devices)
+	ListComplianceDevices(ctx context.Context, request ListComplianceDevicesRequestObject) (ListComplianceDevicesResponseObject, error)
+	// AddComplianceDevice Record a computer and its check (super-admin only)
+	// (POST /admin/compliance/devices)
+	AddComplianceDevice(ctx context.Context, request AddComplianceDeviceRequestObject) (AddComplianceDeviceResponseObject, error)
+	// DeleteComplianceDevice Remove a computer that no longer reaches personal information (super-admin only)
+	// (DELETE /admin/compliance/devices/{id})
+	DeleteComplianceDevice(ctx context.Context, request DeleteComplianceDeviceRequestObject) (DeleteComplianceDeviceResponseObject, error)
+	// UpdateComplianceDevice Save a new check of a computer (super-admin only)
+	// (PUT /admin/compliance/devices/{id})
+	UpdateComplianceDevice(ctx context.Context, request UpdateComplianceDeviceRequestObject) (UpdateComplianceDeviceResponseObject, error)
 	// ListComplianceEvidence The evidence register (super-admin only)
 	// (GET /admin/compliance/evidence)
 	ListComplianceEvidence(ctx context.Context, request ListComplianceEvidenceRequestObject) (ListComplianceEvidenceResponseObject, error)
@@ -26808,6 +27487,15 @@ type StrictServerInterface interface {
 	// UpdateComplianceProgram Save the legal entity, the responsible person, the backup and the dates (super-admin only)
 	// (PUT /admin/compliance/program)
 	UpdateComplianceProgram(ctx context.Context, request UpdateComplianceProgramRequestObject) (UpdateComplianceProgramResponseObject, error)
+	// ListComplianceProviders The providers that receive personal information (super-admin only)
+	// (GET /admin/compliance/providers)
+	ListComplianceProviders(ctx context.Context, request ListComplianceProvidersRequestObject) (ListComplianceProvidersResponseObject, error)
+	// AddComplianceProvider Add a provider (super-admin only)
+	// (POST /admin/compliance/providers)
+	AddComplianceProvider(ctx context.Context, request AddComplianceProviderRequestObject) (AddComplianceProviderResponseObject, error)
+	// UpdateComplianceProvider Save a provider; the name does not change (super-admin only)
+	// (PUT /admin/compliance/providers/{id})
+	UpdateComplianceProvider(ctx context.Context, request UpdateComplianceProviderRequestObject) (UpdateComplianceProviderResponseObject, error)
 	// RecordComplianceReview Record a program review and set the next review date (super-admin only)
 	// (POST /admin/compliance/reviews)
 	RecordComplianceReview(ctx context.Context, request RecordComplianceReviewRequestObject) (RecordComplianceReviewResponseObject, error)
@@ -28154,6 +28842,120 @@ func (sh *strictHandler) VoidCharge(w http.ResponseWriter, r *http.Request, id o
 	}
 }
 
+// ListComplianceDevices operation middleware
+func (sh *strictHandler) ListComplianceDevices(w http.ResponseWriter, r *http.Request) {
+	var request ListComplianceDevicesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListComplianceDevices(ctx, request.(ListComplianceDevicesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListComplianceDevices")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListComplianceDevicesResponseObject); ok {
+		if err := validResponse.VisitListComplianceDevicesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddComplianceDevice operation middleware
+func (sh *strictHandler) AddComplianceDevice(w http.ResponseWriter, r *http.Request) {
+	var request AddComplianceDeviceRequestObject
+
+	var body AddComplianceDeviceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddComplianceDevice(ctx, request.(AddComplianceDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddComplianceDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddComplianceDeviceResponseObject); ok {
+		if err := validResponse.VisitAddComplianceDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteComplianceDevice operation middleware
+func (sh *strictHandler) DeleteComplianceDevice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request DeleteComplianceDeviceRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteComplianceDevice(ctx, request.(DeleteComplianceDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteComplianceDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteComplianceDeviceResponseObject); ok {
+		if err := validResponse.VisitDeleteComplianceDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateComplianceDevice operation middleware
+func (sh *strictHandler) UpdateComplianceDevice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateComplianceDeviceRequestObject
+
+	request.Id = id
+
+	var body UpdateComplianceDeviceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateComplianceDevice(ctx, request.(UpdateComplianceDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateComplianceDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateComplianceDeviceResponseObject); ok {
+		if err := validResponse.VisitUpdateComplianceDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListComplianceEvidence operation middleware
 func (sh *strictHandler) ListComplianceEvidence(w http.ResponseWriter, r *http.Request) {
 	var request ListComplianceEvidenceRequestObject
@@ -28333,6 +29135,94 @@ func (sh *strictHandler) UpdateComplianceProgram(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateComplianceProgramResponseObject); ok {
 		if err := validResponse.VisitUpdateComplianceProgramResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListComplianceProviders operation middleware
+func (sh *strictHandler) ListComplianceProviders(w http.ResponseWriter, r *http.Request) {
+	var request ListComplianceProvidersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListComplianceProviders(ctx, request.(ListComplianceProvidersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListComplianceProviders")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListComplianceProvidersResponseObject); ok {
+		if err := validResponse.VisitListComplianceProvidersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddComplianceProvider operation middleware
+func (sh *strictHandler) AddComplianceProvider(w http.ResponseWriter, r *http.Request) {
+	var request AddComplianceProviderRequestObject
+
+	var body AddComplianceProviderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddComplianceProvider(ctx, request.(AddComplianceProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddComplianceProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddComplianceProviderResponseObject); ok {
+		if err := validResponse.VisitAddComplianceProviderResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateComplianceProvider operation middleware
+func (sh *strictHandler) UpdateComplianceProvider(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UpdateComplianceProviderRequestObject
+
+	request.Id = id
+
+	var body UpdateComplianceProviderJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateComplianceProvider(ctx, request.(UpdateComplianceProviderRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateComplianceProvider")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateComplianceProviderResponseObject); ok {
+		if err := validResponse.VisitUpdateComplianceProviderResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

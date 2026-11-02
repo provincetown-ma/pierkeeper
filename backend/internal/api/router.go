@@ -365,6 +365,13 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 				r.Get("/admin/compliance/program", si.GetComplianceProgram)
 				r.Put("/admin/compliance/program", si.UpdateComplianceProgram)
 				r.Post("/admin/compliance/reviews", si.RecordComplianceReview)
+				r.Get("/admin/compliance/providers", si.ListComplianceProviders)
+				r.Post("/admin/compliance/providers", si.AddComplianceProvider)
+				r.Put("/admin/compliance/providers/{id}", si.UpdateComplianceProvider)
+				r.Get("/admin/compliance/devices", si.ListComplianceDevices)
+				r.Post("/admin/compliance/devices", si.AddComplianceDevice)
+				r.Put("/admin/compliance/devices/{id}", si.UpdateComplianceDevice)
+				r.Delete("/admin/compliance/devices/{id}", si.DeleteComplianceDevice)
 				r.Get("/admin/compliance/evidence", si.ListComplianceEvidence)
 				r.Post("/admin/compliance/evidence", server.handleAddComplianceEvidence) // multipart
 				r.Delete("/admin/compliance/evidence/{id}", si.DeleteComplianceEvidence)

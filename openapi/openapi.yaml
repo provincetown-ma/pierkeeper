@@ -623,6 +623,90 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+  /admin/compliance/providers:
+    get:
+      operationId: listComplianceProviders
+      summary: The providers that receive personal information (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ComplianceProvider" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: addComplianceProvider
+      summary: Add a provider (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceProviderInput" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceProvider" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "409": { description: a provider with this name exists, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/compliance/providers/{id}:
+    put:
+      operationId: updateComplianceProvider
+      summary: Save a provider; the name does not change (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceProviderInput" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceProvider" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/compliance/devices:
+    get:
+      operationId: listComplianceDevices
+      summary: The computers that can reach personal information, and their checks (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ComplianceDevice" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: addComplianceDevice
+      summary: Record a computer and its check (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceDeviceInput" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceDevice" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/compliance/devices/{id}:
+    put:
+      operationId: updateComplianceDevice
+      summary: Save a new check of a computer (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ComplianceDeviceInput" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceDevice" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+    delete:
+      operationId: deleteComplianceDevice
+      summary: Remove a computer that no longer reaches personal information (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/compliance/evidence:
     get:
       operationId: listComplianceEvidence
@@ -4134,6 +4218,74 @@ components:
         answers: { type: object, additionalProperties: { type: boolean } }
         notes: { type: string, maxLength: 5000 }
         nextReviewOn: { type: string, description: "YYYY-MM-DD" }
+    ComplianceLink:
+      type: object
+      required: [label, url]
+      properties:
+        label: { type: string, maxLength: 60 }
+        url: { type: string, description: "A full https:// address." }
+    ComplianceProviderInput:
+      type: object
+      required: [name, termsAccepted, links]
+      properties:
+        name: { type: string, maxLength: 100, description: "Ignored on update: the name does not change." }
+        purpose: { type: string }
+        dataShared: { type: string }
+        certifications: { type: string }
+        termsAccepted: { type: boolean, description: "The provider's security terms are in place (signed or part of the terms)." }
+        termsNotes: { type: string }
+        incidentTerms: { type: string }
+        actions: { type: string, description: "The open actions; empty when there is none." }
+        links: { type: array, items: { $ref: "#/components/schemas/ComplianceLink" } }
+        reviewedOn: { type: string, description: "YYYY-MM-DD" }
+        nextReviewOn: { type: string, description: "YYYY-MM-DD" }
+    ComplianceProvider:
+      type: object
+      required: [id, name, purpose, dataShared, certifications, termsAccepted, termsNotes, incidentTerms, actions, links]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        purpose: { type: string }
+        dataShared: { type: string }
+        certifications: { type: string }
+        termsAccepted: { type: boolean }
+        termsNotes: { type: string }
+        incidentTerms: { type: string }
+        actions: { type: string }
+        links: { type: array, items: { $ref: "#/components/schemas/ComplianceLink" } }
+        reviewedOn: { type: string }
+        nextReviewOn: { type: string }
+    ComplianceDeviceInput:
+      type: object
+      required: [ownerId, name, diskEncrypted, automaticUpdates, firewallOn, malwareProtection, checkedOn, nextCheckOn]
+      properties:
+        ownerId: { type: string, format: uuid }
+        name: { type: string, maxLength: 100 }
+        operatingSystem: { type: string, maxLength: 100 }
+        diskEncrypted: { type: boolean }
+        automaticUpdates: { type: boolean }
+        firewallOn: { type: boolean }
+        malwareProtection: { type: boolean }
+        notes: { type: string }
+        checkedOn: { type: string, description: "YYYY-MM-DD" }
+        nextCheckOn: { type: string, description: "YYYY-MM-DD" }
+    ComplianceDevice:
+      type: object
+      required: [id, name, operatingSystem, diskEncrypted, automaticUpdates, firewallOn, malwareProtection, notes, checkedOn, nextCheckOn, ownerName, ownerEmail]
+      properties:
+        id: { type: string, format: uuid }
+        ownerId: { type: string, format: uuid }
+        ownerName: { type: string }
+        ownerEmail: { type: string }
+        name: { type: string }
+        operatingSystem: { type: string }
+        diskEncrypted: { type: boolean }
+        automaticUpdates: { type: boolean }
+        firewallOn: { type: boolean }
+        malwareProtection: { type: boolean }
+        notes: { type: string }
+        checkedOn: { type: string }
+        nextCheckOn: { type: string }
     ComplianceEvidence:
       type: object
       required: [id, requirement, title, notes, recordedOn, recordedByEmail, hasFile, filename, sizeBytes]

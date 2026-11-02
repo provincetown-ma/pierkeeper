@@ -74,3 +74,55 @@ func TestComplianceMigration(t *testing.T) {
 		t.Fatalf("0101 up again: %v", err)
 	}
 }
+
+// TestComplianceRecordsMigration applies 0102: the five providers, Arel's Mac and the access
+// record; the down removes them again.
+func TestComplianceRecordsMigration(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	m, closeM := depthMigrator(t, superDSN)
+	defer closeM()
+	if err := m.Migrate(101); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 101: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(ctx, `INSERT INTO identities (email, status, is_platform_admin) VALUES ('arelenglish@gmail.com','active',true)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Migrate(102); err != nil {
+		t.Fatalf("0102 up: %v", err)
+	}
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(`SELECT count(*) FROM compliance_providers`); n != 5 {
+		t.Fatalf("providers: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM compliance_providers WHERE terms_state='action_needed' AND name IN ('Railway','GitHub')`); n != 2 {
+		t.Fatalf("Railway and GitHub need action: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM compliance_devices d JOIN identities i ON i.id=d.owner_identity_id WHERE i.email='arelenglish@gmail.com' AND NOT d.firewall_on AND d.disk_encrypted`); n != 1 {
+		t.Fatalf("Arel's Mac: %d", n)
+	}
+	if n := count(`SELECT count(*) FROM compliance_evidence WHERE requirement='17.04(2)' AND notes LIKE '%sethwebster%removed%'`); n != 1 {
+		t.Fatalf("access record: %d", n)
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("0102 down: %v", err)
+	}
+	if n := count(`SELECT (SELECT count(*) FROM compliance_providers) + (SELECT count(*) FROM compliance_devices) + (SELECT count(*) FROM compliance_evidence)`); n != 0 {
+		t.Fatalf("down left %d rows", n)
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("0102 up again: %v", err)
+	}
+}

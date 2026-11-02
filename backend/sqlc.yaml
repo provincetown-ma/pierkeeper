@@ -102,6 +102,7 @@ sql:
       - "migrations/0099_vessel_photo_drafts.up.sql"
       - "migrations/0100_test_login_handoff.up.sql"
       - "migrations/0101_compliance.up.sql"
+      - "migrations/0102_compliance_records.up.sql"
     queries: "queries"
     gen:
       go:

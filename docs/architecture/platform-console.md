@@ -53,7 +53,13 @@ creation (`internal/platform`).
   `compliance/status.go` gives each requirement OK, due soon, late or not done), Program
   (the legal entity, the two people, adoption, the yearly review with its checklist),
   Evidence (the register; files in the bucket under `compliance/`, at most 25 MB, PDF,
-  PNG, JPEG or text, sniffed). Reminders: a daily job in `cmd/server/main.go`
+  PNG, JPEG or text, sniffed), Providers (each provider's purpose, data, certifications,
+  security terms, incident terms, open actions and https links; a save is a review, and the
+  next one is due within a year; the name does not change), Devices (each computer that can
+  reach personal information: owner (an active super user), disk encryption, automatic
+  updates, firewall, malware protection; a failed check is an open action on the
+  Overview). Migration 0102 adds the providers reviewed on November 2, 2026, the check of
+  Arel's Mac, and the record of who can reach production data. Reminders: a daily job in `cmd/server/main.go`
   (`SendReminders`) emails every active super user when an item is 30 days from due, due,
   each week while late, or each week while not done. `compliance_reminders_sent` keeps each
   stage to one email; a failed send is unmarked and retried the next day.

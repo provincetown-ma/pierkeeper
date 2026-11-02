@@ -267,7 +267,11 @@ func TestComplianceRefusalsE2E(t *testing.T) {
 	decode(t, noFile, &ev)
 	var list []struct{ Id, Title string }
 	decode(t, ops.get("/api/v1/admin/compliance/evidence"), &list)
-	if len(list) != 1 || list[0].Title != "Railway DPA signed" || ev.NextReviewOn != "2027-01-01" {
+	listed := false
+	for _, it := range list {
+		listed = listed || (it.Id == ev.Id && it.Title == "Railway DPA signed")
+	}
+	if !listed || ev.HasFile || ev.NextReviewOn != "2027-01-01" {
 		t.Fatalf("list: %+v %+v", list, ev)
 	}
 	status("file of an entry with none", ops.get("/api/v1/admin/compliance/evidence/"+ev.Id+"/file"), 404, "")
@@ -282,4 +286,124 @@ func TestComplianceRefusalsE2E(t *testing.T) {
 	status("admin adds evidence", uploadTo(boss, "/api/v1/admin/compliance/evidence", "application/pdf", "a.pdf", []byte("%PDF-1.4"),
 		map[string]string{"requirement": "17.04(5)", "title": "x", "recordedOn": "2026-01-01"}), 403, "")
 	status("admin opens a file", boss.get("/api/v1/admin/compliance/evidence/"+ev.Id+"/file"), 403, "")
+}
+
+// TestComplianceProvidersDevicesE2E covers step 2 over HTTP (AC 10, AC 11).
+func TestComplianceProvidersDevicesE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var opsID string
+	if err := e.superPool.QueryRow(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active') RETURNING id::text`, hash).Scan(&opsID); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.anon(t, "harbor.app")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("login: %d", r.StatusCode)
+	}
+	ny, _ := time.LoadLocation("America/New_York")
+	today := time.Now().In(ny).Format("2006-01-02")
+	nextYear := time.Now().In(ny).AddDate(1, 0, 0).Format("2006-01-02")
+	expect := func(name string, r *http.Response, want int, field string) {
+		t.Helper()
+		defer r.Body.Close()
+		if r.StatusCode != want {
+			t.Fatalf("%s: %d, want %d", name, r.StatusCode, want)
+		}
+		if field != "" {
+			var b struct{ Field string }
+			decode(t, r, &b)
+			if b.Field != field {
+				t.Fatalf("%s: field %q, want %q", name, b.Field, field)
+			}
+		}
+	}
+
+	// Providers.
+	var prov struct {
+		Id            string
+		Name          string
+		TermsAccepted bool
+		Links         []struct{ Label, Url string }
+		NextReviewOn  string
+	}
+	decode(t, ops.post("/api/v1/admin/compliance/providers", obj("name", "Acme Mail", "termsAccepted", false, "actions", "Request the Deft SOC 2.",
+		"links", []any{obj("label", "DPA", "url", "https://postmarkapp.com/dpa")}, "reviewedOn", today, "nextReviewOn", nextYear)), &prov)
+	if prov.Name != "Acme Mail" || prov.TermsAccepted || len(prov.Links) != 1 || prov.NextReviewOn != nextYear {
+		t.Fatalf("add provider: %+v", prov)
+	}
+	expect("duplicate", ops.post("/api/v1/admin/compliance/providers", obj("name", "Acme Mail", "termsAccepted", true, "links", []any{})), 409, "")
+	expect("bad link", ops.post("/api/v1/admin/compliance/providers", obj("name", "X", "termsAccepted", true, "links", []any{obj("label", "a", "url", "ftp://x")})), 400, "links")
+	expect("bad date", ops.post("/api/v1/admin/compliance/providers", obj("name", "X", "termsAccepted", true, "links", []any{}, "reviewedOn", "x")), 400, "reviewedOn")
+	decode(t, ops.put("/api/v1/admin/compliance/providers/"+prov.Id, obj("name", "ignored", "termsAccepted", true, "links", []any{},
+		"reviewedOn", today, "nextReviewOn", nextYear)), &prov)
+	if prov.Name != "Acme Mail" || !prov.TermsAccepted {
+		t.Fatalf("update provider: %+v", prov)
+	}
+	expect("update bad date", ops.put("/api/v1/admin/compliance/providers/"+prov.Id, obj("name", "x", "termsAccepted", true, "links", []any{}, "nextReviewOn", "x")), 400, "nextReviewOn")
+	expect("update unknown", ops.put("/api/v1/admin/compliance/providers/"+uuid.NewString(), obj("name", "x", "termsAccepted", true, "links", []any{})), 404, "")
+	var providers []struct{ Name string }
+	decode(t, ops.get("/api/v1/admin/compliance/providers"), &providers)
+	// Migration 0102's five providers, and Acme Mail.
+	if len(providers) != 6 {
+		t.Fatalf("providers: %+v", providers)
+	}
+
+	// Devices.
+	var dev struct {
+		Id, Name, OwnerName, NextCheckOn string
+		FirewallOn                       bool
+	}
+	device := func(firewall bool) map[string]any {
+		return obj("ownerId", opsID, "name", "Olive's laptop", "operatingSystem", "macOS", "diskEncrypted", true, "automaticUpdates", true,
+			"firewallOn", firewall, "malwareProtection", true, "checkedOn", today, "nextCheckOn", nextYear)
+	}
+	decode(t, ops.post("/api/v1/admin/compliance/devices", device(false)), &dev)
+	if dev.Name != "Olive's laptop" || dev.OwnerName != "Olive Ops" || dev.FirewallOn {
+		t.Fatalf("add device: %+v", dev)
+	}
+	var overview struct{ Items []struct{ Key, State, Action string } }
+	decode(t, ops.get("/api/v1/admin/compliance/overview"), &overview)
+	found := false
+	for _, it := range overview.Items {
+		if it.Key == "device."+dev.Id {
+			found = it.State == "missing" && strings.Contains(it.Action, "turn on the firewall")
+		}
+	}
+	if !found {
+		t.Fatalf("the failed check is not an action: %+v", overview.Items)
+	}
+	decode(t, ops.put("/api/v1/admin/compliance/devices/"+dev.Id, device(true)), &dev)
+	if !dev.FirewallOn || dev.OwnerName != "Olive Ops" {
+		t.Fatalf("update device: %+v", dev)
+	}
+	bad := device(true)
+	bad["checkedOn"] = "x"
+	expect("device date", ops.post("/api/v1/admin/compliance/devices", bad), 400, "checkedOn")
+	bad = device(true)
+	bad["nextCheckOn"] = "x"
+	expect("device next date", ops.put("/api/v1/admin/compliance/devices/"+dev.Id, bad), 400, "nextCheckOn")
+	bad = device(true)
+	bad["ownerId"] = uuid.NewString()
+	expect("device owner", ops.post("/api/v1/admin/compliance/devices", bad), 400, "ownerId")
+	expect("update unknown device", ops.put("/api/v1/admin/compliance/devices/"+uuid.NewString(), device(true)), 404, "")
+	var devices []struct{ Id string }
+	decode(t, ops.get("/api/v1/admin/compliance/devices"), &devices)
+	if len(devices) != 1 {
+		t.Fatalf("devices: %+v", devices)
+	}
+	expect("delete device", ops.del("/api/v1/admin/compliance/devices/"+dev.Id), 204, "")
+	expect("delete again", ops.del("/api/v1/admin/compliance/devices/"+dev.Id), 404, "")
+
+	// A municipal admin is refused.
+	boss := e.anon(t, "provincetown.localhost")
+	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	expect("admin providers", boss.get("/api/v1/admin/compliance/providers"), 403, "")
+	expect("admin devices", boss.get("/api/v1/admin/compliance/devices"), 403, "")
 }

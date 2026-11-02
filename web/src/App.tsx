@@ -15,6 +15,8 @@ import PlatformPeople from "./compliance/PlatformPeople";
 import ComplianceOverview from "./compliance/ComplianceOverview";
 import ProgramPage from "./compliance/ProgramPage";
 import EvidencePage from "./compliance/EvidencePage";
+import ProvidersPage from "./compliance/ProvidersPage";
+import DevicesPage from "./compliance/DevicesPage";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
@@ -427,6 +429,8 @@ export default function App() {
           <Route path="/admin/compliance" element={<RequireSuperAdmin><ComplianceOverview /></RequireSuperAdmin>} />
           <Route path="/admin/compliance/program" element={<RequireSuperAdmin><ProgramPage /></RequireSuperAdmin>} />
           <Route path="/admin/compliance/evidence" element={<RequireSuperAdmin><EvidencePage /></RequireSuperAdmin>} />
+          <Route path="/admin/compliance/providers" element={<RequireSuperAdmin><ProvidersPage /></RequireSuperAdmin>} />
+          <Route path="/admin/compliance/devices" element={<RequireSuperAdmin><DevicesPage /></RequireSuperAdmin>} />
           </Route>
           </Routes>
         </AuthProvider>
