@@ -340,6 +340,22 @@ type ProgramInput struct {
 	BackupID      *uuid.UUID
 	AdoptedOn     *time.Time
 	NextReviewOn  *time.Time
+
+	LegalConfirmedOn                                 *time.Time // a lawyer confirmed what applies
+	LegalConfirmedBy, LegalNotes                     string
+	BackupContact, CounselContact, MunicipalContacts string
+}
+
+// CoverageRequirements are the requirements that no console page covers. Each needs an
+// evidence entry every year (the Overview says which are missing). "backup" is the program's
+// own yearly restore test, not a requirement of 201 CMR 17.00.
+var CoverageRequirements = []ReviewQuestion{
+	{"17.03(2)(c)", "Records outside the office"},
+	{"17.03(2)(g)", "Physical access to records"},
+	{"17.04(1)", "Secure sign-in"},
+	{"17.04(2)", "Access control"},
+	{"17.04(3)", "Encryption in transit"},
+	{"backup", "Backup restore test"},
 }
 
 // UpdateProgram saves the legal entity, the two people and the dates. The responsible person
@@ -359,6 +375,19 @@ func (s *Service) UpdateProgram(ctx context.Context, actor Actor, in ProgramInpu
 	today := s.Today()
 	if in.AdoptedOn != nil && in.AdoptedOn.After(today) {
 		return ProgramView{}, bad("adoptedOn", "The adoption date cannot be in the future.")
+	}
+	if in.LegalConfirmedOn != nil && in.LegalConfirmedOn.After(today) {
+		return ProgramView{}, bad("legalConfirmedOn", "The date cannot be in the future.")
+	}
+	for field, v := range map[string]*string{"legalConfirmedBy": &in.LegalConfirmedBy, "legalNotes": &in.LegalNotes,
+		"backupContact": &in.BackupContact, "counselContact": &in.CounselContact, "municipalContacts": &in.MunicipalContacts} {
+		*v = strings.TrimSpace(*v)
+		if err := checkText(field, *v, maxText); err != nil {
+			return ProgramView{}, err
+		}
+	}
+	if in.LegalConfirmedOn != nil && in.LegalConfirmedBy == "" {
+		return ProgramView{}, bad("legalConfirmedBy", "Name the lawyer or firm who confirmed it.")
 	}
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
 		if err := q.EnsureComplianceProgram(ctx); err != nil {
@@ -391,6 +420,8 @@ func (s *Service) UpdateProgram(ctx context.Context, actor Actor, in ProgramInpu
 		if _, err := q.UpdateComplianceProgram(ctx, gen.UpdateComplianceProgramParams{
 			LegalEntity: in.LegalEntity, ResponsibleIdentityID: pgID(in.ResponsibleID), BackupIdentityID: pgID(in.BackupID),
 			AdoptedOn: pgDay(in.AdoptedOn), AdoptedByIdentityID: adoptedBy, NextReviewOn: pgDay(in.NextReviewOn),
+			LegalConfirmedOn: pgDay(in.LegalConfirmedOn), LegalConfirmedBy: in.LegalConfirmedBy, LegalNotes: in.LegalNotes,
+			BackupContact: in.BackupContact, CounselContact: in.CounselContact, MunicipalContacts: in.MunicipalContacts,
 		}); err != nil {
 			return err
 		}
@@ -599,7 +630,8 @@ func (s *Service) Overview(ctx context.Context) ([]Item, error) {
 		return nil, err
 	}
 	in := Inputs{Today: s.Today(), ResponsibleID: idOf(prog.ResponsibleIdentityID), BackupID: idOf(prog.BackupIdentityID),
-		AdoptedOn: dayOf(prog.AdoptedOn), NextReviewOn: dayOf(prog.NextReviewOn)}
+		AdoptedOn: dayOf(prog.AdoptedOn), NextReviewOn: dayOf(prog.NextReviewOn), LegalConfirmedOn: dayOf(prog.LegalConfirmedOn),
+		ContactsComplete: prog.BackupContact != "" && prog.CounselContact != "" && prog.MunicipalContacts != ""}
 	supers, err := q.ListActiveSuperUsers(ctx)
 	if err != nil {
 		return nil, err
@@ -648,9 +680,39 @@ func (s *Service) Overview(ctx context.Context) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	covered := map[string]*Coverage{}
+	for _, r := range CoverageRequirements {
+		c := Coverage{Code: r.Key, Label: r.Text}
+		in.Coverage = append(in.Coverage, c)
+	}
+	for i := range in.Coverage {
+		covered[in.Coverage[i].Code] = &in.Coverage[i]
+	}
 	for _, e := range evidence {
+		on := dayOf(e.RecordedOn)
+		if c, ok := covered[e.Requirement]; ok {
+			if c.LatestOn == nil || on.After(*c.LatestOn) {
+				c.LatestOn = on
+			}
+			continue // the coverage item stands for these entries
+		}
+		if e.Requirement == "17.04(4)" && e.RecordedByEmail == MonitoringEvidenceBy {
+			if in.MonitoringLastOn == nil || on.After(*in.MonitoringLastOn) {
+				in.MonitoringLastOn = on
+			}
+			continue
+		}
 		if e.NextReviewOn.Valid {
 			in.EvidenceReview = append(in.EvidenceReview, Evidence{Key: e.ID.String(), Title: e.Title, NextReviewOn: dayOf(e.NextReviewOn)})
+		}
+	}
+	findings, err := q.ListMonitoringFindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range findings {
+		if !f.ReviewedOn.Valid {
+			in.OpenFindings = append(in.OpenFindings, Finding{Key: f.ID.String(), Summary: f.Summary})
 		}
 	}
 	offboarding, err := q.ListComplianceOffboarding(ctx)

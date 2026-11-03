@@ -526,3 +526,88 @@ func TestComplianceTrainingOffboardingIncidentsE2E(t *testing.T) {
 		expect("admin "+path, boss.get(path), 403, "")
 	}
 }
+
+// TestComplianceMonitoringE2E: the program's legal and contact fields, and the automatic
+// monitoring's findings and their review over HTTP.
+func TestComplianceMonitoringE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.anon(t, "harbor.app")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("login: %d", r.StatusCode)
+	}
+	ny, _ := time.LoadLocation("America/New_York")
+	today := time.Now().In(ny).Format("2006-01-02")
+
+	// The legal confirmation and the contacts.
+	var bad struct{ Field string }
+	r := ops.put("/api/v1/admin/compliance/program", obj("legalEntity", "Menantic Aviation LLC", "legalConfirmedOn", "x"))
+	if r.StatusCode != 400 {
+		t.Fatalf("bad legal date: %d", r.StatusCode)
+	}
+	decode(t, r, &bad)
+	if bad.Field != "legalConfirmedOn" {
+		t.Fatalf("field: %+v", bad)
+	}
+	var prog struct{ LegalConfirmedBy, CounselContact, MunicipalContacts string }
+	decode(t, ops.put("/api/v1/admin/compliance/program", obj("legalEntity", "Menantic Aviation LLC", "legalConfirmedOn", today, "legalConfirmedBy", "Firm LLP",
+		"legalNotes", "Applies.", "backupContact", "555-0100", "counselContact", "555-0101", "municipalContacts", "Provincetown: the harbormaster")), &prog)
+	if prog.LegalConfirmedBy != "Firm LLP" || prog.MunicipalContacts != "Provincetown: the harbormaster" {
+		t.Fatalf("program: %+v", prog)
+	}
+
+	// Bulk document access today: one finding, an email, and the review.
+	for i := 0; i <= 25; i++ {
+		if _, err := e.superPool.Exec(ctx, `INSERT INTO activity_feed (tenant_id, kind, category, prominence, actor_kind, actor_name, summary)
+			VALUES ($1, 'document.downloaded', 'vessels', 'major', 'staff', 'Boss Admin', 'synthetic')`, e.tenantID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := e.compliance.RunMonitoring(ctx); err != nil || n != 1 {
+		t.Fatalf("monitoring: %d %v", n, err)
+	}
+	if mail := e.mail.to("ops@harbor.app"); len(mail) == 0 || !strings.Contains(mail[len(mail)-1].Subject, "1 finding(s) to review") {
+		t.Fatalf("finding email: %+v", mail)
+	}
+	var mon struct {
+		Thresholds struct{ DocumentsPerDay int }
+		Findings   []struct {
+			Id, Summary string
+			ReviewedOn  *string
+		}
+		Records []struct{ Title string }
+	}
+	decode(t, ops.get("/api/v1/admin/compliance/monitoring"), &mon)
+	if mon.Thresholds.DocumentsPerDay != 25 || len(mon.Findings) != 1 || !strings.Contains(mon.Findings[0].Summary, "Boss Admin opened 26 documents") || len(mon.Records) != 1 {
+		t.Fatalf("monitoring: %+v", mon)
+	}
+	r = ops.post("/api/v1/admin/compliance/monitoring/"+mon.Findings[0].Id+"/review", obj("note", " "))
+	if r.StatusCode != 400 {
+		t.Fatalf("empty note: %d", r.StatusCode)
+	}
+	r.Body.Close()
+	var f struct{ ReviewedOn *string }
+	decode(t, ops.post("/api/v1/admin/compliance/monitoring/"+mon.Findings[0].Id+"/review", obj("note", "Expected: renewals.")), &f)
+	if f.ReviewedOn == nil || *f.ReviewedOn != today {
+		t.Fatalf("review: %+v", f)
+	}
+	if r := ops.post("/api/v1/admin/compliance/monitoring/"+uuid.NewString()+"/review", obj("note", "x")); r.StatusCode != 404 {
+		t.Fatalf("unknown finding: %d", r.StatusCode)
+	}
+
+	boss := e.anon(t, "provincetown.localhost")
+	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	if r := boss.get("/api/v1/admin/compliance/monitoring"); r.StatusCode != 403 {
+		t.Fatalf("admin monitoring: %d", r.StatusCode)
+	}
+}

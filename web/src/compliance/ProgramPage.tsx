@@ -12,11 +12,17 @@ import { SaveButton } from "../ui/SaveButton";
 import { formatDay, oneYearAfter, selectClass, todayInMassachusetts } from "./shared";
 
 type Program = components["schemas"]["ComplianceProgram"];
-type Form = { legalEntity: string; responsibleId: string; backupId: string; adoptedOn: string; nextReviewOn: string };
+type Form = {
+  legalEntity: string; responsibleId: string; backupId: string; adoptedOn: string; nextReviewOn: string;
+  legalConfirmedOn: string; legalConfirmedBy: string; legalNotes: string;
+  backupContact: string; counselContact: string; municipalContacts: string;
+};
 
 const formOf = (p: Program): Form => ({
   legalEntity: p.legalEntity, responsibleId: p.responsibleId ?? "", backupId: p.backupId ?? "",
   adoptedOn: p.adoptedOn ?? "", nextReviewOn: p.nextReviewOn ?? "",
+  legalConfirmedOn: p.legalConfirmedOn ?? "", legalConfirmedBy: p.legalConfirmedBy, legalNotes: p.legalNotes,
+  backupContact: p.backupContact, counselContact: p.counselContact, municipalContacts: p.municipalContacts,
 });
 
 // The Program page (#266): who operates Harbor Master, who is responsible, the adoption, and
@@ -59,6 +65,9 @@ export default function ProgramPage() {
           ...(form.backupId ? { backupId: form.backupId } : {}),
           ...(form.adoptedOn ? { adoptedOn: form.adoptedOn } : {}),
           ...(form.nextReviewOn ? { nextReviewOn: form.nextReviewOn } : {}),
+          ...(form.legalConfirmedOn ? { legalConfirmedOn: form.legalConfirmedOn } : {}),
+          legalConfirmedBy: form.legalConfirmedBy, legalNotes: form.legalNotes,
+          backupContact: form.backupContact, counselContact: form.counselContact, municipalContacts: form.municipalContacts,
         },
       }),
       {
@@ -113,6 +122,35 @@ export default function ProgramPage() {
           </p>
         )}
         <p className="mb-4 text-xs text-slate-500">The responsible person and the backup must be super users. Add one on the Super users page.</p>
+
+        <fieldset className="mb-4 border-t pt-4">
+          <legend className="mb-2 text-sm font-semibold text-slate-700">Legal applicability</legend>
+          <p className="mb-3 text-xs text-slate-500">A lawyer confirms that 201 CMR 17.00 applies to the company and which data it covers. Record it here.</p>
+          <div className="grid gap-x-4 sm:grid-cols-2">
+            <TextField label="Confirmed by (lawyer or firm)" id="program-legalConfirmedBy" maxLength={200}
+              value={form.legalConfirmedBy} onChange={set("legalConfirmedBy")} error={fe.errors.legalConfirmedBy} />
+            <TextField label="Confirmed on" id="program-legalConfirmedOn" type="date" max={todayInMassachusetts()}
+              value={form.legalConfirmedOn} onChange={set("legalConfirmedOn")} error={fe.errors.legalConfirmedOn} />
+          </div>
+          <label className="mb-4 block">
+            <span className="mb-1 block text-sm font-medium text-slate-700">What applies, and the data it covers</span>
+            <textarea id="program-legalNotes" rows={2} maxLength={5000} className={selectClass} value={form.legalNotes} onChange={set("legalNotes")} />
+            <FieldError msg={fe.errors.legalNotes} />
+          </label>
+        </fieldset>
+
+        <fieldset className="mb-4 border-t pt-4">
+          <legend className="mb-2 text-sm font-semibold text-slate-700">Incident contacts</legend>
+          <p className="mb-3 text-xs text-slate-500">Who to call in an incident, and how. Super users only see this page.</p>
+          {([["backupContact", "How to reach the backup (phone, email)"], ["counselContact", "The lawyer (name, phone, email)"],
+            ["municipalContacts", "Each municipality's security contact"]] as const).map(([k, label]) => (
+            <label key={k} className="mb-4 block">
+              <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
+              <textarea id={`program-${k}`} rows={2} maxLength={5000} className={selectClass} value={form[k]} onChange={set(k)} />
+              <FieldError msg={fe.errors[k]} />
+            </label>
+          ))}
+        </fieldset>
         <SaveButton dirty={dirty} busy={busy} />
       </form>
 

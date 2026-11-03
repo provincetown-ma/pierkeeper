@@ -43,6 +43,9 @@ UPDATE compliance_program SET
   legal_entity = $1, responsible_identity_id = sqlc.narg('responsible_identity_id'),
   backup_identity_id = sqlc.narg('backup_identity_id'), adopted_on = sqlc.narg('adopted_on'),
   adopted_by_identity_id = sqlc.narg('adopted_by_identity_id'), next_review_on = sqlc.narg('next_review_on'),
+  legal_confirmed_on = sqlc.narg('legal_confirmed_on'), legal_confirmed_by = sqlc.arg('legal_confirmed_by'),
+  legal_notes = sqlc.arg('legal_notes'), backup_contact = sqlc.arg('backup_contact'),
+  counsel_contact = sqlc.arg('counsel_contact'), municipal_contacts = sqlc.arg('municipal_contacts'),
   updated_at = now()
 WHERE id = 1
 RETURNING *;
@@ -170,3 +173,54 @@ ON CONFLICT DO NOTHING;
 -- name: UnmarkComplianceReminderSent :exec
 -- A send that failed: forget the mark, so the next run tries again.
 DELETE FROM compliance_reminders_sent WHERE item_key = $1 AND due_on = $2 AND stage = $3;
+
+-- ---------- automatic monitoring (17.04(4)) ----------
+-- The Logbook is tenant-scoped (RLS): these run inside WithTenantTx for each municipality.
+
+-- name: MonitoringBulkDocumentDays :many
+-- Staff who opened more than $2 documents in one New York day since $1.
+SELECT COALESCE(actor_user_id::text, actor_name)::text AS actor_key, actor_name,
+       (occurred_at AT TIME ZONE 'America/New_York')::date AS day, count(*)::int AS n
+FROM activity_feed
+WHERE kind = 'document.downloaded' AND occurred_at >= sqlc.arg('since')
+GROUP BY 1, 2, 3 HAVING count(*) > sqlc.arg('limit_per_day')::int;
+
+-- name: MonitoringBulkDocumentMonths :many
+-- Staff who opened more than $2 documents in one New York month since $1.
+SELECT COALESCE(actor_user_id::text, actor_name)::text AS actor_key, actor_name,
+       to_char(occurred_at AT TIME ZONE 'America/New_York', 'YYYY-MM')::text AS month, count(*)::int AS n
+FROM activity_feed
+WHERE kind = 'document.downloaded' AND occurred_at >= sqlc.arg('since')
+GROUP BY 1, 2, 3 HAVING count(*) > sqlc.arg('limit_per_month')::int;
+
+-- name: MonitoringLocks :many
+-- Each account lock since $1, newest first.
+SELECT COALESCE(subject_user_id::text, subject_name)::text AS subject_key, subject_name,
+       (occurred_at AT TIME ZONE 'America/New_York')::date AS day
+FROM activity_feed
+WHERE kind = 'person.locked_out' AND occurred_at >= sqlc.arg('since')
+ORDER BY occurred_at DESC;
+
+-- name: MonitoringMonthCounts :one
+-- The counts for the monthly record: documents opened by staff, the staff who opened them, locks.
+SELECT count(*) FILTER (WHERE kind = 'document.downloaded')::int AS downloads,
+       count(DISTINCT actor_user_id) FILTER (WHERE kind = 'document.downloaded')::int AS staff,
+       count(*) FILTER (WHERE kind = 'person.locked_out')::int AS locks
+FROM activity_feed
+WHERE occurred_at >= sqlc.arg('from_at') AND occurred_at < sqlc.arg('to_at');
+
+-- name: InsertMonitoringFinding :one
+-- Returns the row only when the finding is new.
+INSERT INTO compliance_monitoring_findings (key, kind, summary, found_on, event_on) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (key) DO NOTHING
+RETURNING *;
+
+-- name: ListMonitoringFindings :many
+SELECT * FROM compliance_monitoring_findings ORDER BY (reviewed_on IS NULL) DESC, found_on DESC, created_at DESC LIMIT 200;
+
+-- name: ReviewMonitoringFinding :one
+UPDATE compliance_monitoring_findings SET reviewed_on = $2, reviewed_by_email = $3, review_note = $4
+WHERE id = $1 RETURNING *;
+
+-- name: HasEvidenceTitle :one
+SELECT EXISTS (SELECT 1 FROM compliance_evidence WHERE requirement = $1 AND title = $2);

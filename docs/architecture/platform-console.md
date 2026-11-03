@@ -66,7 +66,17 @@ creation (`internal/platform`).
   record is complete when none is open; an open record is an Overview item; migration 0103
   adds Seth Webster's record), Incidents and drills (a drill is due once a year; a real
   incident with personal information shows the chapter 93H notice duties). Every email
-  uses `email.Render` (convention #23). Reminders: a daily job in `cmd/server/main.go`
+  uses `email.Render` (convention #23). Monitoring (17.04(4), `compliance/monitoring.go`): the daily
+  job runs `RunMonitoring` before the reminders. Per municipality (`WithTenantTx`), it reads the
+  Logbook for bulk document access (more than 25 a day or 100 a month by one staff member) and
+  repeated locks (3 in 30 days), and across municipalities for many locks (10 in a day). Each
+  finding has a key, so it is reported once; new findings email the super users and stay open
+  on the Overview until a super user records a review. On the first run of a month it records
+  last month's evidence entry (`recorded_by_email = 'automatic monitoring'`), counted by when the
+  activity happened. The Program page also holds the legal applicability (a lawyer's
+  confirmation) and the incident contacts. Coverage: the requirements no page covers
+  (`compliance.CoverageRequirements`, including the yearly backup restore test) each need an
+  evidence entry every year. Reminders: a daily job in `cmd/server/main.go`
   (`SendReminders`) emails every active super user when an item is 30 days from due, due,
   each week while late, or each week while not done. `compliance_reminders_sent` keeps each
   stage to one email; a failed send is unmarked and retried the next day.

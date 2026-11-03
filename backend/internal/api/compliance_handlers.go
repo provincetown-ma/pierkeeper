@@ -154,8 +154,10 @@ func (s *Server) GetComplianceOverview(ctx context.Context, _ GetComplianceOverv
 func programOut(v compliance.ProgramView) ComplianceProgram {
 	p := v.Program
 	out := ComplianceProgram{LegalEntity: p.LegalEntity, AdoptedOn: pgDayStr(p.AdoptedOn.Valid, p.AdoptedOn.Time),
-		NextReviewOn: pgDayStr(p.NextReviewOn.Valid, p.NextReviewOn.Time),
-		SuperUsers:   []PersonRef{}, ReviewQuestions: []ComplianceReviewQuestion{}, Reviews: []ComplianceReview{}}
+		NextReviewOn:     pgDayStr(p.NextReviewOn.Valid, p.NextReviewOn.Time),
+		LegalConfirmedOn: pgDayStr(p.LegalConfirmedOn.Valid, p.LegalConfirmedOn.Time), LegalConfirmedBy: p.LegalConfirmedBy,
+		LegalNotes: p.LegalNotes, BackupContact: p.BackupContact, CounselContact: p.CounselContact, MunicipalContacts: p.MunicipalContacts,
+		SuperUsers: []PersonRef{}, ReviewQuestions: []ComplianceReviewQuestion{}, Reviews: []ComplianceReview{}}
 	if p.ResponsibleIdentityID.Valid {
 		id := openapi_types.UUID(p.ResponsibleIdentityID.Bytes)
 		out.ResponsibleId = &id
@@ -209,8 +211,14 @@ func (s *Server) UpdateComplianceProgram(ctx context.Context, req UpdateComplian
 	if r, ok := refusal(err); ok {
 		return UpdateComplianceProgram400JSONResponse(errBody(r)), nil
 	}
+	legal, err := optDay("legalConfirmedOn", b.LegalConfirmedOn)
+	if r, ok := refusal(err); ok {
+		return UpdateComplianceProgram400JSONResponse(errBody(r)), nil
+	}
 	v, err := s.compliance.UpdateProgram(ctx, actor, compliance.ProgramInput{LegalEntity: b.LegalEntity,
-		ResponsibleID: b.ResponsibleId, BackupID: b.BackupId, AdoptedOn: adopted, NextReviewOn: next})
+		ResponsibleID: b.ResponsibleId, BackupID: b.BackupId, AdoptedOn: adopted, NextReviewOn: next,
+		LegalConfirmedOn: legal, LegalConfirmedBy: str(b.LegalConfirmedBy), LegalNotes: str(b.LegalNotes),
+		BackupContact: str(b.BackupContact), CounselContact: str(b.CounselContact), MunicipalContacts: str(b.MunicipalContacts)})
 	if r, ok := refusal(err); ok {
 		return UpdateComplianceProgram400JSONResponse(errBody(r)), nil
 	} else if err != nil {
@@ -364,4 +372,56 @@ func (s *Server) handleComplianceEvidenceFile(w http.ResponseWriter, r *http.Req
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, rc)
+}
+
+// ---------- automatic monitoring ----------
+
+func findingOut(f gen.ComplianceMonitoringFinding) ComplianceFinding {
+	return ComplianceFinding{Id: f.ID, Kind: ComplianceFindingKind(f.Kind), Summary: f.Summary,
+		FoundOn: f.FoundOn.Time.Format("2006-01-02"), EventOn: f.EventOn.Time.Format("2006-01-02"),
+		ReviewedOn: pgDayStr(f.ReviewedOn.Valid, f.ReviewedOn.Time), ReviewedByEmail: f.ReviewedByEmail, ReviewNote: f.ReviewNote}
+}
+
+func (s *Server) GetComplianceMonitoring(ctx context.Context, _ GetComplianceMonitoringRequestObject) (GetComplianceMonitoringResponseObject, error) {
+	if _, ok := s.complianceActor(ctx); !ok {
+		return GetComplianceMonitoring403Response{}, nil
+	}
+	findings, err := s.compliance.ListFindings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	evidence, err := s.compliance.ListEvidence(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := GetComplianceMonitoring200JSONResponse{
+		Thresholds: ComplianceMonitoringThresholds{DocumentsPerDay: compliance.BulkDocumentsPerDay, DocumentsPerMonth: compliance.BulkDocumentsPerMonth,
+			RepeatedLocks: compliance.RepeatedLocks, ManyLocksPerDay: compliance.ManyLocksPerDay},
+		Findings: make([]ComplianceFinding, 0, len(findings)), Records: []ComplianceEvidence{},
+	}
+	for _, f := range findings {
+		out.Findings = append(out.Findings, findingOut(f))
+	}
+	for _, e := range evidence {
+		if e.Requirement == "17.04(4)" && e.RecordedByEmail == compliance.MonitoringEvidenceBy {
+			out.Records = append(out.Records, evidenceOut(e))
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) ReviewComplianceFinding(ctx context.Context, req ReviewComplianceFindingRequestObject) (ReviewComplianceFindingResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok || req.Body == nil {
+		return ReviewComplianceFinding403Response{}, nil
+	}
+	row, err := s.compliance.ReviewFinding(ctx, actor, req.Id, req.Body.Note)
+	if errors.Is(err, compliance.ErrNotFound) {
+		return ReviewComplianceFinding404Response{}, nil
+	} else if r, ok := refusal(err); ok {
+		return ReviewComplianceFinding400JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return ReviewComplianceFinding200JSONResponse(findingOut(row)), nil
 }

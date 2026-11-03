@@ -91,7 +91,7 @@ All evidence must identify the environment, date, reviewer, result, and next rev
 | 17.04(2)(a): access limited to job needs | Code: admin permissions, tenant transactions, RLS, document owner and usage checks | Review global records and actual grants. Inspect `TestCrossTenantIsolation`, `TestDocumentsE2E`, and `TestAdminDocumentReviewE2E`; engineering and operations. |
 | 17.04(2)(b): unique accounts and non-default passwords | Partial: global individual identities and password setup flows | Review staff accounts, demo credentials, provider accounts, shared access, and actual defaults; operations lead. |
 | 17.04(3): encryption across public networks and wireless links | Partial: HTTPS links depend on `ENVIRONMENT`; S3 transport depends on endpoint/configuration. Checked on staging, November 2, 2026: the bucket `ENDPOINT` is `https`, `DATABASE_URL` uses the Railway private network (no public network), Postmark is `https://api.postmarkapp.com`. Production's `ENDPOINT` is set in the dashboard (`preserve()` in `.railway/railway.ts`) and was not read | Verify every actual network path, certificates, maintenance connections, and wireless use; operations lead. |
-| 17.04(4): monitoring for unauthorized access or use | Partial: the Logbook records sign-ins, admin mutations, staff document downloads (`document.downloaded`) and account locks (`person.locked_out`); the WISP sets a weekly review | Assign the reviewer and keep review evidence. No alerts by decision (November 2, 2026); security lead. |
+| 17.04(4): monitoring for unauthorized access or use | Code: the Logbook records staff document downloads and account locks; a daily automatic check looks for bulk access and repeated locks, records a monthly entry, and emails findings (decision November 2, 2026) | Assign the reviewer and keep review evidence. No alerts by decision (November 2, 2026); security lead. |
 | 17.04(5): encryption on laptops and portable devices | Owner evidence | Verify device encryption and approved exports, including backups on portable media; operations lead. |
 | 17.04(6): current firewall and OS patches | Partial: Docker image and dependency CI are source evidence only | Verify deployed images, patch process, exposed services, and provider responsibilities; operations lead. |
 | 17.04(7): supported security agents, malware protection, and updates | Owner evidence: upload MIME checks are not malware protection | Verify endpoint agents and provider responsibilities; assess uploaded-file risks; operations lead. |
@@ -209,6 +209,13 @@ Reconcile these files by intent and regenerate the API and SQL outputs after int
 - [ ] The incident lead completes an exercise and verifies municipal and legal contact methods.
 - [ ] Management and counsel review remaining risks and requirements without treating exceptions as legal waivers.
 - [ ] The authorized changes pass CI, staging validation, approval, and the repository's production release process.
+
+**Where each condition lives (November 2, 2026):** the platform console's Compliance section.
+1: Program, "Legal applicability". 2: Program (adoption, responsible person, backup). 3: the Overview lists
+every requirement; the ones no page covers need an Evidence entry each year. 4: done (#10, #266).
+5: Devices, Evidence (encryption in transit, secure sign-in, backup restore test), Monitoring.
+6: Providers. 7: Training, Offboarding. 8: Incidents and drills; Program, "Incident contacts".
+9: the yearly review on the Program page (its checklist includes the risk register). 10: the release process.
 
 Keep the issue open until these conditions have evidence.
 Do not publish a compliance claim or close the issue based only on this draft or the application fixes.

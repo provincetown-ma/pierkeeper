@@ -556,6 +556,30 @@ func (e CheckoutStatusStatus) Valid() bool {
 	}
 }
 
+// Defines values for ComplianceFindingKind.
+const (
+	BulkDocumentsDay   ComplianceFindingKind = "bulk_documents_day"
+	BulkDocumentsMonth ComplianceFindingKind = "bulk_documents_month"
+	ManyLocks          ComplianceFindingKind = "many_locks"
+	RepeatedLocks      ComplianceFindingKind = "repeated_locks"
+)
+
+// Valid indicates whether the value is a known member of the ComplianceFindingKind enum.
+func (e ComplianceFindingKind) Valid() bool {
+	switch e {
+	case BulkDocumentsDay:
+		return true
+	case BulkDocumentsMonth:
+		return true
+	case ManyLocks:
+		return true
+	case RepeatedLocks:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ComplianceIncidentKind.
 const (
 	ComplianceIncidentKindDrill    ComplianceIncidentKind = "drill"
@@ -597,6 +621,7 @@ const (
 	Devices     ComplianceItemArea = "devices"
 	Evidence    ComplianceItemArea = "evidence"
 	Incidents   ComplianceItemArea = "incidents"
+	Monitoring  ComplianceItemArea = "monitoring"
 	Offboarding ComplianceItemArea = "offboarding"
 	Program     ComplianceItemArea = "program"
 	Providers   ComplianceItemArea = "providers"
@@ -611,6 +636,8 @@ func (e ComplianceItemArea) Valid() bool {
 	case Evidence:
 		return true
 	case Incidents:
+		return true
+	case Monitoring:
 		return true
 	case Offboarding:
 		return true
@@ -3483,6 +3510,24 @@ type ComplianceEvidence struct {
 	Title           string             `json:"title"`
 }
 
+// ComplianceFinding defines model for ComplianceFinding.
+type ComplianceFinding struct {
+	// EventOn When the activity happened.
+	EventOn         string                `json:"eventOn"`
+	FoundOn         string                `json:"foundOn"`
+	Id              openapi_types.UUID    `json:"id"`
+	Kind            ComplianceFindingKind `json:"kind"`
+	ReviewNote      string                `json:"reviewNote"`
+	ReviewedByEmail string                `json:"reviewedByEmail"`
+
+	// ReviewedOn Absent while open.
+	ReviewedOn *string `json:"reviewedOn,omitempty"`
+	Summary    string  `json:"summary"`
+}
+
+// ComplianceFindingKind defines model for ComplianceFinding.Kind.
+type ComplianceFindingKind string
+
 // ComplianceIncident defines model for ComplianceIncident.
 type ComplianceIncident struct {
 	Actions              string                 `json:"actions"`
@@ -3549,6 +3594,23 @@ type ComplianceLink struct {
 	Url string `json:"url"`
 }
 
+// ComplianceMonitoring defines model for ComplianceMonitoring.
+type ComplianceMonitoring struct {
+	Findings []ComplianceFinding `json:"findings"`
+
+	// Records The monthly records, newest first.
+	Records    []ComplianceEvidence           `json:"records"`
+	Thresholds ComplianceMonitoringThresholds `json:"thresholds"`
+}
+
+// ComplianceMonitoringThresholds defines model for ComplianceMonitoringThresholds.
+type ComplianceMonitoringThresholds struct {
+	DocumentsPerDay   int `json:"documentsPerDay"`
+	DocumentsPerMonth int `json:"documentsPerMonth"`
+	ManyLocksPerDay   int `json:"manyLocksPerDay"`
+	RepeatedLocks     int `json:"repeatedLocks"`
+}
+
 // ComplianceOffboarding defines model for ComplianceOffboarding.
 type ComplianceOffboarding struct {
 	// CompletedOn Absent while a step is open.
@@ -3583,15 +3645,29 @@ type ComplianceOverview struct {
 
 // ComplianceProgram defines model for ComplianceProgram.
 type ComplianceProgram struct {
-	AdoptedBy       *PersonRef                 `json:"adoptedBy,omitempty"`
-	AdoptedOn       *string                    `json:"adoptedOn,omitempty"`
-	BackupId        *openapi_types.UUID        `json:"backupId,omitempty"`
-	LegalEntity     string                     `json:"legalEntity"`
-	NextReviewOn    *string                    `json:"nextReviewOn,omitempty"`
-	ResponsibleId   *openapi_types.UUID        `json:"responsibleId,omitempty"`
-	ReviewQuestions []ComplianceReviewQuestion `json:"reviewQuestions"`
-	Reviews         []ComplianceReview         `json:"reviews"`
-	SuperUsers      []PersonRef                `json:"superUsers"`
+	AdoptedBy *PersonRef `json:"adoptedBy,omitempty"`
+	AdoptedOn *string    `json:"adoptedOn,omitempty"`
+
+	// BackupContact How to reach the backup in an incident.
+	BackupContact  string              `json:"backupContact"`
+	BackupId       *openapi_types.UUID `json:"backupId,omitempty"`
+	CounselContact string              `json:"counselContact"`
+
+	// LegalConfirmedBy The lawyer or firm.
+	LegalConfirmedBy string  `json:"legalConfirmedBy"`
+	LegalConfirmedOn *string `json:"legalConfirmedOn,omitempty"`
+	LegalEntity      string  `json:"legalEntity"`
+
+	// LegalNotes What applies, and the data it covers.
+	LegalNotes string `json:"legalNotes"`
+
+	// MunicipalContacts Each municipality's security contact.
+	MunicipalContacts string                     `json:"municipalContacts"`
+	NextReviewOn      *string                    `json:"nextReviewOn,omitempty"`
+	ResponsibleId     *openapi_types.UUID        `json:"responsibleId,omitempty"`
+	ReviewQuestions   []ComplianceReviewQuestion `json:"reviewQuestions"`
+	Reviews           []ComplianceReview         `json:"reviews"`
+	SuperUsers        []PersonRef                `json:"superUsers"`
 }
 
 // ComplianceProvider defines model for ComplianceProvider.
@@ -5763,6 +5839,11 @@ type ReportLine struct {
 	Reference string `json:"reference"`
 }
 
+// ReviewComplianceFindingRequest defines model for ReviewComplianceFindingRequest.
+type ReviewComplianceFindingRequest struct {
+	Note string `json:"note"`
+}
+
 // RevokeRequest defines model for RevokeRequest.
 type RevokeRequest struct {
 	// Refund also refund, in full, every payment that paid for the permit (default false: payments stand)
@@ -6064,9 +6145,25 @@ type UpdateComplianceOffboardingRequestSteps string
 // UpdateComplianceProgramRequest defines model for UpdateComplianceProgramRequest.
 type UpdateComplianceProgramRequest struct {
 	// AdoptedOn YYYY-MM-DD
-	AdoptedOn   *string             `json:"adoptedOn,omitempty"`
-	BackupId    *openapi_types.UUID `json:"backupId,omitempty"`
-	LegalEntity string              `json:"legalEntity"`
+	AdoptedOn *string `json:"adoptedOn,omitempty"`
+
+	// BackupContact How to reach the backup in an incident.
+	BackupContact  *string             `json:"backupContact,omitempty"`
+	BackupId       *openapi_types.UUID `json:"backupId,omitempty"`
+	CounselContact *string             `json:"counselContact,omitempty"`
+
+	// LegalConfirmedBy The lawyer or firm.
+	LegalConfirmedBy *string `json:"legalConfirmedBy,omitempty"`
+
+	// LegalConfirmedOn YYYY-MM-DD: a lawyer confirmed what applies.
+	LegalConfirmedOn *string `json:"legalConfirmedOn,omitempty"`
+	LegalEntity      string  `json:"legalEntity"`
+
+	// LegalNotes What applies, and the data it covers.
+	LegalNotes *string `json:"legalNotes,omitempty"`
+
+	// MunicipalContacts Each municipality's security contact.
+	MunicipalContacts *string `json:"municipalContacts,omitempty"`
 
 	// NextReviewOn YYYY-MM-DD
 	NextReviewOn  *string             `json:"nextReviewOn,omitempty"`
@@ -6798,6 +6895,9 @@ type AddComplianceEvidenceMultipartRequestBody AddComplianceEvidenceMultipartBod
 // RecordComplianceIncidentJSONRequestBody defines body for RecordComplianceIncident for application/json ContentType.
 type RecordComplianceIncidentJSONRequestBody = ComplianceIncidentInput
 
+// ReviewComplianceFindingJSONRequestBody defines body for ReviewComplianceFinding for application/json ContentType.
+type ReviewComplianceFindingJSONRequestBody = ReviewComplianceFindingRequest
+
 // StartComplianceOffboardingJSONRequestBody defines body for StartComplianceOffboarding for application/json ContentType.
 type StartComplianceOffboardingJSONRequestBody = StartComplianceOffboardingRequest
 
@@ -7169,6 +7269,12 @@ type ServerInterface interface {
 	// RecordComplianceIncident Record a drill or a real incident (super-admin only)
 	// (POST /admin/compliance/incidents)
 	RecordComplianceIncident(w http.ResponseWriter, r *http.Request)
+	// GetComplianceMonitoring The findings of the automatic monitoring and its monthly records (super-admin only)
+	// (GET /admin/compliance/monitoring)
+	GetComplianceMonitoring(w http.ResponseWriter, r *http.Request)
+	// ReviewComplianceFinding Record a super user's review of a finding (super-admin only)
+	// (POST /admin/compliance/monitoring/{id}/review)
+	ReviewComplianceFinding(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListComplianceOffboarding The records of people whose access was removed, and the steps (super-admin only)
 	// (GET /admin/compliance/offboarding)
 	ListComplianceOffboarding(w http.ResponseWriter, r *http.Request)
@@ -8047,6 +8153,18 @@ func (_ Unimplemented) ListComplianceIncidents(w http.ResponseWriter, r *http.Re
 // RecordComplianceIncident Record a drill or a real incident (super-admin only)
 // (POST /admin/compliance/incidents)
 func (_ Unimplemented) RecordComplianceIncident(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetComplianceMonitoring The findings of the automatic monitoring and its monthly records (super-admin only)
+// (GET /admin/compliance/monitoring)
+func (_ Unimplemented) GetComplianceMonitoring(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ReviewComplianceFinding Record a super user's review of a finding (super-admin only)
+// (POST /admin/compliance/monitoring/{id}/review)
+func (_ Unimplemented) ReviewComplianceFinding(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10391,6 +10509,46 @@ func (siw *ServerInterfaceWrapper) RecordComplianceIncident(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RecordComplianceIncident(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetComplianceMonitoring operation middleware
+func (siw *ServerInterfaceWrapper) GetComplianceMonitoring(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetComplianceMonitoring(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReviewComplianceFinding operation middleware
+func (siw *ServerInterfaceWrapper) ReviewComplianceFinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReviewComplianceFinding(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15801,6 +15959,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/compliance/incidents", wrapper.RecordComplianceIncident)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/compliance/monitoring", wrapper.GetComplianceMonitoring)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/compliance/monitoring/{id}/review", wrapper.ReviewComplianceFinding)
+	})
+	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/compliance/evidence", wrapper.ListComplianceEvidence)
 	})
 	r.Group(func(r chi.Router) {
@@ -17840,6 +18004,104 @@ type RecordComplianceIncident403Response struct {
 
 func (response RecordComplianceIncident403Response) VisitRecordComplianceIncidentResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type GetComplianceMonitoringRequestObject struct {
+}
+
+type GetComplianceMonitoringResponseObject interface {
+	VisitGetComplianceMonitoringResponse(w http.ResponseWriter) error
+}
+
+type GetComplianceMonitoring200JSONResponse ComplianceMonitoring
+
+func (response GetComplianceMonitoring200JSONResponse) VisitGetComplianceMonitoringResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetComplianceMonitoring401Response struct {
+}
+
+func (response GetComplianceMonitoring401Response) VisitGetComplianceMonitoringResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetComplianceMonitoring403Response struct {
+}
+
+func (response GetComplianceMonitoring403Response) VisitGetComplianceMonitoringResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ReviewComplianceFindingRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *ReviewComplianceFindingJSONRequestBody
+}
+
+type ReviewComplianceFindingResponseObject interface {
+	VisitReviewComplianceFindingResponse(w http.ResponseWriter) error
+}
+
+type ReviewComplianceFinding200JSONResponse ComplianceFinding
+
+func (response ReviewComplianceFinding200JSONResponse) VisitReviewComplianceFindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReviewComplianceFinding400JSONResponse ErrorResponse
+
+func (response ReviewComplianceFinding400JSONResponse) VisitReviewComplianceFindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReviewComplianceFinding401Response struct {
+}
+
+func (response ReviewComplianceFinding401Response) VisitReviewComplianceFindingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ReviewComplianceFinding403Response struct {
+}
+
+func (response ReviewComplianceFinding403Response) VisitReviewComplianceFindingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ReviewComplianceFinding404Response struct {
+}
+
+func (response ReviewComplianceFinding404Response) VisitReviewComplianceFindingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -28233,6 +28495,12 @@ type StrictServerInterface interface {
 	// RecordComplianceIncident Record a drill or a real incident (super-admin only)
 	// (POST /admin/compliance/incidents)
 	RecordComplianceIncident(ctx context.Context, request RecordComplianceIncidentRequestObject) (RecordComplianceIncidentResponseObject, error)
+	// GetComplianceMonitoring The findings of the automatic monitoring and its monthly records (super-admin only)
+	// (GET /admin/compliance/monitoring)
+	GetComplianceMonitoring(ctx context.Context, request GetComplianceMonitoringRequestObject) (GetComplianceMonitoringResponseObject, error)
+	// ReviewComplianceFinding Record a super user's review of a finding (super-admin only)
+	// (POST /admin/compliance/monitoring/{id}/review)
+	ReviewComplianceFinding(ctx context.Context, request ReviewComplianceFindingRequestObject) (ReviewComplianceFindingResponseObject, error)
 	// ListComplianceOffboarding The records of people whose access was removed, and the steps (super-admin only)
 	// (GET /admin/compliance/offboarding)
 	ListComplianceOffboarding(ctx context.Context, request ListComplianceOffboardingRequestObject) (ListComplianceOffboardingResponseObject, error)
@@ -29881,6 +30149,63 @@ func (sh *strictHandler) RecordComplianceIncident(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RecordComplianceIncidentResponseObject); ok {
 		if err := validResponse.VisitRecordComplianceIncidentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetComplianceMonitoring operation middleware
+func (sh *strictHandler) GetComplianceMonitoring(w http.ResponseWriter, r *http.Request) {
+	var request GetComplianceMonitoringRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetComplianceMonitoring(ctx, request.(GetComplianceMonitoringRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetComplianceMonitoring")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetComplianceMonitoringResponseObject); ok {
+		if err := validResponse.VisitGetComplianceMonitoringResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReviewComplianceFinding operation middleware
+func (sh *strictHandler) ReviewComplianceFinding(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request ReviewComplianceFindingRequestObject
+
+	request.Id = id
+
+	var body ReviewComplianceFindingJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ReviewComplianceFinding(ctx, request.(ReviewComplianceFindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReviewComplianceFinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReviewComplianceFindingResponseObject); ok {
+		if err := validResponse.VisitReviewComplianceFindingResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -56,6 +56,7 @@ export const REQUIREMENTS: { value: string; label: string }[] = [
   { value: "17.04(6)", label: "17.04(6) Firewall and patches" },
   { value: "17.04(7)", label: "17.04(7) Malware protection" },
   { value: "17.04(8)", label: "17.04(8) Security training" },
+  { value: "backup", label: "Backup restore test (the program, once a year)" },
 ];
 
 export function requirementLabel(value: string): string {

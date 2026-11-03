@@ -97,7 +97,7 @@ describe("devices (AC 11)", () => {
     diskEncrypted: true, automaticUpdates: true, firewallOn: false, malwareProtection: true,
     notes: "The macOS firewall is off.", checkedOn: "2026-11-02", nextCheckOn: "2027-11-02",
   };
-  const program = { legalEntity: "X", reviewQuestions: [], reviews: [],
+  const program = { legalEntity: "X", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", reviewQuestions: [], reviews: [],
     superUsers: [{ id: AREL, name: "Arel English", email: "arel@x.test" }, { id: PETE, name: "Pete Whinn", email: "pete@x.test" }] };
 
   it("shows a failed check as an action, and records a new check", async () => {

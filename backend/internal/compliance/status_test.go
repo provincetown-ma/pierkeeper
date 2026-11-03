@@ -146,3 +146,60 @@ func TestEvaluate(t *testing.T) {
 		}
 	}
 }
+
+func TestEvaluateTheRestOfTheProgram(t *testing.T) {
+	today := day("2026-11-02")
+	in := Inputs{
+		Today:            today,
+		LegalConfirmedOn: nil,
+		ContactsComplete: false,
+		Coverage: []Coverage{
+			{Code: "17.04(1)", Label: "Secure sign-in", LatestOn: dp("2026-11-02")},
+			{Code: "17.03(2)(g)", Label: "Physical access to records"},
+			{Code: "backup", Label: "Backup restore test", LatestOn: dp("2025-10-01")},
+		},
+		MonitoringLastOn: dp("2026-11-01"),
+		OpenFindings:     []Finding{{Key: "f1", Summary: "Boss Admin opened 40 documents on November 1, 2026"}},
+	}
+	got := map[string]Item{}
+	for _, it := range Evaluate(in) {
+		got[it.Key] = it
+	}
+	for key, want := range map[string]State{
+		"program.legal":         StateMissing,
+		"program.contacts":      StateMissing,
+		"coverage.17.04(1)":     StateOK,
+		"coverage.17.03(2)(g)":  StateMissing,
+		"coverage.backup":       StateLate, // a year and a month ago
+		"monitoring.monthly":    StateOK,   // never "due soon": the server records it by itself
+		"monitoring.finding.f1": StateMissing,
+	} {
+		if it, ok := got[key]; !ok || it.State != want {
+			t.Errorf("%s: %+v, want %s", key, it, want)
+		}
+	}
+	if a := got["coverage.17.03(2)(g)"].Action; a != "Add evidence for physical access to records (17.03(2)(g))." {
+		t.Errorf("coverage action: %q", a)
+	}
+	if a := got["monitoring.finding.f1"].Action; a != "Review the finding: Boss Admin opened 40 documents on November 1, 2026." {
+		t.Errorf("finding action: %q", a)
+	}
+	if d := got["monitoring.monthly"].DueOn; d == nil || !d.Equal(day("2026-12-06")) {
+		t.Errorf("monitoring due: %v", d)
+	}
+	late := in
+	late.MonitoringLastOn = dp("2026-09-20")
+	for _, it := range Evaluate(late) {
+		if it.Key == "monitoring.monthly" && it.State != StateLate {
+			t.Errorf("a missing month: %s, want late", it.State)
+		}
+	}
+	in.LegalConfirmedOn, in.ContactsComplete, in.MonitoringLastOn = dp("2026-11-02"), true, nil
+	got = map[string]Item{}
+	for _, it := range Evaluate(in) {
+		got[it.Key] = it
+	}
+	if got["program.legal"].State != StateOK || got["program.contacts"].State != StateOK || got["monitoring.monthly"].State != StateMissing {
+		t.Errorf("after: legal=%s contacts=%s monitoring=%s", got["program.legal"].State, got["program.contacts"].State, got["monitoring.monthly"].State)
+	}
+}

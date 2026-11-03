@@ -160,3 +160,37 @@ func TestComplianceOffboardingSethMigration(t *testing.T) {
 		t.Fatalf("0103 up again: %v", err)
 	}
 }
+
+// TestComplianceMonitoringMigration applies 0105 (the program's legal and contact fields, the
+// monitoring findings, two evidence entries) and round-trips it.
+func TestComplianceMonitoringMigration(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	m, closeM := depthMigrator(t, superDSN)
+	defer closeM()
+	if err := m.Migrate(105); err != nil && err != migrate.ErrNoChange {
+		t.Fatalf("migrate to 105: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM compliance_evidence WHERE requirement IN ('17.04(1)','17.04(3)') AND recorded_by_email='review of November 2, 2026'`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("evidence entries: %d %v", n, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO compliance_monitoring_findings (key, kind, summary, found_on, event_on) VALUES ('k','many_locks','s','2026-11-02','2026-11-02')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Steps(-1); err != nil {
+		t.Fatalf("0105 down: %v", err)
+	}
+	var has bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('compliance_monitoring_findings') IS NOT NULL OR EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='compliance_program' AND column_name='counsel_contact')`).Scan(&has); err != nil || has {
+		t.Fatal("down must remove the 0105 table and columns")
+	}
+	if err := m.Steps(1); err != nil {
+		t.Fatalf("0105 up again: %v", err)
+	}
+}

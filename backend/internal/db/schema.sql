@@ -18,6 +18,7 @@ grant harbor_app charges DELETE,INSERT,SELECT,UPDATE
 grant harbor_app compliance_devices DELETE,INSERT,SELECT,UPDATE
 grant harbor_app compliance_evidence DELETE,INSERT,SELECT,UPDATE
 grant harbor_app compliance_incidents DELETE,INSERT,SELECT,UPDATE
+grant harbor_app compliance_monitoring_findings DELETE,INSERT,SELECT,UPDATE
 grant harbor_app compliance_offboarding DELETE,INSERT,SELECT,UPDATE
 grant harbor_app compliance_program DELETE,INSERT,SELECT,UPDATE
 grant harbor_app compliance_providers DELETE,INSERT,SELECT,UPDATE
@@ -341,6 +342,20 @@ table compliance_incidents constraint compliance_incidents_kind_check CHECK (kin
 table compliance_incidents constraint compliance_incidents_pkey PRIMARY KEY (id)
 table compliance_incidents constraint compliance_incidents_title_check CHECK (title <> ''::text)
 table compliance_incidents rls=false forced=false
+table compliance_monitoring_findings column created_at timestamp with time zone not null default now()
+table compliance_monitoring_findings column event_on date not null
+table compliance_monitoring_findings column found_on date not null
+table compliance_monitoring_findings column id uuid not null default gen_random_uuid()
+table compliance_monitoring_findings column key text not null
+table compliance_monitoring_findings column kind text not null
+table compliance_monitoring_findings column review_note text not null default ''::text
+table compliance_monitoring_findings column reviewed_by_email text not null default ''::text
+table compliance_monitoring_findings column reviewed_on date
+table compliance_monitoring_findings column summary text not null
+table compliance_monitoring_findings constraint compliance_monitoring_findings_key_key UNIQUE (key)
+table compliance_monitoring_findings constraint compliance_monitoring_findings_kind_check CHECK (kind = ANY (ARRAY['bulk_documents_day'::text, 'bulk_documents_month'::text, 'repeated_locks'::text, 'many_locks'::text]))
+table compliance_monitoring_findings constraint compliance_monitoring_findings_pkey PRIMARY KEY (id)
+table compliance_monitoring_findings rls=false forced=false
 table compliance_offboarding column completed_on date
 table compliance_offboarding column created_at timestamp with time zone not null default now()
 table compliance_offboarding column id uuid not null default gen_random_uuid()
@@ -355,9 +370,15 @@ table compliance_offboarding constraint compliance_offboarding_pkey PRIMARY KEY 
 table compliance_offboarding rls=false forced=false
 table compliance_program column adopted_by_identity_id uuid
 table compliance_program column adopted_on date
+table compliance_program column backup_contact text not null default ''::text
 table compliance_program column backup_identity_id uuid
+table compliance_program column counsel_contact text not null default ''::text
 table compliance_program column id smallint not null default 1
+table compliance_program column legal_confirmed_by text not null default ''::text
+table compliance_program column legal_confirmed_on date
 table compliance_program column legal_entity text not null default ''::text
+table compliance_program column legal_notes text not null default ''::text
+table compliance_program column municipal_contacts text not null default ''::text
 table compliance_program column next_review_on date
 table compliance_program column responsible_identity_id uuid
 table compliance_program column updated_at timestamp with time zone not null default now()

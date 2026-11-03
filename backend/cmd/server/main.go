@@ -252,6 +252,13 @@ func main() {
 		ticker := time.NewTicker(24 * time.Hour)
 		defer ticker.Stop()
 		for {
+			// The automatic monitoring first (17.04(4)): its findings are on the Overview, so
+			// the reminders below include them.
+			if n, err := compliancesvc.RunMonitoring(context.Background()); err != nil {
+				log.Printf("compliance monitoring error: %v", err)
+			} else if n > 0 {
+				log.Printf("compliance monitoring: %d new finding(s)", n)
+			}
 			if n, err := compliancesvc.SendReminders(context.Background()); err != nil {
 				log.Printf("compliance reminders error: %v", err)
 			} else if n > 0 {

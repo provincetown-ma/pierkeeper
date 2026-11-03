@@ -40,6 +40,7 @@ import (
 )
 
 type mapEnv struct {
+	compliance *compliance.Service // the compliance section (#266): tests run its daily jobs
 	addr       string
 	adminEmail string
 	adminPass  string
@@ -150,7 +151,8 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	certReader := &insurance.FakeReader{Answer: insurance.RawAnswer{IsProofOfInsurance: true}}
 	extraction := insurance.NewService(store, documents.NewService(store, blob), certReader, "claude-test")
 	srv.SetInsuranceExtraction(extraction)
-	srv.SetCompliance(compliance.NewService(store, blob, mail, "https://harbor.app"))
+	compliancesvc := compliance.NewService(store, blob, mail, "https://harbor.app")
+	srv.SetCompliance(compliancesvc)
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)
@@ -173,7 +175,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	t.Cleanup(ts.Close)
 	// Registered last, so it runs first: no email goroutine outlives the server or the pools.
 	t.Cleanup(vesselsvc.WaitChatEmails)
-	return &mapEnv{srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
+	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

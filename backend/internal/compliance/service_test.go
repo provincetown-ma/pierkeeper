@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -576,5 +577,122 @@ func TestIncidents(t *testing.T) {
 	}
 	if rows, err := f.svc.ListIncidents(ctx); err != nil || len(rows) != 2 {
 		t.Fatalf("list: %d %v", len(rows), err)
+	}
+}
+
+func TestMonitoring(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	var tid uuid.UUID
+	if err := f.super.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('ptown', 'Provincetown') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatal(err)
+	}
+	feed := func(kind, actor, subject string, at string, n int) {
+		t.Helper()
+		for i := 0; i < n; i++ {
+			if _, err := f.super.Exec(ctx, `INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind, actor_name, subject_name, summary)
+				VALUES ($1, $2, $3, 'people', 'major', 'staff', $4, $5, 'synthetic')`, tid, at, kind, actor, subject); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	// Today is November 2, 2026 (the fixture's clock): 26 downloads by one person today,
+	// 3 locks of one account in 30 days, and 10 locks on October 20.
+	feed("document.downloaded", "Boss Admin", "Jane", "2026-11-02 10:00-05", compliance.BulkDocumentsPerDay+1)
+	feed("document.downloaded", "Quiet Clerk", "Jane", "2026-11-02 10:00-05", 2)
+	feed("person.locked_out", "System", "Lou Locked", "2026-10-15 09:00-04", 1)
+	feed("person.locked_out", "System", "Lou Locked", "2026-10-25 09:00-04", 1)
+	feed("person.locked_out", "System", "Lou Locked", "2026-11-01 09:00-04", 1)
+	for i := 0; i < compliance.ManyLocksPerDay; i++ { // many different accounts in one day
+		feed("person.locked_out", "System", fmt.Sprintf("Sprayed %d", i), "2026-10-20 09:00-04", 1)
+	}
+	feed("person.locked_out", "System", "Old Lock", "2026-09-01 09:00-04", 5) // before the look-back
+
+	n, err := f.svc.RunMonitoring(ctx)
+	if err != nil || n != 3 {
+		t.Fatalf("first run: %d findings, %v", n, err)
+	}
+	mail := f.mail.take()
+	if len(mail) != 1 || mail[0].To != "arel@x.test" || !strings.Contains(mail[0].Subject, "3 finding(s)") ||
+		!strings.Contains(mail[0].TextBody, "Boss Admin opened 26 documents at Provincetown on November 2, 2026") ||
+		!strings.Contains(mail[0].TextBody, "Lou Locked's account at Provincetown was locked 3 times in 30 days") ||
+		!strings.Contains(mail[0].TextBody, "10 accounts were locked on October 20, 2026") || !strings.Contains(mail[0].HTMLBody, "<!DOCTYPE html>") {
+		t.Fatalf("finding email: %+v", mail)
+	}
+	// The same day again: nothing new, no email, one monthly record.
+	if n, err := f.svc.RunMonitoring(ctx); err != nil || n != 0 || len(f.mail.take()) != 0 {
+		t.Fatalf("second run: %d %v", n, err)
+	}
+	var notes string
+	var records int
+	if err := f.super.QueryRow(ctx, `SELECT count(*), max(notes) FROM compliance_evidence WHERE requirement='17.04(4)' AND title='Automatic monitoring: October 2026' AND recorded_by_email='automatic monitoring'`).Scan(&records, &notes); err != nil || records != 1 {
+		t.Fatalf("monthly record: %d %v", records, err)
+	}
+	// October: 12 locks, and 2 findings happened in October (the repeated locks end on November 1).
+	if !strings.Contains(notes, "Provincetown: 0 document download(s) by 0 staff member(s), 12 account lock(s).") || !strings.Contains(notes, "1 finding(s): see the Monitoring page.") {
+		t.Fatalf("monthly notes: %s", notes)
+	}
+
+	// The findings are open on the Overview until a super user reviews them.
+	open := func() int {
+		items, err := f.svc.Overview(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		for _, it := range items {
+			if strings.HasPrefix(it.Key, "monitoring.finding.") {
+				n++
+			}
+			if it.Key == "monitoring.monthly" && it.State != compliance.StateOK {
+				t.Fatalf("monitoring item after a record: %s", it.State)
+			}
+		}
+		return n
+	}
+	if open() != 3 {
+		t.Fatal("the findings are not on the Overview")
+	}
+	findings, err := f.svc.ListFindings(ctx)
+	if err != nil || len(findings) != 3 {
+		t.Fatalf("findings: %d %v", len(findings), err)
+	}
+	_, err = f.svc.ReviewFinding(ctx, arel, findings[0].ID, " ")
+	refused(t, err, 400, "expected")
+	row, err := f.svc.ReviewFinding(ctx, arel, findings[0].ID, "Expected: the season's renewals.")
+	if err != nil || !row.ReviewedOn.Valid || row.ReviewedByEmail != "arel@x.test" {
+		t.Fatalf("review: %+v %v", row, err)
+	}
+	if open() != 2 {
+		t.Fatal("a reviewed finding is still open")
+	}
+	if _, err := f.svc.ReviewFinding(ctx, arel, uuid.New(), "x"); !errors.Is(err, compliance.ErrNotFound) {
+		t.Fatalf("unknown finding: %v", err)
+	}
+}
+
+func TestProgramLegalAndContacts(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	day := func(s string) *time.Time { d, _ := time.Parse("2006-01-02", s); return &d }
+	_, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "X", LegalConfirmedOn: day("2026-11-01")})
+	refused(t, err, 400, "lawyer or firm")
+	_, err = f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "X", LegalConfirmedOn: day("2026-12-01"), LegalConfirmedBy: "A"})
+	refused(t, err, 400, "future")
+	v, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "X", LegalConfirmedOn: day("2026-11-01"), LegalConfirmedBy: " Firm LLP ",
+		LegalNotes: "Applies: license scans.", BackupContact: "Pete: 555-0100", CounselContact: "Firm LLP: 555-0101", MunicipalContacts: "Provincetown: the harbormaster"})
+	if err != nil || v.Program.LegalConfirmedBy != "Firm LLP" || v.Program.MunicipalContacts != "Provincetown: the harbormaster" {
+		t.Fatalf("save: %+v %v", v.Program, err)
+	}
+	items, _ := f.svc.Overview(ctx)
+	for _, it := range items {
+		if (it.Key == "program.legal" || it.Key == "program.contacts") && it.State != compliance.StateOK {
+			t.Fatalf("%s: %s", it.Key, it.State)
+		}
+		if it.Key == "coverage.17.04(1)" && it.State != compliance.StateMissing {
+			t.Fatalf("coverage without evidence: %s", it.State)
+		}
 	}
 }

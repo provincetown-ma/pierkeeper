@@ -185,6 +185,19 @@ type ComplianceIncident struct {
 	CreatedAt            pgtype.Timestamptz `json:"created_at"`
 }
 
+type ComplianceMonitoringFinding struct {
+	ID              uuid.UUID          `json:"id"`
+	Key             string             `json:"key"`
+	Kind            string             `json:"kind"`
+	Summary         string             `json:"summary"`
+	FoundOn         pgtype.Date        `json:"found_on"`
+	EventOn         pgtype.Date        `json:"event_on"`
+	ReviewedOn      pgtype.Date        `json:"reviewed_on"`
+	ReviewedByEmail string             `json:"reviewed_by_email"`
+	ReviewNote      string             `json:"review_note"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+}
+
 type ComplianceOffboarding struct {
 	ID              uuid.UUID          `json:"id"`
 	PersonName      string             `json:"person_name"`
@@ -206,6 +219,12 @@ type ComplianceProgram struct {
 	AdoptedByIdentityID   pgtype.UUID        `json:"adopted_by_identity_id"`
 	NextReviewOn          pgtype.Date        `json:"next_review_on"`
 	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	LegalConfirmedOn      pgtype.Date        `json:"legal_confirmed_on"`
+	LegalConfirmedBy      string             `json:"legal_confirmed_by"`
+	LegalNotes            string             `json:"legal_notes"`
+	BackupContact         string             `json:"backup_contact"`
+	CounselContact        string             `json:"counsel_contact"`
+	MunicipalContacts     string             `json:"municipal_contacts"`
 }
 
 type ComplianceProvider struct {

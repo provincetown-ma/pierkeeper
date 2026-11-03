@@ -854,6 +854,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/compliance/monitoring": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The findings of the automatic monitoring and its monthly records (super-admin only) */
+        get: operations["getComplianceMonitoring"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/compliance/monitoring/{id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record a super user's review of a finding (super-admin only) */
+        post: operations["reviewComplianceFinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/compliance/evidence": {
         parameters: {
             query?: never;
@@ -5023,7 +5057,7 @@ export interface components {
         ComplianceItem: {
             key: string;
             /** @enum {string} */
-            area: "program" | "providers" | "devices" | "training" | "incidents" | "evidence" | "offboarding";
+            area: "program" | "providers" | "devices" | "training" | "incidents" | "evidence" | "offboarding" | "monitoring";
             title: string;
             /** @enum {string} */
             state: "ok" | "due_soon" | "late" | "missing";
@@ -5066,6 +5100,16 @@ export interface components {
             superUsers: components["schemas"]["PersonRef"][];
             reviewQuestions: components["schemas"]["ComplianceReviewQuestion"][];
             reviews: components["schemas"]["ComplianceReview"][];
+            legalConfirmedOn?: string;
+            /** @description The lawyer or firm. */
+            legalConfirmedBy: string;
+            /** @description What applies, and the data it covers. */
+            legalNotes: string;
+            /** @description How to reach the backup in an incident. */
+            backupContact: string;
+            counselContact: string;
+            /** @description Each municipality's security contact. */
+            municipalContacts: string;
         };
         UpdateComplianceProgramRequest: {
             legalEntity: string;
@@ -5077,6 +5121,17 @@ export interface components {
             adoptedOn?: string;
             /** @description YYYY-MM-DD */
             nextReviewOn?: string;
+            /** @description YYYY-MM-DD: a lawyer confirmed what applies. */
+            legalConfirmedOn?: string;
+            /** @description The lawyer or firm. */
+            legalConfirmedBy?: string;
+            /** @description What applies, and the data it covers. */
+            legalNotes?: string;
+            /** @description How to reach the backup in an incident. */
+            backupContact?: string;
+            counselContact?: string;
+            /** @description Each municipality's security contact. */
+            municipalContacts?: string;
         };
         RecordComplianceReviewRequest: {
             /** @description YYYY-MM-DD */
@@ -5239,6 +5294,35 @@ export interface components {
             notices: string;
             followUp: string;
             recordedByEmail: string;
+        };
+        ComplianceFinding: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "bulk_documents_day" | "bulk_documents_month" | "repeated_locks" | "many_locks";
+            summary: string;
+            foundOn: string;
+            /** @description When the activity happened. */
+            eventOn: string;
+            /** @description Absent while open. */
+            reviewedOn?: string;
+            reviewedByEmail: string;
+            reviewNote: string;
+        };
+        ComplianceMonitoringThresholds: {
+            documentsPerDay: number;
+            documentsPerMonth: number;
+            repeatedLocks: number;
+            manyLocksPerDay: number;
+        };
+        ComplianceMonitoring: {
+            thresholds: components["schemas"]["ComplianceMonitoringThresholds"];
+            findings: components["schemas"]["ComplianceFinding"][];
+            /** @description The monthly records, newest first. */
+            records: components["schemas"]["ComplianceEvidence"][];
+        };
+        ReviewComplianceFindingRequest: {
+            note: string;
         };
         ComplianceEvidence: {
             /** Format: uuid */
@@ -9341,6 +9425,96 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getComplianceMonitoring: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceMonitoring"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    reviewComplianceFinding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewComplianceFindingRequest"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceFinding"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

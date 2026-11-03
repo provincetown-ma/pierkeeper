@@ -786,6 +786,30 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+  /admin/compliance/monitoring:
+    get:
+      operationId: getComplianceMonitoring
+      summary: The findings of the automatic monitoring and its monthly records (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceMonitoring" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/compliance/monitoring/{id}/review:
+    post:
+      operationId: reviewComplianceFinding
+      summary: Record a super user's review of a finding (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ReviewComplianceFindingRequest" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceFinding" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/compliance/evidence:
     get:
       operationId: listComplianceEvidence
@@ -4239,7 +4263,7 @@ components:
       required: [key, area, title, state, action, link]
       properties:
         key: { type: string }
-        area: { type: string, enum: [program, providers, devices, training, incidents, evidence, offboarding] }
+        area: { type: string, enum: [program, providers, devices, training, incidents, evidence, offboarding, monitoring] }
         title: { type: string }
         state: { type: string, enum: [ok, due_soon, late, missing] }
         action: { type: string, description: "What a super user must do now; empty when OK." }
@@ -4269,7 +4293,7 @@ components:
         nextReviewOn: { type: string }
     ComplianceProgram:
       type: object
-      required: [legalEntity, superUsers, reviewQuestions, reviews]
+      required: [legalEntity, superUsers, reviewQuestions, reviews, legalConfirmedBy, legalNotes, backupContact, counselContact, municipalContacts]
       properties:
         legalEntity: { type: string }
         responsibleId: { type: string, format: uuid }
@@ -4280,6 +4304,12 @@ components:
         superUsers: { type: array, items: { $ref: "#/components/schemas/PersonRef" } }
         reviewQuestions: { type: array, items: { $ref: "#/components/schemas/ComplianceReviewQuestion" } }
         reviews: { type: array, items: { $ref: "#/components/schemas/ComplianceReview" } }
+        legalConfirmedOn: { type: string }
+        legalConfirmedBy: { type: string, description: "The lawyer or firm." }
+        legalNotes: { type: string, description: "What applies, and the data it covers." }
+        backupContact: { type: string, description: "How to reach the backup in an incident." }
+        counselContact: { type: string }
+        municipalContacts: { type: string, description: "Each municipality's security contact." }
     UpdateComplianceProgramRequest:
       type: object
       required: [legalEntity]
@@ -4289,6 +4319,12 @@ components:
         backupId: { type: string, format: uuid }
         adoptedOn: { type: string, description: "YYYY-MM-DD" }
         nextReviewOn: { type: string, description: "YYYY-MM-DD" }
+        legalConfirmedOn: { type: string, description: "YYYY-MM-DD: a lawyer confirmed what applies." }
+        legalConfirmedBy: { type: string, description: "The lawyer or firm." }
+        legalNotes: { type: string, description: "What applies, and the data it covers." }
+        backupContact: { type: string, description: "How to reach the backup in an incident." }
+        counselContact: { type: string }
+        municipalContacts: { type: string, description: "Each municipality's security contact." }
     RecordComplianceReviewRequest:
       type: object
       required: [reviewedOn, answers, nextReviewOn]
@@ -4447,6 +4483,38 @@ components:
         notices: { type: string }
         followUp: { type: string }
         recordedByEmail: { type: string }
+    ComplianceFinding:
+      type: object
+      required: [id, kind, summary, foundOn, eventOn, reviewedByEmail, reviewNote]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [bulk_documents_day, bulk_documents_month, repeated_locks, many_locks] }
+        summary: { type: string }
+        foundOn: { type: string }
+        eventOn: { type: string, description: "When the activity happened." }
+        reviewedOn: { type: string, description: "Absent while open." }
+        reviewedByEmail: { type: string }
+        reviewNote: { type: string }
+    ComplianceMonitoringThresholds:
+      type: object
+      required: [documentsPerDay, documentsPerMonth, repeatedLocks, manyLocksPerDay]
+      properties:
+        documentsPerDay: { type: integer }
+        documentsPerMonth: { type: integer }
+        repeatedLocks: { type: integer }
+        manyLocksPerDay: { type: integer }
+    ComplianceMonitoring:
+      type: object
+      required: [thresholds, findings, records]
+      properties:
+        thresholds: { $ref: "#/components/schemas/ComplianceMonitoringThresholds" }
+        findings: { type: array, items: { $ref: "#/components/schemas/ComplianceFinding" } }
+        records: { type: array, items: { $ref: "#/components/schemas/ComplianceEvidence" }, description: "The monthly records, newest first." }
+    ReviewComplianceFindingRequest:
+      type: object
+      required: [note]
+      properties:
+        note: { type: string, maxLength: 5000 }
     ComplianceEvidence:
       type: object
       required: [id, requirement, title, notes, recordedOn, recordedByEmail, hasFile, filename, sizeBytes]

@@ -71,7 +71,7 @@ func (q *Queries) GetComplianceEvidence(ctx context.Context, id uuid.UUID) (Comp
 
 const getComplianceProgram = `-- name: GetComplianceProgram :one
 
-SELECT id, legal_entity, responsible_identity_id, backup_identity_id, adopted_on, adopted_by_identity_id, next_review_on, updated_at FROM compliance_program WHERE id = 1
+SELECT id, legal_entity, responsible_identity_id, backup_identity_id, adopted_on, adopted_by_identity_id, next_review_on, updated_at, legal_confirmed_on, legal_confirmed_by, legal_notes, backup_contact, counsel_contact, municipal_contacts FROM compliance_program WHERE id = 1
 `
 
 // ---------- program and reviews ----------
@@ -87,6 +87,12 @@ func (q *Queries) GetComplianceProgram(ctx context.Context) (ComplianceProgram, 
 		&i.AdoptedByIdentityID,
 		&i.NextReviewOn,
 		&i.UpdatedAt,
+		&i.LegalConfirmedOn,
+		&i.LegalConfirmedBy,
+		&i.LegalNotes,
+		&i.BackupContact,
+		&i.CounselContact,
+		&i.MunicipalContacts,
 	)
 	return i, err
 }
@@ -117,6 +123,22 @@ func (q *Queries) GetPlatformPerson(ctx context.Context, id uuid.UUID) (GetPlatf
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const hasEvidenceTitle = `-- name: HasEvidenceTitle :one
+SELECT EXISTS (SELECT 1 FROM compliance_evidence WHERE requirement = $1 AND title = $2)
+`
+
+type HasEvidenceTitleParams struct {
+	Requirement string `json:"requirement"`
+	Title       string `json:"title"`
+}
+
+func (q *Queries) HasEvidenceTitle(ctx context.Context, arg HasEvidenceTitleParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasEvidenceTitle, arg.Requirement, arg.Title)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const insertComplianceDevice = `-- name: InsertComplianceDevice :one
@@ -423,6 +445,45 @@ func (q *Queries) InsertComplianceTraining(ctx context.Context, arg InsertCompli
 		&i.IdentityID,
 		&i.BriefingVersion,
 		&i.ConfirmedAt,
+	)
+	return i, err
+}
+
+const insertMonitoringFinding = `-- name: InsertMonitoringFinding :one
+INSERT INTO compliance_monitoring_findings (key, kind, summary, found_on, event_on) VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (key) DO NOTHING
+RETURNING id, key, kind, summary, found_on, event_on, reviewed_on, reviewed_by_email, review_note, created_at
+`
+
+type InsertMonitoringFindingParams struct {
+	Key     string      `json:"key"`
+	Kind    string      `json:"kind"`
+	Summary string      `json:"summary"`
+	FoundOn pgtype.Date `json:"found_on"`
+	EventOn pgtype.Date `json:"event_on"`
+}
+
+// Returns the row only when the finding is new.
+func (q *Queries) InsertMonitoringFinding(ctx context.Context, arg InsertMonitoringFindingParams) (ComplianceMonitoringFinding, error) {
+	row := q.db.QueryRow(ctx, insertMonitoringFinding,
+		arg.Key,
+		arg.Kind,
+		arg.Summary,
+		arg.FoundOn,
+		arg.EventOn,
+	)
+	var i ComplianceMonitoringFinding
+	err := row.Scan(
+		&i.ID,
+		&i.Key,
+		&i.Kind,
+		&i.Summary,
+		&i.FoundOn,
+		&i.EventOn,
+		&i.ReviewedOn,
+		&i.ReviewedByEmail,
+		&i.ReviewNote,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -764,6 +825,41 @@ func (q *Queries) ListComplianceReviews(ctx context.Context) ([]ComplianceReview
 	return items, nil
 }
 
+const listMonitoringFindings = `-- name: ListMonitoringFindings :many
+SELECT id, key, kind, summary, found_on, event_on, reviewed_on, reviewed_by_email, review_note, created_at FROM compliance_monitoring_findings ORDER BY (reviewed_on IS NULL) DESC, found_on DESC, created_at DESC LIMIT 200
+`
+
+func (q *Queries) ListMonitoringFindings(ctx context.Context) ([]ComplianceMonitoringFinding, error) {
+	rows, err := q.db.Query(ctx, listMonitoringFindings)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ComplianceMonitoringFinding
+	for rows.Next() {
+		var i ComplianceMonitoringFinding
+		if err := rows.Scan(
+			&i.ID,
+			&i.Key,
+			&i.Kind,
+			&i.Summary,
+			&i.FoundOn,
+			&i.EventOn,
+			&i.ReviewedOn,
+			&i.ReviewedByEmail,
+			&i.ReviewNote,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockActiveSuperUsers = `-- name: LockActiveSuperUsers :many
 SELECT id FROM identities WHERE is_platform_admin AND status = 'active' ORDER BY id FOR UPDATE
 `
@@ -809,6 +905,198 @@ func (q *Queries) MarkComplianceReminderSent(ctx context.Context, arg MarkCompli
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const monitoringBulkDocumentDays = `-- name: MonitoringBulkDocumentDays :many
+
+SELECT COALESCE(actor_user_id::text, actor_name)::text AS actor_key, actor_name,
+       (occurred_at AT TIME ZONE 'America/New_York')::date AS day, count(*)::int AS n
+FROM activity_feed
+WHERE kind = 'document.downloaded' AND occurred_at >= $1
+GROUP BY 1, 2, 3 HAVING count(*) > $2::int
+`
+
+type MonitoringBulkDocumentDaysParams struct {
+	Since       pgtype.Timestamptz `json:"since"`
+	LimitPerDay int32              `json:"limit_per_day"`
+}
+
+type MonitoringBulkDocumentDaysRow struct {
+	ActorKey  string      `json:"actor_key"`
+	ActorName string      `json:"actor_name"`
+	Day       pgtype.Date `json:"day"`
+	N         int32       `json:"n"`
+}
+
+// ---------- automatic monitoring (17.04(4)) ----------
+// The Logbook is tenant-scoped (RLS): these run inside WithTenantTx for each municipality.
+// Staff who opened more than $2 documents in one New York day since $1.
+func (q *Queries) MonitoringBulkDocumentDays(ctx context.Context, arg MonitoringBulkDocumentDaysParams) ([]MonitoringBulkDocumentDaysRow, error) {
+	rows, err := q.db.Query(ctx, monitoringBulkDocumentDays, arg.Since, arg.LimitPerDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitoringBulkDocumentDaysRow
+	for rows.Next() {
+		var i MonitoringBulkDocumentDaysRow
+		if err := rows.Scan(
+			&i.ActorKey,
+			&i.ActorName,
+			&i.Day,
+			&i.N,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const monitoringBulkDocumentMonths = `-- name: MonitoringBulkDocumentMonths :many
+SELECT COALESCE(actor_user_id::text, actor_name)::text AS actor_key, actor_name,
+       to_char(occurred_at AT TIME ZONE 'America/New_York', 'YYYY-MM')::text AS month, count(*)::int AS n
+FROM activity_feed
+WHERE kind = 'document.downloaded' AND occurred_at >= $1
+GROUP BY 1, 2, 3 HAVING count(*) > $2::int
+`
+
+type MonitoringBulkDocumentMonthsParams struct {
+	Since         pgtype.Timestamptz `json:"since"`
+	LimitPerMonth int32              `json:"limit_per_month"`
+}
+
+type MonitoringBulkDocumentMonthsRow struct {
+	ActorKey  string `json:"actor_key"`
+	ActorName string `json:"actor_name"`
+	Month     string `json:"month"`
+	N         int32  `json:"n"`
+}
+
+// Staff who opened more than $2 documents in one New York month since $1.
+func (q *Queries) MonitoringBulkDocumentMonths(ctx context.Context, arg MonitoringBulkDocumentMonthsParams) ([]MonitoringBulkDocumentMonthsRow, error) {
+	rows, err := q.db.Query(ctx, monitoringBulkDocumentMonths, arg.Since, arg.LimitPerMonth)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitoringBulkDocumentMonthsRow
+	for rows.Next() {
+		var i MonitoringBulkDocumentMonthsRow
+		if err := rows.Scan(
+			&i.ActorKey,
+			&i.ActorName,
+			&i.Month,
+			&i.N,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const monitoringLocks = `-- name: MonitoringLocks :many
+SELECT COALESCE(subject_user_id::text, subject_name)::text AS subject_key, subject_name,
+       (occurred_at AT TIME ZONE 'America/New_York')::date AS day
+FROM activity_feed
+WHERE kind = 'person.locked_out' AND occurred_at >= $1
+ORDER BY occurred_at DESC
+`
+
+type MonitoringLocksRow struct {
+	SubjectKey  string      `json:"subject_key"`
+	SubjectName string      `json:"subject_name"`
+	Day         pgtype.Date `json:"day"`
+}
+
+// Each account lock since $1, newest first.
+func (q *Queries) MonitoringLocks(ctx context.Context, since pgtype.Timestamptz) ([]MonitoringLocksRow, error) {
+	rows, err := q.db.Query(ctx, monitoringLocks, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitoringLocksRow
+	for rows.Next() {
+		var i MonitoringLocksRow
+		if err := rows.Scan(&i.SubjectKey, &i.SubjectName, &i.Day); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const monitoringMonthCounts = `-- name: MonitoringMonthCounts :one
+SELECT count(*) FILTER (WHERE kind = 'document.downloaded')::int AS downloads,
+       count(DISTINCT actor_user_id) FILTER (WHERE kind = 'document.downloaded')::int AS staff,
+       count(*) FILTER (WHERE kind = 'person.locked_out')::int AS locks
+FROM activity_feed
+WHERE occurred_at >= $1 AND occurred_at < $2
+`
+
+type MonitoringMonthCountsParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+type MonitoringMonthCountsRow struct {
+	Downloads int32 `json:"downloads"`
+	Staff     int32 `json:"staff"`
+	Locks     int32 `json:"locks"`
+}
+
+// The counts for the monthly record: documents opened by staff, the staff who opened them, locks.
+func (q *Queries) MonitoringMonthCounts(ctx context.Context, arg MonitoringMonthCountsParams) (MonitoringMonthCountsRow, error) {
+	row := q.db.QueryRow(ctx, monitoringMonthCounts, arg.FromAt, arg.ToAt)
+	var i MonitoringMonthCountsRow
+	err := row.Scan(&i.Downloads, &i.Staff, &i.Locks)
+	return i, err
+}
+
+const reviewMonitoringFinding = `-- name: ReviewMonitoringFinding :one
+UPDATE compliance_monitoring_findings SET reviewed_on = $2, reviewed_by_email = $3, review_note = $4
+WHERE id = $1 RETURNING id, key, kind, summary, found_on, event_on, reviewed_on, reviewed_by_email, review_note, created_at
+`
+
+type ReviewMonitoringFindingParams struct {
+	ID              uuid.UUID   `json:"id"`
+	ReviewedOn      pgtype.Date `json:"reviewed_on"`
+	ReviewedByEmail string      `json:"reviewed_by_email"`
+	ReviewNote      string      `json:"review_note"`
+}
+
+func (q *Queries) ReviewMonitoringFinding(ctx context.Context, arg ReviewMonitoringFindingParams) (ComplianceMonitoringFinding, error) {
+	row := q.db.QueryRow(ctx, reviewMonitoringFinding,
+		arg.ID,
+		arg.ReviewedOn,
+		arg.ReviewedByEmail,
+		arg.ReviewNote,
+	)
+	var i ComplianceMonitoringFinding
+	err := row.Scan(
+		&i.ID,
+		&i.Key,
+		&i.Kind,
+		&i.Summary,
+		&i.FoundOn,
+		&i.EventOn,
+		&i.ReviewedOn,
+		&i.ReviewedByEmail,
+		&i.ReviewNote,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const searchPlatformPeople = `-- name: SearchPlatformPeople :many
@@ -1014,9 +1302,12 @@ UPDATE compliance_program SET
   legal_entity = $1, responsible_identity_id = $2,
   backup_identity_id = $3, adopted_on = $4,
   adopted_by_identity_id = $5, next_review_on = $6,
+  legal_confirmed_on = $7, legal_confirmed_by = $8,
+  legal_notes = $9, backup_contact = $10,
+  counsel_contact = $11, municipal_contacts = $12,
   updated_at = now()
 WHERE id = 1
-RETURNING id, legal_entity, responsible_identity_id, backup_identity_id, adopted_on, adopted_by_identity_id, next_review_on, updated_at
+RETURNING id, legal_entity, responsible_identity_id, backup_identity_id, adopted_on, adopted_by_identity_id, next_review_on, updated_at, legal_confirmed_on, legal_confirmed_by, legal_notes, backup_contact, counsel_contact, municipal_contacts
 `
 
 type UpdateComplianceProgramParams struct {
@@ -1026,6 +1317,12 @@ type UpdateComplianceProgramParams struct {
 	AdoptedOn             pgtype.Date `json:"adopted_on"`
 	AdoptedByIdentityID   pgtype.UUID `json:"adopted_by_identity_id"`
 	NextReviewOn          pgtype.Date `json:"next_review_on"`
+	LegalConfirmedOn      pgtype.Date `json:"legal_confirmed_on"`
+	LegalConfirmedBy      string      `json:"legal_confirmed_by"`
+	LegalNotes            string      `json:"legal_notes"`
+	BackupContact         string      `json:"backup_contact"`
+	CounselContact        string      `json:"counsel_contact"`
+	MunicipalContacts     string      `json:"municipal_contacts"`
 }
 
 func (q *Queries) UpdateComplianceProgram(ctx context.Context, arg UpdateComplianceProgramParams) (ComplianceProgram, error) {
@@ -1036,6 +1333,12 @@ func (q *Queries) UpdateComplianceProgram(ctx context.Context, arg UpdateComplia
 		arg.AdoptedOn,
 		arg.AdoptedByIdentityID,
 		arg.NextReviewOn,
+		arg.LegalConfirmedOn,
+		arg.LegalConfirmedBy,
+		arg.LegalNotes,
+		arg.BackupContact,
+		arg.CounselContact,
+		arg.MunicipalContacts,
 	)
 	var i ComplianceProgram
 	err := row.Scan(
@@ -1047,6 +1350,12 @@ func (q *Queries) UpdateComplianceProgram(ctx context.Context, arg UpdateComplia
 		&i.AdoptedByIdentityID,
 		&i.NextReviewOn,
 		&i.UpdatedAt,
+		&i.LegalConfirmedOn,
+		&i.LegalConfirmedBy,
+		&i.LegalNotes,
+		&i.BackupContact,
+		&i.CounselContact,
+		&i.MunicipalContacts,
 	)
 	return i, err
 }

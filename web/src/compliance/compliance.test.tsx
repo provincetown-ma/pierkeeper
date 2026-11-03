@@ -85,7 +85,7 @@ describe("super users", () => {
 
 describe("program", () => {
   const program = {
-    legalEntity: "Menantic Aviation LLC", responsibleId: OPS, backupId: PETE,
+    legalEntity: "Menantic Aviation LLC", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE,
     superUsers: [{ id: OPS, name: "Arel English", email: "arel@x.test" }, { id: PETE, name: "Pete Whinn", email: "pete@x.test" }],
     reviewQuestions: [{ key: "program_text", text: "The program still describes how we work." }, { key: "access", text: "Only people who need it have access." }],
     reviews: [],
@@ -110,7 +110,7 @@ describe("program", () => {
     await user.type(entity, "Harbor Master Inc.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Program saved.")).toBeInTheDocument();
-    expect(saved).toMatchObject({ legalEntity: "Harbor Master Inc.", responsibleId: OPS, backupId: PETE });
+    expect(saved).toMatchObject({ legalEntity: "Harbor Master Inc.", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE });
     expect(screen.getByLabelText("Legal entity that operates Harbor Master")).toHaveValue("Harbor Master Inc.");
   });
 
@@ -254,7 +254,7 @@ describe("compliance forms: the other paths", () => {
 
   it("shows a review's field error, and Cancel closes the review form", async () => {
     const program = {
-      legalEntity: "Menantic Aviation LLC", superUsers: [], reviews: [],
+      legalEntity: "Menantic Aviation LLC", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", superUsers: [], reviews: [],
       reviewQuestions: [{ key: "program_text", text: "The program still describes how we work." }],
     };
     server.use(
@@ -301,5 +301,33 @@ describe("compliance forms: the other paths", () => {
     expect(await screen.findByText("The file is larger than 25 MB.")).toBeInTheDocument();
     expect(sent).toMatch(/name="nextReviewOn"\r\n\r\n2027-11-01/);
     expect(sent).toMatch(/name="notes"\r\n\r\nSigned by DocuSign\./);
+  });
+});
+
+describe("program: legal applicability and incident contacts", () => {
+  it("saves the lawyer's confirmation and the contacts", async () => {
+    const program = {
+      legalEntity: "Menantic Aviation LLC", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "",
+      superUsers: [], reviewQuestions: [], reviews: [],
+    };
+    let saved: Record<string, unknown> | null = null;
+    server.use(
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
+      http.put(`${API}/admin/compliance/program`, async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...program, ...saved });
+      }),
+    );
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    await user.type(await screen.findByLabelText("Confirmed by (lawyer or firm)"), "Firm LLP");
+    await user.type(screen.getByLabelText("Confirmed on"), "2026-11-01");
+    await user.type(screen.getByLabelText("What applies, and the data it covers"), "Applies: license scans.");
+    await user.type(screen.getByLabelText("How to reach the backup (phone, email)"), "Pete: 555-0100");
+    await user.type(screen.getByLabelText("The lawyer (name, phone, email)"), "Firm LLP: 555-0101");
+    await user.type(screen.getByLabelText("Each municipality's security contact"), "Provincetown: the harbormaster");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("Program saved.")).toBeInTheDocument();
+    expect(saved).toMatchObject({ legalConfirmedBy: "Firm LLP", legalConfirmedOn: "2026-11-01", legalNotes: "Applies: license scans.",
+      backupContact: "Pete: 555-0100", counselContact: "Firm LLP: 555-0101", municipalContacts: "Provincetown: the harbormaster" });
   });
 });

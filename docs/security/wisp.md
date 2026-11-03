@@ -18,10 +18,10 @@ Role names below assign duties; they do not confirm that anyone has accepted the
 | Legal entity operating Harbor Master | Menantic Aviation LLC (November 2, 2026; editable on the console's Program page) |
 | Management approver and adoption date | Pending: record it on the console's Program page |
 | Designated employee responsible for this program | Arel English (November 2, 2026) |
-| Backup employee and incident contact method | Pete Whinn (November 2, 2026); contact method pending |
-| Engineering and operations lead | Pending |
-| Personnel and vendor lead | Pending |
-| Counsel and municipal incident contacts | Pending; keep contact details in the restricted evidence register |
+| Backup employee and incident contact method | Pete Whinn (November 2, 2026); the contact method is on the console's Program page |
+| Engineering and operations lead | The responsible person, unless management names someone else |
+| Personnel and vendor lead | The responsible person, unless management names someone else |
+| Counsel and municipal incident contacts | On the console's Program page (Incident contacts) |
 | Restricted evidence register and access group | The platform console, Compliance → Evidence; access: the super users only |
 | Next review date | Set at adoption, no later than one year after adoption |
 
@@ -161,15 +161,18 @@ Keep operating systems, containers, dependencies, and protection software curren
 Review automated scans and apply supported security updates.
 Record urgent vulnerability decisions and remediation dates.
 Preserve security checks and tenant isolation tests.
-Test backups and restoration in an approved isolated environment.
+Test backups and restoration in an approved isolated environment once a year.
+Record it on the console's Evidence page as "Backup restore test"; the Overview shows when it is due.
 Record the restored sample, access checks, result, recovery time, and cleanup.
 
 ## Monitoring, incidents, and personnel
 
 Assign a person to receive urgent incident reports.
-Each week, the designated employee reads the Logbook (`/admin/activity`) of each municipality.
-Look for staff document downloads ("opened … document") that no task explains, and for account locks.
-Record the review date and any follow-up in the restricted evidence register.
+The server checks the Logbook of every municipality each day (the console's Monitoring page).
+It looks for bulk document access by one staff member and for repeated or many account locks.
+When it finds nothing, it records a monthly evidence entry by itself, and nobody is emailed.
+When it finds something, it emails the super users; a super user reviews each finding and records the result.
+An unexpected finding is handled as a possible incident.
 Review authentication abuse, privilege changes, unexpected document access, provider access, and unusual exports.
 Use availability alerts as supporting signals; they do not replace monitoring for unauthorized access.
 Restrict access to audit records and protect them against unauthorized changes.

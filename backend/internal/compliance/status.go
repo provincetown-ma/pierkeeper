@@ -64,6 +64,20 @@ type Training struct {
 	ConfirmedOn *time.Time
 }
 
+// Coverage is a requirement that no page covers: it needs an evidence entry each year.
+type Coverage struct {
+	Code, Label string
+	LatestOn    *time.Time // the newest evidence for it; nil: none
+}
+
+// Finding is an unusual pattern of the automatic monitoring that no one has reviewed yet.
+type Finding struct {
+	Key, Summary string
+}
+
+// monitoringDays: the monthly record is due this long after the last one.
+const monitoringDays = 35
+
 // Offboarding is a record of a person who left, complete when every step is done.
 type Offboarding struct {
 	Key      string
@@ -91,6 +105,12 @@ type Inputs struct {
 	LastDrill      *time.Time
 	EvidenceReview []Evidence // only entries with a next review date
 	Offboardings   []Offboarding
+
+	LegalConfirmedOn *time.Time // a lawyer confirmed what applies
+	ContactsComplete bool       // the backup, counsel and municipal contacts are recorded
+	Coverage         []Coverage
+	MonitoringLastOn *time.Time // the last monthly record of the automatic monitoring
+	OpenFindings     []Finding
 }
 
 func stateFor(today time.Time, due *time.Time) State {
@@ -142,6 +162,45 @@ func Evaluate(in Inputs) []Item {
 	review := Item{Key: "program.review", Area: "program", Title: "Yearly program review", Link: "/admin/compliance/program", DueOn: in.NextReviewOn}
 	review.State = stateFor(in.Today, in.NextReviewOn)
 	add(review, "Review the program and record the review.")
+
+	legal := Item{Key: "program.legal", Area: "program", Title: "Legal applicability confirmed", Link: "/admin/compliance/program", State: StateOK}
+	if in.LegalConfirmedOn == nil {
+		legal.State = StateMissing
+	}
+	add(legal, "Ask a lawyer to confirm that 201 CMR 17.00 applies and what data it covers, then record it.")
+
+	contacts := Item{Key: "program.contacts", Area: "program", Title: "Incident contacts", Link: "/admin/compliance/program", State: StateOK}
+	if !in.ContactsComplete {
+		contacts.State = StateMissing
+	}
+	add(contacts, "Record how to reach the backup, the lawyer, and each municipality's security contact.")
+
+	for _, c := range in.Coverage {
+		due := yearAfter(c.LatestOn)
+		it := Item{Key: "coverage." + c.Code, Area: "evidence", Title: c.Label, Link: "/admin/compliance/evidence", DueOn: due}
+		it.State = stateFor(in.Today, due)
+		ref := c.Code
+		if c.Code == "backup" {
+			ref = "the program"
+		}
+		add(it, "Add evidence for "+strings.ToLower(c.Label[:1])+c.Label[1:]+" ("+ref+").")
+	}
+
+	var monitoringDue *time.Time
+	if in.MonitoringLastOn != nil {
+		d := in.MonitoringLastOn.AddDate(0, 0, monitoringDays)
+		monitoringDue = &d
+	}
+	monitoring := Item{Key: "monitoring.monthly", Area: "monitoring", Title: "Automatic monitoring (monthly record)", Link: "/admin/compliance/monitoring", DueOn: monitoringDue}
+	monitoring.State = stateFor(in.Today, monitoringDue)
+	if monitoring.State == StateDueSoon {
+		monitoring.State = StateOK // the server records it by itself: no reminder before it is late
+	}
+	add(monitoring, "The monthly record of the automatic monitoring is missing: check that the server's daily job runs.")
+	for _, f := range in.OpenFindings {
+		add(Item{Key: "monitoring.finding." + f.Key, Area: "monitoring", Title: "Unusual activity", Link: "/admin/compliance/monitoring", State: StateMissing},
+			"Review the finding: "+f.Summary+".")
+	}
 
 	if len(in.Providers) == 0 {
 		add(Item{Key: "providers", Area: "providers", Title: "Providers", Link: "/admin/compliance/providers", State: StateMissing},
