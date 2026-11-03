@@ -60,9 +60,10 @@ func TestRepairSkipped0097And0098(t *testing.T) {
 
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()
-	// Remove what 0097 and 0098 added, as on staging, then run 0104 again.
-	if err := m.Steps(-1); err != nil {
-		t.Fatalf("0104 down: %v", err)
+	// Remove what 0097 and 0098 added, as on staging, then run 0104 again. By number: newer
+	// migrations come after 0104.
+	if err := m.Migrate(103); err != nil {
+		t.Fatalf("down to 0103: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `
 		ALTER TABLE identities DROP COLUMN failed_login_attempts, DROP COLUMN login_window_started_at, DROP COLUMN login_locked_until;
@@ -70,15 +71,15 @@ func TestRepairSkipped0097And0098(t *testing.T) {
 		ALTER TABLE permit_applications DROP COLUMN public_waitlist_details, DROP COLUMN rejected_mooring_offers`); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Steps(1); err != nil {
+	if err := m.Migrate(104); err != nil {
 		t.Fatalf("0104 up on the skipped database: %v", err)
 	}
 	repaired("database that skipped 0097 and 0098")
 	// And again on the repaired database: still one of each.
-	if err := m.Steps(-1); err != nil {
+	if err := m.Migrate(103); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Steps(1); err != nil {
+	if err := m.Migrate(104); err != nil {
 		t.Fatalf("0104 up twice: %v", err)
 	}
 	repaired("second run")

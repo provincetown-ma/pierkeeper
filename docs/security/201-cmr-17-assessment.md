@@ -217,5 +217,7 @@ every requirement; the ones no page covers need an Evidence entry each year. 4: 
 6: Providers. 7: Training, Offboarding. 8: Incidents and drills; Program, "Incident contacts".
 9: the yearly review on the Program page (its checklist includes the risk register). 10: the release process.
 
-Keep the issue open until these conditions have evidence.
-Do not publish a compliance claim or close the issue based only on this draft or the application fixes.
+Issue #10 closes when the console is on production (decision of November 2, 2026): from then on,
+the Compliance Overview tracks these conditions, emails the super users before each date, and stays
+open for the yearly work. Closing the issue is not a compliance claim.
+Do not publish a compliance claim until every item on the Overview is OK, and counsel agrees.
