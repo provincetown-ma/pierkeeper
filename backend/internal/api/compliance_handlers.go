@@ -304,7 +304,7 @@ func (s *Server) handleAddComplianceEvidence(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, compliance.EvidenceMaxBytes+1<<20)
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
+	if err := r.ParseMultipartForm(8 << 20); err != nil { // #nosec G120 -- the body is capped by MaxBytesReader above
 		if tooLarge(err) {
 			writeAPIError(w, http.StatusRequestEntityTooLarge, "The file is larger than 25 MB.")
 			return
