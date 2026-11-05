@@ -11,7 +11,7 @@ import (
 // "Sold" counts active permits only; granting an application mints an active permit.
 func TestAvailabilityE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

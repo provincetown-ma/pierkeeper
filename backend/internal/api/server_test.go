@@ -49,7 +49,7 @@ func testDocumentsService(t *testing.T, store *db.Store) *documents.Service {
 	return documents.NewService(store, blob)
 }
 
-func TestTenantEndpointResolvesByHost(t *testing.T) {
+func TestTenantEndpointResolvesByPath(t *testing.T) {
 	ctx := context.Background()
 	superDSN := testutil.RequirePostgis(t)
 	if err := db.RunMigrations(superDSN); err != nil {
@@ -88,20 +88,18 @@ func TestTenantEndpointResolvesByHost(t *testing.T) {
 
 	// Health is reachable without a tenant.
 	healthReq := httptest.NewRequest("GET", "http://harbor.app/api/v1/health", nil)
-	healthReq.Host = "harbor.app"
 	healthRR := httptest.NewRecorder()
 	h.ServeHTTP(healthRR, healthReq)
 	if healthRR.Code != http.StatusOK {
 		t.Fatalf("health: got %d", healthRR.Code)
 	}
 
-	// Tenant host resolves and returns that tenant's theme.
-	req := httptest.NewRequest("GET", "http://provincetown.localhost/api/v1/tenant", nil)
-	req.Host = "provincetown.localhost"
+	// The town path resolves and returns that tenant's theme.
+	req := httptest.NewRequest("GET", "http://harbor.app/ptown/api/v1/tenant", nil)
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != http.StatusOK {
-		t.Fatalf("tenant host: got %d", rr.Code)
+		t.Fatalf("town path: got %d", rr.Code)
 	}
 	var body struct {
 		Name  string `json:"name"`
@@ -118,7 +116,6 @@ func TestTenantEndpointResolvesByHost(t *testing.T) {
 
 	// Platform apex -> 404 on a tenant-only route (RequireTenant).
 	req2 := httptest.NewRequest("GET", "http://harbor.app/api/v1/tenant", nil)
-	req2.Host = "harbor.app"
 	rr2 := httptest.NewRecorder()
 	h.ServeHTTP(rr2, req2)
 	if rr2.Code != http.StatusNotFound {

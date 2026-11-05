@@ -10,7 +10,7 @@ import (
 // test proves the repair works, and that it refuses to detach a merchant that has money.
 func TestDisconnectFinanceE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	admin := e.client(t, "provincetown.localhost")
+	admin := e.client(t, "ptown")
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
@@ -103,7 +103,7 @@ func TestDisconnectFinanceE2E(t *testing.T) {
 	}
 
 	// A boater must never be able to do this.
-	user := e.client(t, "provincetown.localhost")
+	user := e.client(t, "ptown")
 	user.ensureCSRF()
 	if c := user.post("/api/v1/admin/finance/disconnect", nil).StatusCode; c != 401 && c != 403 {
 		t.Fatalf("an unauthenticated caller must be refused, got %d", c)

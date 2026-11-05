@@ -81,8 +81,8 @@ type photoJSON struct {
 func TestVesselPhotosE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const ptown = "provincetown.localhost"
-	const glou = "gloucester.localhost"
+	const ptown = "ptown"
+	const glou = "glou"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -438,7 +438,7 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester') RETURNING id::text`).Scan(&gtid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,$2,true)`, gtid, glou); err != nil {
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'gloucester.localhost',true)`, gtid); err != nil {
 		t.Fatal(err)
 	}
 	// The same boss identity is an admin at Gloucester; the boater is a member there too.
@@ -626,7 +626,7 @@ func uploadPhotoBatch(c *client, path string, data []byte, n int, fields map[str
 func TestVesselPhotoBatchE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {

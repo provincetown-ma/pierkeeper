@@ -28,7 +28,7 @@ type publicInv struct {
 // (no holder, retired nodes pruned, the selling permit types with their node ids, 404s).
 func TestInventorySlugsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)
@@ -270,7 +270,7 @@ func TestInventorySlugsE2E(t *testing.T) {
 			t.Fatalf("public %s: %d, want 404", p, r.StatusCode)
 		}
 	}
-	if rr := e.client(t, "harbor.app").get("/api/v1/inventory/by-slug/north-racks"); rr.StatusCode != 404 {
+	if rr := e.client(t, "").get("/api/v1/inventory/by-slug/north-racks"); rr.StatusCode != 404 {
 		t.Fatalf("apex public read: %d, want 404", rr.StatusCode)
 	}
 	decodeStatus(t, admin.patch("/api/v1/admin/inventory/nodes/"+r1.Id, obj("active", false)), 200, &n)

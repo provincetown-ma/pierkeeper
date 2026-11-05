@@ -9,7 +9,7 @@ import (
 
 func TestAdminNavigationE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const host = "provincetown.localhost"
+	const host = "ptown"
 	const path = "/api/v1/admin/navigation"
 	admin := e.client(t, host)
 	admin.ensureCSRF()
@@ -147,7 +147,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email=$1`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
-	apex := e.client(t, "localhost")
+	apex := e.client(t, "")
 	apex.ensureCSRF()
 	login(apex, e.adminEmail, e.adminPass)
 	r = putJSON(apex, path, obj("order", []string{"/admin/municipalities"}))
@@ -164,7 +164,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 func TestAdminNavigationInventoryE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	admin := e.client(t, "provincetown.localhost")
+	admin := e.client(t, "ptown")
 	admin.ensureCSRF()
 	r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))
 	if r.StatusCode != 200 {
@@ -211,7 +211,7 @@ func TestAdminNavigationInventoryE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email=$1`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
-	other := e.client(t, "gloucester.localhost")
+	other := e.client(t, "gloucester")
 	other.ensureCSRF()
 	r = other.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))
 	if r.StatusCode != 200 {

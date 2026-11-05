@@ -34,7 +34,7 @@ func TestPostmarkWebhookE2E(t *testing.T) {
 		t.Fatalf("seed email_messages: %v", err)
 	}
 
-	c := e.client(t, "provincetown.localhost")
+	c := e.client(t, "ptown")
 	post := func(secret string, payload any) *http.Response {
 		var buf bytes.Buffer
 		_ = json.NewEncoder(&buf).Encode(payload)

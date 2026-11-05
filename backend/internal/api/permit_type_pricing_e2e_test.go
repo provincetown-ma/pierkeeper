@@ -9,7 +9,7 @@ import (
 // fields, so this exercises the exact payload the browser produces.
 func TestPermitTypeVesselPricingE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	admin := e.client(t, "provincetown.localhost")
+	admin := e.client(t, "ptown")
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
@@ -131,7 +131,7 @@ func TestPermitTypeVesselPricingE2E(t *testing.T) {
 // real endpoint here.
 func TestApplyReadCarriesVesselAndPricing(t *testing.T) {
 	e := setupMapAPI(t)
-	admin := e.client(t, "provincetown.localhost")
+	admin := e.client(t, "ptown")
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
@@ -146,7 +146,7 @@ func TestApplyReadCarriesVesselAndPricing(t *testing.T) {
 	}
 
 	// The public boater read — no auth needed beyond the tenant host.
-	anon := e.client(t, "provincetown.localhost")
+	anon := e.client(t, "ptown")
 	var types []struct {
 		Name               string  `json:"name"`
 		RequiresVessel     *bool   `json:"requiresVessel"`

@@ -19,7 +19,7 @@ import (
 // voids an unpaid purchase; the feed rows.
 func TestShopE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)
@@ -123,7 +123,7 @@ func TestShopE2E(t *testing.T) {
 	if strings.Contains(shop, "Bait") || strings.Contains(shop, "Dark") || strings.Contains(shop, "glCode") {
 		t.Fatalf("the shop leaves out an offline or inactive product, and never a GL code: %s", shop)
 	}
-	if c := e.client(t, "harbor.app").get("/api/v1/shop/products").StatusCode; c != 404 {
+	if c := e.client(t, "").get("/api/v1/shop/products").StatusCode; c != 404 {
 		t.Fatalf("apex shop: want 404, got %d", c)
 	}
 

@@ -13,7 +13,7 @@ import (
 // the mooring vessel intake is still required but phone is NOT.
 func TestApplyProfileEnforcementE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 	point := func(lng, lat float64) map[string]any {
 		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
@@ -135,7 +135,7 @@ func TestApplyProfileEnforcementE2E(t *testing.T) {
 // holder completing their profile auto-clears the conditional flag.
 func TestConditionalGrantE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

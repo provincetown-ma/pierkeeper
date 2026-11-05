@@ -97,7 +97,6 @@ func TestStripeWebhookE2E(t *testing.T) {
 
 	deliver := func(handler http.Handler, path string, payload []byte, sig string) int {
 		req := httptest.NewRequest("POST", "http://harbor.app"+path, bytes.NewReader(payload))
-		req.Host = "harbor.app"
 		if sig != "" {
 			req.Header.Set("Stripe-Signature", sig)
 		}

@@ -9,7 +9,7 @@ import (
 // (eelgrass), read it back, and confirm /map carries it; a bad kind → 400; non-admin → 403.
 func TestSurveyLayerE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

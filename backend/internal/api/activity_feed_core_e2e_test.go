@@ -13,7 +13,7 @@ import (
 // subject and admin link. An audited sales action writes exactly one feed row.
 func TestActivityFeedCoreE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

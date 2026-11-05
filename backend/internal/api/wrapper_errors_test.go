@@ -11,7 +11,7 @@ import (
 // the same JSON ErrorResponse envelope as every deliberate refusal.
 func TestMalformedBodyReturnsReadableError(t *testing.T) {
 	e := setupMapAPI(t)
-	admin := e.client(t, "provincetown.localhost")
+	admin := e.client(t, "ptown")
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)

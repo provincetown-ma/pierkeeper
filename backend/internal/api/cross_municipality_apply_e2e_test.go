@@ -16,8 +16,8 @@ import (
 func TestCrossMunicipalityApplyReusesIdentity(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const ptown = "provincetown.localhost"
-	const glou = "gloucester.localhost"
+	const ptown = "ptown"
+	const glou = "glou"
 
 	// A "general permit" (no spatial selection) at provincetown.
 	var ptownType string

@@ -9,7 +9,7 @@ import (
 func TestVesselRecordsE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const host = "provincetown.localhost"
+	const host = "ptown"
 	admin := e.client(t, host)
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
@@ -131,7 +131,7 @@ func TestVesselRecordsE2E(t *testing.T) {
       WHERE t.slug='gloucester' AND u.id=$1`, e.ownerID); err != nil {
 		t.Fatal(err)
 	}
-	otherTown := e.client(t, "gloucester.localhost")
+	otherTown := e.client(t, "gloucester")
 	otherTown.ensureCSRF()
 	if r := otherTown.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatal("other town login", r.StatusCode)

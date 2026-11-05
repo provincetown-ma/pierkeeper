@@ -10,7 +10,7 @@ import (
 //   - POST /admin/users/{id}/reactivate — 204 for admin after deactivate, 403 for non-admin
 func TestAdminUserDetailAndReactivate(t *testing.T) {
 	e := setupAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	sa := e.superAdmin(t)
 

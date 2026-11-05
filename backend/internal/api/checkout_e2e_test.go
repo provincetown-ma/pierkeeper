@@ -21,7 +21,7 @@ import (
 // idempotency, abandonment teardown, and refunds (card + offline + dashboard-initiated).
 func TestCheckoutE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)
@@ -2010,7 +2010,7 @@ func TestCheckoutE2E(t *testing.T) {
 // using the secret setupMapAPI wires into api.NewServer.
 func postWebhook(t *testing.T, e *mapEnv, payload []byte) int {
 	t.Helper()
-	c := e.client(t, "provincetown.localhost")
+	c := e.client(t, "ptown")
 	req, _ := http.NewRequest(http.MethodPost, c.base+"/api/v1/webhooks/stripe", bytes.NewReader(payload))
 	req.Header.Set("Stripe-Signature", stripeSign("stripe-test-secret", payload))
 	req.Header.Set("Content-Type", "application/json")

@@ -8,8 +8,8 @@ import (
 
 func TestApplicationLifecycleE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
-	const apex = "harbor.app"
+	const ptown = "ptown"
+	const apex = ""
 
 	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
 	point := func(lng, lat float64) map[string]any {
@@ -214,7 +214,7 @@ func TestApplicationLifecycleE2E(t *testing.T) {
 // and a swing (reserved) radius, and that withdrawing the application removes it from the map.
 func TestAppliedForMooringVisibleOnMapE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	point := func(lng, lat float64) map[string]any {
 		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
 	}
@@ -290,7 +290,7 @@ func TestAppliedForMooringVisibleOnMapE2E(t *testing.T) {
 
 func TestCounterProposalE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	pt := func(lng, lat float64) map[string]any {
 		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
 	}

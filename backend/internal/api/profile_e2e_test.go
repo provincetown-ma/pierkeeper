@@ -12,8 +12,8 @@ import (
 // admin write of another user's profile (403 for non-admin, 204 for admin).
 func TestApplicantProfileE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
-	const apex = "harbor.app"
+	const ptown = "ptown"
+	const apex = ""
 
 	type pField struct {
 		Key         string         `json:"key"`

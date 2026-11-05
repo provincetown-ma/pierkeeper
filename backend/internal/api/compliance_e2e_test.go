@@ -30,7 +30,7 @@ func TestComplianceE2E(t *testing.T) {
 	}
 
 	// A municipal admin is refused (AC 1).
-	boss := e.anon(t, "provincetown.localhost")
+	boss := e.anon(t, "ptown")
 	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
@@ -45,7 +45,7 @@ func TestComplianceE2E(t *testing.T) {
 	today := time.Now().In(ny).Format("2006-01-02")
 	nextYear := time.Now().In(ny).AddDate(1, 0, 0).Format("2006-01-02")
 
-	ops := e.anon(t, "harbor.app")
+	ops := e.anon(t, "")
 	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 		t.Fatalf("super user login: %d", r.StatusCode)
 	}
@@ -190,7 +190,7 @@ func TestComplianceRefusalsE2E(t *testing.T) {
 		VALUES ('ops@harbor.app',$1,now(),true,'active')`, hash); err != nil {
 		t.Fatal(err)
 	}
-	ops := e.anon(t, "harbor.app")
+	ops := e.anon(t, "")
 	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 		t.Fatalf("login: %d", r.StatusCode)
 	}
@@ -223,7 +223,7 @@ func TestComplianceRefusalsE2E(t *testing.T) {
 	if p.Status != "deactivated" {
 		t.Fatalf("deactivate: %+v", p)
 	}
-	boss := e.anon(t, "provincetown.localhost")
+	boss := e.anon(t, "ptown")
 	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 401 {
 		t.Fatalf("a deactivated account signed in: %d", r.StatusCode)
 	}
@@ -279,7 +279,7 @@ func TestComplianceRefusalsE2E(t *testing.T) {
 	status("delete unknown", ops.del("/api/v1/admin/compliance/evidence/"+unknown), 404, "")
 
 	// A municipal admin cannot add evidence or open a file either.
-	boss = e.anon(t, "provincetown.localhost")
+	boss = e.anon(t, "ptown")
 	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
@@ -301,7 +301,7 @@ func TestComplianceProvidersDevicesE2E(t *testing.T) {
 		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active') RETURNING id::text`, hash).Scan(&opsID); err != nil {
 		t.Fatal(err)
 	}
-	ops := e.anon(t, "harbor.app")
+	ops := e.anon(t, "")
 	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 		t.Fatalf("login: %d", r.StatusCode)
 	}
@@ -400,7 +400,7 @@ func TestComplianceProvidersDevicesE2E(t *testing.T) {
 	expect("delete again", ops.del("/api/v1/admin/compliance/devices/"+dev.Id), 404, "")
 
 	// A municipal admin is refused.
-	boss := e.anon(t, "provincetown.localhost")
+	boss := e.anon(t, "ptown")
 	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
@@ -420,7 +420,7 @@ func TestComplianceTrainingOffboardingIncidentsE2E(t *testing.T) {
 		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
 		t.Fatal(err)
 	}
-	ops := e.anon(t, "harbor.app")
+	ops := e.anon(t, "")
 	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 		t.Fatalf("login: %d", r.StatusCode)
 	}
@@ -518,7 +518,7 @@ func TestComplianceTrainingOffboardingIncidentsE2E(t *testing.T) {
 	}
 
 	// A municipal admin is refused.
-	boss := e.anon(t, "provincetown.localhost")
+	boss := e.anon(t, "ptown")
 	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}
@@ -540,7 +540,7 @@ func TestComplianceMonitoringE2E(t *testing.T) {
 		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
 		t.Fatal(err)
 	}
-	ops := e.anon(t, "harbor.app")
+	ops := e.anon(t, "")
 	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 		t.Fatalf("login: %d", r.StatusCode)
 	}
@@ -603,7 +603,7 @@ func TestComplianceMonitoringE2E(t *testing.T) {
 		t.Fatalf("unknown finding: %d", r.StatusCode)
 	}
 
-	boss := e.anon(t, "provincetown.localhost")
+	boss := e.anon(t, "ptown")
 	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("admin login: %d", r.StatusCode)
 	}

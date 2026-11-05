@@ -12,7 +12,7 @@ import (
 // empty, 403 for a non-admin).
 func TestPendingPermitNumberE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)
@@ -120,7 +120,7 @@ func TestPendingPermitNumberE2E(t *testing.T) {
 // mooring through a counter-proposal the HM leaves without a number, which the boater accepts.
 func TestAssignPermitNumberMooringE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

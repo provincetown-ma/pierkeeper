@@ -34,7 +34,7 @@ func putPhotoDraft(c *client, path, contentType string, data []byte, csrf bool) 
 func TestVesselPhotoDraftsE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const host = "provincetown.localhost"
+	const host = "ptown"
 	admin := e.client(t, host)
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {

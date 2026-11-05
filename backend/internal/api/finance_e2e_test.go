@@ -17,7 +17,7 @@ import (
 // the admin guard.
 func TestGLCodeRegistryE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -155,7 +155,7 @@ func TestGLCodeRegistryE2E(t *testing.T) {
 // GL text on reads.
 func TestFinanceSettingsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -297,7 +297,7 @@ func TestFinanceSettingsE2E(t *testing.T) {
 // the account once, and status refreshes provider state and persists it.
 func TestStripeConnectE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

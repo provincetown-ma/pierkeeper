@@ -15,7 +15,7 @@ import (
 // All are `none`-spatial types so the grant is a single submitted→granted hop.
 func TestPermitExpiryAtGrantE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

@@ -92,7 +92,7 @@ func extractRowStatus(t *testing.T, e *mapEnv, docID string) string {
 func TestInsuranceExtractE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	boater := extractRegistered(t, e, ptown, "boater@x.test")
 	other := extractRegistered(t, e, ptown, "other@x.test")
@@ -319,7 +319,7 @@ func TestInsuranceExtractE2E(t *testing.T) {
 		`INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'boss@glouc.test','admin','active')`, gtid, gident); err != nil {
 		t.Fatal(err)
 	}
-	gadmin := e.client(t, "gloucester.localhost")
+	gadmin := e.client(t, "glouc")
 	gadmin.ensureCSRF()
 	if r := gadmin.post("/api/v1/auth/login", obj("email", "boss@glouc.test", "password", "adminpassword12")); r.StatusCode != 200 {
 		t.Fatalf("gloucester admin login: %d", r.StatusCode)
@@ -331,7 +331,7 @@ func TestInsuranceExtractE2E(t *testing.T) {
 
 func TestInsuranceExtractLimitsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	boater := extractRegistered(t, e, ptown, "boater@x.test")
 	other := extractRegistered(t, e, ptown, "other@x.test")
 	e.certReader.Answer = extractReaderAnswer()
@@ -357,7 +357,7 @@ func TestInsuranceExtractLimitsE2E(t *testing.T) {
 
 func TestInsuranceExtractAuthE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	// 9. Anonymous (with a CSRF token) gets 401.
 	anon := e.anon(t, ptown)
@@ -375,7 +375,7 @@ func TestInsuranceExtractAuthE2E(t *testing.T) {
 func TestInsuranceExtractOff(t *testing.T) {
 	e := setupMapAPI(t)
 	e.srv.SetInsuranceExtraction(nil)
-	c := extractRegistered(t, e, "provincetown.localhost", "boater@x.test")
+	c := extractRegistered(t, e, "ptown", "boater@x.test")
 
 	// 10. Reading is off: 503 and the flag is false.
 	extractWantRefusal(t, uploadTo(c, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil), 503, "file", "not set up")
@@ -389,7 +389,7 @@ func TestInsuranceExtractOff(t *testing.T) {
 		t.Fatal("features.insuranceExtraction should be false")
 	}
 	// A visitor who is not signed in gets 401, not 503: the session check comes first.
-	anon := e.anon(t, "provincetown.localhost")
+	anon := e.anon(t, "ptown")
 	if r := uploadTo(anon, extractPath, "image/jpeg", "c.jpg", extractCertJPEG, nil); r.StatusCode != 401 {
 		t.Fatalf("anonymous with the feature off: want 401, got %d", r.StatusCode)
 	}

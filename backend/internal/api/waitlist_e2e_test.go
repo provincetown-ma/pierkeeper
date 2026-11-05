@@ -13,7 +13,7 @@ import (
 // non-admins are 403 on the catalog write.
 func TestWaitlistAutoRouteE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)
@@ -201,7 +201,7 @@ func TestWaitlistAutoRouteE2E(t *testing.T) {
 // so both applications auto-waitlist.
 func TestWaitlistOfferCycleE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

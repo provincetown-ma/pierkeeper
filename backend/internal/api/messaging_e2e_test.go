@@ -13,7 +13,7 @@ import (
 // the app and the bell clears. Text messages are refused until a provider is set up.
 func TestMessagingE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

@@ -9,7 +9,7 @@ import (
 // charge each line is. Two customers apply; only one is granted (and so invoiced).
 func TestPersonFiltersE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

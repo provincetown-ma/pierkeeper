@@ -47,7 +47,7 @@ type feedPage struct {
 // municipality isolated).
 func TestActivityFeedReadE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)
@@ -333,7 +333,7 @@ func TestActivityFeedReadE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE email = $1`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
-	apex := e.client(t, "harbor.app")
+	apex := e.client(t, "")
 	apex.ensureCSRF()
 	if r := apex.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("apex login: %d", r.StatusCode)

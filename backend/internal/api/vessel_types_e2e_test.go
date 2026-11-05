@@ -31,7 +31,7 @@ type adminVesselTypeResp struct {
 // bodies, and the admin/auth gates.
 func TestVesselTypeConfiguratorE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

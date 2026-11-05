@@ -75,7 +75,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO users(tenant_id,identity_id,email,role,status) VALUES($1,$2,$3,'admin','active')`, tenantB, fixtures[0].id, fixtures[0].email); err != nil {
 		t.Fatal(err)
 	}
-	c := e.client(t, "provincetown.localhost")
+	c := e.client(t, "ptown")
 	c.ensureCSRF()
 	assertStatus := func(r *http.Response, want int) {
 		t.Helper()
@@ -122,7 +122,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 		if r.StatusCode != 200 || selected.Role != f.role || selected.IsPlatformAdmin != f.platform {
 			t.Fatalf("selected principal: %+v", selected)
 		}
-		credential := e.client(t, "provincetown.localhost")
+		credential := e.client(t, "ptown")
 		credential.ensureCSRF()
 		r = credential.post("/api/v1/auth/login", obj("email", f.email, "password", "fixturepassword12"))
 		var ordinary api.Me
@@ -151,7 +151,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE identities SET login_locked_until=NULL WHERE id=$1`, fixtures[0].id); err != nil {
 		t.Fatal(err)
 	}
-	apex := e.client(t, "harbor.app")
+	apex := e.client(t, "")
 	apex.ensureCSRF()
 	assertStatus(apex.post("/api/v1/auth/test-login/unlock", obj("accessCode", testReviewerCode)), 204)
 	r = apex.get("/api/v1/auth/test-login/users")
@@ -170,7 +170,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO tenant_domains(tenant_id,hostname,is_primary) VALUES($1,'empty.localhost',true)`, emptyTenant); err != nil {
 		t.Fatal(err)
 	}
-	empty := e.client(t, "empty.localhost")
+	empty := e.client(t, "empty")
 	empty.ensureCSRF()
 	assertStatus(empty.post("/api/v1/auth/test-login/unlock", obj("accessCode", testReviewerCode)), 204)
 	r = empty.get("/api/v1/auth/test-login/users")
@@ -211,7 +211,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Body.Close()
-	b := e.client(t, "gloucester.localhost")
+	b := e.client(t, "glou")
 	r = b.get("/api/v1/auth/accept?token=" + url.QueryEscape(handoff.Token))
 	r.Body.Close()
 	r = b.get("/api/v1/auth/me")
@@ -234,7 +234,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	if !strings.Contains(detail, "test_login") || strings.Contains(detail, testReviewerCode) {
 		t.Fatal("unsafe or missing test-sign-in audit")
 	}
-	normal := e.client(t, "provincetown.localhost")
+	normal := e.client(t, "ptown")
 	normal.ensureCSRF()
 	assertStatus(normal.post("/api/v1/auth/login", obj("email", fixtures[0].email, "password", "fixturepassword12")), 200)
 	off := pickerPolicy()
@@ -244,7 +244,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	assertStatus(b.get("/api/v1/auth/me"), 401)
 	assertStatus(normal.get("/api/v1/auth/me"), 200)
 	assertStatus(c.get("/api/v1/auth/test-login/users"), 404)
-	fresh := e.client(t, "gloucester.localhost")
+	fresh := e.client(t, "glou")
 	r = fresh.get("/api/v1/auth/accept?token=" + url.QueryEscape(pending.Token))
 	r.Body.Close()
 	assertStatus(fresh.get("/api/v1/auth/me"), 401)

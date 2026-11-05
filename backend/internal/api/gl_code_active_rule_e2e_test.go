@@ -47,7 +47,7 @@ func inactiveGLCode(t *testing.T, admin *client, code string) string {
 func TestGLCodeActiveRuleE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -251,7 +251,7 @@ func TestGLCodeActiveRuleE2E(t *testing.T) {
 // it; the same records read by an admin do.
 func TestResidentReadsHideGLCodeE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -326,7 +326,7 @@ func TestResidentReadsHideGLCodeE2E(t *testing.T) {
 func TestGLCodeNeededByPermitsE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

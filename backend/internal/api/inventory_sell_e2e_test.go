@@ -15,7 +15,7 @@ import (
 //   - the auto-assign at a waitlisted grant (NextAvailableUnit) skips retired units.
 func TestInventorySellRulesE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	// The tree (positions decide the auto-assign order; the retired units come first):

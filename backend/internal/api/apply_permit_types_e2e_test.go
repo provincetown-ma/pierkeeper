@@ -9,7 +9,7 @@ import "testing"
 // still-available spot) and NOT the inactive type.
 func TestApplyPermitTypesE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -128,7 +128,7 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 	}
 
 	// In platform (apex) context the read is 404 (tenant required).
-	apex := e.client(t, "harbor.app")
+	apex := e.client(t, "")
 	if r := apex.get("/api/v1/apply/permit-types"); r.StatusCode != 404 {
 		t.Fatalf("/apply/permit-types in platform context expected 404, got %d", r.StatusCode)
 	}
@@ -140,7 +140,7 @@ func TestApplyPermitTypesE2E(t *testing.T) {
 // → 404.
 func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -251,7 +251,7 @@ func TestApplyPermitTypeBySlugE2E(t *testing.T) {
 	}
 
 	// --- apex (no tenant resolved) → 404 ---
-	apex := e.client(t, "harbor.app")
+	apex := e.client(t, "")
 	if r := apex.get("/api/v1/apply/permit-types/by-slug/kayak-rack"); r.StatusCode != 404 {
 		t.Fatalf("apply by-slug in platform context expected 404, got %d", r.StatusCode)
 	}

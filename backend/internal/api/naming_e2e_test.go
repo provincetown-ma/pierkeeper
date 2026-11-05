@@ -9,7 +9,7 @@ import (
 // change ONLY the name and leave geometry/status untouched.
 func TestGeometryNamingE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
 
 	admin := e.client(t, ptown)

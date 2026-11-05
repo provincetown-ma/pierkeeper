@@ -81,8 +81,8 @@ func postRefusal(t *testing.T, c *client, path string, body any, status int) (st
 func TestVesselConversationsE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const ptown = "provincetown.localhost"
-	const glou = "gloucester.localhost"
+	const ptown = "ptown"
+	const glou = "glou"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -212,6 +212,7 @@ func TestVesselConversationsE2E(t *testing.T) {
 		if !m.Track || len(m.Inline) != 1 || m.Inline[0].ContentID != "p1" || m.Inline[0].ContentType != "image/jpeg" || len(m.Inline[0].Data) == 0 {
 			t.Fatalf("inline: track=%v %+v", m.Track, m.Inline)
 		}
+		// TODO(task 18): the link becomes http://harbor.app/ptown/account/vessels/<id>.
 		if !strings.Contains(m.HTMLBody, `src="cid:p1"`) || !strings.Contains(m.HTMLBody, "Can you replace it?") ||
 			!strings.Contains(m.HTMLBody, "http://provincetown.localhost/account/vessels/"+boat) || !strings.Contains(m.HTMLBody, "View and reply") {
 			t.Fatalf("html: %s", m.HTMLBody)
@@ -330,6 +331,7 @@ func TestVesselConversationsE2E(t *testing.T) {
 	var adminMail bool
 	for _, m := range e.mail.to(e.adminEmail) {
 		if m.Subject == "Test Applicant replied about Sea Breeze" {
+			// TODO(task 18): the link becomes http://harbor.app/ptown<adminHref>.
 			adminMail = strings.Contains(m.HTMLBody, "http://provincetown.localhost"+adminHref) && strings.Contains(m.HTMLBody, "View and reply")
 		}
 	}
@@ -397,7 +399,7 @@ func TestVesselConversationsE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester') RETURNING id::text`).Scan(&gtid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,$2,true)`, gtid, glou); err != nil {
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'gloucester.localhost',true)`, gtid); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.superPool.Exec(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
@@ -507,7 +509,7 @@ func TestVesselConversationsE2E(t *testing.T) {
 	if r := anon.get("/api/v1/me/inbox"); r.StatusCode != 401 {
 		t.Fatalf("anonymous inbox: %d", r.StatusCode)
 	}
-	if r := e.client(t, "harbor.app").get("/api/v1/me/inbox"); r.StatusCode != 404 {
+	if r := e.client(t, "").get("/api/v1/me/inbox"); r.StatusCode != 404 {
 		t.Fatalf("apex inbox: %d", r.StatusCode)
 	}
 }

@@ -31,7 +31,7 @@ func glCodeID(t *testing.T, c *client, code string) string {
 // the admin guard.
 func TestPermitTypeBuilderE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -244,7 +244,7 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 // and two different tenants may each use the same slug (per-tenant uniqueness via RLS).
 func TestPermitTypeSlugE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)
@@ -335,7 +335,7 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 		 VALUES ($1,$2,'boss@gloucester.test','admin','active')`, gtid, glIdentity); err != nil {
 		t.Fatalf("seed gloucester admin: %v", err)
 	}
-	gl := e.client(t, "gloucester.localhost")
+	gl := e.client(t, "gloucester")
 	gl.ensureCSRF()
 	if r := gl.post("/api/v1/auth/login", obj("email", "boss@gloucester.test", "password", "adminpassword12")); r.StatusCode != 200 {
 		t.Fatalf("gloucester admin login: %d", r.StatusCode)
@@ -355,7 +355,7 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 // non-admin (authenticated tenant user) → 403.
 func TestPermitTypeBySlugAdminE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
@@ -420,7 +420,7 @@ func TestPermitTypeBySlugAdminE2E(t *testing.T) {
 // NEW mooring type → 400; deleting the built-in mooring type → 409.
 func TestMooringTypeBuilderE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -485,7 +485,7 @@ func TestMooringTypeBuilderE2E(t *testing.T) {
 // recreated the spots on every save, which cut a permit off from its spot.
 func TestPermitTypeInventoryLinksE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {

@@ -14,7 +14,7 @@ import (
 func TestAdminVesselCreateE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
-	const host = "provincetown.localhost"
+	const host = "ptown"
 	const path = "/api/v1/admin/vessels"
 	login := func(c *client) {
 		t.Helper()
@@ -200,7 +200,7 @@ func TestAdminVesselCreateE2E(t *testing.T) {
 		}
 		expect(admin, obj("customerUserId", otherMember, "vesselTypeId", kayakID, "lengthFt", 12, "commercial", false), 400, "customerUserId")
 		expect(admin, obj("customerUserId", customerID, "vesselTypeId", otherType, "lengthFt", 12, "commercial", false), 400, "vesselTypeId")
-		otherAdmin := e.client(t, "other14.localhost")
+		otherAdmin := e.client(t, "other14")
 		otherAdmin.ensureCSRF()
 		login(otherAdmin)
 		var rows []struct{ Id uuid.UUID }
@@ -250,7 +250,7 @@ func TestAdminUnknownOwnerVesselE2E(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
 	const base = "/api/v1/admin/vessels"
-	admin := e.client(t, "provincetown.localhost")
+	admin := e.client(t, "ptown")
 	admin.ensureCSRF()
 	r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))
 	if r.StatusCode != 200 {

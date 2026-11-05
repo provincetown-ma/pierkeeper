@@ -11,7 +11,7 @@ import (
 // what is still owed, by GL code, person and age. Admin only.
 func TestAccountingReportsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

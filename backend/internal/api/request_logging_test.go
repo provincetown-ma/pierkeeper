@@ -10,7 +10,7 @@ import (
 // error reporting will hang off, so it has to reach the client too.
 func TestRefusedMutationCarriesACorrelationID(t *testing.T) {
 	e := setupMapAPI(t)
-	c := e.client(t, "provincetown.localhost")
+	c := e.client(t, "ptown")
 
 	// Unauthenticated mutation → refused by the admin guard.
 	r := c.post("/api/v1/admin/permit-types", obj("name", "Nope"))

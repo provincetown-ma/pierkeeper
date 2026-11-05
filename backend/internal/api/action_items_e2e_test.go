@@ -11,7 +11,7 @@ import (
 // proves the harbormasters' message emails carry a "View and reply" button to the admin record.
 func TestActionItemsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

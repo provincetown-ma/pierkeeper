@@ -60,7 +60,7 @@ func (c *client) del(path string) *http.Response {
 // returning an authenticated apex client.
 func (e *env) superAdmin(t *testing.T) *client {
 	t.Helper()
-	c := e.client(t, "harbor.app")
+	c := e.client(t, "")
 	c.ensureCSRF()
 	c.post("/api/v1/auth/request-password-reset", obj("email", "ops@harbor.app"))
 	if r := c.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", "superadminpw12")); r.StatusCode != 204 {
@@ -244,7 +244,7 @@ func TestPlatformConsole(t *testing.T) {
 	})
 
 	t.Run("unauthenticated_401", func(t *testing.T) {
-		if r := e.client(t, "harbor.app").get("/api/v1/admin/tenants"); r.StatusCode != 401 {
+		if r := e.client(t, "").get("/api/v1/admin/tenants"); r.StatusCode != 401 {
 			t.Fatalf("anon: %d", r.StatusCode)
 		}
 	})
@@ -254,7 +254,7 @@ func TestPlatformConsole(t *testing.T) {
 		if r := sa.post("/api/v1/admin/users", obj("email", "admin@ptown.test", "tenantSlug", "ptown")); r.StatusCode != 200 {
 			t.Fatalf("seed tenant admin: %d", r.StatusCode)
 		}
-		ct := e.client(t, "provincetown.localhost")
+		ct := e.client(t, "ptown")
 		ct.ensureCSRF()
 		ct.post("/api/v1/auth/request-password-reset", obj("email", "admin@ptown.test"))
 		ct.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", "tenantadminpw12"))

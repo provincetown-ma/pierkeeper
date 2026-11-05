@@ -11,7 +11,7 @@ import (
 // what is wrong.
 func TestIssuePermitE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -215,7 +215,7 @@ func TestIssuePermitE2E(t *testing.T) {
 // field is refused with the reason.
 func TestIssueNewMooringE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	point := func(lng, lat float64) map[string]any {
 		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}
 	}

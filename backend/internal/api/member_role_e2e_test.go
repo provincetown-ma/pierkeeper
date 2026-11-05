@@ -10,7 +10,7 @@ import (
 // permissions. Nobody changes their own role, and the last active admin stays an admin.
 func TestMemberRoleE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

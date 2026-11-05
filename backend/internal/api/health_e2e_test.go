@@ -9,7 +9,7 @@ import (
 // so this asserts the check actually reaches the database and PostGIS.
 func TestHealthChecksDependencies(t *testing.T) {
 	e := setupMapAPI(t)
-	c := e.client(t, "provincetown.localhost")
+	c := e.client(t, "ptown")
 
 	r := c.get("/api/v1/health")
 	if r.StatusCode != 200 {

@@ -13,7 +13,7 @@ import (
 //   - decline-to-stay does NOT raise a second waitlist fee.
 func TestChargesE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

@@ -11,7 +11,7 @@ import (
 // 22021), and the whole application rolled back. The apply must succeed and write a valid row.
 func TestFeedMultibyteNameE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

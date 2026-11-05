@@ -58,7 +58,7 @@ func findNode(nodes []invNode, id string) *invNode {
 // the access rules and the audit log.
 func TestInventoryE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)
@@ -451,7 +451,7 @@ func TestInventoryE2E(t *testing.T) {
 	if r := e.client(t, ptown).get("/api/v1/inventory/available"); r.StatusCode != 200 {
 		t.Fatalf("anonymous available: %d", r.StatusCode)
 	}
-	if r := e.client(t, "harbor.app").get("/api/v1/inventory/available"); r.StatusCode != 404 {
+	if r := e.client(t, "").get("/api/v1/inventory/available"); r.StatusCode != 404 {
 		t.Fatalf("apex available: %d", r.StatusCode)
 	}
 
@@ -459,7 +459,7 @@ func TestInventoryE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin = true WHERE email = $1`, e.adminEmail); err != nil {
 		t.Fatalf("promote to super-admin: %v", err)
 	}
-	apexAdmin := e.client(t, "harbor.app")
+	apexAdmin := e.client(t, "")
 	apexAdmin.ensureCSRF()
 	if r := apexAdmin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
 		t.Fatalf("apex login: %d", r.StatusCode)

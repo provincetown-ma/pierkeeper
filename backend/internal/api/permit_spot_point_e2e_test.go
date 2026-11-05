@@ -20,7 +20,7 @@ import (
 //	  Slot 3 (unit, no shape)        → no point
 func TestPermitViewSpotPointE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	node := func(id, root, parent uuid.UUID, path []uuid.UUID, kind, name, geom string) {

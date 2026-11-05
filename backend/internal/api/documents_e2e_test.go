@@ -48,7 +48,7 @@ func uploadTo(c *client, path, contentType, filename string, data []byte, fields
 // stranger/unauth rejection, owner delete, and the finalize lock.
 func TestDocumentsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	owner := e.client(t, ptown)
@@ -134,7 +134,7 @@ func TestDocumentsE2E(t *testing.T) {
 // permits references it in its field_values.
 func TestAdminDocumentReviewE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	owner := e.client(t, ptown)

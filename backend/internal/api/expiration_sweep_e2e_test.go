@@ -17,7 +17,7 @@ import (
 // passing without waiting. A separate sub-test covers the manual run endpoint.
 func TestExpirationSweepE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
@@ -409,7 +409,7 @@ func TestExpirationSweepE2E(t *testing.T) {
 // processed count, and actually expires a lapsed permit.
 func TestRunExpirationSweepEndpointE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

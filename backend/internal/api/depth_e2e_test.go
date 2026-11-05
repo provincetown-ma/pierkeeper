@@ -114,7 +114,7 @@ func postMultipart(c *client, path string, fileBytes []byte, fields map[string]s
 // then GETs + DELETEs it; non-admin → 403; a geographic-CRS raster → 400.
 func TestDepthSurveyUploadE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
@@ -222,8 +222,8 @@ func tileForLngLatDepth(lng, lat float64, z int) (x, y int) {
 // survey is 204.
 func TestDepthTilesE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
-	const apex = "harbor.app"
+	const ptown = "ptown"
+	const apex = ""
 	ctx := context.Background()
 
 	// Ingest a fixture survey directly via the spatial service.
@@ -317,7 +317,7 @@ func deleteReq(c *client, path string) *http.Response {
 // depthSafetyMarginM + hasDepthSurvey.
 func TestValidateMinDepthAndSettingsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	// Ingest a depth survey directly via the spatial service (the C2 endpoint is exercised
@@ -421,7 +421,7 @@ func TestValidateMinDepthAndSettingsE2E(t *testing.T) {
 // set it to meters via PUT /admin/harbor/settings, and omitting it keeps the existing value.
 func TestDepthUnitSettingE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()
 	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {

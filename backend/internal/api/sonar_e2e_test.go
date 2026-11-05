@@ -60,8 +60,8 @@ func buildSonarGeoTIFF(t *testing.T, pool *pgxpool.Pool, w, h int, originX, orig
 // geographic-CRS raster is 400, and DELETE cascades + clears the cache (the covering tile → 204).
 func TestSonarSurveyAndTilesE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
-	const apex = "harbor.app"
+	const ptown = "ptown"
+	const apex = ""
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

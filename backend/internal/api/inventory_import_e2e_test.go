@@ -35,7 +35,7 @@ type importRes struct {
 // resident, and the audit row. All data is invented.
 func TestInventoryImportE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

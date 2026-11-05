@@ -13,7 +13,7 @@ import (
 // offline refund emails the holder exactly once (kind "refund", recorded for the record).
 func TestPermitActivityE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

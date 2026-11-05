@@ -13,7 +13,7 @@ import (
 // CHECK). Then one payment of each is refunded, and the rest still owed is voided.
 func TestSalesPartPaymentsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

@@ -23,8 +23,8 @@ func pointCoords(t *testing.T, gj map[string]any) (lng, lat float64) {
 // low-water depth (~4.55 m), an off-coverage point returns null; the apex (no tenant) is 404.
 func TestDepthAtE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
-	const apex = "harbor.app"
+	const ptown = "ptown"
+	const apex = ""
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

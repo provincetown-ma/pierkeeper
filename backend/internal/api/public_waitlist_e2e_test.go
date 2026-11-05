@@ -31,7 +31,7 @@ func TestPublicWaitlistE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO permit_applications (tenant_id,user_id,permit_type_id,application_number,status,waitlisted_at,vessel_loa_ft,vessel_draft_ft) VALUES ($1,$2,$3,2,'offered','2026-01-02',28,4) RETURNING id`, e.tenantID, e.ownerID, typeID).Scan(&appID); err != nil {
 		t.Fatal(err)
 	}
-	anon := e.client(t, "provincetown.localhost")
+	anon := e.client(t, "ptown")
 	path := "/api/v1/public/waitlist?permitTypeId=" + typeID.String()
 	indexResponse := anon.get("/api/v1/public/waitlists")
 	if indexResponse.StatusCode != 404 {
@@ -62,7 +62,7 @@ func TestPublicWaitlistE2E(t *testing.T) {
 	if len(empty) != 0 {
 		t.Fatal("default suppressed records leaked")
 	}
-	admin := e.client(t, "provincetown.localhost")
+	admin := e.client(t, "ptown")
 	admin.ensureCSRF()
 	response = admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))
 	response.Body.Close()

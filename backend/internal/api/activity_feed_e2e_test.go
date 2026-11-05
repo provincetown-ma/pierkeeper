@@ -63,7 +63,7 @@ var notCovered = map[string]string{
 // when a kind in feed.Kinds was never written here and is not in notCovered.
 func TestActivityFeedE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 	boss := e.ownerID.String()
 
@@ -829,7 +829,7 @@ func TestActivityFeedE2E(t *testing.T) {
 	if it := newest("setup.gl_code"); it.ActorName != "Olive Ops" || it.ActorUserID != nil || !strings.HasPrefix(it.Summary, "Olive Ops added") {
 		t.Fatalf("a super-admin's change has their real name: %+v", it)
 	}
-	apex := e.anon(t, "harbor.app")
+	apex := e.anon(t, "")
 	if r := apex.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 		t.Fatalf("apex login: %d", r.StatusCode)
 	}

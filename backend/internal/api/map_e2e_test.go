@@ -206,7 +206,10 @@ func (e *mapEnv) publicMapHasMooring(t *testing.T, host, mooringID string) bool 
 	return false
 }
 
-func (e *mapEnv) client(t *testing.T, host string) *client {
+// client routes all requests to the test server. `town` is a municipality's slug ("" for the
+// platform root); every request goes to ONE host, http://harbor.app/<town>, as in production.
+// Each client has its own cookie jar, so two clients are two browsers.
+func (e *mapEnv) client(t *testing.T, town string) *client {
 	jar, _ := cookiejar.New(nil)
 	addr := e.addr
 	hc := &http.Client{
@@ -215,7 +218,11 @@ func (e *mapEnv) client(t *testing.T, host string) *client {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		}},
 	}
-	return &client{t: t, base: "http://" + host, http: hc}
+	base := "http://harbor.app"
+	if town != "" {
+		base += "/" + town
+	}
+	return &client{t: t, base: base, http: hc}
 }
 
 func decode(t *testing.T, r *http.Response, v any) {
@@ -228,8 +235,8 @@ func decode(t *testing.T, r *http.Response, v any) {
 
 func TestHarborMapE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
-	const apex = "harbor.app"
+	const ptown = "ptown"
+	const apex = ""
 
 	poly := map[string]any{"type": "Polygon", "coordinates": [][][]float64{{{-70.19, 42.04}, {-70.17, 42.04}, {-70.17, 42.06}, {-70.19, 42.06}, {-70.19, 42.04}}}}
 	point := func(lng, lat float64) map[string]any {
@@ -330,7 +337,7 @@ func TestHarborMapE2E(t *testing.T) {
 // returns radiusM. A request with no vesselId omits radiusM.
 func TestValidateMooringWithVesselE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 
 	point := func(lng, lat float64) map[string]any {
 		return map[string]any{"type": "Point", "coordinates": []float64{lng, lat}}

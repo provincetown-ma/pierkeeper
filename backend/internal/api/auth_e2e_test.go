@@ -194,7 +194,10 @@ func (c *client) extra(req *http.Request) {
 	}
 }
 
-func (e *env) client(t *testing.T, host string) *client {
+// client routes all requests to the test server. `town` is a municipality's slug ("" for the
+// platform root); every request goes to ONE host, http://harbor.app/<town>, as in production.
+// Each client has its own cookie jar, so two clients are two browsers.
+func (e *env) client(t *testing.T, town string) *client {
 	jar, _ := cookiejar.New(nil)
 	addr := e.addr
 	hc := &http.Client{
@@ -203,7 +206,11 @@ func (e *env) client(t *testing.T, host string) *client {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		}},
 	}
-	return &client{t: t, base: "http://" + host, http: hc}
+	base := "http://harbor.app"
+	if town != "" {
+		base += "/" + town
+	}
+	return &client{t: t, base: base, http: hc}
 }
 
 func (c *client) get(path string) *http.Response {
@@ -254,7 +261,7 @@ func obj(kv ...any) map[string]any {
 
 func TestAuthLoginLimitsAcrossHosts(t *testing.T) {
 	e := setupAPI(t)
-	c := e.client(t, "provincetown.localhost")
+	c := e.client(t, "ptown")
 	c.ensureCSRF()
 	const email = "host-limit@example.test"
 	r := c.post("/api/v1/auth/register", obj("email", email, "password", "validpassword12"))
@@ -263,9 +270,9 @@ func TestAuthLoginLimitsAcrossHosts(t *testing.T) {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
 	for attempt := range 6 {
-		host := "provincetown.localhost"
+		host := "ptown"
 		if attempt%2 == 0 {
-			host = "harbor.app"
+			host = ""
 		}
 		// A fresh cookie or a different municipal host cannot reset the identity's limit.
 		client := e.client(t, host)
@@ -332,7 +339,7 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	}
 	register := func(email string) {
 		t.Helper()
-		c := e.client(t, "provincetown.localhost")
+		c := e.client(t, "ptown")
 		c.ensureCSRF()
 		r := c.post("/api/v1/auth/register", obj("email", email, "password", "validpassword12"))
 		r.Body.Close()
@@ -342,15 +349,15 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	}
 
 	register("apex-lock@example.test")
-	lockAt("harbor.app", "apex-lock@example.test")
+	lockAt("", "apex-lock@example.test")
 	register("other-town-lock@example.test")
-	lockAt("gloucester.localhost", "other-town-lock@example.test")
+	lockAt("glou", "other-town-lock@example.test")
 	if got := lockRows(); len(got) != 0 {
 		t.Fatalf("a lock away from the person's municipality was recorded: %v", got)
 	}
 
 	register("home-lock@example.test")
-	lockAt("provincetown.localhost", "home-lock@example.test")
+	lockAt("ptown", "home-lock@example.test")
 	if got := lockRows(); len(got) != 1 || got["ptown"] != 1 {
 		t.Fatalf("lock rows: %v, want one at ptown", got)
 	}
@@ -358,9 +365,9 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 
 func TestAuthMatrix(t *testing.T) {
 	e := setupAPI(t)
-	const ptown = "provincetown.localhost"
-	const glou = "gloucester.localhost"
-	const apex = "harbor.app"
+	const ptown = "ptown"
+	const glou = "glou"
+	const apex = ""
 
 	t.Run("password_minimum_and_reset_token_preserved", func(t *testing.T) {
 		c := e.client(t, ptown)
@@ -456,15 +463,15 @@ func TestAuthMatrix(t *testing.T) {
 	})
 
 	t.Run("session_carries_no_role_at_a_host_without_membership", func(t *testing.T) {
-		// Unified identity: a session is just the global identity; cookies stay host-scoped, so
-		// in a browser a ptown cookie is never sent to glou. If one IS replayed, the principal is
-		// still only a ROLE-LESS visitor at glou (no membership there) — never an admin. That
-		// membership boundary (not a realm/host binding) is the security property now.
+		// Unified identity: a session is just the global identity. All towns share one host, so
+		// the browser sends the ptown cookie to glou too. At glou the principal is only a
+		// ROLE-LESS visitor (no membership there), never an admin. That membership boundary
+		// is the security property.
 		c := e.client(t, ptown)
 		c.ensureCSRF()
 		c.post("/api/v1/auth/register", obj("email", "x@ptown.test", "password", "supersecret12"))
 		var sessionCookie *http.Cookie
-		ptownURL, _ := url.Parse("http://" + ptown)
+		ptownURL, _ := url.Parse("http://harbor.app/" + ptown)
 		for _, ck := range c.http.Jar.Cookies(ptownURL) {
 			if ck.Name == "harbor_session" {
 				sessionCookie = ck
@@ -474,7 +481,7 @@ func TestAuthMatrix(t *testing.T) {
 			t.Fatal("no session cookie issued")
 		}
 		// Replayed at glou: authenticated identity, but role-less (no glou membership).
-		req, _ := http.NewRequest(http.MethodGet, "http://"+glou+"/api/v1/auth/me", nil)
+		req, _ := http.NewRequest(http.MethodGet, "http://harbor.app/"+glou+"/api/v1/auth/me", nil)
 		req.AddCookie(sessionCookie)
 		resp, err := c.http.Do(req)
 		if err != nil {
@@ -493,7 +500,7 @@ func TestAuthMatrix(t *testing.T) {
 			t.Fatalf("ptown user must be role-less at glou, got role=%q platformAdmin=%v", me.Role, me.IsPlatformAdmin)
 		}
 		// And an admin route at glou is forbidden (no admin role there).
-		areq, _ := http.NewRequest(http.MethodGet, "http://"+glou+"/api/v1/admin/users", nil)
+		areq, _ := http.NewRequest(http.MethodGet, "http://harbor.app/"+glou+"/api/v1/admin/users", nil)
 		areq.AddCookie(sessionCookie)
 		aresp, err := c.http.Do(areq)
 		if err != nil {
@@ -582,7 +589,7 @@ func TestAuthMatrix(t *testing.T) {
 // target host to mint a fresh session.
 func TestAuthChooserAndHandoff(t *testing.T) {
 	e := setupAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	glouID, err := e.authsvc.TenantIDBySlug(context.Background(), "glou")
 	if err != nil {
 		t.Fatalf("resolve glou: %v", err)
@@ -624,7 +631,7 @@ func TestAuthChooserAndHandoff(t *testing.T) {
 	})
 
 	t.Run("known_municipalities_lists_hosted_tenants", func(t *testing.T) {
-		r := e.client(t, "harbor.app").get("/api/v1/auth/known-municipalities")
+		r := e.client(t, "").get("/api/v1/auth/known-municipalities")
 		if r.StatusCode != 200 {
 			t.Fatalf("known-municipalities: %d", r.StatusCode)
 		}

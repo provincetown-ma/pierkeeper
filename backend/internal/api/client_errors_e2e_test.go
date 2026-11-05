@@ -36,7 +36,7 @@ func (s *syncBuffer) String() string {
 // report in 10 minutes emails one alert, and the 31st request in a minute is refused (429).
 func TestClientErrorReportsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	const ops = "ops@harbormaster.test"
 	alerter := alerts.New(e.mail, []string{ops}, "staging")
 	e.srv.SetAlerter(alerter)
@@ -161,7 +161,7 @@ func TestClientErrorReportsE2E(t *testing.T) {
 
 	// Another client address has its own limit, and the apex (no municipality) accepts a
 	// report too. middleware.RealIP takes the address from X-Forwarded-For.
-	apex := e.client(t, "harbor.app")
+	apex := e.client(t, "")
 	apex.header("X-Forwarded-For", "203.0.113.9")
 	r = apex.post("/api/v1/client-errors", obj("message", "boom", "page", "/"))
 	if r.StatusCode != http.StatusNoContent {

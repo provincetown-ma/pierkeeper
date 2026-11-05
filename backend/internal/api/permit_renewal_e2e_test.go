@@ -12,7 +12,7 @@ import (
 // renew a non-renewable type → 409.
 func TestPermitRenewalE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
+	const ptown = "ptown"
 	ctx := context.Background()
 
 	admin := e.client(t, ptown)

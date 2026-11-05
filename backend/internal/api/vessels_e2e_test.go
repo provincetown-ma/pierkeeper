@@ -11,8 +11,8 @@ import (
 // (403/404), the apex 404, and the unauthenticated 401.
 func TestVesselsE2E(t *testing.T) {
 	e := setupMapAPI(t)
-	const ptown = "provincetown.localhost"
-	const apex = "harbor.app"
+	const ptown = "ptown"
+	const apex = ""
 
 	// A logged-in tenant user (register logs them in immediately).
 	user := e.client(t, ptown)
