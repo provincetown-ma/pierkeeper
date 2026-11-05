@@ -495,7 +495,7 @@ func TestTraining(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, err = f.svc.Training(ctx)
-	if err != nil || rows[0].State != compliance.StateOK || rows[0].DueOn == nil || rows[0].DueOn.Format("2006-01-02") != "2027-11-02" || rows[0].Version != compliance.BriefingVersion {
+	if err != nil || rows[0].State != compliance.StateOK || rows[0].DueOn == nil || rows[0].DueOn.Format("2006-01-02") != time.Now().UTC().AddDate(1, 0, 0).Format("2006-01-02") || rows[0].Version != compliance.BriefingVersion {
 		t.Fatalf("after: %+v %v", rows, err)
 	}
 }
