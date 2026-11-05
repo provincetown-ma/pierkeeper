@@ -163,22 +163,19 @@ func TestHandlerServesTheTownOgImageUnderItsBase(t *testing.T) {
 	}
 }
 
-func TestHandlerHeadUsesTheTownBase(t *testing.T) {
-	if raw, err := assets.ReadFile("public/index.html"); err != nil || !strings.Contains(string(raw), `property="og:url"`) {
-		t.Skip("the embedded index.html is the placeholder; build the web app to run this test")
+func TestPageBase(t *testing.T) {
+	https := httptest.NewRequest("GET", "/apply", nil)
+	https.Host = "harbormaster.boats"
+	https.Header.Set("X-Forwarded-Proto", "https")
+	if got := pageBase(https, &tenancy.Tenant{Slug: "provincetown"}); got != "https://harbormaster.boats/provincetown" {
+		t.Fatalf("town base: %q", got)
 	}
-	h := Handler("")
-	req := httptest.NewRequest("GET", "/apply", nil)
-	req.Host = "harbormaster.boats"
-	req.Header.Set("X-Forwarded-Proto", "https")
-	req = req.WithContext(tenancy.WithTenant(req.Context(), &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}))
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	body := rec.Body.String()
-	if !strings.Contains(body, `content="https://harbormaster.boats/provincetown/apply"`) {
-		t.Fatalf("og:url not under the town base: %s", body)
+	if got := pageBase(https, nil); got != "https://harbormaster.boats" {
+		t.Fatalf("no-town base: %q", got)
 	}
-	if !strings.Contains(body, "Apply for a permit · Provincetown") {
-		t.Fatalf("title missing: %s", body)
+	plain := httptest.NewRequest("GET", "/", nil)
+	plain.Host = "localhost:8080"
+	if got := pageBase(plain, nil); got != "http://localhost:8080" {
+		t.Fatalf("plain http base: %q", got)
 	}
 }
