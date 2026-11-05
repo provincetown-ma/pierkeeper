@@ -584,6 +584,8 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 - Modify: `backend/internal/api/httpctx.go`
 - Create: `backend/internal/api/httpctx_test.go`
 - Modify: `backend/internal/api/router.go:67-70` (middleware order)
+- Modify: `backend/internal/tenancy/resolver.go` (export `PagePath`), `resolver_test.go`
+- Modify: `backend/internal/api/security_headers.go`, `security_headers_test.go`
 
 - [ ] **Step 1: Write the failing test**
 
@@ -691,6 +693,29 @@ func requestScheme(r *http.Request) string {
 
 In `backend/internal/api/router.go`, remove the line `r.Use(HostMiddleware)` and add `r.Use(BaseMiddleware)` directly after `r.Use(tenancy.Middleware(resolver))`.
 
+- [ ] **Step 3b: the security headers see the page path, not the town prefix**
+
+`securityHeaders` (`backend/internal/api/security_headers.go`) runs FIRST in the chain on purpose: it protects token links before any redirect. So it sees `/provincetown/api/v1/auth/csrf` with the town still in front, and its prefix tests miss. Export one helper from `tenancy` and use it there.
+
+In `backend/internal/tenancy/resolver.go`, pull the shape test out of `Resolve` into `townShaped(first string) bool` (not empty, not reserved, at most `maxSlugLen`, `slug.Valid`), use it in `Resolve`, and add:
+
+```go
+// PagePath returns the path without a leading segment that has the shape of a town. It does
+// not look the segment up. Middleware that runs before the resolver uses it to test a page
+// path: `/provincetown/set-password` and `/set-password` are the same page.
+func PagePath(path string) string {
+	first, rest := splitFirst(path)
+	if townShaped(first) {
+		return rest
+	}
+	return path
+}
+```
+
+Test in `resolver_test.go` (`TestPagePath`): `/provincetown/set-password` → `/set-password`; `/provincetown` → `/`; `/set-password` unchanged; `/api/v1/auth/csrf` unchanged; `/Provincetown/x` unchanged.
+
+In `security_headers.go`, set `p := tenancy.PagePath(r.URL.Path)` and test `authAPI` and the three token pages against `p`. In `security_headers_test.go` add rows: `{"town csrf token", "GET", "/provincetown/api/v1/auth/csrf", "harbor.example", 200, "no-referrer", "no-store"}` and `{"town password page", "GET", "/provincetown/set-password?token=secret", "harbor.example", 200, "strict-origin", "no-store"}` (the router in that test has no towns, so both answer the SPA page or the root API; the headers are what the rows check — confirm the status each row actually gets and write that number).
+
 - [ ] **Step 4: Run the tests**
 
 Run: `cd backend && go vet ./... && go test ./internal/api/ -run TestBaseMiddleware -count=1`
@@ -699,8 +724,8 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add backend/internal/api/httpctx.go backend/internal/api/httpctx_test.go backend/internal/api/router.go
-git commit -m "feat(api): the request base URL in the context, after the town is resolved
+git add backend/internal/api/httpctx.go backend/internal/api/httpctx_test.go backend/internal/api/router.go backend/internal/tenancy/resolver.go backend/internal/tenancy/resolver_test.go backend/internal/api/security_headers.go backend/internal/api/security_headers_test.go
+git commit -m "feat(api): the request base URL in the context; security headers see the page path
 
 Refs #263
 
@@ -846,7 +871,7 @@ func isDevHost(h string) bool {
 
 `backend/cmd/server/main.go` line 223: `handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins, cfg.EnvironmentBanner, cfg.PlatformHost)`.
 
-In the six test files, drop the last argument of each `NewRouter(` call. In `security_headers_test.go` the call becomes `NewRouter(s, tenancy.NewPathResolver(nil, 0), sessions, nil, nil, "", "harbor.example")`; its "normal redirect" and "canonical token redirect" rows (host `www.harbor.example`) still expect 301.
+In the six test files, drop the last argument of each `NewRouter(` call. In `security_headers_test.go` the call becomes `NewRouter(s, tenancy.NewPathResolver(noTowns{}, 0), sessions, nil, nil, "", "harbor.example")`; its "normal redirect" and "canonical token redirect" rows (host `www.harbor.example`) still expect 301.
 
 - [ ] **Step 5: Run the tests**
 
@@ -1250,7 +1275,7 @@ ORDER BY created_at DESC;
 SELECT name, slug FROM tenants ORDER BY name;
 ```
 
-- `backend/internal/auth/service.go`: `MembershipRow` loses `Host`; `ListMemberships` selects `tenant_id, slug, name, role` and scans four columns. Delete `TenantHost` (task 18 adds `TenantBase`).
+- `backend/internal/auth/service.go`: `MembershipRow` loses `Host`; `ListMemberships` selects `tenant_id, slug, name, role` and scans four columns. Delete `TenantHost` (task 18 adds `TenantBase`). `brandForHost` reads `GetTenantByHostname`, which this task deletes: make it return `email.DefaultBrand` with a `// TODO(task 18)` comment until task 18 replaces it with the brand by tenant id.
 
 Run: `cd backend && sqlc generate && go build ./... 2>&1 | head -30`
 Expected: build errors only in the code that used the deleted functions (`auth_chooser_handlers.go`, `platform/service.go`, `platform_handlers.go`, `applications/email.go`, `messaging/service.go`, `admin_handlers.go`, `previewdb`, `test_login_handlers.go`'s accept route). Task 9 fixes the handlers and the platform service; task 10 fixes previewdb; task 18 fixes the link builders. Until then, keep the build green by making the minimum change at each site: replace a `GetTenantPrimaryHost` call with `""` and a `// TODO(task 18)` comment, and comment nothing out.
