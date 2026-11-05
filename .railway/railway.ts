@@ -50,7 +50,6 @@ export default defineRailway((ctx) => {
       ANTHROPIC_ORGANIZATION_ID: preserve(),
       ANTHROPIC_SERVICE_ACCOUNT_ID: preserve(),
       ANTHROPIC_WORKSPACE_ID: preserve(),
-      CANONICAL_HOST_ALIASES: preserve(),
       EMAIL_ALLOWLIST: preserve(),
       ENVIRONMENT_BANNER: preserve(),
       INSURANCE_EXTRACTION_DAILY_CAP: preserve(),

@@ -56,6 +56,31 @@ func TestRedirectToPlatformHost(t *testing.T) {
 		}
 	})
 
+	t.Run("a HEAD gets a 301", func(t *testing.T) {
+		if rec := serve(h, http.MethodHead, "/apply", "www.harbormaster.boats"); reached || rec.Code != http.StatusMovedPermanently {
+			t.Fatalf("reached=%v code=%d", reached, rec.Code)
+		}
+	})
+
+	t.Run("the health exemption is an exact path", func(t *testing.T) {
+		if rec := serve(h, http.MethodGet, "/api/v1/healthz", "healthcheck.railway.app"); reached || rec.Code != http.StatusMovedPermanently {
+			t.Fatalf("healthz: reached=%v code=%d", reached, rec.Code)
+		}
+	})
+
+	t.Run("the health exemption is a path, not a host", func(t *testing.T) {
+		if rec := serve(h, http.MethodGet, "/apply", "healthcheck.railway.app"); reached || rec.Code != http.StatusMovedPermanently {
+			t.Fatalf("apply: reached=%v code=%d", reached, rec.Code)
+		}
+	})
+
+	t.Run("a configured host with a port and mixed case matches", func(t *testing.T) {
+		h2 := redirectToPlatformHost("HarborMaster.boats:443")(next)
+		if rec := serve(h2, http.MethodGet, "/", "harbormaster.boats"); !reached || rec.Code != http.StatusOK {
+			t.Fatalf("reached=%v code=%d", reached, rec.Code)
+		}
+	})
+
 	t.Run("the health check passes on any host", func(t *testing.T) {
 		if rec := serve(h, http.MethodGet, "/api/v1/health", "healthcheck.railway.app"); !reached || rec.Code != http.StatusOK {
 			t.Fatalf("health: reached=%v code=%d", reached, rec.Code)

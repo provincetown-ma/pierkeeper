@@ -54,10 +54,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 	r := chi.NewRouter()
 	r.Use(securityHeaders, middleware.RequestID, middleware.RealIP, middleware.Recoverer)
-	// Before anything else: one apex, one cookie jar. Every other host redirects to it.
-	// This runs ahead of CORS and tenancy, so another host never mints a session.
-	r.Use(redirectToPlatformHost(platformHost))
 	r.Use(logRefusals(server.recordServerError))
+	// One host. Every other host redirects here, before CORS and tenancy, so an alias host
+	// never mints a session.
+	r.Use(redirectToPlatformHost(platformHost))
 	r.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   allowedOrigins,
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
