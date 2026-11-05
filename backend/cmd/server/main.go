@@ -220,7 +220,7 @@ func main() {
 	go alerts.NewMonitor(alerter, func(ctx context.Context) error { return store.CheckHealth(ctx).Err() }).Run(context.Background())
 	go messaging.NewWorker(messagingsvc).Run(context.Background())
 	resolver := tenancy.NewPathResolver(api.NewLookup(store), time.Minute)
-	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins, cfg.EnvironmentBanner, cfg.PlatformHost, cfg.CanonicalHostAliases)
+	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins, cfg.EnvironmentBanner, cfg.PlatformHost)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

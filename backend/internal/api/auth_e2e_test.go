@@ -159,7 +159,7 @@ func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
 		apply(server)
 	}
 	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
-	handler := api.NewRouter(server, resolver, sessions, store, nil, "", "", nil)
+	handler := api.NewRouter(server, resolver, sessions, store, nil, "", "")
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)

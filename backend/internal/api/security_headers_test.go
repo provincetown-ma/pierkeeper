@@ -18,7 +18,7 @@ func TestSecurityHeadersOnAuthAndPublicResponses(t *testing.T) {
 	// Use the real router without a database. These requests never require a stored identity.
 	sessions := scs.New()
 	s := &Server{sessions: sessions}
-	h := NewRouter(s, tenancy.NewPathResolver(noTowns{}, 0), sessions, nil, nil, "", "harbor.example", []string{"www.harbor.example"})
+	h := NewRouter(s, tenancy.NewPathResolver(noTowns{}, 0), sessions, nil, nil, "", "harbor.example")
 	for _, tt := range []struct {
 		name, method, target, host string
 		status                     int

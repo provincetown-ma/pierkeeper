@@ -5,45 +5,42 @@ import (
 	"strings"
 )
 
-// redirectToCanonicalHost sends requests that arrive at an alias host to the canonical one.
+// redirectToPlatformHost sends every request that does not arrive at the platform host to it.
 //
-// Two hosts serving one apex is not merely untidy: session cookies are HOST-SCOPED, so a
-// super-admin who signs in at www and follows a link to the bare domain is silently signed
-// out, and back again. One apex, one cookie jar.
+// There is ONE host. Every town lives under a path of it, and the session cookie belongs to it.
+// The old town subdomains still point at this server through wildcard DNS records.
+// They redirect here, with the same path and query. Old links need not survive: the product has not launched.
 //
-// aliases is a VALUE (empty ⇒ no redirects at all), never a branch on the environment's
-// name, so a deployment that wants both hosts live simply sets nothing.
+// Exempt: development hosts (localhost, *.localhost, 127.0.0.1, *.railway.internal).
+// Also exempt: the health check path, which Railway calls with its own Host header and must get 200.
 //
-// The status code is chosen per method: 301 for GET/HEAD, which browsers and search engines
-// cache as the canonical location, and 308 for everything else, because 301 lets a client
-// rewrite a POST to a GET and drop the body. Nothing should be POSTing to the alias — the
-// Postmark and Stripe webhooks are configured on the canonical host — but a redirect that
-// can silently discard a webhook body is not worth the risk.
-func redirectToCanonicalHost(canonical string, aliases []string) func(http.Handler) http.Handler {
-	set := make(map[string]struct{}, len(aliases))
-	for _, a := range aliases {
-		if h := hostOnly(a); h != "" && h != hostOnly(canonical) {
-			set[h] = struct{}{}
-		}
-	}
+// An empty platformHost means no redirects. It is a value, never a branch on the environment's name.
+// The code is 301 for GET and HEAD (cacheable) and 308 otherwise (keeps the method and body).
+func redirectToPlatformHost(platformHost string) func(http.Handler) http.Handler {
+	canonical := hostOnly(platformHost)
 	return func(next http.Handler) http.Handler {
-		if len(set) == 0 || hostOnly(canonical) == "" {
-			return next // nothing configured: leave every host alone
+		if canonical == "" {
+			return next
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if _, alias := set[hostOnly(r.Host)]; !alias {
+			h := hostOnly(r.Host)
+			if h == canonical || isDevHost(h) || r.URL.Path == "/api/v1/health" {
 				next.ServeHTTP(w, r)
 				return
 			}
 			target := *r.URL
-			target.Scheme, target.Host = "https", hostOnly(canonical)
-			code := http.StatusPermanentRedirect // 308: keeps the method and body
+			target.Scheme, target.Host = "https", canonical
+			code := http.StatusPermanentRedirect
 			if r.Method == http.MethodGet || r.Method == http.MethodHead {
-				code = http.StatusMovedPermanently // 301: the cacheable canonical signal
+				code = http.StatusMovedPermanently
 			}
 			http.Redirect(w, r, target.String(), code) // #nosec G710 -- the host is the configured PLATFORM_HOST, not the request
 		})
 	}
+}
+
+func isDevHost(h string) bool {
+	return h == "localhost" || h == "127.0.0.1" || strings.HasSuffix(h, ".localhost") || strings.HasSuffix(h, ".railway.internal")
 }
 
 // hostOnly strips any port and normalizes case, so "WWW.Example.com:443" matches "www.example.com".

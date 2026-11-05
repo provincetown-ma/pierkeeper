@@ -33,10 +33,6 @@ type Config struct {
 	// production; set on staging so a non-technical reviewer can never mistake one for the
 	// other. A value, never a branch on the environment's name.
 	EnvironmentBanner string
-	// CanonicalHostAliases are hosts redirected to PlatformHost (comma-separated). Empty ⇒
-	// no redirects. Two hosts serving one apex means two cookie jars, because session
-	// cookies are host-scoped, so signing in on one signs you out on the other.
-	CanonicalHostAliases []string
 	// AlertEmails are the addresses that get the production alerts (internal/alerts):
 	// the health check failing, a spike of 500 responses, a spike of browser errors.
 	// Comma-separated. EMPTY ⇒ the alerts are logged only, never emailed.
@@ -104,7 +100,6 @@ func Load() Config {
 		PostmarkWebhookSecret: env("POSTMARK_WEBHOOK_SECRET", ""),
 		EmailAllowlist:        env("EMAIL_ALLOWLIST", ""),
 		EnvironmentBanner:     env("ENVIRONMENT_BANNER", ""),
-		CanonicalHostAliases:  splitCSV(env("CANONICAL_HOST_ALIASES", "")),
 		AlertEmails:           splitCSV(env("ALERT_EMAILS", "")),
 		AlertEnvironment:      firstEnv("RAILWAY_ENVIRONMENT_NAME", "ENVIRONMENT"),
 		StripePublishableKey:  env("STRIPE_PUBLISHABLE_KEY", ""),
