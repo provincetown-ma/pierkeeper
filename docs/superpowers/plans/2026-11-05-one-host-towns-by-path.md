@@ -2105,6 +2105,18 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 ### Task 18: a municipality base URL; the auth and application links
 
+> Review note (tasks 4 and 7): the request-based base rule now exists twice, in
+> `api.BaseMiddleware` + `requestScheme` (`internal/api/httpctx.go`) and in `webui.pageBase` +
+> `requestOrigin` (`internal/webui/embed.go`), and `webOrigin` holds a third, host-based rule.
+> This task leaves ONE: `tenancy.Middleware` computes the base (scheme from TLS or
+> `X-Forwarded-Proto`, the Host, then `/<slug>` for a town) and stores it beside the tenant;
+> `tenancy.BaseFromContext(ctx)` reads it. `api.baseFrom` becomes a thin call to it,
+> `api.BaseMiddleware`, `api.requestScheme`, `webui.pageBase` and `webui.requestOrigin` go
+> away (the webui handler reads `tenancy.BaseFromContext`), and `webOrigin` is deleted as
+> planned. `tenancy.BaseURL(platformHost, slug)` stays for links built with no request.
+> Guard an empty slug (never add a trailing slash). Keep `TestBaseMiddleware`'s cases as
+> tests of the tenancy middleware.
+
 **Files:**
 - Create: `backend/internal/tenancy/baseurl.go`, `baseurl_test.go`
 - Modify: `backend/internal/auth/service.go` (`LinkBuilder`, `NewService`, `email`, `brandForHost`, `Register`, `RequestSetPassword`, `ClaimLink`, `ResendVerification`, `TenantBase`)
