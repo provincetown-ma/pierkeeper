@@ -142,3 +142,11 @@ func TestRenderHeadEscapesPathInOgURL(t *testing.T) {
 		t.Fatalf("og:url is not the escaped deep link: %s", out)
 	}
 }
+
+func TestEveryRouteTableFirstSegmentIsReserved(t *testing.T) {
+	for _, rt := range routeTable {
+		if first := rt.pattern[0]; !tenancy.IsReserved(first) {
+			t.Errorf("routeTable entry %v: first segment %q is not reserved", rt.pattern, first)
+		}
+	}
+}
