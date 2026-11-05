@@ -39,6 +39,11 @@ func Handler(banner string) http.Handler {
 	if err != nil {
 		panic(err)
 	}
+	return handler(sub, banner)
+}
+
+// handler holds the body of Handler. The tests give it a small file system.
+func handler(sub fs.FS, banner string) http.Handler {
 	index, err := fs.ReadFile(sub, "index.html")
 	if err != nil {
 		panic(err)
@@ -46,8 +51,8 @@ func Handler(banner string) http.Handler {
 	ogStatic, _ := fs.ReadFile(sub, "og-image.png") // default card (apex / fallback)
 	fileServer := http.FileServer(http.FS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// Link-preview image: branded per municipality on a tenant host, else the
-		// static default. Served dynamically so og:image={origin}/og-image.png works.
+		// Link-preview image: branded per municipality in a town, else the
+		// static default. The server builds it per request, so og:image={base}/og-image.png works.
 		if r.URL.Path == "/og-image.png" {
 			tenant, _ := tenancy.FromContext(r.Context())
 			w.Header().Set("Content-Type", "image/png")
@@ -83,7 +88,7 @@ func Handler(banner string) http.Handler {
 
 // route is one entry in the per-path link-preview table. pattern is the URL split on
 // "/"; a ":param" segment matches any non-empty segment. desc uses {M} = municipality
-// (tenant host) / "HarborMaster" (apex).
+// (in a town) / "HarborMaster" (apex).
 type route struct {
 	pattern     []string
 	title, desc string
@@ -160,7 +165,7 @@ var routeTable = []route{
 }
 
 // routeMeta returns the per-path title + description template for a known route, or
-// ok=false for the root / an unknown path (which keep the per-host default decoration).
+// ok=false for the root / an unknown path (which keep the per-town default decoration).
 func routeMeta(path string) (title, desc string, ok bool) {
 	if path != "/" {
 		path = strings.TrimSuffix(path, "/")
@@ -196,7 +201,7 @@ func segMatch(pattern, segs []string) bool {
 // plus "/<slug>" in a town. og:url → base+path. og:image → base/og-image.png.
 // The title and description are page-specific (known route) or the town default (root or unknown path).
 func renderHead(index []byte, base, path string, tenant *tenancy.Tenant, banner string) []byte {
-	// 1. og:url → the actual deep link. MUST precede the base→origin pass (which would
+	// 1. og:url → the actual deep link. MUST precede the default-base→base pass (pass 2, which would
 	//    otherwise consume this anchor and leave og:url at the bare origin). `path` already
 	//    has a leading slash, so it's base+path (base has no trailing slash).
 	out := bytes.ReplaceAll(index,
@@ -215,7 +220,7 @@ func renderHead(index []byte, base, path string, tenant *tenancy.Tenant, banner 
 		out = bytes.ReplaceAll(out, []byte(defaultTitle), []byte(fullTitle))
 		out = bytes.ReplaceAll(out, []byte(defaultDesc), []byte(fullDesc))
 	} else if tenant != nil && tenant.Name != "" {
-		// Root / unknown on a tenant host: the existing marketing decoration.
+		// Root or unknown path in a town: the existing marketing decoration.
 		title := html.EscapeString(tenant.Name + " Harbor — moorings & permits")
 		desc := html.EscapeString("Find, apply for, and manage moorings and permits in " + tenant.Name + ".")
 		out = bytes.ReplaceAll(out, []byte(defaultTitle), []byte(title))
@@ -254,7 +259,7 @@ func injectBanner(out []byte, banner string) []byte {
 var bodyOpenRe = regexp.MustCompile(`(?i)<body[^>]*>`)
 
 // pageBase is the public base of this request's app: the origin, plus "/<slug>" in a town.
-// Link previews and the og:image URL hang off it.
+// Link previews and the og:image URL are built from it.
 func pageBase(r *http.Request, tenant *tenancy.Tenant) string {
 	base := requestOrigin(r)
 	if tenant != nil {

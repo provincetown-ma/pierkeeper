@@ -4,6 +4,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
@@ -14,6 +15,7 @@ const sampleIndex = `<title>HarborMaster — municipal harbor and mooring manage
 	`<meta property="og:description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
 	`<meta property="og:url" content="https://www.harbormaster.boats/" />` +
 	`<meta property="og:image" content="https://www.harbormaster.boats/og-image.png" />` +
+	`<meta name="twitter:image" content="https://www.harbormaster.boats/og-image.png">` +
 	`<meta name="twitter:title" content="HarborMaster — municipal harbor and mooring management" />` +
 	`<meta name="twitter:description" content="Find, apply for, and manage moorings and permits for your municipality." />`
 
@@ -23,8 +25,11 @@ func TestRenderHeadApex(t *testing.T) {
 	if !strings.Contains(out, "HarborMaster — municipal harbor and mooring management") {
 		t.Fatalf("apex title missing: %s", out)
 	}
-	if strings.Contains(out, "harbor.app") {
-		t.Fatalf("origin should be unchanged for apex host")
+	if !strings.Contains(out, `property="og:url" content="https://www.harbormaster.boats/"`) {
+		t.Fatalf("apex og:url changed: %s", out)
+	}
+	if !strings.Contains(out, `content="https://www.harbormaster.boats/og-image.png"`) {
+		t.Fatalf("apex og:image changed: %s", out)
 	}
 }
 
@@ -41,6 +46,9 @@ func TestRenderHeadTenant(t *testing.T) {
 	// og:image/og:url rebased to the tenant origin (absolute, correct host)
 	if !strings.Contains(out, `content="https://harbormaster.boats/provincetown/og-image.png"`) {
 		t.Fatalf("og:image not rebased to tenant origin: %s", out)
+	}
+	if n := strings.Count(out, "/provincetown/og-image.png"); n != 2 {
+		t.Fatalf("og:image and twitter:image under the town base: got %d: %s", n, out)
 	}
 	if strings.Contains(out, "www.harbormaster.boats") {
 		t.Fatalf("default base host should have been replaced: %s", out)
@@ -152,7 +160,7 @@ func TestEveryRouteTableFirstSegmentIsReserved(t *testing.T) {
 	}
 }
 
-func TestHandlerServesTheTownOgImageUnderItsBase(t *testing.T) {
+func TestHandlerServesTheTownOgImage(t *testing.T) {
 	h := Handler("")
 	req := httptest.NewRequest("GET", "/og-image.png", nil) // the resolver already stripped "/provincetown"
 	req = req.WithContext(tenancy.WithTenant(req.Context(), &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown", PrimaryColor: "#0ea5e9"}))
@@ -177,5 +185,25 @@ func TestPageBase(t *testing.T) {
 	plain.Host = "localhost:8080"
 	if got := pageBase(plain, nil); got != "http://localhost:8080" {
 		t.Fatalf("plain http base: %q", got)
+	}
+}
+
+func TestHandlerHeadUsesTheTownBase(t *testing.T) {
+	h := handler(fstest.MapFS{"index.html": {Data: []byte(sampleIndex)}}, "")
+	req := httptest.NewRequest("GET", "/apply", nil)
+	req.Host = "harbormaster.boats"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req = req.WithContext(tenancy.WithTenant(req.Context(), &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if rec.Code != 200 || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("code %d type %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+	if !strings.Contains(body, `content="https://harbormaster.boats/provincetown/apply"`) {
+		t.Fatalf("og:url not under the town base: %s", body)
+	}
+	if !strings.Contains(body, "Apply for a permit · Provincetown") {
+		t.Fatalf("title missing: %s", body)
 	}
 }
