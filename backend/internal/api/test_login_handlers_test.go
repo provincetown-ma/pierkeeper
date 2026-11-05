@@ -29,7 +29,7 @@ func gateServer() *Server {
 // These HTTP tests use an in-memory session store and no application or database.
 func TestTestLoginReviewerGateHTTP(t *testing.T) {
 	s := gateServer()
-	handler := s.sessions.LoadAndSave(HostMiddleware(auth.CSRF(s.sessions)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := s.sessions.LoadAndSave(BaseMiddleware(auth.CSRF(s.sessions)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		switch r.URL.Path {
 		case "/csrf":
@@ -148,7 +148,7 @@ func TestTestLoginSessionRevocation(t *testing.T) {
 
 func TestTestLoginUnlockRateAndHost(t *testing.T) {
 	s := gateServer()
-	h := s.sessions.LoadAndSave(HostMiddleware(s.limitTestLoginUnlock(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))))
+	h := s.sessions.LoadAndSave(BaseMiddleware(s.limitTestLoginUnlock(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))))
 	for i := range 6 {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("POST", "https://harbor.app/unlock", nil))

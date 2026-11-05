@@ -66,10 +66,27 @@ func splitFirst(path string) (first, rest string) {
 	return p, "/"
 }
 
+// townShaped reports whether a path segment can be a town: not empty, not reserved, not too long, a valid slug.
+func townShaped(first string) bool {
+	return first != "" && len(first) <= maxSlugLen && !IsReserved(first) && slug.Valid(first)
+}
+
+// PagePath returns the path without a leading segment that has the shape of a town.
+// It does not look the segment up.
+// Middleware that runs before the resolver uses it to test a page path.
+// The paths `/provincetown/set-password` and `/set-password` are the same page.
+func PagePath(path string) string {
+	first, rest := splitFirst(path)
+	if townShaped(first) {
+		return rest
+	}
+	return path
+}
+
 // Resolve returns the town for the request and strips the town from the request path.
 func (p *PathResolver) Resolve(ctx context.Context, r *http.Request) (*Tenant, error) {
 	first, rest := splitFirst(r.URL.Path)
-	if first == "" || len(first) > maxSlugLen || IsReserved(first) || !slug.Valid(first) {
+	if !townShaped(first) {
 		return nil, nil // platform context
 	}
 	t, err := p.cached(ctx, first)

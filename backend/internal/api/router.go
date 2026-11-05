@@ -65,9 +65,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		AllowCredentials: true,
 		MaxAge:           300,
 	}))
-	r.Use(HostMiddleware)
 	r.Use(sessions.LoadAndSave)
 	r.Use(tenancy.Middleware(resolver))
+	r.Use(BaseMiddleware)
 	r.Use(server.validateTestLoginSession)
 	r.Use(auth.LoadIdentity(store, sessions))
 	r.Use(feedActor) // the live feed's actor: the signed-in person

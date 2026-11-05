@@ -186,3 +186,18 @@ func TestPathResolverBoundsItsCache(t *testing.T) {
 		t.Fatalf("cache holds %d entries, want 1", len(r.cache))
 	}
 }
+
+func TestPagePath(t *testing.T) {
+	for in, want := range map[string]string{
+		"/provincetown/set-password": "/set-password",
+		"/provincetown":              "/",
+		"/set-password":              "/set-password",
+		"/api/v1/auth/csrf":          "/api/v1/auth/csrf",
+		"/Provincetown/x":            "/Provincetown/x",
+		"/":                          "/",
+	} {
+		if got := PagePath(in); got != want {
+			t.Errorf("PagePath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
