@@ -1,6 +1,6 @@
 // Package webui serves the embedded, pre-built SPA. In development the SPA is served
 // by Vite; in production these embedded assets are served by the Go server on the same
-// origin as the API, so Host-based tenancy works for both.
+// origin as the API, so path-based tenancy works for both.
 package webui
 
 import (
@@ -71,11 +71,16 @@ func Handler(banner string) http.Handler {
 				return
 			}
 		}
-		// SPA fallback: serve index.html for client-side routes, head rewritten for
-		// this host (the tenant was resolved by tenancy.Middleware upstream).
+		// SPA fallback: serve index.html for client-side routes. The head is rewritten for this
+		// request. tenancy.Middleware already resolved the town from the first path segment and
+		// stripped it, so r.URL.Path is the page path and the base is origin + "/<slug>".
 		tenant, _ := tenancy.FromContext(r.Context())
+		base := requestOrigin(r)
+		if tenant != nil {
+			base += "/" + tenant.Slug
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write(renderHead(index, requestOrigin(r), r.URL.Path, tenant, banner)) // #nosec G705 -- renderHead HTML-escapes the host and the path (TestRenderHeadEscapesPathInOgURL)
+		_, _ = w.Write(renderHead(index, base, r.URL.Path, tenant, banner)) // #nosec G705 -- renderHead HTML-escapes the base and the path (TestRenderHeadEscapesPathInOgURL)
 	})
 }
 
@@ -190,18 +195,18 @@ func segMatch(pattern, segs []string) bool {
 	return true
 }
 
-// renderHead rewrites the embedded index.html head for this request: og:url → the actual
-// deep link, og:image/base → this origin, and the title + description → page-specific
-// (known route) or the per-host municipality default (root / unknown path).
-func renderHead(index []byte, origin, path string, tenant *tenancy.Tenant, banner string) []byte {
+// renderHead rewrites the embedded index.html head for this request. The base is the origin,
+// plus "/<slug>" in a town. og:url → base+path. og:image → base/og-image.png.
+// The title and description are page-specific (known route) or the town default (root or unknown path).
+func renderHead(index []byte, base, path string, tenant *tenancy.Tenant, banner string) []byte {
 	// 1. og:url → the actual deep link. MUST precede the base→origin pass (which would
 	//    otherwise consume this anchor and leave og:url at the bare origin). `path` already
-	//    has a leading slash, so it's origin+path (origin has no trailing slash).
+	//    has a leading slash, so it's base+path (base has no trailing slash).
 	out := bytes.ReplaceAll(index,
 		[]byte(`content="`+defaultBase+`/"`),
-		[]byte(`content="`+html.EscapeString(origin+path)+`"`))
-	// 2. base → origin (now only rebases og:image).
-	out = bytes.ReplaceAll(out, []byte(defaultBase), []byte(html.EscapeString(origin)))
+		[]byte(`content="`+html.EscapeString(base+path)+`"`))
+	// 2. default base → base (now only rebases og:image).
+	out = bytes.ReplaceAll(out, []byte(defaultBase), []byte(html.EscapeString(base)))
 	// 3+4. title + description.
 	brand := "HarborMaster"
 	if tenant != nil && tenant.Name != "" {

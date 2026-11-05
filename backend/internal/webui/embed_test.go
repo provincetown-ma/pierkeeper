@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -28,8 +29,8 @@ func TestRenderHeadApex(t *testing.T) {
 }
 
 func TestRenderHeadTenant(t *testing.T) {
-	tn := &tenancy.Tenant{Name: "Provincetown"}
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/", tn, ""))
+	tn := &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}
+	out := string(renderHead([]byte(sampleIndex), "https://harbormaster.boats/provincetown", "/", tn, ""))
 
 	if !strings.Contains(out, "Provincetown Harbor — moorings") {
 		t.Fatalf("tenant title not injected: %s", out)
@@ -38,7 +39,7 @@ func TestRenderHeadTenant(t *testing.T) {
 		t.Fatalf("tenant description not injected: %s", out)
 	}
 	// og:image/og:url rebased to the tenant origin (absolute, correct host)
-	if !strings.Contains(out, `content="https://provincetown.harbor.app/og-image.png"`) {
+	if !strings.Contains(out, `content="https://harbormaster.boats/provincetown/og-image.png"`) {
 		t.Fatalf("og:image not rebased to tenant origin: %s", out)
 	}
 	if strings.Contains(out, "www.harbormaster.boats") {
@@ -47,8 +48,8 @@ func TestRenderHeadTenant(t *testing.T) {
 }
 
 func TestRenderHeadPerPathTenant(t *testing.T) {
-	tn := &tenancy.Tenant{Name: "Provincetown"}
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/account/vessels", tn, ""))
+	tn := &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}
+	out := string(renderHead([]byte(sampleIndex), "https://harbormaster.boats/provincetown", "/account/vessels", tn, ""))
 	if !strings.Contains(out, "My vessels · Provincetown") {
 		t.Fatalf("per-path title missing: %s", out)
 	}
@@ -56,11 +57,11 @@ func TestRenderHeadPerPathTenant(t *testing.T) {
 		t.Fatalf("per-path description missing: %s", out)
 	}
 	// og:url is the actual deep link...
-	if !strings.Contains(out, `content="https://provincetown.harbor.app/account/vessels"`) {
+	if !strings.Contains(out, `content="https://harbormaster.boats/provincetown/account/vessels"`) {
 		t.Fatalf("og:url not the deep link: %s", out)
 	}
 	// ...and og:image is STILL rebased to the tenant origin (the og:url change must not break it).
-	if !strings.Contains(out, `content="https://provincetown.harbor.app/og-image.png"`) {
+	if !strings.Contains(out, `content="https://harbormaster.boats/provincetown/og-image.png"`) {
 		t.Fatalf("og:image rebase broken: %s", out)
 	}
 	// the title appears in <title> + og:title + twitter:title (3 occurrences).
@@ -70,23 +71,23 @@ func TestRenderHeadPerPathTenant(t *testing.T) {
 }
 
 func TestRenderHeadDynamicAndTrailingSlash(t *testing.T) {
-	tn := &tenancy.Tenant{Name: "Provincetown"}
+	tn := &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}
 	// dynamic route: slug NOT resolved → static "Apply for a permit".
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/apply/kayak-racks", tn, ""))
+	out := string(renderHead([]byte(sampleIndex), "https://harbormaster.boats/provincetown", "/apply/kayak-racks", tn, ""))
 	if !strings.Contains(out, "Apply for a permit · Provincetown") {
 		t.Fatalf("dynamic route title: %s", out)
 	}
 	// trailing slash decorates the same as the bare path.
-	out2 := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/account/vessels/", tn, ""))
+	out2 := string(renderHead([]byte(sampleIndex), "https://harbormaster.boats/provincetown", "/account/vessels/", tn, ""))
 	if !strings.Contains(out2, "My vessels · Provincetown") {
 		t.Fatalf("trailing slash not trimmed: %s", out2)
 	}
 }
 
 func TestRenderHeadUnknownAndApexPath(t *testing.T) {
-	tn := &tenancy.Tenant{Name: "Provincetown"}
+	tn := &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}
 	// unknown path on a tenant host → host default (marketing title).
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbor.app", "/nope", tn, ""))
+	out := string(renderHead([]byte(sampleIndex), "https://harbormaster.boats/provincetown", "/nope", tn, ""))
 	if !strings.Contains(out, "Provincetown Harbor — moorings") {
 		t.Fatalf("unknown path should fall back to host default: %s", out)
 	}
@@ -134,11 +135,11 @@ func TestRouteMetaMatcher(t *testing.T) {
 // A request path is attacker-controlled. Putting it raw into og:url once let a link such as
 // /x"><script>… close the attribute and run script on a tenant host (gosec G705).
 func TestRenderHeadEscapesPathInOgURL(t *testing.T) {
-	out := string(renderHead([]byte(sampleIndex), "https://provincetown.harbormaster.boats", `/x"><b>injected</b>`, nil, ""))
+	out := string(renderHead([]byte(sampleIndex), "https://harbormaster.boats/provincetown", `/x"><b>injected</b>`, nil, ""))
 	if strings.Contains(out, "<b>injected</b>") {
 		t.Fatalf("raw markup from the path reached the page: %s", out)
 	}
-	if !strings.Contains(out, `content="https://provincetown.harbormaster.boats/x&#34;&gt;&lt;b&gt;injected&lt;/b&gt;"`) {
+	if !strings.Contains(out, `content="https://harbormaster.boats/provincetown/x&#34;&gt;&lt;b&gt;injected&lt;/b&gt;"`) {
 		t.Fatalf("og:url is not the escaped deep link: %s", out)
 	}
 }
@@ -148,5 +149,36 @@ func TestEveryRouteTableFirstSegmentIsReserved(t *testing.T) {
 		if first := rt.pattern[0]; !tenancy.IsReserved(first) {
 			t.Errorf("routeTable entry %v: first segment %q is not reserved", rt.pattern, first)
 		}
+	}
+}
+
+func TestHandlerServesTheTownOgImageUnderItsBase(t *testing.T) {
+	h := Handler("")
+	req := httptest.NewRequest("GET", "/og-image.png", nil) // the resolver already stripped "/provincetown"
+	req = req.WithContext(tenancy.WithTenant(req.Context(), &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown", PrimaryColor: "#0ea5e9"}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" {
+		t.Fatalf("code %d type %q", rec.Code, rec.Header().Get("Content-Type"))
+	}
+}
+
+func TestHandlerHeadUsesTheTownBase(t *testing.T) {
+	if raw, err := assets.ReadFile("public/index.html"); err != nil || !strings.Contains(string(raw), `property="og:url"`) {
+		t.Skip("the embedded index.html is the placeholder; build the web app to run this test")
+	}
+	h := Handler("")
+	req := httptest.NewRequest("GET", "/apply", nil)
+	req.Host = "harbormaster.boats"
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req = req.WithContext(tenancy.WithTenant(req.Context(), &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if !strings.Contains(body, `content="https://harbormaster.boats/provincetown/apply"`) {
+		t.Fatalf("og:url not under the town base: %s", body)
+	}
+	if !strings.Contains(body, "Apply for a permit · Provincetown") {
+		t.Fatalf("title missing: %s", body)
 	}
 }
