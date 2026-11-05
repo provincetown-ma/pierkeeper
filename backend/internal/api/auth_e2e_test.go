@@ -158,7 +158,7 @@ func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
 	for _, apply := range configure {
 		apply(server)
 	}
-	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
+	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
 	handler := api.NewRouter(server, resolver, sessions, store, nil, "", "", nil)
 
 	ts := httptest.NewServer(handler)

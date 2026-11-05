@@ -219,7 +219,7 @@ func main() {
 	server.SetAlerter(alerter)
 	go alerts.NewMonitor(alerter, func(ctx context.Context) error { return store.CheckHealth(ctx).Err() }).Run(context.Background())
 	go messaging.NewWorker(messagingsvc).Run(context.Background())
-	resolver := tenancy.NewHostResolver(api.NewLookup(store), cfg.PlatformHost)
+	resolver := tenancy.NewPathResolver(api.NewLookup(store), time.Minute)
 	handler := api.NewRouter(server, resolver, sessions, store, cfg.AllowedOrigins, cfg.EnvironmentBanner, cfg.PlatformHost, cfg.CanonicalHostAliases)
 
 	srv := &http.Server{

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http/httptest"
 	"testing"
 
@@ -8,11 +9,16 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
+// noTowns is a lookup with no municipalities, for router tests that have no database lookup.
+type noTowns struct{}
+
+func (noTowns) TenantForSlug(context.Context, string) (*tenancy.Tenant, error) { return nil, nil }
+
 func TestSecurityHeadersOnAuthAndPublicResponses(t *testing.T) {
 	// Use the real router without a database. These requests never require a stored identity.
 	sessions := scs.New()
 	s := &Server{sessions: sessions}
-	h := NewRouter(s, tenancy.NewHostResolver(nil, "harbor.example"), sessions, nil, nil, "", "harbor.example", []string{"www.harbor.example"})
+	h := NewRouter(s, tenancy.NewPathResolver(noTowns{}, 0), sessions, nil, nil, "", "harbor.example", []string{"www.harbor.example"})
 	for _, tt := range []struct {
 		name, method, target, host string
 		status                     int

@@ -17,7 +17,7 @@ type Resolver interface {
 }
 
 // ErrNoSuchMunicipality says the first path segment is not a town, and the request asked the
-// API (`/<unknown>/api/...`). The middleware answers it with 404 JSON (task 3).
+// API (`/<unknown>/api/...`). The middleware answers it with 404 JSON.
 var ErrNoSuchMunicipality = errors.New("no such municipality")
 
 const (

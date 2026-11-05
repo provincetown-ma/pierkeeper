@@ -84,7 +84,7 @@ func TestSyntheticResetThroughLoopbackCapture(t *testing.T) {
 		return "http://" + host + path + "?token=" + url.QueryEscape(raw)
 	})
 	s := &Server{store: store, auth: svc, sessions: sessions}
-	app := httptest.NewServer(NewRouter(s, tenancy.NewHostResolver(nil, "127.0.0.1"), sessions, store, nil, "", "", nil))
+	app := httptest.NewServer(NewRouter(s, tenancy.NewPathResolver(noTowns{}, 0), sessions, store, nil, "", "", nil))
 	defer app.Close()
 	jar, err := cookiejar.New(nil)
 	if err != nil {

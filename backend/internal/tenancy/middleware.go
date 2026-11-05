@@ -1,13 +1,25 @@
 package tenancy
 
-import "net/http"
+import (
+	"errors"
+	"net/http"
+)
 
-// Middleware resolves the tenant once and stores it in context. It never rejects;
-// downstream RequireTenant guards tenant-only routes.
+// Middleware resolves the tenant once and stores it in context. It never rejects a page
+// request; downstream RequireTenant guards tenant-only routes. It writes one refusal itself:
+// an API call under an unknown town, `/<unknown>/api/...` (ErrNoSuchMunicipality), gets 404
+// JSON, so the API never falls through to the SPA's HTML. tenancy cannot import api (an
+// import cycle), so it writes the ErrorResponse shape by hand.
 func Middleware(r Resolver) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			t, err := r.Resolve(req.Context(), req)
+			if errors.Is(err, ErrNoSuchMunicipality) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"message":"No such municipality."}`))
+				return
+			}
 			if err != nil {
 				http.Error(w, "tenant resolution failed", http.StatusBadGateway)
 				return

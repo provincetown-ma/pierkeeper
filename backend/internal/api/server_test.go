@@ -83,7 +83,7 @@ func TestTenantEndpointResolvesByHost(t *testing.T) {
 	store := db.NewStore(appPool)
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
-	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
+	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
 	h := api.NewRouter(api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store)), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), finance.NewService(store, finance.NewFakeProvider()), "test-webhook-secret", "stripe-test-secret"), resolver, sessions, store, nil, "", "", nil)
 
 	// Health is reachable without a tenant.

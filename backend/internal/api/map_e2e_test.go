@@ -121,7 +121,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	store := db.NewStore(appPool)
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
-	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
+	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
 	vesselsvc := vessels.NewService(store)
 	profilesvc := profile.NewService(store)
 	mail := &captureMailer{wait: vesselsvc.WaitChatEmails}

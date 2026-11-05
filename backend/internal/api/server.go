@@ -96,18 +96,20 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), tileCache: newTileCache(128 << 20), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
 }
 
-// Lookup adapts the store into tenancy.HostLookup (non-tenant-scoped read).
+// Lookup adapts the store into tenancy.SlugLookup (non-tenant-scoped read).
 type Lookup struct{ store *db.Store }
 
 func NewLookup(store *db.Store) *Lookup { return &Lookup{store: store} }
 
-func (l *Lookup) TenantForHost(ctx context.Context, host string) (*tenancy.Tenant, error) {
-	row, err := l.store.Queries().GetTenantByHostname(ctx, host)
+// TenantForSlug is the PathResolver's lookup: a municipality by its slug, the first segment of
+// its URLs. Unknown returns (nil, nil). A database error surfaces, so the middleware answers 502.
+func (l *Lookup) TenantForSlug(ctx context.Context, slug string) (*tenancy.Tenant, error) {
+	row, err := l.store.Queries().GetTenantBySlug(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil // unknown host -> platform/unknown (nil tenant)
+		return nil, nil
 	}
 	if err != nil {
-		return nil, err // real DB error -> surface so middleware returns 502, not a silent apex
+		return nil, err
 	}
 	return &tenancy.Tenant{
 		ID:           row.ID,

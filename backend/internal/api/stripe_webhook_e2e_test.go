@@ -78,7 +78,7 @@ func TestStripeWebhookE2E(t *testing.T) {
 	store := db.NewStore(appPool)
 	sessions := auth.NewSessionManager(sqlDB, false)
 	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
-	resolver := tenancy.NewHostResolver(api.NewLookup(store), "harbor.app")
+	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
 	const secret = "whsec_e2e_test"
 	fakeStripe := finance.NewFakeProvider()
 	newHandlerForProvider := func(webhookSecret, v2WebhookSecret string, provider finance.PaymentProvider) http.Handler {
