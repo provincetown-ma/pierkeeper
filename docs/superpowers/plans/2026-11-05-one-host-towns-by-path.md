@@ -163,6 +163,11 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 ### Task 2: the path resolver
 
+> Built as commits 1a1800f and 3ac878e. The review added two bounds to the code below:
+> `maxSlugLen = 80` (a longer first segment is never looked up) and `maxCacheEntries = 1024`
+> (a full cache drops expired entries, then stores nothing new), and `RawPath` is stripped
+> with the same segment instead of cleared. The tests cover both.
+
 **Files:**
 - Modify: `backend/internal/tenancy/resolver.go` (replace `HostResolver`)
 - Modify: `backend/internal/tenancy/resolver_test.go` (replace the host tests)

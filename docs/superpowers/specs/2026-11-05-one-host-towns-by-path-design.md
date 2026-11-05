@@ -78,7 +78,11 @@ change. For each request:
 
 The lookup is cached in memory for 60 seconds per slug, with a negative cache for unknown
 segments, because the resolver runs on every request. A new municipality is reachable within
-one minute. The cache is a value on the resolver, so tests set a zero duration.
+one minute. The cache is a value on the resolver, so tests set a zero duration. The cache is
+bounded: a first segment longer than 80 characters is never a town and is never looked up,
+and the cache holds at most 1024 entries (a full cache drops its expired entries, and when
+it is still full it does not store the new one). Without the bound, a scan of random slugs
+would grow the map until the process restarts.
 
 The resolver is the only code that reads the slug from the URL. Handlers keep calling
 `tenancy.FromContext`. `tenancy.RequireTenant` does not change. Convention 4 is reworded:
