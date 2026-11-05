@@ -17,20 +17,26 @@ type Resolver interface {
 }
 
 // ErrNoSuchMunicipality says the first path segment is not a town, and the request asked the
-// API (`/<unknown>/api/...`). Middleware answers it with 404 JSON. The API never answers HTML.
+// API (`/<unknown>/api/...`). The middleware answers it with 404 JSON (task 3).
 var ErrNoSuchMunicipality = errors.New("no such municipality")
+
+const (
+	// maxSlugLen is the longest first segment that can be a town. A longer segment is never looked up.
+	maxSlugLen = 80
+	// maxCacheEntries is the most slugs the resolver keeps in its cache.
+	maxCacheEntries = 1024
+)
 
 // SlugLookup abstracts the DB lookup so the resolver is unit-testable.
 type SlugLookup interface {
 	TenantForSlug(ctx context.Context, slug string) (*Tenant, error)
 }
 
-// PathResolver resolves the town from the FIRST path segment, `/<slug>/...`, and strips the
-// segment from the request path, so everything downstream routes as it did on a town host:
-// `/provincetown/api/v1/map` routes as `/api/v1/map`, `/provincetown` as `/`. It is the ONLY
-// code that reads the slug from the URL (convention #4). A reserved segment (reserved.go) is
-// never looked up. Lookups are cached for `ttl` per slug, with a negative cache for unknown
-// segments, because the resolver runs on every request. ttl 0 turns the cache off (tests).
+// PathResolver reads the town from the first path segment.
+// It strips that segment, so `/provincetown/api/v1/map` routes as `/api/v1/map`.
+// It is the only code that reads the slug from the URL (convention 4).
+// It caches each lookup for `ttl`, including a miss, and never caches an error.
+// A ttl of 0 turns the cache off.
 type PathResolver struct {
 	lookup SlugLookup
 	ttl    time.Duration
@@ -45,6 +51,7 @@ type cacheEntry struct {
 	until  time.Time
 }
 
+// NewPathResolver returns a resolver that caches each lookup for ttl.
 func NewPathResolver(lookup SlugLookup, ttl time.Duration) *PathResolver {
 	return &PathResolver{lookup: lookup, ttl: ttl, now: time.Now, cache: map[string]cacheEntry{}}
 }
@@ -59,9 +66,10 @@ func splitFirst(path string) (first, rest string) {
 	return p, "/"
 }
 
+// Resolve returns the town for the request and strips the town from the request path.
 func (p *PathResolver) Resolve(ctx context.Context, r *http.Request) (*Tenant, error) {
 	first, rest := splitFirst(r.URL.Path)
-	if first == "" || IsReserved(first) || !slug.Valid(first) {
+	if first == "" || len(first) > maxSlugLen || IsReserved(first) || !slug.Valid(first) {
 		return nil, nil // platform context
 	}
 	t, err := p.cached(ctx, first)
@@ -75,10 +83,17 @@ func (p *PathResolver) Resolve(ctx context.Context, r *http.Request) (*Tenant, e
 		return nil, nil // an unknown page path: the SPA decides what to show
 	}
 	r.URL.Path = rest
-	r.URL.RawPath = "" // Go re-encodes from Path; no route needs an encoded slash
+	if rp := r.URL.RawPath; rp != "" {
+		if strings.HasPrefix(rp, "/"+first+"/") || rp == "/"+first {
+			_, r.URL.RawPath = splitFirst(rp)
+		} else {
+			r.URL.RawPath = "" // the slug itself was percent-encoded: let Go re-encode from Path
+		}
+	}
 	return t, nil
 }
 
+// cached looks up a slug through the bounded cache.
 func (p *PathResolver) cached(ctx context.Context, s string) (*Tenant, error) {
 	if p.ttl <= 0 {
 		return p.lookup.TenantForSlug(ctx, s)
@@ -95,7 +110,16 @@ func (p *PathResolver) cached(ctx context.Context, s string) (*Tenant, error) {
 		return nil, err // never cache an error
 	}
 	p.mu.Lock()
-	p.cache[s] = cacheEntry{tenant: t, until: now.Add(p.ttl)}
+	if len(p.cache) >= maxCacheEntries {
+		for k, e := range p.cache {
+			if !now.Before(e.until) {
+				delete(p.cache, k)
+			}
+		}
+	}
+	if len(p.cache) < maxCacheEntries {
+		p.cache[s] = cacheEntry{tenant: t, until: now.Add(p.ttl)}
+	}
 	p.mu.Unlock()
 	return t, nil
 }

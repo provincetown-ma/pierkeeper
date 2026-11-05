@@ -3,7 +3,9 @@ package tenancy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,6 +46,7 @@ func TestPathResolver(t *testing.T) {
 		{"reserved page", "/login", nil, "/login", nil},
 		{"unknown page", "/nowhere/apply", nil, "/nowhere/apply", nil},
 		{"unknown api is 404", "/nowhere/api/v1/tenant", nil, "/nowhere/api/v1/tenant", ErrNoSuchMunicipality},
+		{"empty first segment", "//x", nil, "//x", nil},
 		{"not a slug", "/Provincetown/api/v1/map", nil, "/Provincetown/api/v1/map", nil},
 	}
 	for _, c := range cases {
@@ -114,5 +117,72 @@ func TestPathResolverCachesForTheDuration(t *testing.T) {
 	resolve("/provincetown/apply")
 	if lookup.calls != 3 {
 		t.Fatalf("calls = %d, want 3 after the cache expired", lookup.calls)
+	}
+}
+
+func TestPathResolverStripsRawPathWithThePath(t *testing.T) {
+	ptown := &Tenant{ID: uuid.New(), Slug: "provincetown"}
+	r := NewPathResolver(&fakeSlugs{bySlug: map[string]*Tenant{"provincetown": ptown}}, 0)
+	req := httptest.NewRequest("GET", "http://harbor.app/provincetown/api/v1/files/a%2Fb", nil)
+	if _, err := r.Resolve(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if req.URL.Path != "/api/v1/files/a/b" || req.URL.RawPath != "/api/v1/files/a%2Fb" {
+		t.Fatalf("path = %q, raw = %q", req.URL.Path, req.URL.RawPath)
+	}
+}
+
+func TestPathResolverNeverLooksUpALongSegment(t *testing.T) {
+	lookup := &fakeSlugs{bySlug: map[string]*Tenant{}}
+	r := NewPathResolver(lookup, 0)
+	req := httptest.NewRequest("GET", "http://harbor.app/"+strings.Repeat("a", maxSlugLen+1)+"/apply", nil)
+	if _, err := r.Resolve(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if lookup.calls != 0 {
+		t.Fatalf("lookup called %d times for a long segment", lookup.calls)
+	}
+}
+
+func TestPathResolverNeverCachesAnError(t *testing.T) {
+	ptown := &Tenant{ID: uuid.New(), Slug: "provincetown"}
+	lookup := &fakeSlugs{bySlug: map[string]*Tenant{"provincetown": ptown}, err: errors.New("boom")}
+	r := NewPathResolver(lookup, time.Minute)
+	req := httptest.NewRequest("GET", "http://harbor.app/provincetown/apply", nil)
+	if _, err := r.Resolve(context.Background(), req); err == nil {
+		t.Fatal("want the database error")
+	}
+	lookup.err = nil
+	if got, err := r.Resolve(context.Background(), req); err != nil || got != ptown {
+		t.Fatalf("got %v, err %v", got, err)
+	}
+	if lookup.calls != 2 {
+		t.Fatalf("calls = %d, want 2", lookup.calls)
+	}
+}
+
+func TestPathResolverBoundsItsCache(t *testing.T) {
+	lookup := &fakeSlugs{bySlug: map[string]*Tenant{}}
+	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
+	r := NewPathResolver(lookup, time.Minute)
+	r.now = func() time.Time { return now }
+	resolve := func(i int) {
+		req := httptest.NewRequest("GET", fmt.Sprintf("http://harbor.app/town-%d/apply", i), nil)
+		if _, err := r.Resolve(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < maxCacheEntries+100; i++ {
+		resolve(i)
+	}
+	t.Logf("len(cache) after the flood = %d", len(r.cache))
+	if len(r.cache) > maxCacheEntries {
+		t.Fatalf("cache holds %d entries, max %d", len(r.cache), maxCacheEntries)
+	}
+	now = now.Add(2 * time.Minute)
+	resolve(99999)
+	t.Logf("len(cache) after expiry = %d", len(r.cache))
+	if len(r.cache) != 1 {
+		t.Fatalf("cache holds %d entries, want 1", len(r.cache))
 	}
 }
