@@ -61,10 +61,8 @@ func TestTenantEndpointResolvesByPath(t *testing.T) {
 		t.Fatalf("super pool: %v", err)
 	}
 	defer superPool.Close()
-	if _, err := superPool.Exec(ctx, `
-		INSERT INTO tenants (slug,name,primary_color) VALUES ('ptown','Provincetown Harbor','#0ea5e9');
-		INSERT INTO tenant_domains (tenant_id,hostname,is_primary)
-		SELECT id,'provincetown.localhost',true FROM tenants WHERE slug='ptown';`); err != nil {
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO tenants (slug,name,primary_color) VALUES ('ptown','Provincetown Harbor','#0ea5e9')`); err != nil {
 		t.Fatalf("seed: %v", err)
 	}
 

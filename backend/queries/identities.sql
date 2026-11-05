@@ -55,12 +55,8 @@ SELECT id, tenant_id, identity_id, email, role, status, permissions
 FROM users WHERE identity_id = $1 AND tenant_id = $2;
 
 -- name: ListKnownMunicipalities :many
--- Public directory for the apex chooser's empty state: every tenant with a primary host.
--- Hostless tenants are excluded (can't be visited). Non-RLS.
-SELECT t.name, d.hostname AS host
-FROM tenants t
-JOIN tenant_domains d ON d.tenant_id = t.id AND d.is_primary
-ORDER BY t.name;
+-- Public directory for the root chooser's empty state: every municipality, by slug. Non-RLS.
+SELECT name, slug FROM tenants ORDER BY name;
 
 -- name: InsertIdentityAuthToken :exec
 INSERT INTO identity_auth_tokens (identity_id, kind, token_hash, expires_at)

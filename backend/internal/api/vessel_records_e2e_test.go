@@ -123,9 +123,6 @@ func TestVesselRecordsE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(ctx, "INSERT INTO tenants(slug,name) VALUES('gloucester','Gloucester')"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, "INSERT INTO tenant_domains(tenant_id,hostname,is_primary) SELECT id,'gloucester.localhost',true FROM tenants WHERE slug='gloucester'"); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := e.superPool.Exec(ctx, `INSERT INTO users(tenant_id,identity_id,email,role,status)
       SELECT t.id,u.identity_id,u.email,'admin','active' FROM tenants t CROSS JOIN users u
       WHERE t.slug='gloucester' AND u.id=$1`, e.ownerID); err != nil {

@@ -39,10 +39,6 @@ func TestCrossMunicipalityApplyReusesIdentity(t *testing.T) {
 		`INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester') RETURNING id`).Scan(&gtid); err != nil {
 		t.Fatalf("seed gloucester: %v", err)
 	}
-	if _, err := e.superPool.Exec(ctx,
-		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'gloucester.localhost',true)`, gtid); err != nil {
-		t.Fatalf("seed gloucester domain: %v", err)
-	}
 	if err := e.superPool.QueryRow(ctx,
 		`WITH g AS (
 		   INSERT INTO gl_codes (tenant_id, code) VALUES ($1,'5000')

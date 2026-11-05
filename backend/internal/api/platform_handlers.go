@@ -67,7 +67,7 @@ func (s *Server) ListTenants(ctx context.Context, _ ListTenantsRequestObject) (L
 	for _, r := range rows {
 		out = append(out, Municipality{
 			Id: r.ID, Slug: r.Slug, Name: r.Name, PrimaryColor: r.PrimaryColor,
-			LogoUrl: r.LogoUrl, Domains: r.Domains, CreatedAt: r.CreatedAt.Time,
+			LogoUrl: r.LogoUrl, Domains: []string{}, CreatedAt: r.CreatedAt.Time, // TODO(task 9): the contract loses domains.
 		})
 	}
 	return ListTenants200JSONResponse(out), nil

@@ -37,11 +37,6 @@ func TestCrossTenantIsolation(t *testing.T) {
 		`INSERT INTO tenants (slug, name) VALUES ('gloucester','Gloucester') RETURNING id`).Scan(&tenantB); err != nil {
 		t.Fatalf("seed B: %v", err)
 	}
-	if _, err := superPool.Exec(ctx,
-		`INSERT INTO tenant_domains (tenant_id, hostname, is_primary) VALUES ($1,'gloucester.localhost',true)`,
-		tenantB); err != nil {
-		t.Fatalf("seed domain B: %v", err)
-	}
 	// users are memberships of a global identity (identity_id NOT NULL since migration 0054).
 	if _, err := superPool.Exec(ctx, `
 		WITH ia AS (INSERT INTO identities (email,status) VALUES ('a@ptown.test','active') RETURNING id),

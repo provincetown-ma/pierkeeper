@@ -3,10 +3,8 @@ package api
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
-	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // GetMemberships returns the authenticated identity's navigable municipality memberships (plus
@@ -23,7 +21,7 @@ func (s *Server) GetMemberships(ctx context.Context, _ GetMembershipsRequestObje
 	}
 	ms := make([]Membership, 0, len(rows))
 	for _, r := range rows {
-		ms = append(ms, Membership{TenantId: r.TenantID, Slug: r.Slug, Name: r.Name, Role: r.Role, Host: r.Host})
+		ms = append(ms, Membership{TenantId: r.TenantID, Slug: r.Slug, Name: r.Name, Role: r.Role, Host: ""}) // TODO(task 9): the contract loses host.
 	}
 	out := MembershipList{Municipalities: ms, IsPlatformAdmin: id.IsPlatformAdmin}
 	out.Identity.DisplayName = id.DisplayName
@@ -31,26 +29,13 @@ func (s *Server) GetMemberships(ctx context.Context, _ GetMembershipsRequestObje
 	return GetMemberships200JSONResponse(out), nil
 }
 
-// CreateHandoff mints a one-time, tenant-bound handoff token for a tenant the identity belongs
-// to, returning the target host + token. The SPA redirects to https://{host}/auth/accept?token=…
+// CreateHandoff refuses every request. One host has one session, so no handoff is necessary.
+// TODO(task 9): the handoff is gone; the contract loses this operation.
 func (s *Server) CreateHandoff(ctx context.Context, req CreateHandoffRequestObject) (CreateHandoffResponseObject, error) {
-	id, ok := auth.IdentityFrom(ctx)
-	if !ok {
+	if _, ok := auth.IdentityFrom(ctx); !ok {
 		return CreateHandoff401Response{}, nil
 	}
-	if req.Body == nil {
-		return CreateHandoff400Response{}, nil
-	}
-	raw, err := s.auth.MintTestHandoff(ctx, id.IdentityID, req.Body.TenantId, s.sessions.GetString(ctx, auth.TestLoginGrantKey), time.Unix(s.sessions.GetInt64(ctx, auth.TestLoginUntilKey), 0))
-	if err != nil {
-		// No membership at that tenant (or bad id) → 400, no enumeration.
-		return CreateHandoff400Response{}, nil
-	}
-	host, err := s.auth.TenantHost(ctx, req.Body.TenantId)
-	if err != nil {
-		return CreateHandoff400Response{}, nil
-	}
-	return CreateHandoff200JSONResponse(HandoffResponse{Host: host, Token: raw}), nil
+	return CreateHandoff400Response{}, nil
 }
 
 // ListKnownMunicipalities is the public directory for the chooser's empty state.
@@ -61,38 +46,13 @@ func (s *Server) ListKnownMunicipalities(ctx context.Context, _ ListKnownMunicip
 	}
 	out := make([]KnownMunicipality, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, KnownMunicipality{Name: r.Name, Host: r.Host})
+		out = append(out, KnownMunicipality{Name: r.Name, Host: r.Slug}) // TODO(task 9): the contract renames host to slug.
 	}
 	return ListKnownMunicipalities200JSONResponse(out), nil
 }
 
-// handleAuthAccept consumes a handoff token at the TARGET tenant host, mints a fresh host-scoped
-// session for the identity, and redirects to "/". Hand-mounted (a redirect, not in the spec).
-// Cookies are host-scoped, so the new session cookie is set for this host only.
+// handleAuthAccept sends every request to the sign-in page. The handoff tokens table is gone.
+// TODO(task 9): the handoff is gone; delete this route.
 func (s *Server) handleAuthAccept(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	tenant, ok := tenancy.FromContext(ctx)
-	if !ok {
-		http.Redirect(w, r, "/", http.StatusFound) // apex: nothing to accept
-		return
-	}
-	token := r.URL.Query().Get("token")
-	handoff, err := s.auth.ConsumeTestHandoff(ctx, token, tenant.ID)
-	if err != nil || (handoff.TestLoginGrant != "" && (handoff.TestLoginGrant != s.testLogin.Grant() || !handoff.TestLoginExpiresAt.Valid || !time.Now().Before(handoff.TestLoginExpiresAt.Time))) {
-		http.Redirect(w, r, "/login?handoff=invalid", http.StatusFound)
-		return
-	}
-	if err := s.startSession(ctx, handoff.IdentityID); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, "The sign-in session could not be started.")
-		return
-	}
-	how := " from the municipality chooser"
-	if handoff.TestLoginGrant != "" {
-		s.sessions.Put(ctx, auth.TestLoginGrantKey, handoff.TestLoginGrant)
-		s.sessions.Put(ctx, auth.TestLoginUntilKey, handoff.TestLoginExpiresAt.Time.Unix())
-		s.sessions.SetDeadline(ctx, handoff.TestLoginExpiresAt.Time)
-		how += " using test login"
-	}
-	s.recordSignIn(ctx, s.auth.Resolve(ctx, handoff.IdentityID), how)
-	http.Redirect(w, r, "/", http.StatusFound)
+	http.Redirect(w, r, "/login?handoff=invalid", http.StatusFound)
 }

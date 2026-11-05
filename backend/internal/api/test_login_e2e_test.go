@@ -167,9 +167,6 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	if err := pool.QueryRow(ctx, `INSERT INTO tenants(slug,name) VALUES('empty','Empty municipality') RETURNING id`).Scan(&emptyTenant); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO tenant_domains(tenant_id,hostname,is_primary) VALUES($1,'empty.localhost',true)`, emptyTenant); err != nil {
-		t.Fatal(err)
-	}
 	empty := e.client(t, "empty")
 	empty.ensureCSRF()
 	assertStatus(empty.post("/api/v1/auth/test-login/unlock", obj("accessCode", testReviewerCode)), 204)

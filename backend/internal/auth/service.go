@@ -355,7 +355,6 @@ type MembershipRow struct {
 	Slug     string
 	Name     string
 	Role     string
-	Host     string
 }
 
 // ListMemberships lists an identity's navigable tenant memberships (for the apex chooser). This
@@ -365,7 +364,7 @@ type MembershipRow struct {
 // analyzer can't infer a RETURNS TABLE function's columns.
 func (s *Service) ListMemberships(ctx context.Context, identityID uuid.UUID) ([]MembershipRow, error) {
 	rows, err := s.store.Pool().Query(ctx,
-		`SELECT tenant_id, slug, name, role, host FROM identity_memberships($1)`, identityID)
+		`SELECT tenant_id, slug, name, role FROM identity_memberships($1)`, identityID)
 	if err != nil {
 		return nil, err
 	}
@@ -373,7 +372,7 @@ func (s *Service) ListMemberships(ctx context.Context, identityID uuid.UUID) ([]
 	var out []MembershipRow
 	for rows.Next() {
 		var m MembershipRow
-		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.Role, &m.Host); err != nil {
+		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.Role); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
@@ -388,7 +387,7 @@ func (s *Service) Resolve(ctx context.Context, identityID uuid.UUID) *Identity {
 	return resolveIdentity(ctx, s.store, identityID)
 }
 
-// ListKnownMunicipalities lists every tenant with a primary host (apex chooser empty state).
+// ListKnownMunicipalities lists every municipality by slug (the root chooser's empty state).
 func (s *Service) ListKnownMunicipalities(ctx context.Context) ([]gen.ListKnownMunicipalitiesRow, error) {
 	return s.store.Queries().ListKnownMunicipalities(ctx)
 }
@@ -560,13 +559,6 @@ func (s *Service) TenantIDBySlug(ctx context.Context, slug string) (uuid.UUID, e
 	return t.ID, nil
 }
 
-// TenantHost returns a tenant's primary hostname (for building claim links that must land at
-// the tenant's host, e.g. when a super-admin creates an admin from the apex; also the handoff
-// redirect target).
-func (s *Service) TenantHost(ctx context.Context, tenantID uuid.UUID) (string, error) {
-	return s.store.Queries().GetTenantPrimaryHost(ctx, tenantID)
-}
-
 // ---------- helpers ----------
 
 func (s *Service) expiry() pgtype.Timestamptz {
@@ -600,13 +592,11 @@ func (s *Service) email(ctx context.Context, host, to, kind, rawToken string) {
 	}
 }
 
-// brandForHost resolves the email brand from the request host: a known tenant host
-// gets that municipality's name + color; anything else (the apex / platform) gets the
-// default HarborMaster brand.
+// brandForHost gives the email brand. The hostnames table is gone, so it gives the default
+// HarborMaster brand for now.
+// TODO(task 18): the brand comes from the tenant id.
 func (s *Service) brandForHost(ctx context.Context, host string) email.Brand {
-	if row, err := s.store.Queries().GetTenantByHostname(ctx, host); err == nil {
-		return email.Brand{Name: row.Name, Color: row.PrimaryColor}
-	}
+	_, _ = ctx, host
 	return email.DefaultBrand
 }
 

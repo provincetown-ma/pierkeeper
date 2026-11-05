@@ -11,34 +11,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const getTenantByHostname = `-- name: GetTenantByHostname :one
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
-FROM tenant_domains d
-JOIN tenants t ON t.id = d.tenant_id
-WHERE d.hostname = $1
-`
-
-type GetTenantByHostnameRow struct {
-	ID           uuid.UUID `json:"id"`
-	Slug         string    `json:"slug"`
-	Name         string    `json:"name"`
-	PrimaryColor string    `json:"primary_color"`
-	LogoUrl      *string   `json:"logo_url"`
-}
-
-func (q *Queries) GetTenantByHostname(ctx context.Context, hostname string) (GetTenantByHostnameRow, error) {
-	row := q.db.QueryRow(ctx, getTenantByHostname, hostname)
-	var i GetTenantByHostnameRow
-	err := row.Scan(
-		&i.ID,
-		&i.Slug,
-		&i.Name,
-		&i.PrimaryColor,
-		&i.LogoUrl,
-	)
-	return i, err
-}
-
 const getTenantBySlug = `-- name: GetTenantBySlug :one
 SELECT id, slug, name, primary_color, logo_url
 FROM tenants WHERE slug = $1
@@ -63,18 +35,4 @@ func (q *Queries) GetTenantBySlug(ctx context.Context, slug string) (GetTenantBy
 		&i.LogoUrl,
 	)
 	return i, err
-}
-
-const getTenantPrimaryHost = `-- name: GetTenantPrimaryHost :one
-SELECT hostname FROM tenant_domains
-WHERE tenant_id = $1
-ORDER BY is_primary DESC, created_at ASC
-LIMIT 1
-`
-
-func (q *Queries) GetTenantPrimaryHost(ctx context.Context, tenantID uuid.UUID) (string, error) {
-	row := q.db.QueryRow(ctx, getTenantPrimaryHost, tenantID)
-	var hostname string
-	err := row.Scan(&hostname)
-	return hostname, err
 }

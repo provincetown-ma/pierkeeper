@@ -81,7 +81,6 @@ func TestFeatureIntegrationMigrations(t *testing.T) {
 				{"identities", "failed_login_attempts"}, {"identities", "login_locked_until"},
 				{"permit_applications", "public_waitlist_details"}, {"permit_applications", "rejected_mooring_offers"},
 				{"vessel_photo_drafts", "committed_at"},
-				{"auth_handoff_tokens", "test_login_grant"}, {"auth_handoff_tokens", "test_login_expires_at"},
 				{"compliance_program", "legal_entity"}, {"compliance_reminders_sent", "stage"},
 			} {
 				var exists bool

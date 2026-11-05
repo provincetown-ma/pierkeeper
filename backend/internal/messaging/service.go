@@ -364,7 +364,8 @@ func (s *Service) DeliverPending(ctx context.Context, tid uuid.UUID) (int, error
 	if t, err := s.store.Queries().GetTenantByID(ctx, tid); err == nil {
 		brand = email.Brand{Name: t.Name, Color: t.PrimaryColor}
 	}
-	host, _ := s.store.Queries().GetTenantPrimaryHost(ctx, tid)
+	// TODO(task 18): the link base comes from the tenant id. The hostnames table is gone.
+	host := ""
 	total := 0
 	for {
 		var batch []gen.ClaimPendingDeliveriesRow

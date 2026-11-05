@@ -12,40 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const addTenantDomain = `-- name: AddTenantDomain :one
-INSERT INTO tenant_domains (tenant_id, hostname, is_primary)
-VALUES ($1, $2, $3)
-RETURNING id, tenant_id, hostname, is_primary, created_at
-`
-
-type AddTenantDomainParams struct {
-	TenantID  uuid.UUID `json:"tenant_id"`
-	Hostname  string    `json:"hostname"`
-	IsPrimary bool      `json:"is_primary"`
-}
-
-func (q *Queries) AddTenantDomain(ctx context.Context, arg AddTenantDomainParams) (TenantDomain, error) {
-	row := q.db.QueryRow(ctx, addTenantDomain, arg.TenantID, arg.Hostname, arg.IsPrimary)
-	var i TenantDomain
-	err := row.Scan(
-		&i.ID,
-		&i.TenantID,
-		&i.Hostname,
-		&i.IsPrimary,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
-const clearPrimaryDomains = `-- name: ClearPrimaryDomains :exec
-UPDATE tenant_domains SET is_primary = false WHERE tenant_id = $1
-`
-
-func (q *Queries) ClearPrimaryDomains(ctx context.Context, tenantID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, clearPrimaryDomains, tenantID)
-	return err
-}
-
 const createTenant = `-- name: CreateTenant :one
 INSERT INTO tenants (slug, name, primary_color, logo_url)
 VALUES ($1, $2, $3, $4)
@@ -76,23 +42,6 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Ten
 		&i.CreatedAt,
 	)
 	return i, err
-}
-
-const deleteTenantDomain = `-- name: DeleteTenantDomain :execrows
-DELETE FROM tenant_domains WHERE id = $1 AND tenant_id = $2
-`
-
-type DeleteTenantDomainParams struct {
-	ID       uuid.UUID `json:"id"`
-	TenantID uuid.UUID `json:"tenant_id"`
-}
-
-func (q *Queries) DeleteTenantDomain(ctx context.Context, arg DeleteTenantDomainParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteTenantDomain, arg.ID, arg.TenantID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const getTenantByID = `-- name: GetTenantByID :one
@@ -138,74 +87,23 @@ func (q *Queries) InsertPlatformAudit(ctx context.Context, arg InsertPlatformAud
 	return err
 }
 
-const listTenantDomains = `-- name: ListTenantDomains :many
-SELECT id, tenant_id, hostname, is_primary, created_at
-FROM tenant_domains WHERE tenant_id = $1
-ORDER BY is_primary DESC, created_at
-`
-
-func (q *Queries) ListTenantDomains(ctx context.Context, tenantID uuid.UUID) ([]TenantDomain, error) {
-	rows, err := q.db.Query(ctx, listTenantDomains, tenantID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []TenantDomain
-	for rows.Next() {
-		var i TenantDomain
-		if err := rows.Scan(
-			&i.ID,
-			&i.TenantID,
-			&i.Hostname,
-			&i.IsPrimary,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listTenants = `-- name: ListTenants :many
 
-SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url, t.created_at,
-       COALESCE(
-         array_agg(d.hostname ORDER BY d.is_primary DESC, d.created_at)
-           FILTER (WHERE d.hostname IS NOT NULL),
-         '{}'
-       )::text[] AS domains
-FROM tenants t
-LEFT JOIN tenant_domains d ON d.tenant_id = t.id
-GROUP BY t.id
-ORDER BY t.created_at DESC
+SELECT id, slug, name, primary_color, logo_url, created_at FROM tenants ORDER BY created_at DESC
 `
 
-type ListTenantsRow struct {
-	ID           uuid.UUID          `json:"id"`
-	Slug         string             `json:"slug"`
-	Name         string             `json:"name"`
-	PrimaryColor string             `json:"primary_color"`
-	LogoUrl      *string            `json:"logo_url"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	Domains      []string           `json:"domains"`
-}
-
-// Platform-console queries: tenant (municipality) lifecycle, domains, and audit.
+// Platform-console queries: tenant (municipality) lifecycle and audit.
 // These tables are NOT tenant-scoped (no RLS), so they run on the plain pool via
 // store.Queries() — never inside WithTenantTx.
-func (q *Queries) ListTenants(ctx context.Context) ([]ListTenantsRow, error) {
+func (q *Queries) ListTenants(ctx context.Context) ([]Tenant, error) {
 	rows, err := q.db.Query(ctx, listTenants)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListTenantsRow
+	var items []Tenant
 	for rows.Next() {
-		var i ListTenantsRow
+		var i Tenant
 		if err := rows.Scan(
 			&i.ID,
 			&i.Slug,
@@ -213,7 +111,6 @@ func (q *Queries) ListTenants(ctx context.Context) ([]ListTenantsRow, error) {
 			&i.PrimaryColor,
 			&i.LogoUrl,
 			&i.CreatedAt,
-			&i.Domains,
 		); err != nil {
 			return nil, err
 		}
@@ -223,23 +120,6 @@ func (q *Queries) ListTenants(ctx context.Context) ([]ListTenantsRow, error) {
 		return nil, err
 	}
 	return items, nil
-}
-
-const setPrimaryDomain = `-- name: SetPrimaryDomain :execrows
-UPDATE tenant_domains SET is_primary = true WHERE id = $1 AND tenant_id = $2
-`
-
-type SetPrimaryDomainParams struct {
-	ID       uuid.UUID `json:"id"`
-	TenantID uuid.UUID `json:"tenant_id"`
-}
-
-func (q *Queries) SetPrimaryDomain(ctx context.Context, arg SetPrimaryDomainParams) (int64, error) {
-	result, err := q.db.Exec(ctx, setPrimaryDomain, arg.ID, arg.TenantID)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const updateTenant = `-- name: UpdateTenant :one

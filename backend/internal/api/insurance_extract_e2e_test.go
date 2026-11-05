@@ -302,9 +302,6 @@ func TestInsuranceExtractE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('glouc','Gloucester') RETURNING id`).Scan(&gtid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'gloucester.localhost',true)`, gtid); err != nil {
-		t.Fatal(err)
-	}
 	hash, err := auth.Hash("adminpassword12")
 	if err != nil {
 		t.Fatal(err)

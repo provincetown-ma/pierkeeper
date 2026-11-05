@@ -92,7 +92,7 @@ type env struct {
 	mailer   *captureMailer
 	authsvc  *auth.Service
 	store    *db.Store
-	tenantA  uuid.UUID // provincetown.localhost
+	tenantA  uuid.UUID // slug ptown
 	superDSN string    // superuser DSN for direct row setup/asserts (bypasses RLS)
 }
 
@@ -114,9 +114,7 @@ func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
 		t.Fatal(err)
 	}
 	for _, stmt := range []string{
-		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ('` + tenantA.String() + `','provincetown.localhost',true)`,
 		`INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester')`,
-		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) SELECT id,'gloucester.localhost',true FROM tenants WHERE slug='glou'`,
 		// The super-admin is now a global identity with is_platform_admin=true (folds the old
 		// platform_admins row). No password yet — claimed via the apex set-password flow.
 		`INSERT INTO identities (email,is_platform_admin,status) VALUES ('ops@harbor.app',true,'active')`,

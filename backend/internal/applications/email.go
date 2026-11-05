@@ -138,12 +138,12 @@ func (s *Service) adminInvoiceLink(host string, invoiceID uuid.UUID) string {
 // domain. Emails that can originate from a webhook use it (a refund issued from the Stripe
 // dashboard), because a webhook carries no tenant host. Empty when the tenant has no domain
 // on file. The caller then omits the button rather than link to nowhere.
+//
+// TODO(task 18): the link base comes from the tenant id. The hostnames table is gone, so
+// this gives "" for now.
 func (s *Service) tenantHost(ctx context.Context, tenantID uuid.UUID) string {
-	h, err := s.store.Queries().GetTenantPrimaryHost(ctx, tenantID)
-	if err != nil {
-		return ""
-	}
-	return h
+	_, _ = ctx, tenantID
+	return ""
 }
 
 // SendInvoiceEmail emails the holder their invoice with no note. Every lifecycle flow that

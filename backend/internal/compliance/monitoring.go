@@ -157,7 +157,7 @@ func monthName(yyyymm string) string {
 func pgTime(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
 // recordMonth records last month's monitoring as an evidence entry (17.04(4)), once.
-func (s *Service) recordMonth(ctx context.Context, tenants []gen.ListTenantsRow, today time.Time) error {
+func (s *Service) recordMonth(ctx context.Context, tenants []gen.Tenant, today time.Time) error {
 	first := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, newYork)
 	from := first.AddDate(0, -1, 0)
 	title := "Automatic monitoring: " + from.Format("January 2006")

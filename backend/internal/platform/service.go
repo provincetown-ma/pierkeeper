@@ -54,7 +54,7 @@ func NewService(store *db.Store, permitsSvc *permits.Service, vesselsSvc *vessel
 	return &Service{store: store, permits: permitsSvc, vessels: vesselsSvc, profile: profileSvc}
 }
 
-func (s *Service) List(ctx context.Context) ([]gen.ListTenantsRow, error) {
+func (s *Service) List(ctx context.Context) ([]gen.Tenant, error) {
 	return s.store.Queries().ListTenants(ctx)
 }
 
@@ -79,8 +79,18 @@ func (s *Service) GetBySlug(ctx context.Context, slug string) (gen.Tenant, error
 	return s.Get(ctx, row.ID)
 }
 
-func (s *Service) Domains(ctx context.Context, tenantID uuid.UUID) ([]gen.TenantDomain, error) {
-	return s.store.Queries().ListTenantDomains(ctx, tenantID)
+// Domain is one hostname of a municipality. The hostnames table is gone (migration 0106).
+// TODO(task 9): the contract loses the domains; delete this type and its methods.
+type Domain struct {
+	ID        uuid.UUID
+	Hostname  string
+	IsPrimary bool
+}
+
+// Domains gives no hostnames: the hostnames table is gone.
+// TODO(task 9): delete.
+func (s *Service) Domains(ctx context.Context, tenantID uuid.UUID) ([]Domain, error) {
+	return []Domain{}, nil
 }
 
 // LocationData is a municipality's harbor map start view (center + zoom).
@@ -168,11 +178,8 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 			return e
 		}
 		out = t
-		if host != "" {
-			if _, e := q.AddTenantDomain(ctx, gen.AddTenantDomainParams{TenantID: t.ID, Hostname: host, IsPrimary: true}); e != nil {
-				return e
-			}
-		}
+		// TODO(task 9): CreateParams loses Hostname. The hostnames table is gone, so the
+		// server does not keep the hostname.
 		return audit(ctx, q, actor, "tenant.create", &t.ID, map[string]any{"slug": sl, "name": t.Name, "hostname": host})
 	})
 	if pgerr.IsUniqueViolation(err) {
@@ -227,64 +234,22 @@ func (s *Service) Update(ctx context.Context, actor Actor, id uuid.UUID, p Updat
 	return out, nil
 }
 
-func (s *Service) AddDomain(ctx context.Context, actor Actor, tenantID uuid.UUID, hostname string, isPrimary bool) (gen.TenantDomain, error) {
-	host := strings.ToLower(strings.TrimSpace(hostname))
-	if !hostnameRe.MatchString(host) {
-		return gen.TenantDomain{}, ErrInvalidHostname
-	}
-	if _, err := s.Get(ctx, tenantID); err != nil {
-		return gen.TenantDomain{}, err // ErrNotFound for an unknown municipality
-	}
-	var out gen.TenantDomain
-	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
-		if isPrimary {
-			if e := q.ClearPrimaryDomains(ctx, tenantID); e != nil {
-				return e
-			}
-		}
-		d, e := q.AddTenantDomain(ctx, gen.AddTenantDomainParams{TenantID: tenantID, Hostname: host, IsPrimary: isPrimary})
-		if e != nil {
-			return e
-		}
-		out = d
-		return audit(ctx, q, actor, "tenant.domain.add", &tenantID, map[string]any{"hostname": host, "isPrimary": isPrimary})
-	})
-	if pgerr.IsUniqueViolation(err) {
-		return gen.TenantDomain{}, ErrConflict
-	}
-	if err != nil {
-		return gen.TenantDomain{}, err
-	}
-	return out, nil
+// AddDomain refuses every hostname: the hostnames table is gone.
+// TODO(task 9): delete.
+func (s *Service) AddDomain(ctx context.Context, actor Actor, tenantID uuid.UUID, hostname string, isPrimary bool) (Domain, error) {
+	return Domain{}, ErrInvalidHostname
 }
 
+// DeleteDomain finds no hostname: the hostnames table is gone.
+// TODO(task 9): delete.
 func (s *Service) DeleteDomain(ctx context.Context, actor Actor, tenantID, domainID uuid.UUID) error {
-	return s.store.WithTx(ctx, func(q *gen.Queries) error {
-		n, e := q.DeleteTenantDomain(ctx, gen.DeleteTenantDomainParams{ID: domainID, TenantID: tenantID})
-		if e != nil {
-			return e
-		}
-		if n == 0 {
-			return ErrNotFound
-		}
-		return audit(ctx, q, actor, "tenant.domain.remove", &tenantID, map[string]any{"domainId": domainID})
-	})
+	return ErrNotFound
 }
 
+// SetPrimary finds no hostname: the hostnames table is gone.
+// TODO(task 9): delete.
 func (s *Service) SetPrimary(ctx context.Context, actor Actor, tenantID, domainID uuid.UUID) error {
-	return s.store.WithTx(ctx, func(q *gen.Queries) error {
-		if e := q.ClearPrimaryDomains(ctx, tenantID); e != nil {
-			return e
-		}
-		n, e := q.SetPrimaryDomain(ctx, gen.SetPrimaryDomainParams{ID: domainID, TenantID: tenantID})
-		if e != nil {
-			return e
-		}
-		if n == 0 {
-			return ErrNotFound
-		}
-		return audit(ctx, q, actor, "tenant.domain.primary", &tenantID, map[string]any{"domainId": domainID})
-	})
+	return ErrNotFound
 }
 
 func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID *uuid.UUID, detail map[string]any) error {

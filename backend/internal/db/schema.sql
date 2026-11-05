@@ -3,14 +3,13 @@
 extension postgis
 extension postgis_raster
 function email_message_for_provider(text) md5=f022165d37b00097887fab4253c2d17d
-function identity_memberships(uuid) md5=8320ba273469e833169fcfca05b356c6
+function identity_memberships(uuid) md5=150acc12ee36a53c4c24ed597663f8e5
 function payments_channel_from_method() md5=f5f453bbf330c8e3cb7cff6d25ea0f49
 function reject_charge_change_during_checkout() md5=8bf55df4b78840b62f498d83b19d3629
 grant harbor_app activity_feed DELETE,INSERT,SELECT,UPDATE
 grant harbor_app admin_audit_log DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_message_reads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app application_messages DELETE,INSERT,SELECT,UPDATE
-grant harbor_app auth_handoff_tokens DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_deliveries DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcast_recipients DELETE,INSERT,SELECT,UPDATE
 grant harbor_app broadcasts DELETE,INSERT,SELECT,UPDATE
@@ -64,7 +63,6 @@ grant harbor_app sessions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app sonar_raster_tiles DELETE,INSERT,SELECT,UPDATE
 grant harbor_app sonar_surveys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app survey_vector_features DELETE,INSERT,SELECT,UPDATE
-grant harbor_app tenant_domains DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_stripe_account_creation_intents DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_stripe_accounts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_registrations DELETE,INSERT,SELECT,UPDATE
@@ -160,21 +158,6 @@ table application_messages index idx_application_messages_app CREATE INDEX idx_a
 table application_messages index idx_application_messages_tenant CREATE INDEX idx_application_messages_tenant ON public.application_messages USING btree (tenant_id)
 table application_messages policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table application_messages rls=true forced=true
-table auth_handoff_tokens column created_at timestamp with time zone not null default now()
-table auth_handoff_tokens column expires_at timestamp with time zone not null
-table auth_handoff_tokens column id uuid not null default gen_random_uuid()
-table auth_handoff_tokens column identity_id uuid not null
-table auth_handoff_tokens column tenant_id uuid not null
-table auth_handoff_tokens column test_login_expires_at timestamp with time zone
-table auth_handoff_tokens column test_login_grant text not null default ''::text
-table auth_handoff_tokens column token_hash text not null
-table auth_handoff_tokens column used_at timestamp with time zone
-table auth_handoff_tokens constraint auth_handoff_tokens_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
-table auth_handoff_tokens constraint auth_handoff_tokens_pkey PRIMARY KEY (id)
-table auth_handoff_tokens constraint auth_handoff_tokens_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
-table auth_handoff_tokens constraint auth_handoff_tokens_token_hash_key UNIQUE (token_hash)
-table auth_handoff_tokens index auth_handoff_tokens_identity_idx CREATE INDEX auth_handoff_tokens_identity_idx ON public.auth_handoff_tokens USING btree (identity_id)
-table auth_handoff_tokens rls=false forced=false
 table broadcast_deliveries column attempted_at timestamp with time zone
 table broadcast_deliveries column broadcast_id uuid not null
 table broadcast_deliveries column channel text not null
@@ -1173,16 +1156,6 @@ table survey_vector_features index idx_survey_vector_features_geom CREATE INDEX 
 table survey_vector_features index idx_survey_vector_features_kind CREATE INDEX idx_survey_vector_features_kind ON public.survey_vector_features USING btree (tenant_id, kind)
 table survey_vector_features policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table survey_vector_features rls=true forced=true
-table tenant_domains column created_at timestamp with time zone not null default now()
-table tenant_domains column hostname text not null
-table tenant_domains column id uuid not null default gen_random_uuid()
-table tenant_domains column is_primary boolean not null default false
-table tenant_domains column tenant_id uuid not null
-table tenant_domains constraint tenant_domains_hostname_key UNIQUE (hostname)
-table tenant_domains constraint tenant_domains_pkey PRIMARY KEY (id)
-table tenant_domains constraint tenant_domains_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
-table tenant_domains index idx_tenant_domains_tenant_id CREATE INDEX idx_tenant_domains_tenant_id ON public.tenant_domains USING btree (tenant_id)
-table tenant_domains rls=false forced=false
 table tenant_stripe_account_creation_intents column attempt_id uuid not null default gen_random_uuid()
 table tenant_stripe_account_creation_intents column contact_email text not null
 table tenant_stripe_account_creation_intents column created_at timestamp with time zone not null default now()

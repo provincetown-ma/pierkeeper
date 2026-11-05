@@ -27,11 +27,9 @@ func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *stri
 	if err != nil {
 		return uuid.Nil, "", false
 	}
-	host, err := s.auth.TenantHost(ctx, tid)
-	if err != nil {
-		return uuid.Nil, "", false
-	}
-	return tid, host, true
+	// TODO(task 18): the link base comes from the tenant id. The hostnames table is gone, so
+	// the host is "" for now.
+	return tid, "", true
 }
 
 func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (ListAdminsResponseObject, error) {

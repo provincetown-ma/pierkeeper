@@ -185,9 +185,6 @@ func TestAdminVesselCreateE2E(t *testing.T) {
 		if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('other14','Other town') RETURNING id`).Scan(&otherTid); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'other14.localhost',true)`, otherTid); err != nil {
-			t.Fatal(err)
-		}
 		if err := e.superPool.QueryRow(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status) SELECT $1,identity_id,email,'admin','active' FROM users WHERE id=$2 RETURNING id`, otherTid, e.ownerID).Scan(&otherMember); err != nil {
 			t.Fatal(err)
 		}

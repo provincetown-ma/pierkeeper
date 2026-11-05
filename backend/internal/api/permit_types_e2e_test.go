@@ -315,10 +315,6 @@ func TestPermitTypeSlugE2E(t *testing.T) {
 		`INSERT INTO tenants (slug,name) VALUES ('gloucester','Gloucester') RETURNING id`).Scan(&gtid); err != nil {
 		t.Fatalf("seed gloucester tenant: %v", err)
 	}
-	if _, err := e.superPool.Exec(ctx,
-		`INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'gloucester.localhost',true)`, gtid); err != nil {
-		t.Fatalf("seed gloucester domain: %v", err)
-	}
 	ghash, err := auth.Hash("adminpassword12")
 	if err != nil {
 		t.Fatalf("hash: %v", err)

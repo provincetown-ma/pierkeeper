@@ -438,9 +438,6 @@ func TestVesselPhotosE2E(t *testing.T) {
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('glou','Gloucester') RETURNING id::text`).Scan(&gtid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.superPool.Exec(ctx, `INSERT INTO tenant_domains (tenant_id,hostname,is_primary) VALUES ($1,'gloucester.localhost',true)`, gtid); err != nil {
-		t.Fatal(err)
-	}
 	// The same boss identity is an admin at Gloucester; the boater is a member there too.
 	if _, err := e.superPool.Exec(ctx, `INSERT INTO users (tenant_id,identity_id,email,role,status)
 		SELECT $1, identity_id, email, 'admin', 'active' FROM users WHERE id=$2`, gtid, e.ownerID); err != nil {
