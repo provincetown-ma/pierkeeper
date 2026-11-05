@@ -62,13 +62,13 @@ agent. A change that reaches `master` another way is a defect, even when the cha
   3. **Open the promotion pull request** from `staging` into `master`:
      `gh pr create --base master --head staging --title "Release: <summary>"`. Its body lists
      the commits (`git log --oneline origin/master..origin/staging`), the issues that move to
-     **home run**, and every production step (variables to set, migrations, manual checks). CI runs
+     **done**, and every production step (variables to set, migrations, manual checks). CI runs
      on the pull request. The pull request is the release record and the approval.
   4. **Complete it with a fast-forward:** `git push origin <green staging sha>:master`.
      GitHub then marks the pull request as merged by itself. **Never use GitHub's merge
      button** for a promotion (merge, squash or rebase): each one makes a new commit that CI
      did not run on, and it breaks the next fast-forward.
-  5. **Verify production** (`/api/v1/health`, the deploy log), then move the issues to **home run**.
+  5. **Verify production** (`/api/v1/health`, the deploy log), then move the issues to **done**.
 - **Urgent hotfix:** the same path, only faster. Commit the fix on `staging`, wait for CI and
   check it on staging, then promote. When `staging` also holds work that is not approved
   for production, `git revert` that work on `staging` first (pushed, CI green), then promote.
@@ -189,10 +189,10 @@ reviewable work, **not** evidence that the feature has been approved for product
 - **Every push moves the board** ("Issues and the project board" below). It is part of the
   push, not a follow-up:
   - After a push to `staging` deploys, move every issue the pushed commits work on to
-    **on base**, with a comment naming the commit. Say in the issue what production still
+    **in review**, with a comment naming the commit. Say in the issue what production still
     needs, for example a missing variable.
-  - After a push to `master` deploys, move every issue in **on base** whose work is now in
-    `master` to **home run** and close it, with a comment naming the commit. Check with
+  - After a push to `master` deploys, move every issue in **in review** whose work is now in
+    `master` to **done** and close it, with a comment naming the commit. Check with
     `git log origin/master..origin/staging`: an issue whose commits are not listed there is
     on production.
   - The commands: `gh project item-list 3 --owner arelplane --limit 300 --format json`

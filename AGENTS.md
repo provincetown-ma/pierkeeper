@@ -12,10 +12,9 @@ subdomain of the apex, such as `provincetown.harbormaster.boats`. The shared ape
 can also use a domain of its own.
 
 This file holds the rules for every change. The detail is in `docs/`: "Where everything
-else is", at the end of this file, lists each file. Keep this file short. Codex reads only
-the first 32 KiB of it by default, and Claude Code reads all of it at the start of every
-session. Write a new rule here in one or two lines. Put its detail and its reasons in the
-matching file under `docs/`.
+else is", at the end of this file, lists each file. Keep this file short: some tools read
+only the first 32 KiB of it by default. Write a new rule here in one or two lines. Put its
+detail and its reasons in the matching file under `docs/`.
 
 > **Keep these files up to date as the app evolves** — they are the contract for how we
 > build. Treat updating them as part of every change, not an afterthought (see
@@ -94,46 +93,47 @@ environment at `staging.harbormaster.boats` (`docs/architecture/deployment.md`).
 ## How work moves
 
 Work goes from an idea to production in seven steps, across the six columns of the board.
-**The agent that builds a change does not verify it.** The detail and the prompts for each
+Each developer uses the AI they like, so a step names a role, never a tool. One rule:
+**the session that builds a change does not verify it.** The detail and the prompts for each
 step: `docs/process/lifecycle.md`.
 
-1. **Idea** (anyone): an issue that says what the person using it needs. Column: **dugout**.
-2. **Context** (a person, or Claude for a design): the goal, the users, and for a page the
+1. **Idea** (anyone): an issue that says what the person using it needs. Column: **backlog**.
+2. **Context** (a person, or an agent for a design): the goal, the users, and for a page the
    design in `docs/designs/<feature>/` with a picture of each screen in `screens/`.
-   Column: **on deck**.
-3. **Plan** (Codex): open every picture in the design's `screens/` folder. Check the issue
+   Column: **refinement**.
+3. **Plan** (an agent): open every picture in the design's `screens/` folder. Check the issue
    against the code on `staging`. Write "What exists today", "Plan" (the development tasks)
-   and "Read first". The issue stays in **on deck**.
-4. **Acceptance criteria** (Claude): numbered checks, "Out of scope" and the test data
-   (`docs/process/issues.md`). Column: **at bat**.
-5. **Build** (Codex): only from **at bat**. Write a test for each criterion that a test can
-   check. Column: **swinging at the pitch**, then **on base** when it deploys to staging.
-6. **Verify** (Claude): each criterion on staging, then one comment on the issue
-   (`docs/process/verifying.md`). The issue gets `verified`, or goes back to **swinging at
-   the pitch**.
-7. **Release** (Pete approves, Arel promotes). Column: **home run**.
+   and "Read first". The issue stays in **refinement**.
+4. **Acceptance criteria** (an agent): numbered checks, "Out of scope" and the test data
+   (`docs/process/issues.md`). Column: **ready**.
+5. **Build** (an agent): only from **ready**. Write a test for each criterion that a test can
+   check. Column: **in progress**, then **in review** when it deploys to staging.
+6. **Verify** (an agent that did not build it): each criterion on staging, then one comment
+   on the issue (`docs/process/verifying.md`). The issue gets `verified`, or goes back to
+   **in progress**.
+7. **Release** (Pete approves, Arel promotes). Column: **done**.
 
-Each agent edits only its own sections of the issue body. Until an issue is in **home run**,
+Each agent edits only its own sections of the issue body. Until an issue is in **done**,
 its acceptance criteria are the specification. After that, the code is.
 
 ### Work a column
 
-A prompt can name a column instead of one issue, for example "Plan the issues in on deck"
-or "Verify the issues in on base". List that column with the command in
+A prompt can name a column instead of one issue, for example "Plan the issues in refinement"
+or "Verify the issues in in review". List that column with the command in
 `docs/process/lifecycle.md`, "Work a column". Take the issues top first: `P1`, `P2`, `P3`,
 then no priority label, and the lowest issue number inside one priority. Do your own step for
 each issue, then move it. Who works each column:
 
-- **dugout:** a person adds the context and moves the issue to **on deck**. An agent takes
+- **backlog:** a person adds the context and moves the issue to **refinement**. An agent takes
   no issue from here, unless a person asks it to triage.
-- **on deck:** Codex plans each issue that has no plan. Claude adds the acceptance criteria
-  to each issue that has a plan, then moves it to **at bat**.
-- **at bat:** Codex takes the top issue when **swinging at the pitch** has fewer than 3.
-- **swinging at the pitch:** the session that started the issue finishes it and moves it to
-  **on base**. Codex first fixes each issue that a verification sent back.
-- **on base:** Claude verifies each issue that does not have `verified`. Pete approves and
-  Arel promotes the verified issues to **home run**.
-- **home run:** the issue is closed. Nothing to do.
+- **refinement:** an agent plans each issue that has no plan, writes the acceptance criteria
+  of each issue that has a plan, and moves it to **ready**.
+- **ready:** an agent takes the top issue when **in progress** has fewer than 3.
+- **in progress:** the session that started the issue finishes it and moves it to
+  **in review**. First fix each issue that a verification sent back.
+- **in review:** an agent that did not build the issue verifies each issue that does not
+  have `verified`. Pete approves and Arel promotes the verified issues to **done**.
+- **done:** the issue is closed. Nothing to do.
 
 ## Git and release workflow
 
@@ -164,9 +164,9 @@ The full text, with the reasons and every command: `docs/process/git-and-release
   Release path: finish on staging (CI green) → validate on staging with the matching sections
   of `docs/prod-launch-checklist.md` and get approval → open the promotion pull request
   (`gh pr create --base master --head staging --title "Release: <summary>"`), whose body lists
-  the commits, the issues that move to **home run** and every production step (variables,
+  the commits, the issues that move to **done** and every production step (variables,
   migrations, manual checks) → `git push origin <green staging sha>:master` → verify
-  production and move the issues to **home run**. **Never use GitHub's merge button for a
+  production and move the issues to **done**. **Never use GitHub's merge button for a
   promotion.**
 - **Never rewrite pushed history** of `master` or `staging`. Fix a mistake with `git revert`
   on `staging`. An urgent hotfix takes the same path, only faster. When `staging` holds work
@@ -215,8 +215,8 @@ The full text, with the reasons and every command: `docs/process/git-and-release
 - **`staging` is reviewable work, not approval.** Promote only after the checks, staging
   validation and the stakeholder's approval.
 - **Every push moves the board.** After a push to `staging` deploys, move its issues to
-  **on base** with a comment naming the commit. After a push to `master` deploys, move them
-  to **home run**.
+  **in review** with a comment naming the commit. After a push to `master` deploys, move them
+  to **done**.
 - **Keep staging and production separate:** databases, buckets, credentials, Stripe modes
   and variables are never interchangeable.
 
@@ -226,19 +226,19 @@ The full text: `docs/process/issues.md`.
 
 - The backlog is **GitHub Issues** (`arelplane/harbormaster`) on the board **"HMDB Kanban"**
   (https://github.com/orgs/arelplane/projects/3). Write issues in plain words.
-- **Columns** (the board's `Status` field): **dugout** (an idea that needs a person to add
-  context) → **on deck** (enough context for an agent to check it against the code and plan
-  the work) → **at bat** (planned, with acceptance criteria) → **swinging at the pitch**
-  (in work) → **on base** (deployed to staging) → **home run** (deployed to production).
-- An issue moves to **at bat** only with a plan and acceptance criteria. **Build only from
-  at bat.** Keep at most 3 issues in **swinging at the pitch** (the board's limit).
-- **on base** = deployed to staging, not to production. The issue stays open.
-  **home run** = deployed to production. Only then close the issue.
+- **Columns** (the board's `Status` field): **backlog** (an idea that needs a person to add
+  context) → **refinement** (enough context for an agent to check it against the code and plan
+  the work) → **ready** (planned, with acceptance criteria) → **in progress**
+  (in work) → **in review** (deployed to staging) → **done** (deployed to production).
+- An issue moves to **ready** only with a plan and acceptance criteria. **Build only from
+  ready.** Keep at most 3 issues in **in progress** (the board's limit).
+- **in review** = deployed to staging, not to production. The issue stays open.
+  **done** = deployed to production. Only then close the issue.
 - **Labels:** exactly one priority label (`P1` needed to launch, `P2` soon after launch, `P3`
-  nice to have) on each issue in **dugout**, **on deck** or **at bat**, one or more area
-  labels, and `verified` when Claude's check on staging passes. Remove the priority label
-  when the work reaches **on base**. Do not use the board's own Priority field.
-- **Sorted by priority.** Take work from the top of **at bat**.
+  nice to have) on each issue in **backlog**, **refinement** or **ready**, one or more area
+  labels, and `verified` when the verification on staging passes. Remove the priority label
+  when the work reaches **in review**. Do not use the board's own Priority field.
+- **Sorted by priority.** Take work from the top of **ready**.
 - **Triage first.** Check the request against the code on `staging` before you file or start
   it.
 - Write **`Fixes #12`** in the commit message.
