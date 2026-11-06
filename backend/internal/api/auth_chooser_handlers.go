@@ -20,7 +20,7 @@ func (s *Server) GetMemberships(ctx context.Context, _ GetMembershipsRequestObje
 	}
 	ms := make([]Membership, 0, len(rows))
 	for _, r := range rows {
-		ms = append(ms, Membership{TenantId: r.TenantID, Slug: r.Slug, Name: r.Name, Role: r.Role})
+		ms = append(ms, Membership{TenantId: r.TenantID, Slug: r.Slug, Name: r.Name, Role: r.Role, HasActivity: r.HasActivity})
 	}
 	out := MembershipList{Municipalities: ms, IsPlatformAdmin: id.IsPlatformAdmin}
 	out.Identity.DisplayName = id.DisplayName

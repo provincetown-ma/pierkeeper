@@ -3289,12 +3289,13 @@ components:
           items: { type: string, maxLength: 160 }
     Membership:
       type: object
-      required: [tenantId, slug, name, role]
+      required: [tenantId, slug, name, role, hasActivity]
       properties:
         tenantId: { type: string, format: uuid }
         slug: { type: string }
         name: { type: string }
         role: { type: string, description: "admin | user" }
+        hasActivity: { type: boolean, description: "the identity holds a permit or an application (any status) in this municipality; the root map frames these towns" }
     MembershipList:
       type: object
       required: [identity, municipalities, isPlatformAdmin]

@@ -3,7 +3,7 @@ import { landingFor } from "./landing";
 import type { MembershipList } from "./AuthProvider";
 
 const identity = { displayName: "Sam", email: "sam@x.test" };
-const town = (slug: string, role: "admin" | "user") => ({ tenantId: `id-${slug}`, slug, name: slug, role });
+const town = (slug: string, role: "admin" | "user") => ({ tenantId: `id-${slug}`, slug, name: slug, role, hasActivity: false });
 const list = (municipalities: MembershipList["municipalities"], isPlatformAdmin = false): MembershipList => ({ identity, municipalities, isPlatformAdmin });
 
 describe("landingFor (the landing at sign-in)", () => {

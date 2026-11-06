@@ -43,8 +43,10 @@ Key mechanics (`backend/internal/auth`):
   to the chooser at `/`. The other root calls (`request-password-reset`,
   `resend-verification`, `verify-email`, `set-password`, `login`) are identity-wide.
 - **The chooser at the root:** `GET /auth/memberships` (the identity's navigable
-  municipalities, each with its `slug`) and `GET /auth/known-municipalities` (the public
+  municipalities, each with its `slug` and `hasActivity`) and `GET /auth/known-municipalities` (the public
   directory for the empty state). The chooser shows plain links to `/<slug>`.
+  `hasActivity` is true when the person holds a permit or an application (of any status) in
+  that municipality. The root map frames these towns.
   The chooser is at `/towns` and never forwards. A super admin sees every municipality there,
   also the towns where the super admin is not a member. In the platform console,
   **← Exit admin** goes to `/towns`.
@@ -58,6 +60,8 @@ Key mechanics (`backend/internal/auth`):
   The cross-host handoff (`POST /auth/handoff`, `GET /auth/accept`) was removed on 2026-11-05.
   The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
+  Migration 0110 added the `has_activity` column. It reads `permits` and `permit_applications`
+  for the passed identity only.
 - Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
   `RequireSuperAdmin` (`IsPlatformAdmin`, any host). Authorization is server-side on every route.
   The web guards (`web/src/auth/guards.tsx`) redirect an unauthenticated visitor to

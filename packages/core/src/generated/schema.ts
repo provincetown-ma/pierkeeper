@@ -3798,6 +3798,8 @@ export interface components {
             name: string;
             /** @description admin | user */
             role: string;
+            /** @description the identity holds a permit or an application (any status) in this municipality; the root map frames these towns */
+            hasActivity: boolean;
         };
         MembershipList: {
             identity: {

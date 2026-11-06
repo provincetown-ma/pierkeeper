@@ -30,8 +30,8 @@ describe("ChooseMunicipality", () => {
       membershipsHandler({
         identity: { displayName: "Sam Boater", email: "sam@x.test" },
         municipalities: [
-          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user" },
-          { tenantId: GLOU, slug: "glou", name: "Gloucester", role: "admin" },
+          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user", hasActivity: false },
+          { tenantId: GLOU, slug: "glou", name: "Gloucester", role: "admin", hasActivity: false },
         ],
         isPlatformAdmin: true,
       }),
@@ -55,7 +55,7 @@ describe("ChooseMunicipality", () => {
       membershipsHandler({
         identity: { displayName: "Solo", email: "solo@x.test" },
         municipalities: [
-          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user" },
+          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user", hasActivity: false },
         ],
         isPlatformAdmin: false,
       }),
@@ -125,7 +125,7 @@ describe("ChooseMunicipality for a super-admin", () => {
     server.use(
       membershipsHandler({
         identity: { displayName: "Ada Admin", email: "ada@x.test" },
-        municipalities: [{ tenantId: PTOWN, slug: "provincetown", name: "Provincetown Harbor", role: "admin" }],
+        municipalities: [{ tenantId: PTOWN, slug: "provincetown", name: "Provincetown Harbor", role: "admin", hasActivity: false }],
         isPlatformAdmin: true,
       }),
       known,

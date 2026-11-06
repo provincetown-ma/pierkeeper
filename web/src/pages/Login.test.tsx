@@ -12,7 +12,7 @@ import { stubLocation } from "../test/stubLocation";
 const API = "*/api/v1";
 
 // GET /auth/memberships, for the landing by role (auth/landing.ts).
-function memberships(body: { municipalities: { tenantId: string; slug: string; name: string; role: "admin" | "user" }[]; isPlatformAdmin: boolean }) {
+function memberships(body: { municipalities: { tenantId: string; slug: string; name: string; role: "admin" | "user"; hasActivity: boolean }[]; isPlatformAdmin: boolean }) {
   return http.get(`${API}/auth/memberships`, () => HttpResponse.json({ identity: { displayName: "Bo", email: "bo@x.test" }, ...body }));
 }
 
@@ -114,7 +114,7 @@ describe("Login lands by role when the link names no page", () => {
 
   it("sends a person with one town to that town with a document load", async () => {
     const assign = stubLocation().assign;
-    server.use(memberships({ municipalities: [{ tenantId: "t1", slug: "provincetown", name: "Provincetown", role: "user" }], isPlatformAdmin: false }));
+    server.use(memberships({ municipalities: [{ tenantId: "t1", slug: "provincetown", name: "Provincetown", role: "user", hasActivity: false }], isPlatformAdmin: false }));
     mountLogin("/login");
     await signIn();
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown"));

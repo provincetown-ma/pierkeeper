@@ -748,9 +748,10 @@ func TestAuthChooser(t *testing.T) {
 				Email string `json:"email"`
 			} `json:"identity"`
 			Municipalities []struct {
-				Slug string `json:"slug"`
-				Role string `json:"role"`
-				Host string `json:"host"`
+				Slug        string `json:"slug"`
+				Role        string `json:"role"`
+				Host        string `json:"host"`
+				HasActivity *bool  `json:"hasActivity"`
 			} `json:"municipalities"`
 			IsPlatformAdmin bool `json:"isPlatformAdmin"`
 		}
@@ -763,6 +764,40 @@ func TestAuthChooser(t *testing.T) {
 		}
 		if ml.Municipalities[0].Host != "" {
 			t.Fatalf("membership must not carry a host, got %q", ml.Municipalities[0].Host)
+		}
+		if ml.Municipalities[0].HasActivity == nil || *ml.Municipalities[0].HasActivity {
+			t.Fatalf("a new member has no permit and no application: hasActivity must be false, got %v", ml.Municipalities[0].HasActivity)
+		}
+	})
+
+	// An application (of any status) in the town makes hasActivity true.
+	t.Run("memberships_has_activity_after_an_application", func(t *testing.T) {
+		ctx := context.Background()
+		pool, err := pgxpool.New(ctx, e.superDSN)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		if _, err := pool.Exec(ctx,
+			`INSERT INTO permit_applications (tenant_id, user_id, permit_type_id, application_number, status)
+			 SELECT u.tenant_id, u.id, pt.id, 1, 'withdrawn'
+			 FROM users u JOIN permit_types pt ON pt.tenant_id = u.tenant_id AND pt.slug = 'mooring-permit'
+			 WHERE u.email = 'chooser@ptown.test' AND u.tenant_id = $1`, e.tenantA); err != nil {
+			t.Fatalf("seed application: %v", err)
+		}
+		r := c.get("/api/v1/auth/memberships")
+		if r.StatusCode != 200 {
+			t.Fatalf("memberships: %d", r.StatusCode)
+		}
+		var ml struct {
+			Municipalities []struct {
+				Slug        string `json:"slug"`
+				HasActivity bool   `json:"hasActivity"`
+			} `json:"municipalities"`
+		}
+		decode(t, r, &ml)
+		if len(ml.Municipalities) != 1 || !ml.Municipalities[0].HasActivity {
+			t.Fatalf("expected ptown with hasActivity true, got %+v", ml.Municipalities)
 		}
 	})
 

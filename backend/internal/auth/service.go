@@ -359,16 +359,20 @@ type MembershipRow struct {
 	Slug     string
 	Name     string
 	Role     string
+	// HasActivity is true when the identity holds a permit or an application (of any status)
+	// in this municipality. The root map frames these towns.
+	HasActivity bool
 }
 
 // ListMemberships lists an identity's navigable tenant memberships (for the apex chooser). This
 // reads `users` CROSS-TENANT, which the NOBYPASSRLS app role can't do on the plain pool — so it
-// goes through the SECURITY DEFINER identity_memberships() function (migration 0051), which
-// bypasses RLS yet returns ONLY the passed identity's rows. Hand-written pgx because sqlc's
+// goes through the SECURITY DEFINER identity_memberships() function (migration 0051; migration
+// 0110 added has_activity, which reads permits and permit_applications), which bypasses RLS yet
+// returns ONLY the passed identity's rows. Hand-written pgx because sqlc's
 // analyzer can't infer a RETURNS TABLE function's columns.
 func (s *Service) ListMemberships(ctx context.Context, identityID uuid.UUID) ([]MembershipRow, error) {
 	rows, err := s.store.Pool().Query(ctx,
-		`SELECT tenant_id, slug, name, role FROM identity_memberships($1)`, identityID)
+		`SELECT tenant_id, slug, name, role, has_activity FROM identity_memberships($1)`, identityID)
 	if err != nil {
 		return nil, err
 	}
@@ -376,7 +380,7 @@ func (s *Service) ListMemberships(ctx context.Context, identityID uuid.UUID) ([]
 	var out []MembershipRow
 	for rows.Next() {
 		var m MembershipRow
-		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.Role); err != nil {
+		if err := rows.Scan(&m.TenantID, &m.Slug, &m.Name, &m.Role, &m.HasActivity); err != nil {
 			return nil, err
 		}
 		out = append(out, m)
