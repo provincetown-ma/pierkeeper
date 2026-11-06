@@ -23,9 +23,13 @@ func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *stri
 	if slug == nil || *slug == "" {
 		return uuid.Nil, "", false
 	}
-	// TODO(task 18): build the base from the tenant's slug. Until then the super-admin
-	// branch refuses, because an empty host gives broken links (https:///set-password).
-	return uuid.Nil, "", false
+	tid, err := s.auth.TenantIDBySlug(ctx, *slug)
+	if err != nil {
+		return uuid.Nil, "", false
+	}
+	// TODO(task 18): build the base from the tenant's slug. Until then the host is empty, and
+	// a caller that puts the host in a link must refuse.
+	return tid, "", true
 }
 
 func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (ListAdminsResponseObject, error) {
@@ -67,6 +71,12 @@ func (s *Server) CreateAdmin(ctx context.Context, req CreateAdminRequestObject) 
 	}
 	tid, host, ok := s.targetTenant(ctx, id, req.Body.TenantSlug)
 	if !ok {
+		return CreateAdmin403Response{}, nil
+	}
+	if host == "" {
+		// The invite email needs a link base. An empty host gives https:///set-password.
+		// The response has no 400 body, so the server refuses with 403.
+		// TODO(task 18): build the base from the tenant's slug, and remove this refusal.
 		return CreateAdmin403Response{}, nil
 	}
 	var dn string
