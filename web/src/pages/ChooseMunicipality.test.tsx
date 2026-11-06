@@ -4,6 +4,7 @@ import ChooseMunicipality from "./ChooseMunicipality";
 import type { MembershipList } from "../auth/AuthProvider";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import { stubLocation } from "../test/stubLocation";
 
 const PTOWN = "11111111-1111-1111-1111-111111111111";
 const GLOU = "22222222-2222-2222-2222-222222222222";
@@ -15,13 +16,8 @@ function membershipsHandler(body: MembershipList) {
 let assignMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  // jsdom doesn't implement navigation; capture the handoff redirect target instead.
-  assignMock = vi.fn();
-  Object.defineProperty(window, "location", {
-    value: { protocol: "http:", port: "5173", assign: assignMock },
-    writable: true,
-    configurable: true,
-  });
+  // jsdom does not navigate. Capture the target of the handoff redirect instead.
+  assignMock = stubLocation({ protocol: "http:", port: "5173" }).assign;
 });
 
 afterEach(() => {

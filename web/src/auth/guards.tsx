@@ -1,13 +1,11 @@
-import { useEffect, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Navigate, useLocation, type Location } from "react-router";
 import { useAuth } from "./AuthProvider";
 import { getPurchaseToken } from "./purchaseToken";
 import { can } from "./permissions";
 import { basePath } from "../tenant/base";
-
-function Loading() {
-  return <div className="grid place-items-center py-24 text-slate-400">Loading…</div>;
-}
+import { LeaveFor } from "./LeaveFor";
+import { Loading } from "./Loading";
 
 // loginRedirect sends a signed-out visitor to the root sign-in (/login is only at the root).
 // It keeps the page they were going to in ?next=, so an email link still lands on its page.
@@ -15,15 +13,8 @@ function Loading() {
 // outside the base path of this router.
 function loginRedirect(location: Location) {
   const next = encodeURIComponent(basePath + location.pathname + location.search);
-  if (basePath) return <LeaveForRootLogin href={`/login?next=${next}`} />;
+  if (basePath) return <LeaveFor href={`/login?next=${next}`} />;
   return <Navigate to={`/login?next=${next}`} replace />;
-}
-
-function LeaveForRootLogin({ href }: { href: string }) {
-  useEffect(() => {
-    window.location.assign(href);
-  }, [href]);
-  return <Loading />;
 }
 
 // `allowPurchaseToken` also lets in a guest who holds a purchase token (a product bought online

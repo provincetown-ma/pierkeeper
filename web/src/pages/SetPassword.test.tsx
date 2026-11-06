@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import SetPassword from "./SetPassword";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";
+import { stubLocation } from "../test/stubLocation";
 
 describe("SetPassword", () => {
   it("a welcome link signs the person in and opens the page it names (their invoice)", async () => {
@@ -40,5 +41,24 @@ describe("SetPassword", () => {
     await user.type(await screen.findByLabelText("New password"), "supersecret12");
     await user.click(screen.getByRole("button", { name: "Set password" }));
     expect(await screen.findByRole("heading", { name: "Sign-in page" })).toBeInTheDocument();
+  });
+
+  it("a welcome link to a town replaces the used link in the history", async () => {
+    // The town is outside the root router, so the page makes a document load. It replaces the
+    // set-password page, so Back does not return to a used token.
+    const { assign, replace } = stubLocation();
+    server.use(
+      loggedOutMeHandler,
+      http.post("*/api/v1/auth/set-password", () => new HttpResponse(null, { status: 204 })),
+      http.post("*/api/v1/auth/login", () => HttpResponse.json({ ok: true })),
+    );
+    const { user } = renderWithProviders(<></>, {
+      route: "/set-password?token=t3&email=pat%40x.test&next=%2Fprovincetown%2F",
+      routes: [{ path: "/set-password", element: <SetPassword /> }],
+    });
+    await user.type(await screen.findByLabelText("New password"), "supersecret12");
+    await user.click(screen.getByRole("button", { name: "Set password" }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/provincetown/"));
+    expect(assign).not.toHaveBeenCalled();
   });
 });

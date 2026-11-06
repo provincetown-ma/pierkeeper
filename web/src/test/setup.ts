@@ -2,6 +2,7 @@ import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { server } from "./server";
 import { testState } from "./testState";
+import { restoreLocation } from "./stubLocation";
 
 // ── findBy* budget ─────────────────────────────────────────────────────────
 // Testing Library waits 1000ms by default. These are integration tests: each one mounts a
@@ -89,6 +90,8 @@ afterEach(() => {
   testState.running = false;
   server.resetHandlers();
   cleanup();
+  // After the unmount, so a page never sees the real location while a stub is expected.
+  restoreLocation();
 });
 // No afterAll(server.close()): a page can still send a late read after the file's last test,
 // and a closed server lets it through to the real network (an unhandled "fetch failed"

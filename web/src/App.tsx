@@ -1,8 +1,8 @@
 import AdminInventoryRecords from "./pages/AdminInventoryRecords";
-import { useEffect } from "react";
 import { Routes, Route, Navigate, useLocation, useParams } from "react-router";
 import { basePath, tenantSlug } from "./tenant/base";
-import { leavesRootRouter } from "./auth/safeNext";
+import { rootAuthHref } from "./auth/safeNext";
+import { LeaveFor } from "./auth/LeaveFor";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { FlashProvider } from "./flash/FlashProvider";
@@ -77,18 +77,9 @@ function RedirectPermit() {
 }
 
 // In a town, sign-in is at the root: /provincetown/login goes to /login?next=/provincetown/.
-// The query stays, so a set-password link keeps its token. A `next` without a town is a page
-// of this town, so it gets the base path of the town.
 function ToRootAuth({ page }: { page: string }) {
   const { search } = useLocation();
-  useEffect(() => {
-    const q = new URLSearchParams(search);
-    const next = q.get("next");
-    if (!next) q.set("next", basePath + "/");
-    else if (next.startsWith("/") && !next.startsWith("//") && !leavesRootRouter(next)) q.set("next", basePath + next);
-    window.location.assign(`/${page}?${q.toString()}`);
-  }, [page, search]);
-  return null;
+  return <LeaveFor href={rootAuthHref(page, search, basePath)} />;
 }
 
 function Root() {

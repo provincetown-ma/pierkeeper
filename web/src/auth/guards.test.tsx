@@ -1,25 +1,16 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import { RequireAdmin } from "./guards";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { defaultMe, loggedOutMeHandler, server } from "../test/server";
+import { stubLocation } from "../test/stubLocation";
 
 // This file runs in the town project: jsdom is at http://localhost/provincetown/.
 // jsdom does not navigate, so the test captures window.location.assign.
-const realLocation = window.location;
 let assignMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  assignMock = vi.fn();
-  Object.defineProperty(window, "location", {
-    value: { origin: realLocation.origin, href: realLocation.href, pathname: realLocation.pathname, search: "", protocol: realLocation.protocol, host: realLocation.host, assign: assignMock },
-    writable: true,
-    configurable: true,
-  });
-});
-
-afterEach(() => {
-  Object.defineProperty(window, "location", { value: realLocation, writable: true, configurable: true });
+  assignMock = stubLocation().assign;
 });
 
 function mountAdmin() {

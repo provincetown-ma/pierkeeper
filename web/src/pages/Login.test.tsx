@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import Login from "./Login";
@@ -7,6 +7,7 @@ import { renderWithProviders, screen, waitFor } from "../test/renderWithProvider
 import { defaultMe } from "../test/server";
 import { useAuth } from "../auth/AuthProvider";
 import { server } from "../test/server";
+import { stubLocation } from "../test/stubLocation";
 
 const API = "*/api/v1";
 
@@ -52,19 +53,9 @@ describe("Login post-sign-in redirect", () => {
 
 // A `next` that names a town is outside the root router, so the page makes a document load.
 // jsdom does not navigate, so these tests capture window.location.assign.
-const realLocation = window.location;
 function stubAssign() {
-  const assign = vi.fn();
-  Object.defineProperty(window, "location", {
-    value: { origin: realLocation.origin, href: realLocation.href, pathname: realLocation.pathname, search: "", protocol: realLocation.protocol, host: realLocation.host, assign },
-    writable: true,
-    configurable: true,
-  });
-  return assign;
+  return stubLocation().assign;
 }
-afterEach(() => {
-  Object.defineProperty(window, "location", { value: realLocation, writable: true, configurable: true });
-});
 
 describe("Login hands over to a town", () => {
   it("makes a document load to a next that names a town", async () => {
@@ -292,12 +283,18 @@ describe("Test-user picker and the town in next", () => {
       http.get(`${ROOT}/auth/test-login`, () => HttpResponse.json({ enabled: true, unlocked: true })),
       http.get(`${ROOT}/auth/test-login/users`, () => { hits.push("root"); return HttpResponse.json(testUsers); }),
       http.get(`${TOWN}/auth/test-login/users`, () => { hits.push("town"); return HttpResponse.json([]); }),
+      http.post(`${ROOT}/auth/test-login/select`, () => { hits.push("root select"); return HttpResponse.json(defaultMe); }),
+      http.post(`${TOWN}/auth/test-login/select`, () => { hits.push("town select"); return HttpResponse.json(defaultMe); }),
     );
     renderWithProviders(<></>, {
       route: "/login?next=%2Fadmin%2Fmunicipalities",
-      routes: [{ path: "/login", element: <Login /> }],
+      routes: [
+        { path: "/login", element: <Login /> },
+        { path: "/admin/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+      ],
     });
-    expect(await screen.findByRole("button", { name: "Sign in as Platform reviewer (platform@example.test)" })).toBeInTheDocument();
-    expect(hits).toEqual(["root"]);
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in as Platform reviewer (platform@example.test)" }));
+    expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
+    expect(hits).toEqual(["root", "root select"]);
   });
 });

@@ -1,8 +1,9 @@
 // web/src/App.town.test.tsx
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { BrowserRouter, MemoryRouter } from "react-router";
 import { defaultTenant } from "./test/server";
+import { stubLocation } from "./test/stubLocation";
 import { basePath } from "./tenant/base";
 import App from "./App";
 
@@ -43,18 +44,8 @@ describe("the app in a town", () => {
 // In a town, the five sign-in pages are at the root. A town URL makes a document load to the
 // root page and keeps its query. jsdom does not navigate, so the test captures assign.
 describe("the sign-in pages in a town", () => {
-  const realLocation = window.location;
-  afterEach(() => {
-    Object.defineProperty(window, "location", { value: realLocation, writable: true, configurable: true });
-  });
-
   function renderAt(url: string) {
-    const assign = vi.fn();
-    Object.defineProperty(window, "location", {
-      value: { origin: realLocation.origin, href: realLocation.origin + url, pathname: url.split("?")[0], search: "", protocol: realLocation.protocol, host: realLocation.host, assign },
-      writable: true,
-      configurable: true,
-    });
+    const { assign } = stubLocation({ href: window.location.origin + url, pathname: url.split("?")[0], search: "" });
     render(
       <MemoryRouter basename={basePath} initialEntries={[url]}>
         <App />

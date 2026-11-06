@@ -1,7 +1,7 @@
 import { createApiClient } from "@harbor/core";
 import { getPurchaseToken, tokenRoute } from "./purchaseToken";
 import { noteFailedRequestId } from "../lib/errorReporter";
-import { basePath } from "../tenant/base";
+import { basePath, SLUG } from "../tenant/base";
 
 // Single shared API client. The backend requires an X-CSRF-Token header (matching
 // the session's token, obtained from GET /auth/csrf) on all unsafe methods. The base carries
@@ -86,7 +86,7 @@ api.use(middleware);
 // valid for each client.
 const perTown = new Map<string, ReturnType<typeof createApiClient>>();
 export function apiFor(town: string | null) {
-  if (!town) return api;
+  if (!town || !SLUG.test(town)) return api;
   let c = perTown.get(town);
   if (!c) {
     c = createApiClient(`/${town}/api/v1`);

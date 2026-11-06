@@ -1,35 +1,26 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import { useLocation } from "react-router";
 import MyVessels from "../pages/MyVessels";
 import { RequireAuth } from "./guards";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import { stubLocation } from "../test/stubLocation";
 
-// The signed-in state is read once, when the app loads. When the server session ends while the
-// tab stays open (a sign-out elsewhere, the idle timeout), the first request that answers 401
-// must sign the app out too, so every guard redirects to the root /login at once — instead of a guarded
-// page rendering an empty list and only the next save saying "authentication required".
+// The app reads the signed-in state once, when it loads. The server session can end while
+// the tab stays open: a sign-out elsewhere, or the idle timeout. Then the first request that
+// answers 401 signs the app out too. Each guard then sends the person to the root /login at
+// once. A guarded page does not show an empty list until the next save fails.
 function LoginStub() {
   const { search } = useLocation();
   return <div>Sign in page {search}</div>;
 }
 
-const realLocation = window.location;
-afterEach(() => {
-  Object.defineProperty(window, "location", { value: realLocation, writable: true, configurable: true });
-});
-
 describe("a 401 from the API signs the app out", () => {
   it("redirects a guarded page to /login?next= when a request answers 401", async () => {
     // This file runs in a town. The sign-in page is at the root, so the guard makes a document
     // load. jsdom does not navigate, so the test captures window.location.assign.
-    const assign = vi.fn();
-    Object.defineProperty(window, "location", {
-      value: { origin: realLocation.origin, href: realLocation.href, pathname: realLocation.pathname, search: "", protocol: realLocation.protocol, host: realLocation.host, assign },
-      writable: true,
-      configurable: true,
-    });
+    const { assign } = stubLocation();
     server.use(
       // /auth/me still says signed in (the stale state); the data request proves otherwise.
       http.get("*/api/v1/vessel-types", () => HttpResponse.json([])),

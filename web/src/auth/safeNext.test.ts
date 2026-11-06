@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { leavesRootRouter, safeNext } from "./safeNext";
+import { leavesRootRouter, rootAuthHref, safeNext } from "./safeNext";
 
 describe("safeNext", () => {
   it("keeps a same-app path and refuses others", () => {
@@ -15,5 +15,16 @@ describe("leavesRootRouter", () => {
     expect(leavesRootRouter("/provincetown/admin")).toBe(true);
     expect(leavesRootRouter("/admin/municipalities")).toBe(false);
     expect(leavesRootRouter("/")).toBe(false);
+  });
+});
+
+describe("rootAuthHref", () => {
+  it("sends a town page to the root with the town in next", () => {
+    expect(rootAuthHref("login", "", "/provincetown")).toBe("/login?next=%2Fprovincetown%2F");
+    expect(rootAuthHref("login", "?next=%2Finvoices%2Finv-9", "/provincetown")).toBe("/login?next=%2Fprovincetown%2Finvoices%2Finv-9");
+    expect(rootAuthHref("login", "?next=%2Fgloucester%2Fapply", "/provincetown")).toBe("/login?next=%2Fgloucester%2Fapply");
+    expect(rootAuthHref("login", "?next=%2F%2Fevil.com", "/provincetown")).toBe("/login?next=%2Fprovincetown%2F");
+    expect(rootAuthHref("login", "?next=https%3A%2F%2Fevil.com", "/provincetown")).toBe("/login?next=%2Fprovincetown%2F");
+    expect(rootAuthHref("set-password", "?token=abc", "/provincetown")).toBe("/set-password?token=abc&next=%2Fprovincetown%2F");
   });
 });
