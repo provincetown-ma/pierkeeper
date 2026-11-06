@@ -2331,6 +2331,7 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 ### Task 21: the documents
 
+> Update the design system too (convention 22): `docs/design-system/README.md` (~18, "Each municipality is a tenant on its own hostname") and `docs/design-system/information-architecture.md` (~25, "Each municipality has its own host"), plus a line on the console's municipality page (an Address line, no Domains section) and the chooser (a plain link per town) if those pages are described there.
 > In `docs/architecture/development.md` (testing), say: web tests run in two Vitest projects, `town` (jsdom at `/provincetown/`) and `root` (jsdom at `/`); a test of a root page (platform console, compliance, chooser, landing) goes in `ROOT_TESTS` in `web/vitest.config.ts`.
 > Also sweep the code comments that still describe host tenancy (from the Task 9 review): `openapi/openapi.yaml` (the `getMemberships` summary says "apex chooser"; line ~96 "tenant host = tenant user; apex = super-admin"), `backend/internal/api/router.go` (~79 "realm derived from the host", ~98 "NOT tenant host", ~345 "Super-admin (apex) only"), `backend/internal/auth/session.go` (~32 "host-scoped: a tenant's cookie is never sent to another host"; isolation now comes from the membership check), and `backend/internal/db/db.go` (~23, ~27 "tenants/tenant_domains lookups"). Change the reserved-slug message in `platform_handlers.go` to "This slug is reserved or invalid." and its test, so the message and the field agree.
 
