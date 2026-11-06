@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { server, apexTenantHandler } from "../test/server";
 import { TenantThemeProvider, useTenant } from "./TenantThemeProvider";
 
@@ -20,7 +20,8 @@ describe("TenantThemeProvider", () => {
     expect(await screen.findByRole("heading", { name: "No such municipality" })).toBeInTheDocument();
     expect(screen.getByText("/nowhere")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to the HarborMaster home page" })).toHaveAttribute("href", "/");
-    expect(document.title).toBe("No such municipality · HarborMaster");
+    // usePageTitle sets the title in an effect, which can run after the heading shows.
+    await waitFor(() => expect(document.title).toBe("No such municipality · HarborMaster"));
     expect(screen.queryByText("no town")).not.toBeInTheDocument();
   });
 
