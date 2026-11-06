@@ -2,11 +2,12 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, type StartView } from "./startView";
-import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML } from "./harborLayers";
+import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, townPopupHTML } from "./harborLayers";
 import { useLayerPanel } from "./useLayerPanel";
 import { useMapPin, type MapPin } from "./useMapPin";
 import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlaces";
 import { useDepthProbe } from "./useDepthProbe";
+import { useTownLayers, TOWN_FILL_LAYER } from "./useTownLayers";
 import { clickTarget } from "./clickTarget";
 import { DepthReadout, DepthLegend } from "./DepthOverlays";
 import { depthUnitOf } from "../lib/depthUnits";
@@ -54,6 +55,10 @@ export type HarborMapProps = {
   // The inventory layers (the harbor page adds their data to `data`).
   onInventoryGroupClick?: (nodeId: string, typeIds: string[]) => void;
   onInventoryUnitClick?: (unitId: string, typeIds: string[], status: "open" | "taken") => void;
+  // The towns of New England (GET /towns), for the map of the region. A click on a town that uses
+  // HarborMaster calls onTownClick; a click on another town shows its card.
+  towns?: GeoJSON.FeatureCollection | null;
+  onTownClick?: (t: { slug: string; name: string }) => void;
   // Reports the view after each move (LocationPicker).
   onViewChange?: (v: { lng: number; lat: number; zoom: number }) => void;
   // The ONLY way out to MapLibre, and only to connect useMapEditor (a drawing page). A drawing
@@ -68,7 +73,7 @@ export type HarborMapProps = {
 // HarborMap draws EVERY map in the app (docs/superpowers/specs/2026-10-23-one-harbor-map-design.md).
 // A page turns features on with props; a page never adds a source, a layer, a marker or a
 // control itself. It composes the map hooks: useBaseMap (create once), renderHarborLayers,
-// useLayerPanel, usePlaces, useMapPin and useDepthProbe, and owns the ONE click order
+// useLayerPanel, useTownLayers, usePlaces, useMapPin and useDepthProbe, and owns the ONE click order
 // (clickTarget). Every callback is read through a ref, so a prop change never rebuilds the map.
 // The raster rule: a map that draws the depth or sonar raster also draws its switch (the layer
 // panel), the depth legend and the depth readout; a thumb has no panel, so it draws no raster.
@@ -83,6 +88,10 @@ export function HarborMap(props: HarborMapProps) {
   // Where it starts (read once: the map is created once).
   const start = harbor ? (data ? startView(data.settings, focus) : null) : (props.start ?? startView(null, focus));
 
+  // The callbacks, read by the map's handlers.
+  const propsRef = useRef(props);
+  propsRef.current = props;
+
   const { mapRef, ready } = useBaseMap({ containerRef, start, interactive, compact: size !== "full" });
 
   // The harbor, drawn again when the data changes.
@@ -95,6 +104,7 @@ export function HarborMap(props: HarborMapProps) {
   const hasDepth = harbor && !thumb && data?.settings.hasDepthSurvey === true;
   const { depthM, probe } = useDepthProbe({ mapRef, ready, enabled: hasDepth });
 
+  useTownLayers({ mapRef, ready, towns: interactive ? props.towns : undefined, pointerAllowed: () => !propsRef.current.onPick });
   usePlaces({ mapRef, ready, places: interactive ? props.places : undefined, selectedId: props.selectedId, onSelect: props.onSelect, brand });
   useMapPin({
     mapRef,
@@ -105,9 +115,6 @@ export function HarborMap(props: HarborMapProps) {
     onDrag: probe,
   });
 
-  // The callbacks, read by the map's handlers.
-  const propsRef = useRef(props);
-  propsRef.current = props;
   const probeRef = useRef(probe);
   probeRef.current = probe;
 
@@ -117,7 +124,7 @@ export function HarborMap(props: HarborMapProps) {
     if (!map || !ready || !interactive) return;
     const onClick = (ev: maplibregl.MapMouseEvent) => {
       const p = propsRef.current;
-      const ids = presentLayers(map, [...INVENTORY_CLICK_LAYERS, PLACE_AREA_LAYER, "moorings-pt", "mooring-blocks-pt"]);
+      const ids = presentLayers(map, [...INVENTORY_CLICK_LAYERS, PLACE_AREA_LAYER, "moorings-pt", "mooring-blocks-pt", TOWN_FILL_LAYER]);
       const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
       const find = (id: string) => hits.find((h) => h.layer.id === id);
       const unit = find("inventory-units-pt");
@@ -126,6 +133,10 @@ export function HarborMap(props: HarborMapProps) {
       const place = area ? (p.places ?? []).find((x) => x.id === area.properties?.id && isSelectable(x)) : undefined;
       const mooring = find("moorings-pt");
       const block = find("mooring-blocks-pt");
+      // A town counts only on a map that draws the towns. A linked town counts only when the page
+      // handles its click.
+      const town = p.towns ? find(TOWN_FILL_LAYER) : undefined;
+      const townSlug = town?.properties?.slug ? String(town.properties.slug) : "";
       const target = clickTarget({
         inventoryUnit: !!unit && !!p.onInventoryUnitClick,
         inventoryGroup: !!group && !!p.onInventoryGroupClick,
@@ -134,6 +145,7 @@ export function HarborMap(props: HarborMapProps) {
         block: !!block,
         picking: !!p.onPick,
         drawing: !!p.onReady,
+        town: !!town && (!townSlug || !!p.onTownClick),
       });
       const popup = (html: string) => new maplibregl.Popup({ closeButton: true, maxWidth: "260px" }).setLngLat(ev.lngLat).setHTML(html).addTo(map);
       switch (target) {
@@ -165,6 +177,10 @@ export function HarborMap(props: HarborMapProps) {
           return;
         case "popup-block":
           popup(blockPopupHTML(block!.properties ?? {}));
+          return;
+        case "town":
+          if (townSlug) p.onTownClick?.({ slug: townSlug, name: String(town!.properties?.name ?? "") });
+          else popup(townPopupHTML(town!.properties ?? {}));
           return;
         case "depth":
           probeRef.current(ev.lngLat.lng, ev.lngLat.lat);

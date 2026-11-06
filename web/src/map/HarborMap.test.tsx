@@ -306,6 +306,89 @@ describe("HarborMap clicks", () => {
   });
 });
 
+describe("HarborMap towns (the map of the region)", () => {
+  const towns: GeoJSON.FeatureCollection = {
+    type: "FeatureCollection",
+    features: [
+      { type: "Feature", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", municipality: "Provincetown Harbor", color: "#0369a1" } },
+      { type: "Feature", geometry: { type: "Point", coordinates: [-70.05, 41.99] }, properties: { geoid: "2500170605", name: "Truro <i>", state: "MA", website: "https://www.truro-ma.gov/" } },
+    ],
+  };
+  const linkedHit = [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }];
+  const otherHit = [{ layer: { id: "towns-fill" }, properties: towns.features[1].properties }];
+  const start = { center: [-70.9, 43.2] as [number, number], zoom: 6 };
+  const click = (hits: unknown[]) => {
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => hits) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.1, lat: 42.1 } }));
+  };
+
+  it("draws the source and the two town layers in each town's color", () => {
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} />);
+    const map = mapMock.last();
+    expect(map.getSource("towns")?.data).toBe(towns);
+    const fill = map.getLayer("towns-fill") as { type: string; paint: Record<string, unknown> };
+    const line = map.getLayer("towns-line") as { type: string; paint: Record<string, unknown> };
+    expect(fill.type).toBe("fill");
+    expect(line.type).toBe("line");
+    expect(JSON.stringify(fill.paint["fill-color"])).toContain('["get","color"]');
+    expect(fill.paint["fill-opacity"]).toEqual(["case", ["to-boolean", ["get", "slug"]], 0.25, 0.01]);
+    expect(line.paint["line-width"]).toEqual(["case", ["to-boolean", ["get", "slug"]], 2, 0.75]);
+  });
+
+  it("draws no towns without the prop", () => {
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} />);
+    expect(mapMock.last().getLayer("towns-fill")).toBeUndefined();
+  });
+
+  it("opens a linked town with onTownClick", () => {
+    const opened: unknown[] = [];
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} onTownClick={(t) => opened.push(t)} />);
+    click(linkedHit);
+    expect(opened).toEqual([{ slug: "provincetown", name: "Provincetown" }]);
+    expect(mapMock.popups).toHaveLength(0);
+  });
+
+  it("shows the card of a town that does not use HarborMaster, escaped, with the website", () => {
+    const opened: unknown[] = [];
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} onTownClick={(t) => opened.push(t)} />);
+    click(otherHit);
+    expect(opened).toEqual([]);
+    expect(mapMock.popups).toHaveLength(1);
+    const html = mapMock.popups[0].html;
+    expect(html).toContain("Truro &lt;i&gt;");
+    expect(html).not.toContain("<i>");
+    expect(html).toContain("This town does not use HarborMaster yet.");
+    expect(html).toContain('href="https://www.truro-ma.gov/" target="_blank" rel="noopener noreferrer"');
+  });
+
+  it("gives no town the click while placing", () => {
+    const opened: unknown[] = [];
+    const picks: unknown[] = [];
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} onTownClick={(t) => opened.push(t)} onPick={(p) => picks.push(p)} />);
+    click(linkedHit);
+    click(otherHit);
+    expect(opened).toEqual([]);
+    expect(mapMock.popups).toHaveLength(0);
+    expect(picks).toHaveLength(2);
+  });
+
+  it("shows the pointer over a linked town only", () => {
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} onTownClick={() => {}} />);
+    const map = mapMock.last();
+    const fire = (event: string, ev: unknown) => {
+      for (const h of map.handlers.filter((x) => x.event === event && x.layer === "towns-fill")) act(() => h.fn(ev));
+    };
+    fire("mousemove", { features: [{ properties: towns.features[0].properties }] });
+    expect(map.getCanvas().style.cursor).toBe("pointer");
+    fire("mousemove", { features: [{ properties: towns.features[1].properties }] });
+    expect(map.getCanvas().style.cursor).toBe("");
+    fire("mousemove", { features: [{ properties: towns.features[0].properties }] });
+    fire("mouseleave", {});
+    expect(map.getCanvas().style.cursor).toBe("");
+  });
+});
+
 describe("DepthReadout", () => {
   it("shows a placeholder before the first probe (undefined)", () => {
     render(<DepthReadout depthM={undefined} unit="ft" />);

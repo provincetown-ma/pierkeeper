@@ -50,7 +50,7 @@ describe("ChooseMunicipality", () => {
     expect(assignMock).not.toHaveBeenCalled();
   });
 
-  it("goes straight to the town when there is a single destination (no chooser UI)", async () => {
+  it("shows one destination as a card and never forwards (the landing applies only at sign-in)", async () => {
     server.use(
       membershipsHandler({
         identity: { displayName: "Solo", email: "solo@x.test" },
@@ -63,10 +63,8 @@ describe("ChooseMunicipality", () => {
 
     renderWithProviders(<ChooseMunicipality />, { apex: true });
 
-    await waitFor(() => expect(assignMock).toHaveBeenCalledTimes(1));
-    expect(assignMock).toHaveBeenCalledWith("/ptown");
-    // No chooser heading is rendered for the seamless single-destination case.
-    expect(screen.queryByText("Choose a municipality")).not.toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /Provincetown/ })).toHaveAttribute("href", "/ptown");
+    expect(assignMock).not.toHaveBeenCalled();
   });
 
   it("shows the public directory when the identity belongs to no municipality", async () => {
@@ -104,14 +102,14 @@ describe("ChooseMunicipality for a super-admin", () => {
     ]),
   );
 
-  it("at /towns stays on the chooser and lists every municipality (Exit admin lands here)", async () => {
+  it("stays on the list for a super-admin with no town and lists every municipality (Exit admin lands here)", async () => {
     server.use(superAdminAlone, known);
 
-    renderWithProviders(<ChooseMunicipality forward={false} />, {
+    renderWithProviders(<ChooseMunicipality />, {
       apex: true,
       route: "/towns",
       routes: [
-        { path: "/towns", element: <ChooseMunicipality forward={false} /> },
+        { path: "/towns", element: <ChooseMunicipality /> },
         { path: "/admin/municipalities", element: <h1>Console</h1> },
       ],
     });
@@ -121,20 +119,6 @@ describe("ChooseMunicipality for a super-admin", () => {
     expect(screen.getByText("Platform console")).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Console" })).not.toBeInTheDocument();
     expect(assignMock).not.toHaveBeenCalled();
-  });
-
-  it("at / still forwards a super-admin with no town to the console", async () => {
-    server.use(superAdminAlone, known);
-
-    renderWithProviders(<ChooseMunicipality />, {
-      apex: true,
-      routes: [
-        { path: "/", element: <ChooseMunicipality /> },
-        { path: "/admin/municipalities", element: <h1>Console</h1> },
-      ],
-    });
-
-    expect(await screen.findByRole("heading", { name: "Console" })).toBeInTheDocument();
   });
 
   it("does not list a town twice when the super-admin is also a member", async () => {
@@ -147,7 +131,7 @@ describe("ChooseMunicipality for a super-admin", () => {
       known,
     );
 
-    renderWithProviders(<ChooseMunicipality forward={false} />, { apex: true });
+    renderWithProviders(<ChooseMunicipality />, { apex: true });
 
     expect(await screen.findByRole("link", { name: /Gloucester Harbor/ })).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: /Provincetown Harbor/ })).toHaveLength(1);

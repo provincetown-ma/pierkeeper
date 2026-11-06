@@ -11,7 +11,8 @@ import { RequireAdmin, RequireAuth, RequirePermission, RequireSuperAdmin } from 
 import { PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "./auth/permissions";
 import Harbor from "./pages/Harbor";
 import Landing from "./pages/Landing";
-import ChooseMunicipality, { TownsPage } from "./pages/ChooseMunicipality";
+import { TownsPage } from "./pages/ChooseMunicipality";
+import Region from "./pages/Region";
 import Municipalities from "./pages/Municipalities";
 import Municipality from "./pages/Municipality";
 import PlatformPeople from "./compliance/PlatformPeople";
@@ -65,11 +66,11 @@ import VesselPage from "./vessels/VesselPage";
 import MyInsurance from "./pages/MyInsurance";
 import MyPayments from "./payments/MyPayments";
 
-// The root path depends on host context:
-//   - a municipality host always shows its harbor map;
-//   - the platform apex shows the marketing Landing when logged out, and the unified-identity
-//     municipality chooser when signed in (which seamlessly hands off a sole destination and
-//     sends a super-admin to the console when that's their only one).
+// The root path depends on the context:
+//   - in a town ("/<slug>/") it always shows the town's harbor map;
+//   - at the root it shows the marketing Landing when signed out, and the map of the towns
+//     (Region) when signed in. It never redirects anyone: the landing by role applies only at
+//     sign-in (auth/landing.ts, Login). The list of municipalities is at /towns.
 // RedirectPermit forwards the legacy /account/permits/:id URL to the canonical /permits/:key.
 function RedirectPermit() {
   const { id } = useParams<{ id: string }>();
@@ -87,7 +88,7 @@ function Root() {
   const { me, loading } = useAuth();
   if (tenant) return <Harbor />;
   if (loading) return null; // avoid flashing Landing before auth resolves
-  if (me) return <ChooseMunicipality />;
+  if (me) return <Region />;
   return <Landing />;
 }
 

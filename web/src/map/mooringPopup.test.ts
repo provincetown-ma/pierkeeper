@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { mooringPopupHTML } from "./harborLayers";
+import { mooringPopupHTML, townPopupHTML } from "./harborLayers";
 import { MOORING_STATUS_COLORS } from "./featureStyles";
 
 describe("mooringPopupHTML", () => {
@@ -48,5 +48,28 @@ describe("mooringPopupHTML", () => {
     const html = mooringPopupHTML({ status: "assigned", vesselName: "<script>x</script>" });
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
+  });
+});
+
+describe("townPopupHTML", () => {
+  it("names the town and its state, says it does not use HarborMaster, and escapes the values", () => {
+    const html = townPopupHTML({ name: "Truro <b>", state: "MA" });
+    expect(html).toContain("Truro &lt;b&gt;");
+    expect(html).toContain(", MA");
+    expect(html).toContain("This town does not use HarborMaster yet.");
+    expect(html).not.toContain("<a ");
+  });
+
+  it("links to an http or https website in a new tab", () => {
+    const html = townPopupHTML({ name: "Truro", state: "MA", website: "https://www.truro-ma.gov/?a=1&b=\"x\"" });
+    expect(html).toContain('href="https://www.truro-ma.gov/?a=1&amp;b=%22x%22"');
+    expect(html).toContain('target="_blank" rel="noopener noreferrer"');
+    expect(html).toContain("Visit the town's website");
+  });
+
+  it("drops a website that is not an http or https address", () => {
+    for (const website of ["javascript:alert(1)", "not a url", "ftp://x.test/"]) {
+      expect(townPopupHTML({ name: "Truro", website })).not.toContain("<a ");
+    }
   });
 });

@@ -10,6 +10,7 @@ const ROOT_TESTS = [
   "src/pages/Municipality*.test.tsx",
   "src/pages/ChooseMunicipality.test.tsx",
   "src/pages/Landing.test.tsx",
+  "src/pages/Region.test.tsx",
   // The sign-in pages are only at the root (a town sends its visitor there with ?next=).
   "src/pages/Login.test.tsx",
   "src/pages/SetPassword.test.tsx",

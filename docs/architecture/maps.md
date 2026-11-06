@@ -532,3 +532,18 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `private` because a session cookie can come with the response. The console clears the copy on
   its own process when it links a town, sets a website, or changes the name or color of a
   municipality. Another replica shows the change within one minute, a browser within five.
+- **The map of the towns at the root** (issue #263). A signed-in person at `/` sees
+  `web/src/pages/Region.tsx`: a full `HarborMap` with `layers="none"`, a start view on New
+  England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once.
+  When the request fails, the panel shows an inline message. The panel links to `/towns`.
+- **The towns layer.** `HarborMap` takes `towns` (a FeatureCollection) and `onTownClick`.
+  `map/useTownLayers.ts` draws source `towns` with `towns-fill` and `towns-line`. A linked town
+  (it has `slug`) is filled with its `color` at 0.25 and outlined in it (2 px). Every other town
+  has a thin slate line and a fill at 0.01, so that it still takes clicks. The look is
+  `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town.
+- **The click on a town.** `clickTarget` gives a town the click last, before the depth, and
+  never while placing or on a drawing page. A linked town calls `onTownClick({ slug, name })`;
+  `Region` then loads `/<slug>` as a new document. Another town opens a card
+  (`townPopupHTML`): the name and state, "This town does not use HarborMaster yet.", and
+  "Visit the town's website" (a new tab, http or https only) when the town has a website. All
+  values are escaped.

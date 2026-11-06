@@ -35,4 +35,14 @@ describe("clickTarget (the one click order)", () => {
     expect(hit({ block: true })).toBe("popup-block");
     expect(hit({})).toBe("depth");
   });
+
+  it("gives a town the click last, before the depth, and never while placing or drawing", () => {
+    expect(hit({ town: true })).toBe("town");
+    expect(hit({ town: true, mooring: true })).toBe("popup-mooring");
+    expect(hit({ town: true, block: true })).toBe("popup-block");
+    expect(hit({ town: true, place: true })).toBe("place");
+    expect(hit({ town: true, inventoryUnit: true })).toBe("inventory-unit");
+    expect(hit({ town: true, picking: true })).toBe("pick-point");
+    expect(hit({ town: true, drawing: true })).toBe("depth");
+  });
 });

@@ -16,7 +16,7 @@ import { OceanBar } from "./OceanBar";
 
 // The ocean blue bar identifies the municipality's admin area.
 // "Exit admin" goes back to the resident area. In the platform console (no town) that is the
-// chooser at /towns: "/" would send a super-admin with no town straight back to the console.
+// list of municipalities at /towns, where a super-admin can choose a town to enter.
 export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; onToggleDrawer: () => void }) {
   const tenant = useTenant();
   const { me, logout } = useAuth();

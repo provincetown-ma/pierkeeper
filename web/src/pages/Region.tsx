@@ -1,0 +1,64 @@
+import { useEffect, useState } from "react";
+import { Link } from "react-router";
+import { usePageTitle } from "../usePageTitle";
+import { api } from "../auth/csrf";
+import { HarborMap } from "../map/HarborMap";
+import type { StartView } from "../map/startView";
+
+// The view that frames New England (CT, RI, MA, NH, VT and ME).
+const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
+
+// Region is the map of the towns at the root, for a signed-in person. Opening "/" never
+// redirects: the landing by role applies only at sign-in (auth/landing.ts). Every New England
+// town is on the map (GET /towns). A click on a town that uses HarborMaster opens that town; a
+// click on another town shows its card (HarborMap). A change of town is a document load for now.
+export default function Region() {
+  usePageTitle("Map");
+  const [towns, setTowns] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  // Load the towns once.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { data, response } = await api.GET("/towns");
+        if (cancelled) return;
+        if (!response.ok || !data) throw new Error("towns unavailable");
+        setTowns(data as unknown as GeoJSON.FeatureCollection);
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={NEW_ENGLAND}
+        towns={towns}
+        onTownClick={({ slug }) => window.location.assign("/" + slug)}
+        label="Map of the towns of New England"
+      />
+      {/* On a phone the panel leaves 4.5rem on the right for the map controls. */}
+      <div className="absolute top-4 left-4 z-10 w-80 max-w-[calc(100vw-4.5rem)] rounded-2xl bg-white/95 p-4 shadow-xl">
+        <h1 className="text-lg font-bold text-slate-900">Towns of New England</h1>
+        <p className="mt-1 text-sm text-slate-700">Click a colored town to open it.</p>
+        {failed && (
+          <p role="alert" className="mt-2 text-sm text-red-700">
+            Could not load the towns. Reload the page to try again.
+          </p>
+        )}
+        <Link to="/towns" className="mt-3 inline-block text-sm font-medium text-sky-700 hover:underline">
+          List of municipalities
+        </Link>
+      </div>
+    </div>
+  );
+}

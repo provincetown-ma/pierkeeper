@@ -45,9 +45,16 @@ Key mechanics (`backend/internal/auth`):
 - **The chooser at the root:** `GET /auth/memberships` (the identity's navigable
   municipalities, each with its `slug`) and `GET /auth/known-municipalities` (the public
   directory for the empty state). The chooser shows plain links to `/<slug>`.
-  At `/` one destination needs no chooser: the person goes straight to it. At `/towns` the
-  chooser always shows. A super admin sees every municipality there, also the towns where the
-  super admin is not a member. In the platform console, **← Exit admin** goes to `/towns`.
+  The chooser is at `/towns` and never forwards. A super admin sees every municipality there,
+  also the towns where the super admin is not a member. In the platform console,
+  **← Exit admin** goes to `/towns`.
+- **The landing at sign-in (only there).** When the sign-in link has no `next`, the login page
+  reads `GET /auth/memberships` and sends the person by role (`web/src/auth/landing.ts`): a
+  super admin to `/admin/municipalities`; an admin of one town to
+  `/<slug>/admin/permits?tab=queue`; an admin of two or more towns to `/towns`; a person with one
+  town to `/<slug>`; everyone else to `/`. When the read fails, the person goes to `/`. A `next`
+  always wins. Opening `/` never redirects anyone: a signed-in person there sees the map of the
+  towns (`web/src/pages/Region.tsx`), and a person who is not signed in sees the marketing page.
   The cross-host handoff (`POST /auth/handoff`, `GET /auth/accept`) was removed on 2026-11-05.
   The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.

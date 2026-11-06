@@ -11,12 +11,12 @@ import { Button } from "../ui/Button";
 
 type KnownMunicipality = components["schemas"]["KnownMunicipality"];
 
-// The municipality chooser at the root (one host, one session). A signed-in person picks which
+// The list of municipalities at /towns (one host, one session). A signed-in person picks which
 // municipality to enter. Each town is a plain link to /<slug>. The platform console counts as a
 // destination for a super-admin, and a super-admin also sees every other municipality.
-// At "/" (forward) one destination needs no chooser. At /towns (forward false) the chooser always
-// shows: "Exit admin" in the console goes there, so it must not send a super-admin back.
-export default function ChooseMunicipality({ forward = true }: { forward?: boolean }) {
+// It never forwards: the landing by role applies only at sign-in (auth/landing.ts), and
+// "Exit admin" in the console comes here, so it must not send a super-admin back.
+export default function ChooseMunicipality() {
   usePageTitle("Choose municipality");
   const { fetchMemberships, logout } = useAuth();
   const navigate = useNavigate();
@@ -26,9 +26,6 @@ export default function ChooseMunicipality({ forward = true }: { forward?: boole
 
   const goToConsole = useCallback(() => navigate("/admin/municipalities"), [navigate]);
 
-  // A town is a new document: the app mounts again under its base path.
-  const enter = useCallback((slug: string) => window.location.assign("/" + slug), []);
-
   useEffect(() => {
     let cancelled = false;
     void (async () => {
@@ -36,15 +33,6 @@ export default function ChooseMunicipality({ forward = true }: { forward?: boole
       if (cancelled) return;
       setList(ml);
       const destinations = (ml?.municipalities.length ?? 0) + (ml?.isPlatformAdmin ? 1 : 0);
-      if (forward && ml && destinations === 1) {
-        // Seamless: a single destination needs no chooser.
-        if (ml.municipalities.length === 1) {
-          enter(ml.municipalities[0].slug);
-        } else {
-          goToConsole();
-        }
-        return;
-      }
       if (ml && (destinations === 0 || ml.isPlatformAdmin)) {
         const { data } = await api.GET("/auth/known-municipalities");
         if (!cancelled) setKnown(data ?? []);
@@ -55,7 +43,7 @@ export default function ChooseMunicipality({ forward = true }: { forward?: boole
       cancelled = true;
     };
     // Run once on mount: the auth-context fns are recreated each render, so listing them as deps
-    // would re-run the effect and its cancellation would abort the redirect.
+    // would re-run the effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -96,7 +84,7 @@ export default function ChooseMunicipality({ forward = true }: { forward?: boole
     );
   }
 
-  // 2+ destinations → a card per municipality, plus the console card for a super-admin.
+  // 1+ destinations → a card per municipality, plus the console card for a super-admin.
   return (
     <PageShell
       title="Choose a municipality"
@@ -149,12 +137,13 @@ export default function ChooseMunicipality({ forward = true }: { forward?: boole
   );
 }
 
-// /towns is the chooser that never forwards (the console's "Exit admin" goes there). It is a root
-// page: in a town it leaves for the root, and a visitor who is not signed in signs in first.
+// /towns is the list of municipalities (the console's "Exit admin" and the map's "List of
+// municipalities" go there). It is a root page: in a town it leaves for the root, and a visitor
+// who is not signed in signs in first.
 export function TownsPage() {
   const { me, loading } = useAuth();
   if (tenantSlug) return <LeaveFor href="/towns" />;
   if (loading) return null;
   if (!me) return <Navigate to="/login?next=/towns" replace />;
-  return <ChooseMunicipality forward={false} />;
+  return <ChooseMunicipality />;
 }

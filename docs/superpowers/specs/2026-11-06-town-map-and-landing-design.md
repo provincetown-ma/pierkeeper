@@ -187,15 +187,24 @@ is dropped.
 
 ## 5. The landing by role
 
-After sign-in at the root (when `next` names no page), and when a signed-in person opens `/`:
+The landing applies ONLY at sign-in at the root, when the sign-in link names no page (no
+`next`). Opening `/` never redirects anyone: any person can choose to go to the root. A
+signed-in person at `/` sees the map of the towns, and a link to the list of municipalities
+(`/towns`). After sign-in:
 
 - **A super admin** → the platform console (`/admin/municipalities`), which links into each
   municipality's admin.
 - **An admin of exactly one town** → that town's admin home
   (`/<slug>/admin/permits?tab=queue`). An admin of several towns → `/towns`.
+- **A person with exactly one town** → that town (`/<slug>`).
 - **Everyone else** → the region map, framed to fit the towns where they hold a permit or an
   application; with none, all of New England.
-- **Not signed in** → the region map of New England.
+
+A person who is not signed in sees the marketing page at `/` (until it moves to `/about`).
+
+Built on 2026-11-06 (issue #263): `web/src/auth/landing.ts` (`landingFor`) and `Login.tsx`.
+`ChooseMunicipality` no longer forwards. The frame to fit the towns of a person (with
+`hasActivity`, below) is not built yet: the region map starts on all of New England.
 
 `GET /auth/memberships` gains, per membership, `hasActivity` (a permit or an application
 there). A migration replaces the SECURITY DEFINER function `identity_memberships()` to return

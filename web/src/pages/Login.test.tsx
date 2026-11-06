@@ -11,6 +11,11 @@ import { stubLocation } from "../test/stubLocation";
 
 const API = "*/api/v1";
 
+// GET /auth/memberships, for the landing by role (auth/landing.ts).
+function memberships(body: { municipalities: { tenantId: string; slug: string; name: string; role: "admin" | "user" }[]; isPlatformAdmin: boolean }) {
+  return http.get(`${API}/auth/memberships`, () => HttpResponse.json({ identity: { displayName: "Bo", email: "bo@x.test" }, ...body }));
+}
+
 function mountLogin(initial: string) {
   // 200 with a JSON body — the openapi-fetch client parses the response, so a null body throws.
   server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({})));
@@ -38,7 +43,15 @@ describe("Login post-sign-in redirect", () => {
     await waitFor(() => expect(screen.getByText("PERMIT PAGE")).toBeInTheDocument());
   });
 
-  it("defaults to home when there is no next", async () => {
+  it("goes to the map at / when there is no next and the person has no town", async () => {
+    server.use(memberships({ municipalities: [], isPlatformAdmin: false }));
+    mountLogin("/login");
+    await signIn();
+    await waitFor(() => expect(screen.getByText("HOME PAGE")).toBeInTheDocument());
+  });
+
+  it("goes to / when there is no next and the memberships cannot be read", async () => {
+    server.use(http.get(`${API}/auth/memberships`, () => new HttpResponse(null, { status: 500 })));
     mountLogin("/login");
     await signIn();
     await waitFor(() => expect(screen.getByText("HOME PAGE")).toBeInTheDocument());
@@ -78,6 +91,61 @@ describe("Login hands over to a town", () => {
     await signIn();
     expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+// Without ?next=, the person lands by role. This is the ONLY place the landing applies: "/" never
+// redirects anyone.
+describe("Login lands by role when the link names no page", () => {
+  it("sends a super admin to the platform console", async () => {
+    server.use(memberships({ municipalities: [], isPlatformAdmin: true }));
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({})));
+    renderWithProviders(<></>, {
+      route: "/login",
+      routes: [
+        { path: "/login", element: <Login /> },
+        { path: "/admin/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/", element: <div>HOME PAGE</div> },
+      ],
+    });
+    await signIn();
+    expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
+  });
+
+  it("sends a person with one town to that town with a document load", async () => {
+    const assign = stubLocation().assign;
+    server.use(memberships({ municipalities: [{ tenantId: "t1", slug: "provincetown", name: "Provincetown", role: "user" }], isPlatformAdmin: false }));
+    mountLogin("/login");
+    await signIn();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown"));
+  });
+
+  it("keeps an explicit next, also for a super admin", async () => {
+    let asked = 0;
+    server.use(http.get(`${API}/auth/memberships`, () => { asked++; return HttpResponse.json({ identity: { displayName: "Bo", email: "bo@x.test" }, municipalities: [], isPlatformAdmin: true }); }));
+    mountLogin("/login?next=%2Fpermits%2FPV-1");
+    await signIn();
+    await waitFor(() => expect(screen.getByText("PERMIT PAGE")).toBeInTheDocument());
+    expect(asked).toBe(0);
+  });
+
+  it("lands by role after the test sign-in too", async () => {
+    server.use(
+      memberships({ municipalities: [], isPlatformAdmin: true }),
+      http.get(`${API}/auth/test-login`, () => HttpResponse.json({ enabled: true, unlocked: true })),
+      http.get(`${API}/auth/test-login/users`, () => HttpResponse.json(testUsers)),
+      http.post(`${API}/auth/test-login/select`, () => HttpResponse.json(defaultMe)),
+    );
+    renderWithProviders(<></>, {
+      route: "/login",
+      routes: [
+        { path: "/login", element: <Login /> },
+        { path: "/admin/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/", element: <div>HOME PAGE</div> },
+      ],
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in as Platform reviewer (platform@example.test)" }));
+    expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
   });
 });
 

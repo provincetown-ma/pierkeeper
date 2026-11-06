@@ -10,11 +10,12 @@ import type { components } from "@harbor/core";
 import { api, resetCsrf } from "../auth/csrf";
 import { TestLoginPicker } from "../auth/TestLoginPicker";
 import { goNext, safeNext } from "../auth/safeNext";
+import { landingFor } from "../auth/landing";
 import { tenantSlugFromPath } from "../tenant/base";
 
 export default function Login() {
   usePageTitle("Sign in");
-  const { login } = useAuth();
+  const { login, fetchMemberships } = useAuth();
   const flash = useFlash();
   const nav = useNavigate();
   const [params] = useSearchParams();
@@ -41,13 +42,32 @@ export default function Login() {
   // Where to land after sign-in: the ?next= the guard set (e.g. from an email link), defaulting
   // to home. Only same-app relative paths are honored (no open redirect / protocol-relative).
   const next = safeNext(params.get("next"));
+  const named = params.get("next") !== null;
+
+  // After sign-in: a link that names a page (?next=) goes there. Without one, the person lands by
+  // role (auth/landing.ts). This is the only place the role landing applies: "/" never redirects.
+  // When the memberships cannot be read, the person goes to "/".
+  async function afterSignIn() {
+    if (named) {
+      goNext(nav, next);
+      return;
+    }
+    let to = "/";
+    try {
+      const ml = await fetchMemberships();
+      if (ml) to = landingFor(ml);
+    } catch {
+      // The memberships are not available: "/" is a safe place.
+    }
+    goNext(nav, to);
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     const { ok } = await login(email, password);
     setBusy(false);
-    if (ok) goNext(nav, next);
+    if (ok) await afterSignIn();
     else flash.error("Invalid email or password.");
   }
 
@@ -57,7 +77,7 @@ export default function Login() {
         Could not check test sign-in. <button type="button" onClick={() => void loadTestState()} className="underline">Retry</button>
       </p>}
       {testState === null ? <p role="status">Loading sign-in options…</p> : testState.enabled && !credentials ? <>
-        <TestLoginPicker initiallyUnlocked={testState.unlocked} town={tenantSlugFromPath(next)} onSignedIn={() => goNext(nav, next)} onBusyChange={setBusy} />
+        <TestLoginPicker initiallyUnlocked={testState.unlocked} town={tenantSlugFromPath(next)} onSignedIn={() => void afterSignIn()} onBusyChange={setBusy} />
         <Button type="button" variant="secondary" className="mt-4 w-full disabled:opacity-50" disabled={busy} onClick={() => setCredentials(true)}>Use email and password</Button>
       </> : <>
       <form onSubmit={onSubmit}>

@@ -22,6 +22,20 @@ export const FEATURE_STYLES = {
 
 export type StyledKind = keyof typeof FEATURE_STYLES;
 
+// The towns of the map of the region (useTownLayers). A town that uses HarborMaster (it has a
+// slug) is filled and outlined in its own brand color. Every other town has a thin slate line
+// and a fill that is nearly transparent: the eye does not see it, but it still takes clicks.
+export const TOWN_STYLES = {
+  linkedFillOpacity: 0.25,
+  linkedLineWidth: 2,
+  // The color of a linked town whose brand color is missing or not a color.
+  linkedFallback: "#0f172a",
+  otherFill: "#64748b",
+  otherFillOpacity: 0.01,
+  otherLine: "#94a3b8",
+  otherLineWidth: 0.75,
+} as const;
+
 // Mooring status → color, defined ONCE so the map dots (harborLayers `moorings-pt`), the click
 // popup status pill, and the Harbor legend all agree. The `default` is the fallback when a
 // mooring's `status` isn't exposed (e.g. the `fully_hidden` ownership policy) — slate.

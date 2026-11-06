@@ -63,6 +63,30 @@ export function blockPopupHTML(p: Record<string, unknown>): string {
   return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${header}${rows.join("")}</div>`;
 }
 
+// townPopupHTML renders the card of a town that does not use HarborMaster (the map of the
+// region): the town name and state, one line, and a link to the town's website when it has one.
+// The link is only an http or https address, and it opens in a new tab. All values are escaped.
+export function townPopupHTML(p: Record<string, unknown>): string {
+  const name = p.name ? esc(p.name) : "This town";
+  const state = p.state ? `, ${esc(p.state)}` : "";
+  const site = webAddress(p.website);
+  const link = site
+    ? `<div style="margin-top:4px"><a href="${esc(site)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">Visit the town's website</a></div>`
+    : "";
+  return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a"><div><b>${name}</b>${state}</div><div>This town does not use HarborMaster yet.</div>${link}</div>`;
+}
+
+// webAddress returns the value when it is an http or https address, else null.
+function webAddress(v: unknown): string | null {
+  if (typeof v !== "string" || v === "") return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
+  } catch {
+    return null;
+  }
+}
+
 export function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) {
   const src = map.getSource(id) as maplibregl.GeoJSONSource | undefined;
   if (src) src.setData(geojson as GeoJSON.GeoJSON);
