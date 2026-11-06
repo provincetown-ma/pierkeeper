@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import Municipalities from "./Municipalities";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { appHost } from "../lib/appBase";
 
@@ -38,7 +38,6 @@ describe("Municipalities", () => {
     // refreshed list reflects the create.
     const created = { ...aMunicipality, id: "m2", slug: "gloucester", name: "Gloucester Harbor" };
     server.use(
-      http.post("*/api/v1/admin/tenants", () => HttpResponse.json(created, { status: 200 })),
       http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality, created])),
     );
 
@@ -140,7 +139,10 @@ describe("Municipalities", () => {
     await user.type(document.getElementById("muni-slug") as HTMLInputElement, "admin");
     await user.click(screen.getByRole("button", { name: /create municipality/i }));
 
-    expect(await screen.findByText("That slug is reserved.")).toBeInTheDocument();
+    // The message sits in the slug field, and it is the only place the page shows it (no flash).
+    const slugLabel = document.getElementById("muni-slug")!.closest("label")!;
+    expect(await within(slugLabel).findByText("That slug is reserved.")).toBeInTheDocument();
+    expect(screen.getAllByText("That slug is reserved.")).toHaveLength(1);
   });
 
   it("shows each town's address as a link to its path", async () => {

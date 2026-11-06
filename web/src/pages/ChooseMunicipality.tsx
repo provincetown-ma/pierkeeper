@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router";
+import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth, type MembershipList } from "../auth/AuthProvider";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 
-type KnownMunicipality = { name: string; slug: string };
+type KnownMunicipality = components["schemas"]["KnownMunicipality"];
 
 // The municipality chooser at the root (one host, one session). A signed-in person picks which
 // municipality to enter. Each town is a plain link to /<slug>. One destination needs no chooser.
@@ -42,7 +43,7 @@ export default function ChooseMunicipality() {
       }
       if (ml && destinations === 0) {
         const { data } = await api.GET("/auth/known-municipalities");
-        if (!cancelled) setKnown((data as KnownMunicipality[] | undefined) ?? []);
+        if (!cancelled) setKnown(data ?? []);
       }
       if (!cancelled) setLoading(false);
     })();

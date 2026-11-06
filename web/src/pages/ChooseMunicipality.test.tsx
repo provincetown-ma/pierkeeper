@@ -34,7 +34,7 @@ describe("ChooseMunicipality", () => {
           { tenantId: GLOU, slug: "glou", name: "Gloucester", role: "admin" },
         ],
         isPlatformAdmin: true,
-      })
+      }),
     );
 
     renderWithProviders(<ChooseMunicipality />, { apex: true });
@@ -58,7 +58,7 @@ describe("ChooseMunicipality", () => {
           { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user" },
         ],
         isPlatformAdmin: false,
-      })
+      }),
     );
 
     renderWithProviders(<ChooseMunicipality />, { apex: true });
