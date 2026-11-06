@@ -141,8 +141,9 @@ branch adds, so a town created today cannot collide with them when that work mer
 - A web test fails when the two lists differ. The test reads the Go file as text, in the
   style of `map/oneMap.test.ts`.
 
-The slugs in staging and production today (`provincetown`, `wellfleet`, `gloucester`) are not
-reserved.
+The live slugs are not reserved. On 2026-11-05 production used `provincetown` and staging used
+`ptown` and `wellfleet`. Migration 0107 renames `ptown` to `provincetown` when that slug is free,
+so the address is `/provincetown` on staging, in production and in every local database.
 
 **The demo slug.** The demo seed (`backend/seed/seed.sql`) creates Provincetown with the slug
 `ptown`. It changes to `provincetown`, so local development, the PR previews and staging all
