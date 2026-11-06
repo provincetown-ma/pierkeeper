@@ -1,10 +1,9 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { BrowserRouter } from "react-router";
 import App from "./App";
 import { installErrorReporter } from "./lib/errorReporter";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
-import { currentBasePath } from "./tenant/context";
+import { ContextShell } from "./tenant/ContextShell";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./index.css";
 
@@ -14,10 +13,11 @@ installErrorReporter();
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
-      {/* The router lives under the town: /provincetown is its root. */}
-      <BrowserRouter basename={currentBasePath() || "/"}>
+      {/* The context (the root or one town) is above the router. The router lives under the
+          town: /provincetown is its root. A change of town remounts it (tenant/ContextShell). */}
+      <ContextShell>
         <App />
-      </BrowserRouter>
+      </ContextShell>
     </ErrorBoundary>
   </React.StrictMode>,
 );

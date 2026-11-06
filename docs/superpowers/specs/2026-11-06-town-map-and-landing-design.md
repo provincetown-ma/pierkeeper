@@ -105,6 +105,9 @@ field for the town's website (stored on `towns.website`). Both audited.
 
 ## 2. The map frame and the context above the router
 
+Built on 2026-11-06 (issue #263) without `MapFrame` (deferred): `tenant/ContextShell.tsx` and
+`switchContext`.
+
 Piece 1 mounted one `BrowserRouter` with `basename=/<slug>` per page load. Now:
 
 - `main.tsx` renders `ContextShell`. It reads the context from the address
@@ -116,9 +119,12 @@ Piece 1 mounted one `BrowserRouter` with `basename=/<slug>` per page load. Now:
 - **`AuthProvider` stays inside the router**, so a switch remounts it and it reloads
   `/auth/me` for the new town (the role and permissions are per town). The CSRF token is one
   per session, so it survives.
-- `switchContext(slug, path)` (in `tenant/context.ts`) pushes the new address and sets the
-  state. `ContextShell` also listens to `popstate`, so Back and Forward across towns work. The
-  old router may see a foreign path for one render; that is expected, and a test covers it.
+- `switchContext(href, opts)` (in `tenant/context.ts`) pushes the new address (or replaces it
+  with `{ replace: true }`) and sends `popstate`. `contextHref(slug, path)` builds the address.
+  In this spec, `switchContext(T, path)` means `switchContext(contextHref(T, path))` (decision
+  D3 of the plan). `ContextShell` also listens to `popstate`, so Back and Forward across towns
+  work. The old router may see a foreign path for one render; that is expected, and a test
+  covers it. Without a mounted shell, `switchContext` loads the document.
 - `tenant/base.ts`: `tenantSlug` and `basePath` become functions (`currentSlug()`,
   `currentBasePath()`) that read the context `ContextShell` sets before the router renders.
   The shared `api` client becomes a getter over `apiFor(currentSlug())`, which already caches

@@ -43,6 +43,10 @@ if (typeof Element.prototype.scrollIntoView !== "function") {
   Element.prototype.scrollIntoView = () => {};
 }
 
+// jsdom doesn't implement window.scrollTo and prints "Not implemented". switchContext calls it
+// after a change of town (tenant/context.ts).
+window.scrollTo = () => {};
+
 // ── Relative-URL shim ──────────────────────────────────────────────────────
 // The app's API client uses a relative base ("/api/v1"). In a browser the
 // global Request resolves a bare path against window.location; Node's undici

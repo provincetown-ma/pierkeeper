@@ -89,6 +89,13 @@ need; do not share the UI layer.
 - **The web context.** `web/src/tenant/context.ts` holds the context (the root or one town).
   Code reads it at call time with `currentSlug()` and `currentBasePath()`. The shared `api`
   client picks the client of the current context at each call (`auth/csrf.ts`, `clientFor`).
-  Two guard tests in `web/src/lib/appBase.test.ts` keep it so.
+  Two guard tests in `web/src/lib/appBase.test.ts` keep it so. `main.tsx` renders
+  `tenant/ContextShell.tsx`: `FlashProvider`, then a `BrowserRouter` keyed by the town, then
+  `App` (`TenantThemeProvider` → `AuthProvider` → the routes). `switchContext(href, opts)`
+  pushes the address and sends `popstate`; `contextHref(slug, path)` builds the address. A
+  change of town is a client move, not a document load: the router, the theme and
+  `AuthProvider` remount (it reads `/auth/me` for the new town and ends the old town's Stripe
+  Connect sessions). The flash and the CSRF token stay. Back and Forward across towns use the
+  same `popstate` path. With no shell mounted, `switchContext` loads the document.
 - **No dev header override** — that would let the client influence tenant selection. Local
   development uses the towns' paths on `localhost:5173`.

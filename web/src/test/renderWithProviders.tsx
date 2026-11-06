@@ -27,10 +27,10 @@ type Options = {
 };
 
 /**
- * Render a UI element inside the app's real providers, in App.tsx's order:
- *   FlashProvider → TenantThemeProvider → AuthProvider → Router.
- * Production's BrowserRouter is outermost (main.tsx), but these three providers
- * don't use router hooks, so a MemoryRouter inside is equivalent for tests.
+ * Render a UI element inside the app's real providers. Production's order is
+ *   FlashProvider → BrowserRouter (keyed by the town) → TenantThemeProvider → AuthProvider
+ * (tenant/ContextShell.tsx, then App.tsx). Here the MemoryRouter is inside the two
+ * providers. They use no router hooks, so the order is the same for these tests.
  *
  * Both TenantThemeProvider and AuthProvider fetch on mount and render nothing
  * (tenant) / "loading" until resolved — tests should `await` a `findBy*` or

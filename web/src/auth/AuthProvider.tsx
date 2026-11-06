@@ -56,7 +56,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   // Closing onboarding must preserve Stripe authentication. Keep instances until
-  // the app session ends so sign-out also clears components that already unmounted.
+  // the app session in this town ends, so sign-out also clears components that already
+  // unmounted.
   const connectInstances = useRef(new Set<StripeConnectInstance>());
   const identityId = useRef<string | null>(null);
   const retainConnectInstance = useCallback((instance: StripeConnectInstance) => {
@@ -66,6 +67,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     for (const instance of connectInstances.current) void instance.logout().catch(() => {});
     connectInstances.current.clear();
   }, []);
+
+  // A change of town unmounts this provider (tenant/ContextShell.tsx). The embedded Stripe
+  // sessions belong to the connected account of the old town, so end them.
+  useEffect(() => () => clearConnectSessions(), [clearConnectSessions]);
 
   const refresh = useCallback(async () => {
     const { data, response } = await api.GET("/auth/me");

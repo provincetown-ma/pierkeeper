@@ -1,5 +1,14 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { contextHref, currentBasePath, currentSlug, subscribeContext, syncContextFromLocation } from "./context";
+import {
+  contextHref,
+  currentBasePath,
+  currentSlug,
+  registerShell,
+  subscribeContext,
+  switchContext,
+  syncContextFromLocation,
+} from "./context";
+import { stubLocation } from "../test/stubLocation";
 
 // Runs in the "town" Vitest project: jsdom starts at /provincetown/. setup.ts puts the start
 // path back and syncs the context after each test.
@@ -45,5 +54,48 @@ describe("the context store", () => {
     expect(contextHref("gloucester", "/?mooring=m1")).toBe("/gloucester/?mooring=m1");
     expect(contextHref(null, "/towns")).toBe("/towns");
     expect(contextHref("gloucester")).toBe("/gloucester/");
+  });
+});
+
+// ContextShell.test.tsx covers switchContext with a shell. Without one, it loads the document.
+describe("switchContext without a shell", () => {
+  it("loads the document with assign", () => {
+    const { assign, replace } = stubLocation();
+    switchContext("/gloucester/apply");
+    expect(assign).toHaveBeenCalledWith("/gloucester/apply");
+    expect(replace).not.toHaveBeenCalled();
+    expect(currentSlug()).toBe("provincetown");
+  });
+
+  it("loads the document with replace when asked to replace", () => {
+    const { assign, replace } = stubLocation();
+    switchContext("/towns", { replace: true });
+    expect(replace).toHaveBeenCalledWith("/towns");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("loads the document again after the last shell ends, even if it ends twice", () => {
+    const end = registerShell();
+    end();
+    end();
+    const { assign } = stubLocation();
+    switchContext("/gloucester/");
+    expect(assign).toHaveBeenCalledWith("/gloucester/");
+  });
+
+  it("moves with the history while a shell is registered", () => {
+    const end = registerShell();
+    try {
+      const pop = vi.fn();
+      window.addEventListener("popstate", pop);
+      switchContext("/gloucester/apply?x=1", { replace: true });
+      window.removeEventListener("popstate", pop);
+      expect(window.location.pathname).toBe("/gloucester/apply");
+      expect(window.location.search).toBe("?x=1");
+      expect(currentSlug()).toBe("gloucester");
+      expect(pop).toHaveBeenCalledTimes(1);
+    } finally {
+      end();
+    }
   });
 });

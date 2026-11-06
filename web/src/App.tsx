@@ -5,7 +5,6 @@ import { rootAuthHref } from "./auth/safeNext";
 import { LeaveFor } from "./auth/LeaveFor";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
-import { FlashProvider } from "./flash/FlashProvider";
 import { AppLayout } from "./nav/AppLayout";
 import { RequireAdmin, RequireAuth, RequirePermission, RequireSuperAdmin } from "./auth/guards";
 import { PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "./auth/permissions";
@@ -66,6 +65,10 @@ import VesselPage from "./vessels/VesselPage";
 import MyInsurance from "./pages/MyInsurance";
 import MyPayments from "./payments/MyPayments";
 
+// main.tsx renders App inside tenant/ContextShell: FlashProvider, then a router keyed by the
+// town. App holds TenantThemeProvider → AuthProvider → the routes, so a change of town
+// remounts all three.
+
 // The root path depends on the context:
 //   - in a town ("/<slug>/") it always shows the town's harbor map;
 //   - at the root it shows the marketing Landing when signed out, and the map of the towns
@@ -96,7 +99,6 @@ export default function App() {
   // The town of this router, or null at the root. In a town the sign-in pages leave for the root.
   const slug = useContextSlug();
   return (
-    <FlashProvider>
       <TenantThemeProvider>
         <AuthProvider>
           <Routes>
@@ -456,6 +458,5 @@ export default function App() {
           </Routes>
         </AuthProvider>
       </TenantThemeProvider>
-    </FlashProvider>
   );
 }

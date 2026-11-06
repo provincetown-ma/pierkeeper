@@ -21,5 +21,5 @@ export function basePathFor(pathname: string): string {
 }
 
 // The town of the current page is not kept here. tenant/context.ts holds it, and code reads it
-// at call time with currentSlug() and currentBasePath(). A module constant would go stale after
-// a change of town without a page load.
+// at call time with currentSlug() and currentBasePath(). A change of town is a client move
+// (switchContext, tenant/ContextShell.tsx), not a page load, so a module constant would go stale.
