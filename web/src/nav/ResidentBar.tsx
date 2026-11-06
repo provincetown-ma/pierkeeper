@@ -12,6 +12,8 @@ import { useMyBalance } from "./useMyBalance";
 import { useInboxCount } from "./useInboxCount";
 import { OceanBar } from "./OceanBar";
 import { balanceButton } from "../payments/balanceText";
+import { authPageHref } from "../auth/safeNext";
+import { basePath } from "../tenant/base";
 
 // ResidentBar is the sea-green top bar of the resident area. The links a person uses for
 // themselves are on the left; the account menu is on the right. An admin also gets a
@@ -20,7 +22,10 @@ export function ResidentBar() {
   const tenant = useTenant();
   const brand = useBrand();
   const { me, loading, logout } = useAuth();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  // The sign-in pages are only at the root. The doors are plain anchors with ?next= set to this
+  // page, so the visitor comes back here after sign-in.
+  const here = basePath + pathname + search;
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => setMobileOpen(false), [pathname]);
 
@@ -97,10 +102,10 @@ export function ResidentBar() {
               />
             ) : (
               <>
-                <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</Link>
-                <Link to="/register" className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">
+                <a href={authPageHref("login", here)} className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</a>
+                <a href={authPageHref("register", here)} className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">
                   Create account
-                </Link>
+                </a>
               </>
             ))}
           </div>
@@ -141,8 +146,8 @@ export function ResidentBar() {
               </button>
             ) : (
               <>
-                <Link to="/login" className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</Link>
-                <Link to="/register" className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">Create account</Link>
+                <a href={authPageHref("login", here)} className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</a>
+                <a href={authPageHref("register", here)} className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">Create account</a>
               </>
             ))}
           </div>
@@ -164,7 +169,10 @@ function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, onSignOu
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  // The sign-in pages are only at the root. The doors are plain anchors with ?next= set to this
+  // page, so the visitor comes back here after sign-in.
+  const here = basePath + pathname + search;
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;

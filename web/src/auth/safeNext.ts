@@ -35,3 +35,10 @@ export function rootAuthHref(page: string, search: string, basePath: string): st
   else if (!leavesRootRouter(next)) q.set("next", basePath + next);
   return `/${page}?${q.toString()}`;
 }
+
+// authPageHref is the root sign-in page ("login" or "register") with `next`. A town's top bar
+// uses it in a plain anchor, so the visitor comes back to the page that they were on. The
+// guards build the same shape (guards.tsx, loginRedirect).
+export function authPageHref(page: "login" | "register", next: string): string {
+  return `/${page}?next=${encodeURIComponent(next)}`;
+}

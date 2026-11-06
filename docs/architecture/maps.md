@@ -389,8 +389,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   in the group via `setLayoutProperty(id,"visibility",…)`, all visible by default. Each
   group's on/off choice is **persisted per-browser** in `localStorage` (`map/layerPrefs.ts` —
   `loadLayerPrefs`/`saveLayerPref`/`layerVisible`, pure + unit-tested; key
-  `harbor.mapLayerVisibility`, default-visible when unset, per-origin so each tenant subdomain
-  is naturally scoped): the control restores saved visibility at mount (applying it to the
+  `harbor.mapLayerVisibility:<slug>`, default-visible when unset; every town is a path on one
+  host, so the key carries the town slug. A town with no saved choices reads the old key
+  `harbor.mapLayerVisibility` once. The basemap choice stays one key for all towns): the control restores saved visibility at mount (applying it to the
   layers + seeding the depth legend via `onDepthToggle`, so a persisted "depth off" survives a
   refresh) and re-saves on every toggle. `HarborMap` mounts it through `useLayerPanel`. The
   **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp

@@ -50,12 +50,25 @@ function adminMenuLink(name: RegExp) {
 }
 
 describe("resident bar", () => {
+  it("sends a visitor to the root sign-in with the page they are on in next", async () => {
+    server.use(loggedOutMeHandler);
+    app("/permits/PV-1?tab=docs");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(await within(bar).findByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href", "/login?next=%2Fprovincetown%2Fpermits%2FPV-1%3Ftab%3Ddocs",
+    );
+    expect(within(bar).getByRole("link", { name: "Create account" })).toHaveAttribute(
+      "href", "/register?next=%2Fprovincetown%2Fpermits%2FPV-1%3Ftab%3Ddocs",
+    );
+  });
+
   it("shows the public links and the sign-in doors to a visitor", async () => {
     server.use(loggedOutMeHandler);
     app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });
-    expect(await within(bar).findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
-    expect(within(bar).getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/register");
+    // The doors go to the root sign-in pages, and ?next= is this page of the town.
+    expect(await within(bar).findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2Fprovincetown%2F");
+    expect(within(bar).getByRole("link", { name: "Create account" })).toHaveAttribute("href", "/register?next=%2Fprovincetown%2F");
     expect(within(bar).getByRole("link", { name: "Map" })).toHaveAttribute("aria-current", "page");
     expect(within(bar).getByRole("link", { name: "Available" })).toHaveAttribute("href", "/available");
     expect(within(bar).getByRole("link", { name: "Apply" })).toHaveAttribute("href", "/apply");

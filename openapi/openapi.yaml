@@ -5704,7 +5704,7 @@ components:
       required: [name, slug]
       properties:
         name: { type: string }
-        slug: { type: string, description: "lowercase letters, digits and hyphens; not a reserved word (the address of the town, /<slug>); immutable after creation" }
+        slug: { type: string, maxLength: 80, description: "lowercase letters, digits and hyphens; not a reserved word; at most 80 characters (the address of the town, /<slug>); immutable after creation" }
         primaryColor: { type: string, nullable: true }
         logoUrl: { type: string, nullable: true }
         location: { $ref: "#/components/schemas/Location" }

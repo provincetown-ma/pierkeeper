@@ -1,4 +1,4 @@
--- tenant_stripe_accounts is a NON-RLS platform table (mirrors tenant_domains): the
+-- tenant_stripe_accounts is a NON-RLS platform table (like tenants): the
 -- Stripe webhook resolves a connected-account id to a tenant before any tenant context
 -- exists. Only ever run these via store.Queries() (never WithTenantTx).
 

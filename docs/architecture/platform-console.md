@@ -22,7 +22,8 @@ creation (`internal/platform`).
   preserving radius/visibility). First-admin invite **reuses** `POST /admin/users`
   with `tenantSlug`. `GET /admin/tenants/by-slug/{slug}` fetches detail by the (immutable)
   slug so the console can use slug URLs. The slug is the town's address: the town serves at
-  `<platform host>/<slug>`. The server validates the slug `^[a-z0-9-]+$` and refuses a slug in
+  `<platform host>/<slug>`. The server validates the slug `^[a-z0-9-]+$`, at most 80
+  characters (`tenancy.TownShaped`), and refuses a longer slug or a slug in
   `tenancy.Reserved` with a 400 on the `slug` field ("This slug is reserved or invalid.");
   duplicate slug → 409 (unique-violation), unknown id/slug → 404. The console has no domains
   section: migration 0106 dropped `tenant_domains` on 2026-11-05.

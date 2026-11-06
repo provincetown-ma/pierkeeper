@@ -3835,7 +3835,7 @@ type CreateMunicipalityRequest struct {
 	Name         string    `json:"name"`
 	PrimaryColor *string   `json:"primaryColor,omitempty"`
 
-	// Slug lowercase letters, digits and hyphens; not a reserved word (the address of the town, /<slug>); immutable after creation
+	// Slug lowercase letters, digits and hyphens; not a reserved word; at most 80 characters (the address of the town, /<slug>); immutable after creation
 	Slug string `json:"slug"`
 }
 

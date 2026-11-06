@@ -229,7 +229,7 @@ describe("rows added after the map loads", () => {
     const tree = ["!", ["in", ["get", "rootId"], ["literal", ["dock"]]]];
     expect(lastFilter(setFilter, "inventory-units-pt")).toEqual(tree);
     expect(lastFilter(setFilter, "inventory-groups-pt")).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
-    expect(JSON.parse(localStorage.getItem("harbor.mapLayerVisibility")!)).toEqual({ "inventory:dock": false });
+    expect(JSON.parse(localStorage.getItem("harbor.mapLayerVisibility:provincetown")!)).toEqual({ "inventory:dock": false });
   });
 
   it("a saved choice to hide a tree wins over the default", () => {

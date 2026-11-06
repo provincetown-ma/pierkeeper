@@ -488,7 +488,7 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
 - [ ] Open a test PR into staging. Its environment deploys, the deploy log says
       "preview seed: copy done", and the PR's generated host shows the Provincetown map.
 - [ ] Make the staging-only smoke account: create an account on
-      `https://provincetown.staging.harbormaster.boats` with a non-personal address on
+      `https://staging.harbormaster.boats/provincetown` with a non-personal address on
       `EMAIL_ALLOWLIST`. Add the repository secrets `SMOKE_EMAIL` and `SMOKE_PASSWORD`. Do
       NOT create this account on production.
 - [ ] AI review sign-in: create a workload identity federation rule for this repository in

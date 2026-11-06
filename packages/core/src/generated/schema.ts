@@ -6893,7 +6893,7 @@ export interface components {
         };
         CreateMunicipalityRequest: {
             name: string;
-            /** @description lowercase letters, digits and hyphens; not a reserved word (the address of the town, /<slug>); immutable after creation */
+            /** @description lowercase letters, digits and hyphens; not a reserved word; at most 80 characters (the address of the town, /<slug>); immutable after creation */
             slug: string;
             primaryColor?: string | null;
             logoUrl?: string | null;

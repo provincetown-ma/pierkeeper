@@ -71,6 +71,10 @@ func townShaped(first string) bool {
 	return first != "" && len(first) <= maxSlugLen && !IsReserved(first) && slug.Valid(first)
 }
 
+// TownShaped reports whether s can be the slug of a town. platform.Create uses it, so the
+// server can always resolve a new town at /<slug>.
+func TownShaped(s string) bool { return townShaped(s) }
+
 // PagePath returns the path without a leading segment that has the shape of a town.
 // It does not look the segment up.
 // Middleware that runs before the resolver uses it to test a page path.

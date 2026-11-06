@@ -292,6 +292,16 @@ slice adds its checklist entries there in the same change (convention #12 applie
 
 ### Release steps for one host, towns by path (issue #263)
 
+**Staging first.** The first push of this change to `staging` runs migration 0106 on the
+staging database too, and 0106 drops `tenant_domains` there.
+
+- Before that push, save the staging hostnames. Run
+  `SELECT tenant_id, hostname, is_primary FROM tenant_domains;` on the staging database and
+  keep the output. If you do not save them, you can rebuild them from the slugs: each staging
+  town was `<slug>.staging.harbormaster.boats`, with `is_primary` true.
+- Town requests fail for a short time between the pre-deploy migration and the time the new
+  instance is healthy. This is true on staging and in production.
+
 List these steps in the promotion pull request. Do them in this order.
 
 0. Before the promotion, save the production hostnames. Run

@@ -21,7 +21,6 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
-	"github.com/arelenglish/harbor_master/backend/internal/slug"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
@@ -141,7 +140,9 @@ type CreateParams struct {
 // refuses a slug that is invalid or that the router reserves for its own paths.
 func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.Tenant, error) {
 	sl := strings.ToLower(strings.TrimSpace(p.Slug))
-	if !slug.Valid(sl) || tenancy.IsReserved(sl) {
+	// A valid slug, not a reserved word, and at most 80 characters (the resolver looks up no
+	// longer segment).
+	if !tenancy.TownShaped(sl) {
 		return gen.Tenant{}, ErrInvalidSlug
 	}
 	var out gen.Tenant
