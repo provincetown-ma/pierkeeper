@@ -1013,6 +1013,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tenants/{id}/town": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Link a municipality to its town on the map and set the town's website (super-admin only)
+         * @description townGeoid null removes the link. One town has at most one municipality (409). website is stored on the town; absent or null keeps it, an empty string clears it. The server ignores website when townGeoid is null. Audited (tenant.town, tenant.town.remove).
+         */
+        put: operations["setTenantTown"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/towns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search the New England towns by name and state, at most 20 (super-admin only) */
+        get: operations["searchTowns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/map": {
         parameters: {
             query?: never;
@@ -6908,6 +6945,7 @@ export interface components {
             logoUrl?: string | null;
             admins: components["schemas"]["AdminUser"][];
             location?: components["schemas"]["Location"];
+            town?: components["schemas"]["TownRef"];
             /** Format: date-time */
             createdAt: string;
         };
@@ -6927,6 +6965,23 @@ export interface components {
         /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, slug?, municipality?, color? */
         TownCollection: {
             [key: string]: unknown;
+        };
+        TownRef: {
+            /** @description the Census county-subdivision id (10 digits) */
+            geoid: string;
+            name: string;
+            /** @description CT, RI, MA, NH, VT or ME */
+            state: string;
+            /** @description the town's own site */
+            website?: string | null;
+            /** @description the slug of the municipality linked to this town, if one is */
+            municipalitySlug?: string | null;
+        };
+        SetMunicipalityTownRequest: {
+            /** @description the town to link; null removes the link */
+            townGeoid: string | null;
+            /** @description the town's own site (http or https). Absent or null keeps it; an empty string clears it. */
+            website?: string | null;
         };
     };
     responses: never;
@@ -9893,6 +9948,116 @@ export interface operations {
             };
             /** @description municipality not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setTenantTown: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetMunicipalityTownRequest"];
+            };
+        };
+        responses: {
+            /** @description saved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MunicipalityDetail"];
+                };
+            };
+            /** @description unknown town or invalid website */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description municipality not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description another municipality is linked to that town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    searchTowns: {
+        parameters: {
+            query: {
+                q: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description towns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownRef"][];
+                };
+            };
+            /** @description the query is too short */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

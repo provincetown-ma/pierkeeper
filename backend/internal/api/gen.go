@@ -4956,6 +4956,7 @@ type MunicipalityDetail struct {
 	Name         string             `json:"name"`
 	PrimaryColor string             `json:"primaryColor"`
 	Slug         string             `json:"slug"`
+	Town         *TownRef           `json:"town,omitempty"`
 }
 
 // MyAccount defines model for MyAccount.
@@ -5931,6 +5932,15 @@ type SetAccountStatusRequest struct {
 // SetAccountStatusRequestStatus defines model for SetAccountStatusRequest.Status.
 type SetAccountStatusRequestStatus string
 
+// SetMunicipalityTownRequest defines model for SetMunicipalityTownRequest.
+type SetMunicipalityTownRequest struct {
+	// TownGeoid the town to link; null removes the link
+	TownGeoid *string `json:"townGeoid"`
+
+	// Website the town's own site (http or https). Absent or null keeps it; an empty string clears it.
+	Website *string `json:"website,omitempty"`
+}
+
 // SetPasswordRequest defines model for SetPasswordRequest.
 type SetPasswordRequest struct {
 	Password string `json:"password"`
@@ -6093,6 +6103,22 @@ type TimelineEntryPhotosSource string
 // TokenRequest defines model for TokenRequest.
 type TokenRequest struct {
 	Token string `json:"token"`
+}
+
+// TownRef defines model for TownRef.
+type TownRef struct {
+	// Geoid the Census county-subdivision id (10 digits)
+	Geoid string `json:"geoid"`
+
+	// MunicipalitySlug the slug of the municipality linked to this town, if one is
+	MunicipalitySlug *string `json:"municipalitySlug,omitempty"`
+	Name             string  `json:"name"`
+
+	// State CT, RI, MA, NH, VT or ME
+	State string `json:"state"`
+
+	// Website the town's own site
+	Website *string `json:"website,omitempty"`
 }
 
 // TransitionRequest defines model for TransitionRequest.
@@ -6690,6 +6716,11 @@ type UploadSonarSurveyMultipartBody struct {
 	Name *string            `json:"name,omitempty"`
 }
 
+// SearchTownsParams defines parameters for SearchTowns.
+type SearchTownsParams struct {
+	Q string `form:"q" json:"q"`
+}
+
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
@@ -7026,6 +7057,9 @@ type UpdateTenantJSONRequestBody = UpdateMunicipalityRequest
 
 // SetTenantLocationJSONRequestBody defines body for SetTenantLocation for application/json ContentType.
 type SetTenantLocationJSONRequestBody = Location
+
+// SetTenantTownJSONRequestBody defines body for SetTenantTown for application/json ContentType.
+type SetTenantTownJSONRequestBody = SetMunicipalityTownRequest
 
 // CreateAdminJSONRequestBody defines body for CreateAdmin for application/json ContentType.
 type CreateAdminJSONRequestBody = CreateAdminRequest
@@ -7560,6 +7594,12 @@ type ServerInterface interface {
 	// SetTenantLocation Set a municipality's harbor map start view — center + zoom (super-admin only)
 	// (PUT /admin/tenants/{id}/location)
 	SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SetTenantTown Link a municipality to its town on the map and set the town's website (super-admin only)
+	// (PUT /admin/tenants/{id}/town)
+	SetTenantTown(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
+	// (GET /admin/towns)
+	SearchTowns(w http.ResponseWriter, r *http.Request, params SearchTownsParams)
 	// ListAdmins List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(w http.ResponseWriter, r *http.Request, params ListAdminsParams)
@@ -8746,6 +8786,18 @@ func (_ Unimplemented) UpdateTenant(w http.ResponseWriter, r *http.Request, id o
 // SetTenantLocation Set a municipality's harbor map start view — center + zoom (super-admin only)
 // (PUT /admin/tenants/{id}/location)
 func (_ Unimplemented) SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetTenantTown Link a municipality to its town on the map and set the town's website (super-admin only)
+// (PUT /admin/tenants/{id}/town)
+func (_ Unimplemented) SetTenantTown(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
+// (GET /admin/towns)
+func (_ Unimplemented) SearchTowns(w http.ResponseWriter, r *http.Request, params SearchTownsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -12718,6 +12770,65 @@ func (siw *ServerInterfaceWrapper) SetTenantLocation(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// SetTenantTown operation middleware
+func (siw *ServerInterfaceWrapper) SetTenantTown(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetTenantTown(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SearchTowns operation middleware
+func (siw *ServerInterfaceWrapper) SearchTowns(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params SearchTownsParams
+
+	// ------------- Required query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SearchTowns(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListAdmins operation middleware
 func (siw *ServerInterfaceWrapper) ListAdmins(w http.ResponseWriter, r *http.Request) {
 
@@ -15805,6 +15916,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/tenants/{id}/location", wrapper.SetTenantLocation)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/tenants/{id}/town", wrapper.SetTenantTown)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/towns", wrapper.SearchTowns)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
@@ -23068,6 +23185,133 @@ func (response SetTenantLocation404Response) VisitSetTenantLocationResponse(w ht
 	return nil
 }
 
+type SetTenantTownRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetTenantTownJSONRequestBody
+}
+
+type SetTenantTownResponseObject interface {
+	VisitSetTenantTownResponse(w http.ResponseWriter) error
+}
+
+type SetTenantTown200JSONResponse MunicipalityDetail
+
+func (response SetTenantTown200JSONResponse) VisitSetTenantTownResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTenantTown400JSONResponse ErrorResponse
+
+func (response SetTenantTown400JSONResponse) VisitSetTenantTownResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTenantTown401Response struct {
+}
+
+func (response SetTenantTown401Response) VisitSetTenantTownResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetTenantTown403Response struct {
+}
+
+func (response SetTenantTown403Response) VisitSetTenantTownResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetTenantTown404Response struct {
+}
+
+func (response SetTenantTown404Response) VisitSetTenantTownResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SetTenantTown409JSONResponse ErrorResponse
+
+func (response SetTenantTown409JSONResponse) VisitSetTenantTownResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTownsRequestObject struct {
+	Params SearchTownsParams
+}
+
+type SearchTownsResponseObject interface {
+	VisitSearchTownsResponse(w http.ResponseWriter) error
+}
+
+type SearchTowns200JSONResponse []TownRef
+
+func (response SearchTowns200JSONResponse) VisitSearchTownsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTowns400JSONResponse ErrorResponse
+
+func (response SearchTowns400JSONResponse) VisitSearchTownsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SearchTowns401Response struct {
+}
+
+func (response SearchTowns401Response) VisitSearchTownsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SearchTowns403Response struct {
+}
+
+func (response SearchTowns403Response) VisitSearchTownsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type ListAdminsRequestObject struct {
 	Params ListAdminsParams
 }
@@ -28451,6 +28695,12 @@ type StrictServerInterface interface {
 	// SetTenantLocation Set a municipality's harbor map start view — center + zoom (super-admin only)
 	// (PUT /admin/tenants/{id}/location)
 	SetTenantLocation(ctx context.Context, request SetTenantLocationRequestObject) (SetTenantLocationResponseObject, error)
+	// SetTenantTown Link a municipality to its town on the map and set the town's website (super-admin only)
+	// (PUT /admin/tenants/{id}/town)
+	SetTenantTown(ctx context.Context, request SetTenantTownRequestObject) (SetTenantTownResponseObject, error)
+	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
+	// (GET /admin/towns)
+	SearchTowns(ctx context.Context, request SearchTownsRequestObject) (SearchTownsResponseObject, error)
 	// ListAdmins List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(ctx context.Context, request ListAdminsRequestObject) (ListAdminsResponseObject, error)
@@ -32902,6 +33152,65 @@ func (sh *strictHandler) SetTenantLocation(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetTenantLocationResponseObject); ok {
 		if err := validResponse.VisitSetTenantLocationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetTenantTown operation middleware
+func (sh *strictHandler) SetTenantTown(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetTenantTownRequestObject
+
+	request.Id = id
+
+	var body SetTenantTownJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetTenantTown(ctx, request.(SetTenantTownRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetTenantTown")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetTenantTownResponseObject); ok {
+		if err := validResponse.VisitSetTenantTownResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SearchTowns operation middleware
+func (sh *strictHandler) SearchTowns(w http.ResponseWriter, r *http.Request, params SearchTownsParams) {
+	var request SearchTownsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SearchTowns(ctx, request.(SearchTownsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SearchTowns")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SearchTownsResponseObject); ok {
+		if err := validResponse.VisitSearchTownsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

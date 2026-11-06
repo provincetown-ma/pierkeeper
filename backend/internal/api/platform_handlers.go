@@ -19,7 +19,7 @@ func platformActor(ctx context.Context) (platform.Actor, bool) {
 	return platform.Actor{ID: id.IdentityID, Email: id.Email}, true
 }
 
-// buildDetail assembles a MunicipalityDetail (tenant + admins + location). Admins live in
+// buildDetail assembles a MunicipalityDetail (tenant + admins + location + town). Admins live in
 // the RLS-scoped users table, so they come from the auth service (WithTenantTx).
 func (s *Server) buildDetail(ctx context.Context, t gen.Tenant) (MunicipalityDetail, error) {
 	adminRows, err := s.auth.ListAdmins(ctx, t.ID)
@@ -41,9 +41,18 @@ func (s *Server) buildDetail(ctx context.Context, t gen.Tenant) (MunicipalityDet
 	if loc != nil {
 		location = &Location{CenterLat: float32(loc.CenterLat), CenterLng: float32(loc.CenterLng), Zoom: float32(loc.Zoom)}
 	}
+	var town *TownRef
+	if t.TownGeoid != nil {
+		row, err := s.platform.Town(ctx, *t.TownGeoid)
+		if err != nil {
+			return MunicipalityDetail{}, err
+		}
+		ref := townRef(row.Geoid, row.Name, row.State, row.Website, row.MunicipalitySlug)
+		town = &ref
+	}
 	return MunicipalityDetail{
 		Id: t.ID, Slug: t.Slug, Name: t.Name, PrimaryColor: t.PrimaryColor,
-		LogoUrl: t.LogoUrl, Admins: admins, Location: location, CreatedAt: t.CreatedAt.Time,
+		LogoUrl: t.LogoUrl, Admins: admins, Location: location, Town: town, CreatedAt: t.CreatedAt.Time,
 	}, nil
 }
 

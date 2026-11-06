@@ -937,6 +937,37 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: municipality not found }
+  /admin/tenants/{id}/town:
+    put:
+      operationId: setTenantTown
+      summary: Link a municipality to its town on the map and set the town's website (super-admin only)
+      description: >
+        townGeoid null removes the link. One town has at most one municipality (409). website
+        is stored on the town; absent or null keeps it, an empty string clears it. The server
+        ignores website when townGeoid is null. Audited (tenant.town, tenant.town.remove).
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetMunicipalityTownRequest" }
+      responses:
+        "200": { description: saved, content: { application/json: { schema: { $ref: "#/components/schemas/MunicipalityDetail" } } } }
+        "400": { description: unknown town or invalid website, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: municipality not found }
+        "409": { description: another municipality is linked to that town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/towns:
+    get:
+      operationId: searchTowns
+      summary: Search the New England towns by name and state, at most 20 (super-admin only)
+      parameters: [{ in: query, name: q, required: true, schema: { type: string, maxLength: 100 } }]
+      responses:
+        "200": { description: towns, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TownRef" } } } } }
+        "400": { description: the query is too short, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
 
   /map:
     get:
@@ -5712,6 +5743,7 @@ components:
         logoUrl: { type: string, nullable: true }
         admins: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
         location: { $ref: "#/components/schemas/Location" }
+        town: { $ref: "#/components/schemas/TownRef" }
         createdAt: { type: string, format: date-time }
     CreateMunicipalityRequest:
       type: object
@@ -5732,3 +5764,18 @@ components:
       type: object
       additionalProperties: true
       description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, slug?, municipality?, color?"
+    TownRef:
+      type: object
+      required: [geoid, name, state]
+      properties:
+        geoid: { type: string, description: "the Census county-subdivision id (10 digits)" }
+        name: { type: string }
+        state: { type: string, description: "CT, RI, MA, NH, VT or ME" }
+        website: { type: string, nullable: true, description: "the town's own site" }
+        municipalitySlug: { type: string, nullable: true, description: "the slug of the municipality linked to this town, if one is" }
+    SetMunicipalityTownRequest:
+      type: object
+      required: [townGeoid]
+      properties:
+        townGeoid: { type: string, nullable: true, description: "the town to link; null removes the link" }
+        website: { type: string, nullable: true, maxLength: 300, description: "the town's own site (http or https). Absent or null keeps it; an empty string clears it." }

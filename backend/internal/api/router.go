@@ -355,6 +355,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 				r.Get("/admin/tenants/{id}", si.GetTenantDetail)
 				r.Patch("/admin/tenants/{id}", si.UpdateTenant)
 				r.Put("/admin/tenants/{id}/location", si.SetTenantLocation)
+				r.Put("/admin/tenants/{id}/town", si.SetTenantTown)
+				r.Get("/admin/towns", si.SearchTowns)
 				// Super users and the compliance section (#10, #266).
 				r.Get("/admin/platform/people", si.SearchPlatformPeople)
 				r.Put("/admin/platform/people/{id}/super-user", si.SetPlatformSuperUser)

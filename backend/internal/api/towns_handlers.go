@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/arelenglish/harbor_master/backend/internal/platform"
 )
 
 // GET /towns: every New England town as GeoJSON, for the map of the region. The body is the
@@ -99,4 +102,65 @@ func (s *Server) handleTowns(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(out)
+}
+
+func townRef(geoid, name, state string, website, municipalitySlug *string) TownRef {
+	return TownRef{Geoid: geoid, Name: name, State: state, Website: website, MunicipalitySlug: municipalitySlug}
+}
+
+// SearchTowns finds towns for the console's town field (super admin).
+func (s *Server) SearchTowns(ctx context.Context, req SearchTownsRequestObject) (SearchTownsResponseObject, error) {
+	if _, ok := platformActor(ctx); !ok {
+		return SearchTowns401Response{}, nil
+	}
+	rows, err := s.platform.SearchTowns(ctx, req.Params.Q)
+	if errors.Is(err, platform.ErrShortQuery) {
+		return SearchTowns400JSONResponse{Message: "Type at least 2 letters of the town's name.", Field: fieldPtr("q")}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out := make([]TownRef, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, townRef(r.Geoid, r.Name, r.State, r.Website, r.MunicipalitySlug))
+	}
+	return SearchTowns200JSONResponse(out), nil
+}
+
+// SetTenantTown links a municipality to its town on the map, or removes the link, and sets
+// the town's website (super admin). Audited by the platform service.
+func (s *Server) SetTenantTown(ctx context.Context, req SetTenantTownRequestObject) (SetTenantTownResponseObject, error) {
+	actor, ok := platformActor(ctx)
+	if !ok {
+		return SetTenantTown401Response{}, nil
+	}
+	if req.Body == nil {
+		return SetTenantTown400JSONResponse{Message: "The request has no body."}, nil
+	}
+	t, err := s.platform.SetTown(ctx, actor, req.Id, platform.TownParams{TownGeoid: req.Body.TownGeoid, Website: req.Body.Website})
+	switch {
+	case errors.Is(err, platform.ErrNotFound):
+		return SetTenantTown404Response{}, nil
+	case errors.Is(err, platform.ErrTownNotFound):
+		return SetTenantTown400JSONResponse{Message: "No town has that id. Search for the town again.", Field: fieldPtr("townGeoid")}, nil
+	case errors.Is(err, platform.ErrInvalidWebsite):
+		return SetTenantTown400JSONResponse{
+			Message: "Enter the full address of the website, for example https://www.provincetown-ma.gov.",
+			Field:   fieldPtr("website"),
+		}, nil
+	case errors.Is(err, platform.ErrTownTaken):
+		return SetTenantTown409JSONResponse{
+			Message: "Another municipality is linked to that town. Remove that link first.",
+			Field:   fieldPtr("townGeoid"),
+		}, nil
+	case err != nil:
+		return nil, err
+	}
+	// The map of the region shows the change at the next read, not a minute later.
+	s.townsCache.clear()
+	detail, err := s.buildDetail(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return SetTenantTown200JSONResponse(detail), nil
 }
