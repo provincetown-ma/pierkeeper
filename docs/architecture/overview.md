@@ -24,6 +24,7 @@ backend/               Go module (chi, pgx, sqlc, golang-migrate)
   internal/ingest      async raster-ingest job Service + background Worker (windowed sonar ingest)
   internal/storage     durable upload staging (filesystem | S3) behind a Store interface
   internal/previewdb   loads the demo seed into a Railway PR environment (run by cmd/migrate)
+  internal/towns       every New England town: the embedded Census file and its import (run by cmd/migrate)
   internal/raster      GDAL CLI wrapper (gdalinfo / gdal_translate windowing)
   internal/inventory   inventory trees (places a permit sells): pure tree helpers + service
   internal/insurance   reading a certificate of insurance into the policy form (Claude; limits; the pending row)

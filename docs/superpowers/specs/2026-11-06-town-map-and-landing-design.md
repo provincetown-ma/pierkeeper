@@ -62,7 +62,9 @@ security, read on the plain pool):
 | `display_geom` | geometry(MultiPolygon, 4326) | computed at import: `ST_SimplifyPreserveTopology(geom, ~0.001)` |
 | `website` | text NULL | the town's own site |
 
-GiST index on both geometries.
+GiST index on both geometries. Migration 0108 creates the table. Migration 0109 limits
+`harbor_app`: it can read the towns and update only `website` and `updated_at`. Only
+`/migrate` (the owner) changes the name, the state and the polygons.
 
 **The link lives on the municipality:** `tenants.town_geoid` (text NULL, UNIQUE, FK
 `towns(geoid)` ON DELETE SET NULL; a plain key: the column is new and empty). A municipality points at its town, so the
@@ -73,26 +75,29 @@ preview database and links a town only when it exists. The import never deletes 
 
 **The data file.** `scripts/towns/build.sh` (documented in its header) downloads the six
 states' TIGER/Line county-subdivision files, drops the rows with `COUSUBFP = 00000`
-("county subdivisions not defined"), simplifies to about 10 m with `mapshaper` (a pinned dev
-dependency; run `pnpm audit` after adding it), and writes
+("county subdivisions not defined"), simplifies to about 10 m with `mapshaper` (run as
+`pnpm dlx mapshaper@0.7.96`; it is not a project dependency, so the web build does not install
+it), and writes
 `backend/internal/towns/new-england.geojson.gz`. The file is committed and must stay under
 5 MB; tune the tolerance to meet that.
 
 **The import runs inside `/migrate`.** The data file is embedded in the binary
 (`go:embed` in `internal/towns`). After the migrations, `cmd/migrate` calls
-`towns.Sync(ctx, db)`: it compares the file's SHA-256 with the one stored in a one-row table
+`towns.SyncURL(ctx, databaseURL)`, which calls `towns.Sync(ctx, db, fsys, name)` with the
+embedded file: it compares the file's SHA-256 with the one stored in a one-row table
 `towns_import` and, when they differ, upserts every town by `geoid` (name, state, `geom`;
 recomputes `display_geom`; never touches `website`) in one transaction, then stores the new
 hash. Unchanged file → nothing happens. Railway already runs `/migrate` before each deploy,
 and the PR preview runs it too, so every environment gets the towns with no new step.
-`towns.Sync` takes an `fs.FS` (the embedded file by default), so tests use a three-town fixture
+`towns.Sync` takes an `fs.FS` and a file name, so tests use a three-town fixture
 (Provincetown, Truro, Wellfleet). It runs before the preview seed, which sets `town_geoid` on the
 demo municipalities.
 
 **API.** `GET /api/v1/towns` (public, root and any town): a GeoJSON FeatureCollection of
 `display_geom` with `{geoid, name, state, website?, slug?, municipality?, color?}`, the last
 three only for a town that a municipality points at. The server keeps the built response in
-memory for one minute and sends `Cache-Control: public, max-age=300`.
+memory for one minute (each process has its own copy) and sends
+`Cache-Control: private, max-age=300`, because a session cookie can come with the response.
 
 **The console.** The municipality page gets a "Town" field: a search over `towns` by name and
 state (`GET /api/v1/admin/towns?q=`, super admin), which sets `tenants.town_geoid`, and a
@@ -205,6 +210,10 @@ The card shows the town name and state, "This town does not use HarborMaster yet
 "Visit the town's website" when `website` is set. No apply anywhere outside a customer town's
 approved waters.
 
+Phase (a) sets a website only through the link of a municipality
+(`PUT /admin/tenants/{id}/town`). In phase (c), a super admin sets the website of a town that
+does not use HarborMaster (`PUT /admin/towns/{geoid}` and a small console control).
+
 ## Delivery
 
 One spec, delivered in three phases, each its own pull request into `staging`, each tested
@@ -216,7 +225,9 @@ on its PR review environment before it merges:
   client, `MapFrame` with `useFrameMap`, the town home on the frame map, `/about` and `/towns`.
   No region features yet: `/` at the root shows the frame map with no harbor data.
 - **(c) The region map:** prefixed ids, the `region` prop, the towns layer, loading other
-  towns, the clicks, the not-a-customer card, the landing by role and `hasActivity`.
+  towns, the clicks, the not-a-customer card, the landing by role and `hasActivity`. Also: a
+  super admin sets the website of a town that does not use HarborMaster
+  (`PUT /admin/towns/{geoid}` and a small console control).
 
 ## Testing
 

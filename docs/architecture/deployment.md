@@ -204,6 +204,17 @@ slice adds its checklist entries there in the same change (convention #12 applie
   **rotates `harbor_app`'s password from `HARBOR_APP_DB_PASSWORD`** so migration 0005's
   dev literal never ships. Note: this needs the DB reachable — if the DB service is
   still booting, the deploy fails the pre-deploy step; just redeploy once it's up.
+- **`/migrate` also imports the towns** (`internal/towns`, since phase a of the town map).
+  The file `new-england.geojson.gz` is embedded in the `migrate` binary. After the migrations,
+  `/migrate` compares the SHA-256 of the file with `towns_import`. It imports the file only when
+  the hash changed (1,603 towns, a few seconds). The log line is `towns: imported ...` or
+  `towns: the data file did not change`. A failed import calls `log.Fatalf`, and that stops the
+  deploy. No variable and no manual step: staging, production and each PR environment get the
+  towns at their next deploy. The file is 1.7 MB. Only the `migrate` binary embeds it, so the
+  server binary does not grow.
+- **A new Census year:** change `year` in `scripts/towns/build.sh` and run the script. Check the
+  counts that it prints. Then build the test fixture again with the recipe in the header of the
+  script. Commit both files. The next deploy imports the new towns.
 - **RLS invariant:** the server connects as **`harbor_app`** via `APP_DATABASE_URL`
   (non-superuser) — never the DB superuser, or RLS is bypassed.
 - **Env (web service):** `ENVIRONMENT=production`, `DATABASE_URL` (superuser),
@@ -346,8 +357,8 @@ the PR environment that name is the PR's own database.
   environmentId, commitSha)`). Check `https://web-harbormaster-pr-<N>.up.railway.app/api/v1/health`.
 
 - **A preview gets demo data, never another environment's data.** `/migrate` runs the
-  migrations of the PR branch, rotates the `harbor_app` password, then calls
-  `previewdb.Seed`. On a database with no municipality, Seed loads the demo seed
+  migrations of the PR branch, rotates the `harbor_app` password, imports the towns, then calls
+  `previewdb.Seed`. The seed links the two demo municipalities to their towns. On a database with no municipality, Seed loads the demo seed
   (`backend/seed/seed.sql`, embedded as `seed.DemoSQL`; the same file `make seed` and
   `harbor start` use) in ONE transaction: the Provincetown (`provincetown`) and Gloucester demo
   municipalities with their mooring permit type, vessel types, profile fields and harbor

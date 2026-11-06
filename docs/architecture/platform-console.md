@@ -25,7 +25,16 @@ creation (`internal/platform`).
   `<platform host>/<slug>`. The server validates the slug `^[a-z0-9-]+$`, at most 80
   characters (`tenancy.TownShaped`), and refuses a longer slug or a slug in
   `tenancy.Reserved` with a 400 on the `slug` field ("This slug is reserved or invalid.");
-  duplicate slug → 409 (unique-violation), unknown id/slug → 404. The console has no domains
+  duplicate slug → 409 (unique-violation), unknown id/slug → 404.
+  `GET /admin/towns?q=` searches the New England towns by name and state (at least 2
+  characters, at most 20 rows, each with the slug of the municipality that uses it).
+  `PUT /admin/tenants/{id}/town` (`{ townGeoid, website }`) links the municipality to one town
+  (null removes the link; another municipality's town → 409 on `townGeoid`; an unknown town →
+  400 on `townGeoid`) and sets the town's website (absent or null keeps it, `""` clears it, else
+  an http or https address → 400 on `website`). Audited: `tenant.town`, `tenant.town.remove`.
+  The detail records `previousTownGeoid` when the change removes or replaces a link.
+  `MunicipalityDetail.town` carries the linked town. See "Towns of New England" in `maps.md`.
+  The console has no domains
   section: migration 0106 dropped `tenant_domains` on 2026-11-05.
 - **Audit (convention #11):** every platform mutation writes a `platform_audit_log` row
   (migration 0018; no RLS): actor admin id + email snapshot, action, tenant_id, jsonb
@@ -33,7 +42,8 @@ creation (`internal/platform`).
   *viewer* UI yet — that belongs to the dedicated audit-log deliverable.
 - **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
   list + create + sign-out) and `pages/Municipality.tsx` (`/admin/municipalities/{slug}`,
-  branding + **harbor location** + admins; fetched by slug). The list and the detail page show
+  branding + **town on the map** (`pages/MunicipalityTown.tsx`: search, link, remove, the
+  town's website) + **harbor location** + admins; fetched by slug). The list and the detail page show
   each town's address, `<platform host>/<slug>`, as a link to `/<slug>` (the **Address** line). Both screens use the
   reusable `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
   center+zoom). **Root

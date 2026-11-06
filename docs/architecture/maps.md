@@ -500,3 +500,35 @@ turns features on with props and never adds a source, a layer, a marker or a con
   **manually smoke-tested** (jsdom can't render a map — convention #17's documented carve-out).
   All edits go through the existing partial-COALESCE PUTs (`HarborUpdate`/`AreaUpdate`/
   `MooringUpdate`) — no backend change.
+
+### Towns of New England (built; phase a of `docs/superpowers/specs/2026-11-06-town-map-and-landing-design.md`)
+
+- **The data.** Table `towns` (migration 0108): every New England town from the Census
+  TIGER/Line 2024 county subdivisions, 1,603 rows. Platform data like `tenants`: no
+  `tenant_id`, no row-level security. Columns: `geoid` (10 digits, primary key), `name`,
+  `state`, `geom` (the polygon, water included: the files are not clipped at the shore),
+  `display_geom` (`ST_SimplifyPreserveTopology(geom, 0.001)`, for the region map), `website`
+  (set in the console). Migration 0109 limits `harbor_app`: it can read the towns and update
+  only `website` and `updated_at`.
+- **The file.** `scripts/towns/build.sh` downloads the six states, drops the rows with
+  `COUSUBFP = 00000`, simplifies to about 10 m with mapshaper (`pnpm dlx mapshaper@0.7.96`, not
+  a project dependency) and writes `backend/internal/towns/new-england.geojson.gz` (1.7 MB; it
+  must stay under 5 MB). Run it by hand for a new Census year, check the counts it prints, build
+  the test fixture again (the recipe is in the header of the script), and commit both files.
+- **The import.** `internal/towns` embeds the file. `/migrate` calls `towns.SyncURL` after the
+  migrations and before the preview seed. It compares the file's SHA-256 with `towns_import`
+  and, when they differ, upserts every town in one transaction. It never changes a website and
+  never deletes a town. Tests call `towns.Sync(ctx, db, fsys, name)` with
+  `internal/towns/testdata/three-towns.geojson.gz` (Provincetown, Truro, Wellfleet).
+- **The link.** `tenants.town_geoid` (unique, `ON DELETE SET NULL`) points a municipality at its
+  town. The console sets it (`docs/architecture/platform-console.md`). The demo seed links
+  `provincetown` (2500155500) and `gloucester` (2500926150) when the towns are there.
+- **`GET /api/v1/towns`** (public; the root and any town): a GeoJSON FeatureCollection of
+  `display_geom`. Properties: `geoid`, `name`, `state`, `website` when set, and for a linked
+  town `slug`, `municipality` and `color`. Hand-mounted (`api/towns_handlers.go`). Each process
+  keeps the body (about 1 MB) and a gzip copy for up to one minute. Each replica has its own
+  copy. The server sends gzip when the client accepts it (`gzip;q=0` is a refusal), adds
+  `Vary: Accept-Encoding`, and sends `Cache-Control: private, max-age=300`. The value is
+  `private` because a session cookie can come with the response. The console clears the copy on
+  its own process when it links a town, sets a website, or changes the name or color of a
+  municipality. Another replica shows the change within one minute, a browser within five.
