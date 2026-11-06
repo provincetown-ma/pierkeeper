@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { Navigate, useNavigate } from "react-router";
+import { tenantSlug } from "../tenant/base";
+import { LeaveFor } from "../auth/LeaveFor";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -145,4 +147,14 @@ export default function ChooseMunicipality({ forward = true }: { forward?: boole
       </div>
     </PageShell>
   );
+}
+
+// /towns is the chooser that never forwards (the console's "Exit admin" goes there). It is a root
+// page: in a town it leaves for the root, and a visitor who is not signed in signs in first.
+export function TownsPage() {
+  const { me, loading } = useAuth();
+  if (tenantSlug) return <LeaveFor href="/towns" />;
+  if (loading) return null;
+  if (!me) return <Navigate to="/login?next=/towns" replace />;
+  return <ChooseMunicipality forward={false} />;
 }
