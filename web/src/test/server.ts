@@ -2,18 +2,18 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import type { Tenant, components } from "@harbor/core";
 import { testState } from "./testState";
-import { basePath } from "../tenant/base";
+import { currentBasePath } from "../tenant/context";
 
 // The identity shape returned by GET /auth/me (matches AuthProvider's Me).
 type Me = components["schemas"]["Me"];
 
-// The API client (web/src/auth/csrf.ts, tenant/TenantThemeProvider) talks to the town's
+// The API clients (web/src/auth/csrf.ts, clientFor) talk to the town's
 // relative base ("/provincetown/api/v1"; jsdom runs at /provincetown/). Under jsdom the
 // test setup resolves relative request URLs against window.location.origin, so handlers
 // are registered absolutely against the same origin and base to match unambiguously.
 const API = `${
   typeof window !== "undefined" ? window.location.origin : "http://localhost"
-}${basePath}/api/v1`;
+}${currentBasePath()}/api/v1`;
 
 // ── Default fixtures ───────────────────────────────────────────────────────
 // A municipality (tenant host) context: GET /tenant returns a resolved tenant

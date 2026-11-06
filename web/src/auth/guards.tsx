@@ -3,7 +3,7 @@ import { Navigate, useLocation, type Location } from "react-router";
 import { useAuth } from "./AuthProvider";
 import { getPurchaseToken } from "./purchaseToken";
 import { can } from "./permissions";
-import { basePath } from "../tenant/base";
+import { currentBasePath } from "../tenant/context";
 import { LeaveFor } from "./LeaveFor";
 import { Loading } from "./Loading";
 
@@ -12,6 +12,7 @@ import { Loading } from "./Loading";
 // In a town, `next` carries the town, and the move is a document load: the sign-in page is
 // outside the base path of this router.
 function loginRedirect(location: Location) {
+  const basePath = currentBasePath();
   const next = encodeURIComponent(basePath + location.pathname + location.search);
   if (basePath) return <LeaveFor href={`/login?next=${next}`} />;
   return <Navigate to={`/login?next=${next}`} replace />;

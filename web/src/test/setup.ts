@@ -3,6 +3,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { server } from "./server";
 import { testState } from "./testState";
 import { restoreLocation } from "./stubLocation";
+import { syncContextFromLocation } from "../tenant/context";
 
 // ── findBy* budget ─────────────────────────────────────────────────────────
 // Testing Library waits 1000ms by default. These are integration tests: each one mounts a
@@ -61,11 +62,12 @@ globalThis.Request = BaseAwareRequest as unknown as typeof Request;
 
 // ── MSW must patch fetch BEFORE app modules capture it ─────────────────────
 // openapi-fetch captures `globalThis.fetch` at client-creation time (the
-// default `baseFetch`). web/src/auth/csrf.ts and TenantThemeProvider create
-// their clients at module-import, so MSW has to be listening before those
-// modules evaluate. setupFiles run before the test module (and its app-module
-// imports) load, so starting the server here at top level — not in beforeAll —
-// guarantees the patched fetch is the one those clients capture.
+// default `baseFetch`). web/src/auth/csrf.ts creates one client per context, at
+// the first call for that context. That call can come from a test module's
+// top level, so MSW has to be listening before any app module runs. setupFiles
+// run before the test module (and its app-module imports) load, so starting the
+// server here at top level — not in beforeAll — guarantees the patched fetch is
+// the one every client captures.
 // ── Unhandled requests never reach the network ─────────────────────────────
 // The test server's LAST handler (server.ts) answers every request no other handler takes:
 // a 500 naming the missing handler during a test, a 503 after it (testState.running). A page
@@ -83,6 +85,10 @@ server.listen({
   },
 });
 
+// The path where this file's tests start (the project's jsdom URL). A test that moves the
+// context (pushState and syncContextFromLocation) is put back here after it ends.
+const START_PATH = window.location.pathname;
+
 beforeEach(() => {
   testState.running = true;
 });
@@ -92,6 +98,8 @@ afterEach(() => {
   cleanup();
   // After the unmount, so a page never sees the real location while a stub is expected.
   restoreLocation();
+  if (window.location.pathname !== START_PATH) window.history.replaceState(null, "", START_PATH);
+  syncContextFromLocation();
 });
 // No afterAll(server.close()): a page can still send a late read after the file's last test,
 // and a closed server lets it through to the real network (an unhandled "fetch failed"

@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { api } from "../auth/csrf";
+import { clientFor } from "../auth/csrf";
+import { currentSlug } from "../tenant/context";
 
 export type MapSettings = {
   centerLng?: number | null;
@@ -46,9 +47,10 @@ export type MapData = {
 // The ONE source of map data. Every caller mounted at the same time shares one GET /map, and a
 // refetch updates every caller. The data is dropped when the last caller unmounts, so the next
 // page reads it fresh (an admin and a resident get different reads, and the server decides by
-// the session).
+// the session). The store belongs to one context (its `slug`): a store of another town is
+// never read, and the next subscriber starts a new one.
 type State = { data: MapData | null; loading: boolean };
-type Store = { state: State; listeners: Set<() => void>; seq: number };
+type Store = { slug: string | null; state: State; listeners: Set<() => void>; seq: number };
 
 const INITIAL: State = { data: null, loading: true };
 let store: Store | null = null;
@@ -61,7 +63,7 @@ function notify(s: Store) {
 // after the store was dropped changes nothing.
 function load(s: Store): Promise<MapData | null> {
   const seq = ++s.seq;
-  return api
+  return clientFor(s.slug)
     .GET("/map")
     .then(({ data }) => (data as MapData) ?? null)
     .catch(() => null)
@@ -75,8 +77,8 @@ function load(s: Store): Promise<MapData | null> {
 }
 
 function subscribe(listener: () => void): () => void {
-  if (!store) {
-    store = { state: INITIAL, listeners: new Set(), seq: 0 };
+  if (!store || store.slug !== currentSlug()) {
+    store = { slug: currentSlug(), state: INITIAL, listeners: new Set(), seq: 0 };
     void load(store);
   }
   const s = store;
@@ -88,7 +90,8 @@ function subscribe(listener: () => void): () => void {
 }
 
 function getSnapshot(): State {
-  return store?.state ?? INITIAL;
+  if (!store || store.slug !== currentSlug()) return INITIAL;
+  return store.state;
 }
 
 // refetchMapData reads /map again for every caller (after an admin edit). The old data stays

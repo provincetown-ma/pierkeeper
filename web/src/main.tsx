@@ -4,7 +4,7 @@ import { BrowserRouter } from "react-router";
 import App from "./App";
 import { installErrorReporter } from "./lib/errorReporter";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
-import { basePath } from "./tenant/base";
+import { currentBasePath } from "./tenant/context";
 import "maplibre-gl/dist/maplibre-gl.css";
 import "./index.css";
 
@@ -15,7 +15,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ErrorBoundary>
       {/* The router lives under the town: /provincetown is its root. */}
-      <BrowserRouter basename={basePath || "/"}>
+      <BrowserRouter basename={currentBasePath() || "/"}>
         <App />
       </BrowserRouter>
     </ErrorBoundary>

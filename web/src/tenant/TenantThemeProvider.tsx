@@ -1,11 +1,8 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { createApiClient, type Tenant } from "@harbor/core";
-import { basePath, tenantSlug } from "./base";
+import type { Tenant } from "@harbor/core";
+import { clientFor } from "../auth/csrf";
+import { useContextSlug } from "./context";
 import { NoSuchMunicipality } from "./NoSuchMunicipality";
-
-// The town's API base: "/provincetown/api/v1" in a town, "/api/v1" at the root. The Vite dev
-// proxy forwards both shapes to the backend.
-const api = createApiClient(`${basePath}/api/v1`);
 
 const TenantCtx = createContext<Tenant | null>(null);
 
@@ -17,13 +14,19 @@ export function useTenant() {
 // no town and no request. An unknown slug (the server answers 404) shows one page: there is
 // no such municipality. `slug` defaults to the page's town; the test harness passes null for
 // the root context (renderWithProviders { apex: true }).
-export function TenantThemeProvider({ children, slug = tenantSlug }: { children: ReactNode; slug?: string | null }) {
+export function TenantThemeProvider({ children, slug: slugProp }: { children: ReactNode; slug?: string | null }) {
+  const contextSlug = useContextSlug();
+  const slug = slugProp === undefined ? contextSlug : slugProp;
   const [tenant, setTenant] = useState<Tenant | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "missing">(slug ? "loading" : "ready");
 
   useEffect(() => {
-    if (!slug) return;
-    api.GET("/tenant").then(({ data, response }) => {
+    if (!slug) {
+      document.documentElement.style.removeProperty("--brand"); // the root uses the default brand
+      return;
+    }
+    // The client of this town (auth/csrf.ts): "/<slug>/api/v1".
+    clientFor(slug).GET("/tenant").then(({ data, response }) => {
       if (data) {
         setTenant(data);
         document.documentElement.style.setProperty("--brand", data.theme.primaryColor);

@@ -1,4 +1,4 @@
-import { tenantSlug } from "../tenant/base";
+import { currentSlug } from "../tenant/context";
 
 // Per-browser persistence of the map's layer-toggle choices, so unchecking e.g. "Mooring
 // blocks" survives a refresh. Every town is a path on one host, so localStorage is shared by
@@ -9,7 +9,7 @@ const LEGACY_KEY = "harbor.mapLayerVisibility";
 
 // layerPrefsKey is the storage key of one town: "harbor.mapLayerVisibility:<slug>". At the root
 // (no town) it is the old key.
-export function layerPrefsKey(slug: string | null = tenantSlug): string {
+export function layerPrefsKey(slug: string | null = currentSlug()): string {
   return slug ? `${LEGACY_KEY}:${slug}` : LEGACY_KEY;
 }
 

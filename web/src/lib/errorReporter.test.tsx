@@ -2,7 +2,7 @@ import { http, HttpResponse } from "msw";
 import { render, screen, waitFor } from "@testing-library/react";
 import { server } from "../test/server";
 import { api } from "../auth/csrf";
-import { basePath } from "../tenant/base";
+import { currentBasePath } from "../tenant/context";
 import {
   installErrorReporter,
   lastFailedRequestId,
@@ -47,7 +47,7 @@ describe("errorReporter", () => {
     const reports = captureReports();
     server.use(
       // The shared client calls the town's API; the reporter posts to the root (API).
-      http.get(`${window.location.origin}${basePath}/api/v1/tenant`, () =>
+      http.get(`${window.location.origin}${currentBasePath()}/api/v1/tenant`, () =>
         HttpResponse.json({ message: "boom" }, { status: 500, headers: { "X-Request-Id": "host/abc-000042" } }),
       ),
     );

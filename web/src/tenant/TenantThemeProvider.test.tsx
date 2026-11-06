@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { render, screen, waitFor } from "@testing-library/react";
-import { server, apexTenantHandler } from "../test/server";
+import { server } from "../test/server";
 import { TenantThemeProvider, useTenant } from "./TenantThemeProvider";
 
 function TownName() {
@@ -15,7 +15,8 @@ describe("TenantThemeProvider", () => {
   });
 
   it("shows one page for an unknown town (the server answers 404)", async () => {
-    server.use(apexTenantHandler);
+    // The provider asks the API of the town it names: "/nowhere/api/v1/tenant".
+    server.use(http.get("*/nowhere/api/v1/tenant", () => new HttpResponse(null, { status: 404 })));
     render(<TenantThemeProvider slug="nowhere"><TownName /></TenantThemeProvider>);
     expect(await screen.findByRole("heading", { name: "No such municipality" })).toBeInTheDocument();
     expect(screen.getByText("/nowhere")).toBeInTheDocument();
@@ -32,6 +33,12 @@ describe("TenantThemeProvider", () => {
     expect(screen.getByText("no town")).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 20));
     expect(asked).toBe(false);
+  });
+
+  it("resets the brand color at the root", () => {
+    document.documentElement.style.setProperty("--brand", "#123456");
+    render(<TenantThemeProvider slug={null}><TownName /></TenantThemeProvider>);
+    expect(document.documentElement.style.getPropertyValue("--brand")).toBe("");
   });
 
   it("keeps the page when the server fails (not a 404)", async () => {

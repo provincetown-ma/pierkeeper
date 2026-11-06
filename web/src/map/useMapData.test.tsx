@@ -3,6 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { server } from "../test/server";
 import { useMapData, refetchMapData } from "./useMapData";
+import { syncContextFromLocation } from "../tenant/context";
 
 const settings = { defaultZoom: 13, defaultReservedRadiusM: 15, ownershipVisibility: "occupancy_only" };
 const empty = { type: "FeatureCollection", features: [] };
@@ -65,5 +66,24 @@ describe("useMapData", () => {
     render(<Reader name="b" />);
     expect(await screen.findByText("b: 15")).toBeInTheDocument();
     expect(calls.n).toBe(2);
+  });
+
+  it("reads the map of the town where a new caller subscribes (setup.ts moves back after)", async () => {
+    const paths: string[] = [];
+    server.use(
+      http.get("*/api/v1/map", ({ request }) => {
+        paths.push(new URL(request.url).pathname);
+        return HttpResponse.json({ settings, restrictedAreas: empty, moorings: empty, mooringFields: empty });
+      }),
+    );
+    const first = render(<Reader name="a" />);
+    await screen.findByText("a: 13");
+    // A caller of the old town is still mounted: the store of the old town is not reused.
+    window.history.pushState(null, "", "/gloucester/");
+    syncContextFromLocation();
+    render(<Reader name="b" />);
+    expect(await screen.findByText("b: 13")).toBeInTheDocument();
+    expect(paths).toEqual(["/provincetown/api/v1/map", "/gloucester/api/v1/map"]);
+    first.unmount();
   });
 });

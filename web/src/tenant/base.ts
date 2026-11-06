@@ -20,8 +20,6 @@ export function basePathFor(pathname: string): string {
   return slug ? `/${slug}` : "";
 }
 
-// The town of THIS page, read once when the app loads. The router's base path and the API
-// client's base are built from it, so a change of town is a document load, never a client
-// navigation.
-export const tenantSlug: string | null = typeof window === "undefined" ? null : tenantSlugFromPath(window.location.pathname);
-export const basePath: string = tenantSlug ? `/${tenantSlug}` : "";
+// The town of the current page is not kept here. tenant/context.ts holds it, and code reads it
+// at call time with currentSlug() and currentBasePath(). A module constant would go stale after
+// a change of town without a page load.

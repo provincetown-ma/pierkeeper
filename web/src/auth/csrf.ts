@@ -1,12 +1,10 @@
 import { createApiClient } from "@harbor/core";
 import { getPurchaseToken, tokenRoute } from "./purchaseToken";
 import { noteFailedRequestId } from "../lib/errorReporter";
-import { basePath, SLUG } from "../tenant/base";
+import { SLUG } from "../tenant/base";
+import { currentBasePath, currentSlug } from "../tenant/context";
 
-// Single shared API client. The backend requires an X-CSRF-Token header (matching
-// the session's token, obtained from GET /auth/csrf) on all unsafe methods. The base carries
-// the town ("/provincetown/api/v1"); at the root it is "/api/v1".
-export const api = createApiClient(`${basePath}/api/v1`);
+type ApiClient = ReturnType<typeof createApiClient>;
 
 let csrfToken: string | null = null;
 
@@ -54,7 +52,9 @@ export function signalUnauthorized(path: string) {
   for (const fn of unauthorizedListeners) fn();
 }
 
-const middleware: Parameters<typeof api.use>[0] = {
+// The backend requires an X-CSRF-Token header (matching the session's token, obtained from
+// GET /auth/csrf) on all unsafe methods. Every client below carries this middleware.
+const middleware: Parameters<ApiClient["use"]>[0] = {
   async onRequest({ request }) {
     const method = request.method.toUpperCase();
     if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
@@ -71,27 +71,45 @@ const middleware: Parameters<typeof api.use>[0] = {
     if (!response.ok) noteFailedRequestId(response.headers.get("X-Request-Id"));
     if (response.status === 401) signalUnauthorized(new URL(request.url).pathname);
     if (response.ok && !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
-        new URL(request.url).pathname.startsWith(`${basePath}/api/v1/admin/inventory`)) {
+        new URL(request.url).pathname.startsWith(`${currentBasePath()}/api/v1/admin/inventory`)) {
       window.dispatchEvent(new Event("inventory-updated"));
     }
     return response;
   },
 };
-api.use(middleware);
+// One client for each context, created at its first use, each with the middleware above. The
+// base carries the town ("/provincetown/api/v1"); at the root it is "/api/v1". One session
+// cookie covers the root and every town, so the cached CSRF token above is valid for each
+// client.
+const clients = new Map<string, ApiClient>(); // key: the slug, or "" for the root
 
-// apiFor returns the API client for one town, with the same CSRF middleware as `api`. The
-// root sign-in page uses it for the test sign-in picker when `next` names a town. The picker
-// then lists the accounts of that town, and the server audits the selection against that
-// town. One session cookie covers the root and every town, so the cached CSRF token above is
-// valid for each client.
-const perTown = new Map<string, ReturnType<typeof createApiClient>>();
-export function apiFor(town: string | null) {
-  if (!town || !SLUG.test(town)) return api;
-  let c = perTown.get(town);
+// clientFor returns the API client of one context: a town (its slug) or the root (null). A
+// value that is not a slug gives the root client.
+export function clientFor(slug: string | null): ApiClient {
+  const key = slug && SLUG.test(slug) ? slug : "";
+  let c = clients.get(key);
   if (!c) {
-    c = createApiClient(`/${town}/api/v1`);
+    c = createApiClient(key ? `/${key}/api/v1` : "/api/v1");
     c.use(middleware);
-    perTown.set(town, c);
+    clients.set(key, c);
   }
   return c;
+}
+
+// The shared API client: the client of the current context, chosen again at each call, so a
+// change of town never leaves a request on the old town. Most of the app imports it.
+export const api: ApiClient = new Proxy({} as ApiClient, {
+  get(_target, prop) {
+    const c = clientFor(currentSlug());
+    const v = Reflect.get(c, prop, c);
+    return typeof v === "function" ? v.bind(c) : v;
+  },
+});
+
+// apiFor returns the API client for one town. The root sign-in page uses it for the test
+// sign-in picker when `next` names a town. The picker then lists the accounts of that town, and
+// the server audits the selection against that town. Without a valid town, it is the client of
+// the current context (the same as `api`).
+export function apiFor(town: string | null): ApiClient {
+  return clientFor(town && SLUG.test(town) ? town : currentSlug());
 }

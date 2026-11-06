@@ -86,5 +86,9 @@ need; do not share the UI layer.
   (`tenancy.BaseURL(PLATFORM_HOST, slug)`). Emailed links, Stripe return URLs and invites use
   the link base (`LinkBaseFromContext`), never the request's Host. A caller controls the Host
   header, so a link built from it could send a token to a host of the caller's choice.
+- **The web context.** `web/src/tenant/context.ts` holds the context (the root or one town).
+  Code reads it at call time with `currentSlug()` and `currentBasePath()`. The shared `api`
+  client picks the client of the current context at each call (`auth/csrf.ts`, `clientFor`).
+  Two guard tests in `web/src/lib/appBase.test.ts` keep it so.
 - **No dev header override** — that would let the client influence tenant selection. Local
   development uses the towns' paths on `localhost:5173`.

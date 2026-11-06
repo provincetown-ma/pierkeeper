@@ -13,7 +13,7 @@ import { useInboxCount } from "./useInboxCount";
 import { OceanBar } from "./OceanBar";
 import { balanceButton } from "../payments/balanceText";
 import { authPageHref } from "../auth/safeNext";
-import { basePath } from "../tenant/base";
+import { currentBasePath } from "../tenant/context";
 
 // ResidentBar is the sea-green top bar of the resident area. The links a person uses for
 // themselves are on the left; the account menu is on the right. An admin also gets a
@@ -25,7 +25,7 @@ export function ResidentBar() {
   const { pathname, search } = useLocation();
   // The sign-in pages are only at the root. The doors are plain anchors with ?next= set to this
   // page, so the visitor comes back here after sign-in.
-  const here = basePath + pathname + search;
+  const here = currentBasePath() + pathname + search;
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => setMobileOpen(false), [pathname]);
 
@@ -175,7 +175,7 @@ function AccountMenu({ name, email, photoUrl, brand, links, inboxCount, onSignOu
   const { pathname, search } = useLocation();
   // The sign-in pages are only at the root. The doors are plain anchors with ?next= set to this
   // page, so the visitor comes back here after sign-in.
-  const here = basePath + pathname + search;
+  const here = currentBasePath() + pathname + search;
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;

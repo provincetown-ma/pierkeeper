@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { appBase, apiPath, apiUrl, absoluteUrl } from "./appBase";
+import { syncContextFromLocation } from "../tenant/context";
 
 const sources = import.meta.glob("/src/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 // Line comments are removed first, so a comment may name an endpoint. A "//" inside a string
@@ -12,10 +13,13 @@ const app = () =>
 
 // The ONLY files that may read location.origin, location.host or location.protocol.
 const ORIGIN_ALLOWED = new Set(["lib/appBase.ts", "lib/errorReporter.ts"]);
-// The ONLY files that may spell "/api/v1": the builders, the two API clients, and the error
+// The ONLY files that may spell "/api/v1": the builders, the API clients (auth/csrf.ts), and the error
 // reporter (it reports to the root on purpose). Everything else goes through apiPath/apiUrl,
 // so a link, an image or a fetch in a town never lands on the root API (RequireTenant → 404).
-const API_LITERAL_ALLOWED = new Set(["lib/appBase.ts", "lib/errorReporter.ts", "auth/csrf.ts", "tenant/TenantThemeProvider.tsx"]);
+const API_LITERAL_ALLOWED = new Set(["lib/appBase.ts", "lib/errorReporter.ts", "auth/csrf.ts"]);
+// The ONLY files that read the page's path to find the town. Every other file asks
+// tenant/context.ts at call time, so a change of town never leaves a stale town behind.
+const PATH_ALLOWED = new Set(["tenant/context.ts", "lib/errorReporter.ts", "permitform/ApplyQuickForm.tsx"]);
 
 // The ONLY files that may write href="/..." (use <Link to> or appBase() for a page of the town):
 //   auth/guards.tsx      LeaveFor moves a visitor to the ROOT login on purpose.
@@ -46,6 +50,24 @@ describe("appBase", () => {
   it("is the only place that spells /api/v1", () => {
     const bad = app().filter(([p, t]) => /\/api\/v1\b/.test(t) && !API_LITERAL_ALLOWED.has(p)).map(([p]) => p);
     expect(bad).toEqual([]);
+  });
+  it("reads the town from the path only in tenant/context.ts", () => {
+    const bad = app().filter(([p, t]) => /window\.location\.pathname/.test(t) && !PATH_ALLOWED.has(p)).map(([p]) => p);
+    expect(bad).toEqual([]);
+  });
+  // The ONLY file that creates an API client: one client per context, all with the CSRF middleware.
+  it("creates API clients only in auth/csrf.ts", () => {
+    const bad = app().filter(([p, t]) => /createApiClient\(/.test(t) && p !== "auth/csrf.ts").map(([p]) => p);
+    expect(bad).toEqual([]);
+  });
+  it("follows a change of context at call time", () => {
+    window.history.pushState(null, "", "/gloucester/apply");
+    syncContextFromLocation();
+    expect(appBase()).toBe(`${window.location.origin}/gloucester`);
+    expect(apiPath("/documents/x")).toBe("/gloucester/api/v1/documents/x");
+    window.history.pushState(null, "", "/towns");
+    syncContextFromLocation();
+    expect(apiPath("/x")).toBe("/api/v1/x");
   });
   it("has no root-relative href in a page file (a plain anchor ignores the router's basename)", () => {
     const bad = app()

@@ -4,6 +4,12 @@ import { act } from "@testing-library/react";
 
 // MapLibre cannot run in jsdom (convention #17): the shared fake records what the map drew.
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+// The real activityBounds, observed: a test that proves the map did NOT move first waits until
+// Region computed the frame from the answered memberships (a positive signal, not a fixed wait).
+vi.mock("../lib/geoBounds", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../lib/geoBounds")>();
+  return { ...real, activityBounds: vi.fn(real.activityBounds) };
+});
 
 import Region from "./Region";
 import { mapMock } from "../test/maplibreMock";
@@ -11,6 +17,23 @@ import { renderWithProviders, screen, waitFor } from "../test/renderWithProvider
 import { server } from "../test/server";
 import { stubLocation } from "../test/stubLocation";
 import type { MembershipList } from "../auth/AuthProvider";
+import { activityBounds } from "../lib/geoBounds";
+
+// framedFrom waits until Region computed its frame from the towns and from memberships with
+// these slugs, then lets React finish the effects of that render. It returns the frame.
+async function framedFrom(slugs: string[]) {
+  const spy = vi.mocked(activityBounds);
+  const index = () => {
+    for (let i = spy.mock.calls.length - 1; i >= 0; i--) {
+      const [t, ms] = spy.mock.calls[i];
+      if (t !== null && ms.map((m) => m.slug).join() === slugs.join()) return i;
+    }
+    return -1;
+  };
+  await waitFor(() => expect(index()).toBeGreaterThanOrEqual(0));
+  await act(async () => {});
+  return spy.mock.results[index()].value as ReturnType<typeof activityBounds>;
+}
 
 const towns = {
   type: "FeatureCollection",
@@ -36,6 +59,7 @@ const list = (active: Record<string, boolean>): MembershipList => ({
 const memberships = (active: Record<string, boolean>) => http.get("*/api/v1/auth/memberships", () => HttpResponse.json(list(active)));
 
 beforeEach(() => {
+  vi.mocked(activityBounds).mockClear();
   mapMock.reset();
   localStorage.clear();
   server.use(memberships({}));
@@ -84,20 +108,14 @@ describe("Region (the map of the towns at the root)", () => {
   });
 
   it("stays on New England with no activity", async () => {
-    let answered = false;
     server.use(
       http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
-      http.get("*/api/v1/auth/memberships", () => {
-        answered = true;
-        return HttpResponse.json(list({ provincetown: false, truro: false }));
-      }),
+      memberships({ provincetown: false, truro: false }),
     );
     renderWithProviders(<Region />, { apex: true });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
-    await waitFor(() => expect(answered).toBe(true));
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
+    // Region read both answers and found no frame.
+    expect(await framedFrom(["provincetown", "truro"])).toBeNull();
     const map = mapMock.last();
     expect(map.fitted).toBeNull();
     expect(map.getCenter()).toEqual({ lng: -70.9, lat: 43.2 });
@@ -109,12 +127,10 @@ describe("Region (the map of the towns at the root)", () => {
     const gate = new Promise<void>((r) => {
       release = r;
     });
-    let answered = false;
     server.use(
       http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
       http.get("*/api/v1/auth/memberships", async () => {
         await gate;
-        answered = true;
         return HttpResponse.json(list({ provincetown: true }));
       }),
     );
@@ -123,10 +139,8 @@ describe("Region (the map of the towns at the root)", () => {
     const map = mapMock.last();
     act(() => map.fire("dragstart", {}));
     release();
-    await waitFor(() => expect(answered).toBe(true));
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-    });
+    // Region gave the map a frame (Provincetown), and the map did not use it.
+    expect(await framedFrom(["provincetown"])).toEqual([-70.2, 42.05, -70.2, 42.05]);
     expect(map.fitted).toBeNull();
   });
 });

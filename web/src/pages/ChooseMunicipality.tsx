@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router";
-import { tenantSlug } from "../tenant/base";
+import { useContextSlug } from "../tenant/context";
 import { LeaveFor } from "../auth/LeaveFor";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
@@ -142,7 +142,8 @@ export default function ChooseMunicipality() {
 // who is not signed in signs in first.
 export function TownsPage() {
   const { me, loading } = useAuth();
-  if (tenantSlug) return <LeaveFor href="/towns" />;
+  const slug = useContextSlug();
+  if (slug) return <LeaveFor href="/towns" />;
   if (loading) return null;
   if (!me) return <Navigate to="/login?next=/towns" replace />;
   return <ChooseMunicipality />;

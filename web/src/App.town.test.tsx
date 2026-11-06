@@ -4,7 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { BrowserRouter, MemoryRouter } from "react-router";
 import { defaultTenant } from "./test/server";
 import { stubLocation } from "./test/stubLocation";
-import { basePath } from "./tenant/base";
+import { currentBasePath } from "./tenant/context";
 import App from "./App";
 
 // jsdom runs at http://localhost/provincetown/ (the town project in vitest.config.ts). The
@@ -14,10 +14,10 @@ describe("the app in a town", () => {
   afterEach(() => window.history.pushState({}, "", "/provincetown/"));
 
   it("mounts under the town's base path and reads the town's API", async () => {
-    expect(basePath).toBe("/provincetown");
+    expect(currentBasePath()).toBe("/provincetown");
     window.history.pushState({}, "", "/provincetown/admin/harbor");
     render(
-      <BrowserRouter basename={basePath}>
+      <BrowserRouter basename={currentBasePath()}>
         <App />
       </BrowserRouter>,
     );
@@ -31,7 +31,7 @@ describe("the app in a town", () => {
   it("renders admin navigation links under the base path", async () => {
     window.history.pushState({}, "", "/provincetown/admin/harbor");
     render(
-      <BrowserRouter basename={basePath}>
+      <BrowserRouter basename={currentBasePath()}>
         <App />
       </BrowserRouter>,
     );
@@ -47,7 +47,7 @@ describe("the sign-in pages in a town", () => {
   function renderAt(url: string) {
     const { assign } = stubLocation({ href: window.location.origin + url, pathname: url.split("?")[0], search: "" });
     render(
-      <MemoryRouter basename={basePath} initialEntries={[url]}>
+      <MemoryRouter basename={currentBasePath()} initialEntries={[url]}>
         <App />
       </MemoryRouter>,
     );
