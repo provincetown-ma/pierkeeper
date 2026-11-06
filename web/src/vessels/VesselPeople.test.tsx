@@ -50,7 +50,7 @@ describe("vessel contacts and linked insurance", () => {
     const insurance = screen.getByRole("region", { name: "Insurance" });
     expect(within(insurance).getByText("Marine Mutual")).toBeInTheDocument();
     expect(within(insurance).getByText("$1000000.00")).toBeInTheDocument();
-    expect(within(insurance).getByRole("link", { name: "Open the certificate" })).toHaveAttribute("href", "/api/v1/admin/documents/doc1");
+    expect(within(insurance).getByRole("link", { name: "Open the certificate" })).toHaveAttribute("href", "/provincetown/api/v1/admin/documents/doc1");
     expect(within(insurance).queryByRole("button", { name: /Edit/ })).toBeNull();
     expect(within(screen.getByRole("banner", { name: "Vessel overview" })).getByText("Policy expires Jun 30, 2099")).toBeInTheDocument();
   });

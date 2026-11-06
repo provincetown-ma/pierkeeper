@@ -75,7 +75,7 @@ describe("PersonPage — personal view (My account)", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Nantucket Mutual/i }));
     expect(screen.getByText("$500000.00")).toBeInTheDocument(); // lib/format's money() has no thousands separator
     expect(screen.getByText("ABC12345D404")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /open the certificate/i })).toHaveAttribute("href", "/api/v1/documents/d1");
+    expect(screen.getByRole("link", { name: /open the certificate/i })).toHaveAttribute("href", "/provincetown/api/v1/documents/d1");
   });
 
   it("sorts permits into Pending, Active and Expired, and invoices into Due, Paid and All with a date filter", async () => {

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { apiPath } from "../lib/appBase";
 import { Link } from "react-router";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
@@ -140,7 +141,7 @@ export function DocumentLinks({ value, asAdmin }: { value: unknown; asAdmin: boo
     (x): x is string => typeof x === "string" && !!x,
   );
   if (ids.length === 0) return <span className="text-slate-400">— not provided</span>;
-  const base = asAdmin ? "/api/v1/admin/documents/" : "/api/v1/documents/";
+  const base = apiPath(asAdmin ? "/admin/documents/" : "/documents/");
   return (
     <span className="space-x-2">
       {ids.map((id, i) => (

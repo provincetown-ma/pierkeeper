@@ -132,7 +132,7 @@ describe("PolicyForm", () => {
     );
     expect(await screen.findByRole("button", { name: "Replace certificate" })).toBeInTheDocument();
     const link = screen.getByRole("link", { name: "View certificate" });
-    expect(link).toHaveAttribute("href", "/api/v1/documents/d9");
+    expect(link).toHaveAttribute("href", "/provincetown/api/v1/documents/d9");
     expect(link).toHaveAttribute("target", "_blank");
     await user.upload(screen.getByLabelText(/choose your insurance certificate/i), new File(["x"], "new.pdf", { type: "application/pdf" }));
     expect(await screen.findByText("new.pdf")).toBeInTheDocument();

@@ -271,7 +271,7 @@ describe("vessel conversation — admin", () => {
     expect(within(tl).getByText("The harbormaster shared 1 photo")).toBeInTheDocument();
     // A message photo opens the full image in the admin's own area.
     const img = within(tl).getByRole("img", { name: "Chafed line" });
-    expect(img).toHaveAttribute("src", "/api/v1/admin/vessels/v1/photos/p-sent/image?size=thumb");
+    expect(img).toHaveAttribute("src", "/provincetown/api/v1/admin/vessels/v1/photos/p-sent/image?size=thumb");
     expect(img.closest("button")).toHaveAccessibleName("Open photo: Chafed line");
   });
 });
@@ -296,7 +296,7 @@ describe("vessel conversation — owner", () => {
     const tl = await screen.findByRole("list", { name: "Logbook history" });
     expect(await within(tl).findByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/permits/a1");
     expect(within(tl).queryByText("Not shared")).toBeNull();
-    expect(within(tl).getByRole("img", { name: "Chafed line" })).toHaveAttribute("src", "/api/v1/vessels/v1/photos/p-sent/image?size=thumb");
+    expect(within(tl).getByRole("img", { name: "Chafed line" })).toHaveAttribute("src", "/provincetown/api/v1/vessels/v1/photos/p-sent/image?size=thumb");
     await waitFor(() => expect(reads).toEqual(["owner"]));
 
     const composer = screen.getByRole("group", { name: "Reply" });

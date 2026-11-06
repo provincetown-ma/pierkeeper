@@ -1,4 +1,5 @@
 import type { components } from "@harbor/core";
+import { apiPath } from "../lib/appBase";
 import { postForm } from "../lib/postForm";
 
 export type InsuranceExtraction = components["schemas"]["InsuranceExtraction"];
@@ -12,6 +13,6 @@ export const CERTIFICATE_ACCEPT = "application/pdf,image/jpeg,image/png,image/we
 export async function readCertificate(file: File): Promise<ReadResult> {
   const fd = new FormData();
   fd.append("file", file);
-  const r = await postForm("/api/v1/insurance-policies/extract", fd);
+  const r = await postForm(apiPath("/insurance-policies/extract"), fd);
   return r.ok ? { ok: true, result: r.body as InsuranceExtraction } : { ok: false, message: r.message };
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { apiPath } from "../lib/appBase";
 import { Card } from "../ui/Card";
 import { DetailRow, ExpiredBadge } from "../ui/DetailRow";
 import { money } from "../lib/format";
@@ -25,7 +26,7 @@ type Mode = "personal" | "admin";
 
 // The certificate opens through the viewer's own area (convention #20).
 export function certificateUrl(mode: Mode, documentId: string): string {
-  return mode === "admin" ? `/api/v1/admin/documents/${documentId}` : `/api/v1/documents/${documentId}`;
+  return apiPath(mode === "admin" ? `/admin/documents/${documentId}` : `/documents/${documentId}`);
 }
 
 // InsuranceSummary is the read-only detail of one insurance policy.

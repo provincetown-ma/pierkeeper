@@ -1,4 +1,5 @@
 import { csrfToken_, signalUnauthorized } from "../auth/csrf";
+import { absoluteUrl } from "./appBase";
 import { serverMessage } from "./apiCall";
 
 export type UploadBytes = { loaded: number; total: number };
@@ -18,7 +19,7 @@ export async function uploadForm(path: string, form: FormData, options: UploadOp
     let lastBytes: UploadBytes | undefined;
     const finish = (result: FormUploadResult) => { if (settled) return; settled = true; options.signal?.removeEventListener("abort", cancel); resolve(result); };
     const cancel = () => { xhr.abort(); finish(aborted()); };
-    xhr.open(method, `${window.location.origin}${path}`);
+    xhr.open(method, absoluteUrl(path));
     xhr.withCredentials = true;
     xhr.timeout = 5 * 60 * 1000;
     xhr.setRequestHeader("X-CSRF-Token", token);

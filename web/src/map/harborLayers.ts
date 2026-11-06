@@ -1,4 +1,5 @@
 import type * as maplibregl from "maplibre-gl";
+import { apiUrl } from "../lib/appBase";
 import { FEATURE_STYLES, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
 import { applyInventoryFilters, hiddenInventoryRoots } from "./layerToggles";
 import { loadLayerPrefs } from "./layerPrefs";
@@ -84,7 +85,7 @@ function addDepthRaster(map: maplibregl.Map, data: MapData) {
   if (!map.getSource("depth-tiles"))
     map.addSource("depth-tiles", {
       type: "raster",
-      tiles: [`${window.location.origin}/api/v1/map/depth-tiles/{z}/{x}/{y}.png`],
+      tiles: [apiUrl("/map/depth-tiles/{z}/{x}/{y}.png")],
       tileSize: 256,
     });
   if (!map.getLayer("depth-raster")) {
@@ -103,7 +104,7 @@ function addSonarRaster(map: maplibregl.Map, data: MapData) {
   if (!map.getSource("sonar-tiles"))
     map.addSource("sonar-tiles", {
       type: "raster",
-      tiles: [`${window.location.origin}/api/v1/map/sonar-tiles/{z}/{x}/{y}.png`],
+      tiles: [apiUrl("/map/sonar-tiles/{z}/{x}/{y}.png")],
       tileSize: 256,
     });
   if (!map.getLayer("sonar-raster")) {

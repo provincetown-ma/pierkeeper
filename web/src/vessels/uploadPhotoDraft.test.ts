@@ -37,7 +37,7 @@ describe("private draft upload transport", () => {
     const { promise, options } = start(mode);
     await tick();
     const xhr = UploadXHR.instances[0];
-    expect(xhr.open).toHaveBeenCalledWith("PUT", `${window.location.origin}/api/v1/${mode === "admin" ? "admin/" : ""}vessels/vessel/photo-drafts/draft`);
+    expect(xhr.open).toHaveBeenCalledWith("PUT", `${window.location.origin}/provincetown/api/v1/${mode === "admin" ? "admin/" : ""}vessels/vessel/photo-drafts/draft`);
     expect(xhr.withCredentials).toBe(true);
     expect(xhr.setRequestHeader).toHaveBeenCalledWith("X-CSRF-Token", "csrf-test");
     expect(xhr.send.mock.calls[0][0]).toBeInstanceOf(FormData);

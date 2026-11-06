@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { appBase } from "../lib/appBase";
 import { Link } from "react-router";
 import type { InventoryNode, InventoryTree } from "@harbor/core";
 import { api } from "../auth/csrf";
@@ -281,7 +282,7 @@ function PublicPageLink({ slug, brand }: { slug: string; brand: string }) {
   const path = `/inventory/${slug}`;
   async function copy() {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}${path}`);
+      await navigator.clipboard.writeText(`${appBase()}${path}`);
       flash.success("Address copied.");
     } catch {
       flash.error("Couldn't copy the address. Select it and copy it by hand.");

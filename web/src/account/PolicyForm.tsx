@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { apiPath } from "../lib/appBase";
 import type { components } from "@harbor/core";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../auth/csrf";
@@ -188,7 +189,7 @@ export function PolicyForm({
       {canRead && (
         <CertificatePicker
           onDraft={applyDraft}
-          attached={documentId ? { name: documentName || "Certificate", url: editing?.documentId === documentId ? `/api/v1/documents/${documentId}` : undefined } : null}
+          attached={documentId ? { name: documentName || "Certificate", url: editing?.documentId === documentId ? apiPath(`/documents/${documentId}`) : undefined } : null}
           onDetach={() => {
             setCertError("");
             setDocumentId(null);

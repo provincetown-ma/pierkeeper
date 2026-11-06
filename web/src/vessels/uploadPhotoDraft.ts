@@ -1,4 +1,5 @@
 import type { components } from "@harbor/core";
+import { apiPath } from "../lib/appBase";
 import { api } from "../auth/csrf";
 import { serverMessage } from "../lib/apiCall";
 import { uploadForm, type UploadBytes } from "../lib/uploadForm";
@@ -27,7 +28,7 @@ export async function uploadPhotoDraft(mode: VesselMode, vesselId: string, draft
       return { ok: false, message: "The upload could not be checked. Check your connection and try again.", status: 0 };
     }
   }
-  const path = `${mode === "admin" ? "/api/v1/admin" : "/api/v1"}/vessels/${vesselId}/photo-drafts/${draftId}`;
+  const path = apiPath(`${mode === "admin" ? "/admin" : ""}/vessels/${vesselId}/photo-drafts/${draftId}`);
   const form = new FormData(); form.append("file", file);
   const result = await uploadForm(path, form, options, "PUT");
   if (!result.ok) return { ...result, expired: result.status === 410 };

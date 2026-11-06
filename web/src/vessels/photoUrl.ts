@@ -1,8 +1,10 @@
+import { apiPath } from "../lib/appBase";
+
 export type VesselMode = "personal" | "admin";
 
 /** The image route of a vessel photo, in the viewer's own area (convention #20). */
 export function vesselPhotoUrl(mode: VesselMode, vesselId: string, photoId: string, size: "thumb" | "full"): string {
-  const base = mode === "admin" ? `/api/v1/admin/vessels/${vesselId}` : `/api/v1/vessels/${vesselId}`;
+  const base = apiPath(mode === "admin" ? `/admin/vessels/${vesselId}` : `/vessels/${vesselId}`);
   return `${base}/photos/${photoId}/image?size=${size}`;
 }
 

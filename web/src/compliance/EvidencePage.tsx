@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { apiPath, apiUrl } from "../lib/appBase";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api, csrfToken_ } from "../auth/csrf";
@@ -66,7 +67,7 @@ export default function EvidencePage() {
               <div className="flex shrink-0 gap-2">
                 {ev.hasFile && (
                   <a className="rounded-lg border px-2.5 py-1 text-slate-600 hover:bg-slate-50" target="_blank" rel="noreferrer"
-                    href={`/api/v1/admin/compliance/evidence/${ev.id}/file`}>
+                    href={apiPath(`/admin/compliance/evidence/${ev.id}/file`)}>
                     Open {ev.filename}
                   </a>
                 )}
@@ -114,7 +115,7 @@ function AddEvidence({ onDone }: { onDone: (added: boolean) => void }) {
       fd.append("recordedOn", recordedOn);
       if (nextReviewOn) fd.append("nextReviewOn", nextReviewOn);
       if (file) fd.append("file", file);
-      const res = await fetch(`${window.location.origin}/api/v1/admin/compliance/evidence`, {
+      const res = await fetch(apiUrl("/admin/compliance/evidence"), {
         method: "POST", body: fd, credentials: "include", headers: { "X-CSRF-Token": await csrfToken_() },
       });
       if (res.ok) {

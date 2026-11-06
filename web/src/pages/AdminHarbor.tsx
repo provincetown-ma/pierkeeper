@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { apiUrl } from "../lib/appBase";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router";
 import { useMapData } from "../map/useMapData";
@@ -350,7 +351,7 @@ export default function AdminHarbor() {
   }
 
   // Upload a bathymetry GeoTIFF as multipart/form-data. The openapi-fetch client doesn't
-  // model FormData bodies, so this uses plain fetch — same-origin "/api/v1", credentials
+  // model FormData bodies, so this uses plain fetch — same-origin API, credentials
   // for the session cookie, and the session CSRF token (csrfToken_, the same token the
   // client's onRequest middleware attaches on unsafe methods).
   async function uploadSurvey() {
@@ -370,7 +371,7 @@ export default function AdminHarbor() {
       if (surveyName.trim()) fd.append("name", surveyName.trim());
       fd.append("lowWaterOffsetM", String(offset));
       fd.append("verticalDatum", verticalDatum.trim() || "NAVD88");
-      const res = await fetch(`${window.location.origin}/api/v1/admin/depth-survey`, {
+      const res = await fetch(apiUrl("/admin/depth-survey"), {
         method: "POST",
         credentials: "include",
         headers: { "X-CSRF-Token": await csrfToken_() },
@@ -418,7 +419,7 @@ export default function AdminHarbor() {
       // the name from the part it sees first (see handleSonarSurveyUpload).
       if (sonarName.trim()) fd.append("name", sonarName.trim());
       fd.append("file", sonarFile);
-      const res = await fetch(`${window.location.origin}/api/v1/admin/sonar-survey`, {
+      const res = await fetch(apiUrl("/admin/sonar-survey"), {
         method: "POST",
         credentials: "include",
         headers: { "X-CSRF-Token": await csrfToken_() },

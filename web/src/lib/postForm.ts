@@ -1,4 +1,5 @@
 import { uploadForm, type UploadOptions } from "./uploadForm";
+import { absoluteUrl } from "./appBase";
 import { csrfToken_, signalUnauthorized } from "../auth/csrf";
 
 export type PostFormResult = { ok: true; body: unknown; status: number } | { ok: false; message: string; status: number };
@@ -16,7 +17,7 @@ export async function postForm(path: string, fd: FormData, options?: UploadOptio
   };
   let res: Response;
   try {
-    res = await fetch(`${window.location.origin}${path}`, {
+    res = await fetch(absoluteUrl(path), {
       method: "POST",
       body: fd,
       credentials: "include",

@@ -374,7 +374,7 @@ it("shows truthful batch bytes and individual thumbnails without splitting the s
   expect(uploads.calls).toHaveLength(0);
   await user.click(within(dialog).getByRole("checkbox", { name: "Share these with the owner" }));
   await user.click(within(dialog).getByRole("button", { name: "Add photos" }));
-  expect(uploads.calls[0].path).toBe("/api/v1/admin/vessels/v1/photos/batch");
+  expect(uploads.calls[0].path).toBe("/provincetown/api/v1/admin/vessels/v1/photos/batch");
   expect(uploads.calls[0].form.getAll("file")).toHaveLength(2);
   expect(uploads.calls[0].form.get("shared")).toBe("false");
   uploads.progress(0, 50, 100);

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { apiPath, apiUrl } from "../lib/appBase";
 import { csrfToken_ } from "../auth/csrf";
 import { fieldBorder, FieldError } from "../lib/formErrors";
 
@@ -64,7 +65,7 @@ export function DocumentField({
       const fd = new FormData();
       if (config?.expires && expiry) fd.append("expiryDate", expiry);
       fd.append("file", file);
-      const res = await fetch(`${window.location.origin}/api/v1/${customerUserId ? `admin/users/${customerUserId}/documents` : "documents"}`, {
+      const res = await fetch(apiUrl(customerUserId ? `/admin/users/${customerUserId}/documents` : "/documents"), {
         method: "POST",
         body: fd,
         credentials: "include",
@@ -100,7 +101,7 @@ export function DocumentField({
       emit(ids.filter((x) => x !== id));
       return;
     }
-    const res = await fetch(`${window.location.origin}/api/v1/documents/${id}`, {
+    const res = await fetch(apiUrl(`/documents/${id}`), {
       method: "DELETE",
       credentials: "include",
       headers: { "X-CSRF-Token": await csrfToken_() },
@@ -120,7 +121,7 @@ export function DocumentField({
           {ids.map((id) => (
             <li key={id} className="flex items-center justify-between rounded-lg border bg-slate-50 px-3 py-1.5 text-sm">
               {customerUserId ? <span className="truncate text-slate-700">{names[id] ?? "Document uploaded"}</span> : <a
-                href={`/api/v1/documents/${id}`}
+                href={apiPath(`/documents/${id}`)}
                 target="_blank"
                 rel="noreferrer"
                 className="truncate text-slate-700 underline hover:text-slate-900"

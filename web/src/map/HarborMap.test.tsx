@@ -60,6 +60,12 @@ describe("HarborMap base maps", () => {
     expect(within(baseMapSelect()).getByRole("option", { name: "US NAIP" })).toBeTruthy();
   });
 
+  it("loads the depth tiles from the town's API", () => {
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    const spec = mapMock.last().getSource("depth-tiles")?.spec as { tiles?: string[] } | undefined;
+    expect(spec?.tiles).toEqual([`${window.location.origin}/provincetown/api/v1/map/depth-tiles/{z}/{x}/{y}.png`]);
+  });
+
   it("switches imagery without rebuilding the map, moving the view or hiding harbor layers and the pin", () => {
     render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" pin={{ lng: -70, lat: 42 }} />);
     const map = mapMock.last();

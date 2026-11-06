@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { apiPath, apiUrl } from "../lib/appBase";
 import { postForm } from "../lib/postForm";
 import type { UploadOptions } from "../lib/uploadForm";
 import { csrfToken_, signalUnauthorized } from "../auth/csrf";
@@ -11,7 +12,7 @@ import { PersonAvatar, personPhotoUrl } from "./PersonAvatar";
 // The profile photo routes are multipart + binary, hand-mounted and not in the OpenAPI spec
 // (like /documents). Replacement uses the shared progress transport; removal uses fetch.
 async function photoRequest(method: "DELETE", body?: FormData): Promise<Response> {
-  const res = await fetch(`${window.location.origin}/api/v1/me/photo`, {
+  const res = await fetch(apiUrl("/me/photo"), {
     method,
     body,
     credentials: "include",
@@ -48,7 +49,7 @@ export function PersonPhotoPicker({ size = "lg" }: { size?: "sm" | "md" | "lg" }
     const fd = new FormData();
     fd.append("file", file);
     if (saved.current !== file) {
-      const res = await postForm("/api/v1/me/photo", fd, options);
+      const res = await postForm(apiPath("/me/photo"), fd, options);
       if (!res.ok) return { ok: false, message: res.message };
       saved.current = file;
     }

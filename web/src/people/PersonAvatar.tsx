@@ -1,3 +1,5 @@
+import { apiPath } from "../lib/appBase";
+
 /**
  * PersonAvatar is THE picture of a person: their profile photo, or their initials on the
  * municipality's color. The photo's URL is in the viewer's own area (convention #20):
@@ -6,7 +8,7 @@
  */
 export function personPhotoUrl(mode: "personal" | "admin", memberId: string | null, photoUpdatedAt: string | null | undefined): string | null {
   if (!photoUpdatedAt) return null;
-  const base = mode === "admin" ? `/api/v1/admin/users/${memberId ?? ""}/photo/image` : "/api/v1/me/photo/image";
+  const base = apiPath(mode === "admin" ? `/admin/users/${memberId ?? ""}/photo/image` : "/me/photo/image");
   return `${base}?size=thumb&v=${encodeURIComponent(photoUpdatedAt)}`;
 }
 
