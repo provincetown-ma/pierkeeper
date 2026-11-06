@@ -1,0 +1,41 @@
+import { http, HttpResponse } from "msw";
+import { render, screen } from "@testing-library/react";
+import { server, apexTenantHandler } from "../test/server";
+import { TenantThemeProvider, useTenant } from "./TenantThemeProvider";
+
+function TownName() {
+  const tenant = useTenant();
+  return <p>{tenant ? tenant.name : "no town"}</p>;
+}
+
+describe("TenantThemeProvider", () => {
+  it("loads the town named by the path", async () => {
+    render(<TenantThemeProvider><TownName /></TenantThemeProvider>);
+    expect(await screen.findByText("Provincetown Harbor")).toBeInTheDocument();
+  });
+
+  it("shows one page for an unknown town (the server answers 404)", async () => {
+    server.use(apexTenantHandler);
+    render(<TenantThemeProvider slug="nowhere"><TownName /></TenantThemeProvider>);
+    expect(await screen.findByRole("heading", { name: "No such municipality" })).toBeInTheDocument();
+    expect(screen.getByText("/nowhere")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to the HarborMaster home page" })).toHaveAttribute("href", "/");
+    expect(document.title).toBe("No such municipality · HarborMaster");
+    expect(screen.queryByText("no town")).not.toBeInTheDocument();
+  });
+
+  it("sends no request at the root and has no town", async () => {
+    let asked = false;
+    server.use(http.get("*/api/v1/tenant", () => { asked = true; return HttpResponse.json({}); }));
+    render(<TenantThemeProvider slug={null}><TownName /></TenantThemeProvider>);
+    expect(screen.getByText("no town")).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(asked).toBe(false);
+  });
+
+  it("keeps the page when the server fails (not a 404)", async () => {
+    server.use(http.get("*/api/v1/tenant", () => HttpResponse.json({ message: "boom" }, { status: 500 })));
+    render(<TenantThemeProvider><TownName /></TenantThemeProvider>);
+    expect(await screen.findByText("no town")).toBeInTheDocument();
+  });
+});

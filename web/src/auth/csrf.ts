@@ -1,10 +1,12 @@
 import { createApiClient } from "@harbor/core";
 import { getPurchaseToken, tokenRoute } from "./purchaseToken";
 import { noteFailedRequestId } from "../lib/errorReporter";
+import { basePath } from "../tenant/base";
 
 // Single shared API client. The backend requires an X-CSRF-Token header (matching
-// the session's token, obtained from GET /auth/csrf) on all unsafe methods.
-export const api = createApiClient("/api/v1");
+// the session's token, obtained from GET /auth/csrf) on all unsafe methods. The base carries
+// the town ("/provincetown/api/v1"); at the root it is "/api/v1".
+export const api = createApiClient(`${basePath}/api/v1`);
 
 let csrfToken: string | null = null;
 
@@ -69,7 +71,7 @@ api.use({
     if (!response.ok) noteFailedRequestId(response.headers.get("X-Request-Id"));
     if (response.status === 401) signalUnauthorized(new URL(request.url).pathname);
     if (response.ok && !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
-        new URL(request.url).pathname.startsWith("/api/v1/admin/inventory")) {
+        new URL(request.url).pathname.startsWith(`${basePath}/api/v1/admin/inventory`)) {
       window.dispatchEvent(new Event("inventory-updated"));
     }
     return response;

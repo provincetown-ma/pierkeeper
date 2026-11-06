@@ -4,7 +4,9 @@ import { renderWithProviders, screen, within } from "../test/renderWithProviders
 import { server } from "../test/server";
 import MonitoringPage from "./MonitoringPage";
 
-const API = `${window.location.origin}/api/v1`;
+// Any base: the platform pages run at the root, but the test API client keeps the
+// base of the jsdom page (/provincetown).
+const API = "*/api/v1";
 const thresholds = { documentsPerDay: 25, documentsPerMonth: 100, repeatedLocks: 3, manyLocksPerDay: 10 };
 const record = { id: "e1", requirement: "17.04(4)", title: "Automatic monitoring: October 2026", notes: "Nothing unusual.",
   recordedOn: "2026-11-01", recordedByEmail: "automatic monitoring", hasFile: false, filename: "", sizeBytes: 0 };

@@ -2,17 +2,18 @@ import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
 import type { Tenant, components } from "@harbor/core";
 import { testState } from "./testState";
+import { basePath } from "../tenant/base";
 
 // The identity shape returned by GET /auth/me (matches AuthProvider's Me).
 type Me = components["schemas"]["Me"];
 
-// The API client (web/src/auth/csrf.ts, tenant/AuthProvider) talks to a relative
-// "/api/v1" base. Under jsdom the test setup resolves relative request URLs
-// against window.location.origin, so handlers are registered absolutely against
-// the same origin to match unambiguously.
+// The API client (web/src/auth/csrf.ts, tenant/TenantThemeProvider) talks to the town's
+// relative base ("/provincetown/api/v1"; jsdom runs at /provincetown/). Under jsdom the
+// test setup resolves relative request URLs against window.location.origin, so handlers
+// are registered absolutely against the same origin and base to match unambiguously.
 const API = `${
   typeof window !== "undefined" ? window.location.origin : "http://localhost"
-}/api/v1`;
+}${basePath}/api/v1`;
 
 // ── Default fixtures ───────────────────────────────────────────────────────
 // A municipality (tenant host) context: GET /tenant returns a resolved tenant
@@ -152,8 +153,9 @@ export const handlers = [
   ),
 ];
 
-// The apex / platform context: GET /tenant resolves to no tenant. The real
-// server answers 404 with no body (TenantThemeProvider then leaves tenant null).
+// An unknown town: the real server answers GET /tenant with 404 and no body, and
+// TenantThemeProvider shows "No such municipality". The root context needs no handler:
+// renderWithProviders { apex: true } sends no GET /tenant.
 export const apexTenantHandler = http.get(`${API}/tenant`, () =>
   new HttpResponse(null, { status: 404 }),
 );

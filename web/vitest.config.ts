@@ -7,10 +7,10 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: "jsdom",
-    // Give jsdom a real origin so the API client's relative base ("/api/v1")
-    // resolves to an absolute URL (the browser resolves against window.location;
-    // undici's Request can't resolve a bare path). Doubles as the tenant host.
-    environmentOptions: { jsdom: { url: "http://provincetown.localhost/" } },
+    // Give jsdom a real origin so the API client's relative base resolves to an absolute
+    // URL (undici's Request can't resolve a bare path). The app reads the town from the
+    // first path segment, as in production, so the tests run inside /provincetown.
+    environmentOptions: { jsdom: { url: "http://localhost/provincetown/" } },
     globals: true,
     setupFiles: ["src/test/setup.ts"],
     css: false,

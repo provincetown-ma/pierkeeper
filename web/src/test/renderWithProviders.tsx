@@ -5,7 +5,6 @@ import { MemoryRouter, Routes, Route } from "react-router";
 import { FlashProvider } from "../flash/FlashProvider";
 import { TenantThemeProvider } from "../tenant/TenantThemeProvider";
 import { AuthProvider } from "../auth/AuthProvider";
-import { server, apexTenantHandler } from "./server";
 
 export { screen, waitFor, within } from "@testing-library/react";
 
@@ -16,7 +15,7 @@ type Options = {
   state?: unknown;
   /** If set, mount `ui` at this route path (so `useParams`/route matching work). */
   path?: string;
-  /** Apex/platform context: GET /tenant resolves to no tenant (404). */
+  /** Root/platform context: no town, so TenantThemeProvider sends no GET /tenant. */
   apex?: boolean;
   /**
    * When provided, render these routes instead of the single `ui`/`path` mode.
@@ -38,8 +37,6 @@ type Options = {
  * `waitFor` for the page content rather than asserting synchronously.
  */
 export function renderWithProviders(ui: ReactElement, opts: Options = {}) {
-  if (opts.apex) server.use(apexTenantHandler);
-
   let routed: ReactNode;
   if (opts.routes !== undefined) {
     // Multi-route mode: render all provided routes so cross-route navigation works.
@@ -66,7 +63,7 @@ export function renderWithProviders(ui: ReactElement, opts: Options = {}) {
 
   const node = (
     <FlashProvider>
-      <TenantThemeProvider>
+      <TenantThemeProvider slug={opts.apex ? null : undefined}>
         <AuthProvider>
           <MemoryRouter initialEntries={[entry]}>
             {routed}

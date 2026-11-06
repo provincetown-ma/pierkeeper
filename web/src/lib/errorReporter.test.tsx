@@ -2,6 +2,7 @@ import { http, HttpResponse } from "msw";
 import { render, screen, waitFor } from "@testing-library/react";
 import { server } from "../test/server";
 import { api } from "../auth/csrf";
+import { basePath } from "../tenant/base";
 import {
   installErrorReporter,
   lastFailedRequestId,
@@ -45,7 +46,8 @@ describe("errorReporter", () => {
   it("posts an unhandled error with the page, the stack, the release and the last failed request id", async () => {
     const reports = captureReports();
     server.use(
-      http.get(`${API}/tenant`, () =>
+      // The shared client calls the town's API; the reporter posts to the root (API).
+      http.get(`${window.location.origin}${basePath}/api/v1/tenant`, () =>
         HttpResponse.json({ message: "boom" }, { status: 500, headers: { "X-Request-Id": "host/abc-000042" } }),
       ),
     );
