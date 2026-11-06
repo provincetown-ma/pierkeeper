@@ -324,6 +324,13 @@ EOF
 
 ### Task 2: the build script, the committed file and the test fixture
 
+> **Amended after review (2026-11-06):** mapshaper is NOT a project dependency. The build script calls it as
+> `pnpm dlx mapshaper@0.7.96` (the version the planner verified with no audit findings), so nothing is added to
+> `package.json`, the lockfile or `pnpm-workspace.yaml`, the web image build does not change, and its native
+> optional dependencies are never built. Ignore any step below that adds it to `package.json` or the lockfile.
+> Migration 0108 also grants explicitly: `GRANT SELECT, UPDATE ON towns TO harbor_app;` (do not rely on the
+> default privileges of migration 0005).
+
 **Files:**
 - Modify: `package.json`, `pnpm-lock.yaml`
 - Create: `scripts/towns/build.sh`
