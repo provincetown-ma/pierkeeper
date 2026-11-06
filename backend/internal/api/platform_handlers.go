@@ -166,6 +166,8 @@ func (s *Server) UpdateTenant(ctx context.Context, req UpdateTenantRequestObject
 	if err != nil {
 		return nil, err
 	}
+	// The map of the region shows the name and color of a linked municipality.
+	s.townsCache.clear()
 	detail, err := s.buildDetail(ctx, t)
 	if err != nil {
 		return nil, err

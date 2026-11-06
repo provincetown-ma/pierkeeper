@@ -17,9 +17,15 @@ func TestSetTownRefusesBadInput(t *testing.T) {
 	ctx := context.Background()
 	svc := platform.NewService(nil, nil, nil, nil)
 	geoid := "2500155500"
-	for _, w := range []string{"ftp://provincetown.org", "www.provincetown-ma.gov", "https://", "https://x.org/" + strings.Repeat("a", 300)} {
+	for name, w := range map[string]string{
+		"ftp":            "ftp://provincetown.org",
+		"no scheme":      "www.provincetown-ma.gov",
+		"no host":        "https://",
+		"too long":       "https://x.org/" + strings.Repeat("a", 300),
+		"javascript url": "javascript:alert(1)",
+	} {
 		if _, err := svc.SetTown(ctx, platform.Actor{}, uuid.New(), platform.TownParams{TownGeoid: &geoid, Website: &w}); !errors.Is(err, platform.ErrInvalidWebsite) {
-			t.Fatalf("website %q: err=%v, want ErrInvalidWebsite", w, err)
+			t.Fatalf("%s: website %q: err=%v, want ErrInvalidWebsite", name, w, err)
 		}
 	}
 	for _, g := range []string{"25001", "250015550x", "25001555001"} {

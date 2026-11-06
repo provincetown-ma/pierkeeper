@@ -1,7 +1,9 @@
 package api_test
 
 import (
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -61,7 +63,7 @@ func TestTownsGeoJSON(t *testing.T) {
 		if r.StatusCode != 200 {
 			t.Fatalf("%q: GET /towns = %d", town, r.StatusCode)
 		}
-		if got := r.Header.Get("Cache-Control"); got != "public, max-age=300" {
+		if got := r.Header.Get("Cache-Control"); got != "private, max-age=300" {
 			t.Fatalf("%q: Cache-Control = %q", town, got)
 		}
 		if !r.Uncompressed {
@@ -86,10 +88,31 @@ func TestTownsGeoJSON(t *testing.T) {
 		}
 	}
 
+	// The raw response: a client that sets Accept-Encoding by hand sees the headers that the
+	// transport otherwise removes.
+	raw := e.client(t, "")
+	raw.header("Accept-Encoding", "gzip")
+	r := raw.get("/api/v1/towns")
+	if r.StatusCode != 200 || r.Header.Get("Content-Encoding") != "gzip" {
+		t.Fatalf("gzip: %d, Content-Encoding %q", r.StatusCode, r.Header.Get("Content-Encoding"))
+	}
+	if v := strings.Join(r.Header.Values("Vary"), ","); !strings.Contains(v, "Accept-Encoding") {
+		t.Fatalf("Vary = %q, want Accept-Encoding", v)
+	}
+	zr, err := gzip.NewReader(r.Body)
+	if err != nil {
+		t.Fatalf("gzip body: %v", err)
+	}
+	var gb townsBody
+	if err := json.NewDecoder(zr).Decode(&gb); err != nil || len(gb.Features) != 3 {
+		t.Fatalf("gzip body: %d features (%v)", len(gb.Features), err)
+	}
+	_ = r.Body.Close()
+
 	// A client that does not accept gzip gets plain JSON.
 	c := e.client(t, "")
 	c.header("Accept-Encoding", "identity")
-	r := c.get("/api/v1/towns")
+	r = c.get("/api/v1/towns")
 	if r.StatusCode != 200 || r.Header.Get("Content-Encoding") != "" {
 		t.Fatalf("identity: %d, Content-Encoding %q", r.StatusCode, r.Header.Get("Content-Encoding"))
 	}
@@ -152,9 +175,19 @@ func TestConsoleLinksATown(t *testing.T) {
 	if d.Town == nil || d.Town.Name != "Provincetown" || d.Town.Website == nil || *d.Town.Website != "https://www.provincetown-ma.gov" {
 		t.Fatalf("detail town: %+v", d.Town)
 	}
-	var action string
-	if err := pool.QueryRow(ctx, `SELECT action FROM platform_audit_log WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`, e.tenantA).Scan(&action); err != nil || action != "tenant.town" {
-		t.Fatalf("audit action %q (%v)", action, err)
+	// lastAudit returns the action and previousTownGeoid of the newest audit row of Provincetown.
+	lastAudit := func() (string, *string) {
+		t.Helper()
+		var action string
+		var previous *string
+		if err := pool.QueryRow(ctx, `SELECT action, detail->>'previousTownGeoid' FROM platform_audit_log
+			WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`, e.tenantA).Scan(&action, &previous); err != nil {
+			t.Fatal(err)
+		}
+		return action, previous
+	}
+	if action, previous := lastAudit(); action != "tenant.town" || previous != nil {
+		t.Fatalf("audit: action %q, previousTownGeoid %v", action, previous)
 	}
 	if s := latestFeed(); !strings.Contains(s, "linked the municipality to its town on the map") {
 		t.Fatalf("feed: %q", s)
@@ -209,10 +242,28 @@ func TestConsoleLinksATown(t *testing.T) {
 	if s := latestFeed(); !strings.Contains(s, "removed the link between the municipality and its town on the map") {
 		t.Fatalf("feed: %q", s)
 	}
+	if action, previous := lastAudit(); action != "tenant.town.remove" || previous == nil || *previous != "2500155500" {
+		t.Fatalf("removal audit: action %q, previousTownGeoid %v", action, previous)
+	}
 
 	// Link again with an empty website: that clears it.
 	decodeStatus(t, sa.put(ptown, obj("townGeoid", "2500155500", "website", "")), 200, &d)
 	if d.Town == nil || d.Town.Website != nil {
 		t.Fatalf("an empty website must clear it: %+v", d.Town)
+	}
+
+	// The console's branding save changes the name on the map at once.
+	if r := sa.patch("/api/v1/admin/tenants/"+e.tenantA.String(), obj("name", "Provincetown Harbor")); r.StatusCode != 200 {
+		t.Fatalf("rename: %d", r.StatusCode)
+	}
+	decodeStatus(t, e.client(t, "").get("/api/v1/towns"), 200, &b)
+	if p := b.props(t, "2500155500"); p["municipality"] != "Provincetown Harbor" {
+		t.Fatalf("the map does not show the new name: %v", p)
+	}
+
+	// A link that replaces another records the previous town.
+	decodeStatus(t, sa.put(ptown, obj("townGeoid", "2500170605")), 200, &d)
+	if action, previous := lastAudit(); action != "tenant.town" || previous == nil || *previous != "2500155500" {
+		t.Fatalf("replacement audit: action %q, previousTownGeoid %v", action, previous)
 	}
 }

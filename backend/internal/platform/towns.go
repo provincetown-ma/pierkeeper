@@ -62,7 +62,8 @@ type TownParams struct {
 
 // SetTown links a municipality to its town on the map, or removes the link, and sets the
 // town's website. One town has at most one municipality. Audited: tenant.town or
-// tenant.town.remove.
+// tenant.town.remove. The detail names the previous town when the link removes or replaces
+// one (previousTownGeoid).
 func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p TownParams) (gen.Tenant, error) {
 	var geoid *string
 	if p.TownGeoid != nil {
@@ -94,6 +95,10 @@ func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p Town
 		}
 		action := "tenant.town.remove"
 		detail := map[string]any{"townGeoid": geoid}
+		// A removal, or a link that replaces another, records the town it leaves.
+		if t.TownGeoid != nil && (geoid == nil || *geoid != *t.TownGeoid) {
+			detail["previousTownGeoid"] = *t.TownGeoid
+		}
 		if geoid != nil {
 			town, err := q.GetTown(ctx, *geoid)
 			if errors.Is(err, pgx.ErrNoRows) {

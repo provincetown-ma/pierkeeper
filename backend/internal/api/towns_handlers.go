@@ -17,9 +17,11 @@ import (
 )
 
 // GET /towns: every New England town as GeoJSON, for the map of the region. The body is the
-// same for every visitor. It changes only at a deploy (internal/towns) or when the console
-// links a town, so the server builds it at most once a minute and keeps a gzip copy. The
-// body is about 1 MB of JSON.
+// same for every visitor. It is about 1 MB of JSON. Each process keeps the body and a gzip
+// copy for up to one minute. Each replica has its own cache. A browser keeps the body for up
+// to the max-age of the response. The console clears the cache on this process only, when it
+// links a town, sets a website, or changes the name or color of a municipality. Another
+// replica shows the change within one minute.
 
 // townsCache holds the last body of GET /towns and its gzip copy.
 type townsCache struct {
@@ -70,12 +72,29 @@ func (c *townsCache) clear() {
 	c.body, c.gz = nil, nil
 }
 
-// acceptsGzip reports whether the request's Accept-Encoding names gzip.
+// acceptsGzip reports whether the request's Accept-Encoding names gzip with a quality above
+// zero. "gzip;q=0" means the client refuses gzip.
 func acceptsGzip(r *http.Request) bool {
 	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
-		if name, _, _ := strings.Cut(part, ";"); strings.TrimSpace(name) == "gzip" {
-			return true
+		name, params, _ := strings.Cut(part, ";")
+		if !strings.EqualFold(strings.TrimSpace(name), "gzip") {
+			continue
 		}
+		return !zeroQuality(params)
+	}
+	return false
+}
+
+// zeroQuality reports whether the parameters of one Accept-Encoding entry hold q=0 (also
+// "q=0.0" or "q=0.000").
+func zeroQuality(params string) bool {
+	for _, p := range strings.Split(params, ";") {
+		k, v, ok := strings.Cut(strings.TrimSpace(p), "=")
+		if !ok || !strings.EqualFold(strings.TrimSpace(k), "q") {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		return strings.Trim(strings.TrimPrefix(v, "0."), "0") == "" && strings.HasPrefix(v, "0")
 	}
 	return false
 }
@@ -93,7 +112,8 @@ func (s *Server) handleTowns(w http.ResponseWriter, r *http.Request) {
 	}
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
-	h.Set("Cache-Control", "public, max-age=300")
+	// private: a session cookie can come with the response, so a shared cache must not keep it.
+	h.Set("Cache-Control", "private, max-age=300")
 	h.Add("Vary", "Accept-Encoding")
 	out := body
 	if acceptsGzip(r) {
@@ -156,7 +176,8 @@ func (s *Server) SetTenantTown(ctx context.Context, req SetTenantTownRequestObje
 	case err != nil:
 		return nil, err
 	}
-	// The map of the region shows the change at the next read, not a minute later.
+	// This process shows the change at the next read. Another replica shows it within one
+	// minute, and a browser within the max-age.
 	s.townsCache.clear()
 	detail, err := s.buildDetail(ctx, t)
 	if err != nil {

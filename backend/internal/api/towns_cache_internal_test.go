@@ -66,6 +66,12 @@ func TestAcceptsGzip(t *testing.T) {
 		"identity":             false,
 		"":                     false,
 		"x-gzip":               false,
+		"gzip;q=0":             false,
+		"gzip; q=0.000, br":    false,
+		"GZIP":                 true,
+		"gzip;q=0.5":           true,
+		"gzip;q=0.01":          true,
+		"br, gzip;q=1":         true,
 	} {
 		r := httptest.NewRequest("GET", "/api/v1/towns", nil)
 		r.Header.Set("Accept-Encoding", enc)
