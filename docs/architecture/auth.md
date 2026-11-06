@@ -38,6 +38,10 @@ Key mechanics (`backend/internal/auth`):
   `/verify-email` exist only at the root. A town's copy, such as `/provincetown/login`,
   redirects to `/login?next=/provincetown`. After sign-in, the root page goes to `next` with a
   full page load. `next` carries the town's path.
+  An account belongs to a town, so the root `/register` posts to the API of the town in `next`
+  (`/<slug>/api/v1/auth/register`). Without a town in `next`, the page shows no form and links
+  to the chooser at `/`. The other root calls (`request-password-reset`,
+  `resend-verification`, `verify-email`, `set-password`, `login`) are identity-wide.
 - **The chooser at the root:** `GET /auth/memberships` (the identity's navigable
   municipalities, each with its `slug`) and `GET /auth/known-municipalities` (the public
   directory for the empty state). The chooser shows plain links to `/<slug>`.

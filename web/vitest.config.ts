@@ -12,6 +12,7 @@ const ROOT_TESTS = [
   // The sign-in pages are only at the root (a town sends its visitor there with ?next=).
   "src/pages/Login.test.tsx",
   "src/pages/SetPassword.test.tsx",
+  "src/pages/Register.test.tsx",
 ];
 
 // A standalone vitest config does NOT inherit vite.config.ts's plugins, so the
