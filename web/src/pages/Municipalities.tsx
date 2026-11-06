@@ -4,7 +4,8 @@ import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { appHost } from "../lib/appBase";
 import { useFormErrors } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
@@ -24,7 +25,6 @@ export default function Municipalities() {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [primaryColor, setPrimaryColor] = useState("#0ea5e9");
-  const [hostname, setHostname] = useState("");
   const [loc, setLoc] = useState<LatLngZoom>(DEFAULT_LOCATION);
   const [busy, setBusy] = useState(false);
 
@@ -45,16 +45,14 @@ export default function Municipalities() {
     // async, so we collect into a local object, mirror into fe, and gate the call.
     const errs: Record<string, string> = {};
     const trimmedSlug = slug.trim();
-    const trimmedHost = hostname.trim();
     if (!name.trim()) errs.name = "Name is required.";
     if (!trimmedSlug) errs.slug = "Slug is required.";
     else if (!SLUG_RE.test(trimmedSlug)) errs.slug = "Use lowercase letters, numbers, and hyphens.";
-    if (trimmedHost && !/^[a-z0-9.-]+$/.test(trimmedHost)) errs.hostname = "Enter a valid hostname.";
 
     if (Object.keys(errs).length > 0) {
       for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
       flash.error("Please fix the highlighted fields.");
-      const order = ["name", "slug", "hostname"];
+      const order = ["name", "slug"];
       const firstKey = order.find((k) => k in errs);
       if (firstKey) {
         const el = document.getElementById(`muni-${firstKey}`);
@@ -72,7 +70,6 @@ export default function Municipalities() {
             name: name.trim(),
             slug: trimmedSlug,
             primaryColor,
-            ...(trimmedHost ? { hostname: trimmedHost } : {}),
             location: { centerLat: loc.centerLat, centerLng: loc.centerLng, zoom: loc.zoom },
           },
         }),
@@ -80,13 +77,21 @@ export default function Municipalities() {
         flash,
         success: "Municipality created.",
         errors: {
-          400: "Invalid slug or hostname. Slug must be lowercase letters, numbers, and hyphens.",
-          409: "That slug or hostname is already in use.",
+          409: "That slug is already in use.",
+        },
+        // A 400 names the field and says why (an invalid or reserved slug): show it inline.
+        onError: (status, body) => {
+          const field = status === 400 ? serverField(body) : undefined;
+          const message = serverMessage(body);
+          if (field === "slug" && message) {
+            fe.setFieldError("slug", message);
+            return true;
+          }
+          return false;
         },
         onSuccess: () => {
           setName("");
           setSlug("");
-          setHostname("");
           void load();
         },
       },
@@ -117,21 +122,13 @@ export default function Municipalities() {
           required
           value={slug}
           onChange={(e) => { fe.clearField("slug"); setSlug(e.target.value); }}
-          placeholder="ptown"
+          placeholder="provincetown"
           error={fe.errors.slug}
         />
         <label className="block mb-4">
           <span className="block text-sm font-medium text-slate-700 mb-1">Brand color</span>
           <input type="color" className="h-10 w-20 rounded-sm border border-slate-300" value={primaryColor} onChange={(e) => setPrimaryColor(e.target.value)} />
         </label>
-        <TextField
-          label="First hostname (optional)"
-          id="muni-hostname"
-          value={hostname}
-          onChange={(e) => { fe.clearField("hostname"); setHostname(e.target.value); }}
-          placeholder="provincetown.localhost"
-          error={fe.errors.hostname}
-        />
         <div className="col-span-2">
           <span className="block text-sm text-slate-600 mb-1">Harbor location — pan &amp; zoom so the pin sits over the harbor</span>
           <LocationPicker value={loc} onChange={setLoc} height={260} />
@@ -143,14 +140,20 @@ export default function Municipalities() {
 
       <ul className="divide-y rounded-xl border bg-white">
         {rows.map((m) => (
-          <RowLink key={m.id} to={`/admin/municipalities/${m.slug}`}>
+          <RowLink
+            key={m.id}
+            to={`/admin/municipalities/${m.slug}`}
+            actions={
+              <a href={`/${m.slug}`} className="text-xs text-slate-500 hover:underline">
+                {appHost()}/{m.slug}
+              </a>
+            }
+          >
             <div className="flex items-center gap-3">
               <span className="inline-block w-3 h-3 rounded-full shrink-0" style={{ background: m.primaryColor }} />
               <div>
                 <div className="font-medium text-slate-800">{m.name}</div>
-                <div className="text-xs text-slate-400">
-                  {m.slug} · {m.domains.length ? m.domains.join(", ") : "no domains yet"}
-                </div>
+                <div className="text-xs text-slate-400">{m.slug}</div>
               </div>
             </div>
           </RowLink>

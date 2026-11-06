@@ -23,3 +23,8 @@ export function apiUrl(path: string): string {
 export function absoluteUrl(appRelativePath: string): string {
   return window.location.origin + appRelativePath;
 }
+
+// The host a person types to reach the app, for display only (the console shows "host/slug").
+export function appHost(): string {
+  return window.location.host;
+}

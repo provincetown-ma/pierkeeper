@@ -3,6 +3,7 @@ import { http, HttpResponse } from "msw";
 import Municipalities from "./Municipalities";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import { appHost } from "../lib/appBase";
 
 // LocationPicker creates a real MapLibre map, which can't initialize WebGL under
 // jsdom (the map UI isn't under test here). Stub it with a placeholder; vi.mock is
@@ -18,7 +19,6 @@ const aMunicipality = {
   slug: "ptown",
   name: "Provincetown Harbor",
   primaryColor: "#0ea5e9",
-  domains: ["provincetown.localhost"],
   createdAt: "2026-01-01T00:00:00Z",
 };
 
@@ -36,10 +36,18 @@ describe("Municipalities", () => {
 
     // The POST returns a new tenant detail; re-stub the GET to include it so the
     // refreshed list reflects the create.
-    const created = { ...aMunicipality, id: "m2", slug: "gloucester", name: "Gloucester Harbor", domains: [] };
+    const created = { ...aMunicipality, id: "m2", slug: "gloucester", name: "Gloucester Harbor" };
     server.use(
       http.post("*/api/v1/admin/tenants", () => HttpResponse.json(created, { status: 200 })),
       http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality, created])),
+    );
+
+    let posted: Record<string, unknown> | null = null;
+    server.use(
+      http.post("*/api/v1/admin/tenants", async ({ request }) => {
+        posted = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(created, { status: 200 });
+      }),
     );
 
     await user.type(document.getElementById("muni-name") as HTMLInputElement, "Gloucester Harbor");
@@ -47,6 +55,9 @@ describe("Municipalities", () => {
     await user.click(screen.getByRole("button", { name: /create municipality/i }));
 
     expect(await screen.findByText("Municipality created.")).toBeInTheDocument();
+    expect(posted).not.toBeNull();
+    expect(posted).not.toHaveProperty("hostname");
+    expect(posted).toMatchObject({ name: "Gloucester Harbor", slug: "gloucester" });
     expect(await screen.findByText("Gloucester Harbor")).toBeInTheDocument();
   });
 
@@ -104,7 +115,44 @@ describe("Municipalities", () => {
     await user.click(screen.getByRole("button", { name: /create municipality/i }));
 
     expect(
-      await screen.findByText("That slug or hostname is already in use."),
+      await screen.findByText("That slug is already in use."),
     ).toBeInTheDocument();
+  });
+
+  it("shows the server's message as the slug error on a 400 with field slug", async () => {
+    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
+
+    const { user } = renderWithProviders(<Municipalities />, {
+      route: "/admin/municipalities",
+      path: "/admin/municipalities",
+      apex: true,
+    });
+
+    await screen.findByText("Provincetown Harbor");
+
+    server.use(
+      http.post("*/api/v1/admin/tenants", () =>
+        HttpResponse.json({ message: "That slug is reserved.", field: "slug" }, { status: 400 }),
+      ),
+    );
+
+    await user.type(document.getElementById("muni-name") as HTMLInputElement, "Admin Town");
+    await user.type(document.getElementById("muni-slug") as HTMLInputElement, "admin");
+    await user.click(screen.getByRole("button", { name: /create municipality/i }));
+
+    expect(await screen.findByText("That slug is reserved.")).toBeInTheDocument();
+  });
+
+  it("shows each town's address as a link to its path", async () => {
+    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
+
+    renderWithProviders(<Municipalities />, {
+      route: "/admin/municipalities",
+      path: "/admin/municipalities",
+      apex: true,
+    });
+
+    const link = await screen.findByRole("link", { name: `${appHost()}/ptown` });
+    expect(link).toHaveAttribute("href", "/ptown");
   });
 });
