@@ -11,13 +11,13 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 )
 
-// targetTenant resolves which tenant an admin operation applies to:
-//   - a tenant admin always operates on their own tenant;
-//   - a super-admin (apex) must name a tenant via slug.
-//
-// It also returns the base URL for the invite link: the request base for a tenant admin, and
-// the town's base URL for a super-admin, who calls from the root.
-// Returns ok=false when a super-admin omitted/!resolved the slug.
+// targetTenant finds the tenant for an admin operation.
+// A tenant admin always works on their own tenant.
+// A super-admin works from the root and gives the tenant's slug.
+// It also returns the base URL for the invite link.
+// For a tenant admin, this is the link base of the request.
+// For a super-admin, this is the base URL of the named town.
+// It returns ok=false when a super-admin gives no slug or an unknown slug.
 func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *string) (uuid.UUID, string, bool) {
 	if id.Role == auth.RoleAdmin {
 		return id.TenantID, baseFrom(ctx), true

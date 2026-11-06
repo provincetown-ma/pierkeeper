@@ -6,12 +6,13 @@ import (
 )
 
 // Middleware resolves the tenant once and stores it in context, with the request's host and
-// base URL (BaseFromContext). It never rejects a page
+// base URL (BaseFromContext). platformHost is the configured PLATFORM_HOST. Links that leave the
+// app use it (LinkBaseFromContext). When it is empty, the link base is the request base. It never rejects a page
 // request; downstream RequireTenant guards tenant-only routes. It writes one refusal itself:
 // an API call under an unknown town, `/<unknown>/api/...` (ErrNoSuchMunicipality), gets 404
 // JSON, so the API never falls through to the SPA's HTML. tenancy cannot import api (an
 // import cycle), so it writes the ErrorResponse shape by hand.
-func Middleware(r Resolver) func(http.Handler) http.Handler {
+func Middleware(r Resolver, platformHost string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			t, err := r.Resolve(req.Context(), req)
@@ -26,7 +27,8 @@ func Middleware(r Resolver) func(http.Handler) http.Handler {
 				return
 			}
 			// The request base carries the slug of the town, so it is computed after the resolve.
-			ctx := WithRequest(WithTenant(req.Context(), t), req.Host, requestBase(req, t))
+			base := requestBase(req, t)
+			ctx := WithRequest(WithTenant(req.Context(), t), req.Host, base, linkBaseFor(platformHost, base, t))
 			next.ServeHTTP(w, req.WithContext(ctx))
 		})
 	}

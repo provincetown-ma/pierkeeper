@@ -178,7 +178,7 @@ func TestHandlerHeadUsesTheTownBase(t *testing.T) {
 	req.Header.Set("X-Forwarded-Proto", "https")
 	// tenancy.Middleware stores the base. This test gives the handler the same context.
 	ctx := tenancy.WithTenant(req.Context(), &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"})
-	req = req.WithContext(tenancy.WithRequest(ctx, req.Host, "https://harbormaster.boats/provincetown"))
+	req = req.WithContext(tenancy.WithRequest(ctx, req.Host, "https://harbormaster.boats/provincetown", "https://harbormaster.boats/provincetown"))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	body := rec.Body.String()
@@ -196,7 +196,7 @@ func TestHandlerHeadUsesTheTownBase(t *testing.T) {
 func TestHandlerHeadUsesTheRootBase(t *testing.T) {
 	h := handler(fstest.MapFS{"index.html": {Data: []byte(sampleIndex)}}, "")
 	req := httptest.NewRequest("GET", "/login", nil)
-	req = req.WithContext(tenancy.WithRequest(req.Context(), "localhost:8080", "http://localhost:8080"))
+	req = req.WithContext(tenancy.WithRequest(req.Context(), "localhost:8080", "http://localhost:8080", "http://localhost:8080"))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	if !strings.Contains(rec.Body.String(), `content="http://localhost:8080/login"`) {

@@ -94,7 +94,7 @@ func TestLoginAttemptLimits(t *testing.T) {
 		for range 5 {
 			denied(f.svc, "recover@example.test", "wrong")
 		}
-		if err := f.svc.RequestSetPassword(ctx, "http://harbor.app", "recover@example.test"); err != nil {
+		if err := f.svc.RequestSetPassword(ctx, nil, "http://harbor.app", "recover@example.test"); err != nil {
 			t.Fatal(err)
 		}
 		token := tokenFromLink(f.mailer.Last().TextBody)

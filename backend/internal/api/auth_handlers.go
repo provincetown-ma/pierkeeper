@@ -142,7 +142,7 @@ func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) 
 
 func (s *Server) ResendVerification(ctx context.Context, req ResendVerificationRequestObject) (ResendVerificationResponseObject, error) {
 	if req.Body != nil {
-		if err := s.auth.ResendVerification(ctx, baseFrom(ctx), string(req.Body.Email)); err != nil {
+		if err := s.auth.ResendVerification(ctx, requestTenantID(ctx), baseFrom(ctx), string(req.Body.Email)); err != nil {
 			return nil, err
 		}
 	}
@@ -152,7 +152,7 @@ func (s *Server) ResendVerification(ctx context.Context, req ResendVerificationR
 func (s *Server) RequestPasswordReset(ctx context.Context, req RequestPasswordResetRequestObject) (RequestPasswordResetResponseObject, error) {
 	if req.Body != nil {
 		// Identity-wide reset: one link covers every municipality. Works at any host.
-		if err := s.auth.RequestSetPassword(ctx, baseFrom(ctx), string(req.Body.Email)); err != nil {
+		if err := s.auth.RequestSetPassword(ctx, requestTenantID(ctx), baseFrom(ctx), string(req.Body.Email)); err != nil {
 			return nil, err
 		}
 	}
@@ -179,4 +179,12 @@ func (s *Server) SetPassword(ctx context.Context, req SetPasswordRequestObject) 
 		s.recordClaimed(ctx, identityID)
 	}
 	return SetPassword204Response{}, nil
+}
+
+// requestTenantID is the id of the request's town, for the email brand. It is nil at the root.
+func requestTenantID(ctx context.Context) *uuid.UUID {
+	if t, ok := tenancy.FromContext(ctx); ok {
+		return &t.ID
+	}
+	return nil
 }

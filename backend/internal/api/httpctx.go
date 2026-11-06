@@ -13,6 +13,7 @@ import (
 // Only the test sign-in host check and the browser-error log use it. Links use baseFrom.
 func hostFrom(ctx context.Context) string { return tenancy.HostFromContext(ctx) }
 
-// baseFrom returns the base URL of the request.
+// baseFrom returns the base URL for links that leave the app (emails, Stripe return URLs).
 // It is "https://harbormaster.boats/provincetown" in a town and "https://harbormaster.boats" at the root.
-func baseFrom(ctx context.Context) string { return tenancy.BaseFromContext(ctx) }
+// It comes from the configured platform host, never from the request's Host header.
+func baseFrom(ctx context.Context) string { return tenancy.LinkBaseFromContext(ctx) }

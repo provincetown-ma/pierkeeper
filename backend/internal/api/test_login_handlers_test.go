@@ -34,7 +34,7 @@ type rootResolver struct{}
 func (rootResolver) Resolve(context.Context, *http.Request) (*tenancy.Tenant, error) { return nil, nil }
 
 // rootRequest runs next as a request at the root, with the host and base in its context.
-func rootRequest(next http.Handler) http.Handler { return tenancy.Middleware(rootResolver{})(next) }
+func rootRequest(next http.Handler) http.Handler { return tenancy.Middleware(rootResolver{}, "")(next) }
 
 // These HTTP tests use an in-memory session store and no application or database.
 func TestTestLoginReviewerGateHTTP(t *testing.T) {

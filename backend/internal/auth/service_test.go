@@ -12,6 +12,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/email"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
@@ -179,7 +180,7 @@ func TestClaimUnclaimedAccountThenLogin(t *testing.T) {
 		t.Fatal("unclaimed account must not log in")
 	}
 	// Request an identity-wide set-password link (host only drives branding), then set it.
-	if err := f.svc.RequestSetPassword(ctx, "http://harbor.app", "claim@x.test"); err != nil {
+	if err := f.svc.RequestSetPassword(ctx, nil, "http://harbor.app", "claim@x.test"); err != nil {
 		t.Fatal(err)
 	}
 	raw := tokenFromLink(f.mailer.Last().TextBody)
@@ -238,7 +239,7 @@ func TestDeactivatedAccountTokensRejected(t *testing.T) {
 	}
 	// No set-password token is issued for a deactivated identity.
 	before := f.mailer.Count()
-	if err := f.svc.RequestSetPassword(ctx, "http://harbor.app", "dead@x.test"); err != nil {
+	if err := f.svc.RequestSetPassword(ctx, nil, "http://harbor.app", "dead@x.test"); err != nil {
 		t.Fatal(err)
 	}
 	if f.mailer.Count() != before {
@@ -250,11 +251,12 @@ func TestPlatformAdminLoginAndClaim(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	// Bootstrapped super-admin identity has no password yet -> claim via the apex.
-	if err := f.svc.RequestSetPassword(ctx, "http://harbor.app", "ops@harbor.app"); err != nil {
+	if err := f.svc.RequestSetPassword(ctx, nil, "http://harbor.app", "ops@harbor.app"); err != nil {
 		t.Fatal(err)
 	}
 	// A root flow has no town: the link is at the root and the email has the default brand.
-	if body := f.mailer.Last().TextBody; !strings.Contains(body, "http://harbor.app/set-password?token=") || strings.Contains(body, "Provincetown") {
+	if body := f.mailer.Last().TextBody; !strings.Contains(body, "http://harbor.app/set-password?token=") ||
+		!strings.Contains(body, email.DefaultBrand.Name) || strings.Contains(body, "Provincetown") {
 		t.Fatalf("root set-password email: %s", body)
 	}
 	raw := tokenFromLink(f.mailer.Last().TextBody)

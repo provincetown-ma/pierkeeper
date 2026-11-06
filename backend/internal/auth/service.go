@@ -235,8 +235,9 @@ func (s *Service) GetOrCreateMembershipCreated(ctx context.Context, tenantID uui
 
 // RequestSetPassword emails an identity-wide set-password link (claim or reset). The link
 // covers every municipality (one credential). Enumeration-safe: returns nil whether or not the
-// identity exists; no token for a deactivated identity.
-func (s *Service) RequestSetPassword(ctx context.Context, base, email string) error {
+// identity exists; no token for a deactivated identity. tenantID is the town of the request,
+// for the email brand. It is nil at the root.
+func (s *Service) RequestSetPassword(ctx context.Context, tenantID *uuid.UUID, base, email string) error {
 	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // no-op, no enumeration
@@ -250,7 +251,7 @@ func (s *Service) RequestSetPassword(ctx context.Context, base, email string) er
 	if err != nil {
 		return err
 	}
-	s.email(ctx, nil, base, i.Email, kindSetPassword, raw)
+	s.email(ctx, tenantID, base, i.Email, kindSetPassword, raw)
 	return nil
 }
 
@@ -285,7 +286,8 @@ func (s *Service) ClaimLink(ctx context.Context, base, email, next string) (stri
 }
 
 // ResendVerification re-issues an identity-wide verification email (enumeration-safe).
-func (s *Service) ResendVerification(ctx context.Context, base, email string) error {
+// tenantID is the town of the request, for the email brand. It is nil at the root.
+func (s *Service) ResendVerification(ctx context.Context, tenantID *uuid.UUID, base, email string) error {
 	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -299,7 +301,7 @@ func (s *Service) ResendVerification(ctx context.Context, base, email string) er
 	if err != nil {
 		return err
 	}
-	s.email(ctx, nil, base, i.Email, kindVerify, raw)
+	s.email(ctx, tenantID, base, i.Email, kindVerify, raw)
 	return nil
 }
 

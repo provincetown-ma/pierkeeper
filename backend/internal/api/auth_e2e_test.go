@@ -22,6 +22,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/email"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
@@ -98,6 +99,13 @@ type env struct {
 
 func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
 	t.Helper()
+	return setupAPIOn(t, "", configure...)
+}
+
+// setupAPIOn is setupAPI with a configured PLATFORM_HOST. With "", the link base is the
+// request base.
+func setupAPIOn(t *testing.T, platformHost string, configure ...func(*api.Server)) *env {
+	t.Helper()
 	ctx := context.Background()
 	superDSN := testutil.RequirePostgis(t)
 	if err := db.RunMigrations(superDSN); err != nil {
@@ -157,7 +165,7 @@ func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
 		apply(server)
 	}
 	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
-	handler := api.NewRouter(server, resolver, sessions, store, nil, "", "")
+	handler := api.NewRouter(server, resolver, sessions, store, nil, "", platformHost)
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
@@ -647,4 +655,55 @@ func TestAuthChooser(t *testing.T) {
 			t.Fatalf("expected the slugs ptown and glou, got %+v", ks)
 		}
 	})
+}
+
+// An emailed link never trusts the request's Host header. A request on a forged host (a
+// development host, so the canonical-host redirect lets it through) still gets a link on the
+// configured platform host.
+func TestEmailedLinksIgnoreAForgedHost(t *testing.T) {
+	e := setupAPIOn(t, "harbor.app")
+	c := e.client(t, "")
+	c.base = "http://evil.localhost"
+	c.ensureCSRF()
+	if r := c.post("/api/v1/auth/request-password-reset", obj("email", "ops@harbor.app")); r.StatusCode != 204 {
+		t.Fatalf("reset: %d", r.StatusCode)
+	}
+	mails := e.mailer.to("ops@harbor.app")
+	if len(mails) == 0 {
+		t.Fatal("no reset email")
+	}
+	body := mails[len(mails)-1].TextBody
+	if !strings.Contains(body, "https://harbor.app/set-password?token=") || strings.Contains(body, "evil.localhost") {
+		t.Fatalf("the reset link must use the configured platform host: %s", body)
+	}
+}
+
+// A reset requested in a town carries the town's brand. At the root it has the default brand.
+func TestResetEmailBrandFollowsTheTown(t *testing.T) {
+	e := setupAPI(t)
+	reg := e.client(t, "ptown")
+	reg.ensureCSRF()
+	if r := reg.post("/api/v1/auth/register", obj("email", "brand@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	last := func() string {
+		mails := e.mailer.to("brand@ptown.test")
+		return mails[len(mails)-1].TextBody
+	}
+	town := e.client(t, "ptown")
+	town.ensureCSRF()
+	if r := town.post("/api/v1/auth/request-password-reset", obj("email", "brand@ptown.test")); r.StatusCode != 204 {
+		t.Fatalf("town reset: %d", r.StatusCode)
+	}
+	if body := last(); !strings.Contains(body, "Provincetown") || !strings.Contains(body, "http://harbor.app/ptown/set-password?token=") {
+		t.Fatalf("a town reset carries the town brand and base: %s", body)
+	}
+	root := e.client(t, "")
+	root.ensureCSRF()
+	if r := root.post("/api/v1/auth/request-password-reset", obj("email", "brand@ptown.test")); r.StatusCode != 204 {
+		t.Fatalf("root reset: %d", r.StatusCode)
+	}
+	if body := last(); strings.Contains(body, "Provincetown") || !strings.Contains(body, email.DefaultBrand.Name) {
+		t.Fatalf("a root reset carries the default brand: %s", body)
+	}
 }

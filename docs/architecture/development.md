@@ -52,12 +52,16 @@ DATABASE_URL=... make seed       # two demo tenants
 
 # Backend (connects as the non-superuser app role)
 APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable \
-  PLATFORM_HOST=harbor.app ALLOWED_ORIGINS=http://provincetown.localhost:5173 make dev-api
+  PLATFORM_HOST=localhost:5173 ALLOWED_ORIGINS=http://localhost:5173 make dev-api
 
 make dev-web                     # Vite proxies /api → :8080, preserving Host
 make generate                    # regenerate Go + TS from the OpenAPI spec
 make schema                      # rewrite backend/internal/db/schema.sql after a migration (needs PostGIS)
 ```
+
+> **Links in emails:** set `PLATFORM_HOST=localhost:5173` for local development. Every link
+> that leaves the app (emails, Stripe return URLs) uses `PLATFORM_HOST`, never the request's
+> Host header. With this value, the links open the Vite server, over plain http.
 
 > **Docker note:** if a local Docker daemon is unavailable, integration tests fall
 > back to an external PostgreSQL+PostGIS via `HARBOR_TEST_DATABASE_URL`

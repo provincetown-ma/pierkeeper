@@ -13,7 +13,7 @@ type errResolver struct{ err error }
 func (e errResolver) Resolve(context.Context, *http.Request) (*Tenant, error) { return nil, e.err }
 
 func TestMiddlewareAnswers404JSONForAnUnknownTownAPI(t *testing.T) {
-	h := Middleware(errResolver{ErrNoSuchMunicipality})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	h := Middleware(errResolver{ErrNoSuchMunicipality}, "")(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("the handler must not run")
 	}))
 	rec := httptest.NewRecorder()
@@ -30,7 +30,7 @@ func TestMiddlewareAnswers404JSONForAnUnknownTownAPI(t *testing.T) {
 }
 
 func TestMiddlewareKeeps502ForAnyOtherError(t *testing.T) {
-	h := Middleware(errResolver{errors.New("db down")})(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	h := Middleware(errResolver{errors.New("db down")}, "")(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/provincetown/api/v1/map", nil))
 	if rec.Code != http.StatusBadGateway {
