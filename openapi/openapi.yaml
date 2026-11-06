@@ -242,7 +242,7 @@ paths:
         properties are geoid, name and state, and website when the town has one. A town that a
         municipality links also has slug, municipality (the municipality's name) and color
         (its brand color). The server keeps the body in memory for one minute and sends
-        Cache-Control public, max-age=300. Hand-mounted (handleTowns; excluded from the
+        Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the
         generated Go server), so it can send the cached bytes gzip-compressed.
       responses:
         "200": { description: towns, content: { application/json: { schema: { $ref: "#/components/schemas/TownCollection" } } } }

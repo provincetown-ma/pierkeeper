@@ -339,7 +339,7 @@ export interface paths {
         };
         /**
          * Every New England town as GeoJSON, for the map of the region (public; the root and any town)
-         * @description A FeatureCollection of the simplified boundary (display_geom) of every town, from the Census county subdivisions (internal/towns). Each feature's id is the geoid. Its properties are geoid, name and state, and website when the town has one. A town that a municipality links also has slug, municipality (the municipality's name) and color (its brand color). The server keeps the body in memory for one minute and sends Cache-Control public, max-age=300. Hand-mounted (handleTowns; excluded from the generated Go server), so it can send the cached bytes gzip-compressed.
+         * @description A FeatureCollection of the simplified boundary (display_geom) of every town, from the Census county subdivisions (internal/towns). Each feature's id is the geoid. Its properties are geoid, name and state, and website when the town has one. A town that a municipality links also has slug, municipality (the municipality's name) and color (its brand color). The server keeps the body in memory for one minute and sends Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the generated Go server), so it can send the cached bytes gzip-compressed.
          */
         get: operations["listTowns"];
         put?: never;

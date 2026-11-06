@@ -91,7 +91,7 @@ Always give `--limit`. Without it, the command lists only 30 items, and the boar
 Read one issue: `gh issue view <n> --json body,labels,comments`.
 
 Move one issue to a column. Define the function once in the shell, then use it, for
-example `board_move 56 "in progress"`: It works in bash and zsh (zsh reserves the name
+example `board_move 56 "in progress"`. It works in bash and zsh (zsh reserves the name
 `status`, so the function does not use it).
 
 ```sh

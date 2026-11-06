@@ -120,4 +120,59 @@ describe("Municipality", () => {
       await screen.findByText("Enter the full address of the website, for example https://www.provincetown-ma.gov."),
     ).toBeInTheDocument();
   });
+
+  it("shows the server's message on a 409 and then marks the town as used", async () => {
+    let taken = false;
+    server.use(
+      http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+      http.get("*/api/v1/admin/towns", () =>
+        HttpResponse.json([taken ? { ...ptown, municipalitySlug: "other" } : ptown]),
+      ),
+      http.put("*/api/v1/admin/tenants/m1/town", () => {
+        taken = true;
+        return HttpResponse.json({ message: "That town is used by another municipality." }, { status: 409 });
+      }),
+    );
+    const { user } = renderWithProviders(<Municipality />, {
+      route: "/admin/municipalities/ptown",
+      path: "/admin/municipalities/:slug",
+      apex: true,
+    });
+    await user.type(await screen.findByLabelText("Town name"), "provincetown");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(await screen.findByRole("button", { name: "Link Provincetown, MA" }));
+    expect(await screen.findByText("That town is used by another municipality.")).toBeInTheDocument();
+    expect(await screen.findByText("Used by /other")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Link Provincetown, MA" })).not.toBeInTheDocument();
+  });
+
+  it("enables the Link button again after a network error", async () => {
+    server.use(
+      http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+      http.get("*/api/v1/admin/towns", () => HttpResponse.json([ptown])),
+      http.put("*/api/v1/admin/tenants/m1/town", () => HttpResponse.error()),
+    );
+    const { user } = renderWithProviders(<Municipality />, {
+      route: "/admin/municipalities/ptown",
+      path: "/admin/municipalities/:slug",
+      apex: true,
+    });
+    await user.type(await screen.findByLabelText("Town name"), "provincetown");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    const link = await screen.findByRole("button", { name: "Link Provincetown, MA" });
+    await user.click(link);
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Link Provincetown, MA" })).toBeEnabled());
+  });
+
+  it("does not count commas in the 2-letter check", async () => {
+    server.use(http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)));
+    const { user } = renderWithProviders(<Municipality />, {
+      route: "/admin/municipalities/ptown",
+      path: "/admin/municipalities/:slug",
+      apex: true,
+    });
+    await user.type(await screen.findByLabelText("Town name"), ", ,");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Type at least 2 letters of the town's name.")).toBeInTheDocument();
+  });
 });

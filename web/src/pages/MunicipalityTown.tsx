@@ -32,11 +32,10 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
   const savedWebsite = m.town?.website ?? "";
   const [website, setWebsite] = useState(savedWebsite);
 
-  async function search(e: FormEvent) {
-    e.preventDefault();
-    fe.clearField("townQuery");
-    const q = query.trim();
-    if (q.length < 2) {
+  /** Run the search. The server drops commas and repeated spaces, so the 2-letter check does too. */
+  async function runSearch() {
+    const q = query.replace(/,/g, " ").split(/\s+/).filter(Boolean).join(" ");
+    if ([...q].length < 2) {
       fe.setFieldError("townQuery", "Type at least 2 letters of the town's name.");
       return;
     }
@@ -44,21 +43,43 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
     if (res.response.ok) setResults(res.data ?? []);
   }
 
+  async function search(e: FormEvent) {
+    e.preventDefault();
+    fe.clearField("townQuery");
+    await runSearch();
+  }
+
   async function put(body: TownBody, success: string) {
     setBusy(true);
-    await apiCall(() => api.PUT("/admin/tenants/{id}/town", { params: { path: { id: m.id } }, body }), {
-      flash,
-      success,
-      onSuccess: (d) => {
-        if (d) onSaved(d);
-      },
-      onError: (_status, err) => {
-        if (serverField(err) !== "website") return false;
-        fe.setFieldError("townWebsite", serverMessage(err) ?? "Check the website.");
-        return true;
-      },
-    });
-    setBusy(false);
+    try {
+      let taken = false;
+      await apiCall(
+        () =>
+          api.PUT("/admin/tenants/{id}/town", {
+            params: { path: { id: m.id } },
+            body,
+          }),
+        {
+          flash,
+          success,
+          onSuccess: (d) => {
+            if (d) onSaved(d);
+          },
+          onError: (status, err) => {
+            if (status === 409) taken = true;
+            if (serverField(err) !== "website") return false;
+            fe.setFieldError("townWebsite", serverMessage(err) ?? "Check the website.");
+            return true;
+          },
+        },
+      );
+      // The town is taken: search again so the row shows "Used by …" and not a Link button.
+      if (taken && body.townGeoid) await runSearch();
+    } catch {
+      flash.error("Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   function saveWebsite(e: FormEvent) {
@@ -110,32 +131,36 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
         </Button>
       </form>
 
-      {results !== null &&
-        (results.length === 0 ? (
-          <p className="text-sm text-slate-400">No town has that name.</p>
-        ) : (
-          <ul className="divide-y border rounded-lg">
-            {results.map((t) => (
-              <li key={t.geoid} className="flex items-center justify-between px-3 py-2">
-                <span className="text-slate-800">{townLabel(t)}</span>
-                {m.town?.geoid === t.geoid ? (
-                  <span className="text-xs text-slate-400">Linked</span>
-                ) : t.municipalitySlug ? (
-                  <span className="text-xs text-slate-400">Used by /{t.municipalitySlug}</span>
-                ) : (
-                  <Button
-                    size="sm"
-                    aria-label={`Link ${townLabel(t)}`}
-                    disabled={busy}
-                    onClick={() => void put({ townGeoid: t.geoid }, `${townLabel(t)} is linked to this municipality.`)}
-                  >
-                    Link
-                  </Button>
-                )}
-              </li>
-            ))}
-          </ul>
-        ))}
+      <div aria-live="polite">
+        {results !== null &&
+          (results.length === 0 ? (
+            <p className="text-sm text-slate-400">No town has that name.</p>
+          ) : (
+            <ul className="divide-y border rounded-lg">
+              {results.map((t) => (
+                <li key={t.geoid} className="flex items-center justify-between px-3 py-2">
+                  <span className="text-slate-800">{townLabel(t)}</span>
+                  {m.town?.geoid === t.geoid ? (
+                    <span className="text-xs text-slate-400">Linked</span>
+                  ) : t.municipalitySlug ? (
+                    <span className="text-xs text-slate-400">Used by /{t.municipalitySlug}</span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      aria-label={`Link ${townLabel(t)}`}
+                      disabled={busy}
+                      onClick={() =>
+                        void put({ townGeoid: t.geoid }, `${townLabel(t)} is linked to this municipality.`)
+                      }
+                    >
+                      Link
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ))}
+      </div>
 
       {m.town && (
         <form onSubmit={saveWebsite} className="space-y-2">
