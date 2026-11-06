@@ -67,12 +67,12 @@ ln -sf "$PWD/harbor" /opt/homebrew/bin/harbor   # macOS/Homebrew
 make db-up
 export DATABASE_URL='postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable'
 make migrate
-make seed        # seeds provincetown.localhost and gloucester.localhost
+make seed        # seeds the towns provincetown and gloucester
 
 # 2. Backend API (connects as the non-superuser app role)
 export APP_DATABASE_URL='postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable'
-export PLATFORM_HOST='localhost'   # the apex; see "The apex host in dev" below
-export ALLOWED_ORIGINS='http://provincetown.localhost:5173,http://gloucester.localhost:5173'
+export PLATFORM_HOST='localhost:5173'   # the one host; emailed links use it
+export ALLOWED_ORIGINS='http://localhost:5173'
 make dev-api     # http://localhost:8080
 
 # 3. Web app
@@ -82,19 +82,21 @@ make dev-web      # http://localhost:5173
 
 Then open the two demo tenants — same code, different data and branding:
 
-- http://provincetown.localhost:5173 (blue)
-- http://gloucester.localhost:5173 (green)
+- http://localhost:5173/provincetown (blue)
+- http://localhost:5173/gloucester (green)
 
-`*.localhost` hostnames resolve to 127.0.0.1 automatically in modern browsers — no
-`/etc/hosts` edits needed.
+Each town is a path under the one host. The root, `http://localhost:5173`, has sign-in, the
+municipality chooser and the platform console. The Vite proxy forwards `/api` and
+`/<slug>/api` to the API.
 
 ## Accounts & auth
 
 - **One global identity per email.** A person signs in once with a single credential that
-  works at any host; at the apex they get a **municipality chooser** (a sole destination is
+  works in every town; at the root they get a **municipality chooser** (a sole destination is
   seamless), and their profile/vessels/insurance are visible to each municipality they use.
   `users` is a per-municipality **membership** linking a global `identities` row to a tenant
-  with a role (`admin`/`user`). Cross-host sign-in uses a one-time handoff token.
+  with a role (`admin`/`user`). One session covers the root and every town. Sign-in is at
+  the root; a town sends its visitor to `/login?next=/<slug>/...`.
 - **Insurance certificate reading** in the policy form needs `ANTHROPIC_API_KEY` (a service account key from the Claude Console). Without it the form has no picker.
 - **Email** (verification, claim, password reset) is sent via **Postmark** when
   `POSTMARK_API_TOKEN` is set. Otherwise delivery is disabled and logs omit message contents.
@@ -130,23 +132,21 @@ Then open the two demo tenants — same code, different data and branding:
   invoices, resend, void, or record offline payments from the console's Payments tab.
   On staging, test delivery uses the configured provider and approved recipients. Logs omit message contents.
 - **First super-admin** is a global identity flagged `is_platform_admin`, created directly
-  in the DB, then claims a password at the apex:
+  in the DB, then claims a password at the root:
   ```sql
   INSERT INTO identities (email, is_platform_admin, status)
   VALUES ('you@example.com', true, 'active');
   ```
-  Then open `<your apex>/reset`, request a link, and set a password through the approved recipient's inbox.
+  Then open `<your platform host>/reset`, request a link, and set a password through the approved recipient's inbox.
   A provider must be configured; logs omit the link. A super-admin then creates each
   municipality's first admin, who manages their own admins from the "Manage admins"
   page.
-- **The apex host in dev.** `harbor start` sets `PLATFORM_HOST` to `harbor.app`. That
-  is not an address on your machine, so a browser sends it to the internet instead of
-  to your server. Run `HARBOR_PLATFORM_HOST=localhost ./harbor start` and the apex is
-  `http://localhost:5173`. The `*.localhost` tenant hosts work either way.
+- **The platform host in dev.** `harbor start` sets `PLATFORM_HOST` to `localhost:5173`, so
+  emailed links open the Vite server over plain http. Set `HARBOR_PLATFORM_HOST` to change it.
 
 ## Harbor map
 
-The tenant root (e.g. `http://provincetown.localhost:5173`) is a full-bleed
+The town's root (e.g. `http://localhost:5173/provincetown`) is a full-bleed
 interactive map of the town's waters. It shows the harbor boundaries, the restricted
 areas, the mooring fields, and each mooring with its status and swing circle. A
 municipality can add a depth survey and sonar imagery as further layers. The map is
@@ -197,6 +197,10 @@ pnpm --filter web build                      # the web type-check and build
 Those three commands are the gate. Do not shorten the Go timeout: the `api` package
 alone runs more than ten minutes of container-backed end-to-end tests.
 
+The web tests run in two Vitest projects. The `town` project runs each page at
+`/provincetown/`. The `root` project runs at `/`. Add a test of a root page (sign-in, the
+chooser, the platform console) to `ROOT_TESTS` in `web/vitest.config.ts`.
+
 Integration tests run against real PostgreSQL+PostGIS via testcontainers (Docker
 required). If Docker is unavailable, point them at an external server:
 
@@ -215,7 +219,7 @@ After each deploy, smoke tests open the live site in a real browser:
 
 ```bash
 pnpm --filter @harbor/e2e exec playwright install chromium   # once
-SMOKE_TENANT_URL=https://provincetown.staging.harbormaster.boats pnpm --filter @harbor/e2e smoke
+SMOKE_TENANT_URL=https://staging.harbormaster.boats/provincetown SMOKE_APEX_URL=https://staging.harbormaster.boats pnpm --filter @harbor/e2e smoke
 ```
 
 `docs/process/git-and-release.md` ("Automated checks on every change") lists every check.

@@ -15,9 +15,13 @@
    ad-hoc stringly-typed SQL in handlers.
 3. **Every tenant-scoped table carries `tenant_id`** and has RLS enabled + forced.
    Treat any unscoped tenant access as a defect.
-4. **Tenant comes from the resolved domain only** — never from a client-supplied id,
-   header, or body. Resolved once in `tenancy.Middleware`, carried in request context.
-   Handlers read it via `tenancy.FromContext`; they MUST NOT read the `Host` header.
+4. **The tenant comes from the resolved URL path only.** Never from a client-supplied id,
+   header or body. `tenancy.PathResolver` reads the first path segment (`/<slug>/...`), finds
+   the tenant with that slug, and strips the segment. `tenancy.Middleware` runs it once and
+   puts the tenant in the request context. A segment in `tenancy.Reserved` (mirrored in
+   `web/src/tenant/reserved.ts`) is never a slug. Handlers read the tenant with
+   `tenancy.FromContext`. They MUST NOT read the `Host` header or the URL path. For a link,
+   use `tenancy.LinkBaseFromContext` (built from `PLATFORM_HOST`, never from the request).
 5. **Two-layer scoping.** App-layer queries run inside `db.Store.WithTenantTx`, which
    sets a transaction-local `app.current_tenant_id`; Postgres RLS is the backstop.
    The runtime DB role (`harbor_app`) is **non-superuser / NOBYPASSRLS** — never run

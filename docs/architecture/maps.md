@@ -288,7 +288,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   (a `SonarTileHasContent` EXISTS guard); apex/no-survey → 404/204. Tiles are memoized in the shared
   **`tileCache`** (key generalized to **`tenantID|layer|z|x|y`** so depth + sonar coexist), cleared
   per-tenant on sonar ingest/delete. `GET /map` `settings` carries **`hasSonarSurvey`** (bool; drives
-  the toggle). **Web:** `addSonarRaster` (`map/harborLayers.ts`) adds a MapLibre raster source `sonar-tiles` + layer
+  the toggle). **Web:** `addSonarRaster` (`map/harborLayers.ts`) adds a MapLibre raster source `sonar-tiles` (tile URL from
+  `apiUrl("/map/sonar-tiles/{z}/{x}/{y}.png")` in `lib/appBase.ts`) + layer
   `sonar-raster` at the **very bottom** (below `depth-raster` + all vectors, `raster-opacity 0.85`);
   a **"Sonar"** layer-toggle group (`layerToggles.ts`, present when `hasSonarSurvey`, persisted
   per-browser like the others, slate `fill` swatch — **off-able**, all-visible by default); the
@@ -377,7 +378,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings.
 - **Depth raster + survey layer toggles + legend (`map/harborLayers.ts`, `map/HarborMap.tsx`):** when
   `settings.hasDepthSurvey`, `renderHarborLayers` adds a MapLibre raster source `depth-tiles`
-  (pointing at `${origin}/api/v1/map/depth-tiles/{z}/{x}/{y}.png`, `tileSize:256`) +
+  (pointing at `apiUrl("/map/depth-tiles/{z}/{x}/{y}.png")`, `tileSize:256`; `lib/appBase.ts`
+  builds the absolute URL under the town's path, `/<slug>/api/v1/...`) +
   layer `depth-raster` (`raster-opacity:0.6`) inserted **below** the lowest vector overlay
   via `beforeId` (`addDepthRaster`) so harbor/restricted/mooring markers stay on top;
   guarded so it's added once. A **layer-toggle control** (`map/layerToggles.ts`,

@@ -20,11 +20,12 @@ func NewStore(pool *pgxpool.Pool) *Store { return &Store{pool: pool} }
 
 func (s *Store) Pool() *pgxpool.Pool { return s.pool }
 
-// Queries returns a non-tenant-scoped accessor (for tenants/tenant_domains lookups only).
+// Queries returns a non-tenant-scoped accessor (for the non-RLS tables only: tenants,
+// identities, platform_audit_log).
 func (s *Store) Queries() *gen.Queries { return gen.New(s.pool) }
 
 // WithTx runs fn inside a plain transaction with NO tenant scope set. Use it only for
-// non-tenant-scoped tables (tenants, tenant_domains, platform_audit_log); for anything
+// non-tenant-scoped tables (tenants, identities, platform_audit_log); for anything
 // RLS-protected use WithTenantTx so the tenant GUC is set.
 func (s *Store) WithTx(ctx context.Context, fn func(q *gen.Queries) error) error {
 	tx, err := s.pool.Begin(ctx)

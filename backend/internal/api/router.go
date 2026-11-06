@@ -18,8 +18,8 @@ import (
 
 // NewRouter wires the middleware chain and mounts the generated handlers.
 //
-// Middleware order matters: session load → tenant resolution → identity (binds the
-// session to the host) → CSRF. Handlers read tenant + identity from context only.
+// Middleware order matters: session load → tenant resolution → identity (adds the
+// membership for the request's town) → CSRF. Handlers read tenant + identity from context only.
 func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionManager, store *db.Store, allowedOrigins []string, envBanner, platformHost string) http.Handler {
 	// The wrapper parses path/query params then calls the strict handler.
 	//
@@ -75,7 +75,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 	r.Route("/api/v1", func(r chi.Router) {
 		r.Get("/health", si.GetHealth)
 
-		// Auth: open endpoints; realm (tenant vs platform) derived from the host.
+		// Auth: open endpoints; realm (town vs platform) comes from the resolved path: /<slug> or the root.
 		r.Get("/auth/csrf", si.GetCsrf)
 		r.Get("/auth/test-login", si.GetTestLogin)
 		r.With(server.limitTestLoginUnlock).Post("/auth/test-login/unlock", si.UnlockTestLogin)
@@ -94,7 +94,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Get("/auth/memberships", si.GetMemberships)
 		r.Get("/auth/known-municipalities", si.ListKnownMunicipalities)
 
-		// Postmark open/click/delivery webhook — resolved by provider MessageID, NOT tenant host,
+		// Postmark open/click/delivery webhook — resolved by provider MessageID, NOT by the town,
 		// so it sits outside the tenant-scoped groups. Secret-guarded; hand-mounted (not in spec).
 		r.Post("/webhooks/postmark", server.handlePostmarkWebhook)
 
@@ -341,7 +341,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/profile-fields", si.GetProfileSchema)
 			r.Put("/admin/profile-fields", si.SaveProfileSchema)
 
-			// Platform console: municipality lifecycle. Super-admin (apex) only —
+			// Platform console: municipality lifecycle. Super-admin only (the console runs at the root) —
 			// stricter than the surrounding RequireAdmin group.
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequireSuperAdmin)

@@ -80,7 +80,7 @@ paths:
   /auth/register:
     post:
       operationId: register
-      summary: Self-register a tenant user (tenant host only)
+      summary: Self-register a tenant user (in a town only)
       requestBody:
         required: true
         content:
@@ -93,7 +93,7 @@ paths:
   /auth/login:
     post:
       operationId: login
-      summary: Log in (tenant host = tenant user; apex = super-admin)
+      summary: Log in with the global credential (one session for the root and every town)
       requestBody:
         required: true
         content:
@@ -130,7 +130,7 @@ paths:
   /auth/test-login/users:
     get:
       operationId: listTestLoginUsers
-      summary: Eligible users at the current host; reviewer gate required
+      summary: Eligible users in the current town, or platform admins at the root; reviewer gate required
       responses:
         "200": { description: users, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TestLoginUser" } } } } }
         "403": { description: reviewer access required }
@@ -222,7 +222,7 @@ paths:
   /auth/memberships:
     get:
       operationId: getMemberships
-      summary: The authenticated identity's navigable municipality memberships (apex chooser)
+      summary: The authenticated identity's navigable municipality memberships (the chooser at the root)
       responses:
         "200": { description: memberships, content: { application/json: { schema: { $ref: "#/components/schemas/MembershipList" } } } }
         "401": { description: not authenticated }
@@ -2159,7 +2159,7 @@ paths:
         "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
-        "404": { description: no municipality (apex) }
+        "404": { description: no municipality (the root) }
   /admin/activity/counts:
     get:
       operationId: getActivityCounts
@@ -2176,7 +2176,7 @@ paths:
         "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: unauth }
         "403": { description: forbidden }
-        "404": { description: no municipality (apex) }
+        "404": { description: no municipality (the root) }
   /admin/messages/channels:
     get:
       operationId: listMessageChannels
@@ -2434,7 +2434,7 @@ paths:
         "200": { description: thread, content: { application/json: { schema: { $ref: "#/components/schemas/VesselThread" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "404": { description: not used at this municipality, or no municipality (apex) }
+        "404": { description: not used at this municipality, or no municipality (the root) }
     post:
       operationId: sendAdminVesselMessage
       summary: Send the owner a message about the vessel, with this municipality's photos (admin)
@@ -2453,7 +2453,7 @@ paths:
         "400": { description: empty, too long, or a photo that cannot be sent, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "404": { description: not used at this municipality, or no municipality (apex) }
+        "404": { description: not used at this municipality, or no municipality (the root) }
         "409": { description: the owner has no account here, or removed the vessel, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/vessels/{id}/messages/read:
     post:
@@ -2464,7 +2464,7 @@ paths:
         "204": { description: marked read }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "404": { description: not used at this municipality, or no municipality (apex) }
+        "404": { description: not used at this municipality, or no municipality (the root) }
   /admin/vessels/{id}/timeline:
     get:
       operationId: getAdminVesselTimeline
@@ -2474,7 +2474,7 @@ paths:
         "200": { description: timeline, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TimelineEntry" } } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "404": { description: not used at this municipality, or no municipality (apex) }
+        "404": { description: not used at this municipality, or no municipality (the root) }
   /me/inbox:
     get:
       operationId: listMyInbox
@@ -2493,7 +2493,7 @@ paths:
         "200": { description: conversations, content: { application/json: { schema: { $ref: "#/components/schemas/InboxPage" } } } }
         "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
-        "404": { description: no municipality (apex) }
+        "404": { description: no municipality (the root) }
   /me/inbox/count:
     get:
       operationId: getMyInboxCount
@@ -2501,7 +2501,7 @@ paths:
       responses:
         "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/InboxCount" } } } }
         "401": { description: not authenticated }
-        "404": { description: no municipality (apex) }
+        "404": { description: no municipality (the root) }
   /admin/inbox:
     get:
       operationId: listAdminInbox
@@ -2521,7 +2521,7 @@ paths:
         "400": { description: bad filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "404": { description: no municipality (apex) }
+        "404": { description: no municipality (the root) }
   /admin/inbox/count:
     get:
       operationId: getAdminInboxCount
@@ -2530,7 +2530,7 @@ paths:
         "200": { description: count, content: { application/json: { schema: { $ref: "#/components/schemas/InboxCount" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "404": { description: no municipality (apex) }
+        "404": { description: no municipality (the root) }
   /me/messages:
     get:
       operationId: listMyMessages
@@ -2554,7 +2554,7 @@ paths:
       responses:
         "200": { description: items, content: { application/json: { schema: { $ref: "#/components/schemas/ActionItems" } } } }
         "401": { description: not authenticated }
-        "404": { description: no municipality (apex) }
+        "404": { description: no municipality (the root) }
   /applications/{id}/read:
     post:
       operationId: markApplicationRead
@@ -3221,14 +3221,14 @@ components:
       type: object
       required: [id, email, role, realm, emailVerified, isPlatformAdmin, features]
       properties:
-        id: { type: string, format: uuid, description: "membership user-id at this host, else the global identity id" }
+        id: { type: string, format: uuid, description: "membership user-id in this town, else the global identity id" }
         email: { type: string }
-        role: { type: string, description: "admin | user | '' (role-less visitor at this host)" }
+        role: { type: string, description: "admin | user | '' (role-less visitor in this town)" }
         realm: { type: string, description: "tenant | platform (derived: tenant when a membership is resolved here)" }
         displayName: { type: string, nullable: true }
         emailVerified: { type: boolean }
         isPlatformAdmin: { type: boolean, description: "global super-admin capability" }
-        permissions: { type: array, items: { type: string }, description: "the permissions held at this host (a super-admin holds all), e.g. messages.send" }
+        permissions: { type: array, items: { type: string }, description: "the permissions held in this town (a super-admin holds all), e.g. messages.send" }
         adminNavigationOrder: { type: array, items: { type: string }, description: "Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections." }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full" }
         features: { $ref: "#/components/schemas/MeFeatures" }
@@ -3286,7 +3286,7 @@ components:
       properties:
         email: { type: string, format: email }
         displayName: { type: string }
-        tenantSlug: { type: string, description: "required when called by a super-admin at the apex" }
+        tenantSlug: { type: string, description: "required when called by a super-admin at the root" }
     MapSettings:
       type: object
       required: [defaultZoom, defaultReservedRadiusM, ownershipVisibility, mooringSwingAllowanceM, depthSafetyMarginM, depthUnit, hasDepthSurvey, hasSonarSurvey]

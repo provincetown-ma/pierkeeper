@@ -87,7 +87,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Self-register a tenant user (tenant host only) */
+        /** Self-register a tenant user (in a town only) */
         post: operations["register"];
         delete?: never;
         options?: never;
@@ -104,7 +104,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Log in (tenant host = tenant user; apex = super-admin) */
+        /** Log in with the global credential (one session for the root and every town) */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -153,7 +153,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Eligible users at the current host; reviewer gate required */
+        /** Eligible users in the current town, or platform admins at the root; reviewer gate required */
         get: operations["listTestLoginUsers"];
         put?: never;
         post?: never;
@@ -303,7 +303,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The authenticated identity's navigable municipality memberships (apex chooser) */
+        /** The authenticated identity's navigable municipality memberships (the chooser at the root) */
         get: operations["getMemberships"];
         put?: never;
         post?: never;
@@ -3707,11 +3707,11 @@ export interface components {
         Me: {
             /**
              * Format: uuid
-             * @description membership user-id at this host, else the global identity id
+             * @description membership user-id in this town, else the global identity id
              */
             id: string;
             email: string;
-            /** @description admin | user | '' (role-less visitor at this host) */
+            /** @description admin | user | '' (role-less visitor in this town) */
             role: string;
             /** @description tenant | platform (derived: tenant when a membership is resolved here) */
             realm: string;
@@ -3719,7 +3719,7 @@ export interface components {
             emailVerified: boolean;
             /** @description global super-admin capability */
             isPlatformAdmin: boolean;
-            /** @description the permissions held at this host (a super-admin holds all), e.g. messages.send */
+            /** @description the permissions held in this town (a super-admin holds all), e.g. messages.send */
             permissions?: string[];
             /** @description Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections. */
             adminNavigationOrder?: string[];
@@ -3775,7 +3775,7 @@ export interface components {
             /** Format: email */
             email: string;
             displayName?: string;
-            /** @description required when called by a super-admin at the apex */
+            /** @description required when called by a super-admin at the root */
             tenantSlug?: string;
         };
         MapSettings: {
@@ -14400,7 +14400,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no municipality (apex) */
+            /** @description no municipality (the root) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -14457,7 +14457,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no municipality (apex) */
+            /** @description no municipality (the root) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15691,7 +15691,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no municipality (apex) */
+            /** @description no municipality (the root) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15725,7 +15725,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no municipality (apex) */
+            /** @description no municipality (the root) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15786,7 +15786,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no municipality (apex) */
+            /** @description no municipality (the root) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15827,7 +15827,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no municipality (apex) */
+            /** @description no municipality (the root) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -15922,7 +15922,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description no municipality (apex) */
+            /** @description no municipality (the root) */
             404: {
                 headers: {
                     [name: string]: unknown;

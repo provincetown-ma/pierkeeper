@@ -6,10 +6,9 @@ same text. Edit this file, never `CLAUDE.md`.
 
 Multi-tenant SaaS platform for municipal harbor management. The first module is
 **moorings**; tenancy, users, billing, and admin are reusable platform
-infrastructure. Each tenant is a municipality served on its own hostname — today a
-subdomain of the apex, such as `provincetown.harbormaster.boats`. The shared apex is
-`harbormaster.boats`. A hostname is data (a `tenant_domains` row), so a municipality
-can also use a domain of its own.
+infrastructure. All municipalities share one host, `harbormaster.boats`. Each tenant is a
+municipality served under a path of that host, such as `harbormaster.boats/provincetown`.
+The root of the host is the platform: sign-in, the municipality chooser and the console.
 
 This file holds the rules for every change. The detail is in `docs/`: "Where everything
 else is", at the end of this file, lists each file. Keep this file short: some tools read
@@ -49,7 +48,7 @@ Read `docs/design-system/README.md` before you change UI. Update it in the same 
 - `backend/queries/` and `backend/migrations/`: SQL queries and schema changes.
 
 Keep API contracts synchronized with generated Go and TypeScript code. Use sqlc for database queries.
-Resolve municipalities from the domain. Keep tenant queries inside `WithTenantTx` and preserve row-level security.
+Resolve municipalities from the first path segment. Keep tenant queries inside `WithTenantTx` and preserve row-level security.
 Use shared controls and helpers. The server controls authorization, spatial validation, and money.
 No web-specific UI goes in `packages/core`.
 Write short, direct sentences, as specified in "How to write" below.
@@ -279,8 +278,8 @@ The full text of each convention, with its reasons and examples, is in
    differs from that file, or when an older migration never ran.
 3. **Every tenant-scoped table carries `tenant_id`** and has RLS enabled and forced. Treat
    any unscoped tenant access as a defect.
-4. **Tenant comes from the resolved domain only.** Never from a client id, header or body.
-   Handlers use `tenancy.FromContext`; they MUST NOT read the `Host` header.
+4. **The tenant comes from the resolved URL path only.** Never from a client id, header or
+   body. Handlers use `tenancy.FromContext`; they MUST NOT read the `Host` header or the URL path.
 5. **Two-layer scoping.** Queries run inside `db.Store.WithTenantTx`; Postgres RLS is the
    backstop. The app role `harbor_app` is never a superuser and never has BYPASSRLS, or RLS
    is silently bypassed.

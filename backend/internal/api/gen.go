@@ -3811,7 +3811,7 @@ type CreateAdminRequest struct {
 	DisplayName *string             `json:"displayName,omitempty"`
 	Email       openapi_types.Email `json:"email"`
 
-	// TenantSlug required when called by a super-admin at the apex
+	// TenantSlug required when called by a super-admin at the root
 	TenantSlug *string `json:"tenantSlug,omitempty"`
 }
 
@@ -4825,13 +4825,13 @@ type Me struct {
 	EmailVerified        bool       `json:"emailVerified"`
 	Features             MeFeatures `json:"features"`
 
-	// Id membership user-id at this host, else the global identity id
+	// Id membership user-id in this town, else the global identity id
 	Id openapi_types.UUID `json:"id"`
 
 	// IsPlatformAdmin global super-admin capability
 	IsPlatformAdmin bool `json:"isPlatformAdmin"`
 
-	// Permissions the permissions held at this host (a super-admin holds all), e.g. messages.send
+	// Permissions the permissions held in this town (a super-admin holds all), e.g. messages.send
 	Permissions *[]string `json:"permissions,omitempty"`
 
 	// PhotoUpdatedAt when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full
@@ -4840,7 +4840,7 @@ type Me struct {
 	// Realm tenant | platform (derived: tenant when a membership is resolved here)
 	Realm string `json:"realm"`
 
-	// Role admin | user | '' (role-less visitor at this host)
+	// Role admin | user | '' (role-less visitor in this town)
 	Role string `json:"role"`
 }
 
@@ -7704,7 +7704,7 @@ type ServerInterface interface {
 	// ListKnownMunicipalities Public directory of municipalities (root chooser empty state)
 	// (GET /auth/known-municipalities)
 	ListKnownMunicipalities(w http.ResponseWriter, r *http.Request)
-	// Login Log in (tenant host = tenant user; apex = super-admin)
+	// Login Log in with the global credential (one session for the root and every town)
 	// (POST /auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
 	// Logout Destroy the current session
@@ -7713,10 +7713,10 @@ type ServerInterface interface {
 	// GetMe The current authenticated principal
 	// (GET /auth/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
-	// GetMemberships The authenticated identity's navigable municipality memberships (apex chooser)
+	// GetMemberships The authenticated identity's navigable municipality memberships (the chooser at the root)
 	// (GET /auth/memberships)
 	GetMemberships(w http.ResponseWriter, r *http.Request)
-	// Register Self-register a tenant user (tenant host only)
+	// Register Self-register a tenant user (in a town only)
 	// (POST /auth/register)
 	Register(w http.ResponseWriter, r *http.Request)
 
@@ -7737,7 +7737,7 @@ type ServerInterface interface {
 	// UnlockTestLogin Unlock the test-user picker with the deployment reviewer access code
 	// (POST /auth/test-login/unlock)
 	UnlockTestLogin(w http.ResponseWriter, r *http.Request)
-	// ListTestLoginUsers Eligible users at the current host; reviewer gate required
+	// ListTestLoginUsers Eligible users in the current town, or platform admins at the root; reviewer gate required
 	// (GET /auth/test-login/users)
 	ListTestLoginUsers(w http.ResponseWriter, r *http.Request)
 
@@ -9032,7 +9032,7 @@ func (_ Unimplemented) ListKnownMunicipalities(w http.ResponseWriter, r *http.Re
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Login Log in (tenant host = tenant user; apex = super-admin)
+// Login Log in with the global credential (one session for the root and every town)
 // (POST /auth/login)
 func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -9050,13 +9050,13 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMemberships The authenticated identity's navigable municipality memberships (apex chooser)
+// GetMemberships The authenticated identity's navigable municipality memberships (the chooser at the root)
 // (GET /auth/memberships)
 func (_ Unimplemented) GetMemberships(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Register Self-register a tenant user (tenant host only)
+// Register Self-register a tenant user (in a town only)
 // (POST /auth/register)
 func (_ Unimplemented) Register(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -9096,7 +9096,7 @@ func (_ Unimplemented) UnlockTestLogin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListTestLoginUsers Eligible users at the current host; reviewer gate required
+// ListTestLoginUsers Eligible users in the current town, or platform admins at the root; reviewer gate required
 // (GET /auth/test-login/users)
 func (_ Unimplemented) ListTestLoginUsers(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -28595,7 +28595,7 @@ type StrictServerInterface interface {
 	// ListKnownMunicipalities Public directory of municipalities (root chooser empty state)
 	// (GET /auth/known-municipalities)
 	ListKnownMunicipalities(ctx context.Context, request ListKnownMunicipalitiesRequestObject) (ListKnownMunicipalitiesResponseObject, error)
-	// Login Log in (tenant host = tenant user; apex = super-admin)
+	// Login Log in with the global credential (one session for the root and every town)
 	// (POST /auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
 	// Logout Destroy the current session
@@ -28604,10 +28604,10 @@ type StrictServerInterface interface {
 	// GetMe The current authenticated principal
 	// (GET /auth/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
-	// GetMemberships The authenticated identity's navigable municipality memberships (apex chooser)
+	// GetMemberships The authenticated identity's navigable municipality memberships (the chooser at the root)
 	// (GET /auth/memberships)
 	GetMemberships(ctx context.Context, request GetMembershipsRequestObject) (GetMembershipsResponseObject, error)
-	// Register Self-register a tenant user (tenant host only)
+	// Register Self-register a tenant user (in a town only)
 	// (POST /auth/register)
 	Register(ctx context.Context, request RegisterRequestObject) (RegisterResponseObject, error)
 
@@ -28628,7 +28628,7 @@ type StrictServerInterface interface {
 	// UnlockTestLogin Unlock the test-user picker with the deployment reviewer access code
 	// (POST /auth/test-login/unlock)
 	UnlockTestLogin(ctx context.Context, request UnlockTestLoginRequestObject) (UnlockTestLoginResponseObject, error)
-	// ListTestLoginUsers Eligible users at the current host; reviewer gate required
+	// ListTestLoginUsers Eligible users in the current town, or platform admins at the root; reviewer gate required
 	// (GET /auth/test-login/users)
 	ListTestLoginUsers(ctx context.Context, request ListTestLoginUsersRequestObject) (ListTestLoginUsersResponseObject, error)
 

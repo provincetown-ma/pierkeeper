@@ -19,12 +19,16 @@ menus in `web/src/nav/navLinks.ts`.
    owners are computed, not kept as status fields.
 4. **Every Happening has a recorded-at time** set by the system, plus additional dates its type needs.
 
-## 2. Hosts and areas
+## 2. Paths and areas
 
-- **Hosts.** The apex (`harbormaster.boats`) is the marketing page and the platform console.
-  Each municipality has its own host (`provincetown.harbormaster.boats`). The hostname alone
-  decides the municipality.
-- **Areas.** On a municipality host, `/admin/*` is the **admin area** (the harbormaster acts for
+- **One host, towns by path.** All municipalities share one host (`harbormaster.boats`).
+  The root is the marketing page, sign-in, the municipality chooser and the platform console.
+  Each municipality is a path under it (`harbormaster.boats/provincetown`). The first path
+  segment alone decides the municipality.
+- **Links between the root and a town.** The chooser shows a plain link to each town
+  (`/<slug>`). The platform console shows each town's **Address** line,
+  `<host>/<slug>`, as a link to the town.
+- **Areas.** In a municipality, `/<slug>/admin/*` is the **admin area** (the harbormaster acts for
   the municipality). Every other path is the **resident area** (a person acts for themselves).
   The URL decides the area, never who the viewer is.
 - **Doors.** "Manage harbor" goes from the resident area to the admin area; "← Exit admin" goes

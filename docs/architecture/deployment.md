@@ -26,7 +26,7 @@ nothing.
    `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`. `STRIPE_PUBLISHABLE_KEY` is not secret.
 2. **Audit before you rotate** (read-only): the deployment list (who triggered each), the
    `web` deploy logs (`logRefusals` lines), the database (`pg_roles`, `identities WHERE
-   is_platform_admin`, new identities, `tenant_domains`, `platform_audit_log`,
+   is_platform_admin`, new identities, new `tenants` rows, `platform_audit_log`,
    `admin_audit_log`, `pg_stat_activity`, `pg_extension`, SECURITY DEFINER functions). The
    databases have NO public port (staging's proxy was removed on 2026-10-25); read them with
    `railway ssh --service harbor-db --environment <env> -- psql -h /var/run/postgresql -U
@@ -86,33 +86,22 @@ The per-slice validation items live in **`docs/prod-launch-checklist.md`** — e
 slice adds its checklist entries there in the same change (convention #12 applies).
 
 - **No production data, ever.** The staging DB was migrated from scratch and seeded only
-  with `backend/seed/prod_ptown.sql` (ptown demo tenant) + a staging-only admin
+  with `backend/seed/prod_ptown.sql` (the Provincetown demo tenant, slug `provincetown`) + a staging-only admin
   identity. Prod identities/credentials don't exist there, so no real user can log into
   staging with their production password (fresh accounts only).
-- **Hosts (restructured 2026-09-28 to MIRROR production exactly):** apex/`PLATFORM_HOST` =
-  **`staging.harbormaster.boats`**; tenants are its first-level subdomains, e.g.
-  **`provincetown.staging.harbormaster.boats`**. Both are custom domains on the staging
-  service (`staging.harbormaster.boats` + the wildcard `*.staging.harbormaster.boats`),
-  the same shape as production's `harbormaster.boats` + `*.harbormaster.boats`.
-  **Keep the municipality label identical to production and change only the parent**, so
-  every per-environment difference is one substitution (`harbormaster.boats` ↔
-  `staging.harbormaster.boats`) and the two configurations can be compared by eye. The
-  wildcard means **adding a municipality to staging needs no DNS work** — insert a
-  `tenant_domains` row and it serves, exactly as in production.
-  **Why this replaced `provincetown-staging.harbormaster.boats`:** that host is a
-  first-level subdomain of `harbormaster.boats`, so it sits INSIDE production's
-  `*.harbormaster.boats` wildcard and reaches staging only because an exact-match custom
-  domain beats a wildcard — delete the custom domain and the host silently resolves to
-  PRODUCTION. Under the new scheme every tenant host is two levels deep, where production's
-  wildcard can never match it. (`staging.harbormaster.boats` itself still relies on
-  exact-match winning; only a separate registrable domain would remove that, which is not
-  worth another domain, certificate and email sender domain.) The old tenant host + the
-  Railway-generated domain still resolve during the transition; the old host's
-  `tenant_domains` row is retained but **not primary**.
+- **Hosts (one host, towns by path, since 2026-11-05):** `PLATFORM_HOST` =
+  **`staging.harbormaster.boats`**, and each town is a path under it, e.g.
+  **`staging.harbormaster.boats/provincetown`**. Production has the same shape:
+  `harbormaster.boats/provincetown`. Each environment has ONE custom domain on its web
+  service and no wildcard domain. Adding a municipality needs no DNS work and no Railway
+  change: create it in the platform console and it serves at `/<slug>`.
+  **Keep the slug identical to production and change only the host**, so every
+  per-environment difference is one substitution (`harbormaster.boats` ↔
+  `staging.harbormaster.boats`).
   **There is NO staging-specific code, and none is needed** — the only environment branch
   in the whole codebase is `Config.IsProduction()`, which picks the URL scheme and the
-  session-cookie `Secure` flag. Tenancy resolves a host by looking it up in
-  `tenant_domains`, so hostnames are DATA. Keep it that way: when something must differ per
+  session-cookie `Secure` flag. Tenancy resolves a town from the first path segment of the
+  URL, so towns are DATA (`tenants.slug`). Keep it that way: when something must differ per
   deployment, make it a config VALUE (`EMAIL_ALLOWLIST` is the model — a general capability
   that is simply empty in production), never a branch on the environment's name.
 - **Stripe = TEST MODE:** `STRIPE_SECRET_KEY` is a sandbox restricted key `rk_test_…` with
@@ -232,8 +221,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   **`ENVIRONMENT_BANNER`** (names this deployment in a red bar on every page; EMPTY in
   production. The server injects it as the first element in `<body>` (`webui.injectBanner`), a
   normal block that pushes the app down, and sets `--env-banner-h`, which `AppLayout` subtracts
-  from the screen height), **`CANONICAL_HOST_ALIASES`** (hosts redirected to `PLATFORM_HOST`; empty ⇒
-  none), **`ALERT_EMAILS`** (comma-separated addresses that get the production alerts, see
+  from the screen height), **`ALERT_EMAILS`** (comma-separated addresses that get the production alerts, see
   "Error reporting + observability"; empty ⇒ the alerts are logged only, never emailed. On
   staging the `EMAIL_ALLOWLIST` still bounds it, so list only allowed addresses there). The
   alert subject names the deployment from `RAILWAY_ENVIRONMENT_NAME` (Railway sets it), else
@@ -248,46 +236,34 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `web` instance. A staged upload only needs to outlive the seconds-to-minutes between the HTTP
   upload and the worker draining it. See "Async raster ingest" under Geospatial. (Verified against
   the live bucket via a Put/Get/Delete round-trip with `railway run`.)
-- **Tenancy on the Railway domain:** tenancy is resolved purely by `Host`, so one domain
-  is either the apex or one tenant — not both. **`PLATFORM_HOST` is the apex
-  `harbormaster.boats`** (super-admin console / marketing) — the BARE domain, because
-  tenants are its subdomains (`provincetown.harbormaster.boats`), and because the Postmark
-  webhook and `EMAIL_FROM` both use it. Production ran with `www.harbormaster.boats` here
-  until 2026-09-28; it was corrected rather than documented, since `www` as the apex makes
-  it a sibling of the municipalities rather than their parent.
-  **`PLATFORM_HOST` is used in exactly ONE place** — `tenancy.NewHostResolver` — where the
-  matching host short-circuits to platform context WITHOUT a database lookup. It generates
-  no links and appears in no email, so changing it is contained. A host that is neither
-  `PLATFORM_HOST` nor a `tenant_domains` row falls through to the lookup, finds nothing, and
-  also resolves to no tenant — the same outcome, one wasted query.
-  **`CANONICAL_HOST_ALIASES`** (comma-separated, empty ⇒ nothing redirects) names hosts
-  redirected to `PLATFORM_HOST` — **301 for GET/HEAD, 308 for anything else** — via
-  `redirectToCanonicalHost` mounted FIRST in the chain, ahead of CORS and tenancy, so an
-  alias never gets far enough to mint a session the canonical host cannot see. Production
-  sets `www.harbormaster.boats`. Two hosts serving one apex means two cookie jars — session
-  cookies are host-scoped, so signing in on one signs you out on the other. The split status
-  code is deliberate: 301 is the cacheable canonical signal browsers and search engines want,
-  but it permits a client to rewrite a POST as a GET and drop the body, so anything that is
-  not GET/HEAD gets a method-preserving 308. Nothing should POST to an alias (the Postmark
-  and Stripe webhooks are configured on the canonical host), but a redirect that can silently
-  discard a webhook body is not worth the risk. An alias equal to the canonical host is
-  dropped rather than looping. (The unrouted `web-production-*.up.railway.app` entry was
-  dropped from `ALLOWED_ORIGINS` at the same time — it returns the edge 404 on every path.) A municipality's map needs its *own*
-  hostname — host-based tenancy needs ≥2 hostnames — so each tenant is a custom subdomain
-  (DNS → Railway + a `tenant_domains` row): e.g. `provincetown.harbormaster.boats`. Gloucester
-  (`gloucester.harbormaster.boats`) is reserved but **not yet set up** in prod.
-- **Verifying a deploy (live URLs):** check the **custom domains**, never the Railway-generated
-  host. The Railway-generated `web-production-*.up.railway.app` name is **not routed** and returns
-  the edge JSON `{"code":404,"message":"Application not found"}` on every path — that is NOT a
-  failed deploy. Use: `curl https://harbormaster.boats/api/v1/health` → 200; tenant-scoped
-  endpoints (e.g. `apply/permit-types/by-slug/…`) return 200/401 on a **tenant** host
-  (`provincetown.harbormaster.boats`) and 404 on the apex (no tenant). Pushing `master` deploys
+- **One host and the redirect (since 2026-11-05):** **`PLATFORM_HOST` is the one host,
+  `harbormaster.boats`** in production. The root is the platform (sign-in, the chooser, the
+  console, the marketing page). Each town is `/<slug>` under it. The Postmark webhook and
+  `EMAIL_FROM` use the same domain. `PLATFORM_HOST` has three uses:
+  - **The redirect.** `redirectToPlatformHost` (`api/canonical_host.go`) runs FIRST in the
+    chain, ahead of CORS and tenancy. Every other host redirects to `PLATFORM_HOST` with the
+    same path and query: **301 for GET/HEAD, 308 for other methods**. The server logs each
+    non-GET redirect, because a webhook on an old host does not follow redirects. Exempt:
+    the development hosts (`localhost`, `*.localhost`, `127.0.0.1`, `*.railway.internal`) and
+    `/api/v1/health`, which Railway calls with its own Host. The old town subdomains and
+    `www.harbormaster.boats` redirect while their DNS records still point at the service.
+  - **The link base.** Emailed links, Stripe return URLs and invites use
+    `tenancy.BaseURL(PLATFORM_HOST, slug)`, never the request's Host.
+  - **The test sign-in.** Only the root of `PLATFORM_HOST` lists platform admins.
+  Gloucester (`harbormaster.boats/gloucester`) is reserved but **not yet set up** in prod.
+- **Verifying a deploy (live URLs):** check the **custom domain**, never the Railway-generated
+  host. On staging and production, the Railway-generated `*.up.railway.app` host redirects to
+  the custom domain on every path except `/api/v1/health`. Do not test on it. Use:
+  `curl https://harbormaster.boats/api/v1/health` → 200; tenant-scoped endpoints (e.g.
+  `apply/permit-types/by-slug/…`) return 200/401 under a **town**
+  (`https://harbormaster.boats/provincetown/api/v1/...`) and 404 at the root (no tenant). Pushing `master` deploys
   cleanly with no manual step. The **`use-railway`** agent skill (installed) can query real
   deploy status/logs/domains directly (needs `railway login`).
 - **First super-admin + first municipality are created via SQL** (no tenant-CRUD console
   yet): `INSERT INTO identities (email,is_platform_admin,status) VALUES (...,true,'active')`, then
-  `INSERT INTO tenants(...)` + a `tenant_domains` row for the tenant's host; the super-admin
-  sets a password via `<apex>/reset` (link logged to Railway logs when Postmark is unset).
+  `INSERT INTO tenants(...)` (the slug is the town's path); the super-admin
+  sets a password via `<platform host>/reset` (link logged to Railway logs when Postmark is unset).
+  The platform console now does this without SQL (`platform-console.md`).
 - **Single service:** only `web` + `harbor-db` exist. Railway's monorepo auto-detection
   also spawned a `@harbor/core` Railpack service (always failed); it was deleted — `web`
   (Dockerfile) is the only app service.
@@ -313,6 +289,29 @@ slice adds its checklist entries there in the same change (convention #12 applie
   and extra extensions are allowed. A difference stops the deploy and names each fact. A
   migration without its `make schema` update fails every database test, and so
   `scripts/check.sh`. Live staging matched the first file (1,423 facts) on November 2, 2026.
+
+### Release steps for one host, towns by path (issue #263)
+
+List these steps in the promotion pull request. Do them in this order.
+
+0. Before the promotion, save the production hostnames. Run
+   `SELECT tenant_id, hostname, is_primary FROM tenant_domains;` and keep the output with the
+   pull request. Migration 0106 drops that table.
+   - **Rollback note.** The down migration of 0106 recreates `tenant_domains` empty. A rollback
+     to the previous image also needs the down migration and a re-insert of the saved rows.
+     If you do not re-insert them, every town request fails.
+   - After 0106 commits, the old instance cannot resolve hosts until the new one is healthy.
+     Deploy at a quiet hour.
+1. Promote `staging` to `master` (fast-forward; `docs/process/git-and-release.md`).
+2. Confirm that `https://harbormaster.boats/provincetown` serves.
+3. Confirm that `https://provincetown.harbormaster.boats/` answers `301` to `https://harbormaster.boats/`.
+4. In Railway, remove the custom domains `*.harbormaster.boats` and `*.staging.harbormaster.boats`.
+5. In Railway, remove every per-town custom domain. Keep `harbormaster.boats` and `staging.harbormaster.boats`.
+6. In DNS, remove the wildcard records.
+7. Remove the variables `CANONICAL_HOST_ALIASES` and `PREVIEW_TENANT_SLUG` from Railway.
+8. The Postmark webhook and the Stripe webhooks already use the root. Do not change them.
+
+When step 4 to step 6 are done, the old town subdomains stop working and do not redirect.
 
 ### PR review environments (`internal/previewdb`)
 
@@ -340,7 +339,7 @@ the PR environment that name is the PR's own database.
   migrations of the PR branch, rotates the `harbor_app` password, then calls
   `previewdb.Seed`. On a database with no municipality, Seed loads the demo seed
   (`backend/seed/seed.sql`, embedded as `seed.DemoSQL`; the same file `make seed` and
-  `harbor start` use) in ONE transaction: the Provincetown (`ptown`) and Gloucester demo
+  `harbor start` use) in ONE transaction: the Provincetown (`provincetown`) and Gloucester demo
   municipalities with their mooring permit type, vessel types, profile fields and harbor
   geometry. A failed seed commits nothing and stops the deploy; the next deploy tries again.
   A database that already has a municipality is not seeded again, so a reviewer's changes
@@ -352,10 +351,11 @@ the PR environment that name is the PR's own database.
   not a PR name (`previewdb.IsPreview`: the name contains `-pr-` or starts with `pr-`;
   `staging` and `production` never are). It refuses a target (`DATABASE_URL`) that is not
   `*.railway.internal`, `localhost` or `127.0.0.1`.
-- **The preview host.** On every deploy Seed makes `RAILWAY_PUBLIC_DOMAIN` (the generated
-  host of the PR `web` service) the PRIMARY host of the tenant with slug
-  `PREVIEW_TENANT_SLUG` (default `ptown`), so the preview serves it and the email links point
-  at the preview. Gloucester has no host in a preview.
+- **The preview host.** A preview's platform host is `RAILWAY_PUBLIC_DOMAIN`, the generated
+  host of the PR `web` service (`previewdb.PlatformHostFor`, called in `cmd/server`). The
+  towns are paths under it, e.g. `https://web-harbormaster-pr-<N>.up.railway.app/provincetown`.
+  Every link and redirect names that host. When the variable is missing or not a host name,
+  the server logs one line and keeps the inherited `PLATFORM_HOST`.
 - **Reviewers.** `PREVIEW_ADMIN_EMAILS` (comma-separated, set on staging, which ignores it)
   gives each address a platform admin identity with no password, on every deploy. The
   reviewer sets a password at `/reset`. The email reaches them only when the inherited
@@ -370,10 +370,10 @@ the PR environment that name is the PR's own database.
   webhooks still call staging, so a card payment that settles by webhook does not settle in
   a preview and email open/click events do not reach it; Claude certificate reading is off
   (the preview's signing keys are not in staging's key list, which is intended);
-  `PLATFORM_HOST`/`ALLOWED_ORIGINS` name staging, which does not matter because the preview
-  is reached on its own host, same origin.
-- **Tests:** `previewdb/previewdb_test.go` (the guards, the banner, the admin list),
-  `previewdb/seed_integration_test.go` (the demo data, the primary preview host, the
+  `ALLOWED_ORIGINS` names staging, which does not matter because the web app calls the API
+  on its own host, same origin.
+- **Tests:** `previewdb/previewdb_test.go` (the guards, the banner, the admin list, the platform host),
+  `previewdb/seed_integration_test.go` (the demo data, the
   reviewer, RLS for `harbor_app`, a second Seed is a no-op, a failed seed leaves no
   municipality).
 
@@ -393,7 +393,7 @@ Set these variables only in the approved nonproduction environment:
 Railway must inject `RAILWAY_GIT_BRANCH`, `RAILWAY_ENVIRONMENT_ID`, and `RAILWAY_ENVIRONMENT_NAME`.
 Do not supply a fallback branch name. Missing or contradictory evidence fails closed.
 The environment UUID pin requires explicit review for each preview; it must not inherit staging's approval.
-`PLATFORM_HOST` identifies the only apex that can list platform admins.
+Only the root of `PLATFORM_HOST` can list platform admins.
 Existing Secure cookie and HTTPS settings remain required on public deployments.
 The IaC file preserves the three operator variables. No values or provider variables are added to browser configuration.
 Do not apply IaC or modify production variables as part of this feature's development.

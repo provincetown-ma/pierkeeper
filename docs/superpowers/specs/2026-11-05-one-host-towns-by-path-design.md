@@ -1,6 +1,7 @@
 # One host, towns by path (design)
 
-Date: 2026-11-05. Status: design, approved in brainstorming, spec review passed. Piece 1 of 5 of the
+Date: 2026-11-05. Status: built on branch `one-host` (through commit 618cf89, 2026-11-06); not yet on staging.
+The design was approved in brainstorming and passed spec review. Piece 1 of 5 of the
 "one platform, many towns" change. The other pieces follow in their own specs:
 the landing by role, the regional map with municipality boundaries, the town-waters
 fence for the harbormaster, and applying anywhere with one account.

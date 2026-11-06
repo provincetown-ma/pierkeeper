@@ -29,8 +29,9 @@ func NewSessionManager(sqlDB *sql.DB, production bool) *scs.SessionManager {
 	m.Cookie.HttpOnly = true
 	m.Cookie.SameSite = http.SameSiteLaxMode
 	m.Cookie.Secure = production
-	// No Cookie.Domain -> host-scoped: a tenant's cookie is never sent to another
-	// host. Core to cross-tenant session isolation.
+	// No Cookie.Domain and Path "/": one cookie for the one host, the root and every town.
+	// The session carries only the identity. The membership check for each town
+	// (resolvePrincipal) keeps the towns apart, not the cookie.
 	return m
 }
 

@@ -19,10 +19,10 @@ cd "$ROOT"
 DB_PORT="${HARBOR_DB_PORT:-5544}"
 API_PORT="${HARBOR_API_PORT:-8080}"
 WEB_PORT="${HARBOR_WEB_PORT:-5173}"
-PLATFORM_HOST="${HARBOR_PLATFORM_HOST:-harbor.app}"
+PLATFORM_HOST="${HARBOR_PLATFORM_HOST:-localhost:${WEB_PORT}}"
 SUPER_DSN="postgres://postgres:postgres@localhost:${DB_PORT}/harbor?sslmode=disable"
 APP_DSN="postgres://harbor_app:harbor_app_dev_pw@localhost:${DB_PORT}/harbor?sslmode=disable"
-ORIGINS="http://provincetown.localhost:${WEB_PORT},http://gloucester.localhost:${WEB_PORT}"
+ORIGINS="http://localhost:${WEB_PORT}"
 API_LOG="/tmp/harbor-api.log"
 WEB_LOG="/tmp/harbor-web.log"
 
@@ -72,7 +72,7 @@ cmd_start() {
 
   info "seeding demo tenants…"
   psql "$SUPER_DSN" -f backend/seed/seed.sql >/dev/null
-  ok "seeded (provincetown.localhost, gloucester.localhost)"
+  ok "seeded (provincetown, gloucester)"
 
   if [ ! -d node_modules ] || [ ! -d web/node_modules ]; then
     info "installing web dependencies…"; pnpm install >/dev/null
@@ -91,8 +91,8 @@ cmd_start() {
 
   echo
   ok "Harbor Master is up"
-  c "1;37" "   Provincetown : http://provincetown.localhost:${WEB_PORT}"
-  c "1;37" "   Gloucester   : http://gloucester.localhost:${WEB_PORT}"
+  c "1;37" "   Provincetown : http://localhost:${WEB_PORT}/provincetown"
+  c "1;37" "   Gloucester   : http://localhost:${WEB_PORT}/gloucester"
   c "0;90" "   API          : http://localhost:${API_PORT}/api/v1/health"
   c "0;90" "   logs: harbor logs   ·   stop: Ctrl-C (or: harbor stop)"
   echo

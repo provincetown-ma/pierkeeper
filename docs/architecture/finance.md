@@ -128,7 +128,7 @@ Cart/instant purchase and reports remain future work.
   pays $0.00 for bank and **$11.52** for card — not the spec table's $11.82, which
   subtracts $10 from the fee on a larger total and overcharges by $0.30.
 - **`tenant_stripe_accounts` (migration 0062 + Accounts v2 migration 0065; NON-RLS
-  platform table, mirrors `tenant_domains`):** `tenant_id PK, stripe_account_id UNIQUE,
+  platform table, like `tenants`):** `tenant_id PK, stripe_account_id UNIQUE,
   card_payments_status, payouts_status, requirements_due, future_requirements_due,
   closed`. Capability states are `unknown|active|pending|restricted|unsupported`; `unknown`
   is the fail-closed local state for a missing include-dependent Stripe field. Requirement

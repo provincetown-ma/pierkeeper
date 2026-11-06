@@ -19,7 +19,7 @@ The optional `dev.local/` directory is ignored by Git. It contains this Mac's se
 - Regenerate API and SQL code: `./dev.local/dev generate`.
 
 Reuse healthy services. Do not start duplicate servers or reset the database to begin a new chat.
-Open `http://gloucester.localhost:5173/admin/permits?tab=queue` for the local admin interface.
+Open `http://localhost:5173/gloucester/admin/permits?tab=queue` for the local admin interface.
 The local setup uses demo data. See `dev.local/README.md` for accounts and service details.
 
 ## Local development
@@ -41,7 +41,10 @@ harbor start        # Ctrl-C stops API + web; DB stays up. (or: ./harbor start)
 | `harbor logs`   | Tail API + web logs |
 | `harbor status` | Show what's running |
 
-Demo tenants: http://provincetown.localhost:5173 (blue) · http://gloucester.localhost:5173 (green).
+Demo tenants: http://localhost:5173/provincetown (blue) · http://localhost:5173/gloucester (green).
+The root, `http://localhost:5173`, has sign-in, the chooser and the platform console.
+`harbor start` sets `PLATFORM_HOST=localhost:5173` and `ALLOWED_ORIGINS=http://localhost:5173`.
+The demo seed (`backend/seed/seed.sql`) names the towns `provincetown` and `gloucester`.
 
 Manual equivalents (also available as `make` targets):
 
@@ -54,7 +57,7 @@ DATABASE_URL=... make seed       # two demo tenants
 APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable \
   PLATFORM_HOST=localhost:5173 ALLOWED_ORIGINS=http://localhost:5173 make dev-api
 
-make dev-web                     # Vite proxies /api → :8080, preserving Host
+make dev-web                     # Vite proxies /api and /<slug>/api → :8080, preserving Host
 make generate                    # regenerate Go + TS from the OpenAPI spec
 make schema                      # rewrite backend/internal/db/schema.sql after a migration (needs PostGIS)
 ```
@@ -75,6 +78,12 @@ cd backend && go test ./... -timeout 1500s     # unit + integration
 # external DB when HARBOR_TEST_DATABASE_URL is set. The api package alone runs
 # 10+ minutes of container-backed e2e — don't trim the timeout.
 ```
+
+The web tests (`pnpm --filter web test`) run in two Vitest projects, each with its own jsdom
+URL. The `town` project runs at `http://localhost/provincetown/`, so a page test runs inside a
+town. The `root` project runs at `http://localhost/`. `ROOT_TESTS` in `web/vitest.config.ts`
+lists the files of the `root` project. Add a test of a root page (sign-in, the chooser, the
+platform console) to that list. Each file runs in one project only.
 
 ## Toolchain versions
 

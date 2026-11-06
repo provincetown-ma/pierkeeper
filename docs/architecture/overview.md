@@ -53,10 +53,10 @@ need; do not share the UI layer.
 
 ## Multi-tenancy mechanics (the spine)
 
-- Non-tenant-scoped (non-RLS) tables: `tenants`, `tenant_domains` (read before a tenant exists),
-  **`identities`** (the global account), **`auth_handoff_tokens`** + **`identity_auth_tokens`**,
+- Non-tenant-scoped (non-RLS) tables: `tenants` (read before a tenant exists),
+  **`identities`** (the global account), **`identity_auth_tokens`**,
   `platform_audit_log`, and the global identity-owned `documents` + `insurance_extractions`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
-  cross-tenant `users` read (the apex chooser) goes through the SECURITY DEFINER
+  cross-tenant `users` read (the chooser at the root) goes through the SECURITY DEFINER
   `identity_memberships()` function (the app role is NOBYPASSRLS). See **Auth (built)**.
 - `users` is **tenant-scoped (RLS) AND identity-linked** — a per-municipality membership
   (`identity_id` → `identities`) rather than a standalone account.
@@ -64,9 +64,26 @@ need; do not share the UI layer.
   `ENABLE` + `FORCE ROW LEVEL SECURITY` and a `tenant_isolation` policy using
   `current_setting('app.current_tenant_id', true)::uuid` (missing → NULL → 0 rows,
   fail-closed).
-- Resolution is injectable behind `tenancy.Resolver`. Today: `HostResolver`
-  (Host → `tenant_domains`). The apex (`PLATFORM_HOST`) resolves to no tenant
-  (platform context). A future native app gets a different resolver, same interface.
-- Local multi-tenant testing uses `*.localhost` (e.g. `provincetown.localhost`),
-  which browsers auto-resolve to 127.0.0.1. **No dev header override** — that would
-  let the client influence tenant selection.
+- **One host, towns by path (since 2026-11-05).** All towns share one host, `PLATFORM_HOST`.
+  A town lives at `/<slug>`, and its API at `/<slug>/api/v1`. The root of the host is the
+  platform context (no tenant): sign-in, the chooser and the console.
+- Resolution is injectable behind `tenancy.Resolver`. Today: `tenancy.PathResolver`. It reads
+  the first path segment, looks up a tenant with that slug, sets the tenant, and strips the
+  segment, so the router sees `/api/v1/...` and the page path. It caches each answer for 60
+  seconds, keeps at most 1024 entries, and ignores a segment longer than 80 characters.
+  A future native app gets a different resolver, same interface.
+- **Reserved first segments.** `tenancy.Reserved` lists the segments that can never be a slug
+  (`api`, `login`, `admin`, and others). `web/src/tenant/reserved.ts` holds the same list.
+  Two tests keep the lists equal. The platform console refuses a reserved slug.
+- **Unknown towns.** `/<unknown>/api/...` answers 404 JSON (`No such municipality.`). For an
+  unknown page path, the resolver sets no tenant and the web app decides what to show.
+- **The redirect.** Every other host redirects to `PLATFORM_HOST` (301 for GET and HEAD, 308
+  for other methods). The server logs each non-GET redirect. Development hosts (`localhost`,
+  `*.localhost`, `127.0.0.1`, `*.railway.internal`) and `/api/v1/health` do not redirect.
+- **The request base and the link base.** `tenancy.Middleware` stores three values in the
+  context: the raw host, the request base (from the request's Host) and the link base
+  (`tenancy.BaseURL(PLATFORM_HOST, slug)`). Emailed links, Stripe return URLs and invites use
+  the link base (`LinkBaseFromContext`), never the request's Host. A caller controls the Host
+  header, so a link built from it could send a token to a host of the caller's choice.
+- **No dev header override** — that would let the client influence tenant selection. Local
+  development uses the towns' paths on `localhost:5173`.

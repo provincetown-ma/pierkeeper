@@ -143,7 +143,8 @@ func TestPlatformConsole(t *testing.T) {
 			Field   *string `json:"field"`
 		}
 		decode(t, r, &er)
-		if er.Field == nil || *er.Field != "slug" || er.Message == "" {
+		// The message names the same thing as the field: the slug.
+		if er.Field == nil || *er.Field != "slug" || !strings.Contains(er.Message, "This slug is reserved or invalid.") {
 			t.Fatalf("reserved slug body: %+v", er)
 		}
 	})

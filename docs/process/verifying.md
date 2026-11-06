@@ -25,7 +25,7 @@ The prompt can name the column: "Verify the issues in in review". Then verify ea
 
 1. Read the issue and the design README. Open every picture in `screens/`.
 2. Open each page that a criterion names on staging, for example
-   `https://provincetown.staging.harbormaster.boats/admin/vessels/<id>`.
+   `https://staging.harbormaster.boats/provincetown/admin/vessels/<id>`.
 3. Check each criterion at the width that it names. When it names no width, check 1440 px
    and 390 px.
 4. Take a screenshot of each page at each width.

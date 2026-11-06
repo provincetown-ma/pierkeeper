@@ -248,7 +248,8 @@ change. Only CI blocks; the AI review advises.
   (secrets `SMOKE_EMAIL` / `SMOKE_PASSWORD`) and open the resident's account pages. The
   account never exists on production and the workflow never passes it there. The tests only
   read: they create, pay and send nothing. Run them by hand with
-  `SMOKE_TENANT_URL=https://provincetown.staging.harbormaster.boats pnpm --filter @harbor/e2e smoke`,
+  `SMOKE_TENANT_URL=https://staging.harbormaster.boats/provincetown SMOKE_APEX_URL=https://staging.harbormaster.boats pnpm --filter @harbor/e2e smoke`
+  (the sign-in checks need `SMOKE_APEX_URL`, because sign-in is at the root),
   or from the Actions tab (Smoke tests → Run workflow). When you add a main page, add it to
   `e2e/tests/`.
 - **Small, issue-linked changes.** Every PR says `Fixes #N` or `Refs #N` (else the label

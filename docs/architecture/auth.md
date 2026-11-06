@@ -6,7 +6,7 @@
 
 ## Auth (built — unified cross-municipality identity)
 
-Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque host-scoped cookie)
+Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque cookie for the one host)
 + argon2id passwords. **One global identity per email across the whole platform** owns
 the credential, the super-admin capability, and globally-shared profile values; a person
 logs in once and is *visible* to each municipality they belong to.
@@ -21,22 +21,27 @@ logs in once and is *visible* to each municipality they belong to.
   — `password_hash`/`email_verified_at` etc. — are slated for removal once the admin/detail
   reads repoint to `identities`.)
 - **Tokens** (non-RLS, migration 0049): `identity_auth_tokens` (identity-wide claim/reset/verify
-  — one link covers every municipality, unlike the old tenant-scoped `auth_tokens`) +
-  `auth_handoff_tokens` (one-time, tenant-bound, short-TTL cross-host login handoff).
+  — one link covers every municipality, unlike the old tenant-scoped `auth_tokens`).
+  Migration 0106 dropped `auth_handoff_tokens` on 2026-11-05.
 - The legacy `platform_admins` / `platform_auth_tokens` / tenant-scoped `auth_tokens` tables
   were **dropped in migration 0052** (folded into identities + identity_auth_tokens).
 
 Key mechanics (`backend/internal/auth`):
-- **One global credential authenticates at ANY host** (`Service.LoginIdentity`). The session
-  carries only `identity_id`; on each request `resolvePrincipal` loads the identity **plus the
-  membership resolved for the current host** (`Identity{IdentityID, IsPlatformAdmin, + per-host
-  TenantID/MembershipID/Role}`). Absent membership ⇒ a role-less but authenticated visitor.
-  Cookies stay host-scoped (no `Domain`), so a session minted at one host is never presented at
-  another in a browser; cross-host entry uses the handoff token below.
-- **Apex municipality chooser + cross-host handoff:** `GET /auth/memberships` (the identity's
-  navigable municipalities), `POST /auth/handoff {tenantId}` → a one-time token, hand-mounted
-  `GET /auth/accept?token=…` consumes it at the **target tenant host** and mints a fresh
-  host-scoped session, `GET /auth/known-municipalities` (public chooser empty-state directory).
+- **One global credential, one session for the root and every town** (`Service.LoginIdentity`).
+  The session carries only `identity_id`. The cookie `harbor_session` has no `Domain` and
+  `Path=/`, so on the one host it covers the root and every town. On each request
+  `resolvePrincipal` loads the identity **plus the membership for the request's town**
+  (`Identity{IdentityID, IsPlatformAdmin, + per-town TenantID/MembershipID/Role}`). At the root
+  the principal has no membership. In a town without a membership, the visitor is signed in
+  but has no role. The membership check in each town keeps the towns apart.
+- **Sign-in lives at the root.** `/login`, `/register`, `/set-password`, `/reset` and
+  `/verify-email` exist only at the root. A town's copy, such as `/provincetown/login`,
+  redirects to `/login?next=/provincetown`. After sign-in, the root page goes to `next` with a
+  full page load. `next` carries the town's path.
+- **The chooser at the root:** `GET /auth/memberships` (the identity's navigable
+  municipalities, each with its `slug`) and `GET /auth/known-municipalities` (the public
+  directory for the empty state). The chooser shows plain links to `/<slug>`.
+  The cross-host handoff (`POST /auth/handoff`, `GET /auth/accept`) was removed on 2026-11-05.
   The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
 - Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
@@ -76,7 +81,8 @@ Key mechanics (`backend/internal/auth`):
   without calling `email.Render`. Platform mail (alerts, the compliance emails) uses
   `email.DefaultBrand`. **Branding is per-municipality:** auth mail
   brands by tenant id (a town flow → tenant name/color; a root flow → default HarborMaster), and its
-  links are a base URL plus a page path (`LinkBuilder(base, path, token)`); application
+  links are a base URL plus a page path (`LinkBuilder(base, path, token)`). The base is the link
+  base, built from `PLATFORM_HOST` (`tenancy.BaseURL`), never from the request's Host; application
   mail brands by tenant (`brandForTenant` via `GetTenantByID`). `EMAIL_FROM` must be on the
   Postmark-verified domain (prod: `no-reply@harbormaster.boats`). **`Mailer.Send` returns the
   provider `MessageID`** (the open/click correlation key; `""` for `LogMailer`), and `auth.Email`
@@ -114,7 +120,7 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   ApplicationMessageID}` threaded from every applicant send site (submit/waitlisted/status/offer/
   grant/message/request-info). HM-facing admin notices (`notifyAdmins*`) are untracked.
 - **Webhook** `POST /api/v1/webhooks/postmark` (`internal/api/email_webhook_handler.go`,
-  hand-mounted at the `/api/v1` top level — resolved by MessageID, NOT tenant host, so it's outside
+  hand-mounted at the `/api/v1` top level — resolved by MessageID, NOT by the town, so it's outside
   the tenant groups AND **exempt from CSRF** by the `/api/v1/webhooks/` prefix in `auth.CSRF`).
   **Secret-guarded:** basic-auth password must equal **`POSTMARK_WEBHOOK_SECRET`** (empty ⇒ the
   endpoint 503s, never accepts unauthenticated writes). Dispatches on Postmark `RecordType`
@@ -132,8 +138,8 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   history entry). Every tracked email of the record (incl. automated notices) is in the admin's
   History, and its **Emails** filter is the old "Email activity" list. HM-view only. Note shown to the HM: open tracking can be
   blocked by some mail apps, so "not opened" isn't proof it wasn't read.
-- **Prod setup (DONE):** **ONE Postmark webhook at the apex `https://harbormaster.boats/api/v1/webhooks/postmark`
-  covers EVERY tenant subdomain** — the handler resolves events by Postmark MessageID, not by Host, so the
+- **Prod setup (DONE):** **ONE Postmark webhook at the root `https://harbormaster.boats/api/v1/webhooks/postmark`
+  covers EVERY town** — the handler resolves events by Postmark MessageID, not by Host, so the
   apex URL is host-agnostic and there's no per-subdomain webhook to maintain. Configured via the Postmark
   **Webhooks API** (one webhook, id 24647455, `MessageStream:"outbound"`, all triggers Open/Click/Delivery/
   Bounce/SpamComplaint, `HttpAuth` basic-auth Username `postmark` / Password = `POSTMARK_WEBHOOK_SECRET`).
@@ -327,11 +333,14 @@ Unlock requires CSRF and rotates the session token. Five unlock attempts per min
 Multiple replicas have separate rate limits. The random code provides the primary resistance to guessing.
 The shared code identifies an authorized browser, not a named reviewer.
 
-The gate lasts one hour and remains in the host-scoped HttpOnly session.
-Tenant hosts list all active, claimed identities with an active membership in that municipality.
+The gate lasts one hour and remains in the HttpOnly session.
+The picker is on the sign-in page at the root. It takes its town from `next`.
+When `next` starts with a known slug, the picker lists and selects through `/<slug>/api/v1/auth/test-login/users` and `/select`.
+Otherwise it uses the root endpoints. To reach a town's picker, open the town first, for example `/provincetown/admin`.
+A town lists all active, claimed identities with an active membership in that municipality.
 Accounts with a current password lock do not appear. Unclaimed and deactivated identities do not appear.
 A separate test-account marker is not required because this deployment contains only reviewed nonproduction data.
-The apex lists claimed, active platform admins only. Unknown hosts cannot act as the apex.
+The root lists claimed, active platform admins only. Every other host redirects to `PLATFORM_HOST`.
 Tenant lists include platform admins only when they have an active membership there.
 Members and Admins use their stored membership roles. Platform admins appear in a separate capability group.
 No cross-tenant directory or RLS bypass is added. Duplicate names remain distinguishable by email.
@@ -348,12 +357,11 @@ Their absolute session expiry is at most one hour after unlock.
 The platform audit records authorized selections as `auth.test_login`; municipal sign-in feed entries include `method: test_login`.
 Neither record includes the access code, its digest, or session tokens.
 An audit failure prevents creation of the new test session.
-Migration `0100_test_login_handoff` preserves the grant and deadline in normal cross-host handoff records.
-A handoff cannot turn test access into an ordinary session or extend its deadline.
-Its down migration removes outstanding test handoffs before removing the columns.
+The grant and the deadline live in the one session, so they apply at the root and in every town.
+Migration `0100_test_login_handoff` once carried them in handoff records. Migration 0106 dropped those records on 2026-11-05.
 
 Disable `TEST_LOGIN_ENABLED` and restart every replica to refuse new picker requests.
-Every subsequent request rejects marked sessions on that replica, including sessions from a handoff.
+Every subsequent request rejects marked sessions on that replica.
 The middleware destroys revoked sessions before resolving an authenticated identity.
 Rotating the reviewer key, changing the deployment identity, or reaching the original deadline also revokes access.
 Ordinary credential sessions remain valid. A successful credential login clears the test marker.

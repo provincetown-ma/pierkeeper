@@ -84,7 +84,7 @@ func (s *Server) CreateTenant(ctx context.Context, req CreateTenantRequestObject
 	switch {
 	case errors.Is(err, platform.ErrInvalidSlug):
 		return CreateTenant400JSONResponse{
-			Message: "Use lowercase letters, digits and hyphens. This name is reserved or invalid.",
+			Message: "Use lowercase letters, digits and hyphens. This slug is reserved or invalid.",
 			Field:   fieldPtr("slug"),
 		}, nil
 	case errors.Is(err, platform.ErrConflict):
