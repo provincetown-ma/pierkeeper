@@ -203,8 +203,8 @@ signed-in person at `/` sees the map of the towns, and a link to the list of mun
 A person who is not signed in sees the marketing page at `/` (until it moves to `/about`).
 
 Built on 2026-11-06 (issue #263): `web/src/auth/landing.ts` (`landingFor`) and `Login.tsx`.
-`ChooseMunicipality` no longer forwards. The frame to fit the towns of a person (with
-`hasActivity`, below) is not built yet: the region map starts on all of New England.
+`ChooseMunicipality` no longer forwards. Built on 2026-11-06: migration 0110, `hasActivity`,
+and `Region` frames those towns.
 
 `GET /auth/memberships` gains, per membership, `hasActivity` (a permit or an application
 there). A migration replaces the SECURITY DEFINER function `identity_memberships()` to return

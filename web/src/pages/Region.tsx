@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
+import { useAuth, type MembershipList } from "../auth/AuthProvider";
+import { activityBounds } from "../lib/geoBounds";
 import { HarborMap } from "../map/HarborMap";
 import type { StartView } from "../map/startView";
 
@@ -10,12 +12,17 @@ const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
 
 // Region is the map of the towns at the root, for a signed-in person. Opening "/" never
 // redirects: the landing by role applies only at sign-in (auth/landing.ts). Every New England
-// town is on the map (GET /towns). A click on a town that uses HarborMaster opens that town; a
-// click on another town shows its card (HarborMap). A change of town is a document load for now.
+// town is on the map (GET /towns). The map starts on New England. When the person holds a permit
+// or an application in a town (GET /auth/memberships, hasActivity), it then frames those towns,
+// once, and not after the person moved the map (HarborMap `fit`). A click on a town that uses
+// HarborMaster opens that town; a click on another town shows its card (HarborMap). A change of
+// town is a document load for now.
 export default function Region() {
   usePageTitle("Map");
   const [towns, setTowns] = useState<GeoJSON.FeatureCollection | null>(null);
   const [failed, setFailed] = useState(false);
+  const { fetchMemberships } = useAuth();
+  const [memberships, setMemberships] = useState<MembershipList | null>(null);
 
   // Load the towns once.
   useEffect(() => {
@@ -35,6 +42,23 @@ export default function Region() {
     };
   }, []);
 
+  // Load the memberships once, for the frame. With none (or an error) the map stays on New England.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const ml = await fetchMemberships().catch(() => null);
+      if (!cancelled) setMemberships(ml);
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // Run once on mount: the auth-context fns are recreated each render, so listing them as deps
+    // would re-run the effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fit = useMemo(() => activityBounds(towns, memberships?.municipalities ?? []), [towns, memberships]);
+
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
       <HarborMap
@@ -43,6 +67,7 @@ export default function Region() {
         brand="#0f172a"
         start={NEW_ENGLAND}
         towns={towns}
+        fit={fit}
         onTownClick={({ slug }) => window.location.assign("/" + slug)}
         label="Map of the towns of New England"
       />

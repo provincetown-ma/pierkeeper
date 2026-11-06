@@ -19,8 +19,13 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Props:** `brand`, `size`, `height`, `layers` (`"none"` = no harbor data, with `start`),
   `data` (from `useMapData()`; the map waits for it), `focus`, `admin`, `places` / `selectedId` /
   `onSelect` (choose an existing place), `onPick` (place something new; crosshair cursor),
-  `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `onViewChange`,
-  `onReady`, `children` (overlays), `label`.
+  `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `onViewChange`
+  (`{ lng, lat, zoom, bounds }`, where `bounds` is `[west, south, east, north]`), `fit` (a box
+  to frame once, below), `onReady`, `children` (overlays), `label`.
+- **`fit`:** the map frames the box once, when it first arrives, with `FIT_PADDING` (48 px on
+  each side) and `FIT_MAX_ZOOM` (12), and no animation. It never frames again, and it does not
+  frame when the person already moved the map (a `dragstart`, or a `movestart` with an
+  `originalEvent`: a wheel, a pinch, the zoom buttons). A move by code does not count.
 - **Sizes:** `full` fills its positioned parent and the layer panel starts open (folded on a
   phone); `panel` is an embedded rounded box (320 px; `height` changes it) and the panel starts
   folded; `thumb` (240 px) cannot be moved or clicked and has no navigation control.
@@ -536,6 +541,11 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `web/src/pages/Region.tsx`: a full `HarborMap` with `layers="none"`, a start view on New
   England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once.
   When the request fails, the panel shows an inline message. The panel links to `/towns`.
+  `Region` also reads `GET /auth/memberships` once. Then it frames the union of the boundaries
+  of the towns where a membership has `hasActivity` (a permit or an application of any status):
+  `activityBounds` in `web/src/lib/geoBounds.ts`, passed as the `HarborMap` `fit` (max zoom 12,
+  once, not after a drag). With no activity, or when no active municipality has a town on the
+  map, the map stays on New England.
 - **The towns layer.** `HarborMap` takes `towns` (a FeatureCollection) and `onTownClick`.
   `map/useTownLayers.ts` draws source `towns` with `towns-fill` and `towns-line`. A linked town
   (it has `slug`) is filled with its `color` at 0.25 and outlined in it (2 px). Every other town

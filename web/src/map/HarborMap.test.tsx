@@ -389,6 +389,55 @@ describe("HarborMap towns (the map of the region)", () => {
   });
 });
 
+describe("HarborMap view (fit and onViewChange)", () => {
+  const start = { center: [-70.5, 42.3] as [number, number], zoom: 8 };
+  const box: [number, number, number, number] = [-70.3, 41.9, -70.1, 42.1];
+
+  it("onViewChange gives the bounds", () => {
+    const views: unknown[] = [];
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} onViewChange={(v) => views.push(v)} />);
+    act(() => mapMock.last().fire("moveend"));
+    // The fake's bounds: half a tile on each side of the center (360 / 2^(zoom + 1) degrees).
+    const d = 360 / 2 ** 9;
+    expect(views).toEqual([{ lng: -70.5, lat: 42.3, zoom: 8, bounds: [-70.5 - d, 42.3 - d / 2, -70.5 + d, 42.3 + d / 2] }]);
+  });
+
+  it("frames the fit bounds once, with padding and a maximum zoom", () => {
+    const { rerender } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} fit={null} />);
+    const map = mapMock.last();
+    expect(map.fitted).toBeNull();
+    rerender(<HarborMap size="full" layers="none" brand="#0f172a" start={start} fit={box} />);
+    expect(map.fitted).toEqual({ bounds: [[-70.3, 41.9], [-70.1, 42.1]], options: { padding: 48, maxZoom: 12, duration: 0 } });
+    // A new box later never moves the map again.
+    rerender(<HarborMap size="full" layers="none" brand="#0f172a" start={start} fit={[-71, 41, -70.9, 41.1]} />);
+    expect(map.fitted!.bounds).toEqual([[-70.3, 41.9], [-70.1, 42.1]]);
+  });
+
+  it("does not frame the fit after the person dragged the map", () => {
+    const { rerender } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} />);
+    const map = mapMock.last();
+    act(() => map.fire("dragstart", {}));
+    rerender(<HarborMap size="full" layers="none" brand="#0f172a" start={start} fit={box} />);
+    expect(map.fitted).toBeNull();
+  });
+
+  it("does not frame the fit after the person zoomed the map (a move with an originalEvent)", () => {
+    const { rerender } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} />);
+    const map = mapMock.last();
+    act(() => map.fire("movestart", { originalEvent: new Event("wheel") }));
+    rerender(<HarborMap size="full" layers="none" brand="#0f172a" start={start} fit={box} />);
+    expect(map.fitted).toBeNull();
+  });
+
+  it("still frames the fit after a move started by code (no originalEvent)", () => {
+    const { rerender } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} />);
+    const map = mapMock.last();
+    act(() => map.fire("movestart", {}));
+    rerender(<HarborMap size="full" layers="none" brand="#0f172a" start={start} fit={box} />);
+    expect(map.fitted).not.toBeNull();
+  });
+});
+
 describe("DepthReadout", () => {
   it("shows a placeholder before the first probe (undefined)", () => {
     render(<DepthReadout depthM={undefined} unit="ft" />);

@@ -99,6 +99,20 @@ export class FakeMap {
   getZoom() {
     return this.zoom;
   }
+  // The last fitBounds call (bounds and options), or null.
+  fitted: { bounds: [[number, number], [number, number]]; options: unknown } | null = null;
+  fitBounds(bounds: [[number, number], [number, number]], options?: unknown) {
+    this.fitted = { bounds, options };
+    this.center = { lng: (bounds[0][0] + bounds[1][0]) / 2, lat: (bounds[0][1] + bounds[1][1]) / 2 };
+    return this;
+  }
+  // getBounds gives a box around the center: 360 / 2^(zoom + 1) degrees east and west, half of
+  // that north and south.
+  getBounds() {
+    const { lng, lat } = this.center;
+    const d = 360 / 2 ** (this.zoom + 1);
+    return { getWest: () => lng - d, getSouth: () => lat - d / 2, getEast: () => lng + d, getNorth: () => lat + d / 2 };
+  }
   jumpTo(o: { center?: [number, number]; zoom?: number }) {
     if (o.center) this.center = { lng: o.center[0], lat: o.center[1] };
     if (o.zoom != null) this.zoom = o.zoom;

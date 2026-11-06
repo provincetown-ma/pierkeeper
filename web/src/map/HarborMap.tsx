@@ -13,6 +13,7 @@ import { DepthReadout, DepthLegend } from "./DepthOverlays";
 import { depthUnitOf } from "../lib/depthUnits";
 import { parseTypeIds } from "../inventory/mapLayer";
 import type { MapData } from "./useMapData";
+import type { Bbox } from "../lib/geoBounds";
 
 export type { MapPin } from "./useMapPin";
 export type { Place } from "./usePlaces";
@@ -24,6 +25,11 @@ export type MapPick =
   | { kind: "point"; lng: number; lat: number };
 
 export type HarborMapSize = "full" | "panel" | "thumb";
+
+// The frame of the `fit` prop: the space kept clear on each side of the box, in pixels, and the
+// closest zoom it may reach (a small town, or one point, must not fill the screen).
+export const FIT_PADDING = 48;
+export const FIT_MAX_ZOOM = 12;
 
 export type HarborMapProps = {
   brand: string;
@@ -59,8 +65,11 @@ export type HarborMapProps = {
   // HarborMaster calls onTownClick; a click on another town shows its card.
   towns?: GeoJSON.FeatureCollection | null;
   onTownClick?: (t: { slug: string; name: string }) => void;
-  // Reports the view after each move (LocationPicker).
-  onViewChange?: (v: { lng: number; lat: number; zoom: number }) => void;
+  // Frame these bounds once, when they first arrive, unless the person already moved the map
+  // (a drag, a wheel zoom, a pinch or a control). A later value never moves the map again.
+  fit?: Bbox | null;
+  // Reports the view after each move (LocationPicker), with the box in view.
+  onViewChange?: (v: { lng: number; lat: number; zoom: number; bounds: Bbox }) => void;
   // The ONLY way out to MapLibre, and only to connect useMapEditor (a drawing page). A drawing
   // page gets no information pop-ups: its clicks draw shapes.
   onReady?: (map: maplibregl.Map) => void;
@@ -117,6 +126,17 @@ export function HarborMap(props: HarborMapProps) {
 
   const probeRef = useRef(probe);
   probeRef.current = probe;
+
+  // fit: the frame happens once, and never after the person moved the map.
+  const fittedRef = useRef(false);
+  const movedRef = useRef(false);
+  const fit = props.fit;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !fit || fittedRef.current || movedRef.current) return;
+    fittedRef.current = true;
+    map.fitBounds([[fit[0], fit[1]], [fit[2], fit[3]]], { padding: FIT_PADDING, maxZoom: FIT_MAX_ZOOM, duration: 0 });
+  }, [mapRef, ready, fit]);
 
   // The ONE click order (map/clickTarget.ts), and the pointer over a clickable inventory feature.
   useEffect(() => {
@@ -202,12 +222,30 @@ export function HarborMap(props: HarborMapProps) {
     }
     const moved = () => {
       const c = map.getCenter();
-      propsRef.current.onViewChange?.({ lng: c.lng, lat: c.lat, zoom: map.getZoom() });
+      const b = map.getBounds();
+      propsRef.current.onViewChange?.({
+        lng: c.lng,
+        lat: c.lat,
+        zoom: map.getZoom(),
+        bounds: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()],
+      });
     };
     map.on("moveend", moved);
+    // The person moved the map: a drag, or a move with an input event (a wheel, a pinch, the
+    // zoom buttons, the keyboard). A move by code (fitBounds, jumpTo) has no originalEvent.
+    const onDrag = () => {
+      movedRef.current = true;
+    };
+    const onMoveStart = (ev: { originalEvent?: unknown }) => {
+      if (ev.originalEvent) movedRef.current = true;
+    };
+    map.on("dragstart", onDrag);
+    map.on("movestart", onMoveStart);
     return () => {
       map.off("click", onClick);
       map.off("moveend", moved);
+      map.off("dragstart", onDrag);
+      map.off("movestart", onMoveStart);
       for (const id of INVENTORY_CLICK_LAYERS) {
         map.off("mouseenter", id, enter);
         map.off("mouseleave", id, leave);
