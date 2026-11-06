@@ -232,6 +232,20 @@ paths:
       summary: Public directory of municipalities (root chooser empty state)
       responses:
         "200": { description: municipalities, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/KnownMunicipality" } } } } }
+  /towns:
+    get:
+      operationId: listTowns
+      summary: Every New England town as GeoJSON, for the map of the region (public; the root and any town)
+      description: >
+        A FeatureCollection of the simplified boundary (display_geom) of every town, from the
+        Census county subdivisions (internal/towns). Each feature's id is the geoid. Its
+        properties are geoid, name and state, and website when the town has one. A town that a
+        municipality links also has slug, municipality (the municipality's name) and color
+        (its brand color). The server keeps the body in memory for one minute and sends
+        Cache-Control public, max-age=300. Hand-mounted (handleTowns; excluded from the
+        generated Go server), so it can send the cached bytes gzip-compressed.
+      responses:
+        "200": { description: towns, content: { application/json: { schema: { $ref: "#/components/schemas/TownCollection" } } } }
 
   /admin/users:
     get:
@@ -5714,3 +5728,7 @@ components:
         name: { type: string }
         primaryColor: { type: string }
         logoUrl: { type: string }
+    TownCollection:
+      type: object
+      additionalProperties: true
+      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, slug?, municipality?, color?"

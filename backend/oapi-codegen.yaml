@@ -6,4 +6,4 @@ generate:
   strict-server: true
 # Multipart streams use the shared hand-mounted upload handler, as other file uploads do.
 output-options:
-  exclude-operation-ids: [uploadAdminCustomerDocument, stageVesselPhotoDraft, stageAdminVesselPhotoDraft]
+  exclude-operation-ids: [uploadAdminCustomerDocument, stageVesselPhotoDraft, stageAdminVesselPhotoDraft, listTowns]

@@ -41,6 +41,31 @@ func (q *Queries) SetTownsImportHash(ctx context.Context, arg SetTownsImportHash
 	return err
 }
 
+const townsFeatureCollection = `-- name: TownsFeatureCollection :one
+SELECT json_build_object(
+  'type', 'FeatureCollection',
+  'features', COALESCE(json_agg(json_build_object(
+    'type', 'Feature',
+    'id', t.geoid,
+    'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
+    'properties', json_strip_nulls(json_build_object(
+      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'website', t.website,
+      'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
+  ) ORDER BY t.geoid), '[]'::json)
+)::text AS body
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+`
+
+// The body of GET /towns, built in one statement. json_strip_nulls drops website, slug,
+// municipality and color when they are empty. 5 decimals is about 1 m.
+func (q *Queries) TownsFeatureCollection(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, townsFeatureCollection)
+	var body string
+	err := row.Scan(&body)
+	return body, err
+}
+
 const upsertTowns = `-- name: UpsertTowns :exec
 INSERT INTO towns (geoid, name, state, geom, display_geom)
 SELECT u.geoid, u.name, u.state, g.geom, ST_Multi(ST_SimplifyPreserveTopology(g.geom, 0.001))

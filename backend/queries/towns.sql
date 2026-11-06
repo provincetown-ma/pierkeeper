@@ -29,3 +29,20 @@ CROSS JOIN LATERAL (
 ON CONFLICT (geoid) DO UPDATE SET
   name = EXCLUDED.name, state = EXCLUDED.state, geom = EXCLUDED.geom,
   display_geom = EXCLUDED.display_geom, updated_at = now();
+
+-- name: TownsFeatureCollection :one
+-- The body of GET /towns, built in one statement. json_strip_nulls drops website, slug,
+-- municipality and color when they are empty. 5 decimals is about 1 m.
+SELECT json_build_object(
+  'type', 'FeatureCollection',
+  'features', COALESCE(json_agg(json_build_object(
+    'type', 'Feature',
+    'id', t.geoid,
+    'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
+    'properties', json_strip_nulls(json_build_object(
+      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'website', t.website,
+      'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
+  ) ORDER BY t.geoid), '[]'::json)
+)::text AS body
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid;

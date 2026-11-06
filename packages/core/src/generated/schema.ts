@@ -330,6 +330,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/towns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every New England town as GeoJSON, for the map of the region (public; the root and any town)
+         * @description A FeatureCollection of the simplified boundary (display_geom) of every town, from the Census county subdivisions (internal/towns). Each feature's id is the geoid. Its properties are geoid, name and state, and website when the town has one. A town that a municipality links also has slug, municipality (the municipality's name) and color (its brand color). The server keeps the body in memory for one minute and sends Cache-Control public, max-age=300. Hand-mounted (handleTowns; excluded from the generated Go server), so it can send the cached bytes gzip-compressed.
+         */
+        get: operations["listTowns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -6904,6 +6924,10 @@ export interface components {
             primaryColor?: string;
             logoUrl?: string;
         };
+        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, slug?, municipality?, color? */
+        TownCollection: {
+            [key: string]: unknown;
+        };
     };
     responses: never;
     parameters: never;
@@ -7479,6 +7503,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["KnownMunicipality"][];
+                };
+            };
+        };
+    };
+    listTowns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description towns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownCollection"];
                 };
             };
         };
