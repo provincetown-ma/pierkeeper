@@ -79,18 +79,21 @@ func (s *Server) recordSignInAt(ctx context.Context, tid uuid.UUID, id *auth.Ide
 // log line names only the identity id.
 func (s *Server) recordLockout(ctx context.Context, identityID uuid.UUID) {
 	slog.Warn("auth: account locked after wrong passwords", "identity", identityID)
+	// The rows written for one lock share this id in their detail ("lock"), so the platform
+	// total of the compliance monitoring counts the lock once (compliance.PlatformLocks).
+	lock := uuid.NewString()
 	if _, ok := tenancy.FromContext(ctx); ok {
-		s.recordLockoutAt(ctx, identityID)
+		s.recordLockoutAt(ctx, identityID, lock)
 		return
 	}
 	for _, tctx := range s.memberTowns(ctx, identityID) {
-		s.recordLockoutAt(tctx, identityID)
+		s.recordLockoutAt(tctx, identityID, lock)
 	}
 }
 
 // recordLockoutAt writes person.locked_out to the feed of the town in ctx, when the person is
-// a member there.
-func (s *Server) recordLockoutAt(ctx context.Context, identityID uuid.UUID) {
+// a member there. lock is the id that all rows of this one lock share.
+func (s *Server) recordLockoutAt(ctx context.Context, identityID uuid.UUID, lock string) {
 	t, _ := tenancy.FromContext(ctx)
 	id := s.auth.Resolve(ctx, identityID)
 	if id == nil || id.MembershipID == uuid.Nil {
@@ -101,6 +104,7 @@ func (s *Server) recordLockoutAt(ctx context.Context, identityID uuid.UUID) {
 		Kind: "person.locked_out", ActorKind: feed.ActorSystem, ActorName: feed.SystemName,
 		SubjectUserID: mid, SubjectName: name, Link: "/admin/users/" + id.MembershipID.String(),
 		Summary: name + "'s account was locked for 15 minutes after 5 wrong passwords",
+		Detail:  map[string]any{"lock": lock},
 	})
 }
 

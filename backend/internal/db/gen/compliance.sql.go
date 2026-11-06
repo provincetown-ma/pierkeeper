@@ -1064,6 +1064,39 @@ func (q *Queries) MonitoringMonthCounts(ctx context.Context, arg MonitoringMonth
 	return i, err
 }
 
+const monitoringMonthLockKeys = `-- name: MonitoringMonthLockKeys :many
+SELECT DISTINCT COALESCE(detail->>'lock', 'row:' || id::text)::text AS lock_key
+FROM activity_feed
+WHERE kind = 'person.locked_out' AND occurred_at >= $1 AND occurred_at < $2
+`
+
+type MonitoringMonthLockKeysParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+// One key for each lock in the period, for the platform total. The rows written for one lock
+// (one in each member town) share detail->>'lock'. A row with no lock id counts by its row id.
+func (q *Queries) MonitoringMonthLockKeys(ctx context.Context, arg MonitoringMonthLockKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, monitoringMonthLockKeys, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var lock_key string
+		if err := rows.Scan(&lock_key); err != nil {
+			return nil, err
+		}
+		items = append(items, lock_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reviewMonitoringFinding = `-- name: ReviewMonitoringFinding :one
 UPDATE compliance_monitoring_findings SET reviewed_on = $2, reviewed_by_email = $3, review_note = $4
 WHERE id = $1 RETURNING id, key, kind, summary, found_on, event_on, reviewed_on, reviewed_by_email, review_note, created_at

@@ -154,6 +154,35 @@ func monthName(yyyymm string) string {
 	return t.Format("January 2006")
 }
 
+// PlatformLocks counts the account locks of all towns from `from` to `to`, each lock once. A
+// lock at the root writes one row in each town where the person is a member. These rows share
+// the id detail->>'lock', so the count is the number of distinct lock ids. Each town is read in
+// its own WithTenantTx, as the town counts are.
+func (s *Service) PlatformLocks(ctx context.Context, from, to time.Time) (int, error) {
+	tenants, err := s.store.Queries().ListTenants(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return s.platformLocks(ctx, tenants, from, to)
+}
+
+func (s *Service) platformLocks(ctx context.Context, tenants []gen.Tenant, from, to time.Time) (int, error) {
+	keys := map[string]struct{}{}
+	for _, t := range tenants {
+		err := s.store.WithTenantTx(ctx, t.ID, func(q *gen.Queries) error {
+			ks, err := q.MonitoringMonthLockKeys(ctx, gen.MonitoringMonthLockKeysParams{FromAt: pgTime(from), ToAt: pgTime(to)})
+			for _, k := range ks {
+				keys[k] = struct{}{}
+			}
+			return err
+		})
+		if err != nil {
+			return 0, err
+		}
+	}
+	return len(keys), nil
+}
+
 func pgTime(t time.Time) pgtype.Timestamptz { return pgtype.Timestamptz{Time: t, Valid: true} }
 
 // recordMonth records last month's monitoring as an evidence entry (17.04(4)), once.
@@ -182,6 +211,12 @@ func (s *Service) recordMonth(ctx context.Context, tenants []gen.Tenant, today t
 			return err
 		}
 	}
+	// The platform total counts each lock once. The town lines above keep each town's count.
+	total, err := s.platformLocks(ctx, tenants, from, first)
+	if err != nil {
+		return err
+	}
+	locks = int32(total)
 	findings, err := q.ListMonitoringFindings(ctx)
 	if err != nil {
 		return err

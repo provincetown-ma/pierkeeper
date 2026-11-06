@@ -580,6 +580,51 @@ func TestIncidents(t *testing.T) {
 	}
 }
 
+// A lock at the root writes one row in each town where the person is a member, with one shared
+// lock id. Each town line counts its row; the platform total counts the lock once. A row with
+// no lock id (a lock in a town path, or an older row) counts by itself.
+func TestMonitoringCountsOneRootLockOnce(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	lock := func(slug, detail string) {
+		t.Helper()
+		if _, err := f.super.Exec(ctx, `INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind, actor_name, subject_name, summary, detail)
+			SELECT id, '2026-10-20 09:00-04', 'person.locked_out', 'people', 'major', 'system', 'System', 'Two Towns', 'synthetic', $2::jsonb
+			FROM tenants WHERE slug = $1`, slug, detail); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, stmt := range []string{`INSERT INTO tenants (slug, name) VALUES ('ptown', 'Provincetown')`, `INSERT INTO tenants (slug, name) VALUES ('glou', 'Gloucester')`} {
+		if _, err := f.super.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lock("ptown", `{"lock": "11111111-1111-1111-1111-111111111111"}`)
+	lock("glou", `{"lock": "11111111-1111-1111-1111-111111111111"}`)
+	lock("ptown", `{}`)
+
+	from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	if n, err := f.svc.PlatformLocks(ctx, from, from.AddDate(0, 1, 0)); err != nil || n != 2 {
+		t.Fatalf("platform locks: %d %v, want 2", n, err)
+	}
+	if _, err := f.svc.RunMonitoring(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var notes string
+	if err := f.super.QueryRow(ctx, `SELECT notes FROM compliance_evidence WHERE title = 'Automatic monitoring: October 2026'`).Scan(&notes); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"In total: 0 download(s) by 0 staff member(s), 2 lock(s).",
+		"Provincetown: 0 document download(s) by 0 staff member(s), 2 account lock(s).",
+		"Gloucester: 0 document download(s) by 0 staff member(s), 1 account lock(s).",
+	} {
+		if !strings.Contains(notes, want) {
+			t.Fatalf("monthly notes miss %q: %s", want, notes)
+		}
+	}
+}
+
 func TestMonitoring(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()

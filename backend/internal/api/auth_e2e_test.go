@@ -23,6 +23,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/applications"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
+	"github.com/arelenglish/harbor_master/backend/internal/compliance"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
@@ -342,11 +343,13 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 			t.Fatalf("register %s at %s: %d", email, host, r.StatusCode)
 		}
 	}
-	// monthLocks is the lock count of the compliance monitoring for each town, summed.
-	monthLocks := func() int32 {
+	// monthLocks is the lock count of the compliance monitoring for each town, and the
+	// platform total, which counts each lock once.
+	window := func() (time.Time, time.Time) { now := time.Now(); return now.Add(-time.Hour), now.Add(time.Hour) }
+	monthLocks := func() (map[string]int32, int) {
 		t.Helper()
-		now := time.Now()
-		var sum int32
+		from, to := window()
+		per := map[string]int32{}
 		for _, slug := range []string{"ptown", "glou"} {
 			var tid uuid.UUID
 			if err := pool.QueryRow(ctx, `SELECT id FROM tenants WHERE slug = $1`, slug).Scan(&tid); err != nil {
@@ -354,17 +357,21 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 			}
 			err := e.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 				c, err := q.MonitoringMonthCounts(ctx, gen.MonitoringMonthCountsParams{
-					FromAt: pgtype.Timestamptz{Time: now.Add(-time.Hour), Valid: true},
-					ToAt:   pgtype.Timestamptz{Time: now.Add(time.Hour), Valid: true},
+					FromAt: pgtype.Timestamptz{Time: from, Valid: true},
+					ToAt:   pgtype.Timestamptz{Time: to, Valid: true},
 				})
-				sum += c.Locks
+				per[slug] = c.Locks
 				return err
 			})
 			if err != nil {
 				t.Fatal(err)
 			}
 		}
-		return sum
+		total, err := compliance.NewService(e.store, nil, nil, "").PlatformLocks(ctx, from, to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return per, total
 	}
 
 	register("ptown", "other-town-lock@example.test")
@@ -380,15 +387,20 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	}
 
 	// At the root, the lock goes to each town where the person is a member.
-	before := monthLocks()
+	before, beforeTotal := monthLocks()
 	register("ptown", "root-lock@example.test")
 	register("glou", "root-lock@example.test")
 	lockAt("", "root-lock@example.test")
 	if got := lockRows(); len(got) != 2 || got["ptown"] != 2 || got["glou"] != 1 {
 		t.Fatalf("lock rows after a lock at the root: %v, want ptown 2 and glou 1", got)
 	}
-	if after := monthLocks(); after != before+2 {
-		t.Fatalf("monitoring lock count: %d, want %d", after, before+2)
+	// Each town counts the lock, and the platform total counts it once.
+	after, afterTotal := monthLocks()
+	if after["ptown"] != before["ptown"]+1 || after["glou"] != before["glou"]+1 {
+		t.Fatalf("town lock counts: before %v, after %v; want one more in each town", before, after)
+	}
+	if afterTotal != beforeTotal+1 {
+		t.Fatalf("platform lock total: %d, want %d", afterTotal, beforeTotal+1)
 	}
 
 	// A platform admin with no membership: a lock at the root writes no town feed.

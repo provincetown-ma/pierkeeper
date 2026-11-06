@@ -209,6 +209,13 @@ SELECT count(*) FILTER (WHERE kind = 'document.downloaded')::int AS downloads,
 FROM activity_feed
 WHERE occurred_at >= sqlc.arg('from_at') AND occurred_at < sqlc.arg('to_at');
 
+-- name: MonitoringMonthLockKeys :many
+-- One key for each lock in the period, for the platform total. The rows written for one lock
+-- (one in each member town) share detail->>'lock'. A row with no lock id counts by its row id.
+SELECT DISTINCT COALESCE(detail->>'lock', 'row:' || id::text)::text AS lock_key
+FROM activity_feed
+WHERE kind = 'person.locked_out' AND occurred_at >= sqlc.arg('from_at') AND occurred_at < sqlc.arg('to_at');
+
 -- name: InsertMonitoringFinding :one
 -- Returns the row only when the finding is new.
 INSERT INTO compliance_monitoring_findings (key, kind, summary, found_on, event_on) VALUES ($1, $2, $3, $4, $5)

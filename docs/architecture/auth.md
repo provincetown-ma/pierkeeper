@@ -302,6 +302,7 @@ In another municipality, the server writes only a log line with the identity id 
 At the root (no town in the path, where the web app signs in), the server writes the row in each municipality where the person has an active membership.
 The read uses `auth.Service.ListMemberships`. A sign-in at the root (`person.signed_in`) goes to the same municipalities.
 The compliance monitoring counts these rows, so each member town counts the lock once.
+The rows of one lock share the id `detail.lock`. The platform total of the monthly record (`compliance.PlatformLocks`) counts distinct lock ids, so it counts one lock once.
 Login failures keep the generic 401 response. Unknown emails create no limit rows.
 These account limits do not replace controls for broad request floods or reset-email abuse.
 
