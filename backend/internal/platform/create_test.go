@@ -1,0 +1,20 @@
+package platform_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/arelenglish/harbor_master/backend/internal/platform"
+)
+
+// TestCreateRefusesReservedSlug proves that Create refuses a slug that the router uses for
+// its own paths. The check runs before any database work, so the service needs no store.
+func TestCreateRefusesReservedSlug(t *testing.T) {
+	svc := platform.NewService(nil, nil, nil, nil)
+	for _, sl := range []string{"login", "api", "admin", " Login "} {
+		if _, err := svc.Create(context.Background(), platform.Actor{}, platform.CreateParams{Slug: sl, Name: "Town"}); !errors.Is(err, platform.ErrInvalidSlug) {
+			t.Fatalf("slug %q: err=%v, want ErrInvalidSlug", sl, err)
+		}
+	}
+}

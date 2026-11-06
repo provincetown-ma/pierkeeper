@@ -106,6 +106,7 @@ sql:
       - "migrations/0103_compliance_offboarding_seth.up.sql"
       - "migrations/0104_repair_skipped_0097_0098.up.sql"
       - "migrations/0105_compliance_monitoring.up.sql"
+      - "migrations/0106_one_host.up.sql"
     queries: "queries"
     gen:
       go:

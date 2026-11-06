@@ -74,14 +74,9 @@ func (e *env) superAdmin(t *testing.T) *client {
 }
 
 type municipalityDetail struct {
-	Id      string `json:"id"`
-	Slug    string `json:"slug"`
-	Name    string `json:"name"`
-	Domains []struct {
-		Id        string `json:"id"`
-		Hostname  string `json:"hostname"`
-		IsPrimary bool   `json:"isPrimary"`
-	} `json:"domains"`
+	Id     string `json:"id"`
+	Slug   string `json:"slug"`
+	Name   string `json:"name"`
 	Admins []struct {
 		Email string `json:"email"`
 	} `json:"admins"`
@@ -94,13 +89,13 @@ func TestPlatformConsole(t *testing.T) {
 	var newport municipalityDetail
 	t.Run("create", func(t *testing.T) {
 		r := sa.post("/api/v1/admin/tenants", obj(
-			"name", "Newport", "slug", "newport", "primaryColor", "#112233", "hostname", "newport.localhost",
+			"name", "Newport", "slug", "newport", "primaryColor", "#112233",
 		))
 		if r.StatusCode != 200 {
 			t.Fatalf("create: %d", r.StatusCode)
 		}
 		decode(t, r, &newport)
-		if newport.Slug != "newport" || len(newport.Domains) != 1 || newport.Domains[0].Hostname != "newport.localhost" || !newport.Domains[0].IsPrimary {
+		if newport.Slug != "newport" || newport.Name != "Newport" {
 			t.Fatalf("unexpected detail: %+v", newport)
 		}
 	})
@@ -111,17 +106,13 @@ func TestPlatformConsole(t *testing.T) {
 			t.Fatalf("list: %d", r.StatusCode)
 		}
 		var list []struct {
-			Slug    string   `json:"slug"`
-			Domains []string `json:"domains"`
+			Slug string `json:"slug"`
 		}
 		decode(t, r, &list)
 		found := false
 		for _, m := range list {
 			if m.Slug == "newport" {
 				found = true
-				if len(m.Domains) != 1 || m.Domains[0] != "newport.localhost" {
-					t.Fatalf("list domains: %+v", m.Domains)
-				}
 			}
 		}
 		if !found {
@@ -135,15 +126,25 @@ func TestPlatformConsole(t *testing.T) {
 		}
 	})
 
-	t.Run("duplicate_hostname_409", func(t *testing.T) {
-		if r := sa.post("/api/v1/admin/tenants", obj("name", "Other", "slug", "other", "hostname", "newport.localhost")); r.StatusCode != 409 {
-			t.Fatalf("dup hostname: %d", r.StatusCode)
-		}
-	})
-
 	t.Run("invalid_slug_400", func(t *testing.T) {
 		if r := sa.post("/api/v1/admin/tenants", obj("name", "Bad", "slug", "Not A Slug")); r.StatusCode != 400 {
 			t.Fatalf("invalid slug: %d", r.StatusCode)
+		}
+	})
+
+	t.Run("reserved_slug_400_names_the_field", func(t *testing.T) {
+		// "login" is a path of the platform host, so it cannot be the address of a town.
+		r := sa.post("/api/v1/admin/tenants", obj("name", "Login", "slug", "login"))
+		if r.StatusCode != 400 {
+			t.Fatalf("reserved slug: %d", r.StatusCode)
+		}
+		var er struct {
+			Message string  `json:"message"`
+			Field   *string `json:"field"`
+		}
+		decode(t, r, &er)
+		if er.Field == nil || *er.Field != "slug" || er.Message == "" {
+			t.Fatalf("reserved slug body: %+v", er)
 		}
 	})
 
@@ -156,31 +157,6 @@ func TestPlatformConsole(t *testing.T) {
 		decode(t, r, &d)
 		if d.Name != "Newport Harbor" {
 			t.Fatalf("name not updated: %q", d.Name)
-		}
-	})
-
-	t.Run("domains_add_primary_delete", func(t *testing.T) {
-		// add a second domain (not primary)
-		r := sa.post("/api/v1/admin/tenants/"+newport.Id+"/domains", obj("hostname", "newport.example.com"))
-		if r.StatusCode != 200 {
-			t.Fatalf("add domain: %d", r.StatusCode)
-		}
-		var added struct {
-			Id        string `json:"id"`
-			IsPrimary bool   `json:"isPrimary"`
-		}
-		decode(t, r, &added)
-		// adding the same hostname again -> 409
-		if r := sa.post("/api/v1/admin/tenants/"+newport.Id+"/domains", obj("hostname", "newport.example.com")); r.StatusCode != 409 {
-			t.Fatalf("dup domain: %d", r.StatusCode)
-		}
-		// make it primary
-		if r := sa.post("/api/v1/admin/tenants/"+newport.Id+"/domains/"+added.Id+"/primary", nil); r.StatusCode != 204 {
-			t.Fatalf("set primary: %d", r.StatusCode)
-		}
-		// delete it
-		if r := sa.del("/api/v1/admin/tenants/" + newport.Id + "/domains/" + added.Id); r.StatusCode != 204 {
-			t.Fatalf("delete domain: %d", r.StatusCode)
 		}
 	})
 

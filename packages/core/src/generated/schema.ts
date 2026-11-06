@@ -313,23 +313,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/handoff": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mint a one-time cross-host handoff token for a tenant the identity belongs to */
-        post: operations["createHandoff"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/known-municipalities": {
         parameters: {
             query?: never;
@@ -337,7 +320,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Public directory of municipalities with a primary host (apex chooser empty state) */
+        /** Public directory of municipalities (root chooser empty state) */
         get: operations["listKnownMunicipalities"];
         put?: never;
         post?: never;
@@ -987,57 +970,6 @@ export interface paths {
         get: operations["getTenantBySlug"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/tenants/{id}/domains": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Add a hostname to a municipality (super-admin only) */
-        post: operations["addTenantDomain"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/tenants/{id}/domains/{domainId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** Remove a hostname from a municipality (super-admin only) */
-        delete: operations["deleteTenantDomain"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/admin/tenants/{id}/domains/{domainId}/primary": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Make a hostname the municipality's primary (super-admin only) */
-        post: operations["setPrimaryTenantDomain"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3809,8 +3741,6 @@ export interface components {
             name: string;
             /** @description admin | user */
             role: string;
-            /** @description the tenant's primary hostname */
-            host: string;
         };
         MembershipList: {
             identity: {
@@ -3820,19 +3750,10 @@ export interface components {
             municipalities: components["schemas"]["Membership"][];
             isPlatformAdmin: boolean;
         };
-        HandoffRequest: {
-            /** Format: uuid */
-            tenantId: string;
-        };
-        HandoffResponse: {
-            /** @description redirect target host */
-            host: string;
-            /** @description one-time handoff token for GET /auth/accept */
-            token: string;
-        };
         KnownMunicipality: {
             name: string;
-            host: string;
+            /** @description the town's address under the platform host: /<slug> */
+            slug: string;
         };
         AdminUser: {
             /** Format: uuid */
@@ -6950,16 +6871,8 @@ export interface components {
             name: string;
             primaryColor: string;
             logoUrl?: string | null;
-            /** @description hostnames, primary first */
-            domains: string[];
             /** Format: date-time */
             createdAt: string;
-        };
-        TenantDomain: {
-            /** Format: uuid */
-            id: string;
-            hostname: string;
-            isPrimary: boolean;
         };
         Location: {
             centerLat: number;
@@ -6973,7 +6886,6 @@ export interface components {
             name: string;
             primaryColor: string;
             logoUrl?: string | null;
-            domains: components["schemas"]["TenantDomain"][];
             admins: components["schemas"]["AdminUser"][];
             location?: components["schemas"]["Location"];
             /** Format: date-time */
@@ -6981,22 +6893,16 @@ export interface components {
         };
         CreateMunicipalityRequest: {
             name: string;
-            /** @description lowercase identifier; immutable after creation */
+            /** @description lowercase letters, digits and hyphens; not a reserved word (the address of the town, /<slug>); immutable after creation */
             slug: string;
             primaryColor?: string | null;
             logoUrl?: string | null;
-            /** @description optional first hostname; more can be added later */
-            hostname?: string | null;
             location?: components["schemas"]["Location"];
         };
         UpdateMunicipalityRequest: {
             name?: string;
             primaryColor?: string;
             logoUrl?: string;
-        };
-        AddDomainRequest: {
-            hostname: string;
-            isPrimary?: boolean;
         };
     };
     responses: never;
@@ -7547,44 +7453,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MembershipList"];
                 };
-            };
-            /** @description not authenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    createHandoff: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["HandoffRequest"];
-            };
-        };
-        responses: {
-            /** @description handoff */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HandoffResponse"];
-                };
-            };
-            /** @description no membership at that tenant / bad request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description not authenticated */
             401: {
@@ -9769,7 +9637,9 @@ export interface operations {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description not authenticated */
             401: {
@@ -9785,7 +9655,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description slug or hostname already in use */
+            /** @description slug already in use */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9910,151 +9780,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MunicipalityDetail"];
                 };
-            };
-            /** @description not authenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    addTenantDomain: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AddDomainRequest"];
-            };
-        };
-        responses: {
-            /** @description added */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TenantDomain"];
-                };
-            };
-            /** @description invalid input */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description not authenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description municipality not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description hostname already in use */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    deleteTenantDomain: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                domainId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description removed */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description not authenticated */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    setPrimaryTenantDomain: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-                domainId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description updated */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description not authenticated */
             401: {

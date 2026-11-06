@@ -60,18 +60,6 @@ type ApplicationMessageRead struct {
 	ReadAt        pgtype.Timestamptz `json:"read_at"`
 }
 
-type AuthHandoffToken struct {
-	ID                 uuid.UUID          `json:"id"`
-	TokenHash          string             `json:"token_hash"`
-	IdentityID         uuid.UUID          `json:"identity_id"`
-	TenantID           uuid.UUID          `json:"tenant_id"`
-	ExpiresAt          pgtype.Timestamptz `json:"expires_at"`
-	UsedAt             pgtype.Timestamptz `json:"used_at"`
-	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	TestLoginGrant     string             `json:"test_login_grant"`
-	TestLoginExpiresAt pgtype.Timestamptz `json:"test_login_expires_at"`
-}
-
 type Broadcast struct {
 	ID              uuid.UUID          `json:"id"`
 	TenantID        uuid.UUID          `json:"tenant_id"`
@@ -801,14 +789,6 @@ type Tenant struct {
 	PrimaryColor string             `json:"primary_color"`
 	LogoUrl      *string            `json:"logo_url"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-}
-
-type TenantDomain struct {
-	ID        uuid.UUID          `json:"id"`
-	TenantID  uuid.UUID          `json:"tenant_id"`
-	Hostname  string             `json:"hostname"`
-	IsPrimary bool               `json:"is_primary"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
 }
 
 type TenantStripeAccount struct {

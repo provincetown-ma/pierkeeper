@@ -2819,12 +2819,6 @@ type ActivityItemCategory string
 // ActivityItemProminence defines model for ActivityItem.Prominence.
 type ActivityItemProminence string
 
-// AddDomainRequest defines model for AddDomainRequest.
-type AddDomainRequest struct {
-	Hostname  string `json:"hostname"`
-	IsPrimary *bool  `json:"isPrimary,omitempty"`
-}
-
 // AdminApplicationDetail defines model for AdminApplicationDetail.
 type AdminApplicationDetail struct {
 	Applicant ApplicantSummary `json:"applicant"`
@@ -3836,14 +3830,12 @@ type CreateInvoiceRequest struct {
 
 // CreateMunicipalityRequest defines model for CreateMunicipalityRequest.
 type CreateMunicipalityRequest struct {
-	// Hostname optional first hostname; more can be added later
-	Hostname     *string   `json:"hostname,omitempty"`
 	Location     *Location `json:"location,omitempty"`
 	LogoUrl      *string   `json:"logoUrl,omitempty"`
 	Name         string    `json:"name"`
 	PrimaryColor *string   `json:"primaryColor,omitempty"`
 
-	// Slug lowercase identifier; immutable after creation
+	// Slug lowercase letters, digits and hyphens; not a reserved word (the address of the town, /<slug>); immutable after creation
 	Slug string `json:"slug"`
 }
 
@@ -4120,20 +4112,6 @@ type GLTotal struct {
 	NetCents       int    `json:"netCents"`
 	OwedCents      int    `json:"owedCents"`
 	RefundedCents  int    `json:"refundedCents"`
-}
-
-// HandoffRequest defines model for HandoffRequest.
-type HandoffRequest struct {
-	TenantId openapi_types.UUID `json:"tenantId"`
-}
-
-// HandoffResponse defines model for HandoffResponse.
-type HandoffResponse struct {
-	// Host redirect target host
-	Host string `json:"host"`
-
-	// Token one-time handoff token for GET /auth/accept
-	Token string `json:"token"`
 }
 
 // Harbor defines model for Harbor.
@@ -4762,8 +4740,10 @@ type IssueResultPayment string
 
 // KnownMunicipality defines model for KnownMunicipality.
 type KnownMunicipality struct {
-	Host string `json:"host"`
 	Name string `json:"name"`
+
+	// Slug the town's address under the platform host: /<slug>
+	Slug string `json:"slug"`
 }
 
 // Location defines model for Location.
@@ -4884,8 +4864,6 @@ type MemberRole struct {
 
 // Membership defines model for Membership.
 type Membership struct {
-	// Host the tenant's primary hostname
-	Host string `json:"host"`
 	Name string `json:"name"`
 
 	// Role admin | user
@@ -4960,10 +4938,7 @@ type MooringUpdate struct {
 
 // Municipality defines model for Municipality.
 type Municipality struct {
-	CreatedAt time.Time `json:"createdAt"`
-
-	// Domains hostnames, primary first
-	Domains      []string           `json:"domains"`
+	CreatedAt    time.Time          `json:"createdAt"`
 	Id           openapi_types.UUID `json:"id"`
 	LogoUrl      *string            `json:"logoUrl,omitempty"`
 	Name         string             `json:"name"`
@@ -4975,7 +4950,6 @@ type Municipality struct {
 type MunicipalityDetail struct {
 	Admins       []AdminUser        `json:"admins"`
 	CreatedAt    time.Time          `json:"createdAt"`
-	Domains      []TenantDomain     `json:"domains"`
 	Id           openapi_types.UUID `json:"id"`
 	Location     *Location          `json:"location,omitempty"`
 	LogoUrl      *string            `json:"logoUrl,omitempty"`
@@ -6050,13 +6024,6 @@ type Tenant struct {
 	Theme Theme  `json:"theme"`
 }
 
-// TenantDomain defines model for TenantDomain.
-type TenantDomain struct {
-	Hostname  string             `json:"hostname"`
-	Id        openapi_types.UUID `json:"id"`
-	IsPrimary bool               `json:"isPrimary"`
-}
-
 // TestLoginState defines model for TestLoginState.
 type TestLoginState struct {
 	Enabled  bool `json:"enabled"`
@@ -7057,9 +7024,6 @@ type CreateTenantJSONRequestBody = CreateMunicipalityRequest
 // UpdateTenantJSONRequestBody defines body for UpdateTenant for application/json ContentType.
 type UpdateTenantJSONRequestBody = UpdateMunicipalityRequest
 
-// AddTenantDomainJSONRequestBody defines body for AddTenantDomain for application/json ContentType.
-type AddTenantDomainJSONRequestBody = AddDomainRequest
-
 // SetTenantLocationJSONRequestBody defines body for SetTenantLocation for application/json ContentType.
 type SetTenantLocationJSONRequestBody = Location
 
@@ -7101,9 +7065,6 @@ type DeclineOfferJSONRequestBody = DeclineOfferRequest
 
 // PostApplicantMessageJSONRequestBody defines body for PostApplicantMessage for application/json ContentType.
 type PostApplicantMessageJSONRequestBody = MessageRequest
-
-// CreateHandoffJSONRequestBody defines body for CreateHandoff for application/json ContentType.
-type CreateHandoffJSONRequestBody = HandoffRequest
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -7596,15 +7557,6 @@ type ServerInterface interface {
 	// UpdateTenant Update municipality branding (super-admin only; slug is immutable)
 	// (PATCH /admin/tenants/{id})
 	UpdateTenant(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// AddTenantDomain Add a hostname to a municipality (super-admin only)
-	// (POST /admin/tenants/{id}/domains)
-	AddTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// DeleteTenantDomain Remove a hostname from a municipality (super-admin only)
-	// (DELETE /admin/tenants/{id}/domains/{domainId})
-	DeleteTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, domainId openapi_types.UUID)
-	// SetPrimaryTenantDomain Make a hostname the municipality's primary (super-admin only)
-	// (POST /admin/tenants/{id}/domains/{domainId}/primary)
-	SetPrimaryTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, domainId openapi_types.UUID)
 	// SetTenantLocation Set a municipality's harbor map start view — center + zoom (super-admin only)
 	// (PUT /admin/tenants/{id}/location)
 	SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -7749,10 +7701,7 @@ type ServerInterface interface {
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
-	// CreateHandoff Mint a one-time cross-host handoff token for a tenant the identity belongs to
-	// (POST /auth/handoff)
-	CreateHandoff(w http.ResponseWriter, r *http.Request)
-	// ListKnownMunicipalities Public directory of municipalities with a primary host (apex chooser empty state)
+	// ListKnownMunicipalities Public directory of municipalities (root chooser empty state)
 	// (GET /auth/known-municipalities)
 	ListKnownMunicipalities(w http.ResponseWriter, r *http.Request)
 	// Login Log in (tenant host = tenant user; apex = super-admin)
@@ -8794,24 +8743,6 @@ func (_ Unimplemented) UpdateTenant(w http.ResponseWriter, r *http.Request, id o
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// AddTenantDomain Add a hostname to a municipality (super-admin only)
-// (POST /admin/tenants/{id}/domains)
-func (_ Unimplemented) AddTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// DeleteTenantDomain Remove a hostname from a municipality (super-admin only)
-// (DELETE /admin/tenants/{id}/domains/{domainId})
-func (_ Unimplemented) DeleteTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, domainId openapi_types.UUID) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// SetPrimaryTenantDomain Make a hostname the municipality's primary (super-admin only)
-// (POST /admin/tenants/{id}/domains/{domainId}/primary)
-func (_ Unimplemented) SetPrimaryTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, domainId openapi_types.UUID) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
 // SetTenantLocation Set a municipality's harbor map start view — center + zoom (super-admin only)
 // (PUT /admin/tenants/{id}/location)
 func (_ Unimplemented) SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
@@ -9095,13 +9026,7 @@ func (_ Unimplemented) GetCsrf(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateHandoff Mint a one-time cross-host handoff token for a tenant the identity belongs to
-// (POST /auth/handoff)
-func (_ Unimplemented) CreateHandoff(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
-// ListKnownMunicipalities Public directory of municipalities with a primary host (apex chooser empty state)
+// ListKnownMunicipalities Public directory of municipalities (root chooser empty state)
 // (GET /auth/known-municipalities)
 func (_ Unimplemented) ListKnownMunicipalities(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -12767,102 +12692,6 @@ func (siw *ServerInterfaceWrapper) UpdateTenant(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
-// AddTenantDomain operation middleware
-func (siw *ServerInterfaceWrapper) AddTenantDomain(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.AddTenantDomain(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// DeleteTenantDomain operation middleware
-func (siw *ServerInterfaceWrapper) DeleteTenantDomain(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "domainId" -------------
-	var domainId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "domainId", chi.URLParam(r, "domainId"), &domainId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "domainId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteTenantDomain(w, r, id, domainId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// SetPrimaryTenantDomain operation middleware
-func (siw *ServerInterfaceWrapper) SetPrimaryTenantDomain(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// ------------- Path parameter "domainId" -------------
-	var domainId openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "domainId", chi.URLParam(r, "domainId"), &domainId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "domainId", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetPrimaryTenantDomain(w, r, id, domainId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // SetTenantLocation operation middleware
 func (siw *ServerInterfaceWrapper) SetTenantLocation(w http.ResponseWriter, r *http.Request) {
 
@@ -14073,20 +13902,6 @@ func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Reques
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCsrf(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// CreateHandoff operation middleware
-func (siw *ServerInterfaceWrapper) CreateHandoff(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateHandoff(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15830,9 +15645,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Get(options.BaseURL+"/auth/memberships", wrapper.GetMemberships)
 	})
 	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/auth/handoff", wrapper.CreateHandoff)
-	})
-	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/known-municipalities", wrapper.ListKnownMunicipalities)
 	})
 	r.Group(func(r chi.Router) {
@@ -15990,15 +15802,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants/by-slug/{slug}", wrapper.GetTenantBySlug)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/tenants/{id}/domains", wrapper.AddTenantDomain)
-	})
-	r.Group(func(r chi.Router) {
-		r.Delete(options.BaseURL+"/admin/tenants/{id}/domains/{domainId}", wrapper.DeleteTenantDomain)
-	})
-	r.Group(func(r chi.Router) {
-		r.Post(options.BaseURL+"/admin/tenants/{id}/domains/{domainId}/primary", wrapper.SetPrimaryTenantDomain)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/tenants/{id}/location", wrapper.SetTenantLocation)
@@ -23031,12 +22834,18 @@ func (response CreateTenant200JSONResponse) VisitCreateTenantResponse(w http.Res
 	return err
 }
 
-type CreateTenant400Response struct {
-}
+type CreateTenant400JSONResponse ErrorResponse
 
-func (response CreateTenant400Response) VisitCreateTenantResponse(w http.ResponseWriter) error {
+func (response CreateTenant400JSONResponse) VisitCreateTenantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(400)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type CreateTenant401Response struct {
@@ -23206,151 +23015,6 @@ type UpdateTenant404Response struct {
 }
 
 func (response UpdateTenant404Response) VisitUpdateTenantResponse(w http.ResponseWriter) error {
-	w.WriteHeader(404)
-	return nil
-}
-
-type AddTenantDomainRequestObject struct {
-	Id   openapi_types.UUID `json:"id"`
-	Body *AddTenantDomainJSONRequestBody
-}
-
-type AddTenantDomainResponseObject interface {
-	VisitAddTenantDomainResponse(w http.ResponseWriter) error
-}
-
-type AddTenantDomain200JSONResponse TenantDomain
-
-func (response AddTenantDomain200JSONResponse) VisitAddTenantDomainResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type AddTenantDomain400Response struct {
-}
-
-func (response AddTenantDomain400Response) VisitAddTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(400)
-	return nil
-}
-
-type AddTenantDomain401Response struct {
-}
-
-func (response AddTenantDomain401Response) VisitAddTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type AddTenantDomain403Response struct {
-}
-
-func (response AddTenantDomain403Response) VisitAddTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(403)
-	return nil
-}
-
-type AddTenantDomain404Response struct {
-}
-
-func (response AddTenantDomain404Response) VisitAddTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(404)
-	return nil
-}
-
-type AddTenantDomain409Response struct {
-}
-
-func (response AddTenantDomain409Response) VisitAddTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(409)
-	return nil
-}
-
-type DeleteTenantDomainRequestObject struct {
-	Id       openapi_types.UUID `json:"id"`
-	DomainId openapi_types.UUID `json:"domainId"`
-}
-
-type DeleteTenantDomainResponseObject interface {
-	VisitDeleteTenantDomainResponse(w http.ResponseWriter) error
-}
-
-type DeleteTenantDomain204Response struct {
-}
-
-func (response DeleteTenantDomain204Response) VisitDeleteTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type DeleteTenantDomain401Response struct {
-}
-
-func (response DeleteTenantDomain401Response) VisitDeleteTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type DeleteTenantDomain403Response struct {
-}
-
-func (response DeleteTenantDomain403Response) VisitDeleteTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(403)
-	return nil
-}
-
-type DeleteTenantDomain404Response struct {
-}
-
-func (response DeleteTenantDomain404Response) VisitDeleteTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(404)
-	return nil
-}
-
-type SetPrimaryTenantDomainRequestObject struct {
-	Id       openapi_types.UUID `json:"id"`
-	DomainId openapi_types.UUID `json:"domainId"`
-}
-
-type SetPrimaryTenantDomainResponseObject interface {
-	VisitSetPrimaryTenantDomainResponse(w http.ResponseWriter) error
-}
-
-type SetPrimaryTenantDomain204Response struct {
-}
-
-func (response SetPrimaryTenantDomain204Response) VisitSetPrimaryTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type SetPrimaryTenantDomain401Response struct {
-}
-
-func (response SetPrimaryTenantDomain401Response) VisitSetPrimaryTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
-}
-
-type SetPrimaryTenantDomain403Response struct {
-}
-
-func (response SetPrimaryTenantDomain403Response) VisitSetPrimaryTenantDomainResponse(w http.ResponseWriter) error {
-	w.WriteHeader(403)
-	return nil
-}
-
-type SetPrimaryTenantDomain404Response struct {
-}
-
-func (response SetPrimaryTenantDomain404Response) VisitSetPrimaryTenantDomainResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -25631,44 +25295,6 @@ func (response GetCsrf200JSONResponse) VisitGetCsrfResponse(w http.ResponseWrite
 	w.WriteHeader(200)
 	_, err := buf.WriteTo(w)
 	return err
-}
-
-type CreateHandoffRequestObject struct {
-	Body *CreateHandoffJSONRequestBody
-}
-
-type CreateHandoffResponseObject interface {
-	VisitCreateHandoffResponse(w http.ResponseWriter) error
-}
-
-type CreateHandoff200JSONResponse HandoffResponse
-
-func (response CreateHandoff200JSONResponse) VisitCreateHandoffResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateHandoff400Response struct {
-}
-
-func (response CreateHandoff400Response) VisitCreateHandoffResponse(w http.ResponseWriter) error {
-	w.WriteHeader(400)
-	return nil
-}
-
-type CreateHandoff401Response struct {
-}
-
-func (response CreateHandoff401Response) VisitCreateHandoffResponse(w http.ResponseWriter) error {
-	w.WriteHeader(401)
-	return nil
 }
 
 type ListKnownMunicipalitiesRequestObject struct {
@@ -28822,15 +28448,6 @@ type StrictServerInterface interface {
 	// UpdateTenant Update municipality branding (super-admin only; slug is immutable)
 	// (PATCH /admin/tenants/{id})
 	UpdateTenant(ctx context.Context, request UpdateTenantRequestObject) (UpdateTenantResponseObject, error)
-	// AddTenantDomain Add a hostname to a municipality (super-admin only)
-	// (POST /admin/tenants/{id}/domains)
-	AddTenantDomain(ctx context.Context, request AddTenantDomainRequestObject) (AddTenantDomainResponseObject, error)
-	// DeleteTenantDomain Remove a hostname from a municipality (super-admin only)
-	// (DELETE /admin/tenants/{id}/domains/{domainId})
-	DeleteTenantDomain(ctx context.Context, request DeleteTenantDomainRequestObject) (DeleteTenantDomainResponseObject, error)
-	// SetPrimaryTenantDomain Make a hostname the municipality's primary (super-admin only)
-	// (POST /admin/tenants/{id}/domains/{domainId}/primary)
-	SetPrimaryTenantDomain(ctx context.Context, request SetPrimaryTenantDomainRequestObject) (SetPrimaryTenantDomainResponseObject, error)
 	// SetTenantLocation Set a municipality's harbor map start view — center + zoom (super-admin only)
 	// (PUT /admin/tenants/{id}/location)
 	SetTenantLocation(ctx context.Context, request SetTenantLocationRequestObject) (SetTenantLocationResponseObject, error)
@@ -28975,10 +28592,7 @@ type StrictServerInterface interface {
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
-	// CreateHandoff Mint a one-time cross-host handoff token for a tenant the identity belongs to
-	// (POST /auth/handoff)
-	CreateHandoff(ctx context.Context, request CreateHandoffRequestObject) (CreateHandoffResponseObject, error)
-	// ListKnownMunicipalities Public directory of municipalities with a primary host (apex chooser empty state)
+	// ListKnownMunicipalities Public directory of municipalities (root chooser empty state)
 	// (GET /auth/known-municipalities)
 	ListKnownMunicipalities(ctx context.Context, request ListKnownMunicipalitiesRequestObject) (ListKnownMunicipalitiesResponseObject, error)
 	// Login Log in (tenant host = tenant user; apex = super-admin)
@@ -33262,93 +32876,6 @@ func (sh *strictHandler) UpdateTenant(w http.ResponseWriter, r *http.Request, id
 	}
 }
 
-// AddTenantDomain operation middleware
-func (sh *strictHandler) AddTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request AddTenantDomainRequestObject
-
-	request.Id = id
-
-	var body AddTenantDomainJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.AddTenantDomain(ctx, request.(AddTenantDomainRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "AddTenantDomain")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(AddTenantDomainResponseObject); ok {
-		if err := validResponse.VisitAddTenantDomainResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// DeleteTenantDomain operation middleware
-func (sh *strictHandler) DeleteTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, domainId openapi_types.UUID) {
-	var request DeleteTenantDomainRequestObject
-
-	request.Id = id
-	request.DomainId = domainId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.DeleteTenantDomain(ctx, request.(DeleteTenantDomainRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "DeleteTenantDomain")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(DeleteTenantDomainResponseObject); ok {
-		if err := validResponse.VisitDeleteTenantDomainResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// SetPrimaryTenantDomain operation middleware
-func (sh *strictHandler) SetPrimaryTenantDomain(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, domainId openapi_types.UUID) {
-	var request SetPrimaryTenantDomainRequestObject
-
-	request.Id = id
-	request.DomainId = domainId
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.SetPrimaryTenantDomain(ctx, request.(SetPrimaryTenantDomainRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetPrimaryTenantDomain")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetPrimaryTenantDomainResponseObject); ok {
-		if err := validResponse.VisitSetPrimaryTenantDomainResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // SetTenantLocation operation middleware
 func (sh *strictHandler) SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request SetTenantLocationRequestObject
@@ -34675,37 +34202,6 @@ func (sh *strictHandler) GetCsrf(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCsrfResponseObject); ok {
 		if err := validResponse.VisitGetCsrfResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// CreateHandoff operation middleware
-func (sh *strictHandler) CreateHandoff(w http.ResponseWriter, r *http.Request) {
-	var request CreateHandoffRequestObject
-
-	var body CreateHandoffJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
-		return sh.ssi.CreateHandoff(ctx, request.(CreateHandoffRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "CreateHandoff")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(CreateHandoffResponseObject); ok {
-		if err := validResponse.VisitCreateHandoffResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

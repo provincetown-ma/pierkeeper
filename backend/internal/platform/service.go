@@ -1,5 +1,5 @@
 // Package platform holds super-admin (platform-realm) operations that span tenants:
-// the municipality lifecycle (tenants + their domains) and the platform audit trail.
+// the municipality lifecycle and the platform audit trail.
 // These tables are NOT tenant-scoped (no RLS), so everything runs on the plain pool /
 // db.WithTx — never WithTenantTx. Per-tenant data (e.g. a municipality's admins) stays
 // in the auth service, which scopes it with WithTenantTx.
@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
 
 	"github.com/google/uuid"
@@ -23,19 +22,15 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/slug"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
 var (
-	ErrNotFound        = errors.New("not found")
-	ErrConflict        = errors.New("slug or hostname already in use")
-	ErrInvalidSlug     = errors.New("invalid slug")
-	ErrInvalidHostname = errors.New("invalid hostname")
+	ErrNotFound    = errors.New("not found")
+	ErrConflict    = errors.New("slug already in use")
+	ErrInvalidSlug = errors.New("invalid slug")
 )
-
-// hostname: DNS labels joined by dots (allows e.g. provincetown.localhost, harbor.app,
-// web-production-x.up.railway.app, and single-label hosts like localhost).
-var hostnameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 
 // Actor is the super-admin performing a mutation (recorded in the audit trail).
 type Actor struct {
@@ -77,20 +72,6 @@ func (s *Service) GetBySlug(ctx context.Context, slug string) (gen.Tenant, error
 		return gen.Tenant{}, err
 	}
 	return s.Get(ctx, row.ID)
-}
-
-// Domain is one hostname of a municipality. The hostnames table is gone (migration 0106).
-// TODO(task 9): the contract loses the domains; delete this type and its methods.
-type Domain struct {
-	ID        uuid.UUID
-	Hostname  string
-	IsPrimary bool
-}
-
-// Domains gives no hostnames: the hostnames table is gone.
-// TODO(task 9): delete.
-func (s *Service) Domains(ctx context.Context, tenantID uuid.UUID) ([]Domain, error) {
-	return []Domain{}, nil
 }
 
 // LocationData is a municipality's harbor map start view (center + zoom).
@@ -154,12 +135,13 @@ func (s *Service) SetLocation(ctx context.Context, actor Actor, tenantID uuid.UU
 type CreateParams struct {
 	Slug, Name, PrimaryColor string
 	LogoURL                  *string
-	Hostname                 *string // TODO(task 9): the contract loses hostname.
 }
 
+// Create adds a municipality. The slug is the address of the town (/<slug>), so Create
+// refuses a slug that is invalid or that the router reserves for its own paths.
 func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.Tenant, error) {
 	sl := strings.ToLower(strings.TrimSpace(p.Slug))
-	if !slug.Valid(sl) {
+	if !slug.Valid(sl) || tenancy.IsReserved(sl) {
 		return gen.Tenant{}, ErrInvalidSlug
 	}
 	var out gen.Tenant
@@ -225,24 +207,6 @@ func (s *Service) Update(ctx context.Context, actor Actor, id uuid.UUID, p Updat
 	return out, nil
 }
 
-// AddDomain refuses every hostname: the hostnames table is gone.
-// TODO(task 9): delete.
-func (s *Service) AddDomain(ctx context.Context, actor Actor, tenantID uuid.UUID, hostname string, isPrimary bool) (Domain, error) {
-	return Domain{}, ErrInvalidHostname
-}
-
-// DeleteDomain finds no hostname: the hostnames table is gone.
-// TODO(task 9): delete.
-func (s *Service) DeleteDomain(ctx context.Context, actor Actor, tenantID, domainID uuid.UUID) error {
-	return ErrNotFound
-}
-
-// SetPrimary finds no hostname: the hostnames table is gone.
-// TODO(task 9): delete.
-func (s *Service) SetPrimary(ctx context.Context, actor Actor, tenantID, domainID uuid.UUID) error {
-	return ErrNotFound
-}
-
 func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID *uuid.UUID, detail map[string]any) error {
 	b, err := json.Marshal(detail)
 	if err != nil {
@@ -283,15 +247,6 @@ func municipalitySentence(action string, d map[string]any) string {
 		return "changed the name or branding of the municipality"
 	case "tenant.location":
 		return "moved the start view of the harbor map"
-	case "tenant.domain.add":
-		if h, ok := d["hostname"].(string); ok {
-			return "added the web address " + h
-		}
-		return "added a web address"
-	case "tenant.domain.remove":
-		return "removed a web address"
-	case "tenant.domain.primary":
-		return "changed the main web address"
 	}
 	return strings.ReplaceAll(action, ".", " ")
 }

@@ -19,20 +19,12 @@ func platformActor(ctx context.Context) (platform.Actor, bool) {
 	return platform.Actor{ID: id.IdentityID, Email: id.Email}, true
 }
 
-// buildDetail assembles a MunicipalityDetail (tenant + domains + admins). Admins live in
+// buildDetail assembles a MunicipalityDetail (tenant + admins + location). Admins live in
 // the RLS-scoped users table, so they come from the auth service (WithTenantTx).
 func (s *Server) buildDetail(ctx context.Context, t gen.Tenant) (MunicipalityDetail, error) {
-	domains, err := s.platform.Domains(ctx, t.ID)
-	if err != nil {
-		return MunicipalityDetail{}, err
-	}
 	adminRows, err := s.auth.ListAdmins(ctx, t.ID)
 	if err != nil {
 		return MunicipalityDetail{}, err
-	}
-	ds := make([]TenantDomain, 0, len(domains))
-	for _, d := range domains {
-		ds = append(ds, TenantDomain{Id: d.ID, Hostname: d.Hostname, IsPrimary: d.IsPrimary})
 	}
 	admins := make([]AdminUser, 0, len(adminRows))
 	for _, r := range adminRows {
@@ -51,7 +43,7 @@ func (s *Server) buildDetail(ctx context.Context, t gen.Tenant) (MunicipalityDet
 	}
 	return MunicipalityDetail{
 		Id: t.ID, Slug: t.Slug, Name: t.Name, PrimaryColor: t.PrimaryColor,
-		LogoUrl: t.LogoUrl, Domains: ds, Admins: admins, Location: location, CreatedAt: t.CreatedAt.Time,
+		LogoUrl: t.LogoUrl, Admins: admins, Location: location, CreatedAt: t.CreatedAt.Time,
 	}, nil
 }
 
@@ -67,7 +59,7 @@ func (s *Server) ListTenants(ctx context.Context, _ ListTenantsRequestObject) (L
 	for _, r := range rows {
 		out = append(out, Municipality{
 			Id: r.ID, Slug: r.Slug, Name: r.Name, PrimaryColor: r.PrimaryColor,
-			LogoUrl: r.LogoUrl, Domains: []string{}, CreatedAt: r.CreatedAt.Time, // TODO(task 9): the contract loses domains.
+			LogoUrl: r.LogoUrl, CreatedAt: r.CreatedAt.Time,
 		})
 	}
 	return ListTenants200JSONResponse(out), nil
@@ -79,7 +71,7 @@ func (s *Server) CreateTenant(ctx context.Context, req CreateTenantRequestObject
 		return CreateTenant401Response{}, nil
 	}
 	if req.Body == nil {
-		return CreateTenant400Response{}, nil
+		return CreateTenant400JSONResponse{Message: "The request has no body."}, nil
 	}
 	b := req.Body
 	color := "#0ea5e9"
@@ -87,11 +79,14 @@ func (s *Server) CreateTenant(ctx context.Context, req CreateTenantRequestObject
 		color = *b.PrimaryColor
 	}
 	t, err := s.platform.Create(ctx, actor, platform.CreateParams{
-		Slug: b.Slug, Name: b.Name, PrimaryColor: color, LogoURL: b.LogoUrl, Hostname: b.Hostname,
+		Slug: b.Slug, Name: b.Name, PrimaryColor: color, LogoURL: b.LogoUrl,
 	})
 	switch {
-	case errors.Is(err, platform.ErrInvalidSlug), errors.Is(err, platform.ErrInvalidHostname):
-		return CreateTenant400Response{}, nil
+	case errors.Is(err, platform.ErrInvalidSlug):
+		return CreateTenant400JSONResponse{
+			Message: "Use lowercase letters, digits and hyphens. This name is reserved or invalid.",
+			Field:   fieldPtr("slug"),
+		}, nil
 	case errors.Is(err, platform.ErrConflict):
 		return CreateTenant409Response{}, nil
 	case err != nil:
@@ -169,29 +164,6 @@ func (s *Server) UpdateTenant(ctx context.Context, req UpdateTenantRequestObject
 	return UpdateTenant200JSONResponse(detail), nil
 }
 
-func (s *Server) AddTenantDomain(ctx context.Context, req AddTenantDomainRequestObject) (AddTenantDomainResponseObject, error) {
-	actor, ok := platformActor(ctx)
-	if !ok {
-		return AddTenantDomain401Response{}, nil
-	}
-	if req.Body == nil {
-		return AddTenantDomain400Response{}, nil
-	}
-	isPrimary := req.Body.IsPrimary != nil && *req.Body.IsPrimary
-	d, err := s.platform.AddDomain(ctx, actor, req.Id, req.Body.Hostname, isPrimary)
-	switch {
-	case errors.Is(err, platform.ErrInvalidHostname):
-		return AddTenantDomain400Response{}, nil
-	case errors.Is(err, platform.ErrNotFound):
-		return AddTenantDomain404Response{}, nil
-	case errors.Is(err, platform.ErrConflict):
-		return AddTenantDomain409Response{}, nil
-	case err != nil:
-		return nil, err
-	}
-	return AddTenantDomain200JSONResponse(TenantDomain{Id: d.ID, Hostname: d.Hostname, IsPrimary: d.IsPrimary}), nil
-}
-
 func (s *Server) SetTenantLocation(ctx context.Context, req SetTenantLocationRequestObject) (SetTenantLocationResponseObject, error) {
 	actor, ok := platformActor(ctx)
 	if !ok {
@@ -208,34 +180,4 @@ func (s *Server) SetTenantLocation(ctx context.Context, req SetTenantLocationReq
 		return nil, err
 	}
 	return SetTenantLocation204Response{}, nil
-}
-
-func (s *Server) DeleteTenantDomain(ctx context.Context, req DeleteTenantDomainRequestObject) (DeleteTenantDomainResponseObject, error) {
-	actor, ok := platformActor(ctx)
-	if !ok {
-		return DeleteTenantDomain401Response{}, nil
-	}
-	err := s.platform.DeleteDomain(ctx, actor, req.Id, req.DomainId)
-	if errors.Is(err, platform.ErrNotFound) {
-		return DeleteTenantDomain404Response{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return DeleteTenantDomain204Response{}, nil
-}
-
-func (s *Server) SetPrimaryTenantDomain(ctx context.Context, req SetPrimaryTenantDomainRequestObject) (SetPrimaryTenantDomainResponseObject, error) {
-	actor, ok := platformActor(ctx)
-	if !ok {
-		return SetPrimaryTenantDomain401Response{}, nil
-	}
-	err := s.platform.SetPrimary(ctx, actor, req.Id, req.DomainId)
-	if errors.Is(err, platform.ErrNotFound) {
-		return SetPrimaryTenantDomain404Response{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return SetPrimaryTenantDomain204Response{}, nil
 }

@@ -90,12 +90,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/auth/resend-verification", si.ResendVerification)
 		r.Post("/auth/request-password-reset", si.RequestPasswordReset)
 		r.Post("/auth/set-password", si.SetPassword)
-		// Apex municipality chooser + cross-host handoff (the principal is populated by
-		// auth.LoadIdentity above; these handlers self-check IdentityFrom).
+		// Root chooser: the identity's municipalities and the public directory.
+		// auth.LoadIdentity above sets the principal; these handlers self-check IdentityFrom.
 		r.Get("/auth/memberships", si.GetMemberships)
-		r.Post("/auth/handoff", si.CreateHandoff)
 		r.Get("/auth/known-municipalities", si.ListKnownMunicipalities)
-		r.Get("/auth/accept", server.handleAuthAccept) // hand-mounted redirect (not in the spec)
 
 		// Postmark open/click/delivery webhook — resolved by provider MessageID, NOT tenant host,
 		// so it sits outside the tenant-scoped groups. Secret-guarded; hand-mounted (not in spec).
@@ -353,9 +351,6 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 				r.Get("/admin/tenants/by-slug/{slug}", si.GetTenantBySlug)
 				r.Get("/admin/tenants/{id}", si.GetTenantDetail)
 				r.Patch("/admin/tenants/{id}", si.UpdateTenant)
-				r.Post("/admin/tenants/{id}/domains", si.AddTenantDomain)
-				r.Delete("/admin/tenants/{id}/domains/{domainId}", si.DeleteTenantDomain)
-				r.Post("/admin/tenants/{id}/domains/{domainId}/primary", si.SetPrimaryTenantDomain)
 				r.Put("/admin/tenants/{id}/location", si.SetTenantLocation)
 				// Super users and the compliance section (#10, #266).
 				r.Get("/admin/platform/people", si.SearchPlatformPeople)

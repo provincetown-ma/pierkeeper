@@ -201,28 +201,19 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	}
 	assertStatus(c.get("/api/v1/auth/me"), 200)
 	assertStatus(c.get("/api/v1/admin/users"), 403)
-	// The same identity has a different stored role at municipality B.
-	r = c.post("/api/v1/auth/handoff", obj("tenantId", tenantB))
-	var handoff api.HandoffResponse
-	if err := json.NewDecoder(r.Body).Decode(&handoff); err != nil {
+	// One host has one session cookie. The same client is signed in at municipality B,
+	// and there the identity has its stored role at B.
+	b := *c
+	b.base = "http://harbor.app/glou"
+	r = b.get("/api/v1/auth/me")
+	var atB api.Me
+	if err := json.NewDecoder(r.Body).Decode(&atB); err != nil {
 		t.Fatal(err)
 	}
 	r.Body.Close()
-	b := e.client(t, "glou")
-	r = b.get("/api/v1/auth/accept?token=" + url.QueryEscape(handoff.Token))
-	r.Body.Close()
-	r = b.get("/api/v1/auth/me")
-	var atB api.Me
-	_ = json.NewDecoder(r.Body).Decode(&atB)
-	r.Body.Close()
-	if atB.Role != "admin" {
-		t.Fatalf("host B role=%s", atB.Role)
+	if r.StatusCode != 200 || atB.Role != "admin" {
+		t.Fatalf("municipality B: status=%d role=%s", r.StatusCode, atB.Role)
 	}
-	// A second unconsumed handoff must also stop working after disabling.
-	r = c.post("/api/v1/auth/handoff", obj("tenantId", tenantB))
-	var pending api.HandoffResponse
-	_ = json.NewDecoder(r.Body).Decode(&pending)
-	r.Body.Close()
 	// Audit evidence records the method without the reviewer code.
 	var detail string
 	if err := pool.QueryRow(ctx, `SELECT detail::text FROM platform_audit_log WHERE action='auth.test_login' ORDER BY created_at DESC LIMIT 1`).Scan(&detail); err != nil {
@@ -241,8 +232,4 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	assertStatus(b.get("/api/v1/auth/me"), 401)
 	assertStatus(normal.get("/api/v1/auth/me"), 200)
 	assertStatus(c.get("/api/v1/auth/test-login/users"), 404)
-	fresh := e.client(t, "glou")
-	r = fresh.get("/api/v1/auth/accept?token=" + url.QueryEscape(pending.Token))
-	r.Body.Close()
-	assertStatus(fresh.get("/api/v1/auth/me"), 401)
 }

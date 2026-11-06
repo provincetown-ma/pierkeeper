@@ -2,6 +2,8 @@ openapi: 3.0.3
 info:
   title: Harbor Master API
   version: 1.0.0
+# A town's API lives under /<slug>/api/v1; the server strips the segment.
+# The paths below are the stripped paths.
 servers:
   - url: /api/v1
 paths:
@@ -224,23 +226,10 @@ paths:
       responses:
         "200": { description: memberships, content: { application/json: { schema: { $ref: "#/components/schemas/MembershipList" } } } }
         "401": { description: not authenticated }
-  /auth/handoff:
-    post:
-      operationId: createHandoff
-      summary: Mint a one-time cross-host handoff token for a tenant the identity belongs to
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/HandoffRequest" }
-      responses:
-        "200": { description: handoff, content: { application/json: { schema: { $ref: "#/components/schemas/HandoffResponse" } } } }
-        "400": { description: no membership at that tenant / bad request }
-        "401": { description: not authenticated }
   /auth/known-municipalities:
     get:
       operationId: listKnownMunicipalities
-      summary: Public directory of municipalities with a primary host (apex chooser empty state)
+      summary: Public directory of municipalities (root chooser empty state)
       responses:
         "200": { description: municipalities, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/KnownMunicipality" } } } } }
 
@@ -879,10 +868,10 @@ paths:
             schema: { $ref: "#/components/schemas/CreateMunicipalityRequest" }
       responses:
         "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/MunicipalityDetail" } } } }
-        "400": { description: invalid input }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "409": { description: slug or hostname already in use }
+        "409": { description: slug already in use }
   /admin/tenants/{id}:
     get:
       operationId: getTenantDetail
@@ -915,47 +904,6 @@ paths:
       parameters: [{ in: path, name: slug, required: true, schema: { type: string } }]
       responses:
         "200": { description: detail, content: { application/json: { schema: { $ref: "#/components/schemas/MunicipalityDetail" } } } }
-        "401": { description: not authenticated }
-        "403": { description: forbidden }
-        "404": { description: not found }
-  /admin/tenants/{id}/domains:
-    post:
-      operationId: addTenantDomain
-      summary: Add a hostname to a municipality (super-admin only)
-      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/AddDomainRequest" }
-      responses:
-        "200": { description: added, content: { application/json: { schema: { $ref: "#/components/schemas/TenantDomain" } } } }
-        "400": { description: invalid input }
-        "401": { description: not authenticated }
-        "403": { description: forbidden }
-        "404": { description: municipality not found }
-        "409": { description: hostname already in use }
-  /admin/tenants/{id}/domains/{domainId}:
-    delete:
-      operationId: deleteTenantDomain
-      summary: Remove a hostname from a municipality (super-admin only)
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
-        - { in: path, name: domainId, required: true, schema: { type: string, format: uuid } }
-      responses:
-        "204": { description: removed }
-        "401": { description: not authenticated }
-        "403": { description: forbidden }
-        "404": { description: not found }
-  /admin/tenants/{id}/domains/{domainId}/primary:
-    post:
-      operationId: setPrimaryTenantDomain
-      summary: Make a hostname the municipality's primary (super-admin only)
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
-        - { in: path, name: domainId, required: true, schema: { type: string, format: uuid } }
-      responses:
-        "204": { description: updated }
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
@@ -3296,13 +3244,12 @@ components:
           items: { type: string, maxLength: 160 }
     Membership:
       type: object
-      required: [tenantId, slug, name, role, host]
+      required: [tenantId, slug, name, role]
       properties:
         tenantId: { type: string, format: uuid }
         slug: { type: string }
         name: { type: string }
         role: { type: string, description: "admin | user" }
-        host: { type: string, description: "the tenant's primary hostname" }
     MembershipList:
       type: object
       required: [identity, municipalities, isPlatformAdmin]
@@ -3315,23 +3262,12 @@ components:
             email: { type: string }
         municipalities: { type: array, items: { $ref: "#/components/schemas/Membership" } }
         isPlatformAdmin: { type: boolean }
-    HandoffRequest:
-      type: object
-      required: [tenantId]
-      properties:
-        tenantId: { type: string, format: uuid }
-    HandoffResponse:
-      type: object
-      required: [host, token]
-      properties:
-        host: { type: string, description: "redirect target host" }
-        token: { type: string, description: "one-time handoff token for GET /auth/accept" }
     KnownMunicipality:
       type: object
-      required: [name, host]
+      required: [name, slug]
       properties:
         name: { type: string }
-        host: { type: string }
+        slug: { type: string, description: "the town's address under the platform host: /<slug>" }
     AdminUser:
       type: object
       required: [id, email, role, status, emailVerified]
@@ -5736,22 +5672,14 @@ components:
         note: { type: string }
     Municipality:
       type: object
-      required: [id, slug, name, primaryColor, domains, createdAt]
+      required: [id, slug, name, primaryColor, createdAt]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
         name: { type: string }
         primaryColor: { type: string }
         logoUrl: { type: string, nullable: true }
-        domains: { type: array, items: { type: string }, description: "hostnames, primary first" }
         createdAt: { type: string, format: date-time }
-    TenantDomain:
-      type: object
-      required: [id, hostname, isPrimary]
-      properties:
-        id: { type: string, format: uuid }
-        hostname: { type: string }
-        isPrimary: { type: boolean }
     Location:
       type: object
       required: [centerLat, centerLng, zoom]
@@ -5761,14 +5689,13 @@ components:
         zoom: { type: number }
     MunicipalityDetail:
       type: object
-      required: [id, slug, name, primaryColor, domains, admins, createdAt]
+      required: [id, slug, name, primaryColor, admins, createdAt]
       properties:
         id: { type: string, format: uuid }
         slug: { type: string }
         name: { type: string }
         primaryColor: { type: string }
         logoUrl: { type: string, nullable: true }
-        domains: { type: array, items: { $ref: "#/components/schemas/TenantDomain" } }
         admins: { type: array, items: { $ref: "#/components/schemas/AdminUser" } }
         location: { $ref: "#/components/schemas/Location" }
         createdAt: { type: string, format: date-time }
@@ -5777,10 +5704,9 @@ components:
       required: [name, slug]
       properties:
         name: { type: string }
-        slug: { type: string, description: "lowercase identifier; immutable after creation" }
+        slug: { type: string, description: "lowercase letters, digits and hyphens; not a reserved word (the address of the town, /<slug>); immutable after creation" }
         primaryColor: { type: string, nullable: true }
         logoUrl: { type: string, nullable: true }
-        hostname: { type: string, nullable: true, description: "optional first hostname; more can be added later" }
         location: { $ref: "#/components/schemas/Location" }
     UpdateMunicipalityRequest:
       type: object
@@ -5788,9 +5714,3 @@ components:
         name: { type: string }
         primaryColor: { type: string }
         logoUrl: { type: string }
-    AddDomainRequest:
-      type: object
-      required: [hostname]
-      properties:
-        hostname: { type: string }
-        isPrimary: { type: boolean }
