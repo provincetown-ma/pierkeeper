@@ -315,8 +315,12 @@ describe("vessel conversation — owner", () => {
 
 
 function image(name: string) { return new File([name], name, { type: "image/jpeg" }); }
-function drop(composer: HTMLElement, files: File[]) {
-  fireEvent.drop(within(composer).getByRole("region", { name: "Drop photos here" }), { dataTransfer: { types: ["Files"], files } });
+// A drop starts async work (the previews, the upload queue). Wait inside act until it has run, so
+// the next check sees its result. A check right after a bare fireEvent failed at random.
+async function drop(composer: HTMLElement, files: File[]) {
+  await act(async () => {
+    fireEvent.drop(within(composer).getByRole("region", { name: "Drop photos here" }), { dataTransfer: { types: ["Files"], files } });
+  });
 }
 function controlledUploads() {
   const calls: { id: string; file: File; options: draftTransport.DraftUploadOptions; resolve: (value: draftTransport.DraftUploadResult) => void }[] = [];
@@ -330,7 +334,7 @@ it("immediately previews eight photos, uploads two at a time and shows real or i
   ownerHandlers();
   ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
-  drop(composer, Array.from({ length: 8 }, (_, i) => image(`boat${i}.jpg`)));
+  await drop(composer, Array.from({ length: 8 }, (_, i) => image(`boat${i}.jpg`)));
   expect(within(composer).getAllByRole("img")).toHaveLength(8);
   expect(upload.calls).toHaveLength(2);
   expect(within(composer).getByRole("button", { name: "Send reply" })).toBeDisabled();
@@ -358,7 +362,7 @@ it("retains thumbnails and message text through upload and send retries, reusing
   const { user } = adminPage();
   const composer = await screen.findByRole("group", { name: "Write to the owner" });
   await user.type(within(composer).getByLabelText("Message"), "My draft");
-  drop(composer, [image("a.jpg"), image("b.jpg")]);
+  await drop(composer, [image("a.jpg"), image("b.jpg")]);
   await upload.complete(0);
   await act(async () => upload.calls[1].resolve({ ok: false, status: 503, message: "Retry this photo." }));
   expect(within(composer).getByRole("alert")).toHaveTextContent("Retry this photo.");
@@ -382,7 +386,7 @@ it("cancels and retries with a fresh reservation and ignores stale completion af
   ownerHandlers();
   const { user, unmount } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
-  drop(composer, [image("cancel.jpg"), image("remove.jpg")]);
+  await drop(composer, [image("cancel.jpg"), image("remove.jpg")]);
   await user.click(within(composer).getByRole("button", { name: "Cancel upload cancel.jpg" }));
   expect(upload.calls[0].options.signal.aborted).toBe(true);
   await act(async () => upload.calls[0].resolve({ ok: false, status: 0, message: "Cancelled", aborted: true }));
@@ -406,10 +410,10 @@ it("preserves message drafts and selections after invalid or too many dropped fi
   const { user } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
   await user.type(within(composer).getByLabelText("Message"), "My reply draft");
-  drop(composer, [image("keep.jpg")]);
-  drop(composer, [new File(["pdf"], "bad.pdf", { type: "application/pdf" })]);
+  await drop(composer, [image("keep.jpg")]);
+  await drop(composer, [new File(["pdf"], "bad.pdf", { type: "application/pdf" })]);
   expect(within(composer).getByRole("alert")).toHaveTextContent("bad.pdf: use a JPEG, PNG or WebP photo.");
-  drop(composer, Array.from({ length: 10 }, (_, i) => image(`${i}.jpg`)));
+  await drop(composer, Array.from({ length: 10 }, (_, i) => image(`${i}.jpg`)));
   expect(within(composer).getByRole("alert")).toHaveTextContent("Attach at most 10 photos to one message.");
   expect(within(composer).getAllByRole("img")).toHaveLength(1);
   expect(within(composer).getByLabelText("Message")).toHaveValue("My reply draft");
@@ -425,7 +429,7 @@ it("blocks attachment changes while explicitly sending and preserves the standal
   ownerHandlers([http.post("*/api/v1/vessels/v1/messages", async ({ request }) => { sent.push(await request.json()); await pending; return HttpResponse.json(staffMessage, { status: 201 }); })]);
   const { user } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
-  drop(composer, [image("message.jpg")]);
+  await drop(composer, [image("message.jpg")]);
   await upload.complete(0);
   await user.click(within(composer).getByRole("button", { name: "Send reply" }));
   // The send reads the CSRF token, then posts. Under the load of the whole suite that can take
@@ -433,12 +437,12 @@ it("blocks attachment changes while explicitly sending and preserves the standal
   await waitFor(() => expect(sent).toHaveLength(1), { timeout: 5000 });
   expect(within(composer).getByRole("button", { name: "Remove photo 1" })).toBeDisabled();
   expect(within(composer).getByRole("button", { name: "Choose photos" })).toBeDisabled();
-  drop(composer, [image("blocked.jpg")]);
+  await drop(composer, [image("blocked.jpg")]);
   expect(within(composer).queryByText("blocked.jpg")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Add photos" }));
   const dialog = screen.getByRole("dialog", { name: "Add photos" });
   await user.type(within(dialog).getByLabelText("Caption (optional)"), "Keep this modal draft");
-  drop(dialog, [image("standalone.jpg")]);
+  await drop(dialog, [image("standalone.jpg")]);
   finish();
   await waitFor(() => expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull());
   expect(screen.getByRole("dialog", { name: "Add photos" })).toBe(dialog);
@@ -452,7 +456,7 @@ it("retries expired drafts with a new identity and cancels queued files without 
   ownerHandlers();
   const { user } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
-  drop(composer, [image("expired.jpg"), image("active.jpg"), image("queued.jpg")]);
+  await drop(composer, [image("expired.jpg"), image("active.jpg"), image("queued.jpg")]);
   await user.click(within(composer).getByRole("button", { name: "Cancel upload queued.jpg" }));
   expect(upload.calls).toHaveLength(2);
   await act(async () => upload.calls[0].resolve({ ok: false, status: 410, expired: true, message: "Expired upload" }));
