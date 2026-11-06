@@ -2326,6 +2326,8 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 ### Task 21: the documents
 
+> Also sweep the code comments that still describe host tenancy (from the Task 9 review): `openapi/openapi.yaml` (the `getMemberships` summary says "apex chooser"; line ~96 "tenant host = tenant user; apex = super-admin"), `backend/internal/api/router.go` (~79 "realm derived from the host", ~98 "NOT tenant host", ~345 "Super-admin (apex) only"), `backend/internal/auth/session.go` (~32 "host-scoped: a tenant's cookie is never sent to another host"; isolation now comes from the membership check), and `backend/internal/db/db.go` (~23, ~27 "tenants/tenant_domains lookups"). Change the reserved-slug message in `platform_handlers.go` to "This slug is reserved or invalid." and its test, so the message and the field agree.
+
 **Files:**
 - Modify: `AGENTS.md` (the opening paragraph: "Each tenant is a municipality served under a path of the one host, `harbormaster.boats/provincetown`"; "Working environment": the staging examples; convention 4; "Where everything else is" is unchanged)
 - Modify: `docs/architecture/conventions.md:18-20` (convention 4: "The tenant comes from the resolved URL path only, never from a client id, header or body. `tenancy.PathResolver` reads the first segment once; handlers use `tenancy.FromContext` and MUST NOT read the `Host` header or the URL path.")
