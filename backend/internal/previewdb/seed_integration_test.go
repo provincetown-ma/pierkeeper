@@ -2,6 +2,7 @@ package previewdb_test
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/previewdb"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+	"github.com/arelenglish/harbor_master/backend/internal/towns"
 )
 
 // TestSeedLoadsTheDemoDataOnce: on a migrated, empty database the first Seed loads
@@ -141,5 +143,34 @@ func TestSeedRefusesBadState(t *testing.T) {
 	bad.AdminEmails = []string{"Reviewer <r@example.test>"}
 	if _, err := previewdb.Seed(ctx, bad); err == nil || !strings.Contains(err.Error(), "PREVIEW_ADMIN_EMAILS") {
 		t.Fatalf("bad admin email: err = %v", err)
+	}
+}
+
+// TestSeedLinksTheDemoTowns: /migrate imports the towns before the seed, and the seed links
+// each demo municipality to its town when that town is in the database. The three-town
+// fixture has Provincetown and not Gloucester, so Gloucester stays unlinked.
+func TestSeedLinksTheDemoTowns(t *testing.T) {
+	ctx := context.Background()
+	target := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(target); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := towns.Sync(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz"); err != nil {
+		t.Fatalf("import the towns: %v", err)
+	}
+	if _, err := previewdb.Seed(ctx, previewdb.Config{TargetURL: target, EnvironmentName: "harbor-master-pr-7"}); err != nil {
+		t.Fatalf("Seed: %v", err)
+	}
+	var links string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(slug || '=' || COALESCE(town_geoid, ''), ',' ORDER BY slug) FROM tenants`).Scan(&links); err != nil {
+		t.Fatal(err)
+	}
+	if links != "gloucester=,provincetown=2500155500" {
+		t.Fatalf("links %q, want gloucester unlinked and provincetown=2500155500", links)
 	}
 }

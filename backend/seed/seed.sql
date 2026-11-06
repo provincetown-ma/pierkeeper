@@ -4,6 +4,15 @@ INSERT INTO tenants (slug, name, primary_color) VALUES
   ('gloucester', 'Gloucester Harbor', '#16a34a')
 ON CONFLICT (slug) DO NOTHING;
 
+-- Link the demo municipalities to their Census towns (internal/towns). /migrate imports the
+-- towns before the preview seed. A database without the towns (for example `make seed` on a
+-- database where /migrate never ran) keeps the link empty: the foreign key needs the town.
+UPDATE tenants t SET town_geoid = v.geoid
+FROM (VALUES ('provincetown', '2500155500'), ('gloucester', '2500926150')) AS v (slug, geoid)
+WHERE t.slug = v.slug
+  AND t.town_geoid IS NULL
+  AND EXISTS (SELECT 1 FROM towns WHERE towns.geoid = v.geoid);
+
 -- Built-in Mooring permit type per tenant (idempotent). New tenants created via the
 -- platform console get this automatically; this covers the directly-seeded demo tenants
 -- so the mooring apply flow (permit_applications.permit_type_id NOT NULL) works in dev.

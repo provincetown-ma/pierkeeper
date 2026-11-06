@@ -9,6 +9,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/previewdb"
+	"github.com/arelenglish/harbor_master/backend/internal/towns"
 )
 
 func main() {
@@ -35,6 +36,19 @@ func main() {
 			log.Fatalf("%v", err)
 		}
 		log.Println("rotated harbor_app password from HARBOR_APP_DB_PASSWORD")
+	}
+
+	// Every New England town (internal/towns). The import runs only when the embedded file
+	// changed since the last deploy. It runs before the preview seed, which links the demo
+	// municipalities to their towns. A failed import stops the deploy.
+	tr, err := towns.SyncURL(ctx, url)
+	if err != nil {
+		log.Fatalf("towns import failed, the deploy stops: %v", err)
+	}
+	if tr.Changed {
+		log.Printf("towns: imported %d towns (sha256 %s)", tr.Towns, tr.SHA256[:12])
+	} else {
+		log.Printf("towns: the data file did not change (%d towns); nothing to import", tr.Towns)
 	}
 
 	// A Railway PR environment starts with an empty database. Seed loads the demo data
