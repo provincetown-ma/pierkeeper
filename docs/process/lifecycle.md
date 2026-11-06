@@ -91,15 +91,16 @@ Always give `--limit`. Without it, the command lists only 30 items, and the boar
 Read one issue: `gh issue view <n> --json body,labels,comments`.
 
 Move one issue to a column. Define the function once in the shell, then use it, for
-example `board_move 56 "in progress"`:
+example `board_move 56 "in progress"`: It works in bash and zsh (zsh reserves the name
+`status`, so the function does not use it).
 
 ```sh
 board_move() {
   project=$(gh project view 3 --owner arelplane --format json --jq .id)
-  status=$(gh project field-list 3 --owner arelplane --format json \
+  sfield=$(gh project field-list 3 --owner arelplane --format json \
     --jq '.fields[] | select(.name == "Status")')
-  field=$(printf '%s' "$status" | jq -r .id)
-  option=$(printf '%s' "$status" | jq -r --arg c "$2" '.options[] | select(.name == $c) | .id')
+  field=$(printf '%s' "$sfield" | jq -r .id)
+  option=$(printf '%s' "$sfield" | jq -r --arg c "$2" '.options[] | select(.name == $c) | .id')
   item=$(gh project item-list 3 --owner arelplane --limit 300 --format json \
     --jq ".items[] | select(.content.number == $1) | .id")
   gh project item-edit --id "$item" --project-id "$project" \
