@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -187,6 +188,11 @@ func TestPlatformConsole(t *testing.T) {
 		r := sa.post("/api/v1/admin/users", obj("email", "mayor@newport.test", "tenantSlug", "newport"))
 		if r.StatusCode != 200 {
 			t.Fatalf("invite admin: %d", r.StatusCode)
+		}
+		// The invite links to the town's path under the platform host.
+		invites := e.mailer.to("mayor@newport.test")
+		if len(invites) == 0 || !strings.Contains(invites[len(invites)-1].TextBody, "/newport/set-password?token=") {
+			t.Fatalf("invite link must go to /newport/set-password: %+v", invites)
 		}
 		// detail now lists the admin
 		dr := sa.get("/api/v1/admin/tenants/" + newport.Id)
