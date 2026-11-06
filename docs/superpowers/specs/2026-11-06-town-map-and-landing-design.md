@@ -65,10 +65,11 @@ security, read on the plain pool):
 GiST index on both geometries.
 
 **The link lives on the municipality:** `tenants.town_geoid` (text NULL, UNIQUE, FK
-`towns(geoid)` DEFERRABLE, ON DELETE SET NULL). A municipality points at its town, so the
+`towns(geoid)` ON DELETE SET NULL; a plain key: the column is new and empty). A municipality points at its town, so the
 order of the migration, the seed and the import does not matter: the demo seed sets
 `town_geoid` on its tenants, and the console sets it for real towns (audited, convention 11).
-The FK is added NOT VALID or after the first import; the plan picks the safe order.
+`/migrate` imports the towns before the preview seed runs, because the seed runs only once per
+preview database and links a town only when it exists. The import never deletes a town.
 
 **The data file.** `scripts/towns/build.sh` (documented in its header) downloads the six
 states' TIGER/Line county-subdivision files, drops the rows with `COUSUBFP = 00000`
