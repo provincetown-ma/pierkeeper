@@ -47,6 +47,9 @@ func main() {
 	// names the preview, and it never deletes from the shared bucket.
 	if env := os.Getenv("RAILWAY_ENVIRONMENT_NAME"); previewdb.IsPreview(env) {
 		host := previewdb.PlatformHostFor(env, os.Getenv("RAILWAY_PUBLIC_DOMAIN"), cfg.PlatformHost)
+		if host == cfg.PlatformHost {
+			log.Printf("preview: RAILWAY_PUBLIC_DOMAIN %q is missing or not a host name; links keep %s", os.Getenv("RAILWAY_PUBLIC_DOMAIN"), cfg.PlatformHost)
+		}
 		cfg.PlatformHost = host
 		cfg.TestLogin.PlatformHost = host
 		cfg.StorageDeleteDisabled = true
@@ -116,9 +119,7 @@ func main() {
 	// Async raster ingest: large uploads (the sonar mosaic) stream to durable staging (S3 when
 	// configured, else a local dir) and are ingested in constant-memory GDAL windows by a
 	// background worker. The API service stages + enqueues; the worker drains.
-	// A PR review environment shares staging's bucket, so it must never delete an object.
-	// STORAGE_DELETE_DISABLED=true says so; the environment name says so too, in case the
-	// variable is missing.
+	// A PR review environment sets StorageDeleteDisabled above; log it.
 	if cfg.StorageDeleteDisabled {
 		log.Println("storage: deletes are off (PR review environment or STORAGE_DELETE_DISABLED=true)")
 	}

@@ -20,6 +20,7 @@ import (
 	"log"
 	"net/mail"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -75,14 +76,17 @@ func IsPreview(envName string) bool {
 	return strings.Contains(n, "-pr-") || strings.HasPrefix(n, "pr-")
 }
 
+// hostRe accepts a plain host name with at least two labels.
+var hostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
 // PlatformHostFor returns the platform host of a server. A PR environment is reached on its
 // own generated host (publicDomain), so that host is its platform host. Any other
-// environment, or an empty publicDomain, keeps the current host.
+// environment, or an empty or invalid publicDomain, keeps the current host.
 func PlatformHostFor(envName, publicDomain, current string) string {
 	if !IsPreview(envName) {
 		return current
 	}
-	if d := strings.ToLower(strings.TrimSpace(publicDomain)); d != "" {
+	if d := strings.ToLower(strings.TrimSpace(publicDomain)); hostRe.MatchString(d) {
 		return d
 	}
 	return current

@@ -96,6 +96,8 @@ func TestConfigFromEnvSplitsAdmins(t *testing.T) {
 func TestPlatformHostFor(t *testing.T) {
 	cases := []struct{ env, domain, current, want string }{
 		{"harbor-master-pr-12", " PR-12.Example.test ", "staging.example", "pr-12.example.test"},
+		{"harbor-master-pr-12", "not a host", "staging.example", "staging.example"},
+		{"harbor-master-pr-7", "PR-7.Example.Test ", "staging.example", "pr-7.example.test"},
 		{"harbor-master-pr-12", "", "staging.example", "staging.example"},
 		{"staging", "web.example", "staging.example", "staging.example"},
 		{"production", "web.example", "harbormaster.boats", "harbormaster.boats"},

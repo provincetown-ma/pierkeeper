@@ -10,9 +10,12 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
-// slugsAfter0107 migrates a fresh database to 106, inserts the given slugs, steps up to 107
-// and returns the slugs, sorted. It then steps down once to check that down runs.
-func slugsAfter0107(t *testing.T, insert ...string) string {
+const navTree = "11111111-1111-1111-1111-111111111111"
+
+// after0107 migrates a fresh database to 106, inserts the given slugs and an identity with a
+// saved admin menu that names "ptown", and steps up to 107. It returns the slugs (sorted) and
+// the menu. It then steps down once and checks that down changes nothing.
+func after0107(t *testing.T, insert ...string) (string, string) {
 	t.Helper()
 	ctx := context.Background()
 	dsn := testutil.RequirePostgis(t)
@@ -31,29 +34,51 @@ func slugsAfter0107(t *testing.T, insert ...string) string {
 			t.Fatal(err)
 		}
 	}
+	if _, err := pool.Exec(ctx, `INSERT INTO identities (email,status,admin_navigation_order)
+		VALUES ('nav@x.io','active',ARRAY['inventory:ptown:`+navTree+`','other:x'])`); err != nil {
+		t.Fatal(err)
+	}
+	read := func() (string, string) {
+		var slugs, nav string
+		if err := pool.QueryRow(ctx, `SELECT string_agg(slug, ',' ORDER BY slug) FROM tenants`).Scan(&slugs); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRow(ctx, `SELECT admin_navigation_order::text FROM identities WHERE email='nav@x.io'`).Scan(&nav); err != nil {
+			t.Fatal(err)
+		}
+		return slugs, nav
+	}
 	if err := m.Steps(1); err != nil {
 		t.Fatalf("up to 107: %v", err)
 	}
-	var got string
-	if err := pool.QueryRow(ctx, `SELECT string_agg(slug, ',' ORDER BY slug) FROM tenants`).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
+	slugs, nav := read()
 	if err := m.Steps(-1); err != nil {
 		t.Fatalf("down from 107: %v", err)
 	}
-	return got
+	if s2, n2 := read(); s2 != slugs || n2 != nav {
+		t.Fatalf("down changed the data: %q %q -> %q %q", slugs, nav, s2, n2)
+	}
+	return slugs, nav
 }
 
 // Migration 0107 renames ptown to provincetown when the new slug is free.
 func TestMigration0107RenamesPtown(t *testing.T) {
-	if got := slugsAfter0107(t, "ptown"); got != "provincetown" {
-		t.Fatalf("slugs = %q, want provincetown", got)
+	slugs, nav := after0107(t, "ptown")
+	if slugs != "provincetown" {
+		t.Fatalf("slugs = %q, want provincetown", slugs)
+	}
+	if want := "{inventory:provincetown:" + navTree + ",other:x}"; nav != want {
+		t.Fatalf("menu = %q, want %q", nav, want)
 	}
 }
 
 // Migration 0107 changes nothing when both slugs exist (production-like data).
 func TestMigration0107KeepsBothWhenTargetExists(t *testing.T) {
-	if got := slugsAfter0107(t, "ptown", "provincetown"); got != "provincetown,ptown" {
-		t.Fatalf("slugs = %q, want provincetown,ptown", got)
+	slugs, nav := after0107(t, "ptown", "provincetown")
+	if slugs != "provincetown,ptown" {
+		t.Fatalf("slugs = %q, want provincetown,ptown", slugs)
+	}
+	if want := "{inventory:ptown:" + navTree + ",other:x}"; nav != want {
+		t.Fatalf("menu = %q, want %q", nav, want)
 	}
 }

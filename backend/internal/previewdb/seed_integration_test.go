@@ -15,8 +15,8 @@ import (
 )
 
 // TestSeedLoadsTheDemoDataOnce: on a migrated, empty database the first Seed loads
-// seed.sql and adds the reviewers. harbor_app reads the demo data through RLS. A second Seed (the next
-// deploy) loads nothing again and keeps a reviewer's password.
+// seed.sql and adds the reviewers. harbor_app reads the demo data through RLS. A second
+// Seed (the next deploy) loads nothing again and keeps a reviewer's password.
 func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 	ctx := context.Background()
 	target := testutil.RequirePostgis(t)
@@ -125,8 +125,7 @@ func TestSeedRollsBackAFailedSeed(t *testing.T) {
 }
 
 // TestSeedRefusesBadState: Seed stops the deploy on a database without the migrations,
-// and on a reviewer address that is not one
-// plain email address.
+// and on a reviewer address that is not one plain email address.
 func TestSeedRefusesBadState(t *testing.T) {
 	ctx := context.Background()
 	target := testutil.RequirePostgis(t)
