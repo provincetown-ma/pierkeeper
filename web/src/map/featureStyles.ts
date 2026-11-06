@@ -26,7 +26,10 @@ export type StyledKind = keyof typeof FEATURE_STYLES;
 // slug) is filled and outlined in its own brand color. Every other town has a thin slate line
 // and a fill that is nearly transparent: the eye does not see it, but it still takes clicks.
 export const TOWN_STYLES = {
+  // The fill of a linked town: 0.25 to zoom 10, then it fades to 0.06 at zoom 12, where the
+  // town's harbor draws on the root map, so the tint does not hide its approved waters.
   linkedFillOpacity: 0.25,
+  linkedFillOpacityNear: 0.06,
   linkedLineWidth: 2,
   // The color of a linked town whose brand color is missing or not a color.
   linkedFallback: "#0f172a",

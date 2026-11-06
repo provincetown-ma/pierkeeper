@@ -358,7 +358,11 @@ describe("HarborMap towns (the map of the region)", () => {
     expect(fill.type).toBe("fill");
     expect(line.type).toBe("line");
     expect(JSON.stringify(fill.paint["fill-color"])).toContain('["get","color"]');
-    expect(fill.paint["fill-opacity"]).toEqual(["case", ["to-boolean", ["get", "slug"]], 0.25, 0.01]);
+    // The linked fill fades from 0.25 at zoom 10 to 0.06 at zoom 12, where the towns' harbors
+    // draw, so it does not hide their approved waters. MapLibre allows ["zoom"] only as the input
+    // of a top-level interpolate, so the case sits inside each stop.
+    const linked = ["to-boolean", ["get", "slug"]];
+    expect(fill.paint["fill-opacity"]).toEqual(["interpolate", ["linear"], ["zoom"], 10, ["case", linked, 0.25, 0.01], 12, ["case", linked, 0.06, 0.01]]);
     expect(line.paint["line-width"]).toEqual(["case", ["to-boolean", ["get", "slug"]], 2, 0.75]);
   });
 

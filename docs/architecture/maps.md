@@ -572,7 +572,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   map, the map stays on New England.
 - **The towns layer.** `HarborMap` takes `towns` (a FeatureCollection) and `onTownClick`.
   `map/useTownLayers.ts` draws source `towns` with `towns-fill` and `towns-line`. A linked town
-  (it has `slug`) is filled with its `color` at 0.25 and outlined in it (2 px). Every other town
+  (it has `slug`) is filled with its `color` and outlined in it (2 px). Its fill is 0.25 to zoom
+  10 and fades to 0.06 at zoom 12, where its harbor draws, so the tint does not hide the
+  approved waters (a zoom `interpolate` with a `case` in each stop). Every other town
   has a thin slate line and a fill at 0.01, so that it still takes clicks. The look is
   `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town.
 - **The click on a town.** `clickTarget` gives a town the click last, before the depth, and
@@ -592,3 +594,15 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `/<slug>/?lng=…&lat=…` (six decimals). The rest of a linked town → `/<slug>/` (the town step).
   `HarborMap` calls `onTownClick({ slug, name: "", path })`. The pointer shows over those layers
   through the one pointer handler of `useTownLayers` (`pointerAt`).
+- **Loading other towns.** `map/useRegionTowns.ts`: at zoom 11 or more, each linked town whose
+  boundary box meets the view loads `/<slug>/api/v1/map` and `/<slug>/api/v1/inventory/available`
+  (`clientFor(slug)`), merged with `withInventory`. The cache holds each read for the page
+  session, by identity and town, so a new identity reads again. At most six towns are drawn; the
+  least recently seen is dropped. Below zoom 11 the list does not change. The list keeps its
+  identity while its content is the same, so `HarborMap` does not draw every town again on a
+  pan. `Region` passes the view from `onViewChange`, the identity from `me.id`, and the list as
+  `others`; a town click goes to `switchContext(contextHref(slug, path))`.
+- **A town that fails to load.** A failed `/map` read (an error status or no network) is kept
+  as `null` and is not asked again until the page loads again. That town draws no harbor. The
+  other towns, the towns layer and the click on the town (to `/<slug>/`) work as before. The
+  page shows no message. A failed inventory read gives the harbor without its inventory.

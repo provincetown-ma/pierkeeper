@@ -14,10 +14,11 @@ vi.mock("../lib/geoBounds", async (importOriginal) => {
 import Region from "./Region";
 import { mapMock } from "../test/maplibreMock";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
-import { server } from "../test/server";
+import { defaultMe, server } from "../test/server";
 import { stubLocation } from "../test/stubLocation";
 import type { MembershipList } from "../auth/AuthProvider";
 import { activityBounds } from "../lib/geoBounds";
+import { loadRegionTown, resetRegionCache } from "../map/useRegionTowns";
 
 // framedFrom waits until Region computed its frame from the towns and from memberships with
 // these slugs, then lets React finish the effects of that render. It returns the frame.
@@ -60,6 +61,7 @@ const memberships = (active: Record<string, boolean>) => http.get("*/api/v1/auth
 
 beforeEach(() => {
   vi.mocked(activityBounds).mockClear();
+  resetRegionCache();
   mapMock.reset();
   localStorage.clear();
   server.use(memberships({}));
@@ -70,7 +72,7 @@ describe("Region (the map of the towns at the root)", () => {
     server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
     renderWithProviders(<Region />, { apex: true });
     expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
-    expect(screen.getByText("Click a colored town to open it.")).toBeInTheDocument();
+    expect(screen.getByText("Click a colored town to open it. Zoom in to see its harbor.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "List of municipalities" })).toHaveAttribute("href", "/towns");
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     expect(mapMock.last().options.center).toEqual([-70.9, 43.2]);
@@ -144,5 +146,74 @@ describe("Region (the map of the towns at the root)", () => {
     // Region gave the map a frame (Provincetown), and the map did not use it.
     expect(await framedFrom(["provincetown"])).toEqual([-70.2, 42.05, -70.2, 42.05]);
     expect(map.fitted).toBeNull();
+  });
+  // Gloucester uses HarborMaster. Its harbor draws when the person zooms in on it.
+  const withGlou = {
+    ...towns,
+    features: [
+      ...towns.features,
+      { type: "Feature", id: "2500926150", geometry: { type: "Point", coordinates: [-70.66, 42.61] }, properties: { geoid: "2500926150", name: "Gloucester", state: "MA", slug: "glou", municipality: "Gloucester Harbor", color: "#b91c1c" } },
+    ],
+  };
+  const glouHarbor = {
+    settings: { centerLng: -70.66, centerLat: 42.61, defaultZoom: 13 },
+    restrictedAreas: null,
+    mooringFields: null,
+    moorings: { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.66, 42.61] }, properties: { id: "m-7", label: "G-7", status: "available" } }] },
+  };
+  const zoomTo = (center: [number, number], zoom: number) => {
+    const map = mapMock.last();
+    act(() => {
+      map.jumpTo({ center, zoom });
+      map.fire("moveend", {});
+    });
+  };
+
+  it("draws a town's harbor when the person zooms in", async () => {
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(withGlou)),
+      http.get("*/glou/api/v1/map", () => HttpResponse.json(glouHarbor)),
+      http.get("*/glou/api/v1/inventory/available", () => HttpResponse.json([])),
+    );
+    renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(withGlou));
+    zoomTo([-70.66, 42.61], 12);
+    await waitFor(() => expect(mapMock.last().getLayer("t:glou:moorings-pt")).toBeTruthy());
+    expect((mapMock.last().getSource("t:glou:moorings")?.data as GeoJSON.FeatureCollection).features[0].properties?.id).toBe("m-7");
+  });
+
+  it("still draws the other towns when one town's harbor fails to load", async () => {
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(withGlou)),
+      http.get("*/glou/api/v1/map", () => new HttpResponse(null, { status: 500 })),
+      http.get("*/glou/api/v1/inventory/available", () => HttpResponse.json([])),
+      http.get("*/provincetown/api/v1/map", () => HttpResponse.json({ ...glouHarbor, moorings: { type: "FeatureCollection", features: [] } })),
+      http.get("*/provincetown/api/v1/inventory/available", () => HttpResponse.json([])),
+    );
+    renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(withGlou));
+    // Gloucester first (its read fails), then Provincetown.
+    zoomTo([-70.66, 42.61], 12);
+    zoomTo([-70.2, 42.05], 12);
+    await waitFor(() => expect(mapMock.last().getLayer("t:provincetown:moorings-pt")).toBeTruthy());
+    // Gloucester's read has answered, and the map has used the answer.
+    await act(async () => {
+      expect(await loadRegionTown(defaultMe.id, "glou")).toBeNull();
+    });
+    const map = mapMock.last();
+    expect([...map.layers.keys()].some((id) => id.startsWith("t:glou:"))).toBe(false);
+    // The towns layer and the page stay as they were: no message, the town still takes a click.
+    expect(map.getLayer("towns-fill")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("still shows the card of a town that does not use HarborMaster", async () => {
+    server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
+    renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[1].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    expect(mapMock.popups.at(-1)?.html).toContain("This town does not use HarborMaster yet.");
   });
 });

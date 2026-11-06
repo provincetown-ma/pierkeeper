@@ -166,18 +166,28 @@ guard stays):
   vector layers only (no depth or sonar rasters, no layer-panel rows). A town that is the
   current context is never in `others`, so it is never drawn twice.
 
-**The towns layer:** every boundary as a 1 px muted slate line, labels from zoom 9; a linked
+**The towns layer:** built on 2026-11-06 (issue #263) with a different look: a linked town
+has a 2 px line and a fill of 0.25 to zoom 10 that fades to 0.06 at zoom 12, where its harbor
+draws; no labels yet. The design: every boundary as a 1 px muted slate line, labels from zoom 9; a linked
 town also gets its brand color as a fill at about 0.06 opacity and a 1.5 px line. Add
 `map-town-*` tokens in `docs/design-system/` (convention 22).
 
-**Loading other towns:** `useRegionTowns()` loads `/api/v1/towns` once; when the zoom is 11
+**Loading other towns:** built on 2026-11-06 (issue #263): `map/useRegionTowns.ts`. `Region`
+loads `/api/v1/towns` and passes it in; the hook reads each town through `clientFor(slug)`
+and keeps the cache for the page session, by identity and town. A failed read is not asked
+again until the page loads again.
+
+The design: `useRegionTowns()` loads `/api/v1/towns` once; when the zoom is 11
 or more, it loads `/map` and `/inventory/available` for each linked town whose boundary
 intersects the view (through `apiFor(slug)`, cached for the session), and builds the inventory
 features with the same helper `Harbor.tsx` uses (`inventory/mapLayer.ts`; each feature carries
 its tree, so a click can name the tree's page) and keeps at most six drawn; the least recently seen
 is dropped.
 
-**Clicks** (the click order gains a town step; a hit's layer prefix names its town):
+**Clicks** (the click order gains a town step; a hit's layer prefix names its town). Built on
+2026-11-06 (issue #263): `map/regionClick.ts` (`regionDestination`), the `other-town` step of
+`clickTarget`, and `?mooring=` on the town home. The map does not fly: the town map opens at
+that place (no `MapFrame`).
 - a mooring of town T → `switchContext(T, "/?mooring=<id>")` (the town home opens that mooring's
   pop-up; the town home learns this parameter);
 - an inventory dot of town T → `switchContext(T, "/inventory/<treeSlug>")`;
@@ -247,6 +257,11 @@ on its PR review environment before it merges:
   towns, the clicks, the not-a-customer card, the landing by role and `hasActivity`. Also: a
   super admin sets the website of a town that does not use HarborMaster
   (`PUT /admin/towns/{geoid}` and a small console control).
+  Built on 2026-11-06 (issue #263): the prefixed ids, `others` (in place of a `region` prop),
+  the towns layer and its fade, loading other towns, the clicks, `?mooring=`, the
+  not-a-customer card, the landing by role and `hasActivity`. Still open:
+  `PUT /admin/towns/{geoid}` and its console control, the region map for a visitor who is not
+  signed in (with `/about`), and `MapFrame` with `useFrameMap`.
 
 ## Testing
 

@@ -15,7 +15,8 @@ const linked: maplibregl.ExpressionSpecification = ["to-boolean", ["get", "slug"
 const brand: maplibregl.ExpressionSpecification = ["to-color", ["get", "color"], TOWN_STYLES.linkedFallback];
 
 // useTownLayers draws the towns of New England (GET /towns) on the map of the region: source
-// `towns`, a fill (`towns-fill`) and an outline (`towns-line`). The look is TOWN_STYLES. The
+// `towns`, a fill (`towns-fill`) and an outline (`towns-line`). The look is TOWN_STYLES; the fill
+// of a linked town fades as the person zooms in to its harbor. The
 // pointer shows over a linked town, because a click opens it. The click itself goes through the
 // map's click order (HarborMap, clickTarget). `pointerAllowed` is false while a click places
 // something (the crosshair stays). `pointerAt` says whether another town's harbor answers a click
@@ -42,7 +43,14 @@ export function useTownLayers(opts: {
         source: "towns",
         paint: {
           "fill-color": ["case", linked, brand, TOWN_STYLES.otherFill],
-          "fill-opacity": ["case", linked, TOWN_STYLES.linkedFillOpacity, TOWN_STYLES.otherFillOpacity],
+          // A linked town fades from zoom 10 to zoom 12, where its harbor draws. MapLibre allows
+          // ["zoom"] only as the input of a top-level interpolate or step, so the case goes
+          // inside each stop.
+          "fill-opacity": [
+            "interpolate", ["linear"], ["zoom"],
+            10, ["case", linked, TOWN_STYLES.linkedFillOpacity, TOWN_STYLES.otherFillOpacity],
+            12, ["case", linked, TOWN_STYLES.linkedFillOpacityNear, TOWN_STYLES.otherFillOpacity],
+          ],
         },
       });
       map.addLayer({
