@@ -40,13 +40,18 @@ jobs:
           echo "Deployment environment: $DEPLOY_ENV"
           case "$DEPLOY_ENV" in
             *production)
-              tenant=https://provincetown.harbormaster.boats; apex=https://harbormaster.boats; signed_in=false ;;
+              tenant=https://harbormaster.boats/provincetown; apex=https://harbormaster.boats; signed_in=false ;;
             *staging)
-              tenant=https://provincetown.staging.harbormaster.boats; apex=https://staging.harbormaster.boats; signed_in=true ;;
+              tenant=https://staging.harbormaster.boats/provincetown; apex=https://staging.harbormaster.boats; signed_in=true ;;
             *)
-              # A PR review environment serves the provincetown copy on its generated host.
-              tenant="$DEPLOY_URL"; apex=""; signed_in=true
-              case "$tenant" in http*) ;; "") ;; *) tenant="https://$tenant" ;; esac ;;
+              # A PR review environment serves the provincetown copy under its generated host.
+              case "$DEPLOY_URL" in http*) ;; "") ;; *) DEPLOY_URL="https://$DEPLOY_URL" ;; esac
+              if [ -n "$DEPLOY_URL" ]; then
+                tenant="$DEPLOY_URL/provincetown"; apex="$DEPLOY_URL"
+              else
+                tenant=""; apex=""
+              fi
+              signed_in=true ;;
           esac
           if [ -z "$tenant" ]; then
             echo "::notice::No site URL for $DEPLOY_ENV; nothing to check."
