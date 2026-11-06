@@ -9,8 +9,8 @@ import { Loading } from "./Loading";
 
 // loginRedirect sends a signed-out visitor to the root sign-in (/login is only at the root).
 // It keeps the page they were going to in ?next=, so an email link still lands on its page.
-// In a town, `next` carries the town, and the move is a document load: the sign-in page is
-// outside the base path of this router.
+// In a town, `next` carries the town, and LeaveFor moves to the root with switchContext: the
+// sign-in page is outside the base path of this router.
 function loginRedirect(location: Location) {
   const basePath = currentBasePath();
   const next = encodeURIComponent(basePath + location.pathname + location.search);

@@ -36,15 +36,21 @@ Key mechanics (`backend/internal/auth`):
   but has no role. The membership check in each town keeps the towns apart.
 - **Sign-in lives at the root.** `/login`, `/register`, `/set-password`, `/reset` and
   `/verify-email` exist only at the root. A town's copy, such as `/provincetown/login`,
-  redirects to `/login?next=/provincetown`. After sign-in, the root page goes to `next` with a
-  full page load. `next` carries the town's path.
+  redirects to `/login?next=/provincetown`. The redirect (`LeaveFor`) moves with
+  `switchContext` and replaces the history entry, so Back does not return to a page that only
+  redirects. After sign-in, the root page goes to `next` (`goNext`). `next` carries the town's
+  path. A `next` in another context is a move with `switchContext`, with no page load. A `next`
+  in the same context is a router move. The **Sign in** and **Create account** doors of a town's
+  top bar are `ContextLink`s to the root sign-in pages, so they do not load the page either.
   An account belongs to a town, so the root `/register` posts to the API of the town in `next`
   (`/<slug>/api/v1/auth/register`). Without a town in `next`, the page shows no form and links
   to the chooser at `/`. The other root calls (`request-password-reset`,
   `resend-verification`, `verify-email`, `set-password`, `login`) are identity-wide.
 - **The chooser at the root:** `GET /auth/memberships` (the identity's navigable
   municipalities, each with its `slug` and `hasActivity`) and `GET /auth/known-municipalities` (the public
-  directory for the empty state). The chooser shows plain links to `/<slug>`.
+  directory for the empty state). The chooser shows a link to `/<slug>` for each town. Each one is a `ContextLink`
+  (`web/src/tenant/ContextLink.tsx`): a plain click moves with `switchContext` and does not load
+  the page. A Ctrl, Cmd, Shift or middle click keeps the browser's action (a new tab).
   `hasActivity` is true when the person holds a permit or an application (of any status) in
   that municipality. The root map frames these towns.
   The chooser is at `/towns` and never forwards. A super admin sees every municipality there,

@@ -9,6 +9,7 @@ import { appHost } from "../lib/appBase";
 import { useFormErrors } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
+import { ContextLink } from "../tenant/ContextLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 
@@ -144,9 +145,9 @@ export default function Municipalities() {
             key={m.id}
             to={`/admin/municipalities/${m.slug}`}
             actions={
-              <a href={`/${m.slug}`} className="text-xs text-slate-500 hover:underline">
+              <ContextLink href={`/${m.slug}`} className="text-xs text-slate-500 hover:underline">
                 {appHost()}/{m.slug}
-              </a>
+              </ContextLink>
             }
           >
             <div className="flex items-center gap-3">

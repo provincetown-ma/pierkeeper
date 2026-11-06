@@ -24,9 +24,10 @@ describe("a 401 from the API signs the app out", () => {
   });
 
   it("redirects a guarded page to /login?next= when a request answers 401", async () => {
-    // This file runs in a town. The sign-in page is at the root, so the guard makes a document
-    // load. jsdom does not navigate, so the test captures window.location.assign.
-    const { assign } = stubLocation();
+    // This file runs in a town. The sign-in page is at the root, so the guard moves there with
+    // LeaveFor. There is no ContextShell here, so switchContext falls back to a document load
+    // that replaces the history entry. jsdom does not navigate, so the test captures replace.
+    const { assign, replace } = stubLocation();
     server.use(
       // /auth/me says signed in when the app loads (the stale state). The data request answers
       // 401, and the check of /auth/me after it answers 401 too: the session is gone.
@@ -52,12 +53,13 @@ describe("a 401 from the API signs the app out", () => {
         { path: "/login", element: <LoginStub /> },
       ],
     });
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/login?next=%2Fprovincetown%2Faccount%2Fvessels"));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login?next=%2Fprovincetown%2Faccount%2Fvessels"));
+    expect(assign).not.toHaveBeenCalled();
     expect(screen.queryByText(/Sign in page/)).not.toBeInTheDocument();
   });
 
   it("keeps the person signed in when /auth/me still answers 200 (a town where they have no membership)", async () => {
-    const { assign } = stubLocation();
+    const { assign, replace } = stubLocation();
     server.use(
       http.get("*/api/v1/vessel-types", () => HttpResponse.json([])),
       http.get("*/api/v1/insurance-policies/mine", () => HttpResponse.json([])),
@@ -78,6 +80,7 @@ describe("a 401 from the API signs the app out", () => {
     // The app loads /auth/me once, then checks it again after the 401.
     await waitFor(() => expect(meCalls).toBe(2));
     expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
     expect(screen.queryByText(/Sign in page/)).not.toBeInTheDocument();
   });
 

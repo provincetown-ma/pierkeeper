@@ -13,6 +13,7 @@ import { useInboxCount } from "./useInboxCount";
 import { OceanBar } from "./OceanBar";
 import { balanceButton } from "../payments/balanceText";
 import { authPageHref } from "../auth/safeNext";
+import { ContextLink } from "../tenant/ContextLink";
 import { currentBasePath } from "../tenant/context";
 
 // ResidentBar is the sea-green top bar of the resident area. The links a person uses for
@@ -23,8 +24,8 @@ export function ResidentBar() {
   const brand = useBrand();
   const { me, loading, logout } = useAuth();
   const { pathname, search } = useLocation();
-  // The sign-in pages are only at the root. The doors are plain anchors with ?next= set to this
-  // page, so the visitor comes back here after sign-in.
+  // The sign-in pages are only at the root. The doors are ContextLinks with ?next= set to this
+  // page, so the visitor comes back here after sign-in, and neither move loads the page again.
   const here = currentBasePath() + pathname + search;
   const [mobileOpen, setMobileOpen] = useState(false);
   useEffect(() => setMobileOpen(false), [pathname]);
@@ -105,10 +106,10 @@ export function ResidentBar() {
               />
             ) : (
               <>
-                <a href={authPageHref("login", here)} className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</a>
-                <a href={authPageHref("register", here)} className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">
+                <ContextLink href={authPageHref("login", here)} className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</ContextLink>
+                <ContextLink href={authPageHref("register", here)} className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">
                   Create account
-                </a>
+                </ContextLink>
               </>
             ))}
           </div>
@@ -149,8 +150,8 @@ export function ResidentBar() {
               </button>
             ) : (
               <>
-                <a href={authPageHref("login", here)} className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</a>
-                <a href={authPageHref("register", here)} className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">Create account</a>
+                <ContextLink href={authPageHref("login", here)} className="rounded-md px-3 py-1.5 text-sm font-medium text-sky-100 hover:bg-white/10">Sign in</ContextLink>
+                <ContextLink href={authPageHref("register", here)} className="rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-900 hover:bg-sky-50">Create account</ContextLink>
               </>
             ))}
           </div>

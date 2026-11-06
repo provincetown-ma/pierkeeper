@@ -22,11 +22,12 @@ const API_LITERAL_ALLOWED = new Set(["lib/appBase.ts", "lib/errorReporter.ts", "
 const PATH_ALLOWED = new Set(["tenant/context.ts", "lib/errorReporter.ts", "permitform/ApplyQuickForm.tsx"]);
 
 // The ONLY files that may write href="/..." (use <Link to> or appBase() for a page of the town):
-//   auth/guards.tsx      LeaveFor moves a visitor to the ROOT login on purpose.
+//   auth/guards.tsx      LeaveFor moves a visitor to the ROOT login on purpose (switchContext).
 //   pages/Landing.tsx    the product pictures are static assets, which live at the root.
 //   pages/ChooseMunicipality.tsx, pages/Municipalities.tsx, pages/Municipality.tsx
-//                        links to ANOTHER town ("/<slug>"), which is a move away from the current town.
-//   tenant/NoSuchMunicipality.tsx  the link to the root page "/" on purpose.
+//                        links to ANOTHER town ("/<slug>"), through ContextLink: a plain click
+//                        moves with switchContext, and the full address keeps a new tab correct.
+//   tenant/NoSuchMunicipality.tsx  the ContextLink to the root page "/" on purpose.
 const HREF_ROOT_ALLOWED = new Set([
   "auth/guards.tsx",
   "pages/Landing.tsx",
@@ -35,6 +36,9 @@ const HREF_ROOT_ALLOWED = new Set([
   "pages/Municipality.tsx",
   "tenant/NoSuchMunicipality.tsx",
 ]);
+// The ONLY file with a PLAIN <a> to a root-relative address: the static pictures of Landing. A
+// link to another context is a ContextLink, so a click does not load the page again.
+const PLAIN_ANCHOR_ROOT_ALLOWED = new Set(["pages/Landing.tsx"]);
 
 describe("appBase", () => {
   it("is the origin plus the town's base path (jsdom runs at /provincetown/)", () => {
@@ -72,6 +76,12 @@ describe("appBase", () => {
   it("has no root-relative href in a page file (a plain anchor ignores the router's basename)", () => {
     const bad = app()
       .filter(([p, t]) => p.endsWith(".tsx") && /href=("\/|\{`\/)/.test(t) && !HREF_ROOT_ALLOWED.has(p))
+      .map(([p]) => p);
+    expect(bad).toEqual([]);
+  });
+  it("links to another context only through ContextLink (a plain anchor loads the page again)", () => {
+    const bad = app()
+      .filter(([p, t]) => p.endsWith(".tsx") && /<a\b[^>]*\shref=("\/|\{`\/)/.test(t) && !PLAIN_ANCHOR_ROOT_ALLOWED.has(p))
       .map(([p]) => p);
     expect(bad).toEqual([]);
   });

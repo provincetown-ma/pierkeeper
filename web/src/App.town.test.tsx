@@ -43,12 +43,14 @@ describe("the app in a town", () => {
   });
 });
 
-// In a town, the five sign-in pages are at the root. A town URL makes a document load to the
-// root page and keeps its query. jsdom does not navigate, so the test captures assign. These
-// cases have no ContextShell, so the test gives App the FlashProvider that the shell holds.
+// In a town, the five sign-in pages are at the root. A town URL moves to the root page and keeps
+// its query (LeaveFor, with the history entry replaced). These cases have no ContextShell, so
+// switchContext falls back to a document load: jsdom does not navigate, so the test captures
+// replace. The move without a load is in tenant/ContextShell.moves.test.tsx. The test gives App
+// the FlashProvider that the shell holds.
 describe("the sign-in pages in a town", () => {
   function renderAt(url: string) {
-    const { assign } = stubLocation({ href: window.location.origin + url, pathname: url.split("?")[0], search: "" });
+    const { replace } = stubLocation({ href: window.location.origin + url, pathname: url.split("?")[0], search: "" });
     render(
       <FlashProvider>
         <MemoryRouter basename={currentBasePath()} initialEntries={[url]}>
@@ -56,16 +58,16 @@ describe("the sign-in pages in a town", () => {
         </MemoryRouter>
       </FlashProvider>,
     );
-    return assign;
+    return replace;
   }
 
   it("sends set-password to the root with the token and the town as next", async () => {
-    const assign = renderAt("/provincetown/set-password?token=abc");
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/set-password?token=abc&next=%2Fprovincetown%2F"));
+    const replace = renderAt("/provincetown/set-password?token=abc");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/set-password?token=abc&next=%2Fprovincetown%2F"));
   });
 
   it("puts the town in front of a next that names a page of the town", async () => {
-    const assign = renderAt("/provincetown/login?next=%2Finvoices%2Finv-9");
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/login?next=%2Fprovincetown%2Finvoices%2Finv-9"));
+    const replace = renderAt("/provincetown/login?next=%2Finvoices%2Finv-9");
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/login?next=%2Fprovincetown%2Finvoices%2Finv-9"));
   });
 });

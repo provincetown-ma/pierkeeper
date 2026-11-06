@@ -35,6 +35,8 @@ harbormaster) and 5 (applying anywhere with one account) follow in their own spe
    client navigation" (piece 1 spec section 4; the comment in `web/src/tenant/base.ts`; the
    chooser's `reloadDocument`). A change of town is now a client move through `switchContext`.
    The comment, `docs/architecture/overview.md` and the chooser change with it.
+   Built on 2026-11-06 (issue #263): every cross-context move uses `switchContext`, and an
+   anchor to another context is a `ContextLink` (`web/src/tenant/ContextLink.tsx`).
 5. **The map shows only on a context's home.** The region home (`/`) and a town's home
    (`/<slug>/`) show the persistent map. Every other page renders as today, full page, with the
    map kept mounted but hidden (not unmounted, so its view and data survive). The pages that
@@ -135,6 +137,8 @@ Piece 1 mounted one `BrowserRouter` with `basename=/<slug>` per page load. Now:
 - `TenantThemeProvider` resets `--brand` to the default when the slug is null.
 - Every cross-context move that today loads a document calls `switchContext` instead: the
   chooser's links, `goNext` to a town, `LeaveFor`, `ToRootAuth`, the console's town links.
+  Built on 2026-11-06: also the root map's town click, the sign-in doors of a town's top bar
+  and the link on "No such municipality". `LeaveFor` replaces the history entry.
 - **When the frame shows:** a provider above the router (`FrameMapProvider`) holds the options of the
   page that called `useFrameMap`; the frame is visible only while a page holds them, and it calls
   `map.resize()` when it becomes visible again. A page layer over the frame map uses

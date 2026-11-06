@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { authPageHref, leavesRootRouter, rootAuthHref, safeNext } from "./safeNext";
+import { describe, it, expect, vi } from "vitest";
+import { authPageHref, goNext, leavesRootRouter, rootAuthHref, safeNext } from "./safeNext";
+import { stubLocation } from "../test/stubLocation";
 
 describe("safeNext", () => {
   it("keeps a same-app path and refuses others", () => {
@@ -33,5 +34,29 @@ describe("authPageHref", () => {
   it("is the root sign-in page with the page of the town in next", () => {
     expect(authPageHref("login", "/provincetown/permits/PV-1?tab=docs")).toBe("/login?next=%2Fprovincetown%2Fpermits%2FPV-1%3Ftab%3Ddocs");
     expect(authPageHref("register", "/provincetown/")).toBe("/register?next=%2Fprovincetown%2F");
+  });
+});
+
+// This file runs in the town project: the context is "provincetown". There is no ContextShell,
+// so a move to another context falls back to a document load (stubLocation captures it).
+describe("goNext", () => {
+  it("moves inside this town with the router, without the base path of the town", () => {
+    const { assign } = stubLocation();
+    const nav = vi.fn();
+    goNext(nav, "/provincetown/invoices/inv-9?x=1");
+    goNext(nav, "/provincetown", { replace: true });
+    expect(nav).toHaveBeenNthCalledWith(1, "/invoices/inv-9?x=1", undefined);
+    expect(nav).toHaveBeenNthCalledWith(2, "/", { replace: true });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("moves to another context with switchContext", () => {
+    const { assign, replace } = stubLocation();
+    const nav = vi.fn();
+    goNext(nav, "/gloucester/apply?x=1");
+    goNext(nav, "/towns", { replace: true });
+    expect(assign).toHaveBeenCalledWith("/gloucester/apply?x=1");
+    expect(replace).toHaveBeenCalledWith("/towns");
+    expect(nav).not.toHaveBeenCalled();
   });
 });

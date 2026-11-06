@@ -553,7 +553,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town.
 - **The click on a town.** `clickTarget` gives a town the click last, before the depth, and
   never while placing or on a drawing page. A linked town calls `onTownClick({ slug, name })`;
-  `Region` then loads `/<slug>` as a new document. Another town opens a card
+  `Region` then moves to `/<slug>/` with `switchContext` (no page load). Another town opens a card
   (`townPopupHTML`): the name and state, "This town does not use HarborMaster yet.", and
   "Visit the town's website" (a new tab, http or https only) when the town has a website. All
   values are escaped.

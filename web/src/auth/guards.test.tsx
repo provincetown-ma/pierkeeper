@@ -6,11 +6,14 @@ import { defaultMe, loggedOutMeHandler, server } from "../test/server";
 import { stubLocation } from "../test/stubLocation";
 
 // This file runs in the town project: jsdom is at http://localhost/provincetown/.
-// jsdom does not navigate, so the test captures window.location.assign.
+// The guards move to the root sign-in with LeaveFor. There is no ContextShell here, so
+// switchContext falls back to a document load that replaces the history entry. jsdom does not
+// navigate, so the test captures window.location.assign and replace.
 let assignMock: ReturnType<typeof vi.fn>;
+let replaceMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  assignMock = stubLocation().assign;
+  ({ assign: assignMock, replace: replaceMock } = stubLocation());
 });
 
 function mountAdmin() {
@@ -28,7 +31,8 @@ describe("the guards in a town", () => {
   it("send a signed-out visitor to the root sign-in with the town in next", async () => {
     server.use(loggedOutMeHandler);
     mountAdmin();
-    await waitFor(() => expect(assignMock).toHaveBeenCalledWith("/login?next=%2Fprovincetown%2Fadmin%2Fharbor"));
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/login?next=%2Fprovincetown%2Fadmin%2Fharbor"));
+    expect(assignMock).not.toHaveBeenCalled();
     expect(screen.queryByText("TOWN LOGIN")).not.toBeInTheDocument();
     expect(screen.queryByText("ADMIN PAGE")).not.toBeInTheDocument();
   });
@@ -38,5 +42,6 @@ describe("the guards in a town", () => {
     mountAdmin();
     expect(await screen.findByText("TOWN HOME")).toBeInTheDocument();
     expect(assignMock).not.toHaveBeenCalled();
+    expect(replaceMock).not.toHaveBeenCalled();
   });
 });

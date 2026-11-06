@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router";
 import { useContextSlug } from "../tenant/context";
 import { LeaveFor } from "../auth/LeaveFor";
+import { ContextLink } from "../tenant/ContextLink";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -12,7 +13,8 @@ import { Button } from "../ui/Button";
 type KnownMunicipality = components["schemas"]["KnownMunicipality"];
 
 // The list of municipalities at /towns (one host, one session). A signed-in person picks which
-// municipality to enter. Each town is a plain link to /<slug>. The platform console counts as a
+// municipality to enter. Each town is a ContextLink to /<slug>: a plain click opens the town
+// without a page load. The platform console counts as a
 // destination for a super-admin, and a super-admin also sees every other municipality.
 // It never forwards: the landing by role applies only at sign-in (auth/landing.ts), and
 // "Exit admin" in the console comes here, so it must not send a super-admin back.
@@ -64,13 +66,13 @@ export default function ChooseMunicipality() {
           <ul className="space-y-2">
             {known.map((k) => (
               <li key={k.slug}>
-                <a
+                <ContextLink
                   className="block rounded-lg border border-slate-200 px-4 py-3 hover:bg-slate-50"
                   href={`/${k.slug}`}
                 >
                   {k.name}
                   <span className="block text-xs text-slate-400">/{k.slug}</span>
-                </a>
+                </ContextLink>
               </li>
             ))}
           </ul>
@@ -93,7 +95,7 @@ export default function ChooseMunicipality() {
       <ul className="space-y-2">
         {municipalities.map((m) => (
           <li key={m.tenantId}>
-            <a
+            <ContextLink
               href={`/${m.slug}`}
               className="block w-full text-left rounded-lg border border-slate-200 px-4 py-3 hover:bg-slate-50"
             >
@@ -101,18 +103,18 @@ export default function ChooseMunicipality() {
               <span className="block text-xs text-slate-400">
                 /{m.slug} · {m.role === "admin" ? "Harbormaster" : "Boater"}
               </span>
-            </a>
+            </ContextLink>
           </li>
         ))}
         {others.map((k) => (
           <li key={k.slug}>
-            <a
+            <ContextLink
               href={`/${k.slug}`}
               className="block w-full text-left rounded-lg border border-slate-200 px-4 py-3 hover:bg-slate-50"
             >
               <span className="font-medium">{k.name}</span>
               <span className="block text-xs text-slate-400">/{k.slug} · Platform admin</span>
-            </a>
+            </ContextLink>
           </li>
         ))}
         {list?.isPlatformAdmin && (
@@ -138,7 +140,7 @@ export default function ChooseMunicipality() {
 }
 
 // /towns is the list of municipalities (the console's "Exit admin" and the map's "List of
-// municipalities" go there). It is a root page: in a town it leaves for the root, and a visitor
+// municipalities" go there). It is a root page: in a town it moves to the root (LeaveFor), and a visitor
 // who is not signed in signs in first.
 export function TownsPage() {
   const { me, loading } = useAuth();

@@ -6,6 +6,7 @@ import { useAuth, type MembershipList } from "../auth/AuthProvider";
 import { activityBounds } from "../lib/geoBounds";
 import { HarborMap } from "../map/HarborMap";
 import type { StartView } from "../map/startView";
+import { contextHref, switchContext } from "../tenant/context";
 
 // The view that frames New England (CT, RI, MA, NH, VT and ME).
 const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
@@ -15,8 +16,8 @@ const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
 // town is on the map (GET /towns). The map starts on New England. When the person holds a permit
 // or an application in a town (GET /auth/memberships, hasActivity), it then frames those towns,
 // once, and not after the person moved the map (HarborMap `fit`). A click on a town that uses
-// HarborMaster opens that town; a click on another town shows its card (HarborMap). A change of
-// town is a document load for now.
+// HarborMaster opens that town with switchContext, so the page does not load again; a click on
+// another town shows its card (HarborMap).
 export default function Region() {
   usePageTitle("Map");
   const [towns, setTowns] = useState<GeoJSON.FeatureCollection | null>(null);
@@ -68,7 +69,7 @@ export default function Region() {
         start={NEW_ENGLAND}
         towns={towns}
         fit={fit}
-        onTownClick={({ slug }) => window.location.assign("/" + slug)}
+        onTownClick={({ slug }) => switchContext(contextHref(slug, "/"))}
         label="Map of the towns of New England"
       />
       {/* On a phone the panel leaves 4.5rem on the right for the map controls. */}

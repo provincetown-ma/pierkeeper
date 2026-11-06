@@ -78,7 +78,9 @@ describe("Region (the map of the towns at the root)", () => {
     expect(document.title).toMatch(/^Map/);
   });
 
-  it("opens a town that uses HarborMaster with a document load", async () => {
+  // Without a ContextShell, switchContext falls back to a document load. The move without a load
+  // is proved in tenant/ContextShell.moves.test.tsx.
+  it("opens a town that uses HarborMaster (a document load without a shell)", async () => {
     const { assign } = stubLocation();
     server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
     renderWithProviders(<Region />, { apex: true });
@@ -86,7 +88,7 @@ describe("Region (the map of the towns at the root)", () => {
     const map = mapMock.last();
     map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
-    expect(assign).toHaveBeenCalledWith("/provincetown");
+    expect(assign).toHaveBeenCalledWith("/provincetown/");
   });
 
   it("says so inline when the towns cannot be loaded", async () => {

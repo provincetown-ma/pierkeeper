@@ -1,7 +1,8 @@
 import { usePageTitle } from "../usePageTitle";
+import { ContextLink } from "./ContextLink";
 
 // The page for an address whose first segment is not a town: harbormaster.boats/nowhere.
-// A plain link: the root is outside this page's router base.
+// The root is outside this page's router base, so the link is a ContextLink.
 export function NoSuchMunicipality({ slug }: { slug: string }) {
   usePageTitle("No such municipality");
   return (
@@ -10,9 +11,9 @@ export function NoSuchMunicipality({ slug }: { slug: string }) {
       <p className="mt-2 text-sm text-slate-500">
         There is no town at <code>/{slug}</code> on HarborMaster.
       </p>
-      <a href="/" className="mt-6 inline-block underline">
+      <ContextLink href="/" className="mt-6 inline-block underline">
         Go to the HarborMaster home page
-      </a>
+      </ContextLink>
     </main>
   );
 }

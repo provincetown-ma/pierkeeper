@@ -97,5 +97,10 @@ need; do not share the UI layer.
   `AuthProvider` remount (it reads `/auth/me` for the new town and ends the old town's Stripe
   Connect sessions). The flash and the CSRF token stay. Back and Forward across towns use the
   same `popstate` path. With no shell mounted, `switchContext` loads the document.
+  Every move to another context uses it: the root map's town click, `goNext` after sign-in,
+  `LeaveFor` (it replaces the history entry) and `tenant/ContextLink.tsx`, the anchor for a
+  link to another context (the chooser, the console's town address, the sign-in doors, "No
+  such municipality"). A `ContextLink` is a real anchor: a modified click opens a new tab. A
+  guard test in `web/src/lib/appBase.test.ts` refuses a plain `<a>` to a root-relative address.
 - **No dev header override** — that would let the client influence tenant selection. Local
   development uses the towns' paths on `localhost:5173`.

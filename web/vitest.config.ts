@@ -15,6 +15,8 @@ const ROOT_TESTS = [
   "src/pages/Login.test.tsx",
   "src/pages/SetPassword.test.tsx",
   "src/pages/Register.test.tsx",
+  // The moves between the root and a town, through the real ContextShell and App.
+  "src/tenant/ContextShell.moves.test.tsx",
 ];
 
 // A standalone vitest config does NOT inherit vite.config.ts's plugins, so the

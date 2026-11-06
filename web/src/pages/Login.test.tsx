@@ -64,8 +64,10 @@ describe("Login post-sign-in redirect", () => {
   });
 });
 
-// A `next` that names a town is outside the root router, so the page makes a document load.
-// jsdom does not navigate, so these tests capture window.location.assign.
+// A `next` that names a town is outside the root router, so the page moves with switchContext.
+// These tests have no ContextShell, so switchContext falls back to a document load. jsdom does
+// not navigate, so these tests capture window.location.assign. The move without a load is in
+// tenant/ContextShell.moves.test.tsx.
 function stubAssign() {
   return stubLocation().assign;
 }

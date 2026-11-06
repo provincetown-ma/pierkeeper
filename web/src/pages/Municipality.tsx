@@ -12,6 +12,7 @@ import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { MunicipalityTown } from "./MunicipalityTown";
+import { ContextLink } from "../tenant/ContextLink";
 
 type Detail = components["schemas"]["MunicipalityDetail"];
 
@@ -130,7 +131,7 @@ export default function Municipality() {
         <span className="text-sm text-slate-400">slug: {m.slug}</span>
       </div>
       <p className="mb-6 text-sm text-slate-600">
-        Address: <a href={`/${m.slug}`} className="hover:underline">{appHost()}/{m.slug}</a>
+        Address: <ContextLink href={`/${m.slug}`} className="hover:underline">{appHost()}/{m.slug}</ContextLink>
       </p>
 
       <div className="space-y-6">

@@ -1,0 +1,264 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+
+// MapLibre cannot run in jsdom (convention #17): the shared fake records what the map drew.
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+// The console's town page shows a location picker. MapLibre cannot start it under jsdom.
+vi.mock("../map/LocationPicker", () => ({
+  DEFAULT_LOCATION: { centerLng: -70.5, centerLat: 42.3, zoom: 8 },
+  LocationPicker: () => <div data-testid="location-picker" />,
+}));
+
+import App from "../App";
+import { ContextShell } from "./ContextShell";
+import { ContextLink } from "./ContextLink";
+import { currentSlug, syncContextFromLocation } from "./context";
+import { mapMock } from "../test/maplibreMock";
+import { server, defaultMe, defaultTenant } from "../test/server";
+import { appHost } from "../lib/appBase";
+
+// Each cross-context move of the app, through the real ContextShell and the real App: the root
+// map, the list of municipalities, the console, the sign-in doors and the sign-in page. Each
+// move must change the context without a document load (no location.assign or replace).
+// Runs in the "root" Vitest project: jsdom starts at /. A test that starts in a town moves the
+// address first. setup.ts puts the start path back after each test.
+const ORIGIN = window.location.origin;
+const ROOT = `${ORIGIN}/api/v1`;
+const TOWN = `${ORIGIN}/provincetown/api/v1`;
+
+const townMe = { ...defaultMe, role: "user" };
+const rootMe = { ...defaultMe, role: "" };
+const memberships = {
+  identity: { displayName: "Sam Boater", email: "sam@x.test" },
+  isPlatformAdmin: false,
+  municipalities: [{ tenantId: "00000000-0000-0000-0000-00000000000a", slug: "provincetown", name: "Provincetown Harbor", role: "user", hasActivity: false }],
+};
+const towns = {
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", id: "2500155500", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", municipality: "Provincetown Harbor", color: "#0369a1" } },
+  ],
+};
+
+// jsdom's location.assign and location.replace cannot be spied on. This proxy keeps the real
+// location (so the router reads the real path) and records assign and replace.
+let realLocation: Location | null = null;
+function spyLocation() {
+  const real = window.location;
+  realLocation = real;
+  const assign = vi.fn();
+  const replace = vi.fn();
+  const proxy = new Proxy(real, {
+    get(target, prop) {
+      if (prop === "assign") return assign;
+      if (prop === "replace") return replace;
+      const v = Reflect.get(target, prop, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  Object.defineProperty(window, "location", { value: proxy, writable: true, configurable: true });
+  return { assign, replace };
+}
+
+// start puts the address at `url`, reads the context from it, and renders the app in the shell,
+// as main.tsx does. It returns the spies on a document load.
+function start(url: string) {
+  window.history.replaceState(null, "", url);
+  syncContextFromLocation();
+  const spies = spyLocation();
+  render(
+    <ContextShell>
+      <App />
+    </ContextShell>,
+  );
+  return { ...spies, user: userEvent.setup() };
+}
+
+// inTown waits until the town's harbor page shows (its <h1> is the town's name).
+async function inTown() {
+  expect(await screen.findByRole("heading", { level: 1, name: defaultTenant.name })).toBeInTheDocument();
+  expect(currentSlug()).toBe("provincetown");
+}
+
+let rootSignedIn = true;
+
+beforeEach(() => {
+  rootSignedIn = true;
+  mapMock.reset();
+  localStorage.clear();
+  server.use(
+    http.get(`${ROOT}/auth/me`, () => (rootSignedIn ? HttpResponse.json(rootMe) : new HttpResponse(null, { status: 401 }))),
+    http.get(`${ROOT}/auth/memberships`, () => HttpResponse.json(memberships)),
+    http.get(`${ROOT}/auth/known-municipalities`, () => HttpResponse.json([])),
+    http.get(`${ROOT}/towns`, () => HttpResponse.json(towns)),
+    http.get(`${TOWN}/tenant`, () => HttpResponse.json(defaultTenant)),
+    http.get(`${TOWN}/auth/me`, () => (rootSignedIn ? HttpResponse.json(townMe) : new HttpResponse(null, { status: 401 }))),
+    http.get(`${TOWN}/auth/csrf`, () => HttpResponse.json({ token: "test-csrf" })),
+    http.get(`${TOWN}/map`, () => new HttpResponse(null, { status: 404 })),
+    http.get(`${TOWN}/inventory/available`, () => HttpResponse.json([])),
+    http.get(`${TOWN}/me/action-items`, () => HttpResponse.json({ items: [], count: 0 })),
+    http.get(`${TOWN}/me/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
+    http.get(`${TOWN}/me/account`, () => HttpResponse.json({ balanceCents: 0, overdueCents: 0, currency: "usd" })),
+    http.get(`${TOWN}/applications/mine`, () => HttpResponse.json([])),
+    http.get(`${TOWN}/permits/mine`, () => HttpResponse.json([])),
+    http.get(`${TOWN}/charges/mine`, () => HttpResponse.json([])),
+  );
+});
+
+afterEach(() => {
+  if (realLocation) {
+    Object.defineProperty(window, "location", { value: realLocation, writable: true, configurable: true });
+    realLocation = null;
+  }
+});
+
+describe("cross-context moves without a document load", () => {
+  it("opens a town from the list of municipalities, and Back returns to the list", async () => {
+    const { assign, replace, user } = start("/towns");
+    const link = await screen.findByRole("link", { name: /Provincetown Harbor/ });
+    expect(link).toHaveAttribute("href", "/provincetown");
+    await user.click(link);
+    await inTown();
+    expect(window.location.pathname).toBe("/provincetown");
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+
+    act(() => window.history.back());
+    expect(await screen.findByRole("heading", { name: "Choose a municipality" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/towns");
+    expect(currentSlug()).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it("signs in at the root and lands on the page of the town named in next", async () => {
+    rootSignedIn = false;
+    server.use(
+      http.post(`${ROOT}/auth/login`, () => {
+        rootSignedIn = true;
+        return HttpResponse.json({});
+      }),
+    );
+    const { assign, replace, user } = start("/login?next=%2Fprovincetown%2Fapplications");
+    await user.type(await screen.findByLabelText(/email/i), "sam@x.test");
+    await user.type(screen.getByLabelText(/password/i), "supersecret12");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+    expect(await screen.findByRole("heading", { name: "My permits & applications" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/provincetown/applications");
+    expect(currentSlug()).toBe("provincetown");
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("opens a town from the root map", async () => {
+    const { assign, replace } = start("/");
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    await inTown();
+    expect(window.location.pathname).toBe("/provincetown/");
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("opens a town from its address in the console", async () => {
+    server.use(
+      http.get(`${ROOT}/auth/me`, () => HttpResponse.json({ ...rootMe, isPlatformAdmin: true })),
+      http.get(`${ROOT}/admin/tenants/by-slug/provincetown`, () =>
+        HttpResponse.json({ id: "m1", slug: "provincetown", name: "Provincetown Harbor", primaryColor: "#0ea5e9", createdAt: "2026-01-01T00:00:00Z", admins: [] }),
+      ),
+    );
+    const { assign, replace, user } = start("/admin/municipalities/provincetown");
+    await user.click(await screen.findByRole("link", { name: `${appHost()}/provincetown` }));
+    await inTown();
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("moves from the town's Sign in door to the root sign-in page with the town in next", async () => {
+    rootSignedIn = false;
+    const { assign, replace, user } = start("/provincetown/");
+    await inTown();
+    const door = (await screen.findAllByRole("link", { name: "Sign in" }))[0];
+    expect(door).toHaveAttribute("href", "/login?next=%2Fprovincetown%2F");
+    await user.click(door);
+    expect(await screen.findByLabelText(/password/i)).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe("/login?next=%2Fprovincetown%2F");
+    expect(currentSlug()).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("sends a town's sign-in address to the root sign-in and replaces the history entry", async () => {
+    rootSignedIn = false;
+    const before = window.history.length;
+    const { assign, replace } = start("/provincetown/login?next=%2Finvoices%2Finv-9");
+    expect(await screen.findByLabelText(/password/i)).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe("/login?next=%2Fprovincetown%2Finvoices%2Finv-9");
+    expect(window.history.length).toBe(before);
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("opens the root from the page of an unknown town", async () => {
+    server.use(http.get(`${ORIGIN}/nowhere/api/v1/tenant`, () => new HttpResponse(null, { status: 404 })));
+    const { assign, replace, user } = start("/nowhere/");
+    await user.click(await screen.findByRole("link", { name: "Go to the HarborMaster home page" }));
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    expect(window.location.pathname).toBe("/");
+    expect(currentSlug()).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+});
+
+describe("ContextLink", () => {
+  function renderLink(props: Partial<Parameters<typeof ContextLink>[0]> = {}) {
+    window.history.replaceState(null, "", "/towns");
+    syncContextFromLocation();
+    render(
+      <ContextShell>
+        <ContextLink href="/provincetown/apply" {...props}>
+          Apply
+        </ContextLink>
+      </ContextShell>,
+    );
+    return screen.getByRole("link", { name: "Apply" });
+  }
+
+  // fireEvent returns false when a handler called preventDefault. A modified click keeps the
+  // browser's own action (a new tab or a new window), so the app does not move.
+  it.each([
+    ["Ctrl", { ctrlKey: true }],
+    ["Cmd", { metaKey: true }],
+    ["Shift", { shiftKey: true }],
+    ["Alt", { altKey: true }],
+    ["the middle button", { button: 1 }],
+  ])("keeps the browser's action for a click with %s", (_name, init) => {
+    const link = renderLink();
+    expect(fireEvent.click(link, init)).toBe(true);
+    expect(window.location.pathname).toBe("/towns");
+    expect(currentSlug()).toBeNull();
+  });
+
+  it("keeps the browser's action for a link that opens a new tab", () => {
+    const link = renderLink({ target: "_blank" });
+    expect(fireEvent.click(link)).toBe(true);
+    expect(window.location.pathname).toBe("/towns");
+  });
+
+  it("moves with a plain click", () => {
+    const link = renderLink();
+    expect(fireEvent.click(link)).toBe(false);
+    expect(window.location.pathname).toBe("/provincetown/apply");
+    expect(currentSlug()).toBe("provincetown");
+  });
+
+  it("does not move when its own onClick prevents the default", () => {
+    const link = renderLink({ onClick: (e) => e.preventDefault() });
+    fireEvent.click(link);
+    expect(window.location.pathname).toBe("/towns");
+  });
+});
