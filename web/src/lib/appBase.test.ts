@@ -17,6 +17,21 @@ const ORIGIN_ALLOWED = new Set(["lib/appBase.ts", "lib/errorReporter.ts"]);
 // so a link, an image or a fetch in a town never lands on the root API (RequireTenant → 404).
 const API_LITERAL_ALLOWED = new Set(["lib/appBase.ts", "lib/errorReporter.ts", "auth/csrf.ts", "tenant/TenantThemeProvider.tsx"]);
 
+// The ONLY files that may write href="/..." (use <Link to> or appBase() for a page of the town):
+//   auth/guards.tsx      LeaveFor moves a visitor to the ROOT login on purpose.
+//   pages/Landing.tsx    the product pictures are static assets, which live at the root.
+//   pages/ChooseMunicipality.tsx, pages/Municipalities.tsx, pages/Municipality.tsx
+//                        links to ANOTHER town ("/<slug>"), which is a move away from the current town.
+//   tenant/NoSuchMunicipality.tsx  the link to the root page "/" on purpose.
+const HREF_ROOT_ALLOWED = new Set([
+  "auth/guards.tsx",
+  "pages/Landing.tsx",
+  "pages/ChooseMunicipality.tsx",
+  "pages/Municipalities.tsx",
+  "pages/Municipality.tsx",
+  "tenant/NoSuchMunicipality.tsx",
+]);
+
 describe("appBase", () => {
   it("is the origin plus the town's base path (jsdom runs at /provincetown/)", () => {
     expect(appBase()).toBe(`${window.location.origin}/provincetown`);
@@ -30,6 +45,12 @@ describe("appBase", () => {
   });
   it("is the only place that spells /api/v1", () => {
     const bad = app().filter(([p, t]) => /\/api\/v1\b/.test(t) && !API_LITERAL_ALLOWED.has(p)).map(([p]) => p);
+    expect(bad).toEqual([]);
+  });
+  it("has no root-relative href in a page file (a plain anchor ignores the router's basename)", () => {
+    const bad = app()
+      .filter(([p, t]) => p.endsWith(".tsx") && /href=("\/|\{`\/)/.test(t) && !HREF_ROOT_ALLOWED.has(p))
+      .map(([p]) => p);
     expect(bad).toEqual([]);
   });
 });

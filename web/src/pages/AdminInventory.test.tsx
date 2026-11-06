@@ -249,7 +249,8 @@ describe("AdminInventoryTree (slug URLs)", () => {
     // The panel can re-render while the tree reloads, so find the form again at each step.
     const details = () => screen.getByRole("form", { name: "Details" });
     await screen.findByRole("form", { name: "Details" });
-    expect(within(details()).getByRole("link", { name: "/inventory/town-beach" })).toHaveAttribute("href", "/inventory/town-beach");
+    const publicUrl = (slug: string) => `${window.location.origin}/provincetown/inventory/${slug}`;
+    expect(within(details()).getByRole("link", { name: publicUrl("town-beach") })).toHaveAttribute("href", publicUrl("town-beach"));
     expect(within(details()).getByRole("button", { name: "Copy" })).toBeInTheDocument();
     const link = () => within(details()).getByLabelText("Link");
     const save = () => within(details()).getByRole("button", { name: "Save" });
@@ -265,7 +266,7 @@ describe("AdminInventoryTree (slug URLs)", () => {
     await user.click(save());
     await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent("/admin/inventory/beach"));
     expect(bodies).toEqual([{ slug: "taken" }, { slug: "beach" }]);
-    expect(await within(screen.getByRole("form", { name: "Details" })).findByRole("link", { name: "/inventory/beach" })).toBeInTheDocument();
+    expect(await within(screen.getByRole("form", { name: "Details" })).findByRole("link", { name: publicUrl("beach") })).toBeInTheDocument();
   });
 });
 

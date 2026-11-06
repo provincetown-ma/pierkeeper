@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { apiUrl } from "../lib/appBase";
 import { usePageTitle } from "../usePageTitle";
 import { Link } from "react-router";
 import { useMapData } from "../map/useMapData";
@@ -9,6 +8,7 @@ import { api, csrfToken_ } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { depthUnitOf, metersToUnit, unitToMeters, type DepthUnit } from "../lib/depthUnits";
 import type { components } from "@harbor/core";
+import { apiUrl } from "../lib/appBase";
 import { geo, type Geometry } from "../lib/geojson";
 import { useMapEditor } from "../map/useMapEditor";
 import { useEditorMap } from "../map/useEditorMap";

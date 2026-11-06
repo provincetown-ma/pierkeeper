@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { appBase } from "../lib/appBase";
 import { Link } from "react-router";
 import type { InventoryNode, InventoryTree } from "@harbor/core";
+import { appBase } from "../lib/appBase";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
@@ -279,10 +279,10 @@ function GpsLine({ node, nodes }: { node: InventoryNode; nodes: InventoryNode[] 
 // PublicPageLink shows where the public finds this tree, with a button that copies the address.
 function PublicPageLink({ slug, brand }: { slug: string; brand: string }) {
   const flash = useFlash();
-  const path = `/inventory/${slug}`;
+  const url = `${appBase()}/inventory/${slug}`;
   async function copy() {
     try {
-      await navigator.clipboard.writeText(`${appBase()}${path}`);
+      await navigator.clipboard.writeText(url);
       flash.success("Address copied.");
     } catch {
       flash.error("Couldn't copy the address. Select it and copy it by hand.");
@@ -292,8 +292,8 @@ function PublicPageLink({ slug, brand }: { slug: string; brand: string }) {
     <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-500">
       <span>
         Public page:{" "}
-        <a href={path} target="_blank" rel="noreferrer" className="underline" style={{ color: brand }}>
-          {path}
+        <a href={url} target="_blank" rel="noreferrer" className="underline" style={{ color: brand }}>
+          {url}
         </a>
       </span>
       <button type="button" className="rounded-sm border px-1.5 py-0.5 text-slate-600 hover:bg-slate-50" onClick={() => void copy()}>
