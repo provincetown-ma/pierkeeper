@@ -31,6 +31,15 @@ export default function Harbor() {
   const flash = useFlash();
   const { me, loading } = useAuth();
   const { data } = useMapData();
+  // ?mooring=<id> (a click on this town's mooring on the root map): the map starts on that
+  // mooring and opens its card. An unknown id is ignored.
+  const mooringId = search.get("mooring");
+  const mooringAt = useMemo(() => {
+    if (!mooringId) return null;
+    const f = (data?.moorings as GeoJSON.FeatureCollection | undefined)?.features.find((x) => x.properties?.id === mooringId);
+    const c = (f?.geometry as GeoJSON.Point | undefined)?.coordinates;
+    return c ? { lng: c[0], lat: c[1] } : null;
+  }, [data, mooringId]);
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
   const title = tenant?.name ?? "Harbor Master";
   const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
@@ -111,7 +120,8 @@ export default function Harbor() {
       {mapData ? (
         <HarborMap
           size="full"
-          focus={focus}
+          focus={focus ?? mooringAt}
+          openMooring={mooringAt ? mooringId : null}
           data={mapData}
           brand={brand}
           admin={admin}

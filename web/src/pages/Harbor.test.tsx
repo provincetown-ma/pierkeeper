@@ -1,8 +1,13 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import Harbor from "./Harbor";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server, loggedOutMeHandler } from "../test/server";
+import { FOCUS_ZOOM } from "../map/startView";
+
+// The tests of ?mooring= mount the real HarborMap on the fake MapLibre (convention #17).
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+import { mapMock } from "../test/maplibreMock";
 
 // The side box renders independently of the map; /map is failed so HarborMap (a MapLibre map
 // jsdom can't render) never mounts, and we assert on the box.
@@ -76,5 +81,47 @@ describe("Harbor map page", () => {
     server.use(loggedOutMeHandler);
     renderWithProviders(<Harbor />);
     expect(await screen.findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+  });
+});
+
+// ?mooring=<id>: the root map opens a town home on one mooring (map/regionClick.ts).
+describe("Harbor map page, ?mooring=", () => {
+  const harbor = {
+    settings: { defaultZoom: 12, defaultReservedRadiusM: 15, ownershipVisibility: "occupancy_only", centerLng: -70.2, centerLat: 42.0 },
+    harbors: { type: "FeatureCollection", features: [] },
+    restrictedAreas: null,
+    mooringFields: null,
+    moorings: {
+      type: "FeatureCollection",
+      features: [
+        { type: "Feature", geometry: { type: "Point", coordinates: [-70.3, 42.1] }, properties: { id: "m-1", label: "A-1", status: "available" } },
+        { type: "Feature", geometry: { type: "Point", coordinates: [-70.18, 42.05] }, properties: { id: "m-7", label: "A-7", status: "assigned" } },
+      ],
+    },
+  };
+  beforeEach(() => {
+    mapMock.reset();
+    server.use(http.get("*/api/v1/map", () => HttpResponse.json(harbor)));
+  });
+
+  it("starts on the mooring and opens its card", async () => {
+    renderWithProviders(<Harbor />, { route: "/?mooring=m-7" });
+    await waitFor(() => expect(mapMock.maps).toHaveLength(1));
+    const map = mapMock.last();
+    expect(map.options.center).toEqual([-70.18, 42.05]);
+    expect(map.options.zoom as number).toBeGreaterThanOrEqual(FOCUS_ZOOM);
+    await waitFor(() => expect(mapMock.popups).toHaveLength(1));
+    expect(mapMock.popups[0].html).toContain("A-7");
+    expect(mapMock.popups[0].html).not.toContain("A-1");
+  });
+
+  it("an unknown mooring starts on the harbor's start view and opens no card", async () => {
+    renderWithProviders(<Harbor />, { route: "/?mooring=m-404" });
+    await waitFor(() => expect(mapMock.maps).toHaveLength(1));
+    expect(mapMock.last().options.center).toEqual([-70.2, 42.0]);
+    expect(mapMock.last().options.zoom).toBe(12);
+    // The Kayak rack radio shows that the page has settled; no card opened meanwhile.
+    expect(await screen.findByRole("radio", { name: /Kayak rack/ })).toBeInTheDocument();
+    expect(mapMock.popups).toHaveLength(0);
   });
 });

@@ -307,6 +307,30 @@ describe("HarborMap clicks", () => {
   });
 });
 
+describe("HarborMap openMooring", () => {
+  const harbor: MapData = {
+    ...noSurvey,
+    moorings: {
+      type: "FeatureCollection",
+      features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.18, 42.05] }, properties: { id: "m-7", label: "A-7", status: "assigned" } }],
+    } as MapData["moorings"],
+  };
+
+  it("opens the card of the mooring once, after the layers draw; a refetch does not open it again", () => {
+    const { rerender } = render(<HarborMap size="full" data={harbor} brand="#0f172a" openMooring="m-7" />);
+    expect(mapMock.last().getLayer(layerId("", "moorings-pt"))).toBeTruthy();
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain("A-7");
+    rerender(<HarborMap size="full" data={{ ...harbor }} brand="#0f172a" openMooring="m-7" />);
+    expect(mapMock.popups).toHaveLength(1);
+  });
+
+  it("opens nothing for an unknown mooring", () => {
+    render(<HarborMap size="full" data={harbor} brand="#0f172a" openMooring="m-404" />);
+    expect(mapMock.popups).toHaveLength(0);
+  });
+});
+
 describe("HarborMap towns (the map of the region)", () => {
   const towns: GeoJSON.FeatureCollection = {
     type: "FeatureCollection",

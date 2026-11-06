@@ -17,7 +17,8 @@ editor, the inventory shape editor, the area permit editor and the apex `Locatio
 turns features on with props and never adds a source, a layer, a marker or a control itself.
 
 - **Props:** `brand`, `size`, `height`, `layers` (`"none"` = no harbor data, with `start`),
-  `data` (from `useMapData()`; the map waits for it), `focus`, `admin`, `places` / `selectedId` /
+  `data` (from `useMapData()`; the map waits for it), `focus`, `openMooring` (open the card of
+  this mooring once, after the harbor is drawn), `admin`, `places` / `selectedId` /
   `onSelect` (choose an existing place), `onPick` (place something new; crosshair cursor),
   `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `onViewChange`
   (`{ lng, lat, zoom, bounds }`, where `bounds` is `[west, south, east, north]`), `fit` (a box
@@ -390,7 +391,10 @@ turns features on with props and never adds a source, a layer, a marker or a con
   no backfill.)
 - **Web:** MapLibre GL JS + OSM raster basemap with a **satellite toggle** on every map
   (`addSatelliteToggle` in `map/basemap.ts` — Esri World Imagery; swap for a keyed provider
-  in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`). The
+  in prod). The **tenant root** is the **full-bleed public map** (`pages/Harbor.tsx`).
+  `/?lng=<lng>&lat=<lat>` starts the map at that point. `/?mooring=<id>` starts on that mooring
+  and opens its card (the `HarborMap` prop `openMooring`, once, after the layers draw); the root
+  map uses it. An unknown id is ignored. The
   **admin editor** (`pages/AdminHarbor.tsx`, `/admin/harbor`) manages multiple named harbors
   (add/rename/delete + draw each boundary) and draws restricted/mooring-fields/moorings.
 - **Depth raster + survey layer toggles + legend (`map/harborLayers.ts`, `map/HarborMap.tsx`):** when

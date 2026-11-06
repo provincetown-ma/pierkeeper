@@ -45,6 +45,9 @@ export type HarborMapProps = {
   data?: MapData | null;
   // Where it starts (startView): this point, at FOCUS_ZOOM or closer.
   focus?: { lng: number; lat: number } | null;
+  // Open the card of this mooring once, after the harbor is drawn (the town home at
+  // ?mooring=<id>). A later value or new data never opens it again.
+  openMooring?: string | null;
   // An explicit start view, for a map with no harbor data (layers "none").
   start?: StartView | null;
   // The viewer manages this harbor: some layer groups start off.
@@ -111,6 +114,19 @@ export function HarborMap(props: HarborMapProps) {
     const map = mapRef.current;
     if (map && ready && harbor && data) renderHarborLayers(map, data, brand, { rasters: !thumb });
   }, [mapRef, ready, harbor, data, brand, thumb]);
+
+  // openMooring: the card opens once, after the harbor is drawn (the effect above ran first).
+  const openedRef = useRef(false);
+  const openMooring = props.openMooring;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !harbor || !data || !openMooring || openedRef.current) return;
+    const f = (data.moorings as GeoJSON.FeatureCollection | undefined)?.features.find((x) => x.properties?.id === openMooring);
+    const c = (f?.geometry as GeoJSON.Point | undefined)?.coordinates;
+    if (!f || !c) return;
+    openedRef.current = true;
+    new maplibregl.Popup({ closeButton: true, maxWidth: "260px" }).setLngLat([c[0], c[1]]).setHTML(mooringPopupHTML(f.properties ?? {})).addTo(map);
+  }, [mapRef, ready, harbor, data, openMooring]);
 
   const { depthOn } = useLayerPanel({ mapRef, ready, enabled: harbor && !thumb, data, brand, admin, startOpen: size === "full" });
   const hasDepth = harbor && !thumb && data?.settings.hasDepthSurvey === true;
