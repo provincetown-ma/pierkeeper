@@ -15,13 +15,7 @@ export type Me = Omit<components["schemas"]["Me"], "features"> & {
   features?: components["schemas"]["MeFeatures"];
 };
 
-export type Membership = {
-  tenantId: string;
-  slug: string;
-  name: string;
-  role: string;
-  host: string;
-};
+export type Membership = components["schemas"]["Membership"];
 
 export type MembershipList = {
   identity: { displayName: string; email: string };
@@ -47,7 +41,6 @@ type AuthState = {
   verifyEmail: (token: string) => Promise<{ ok: boolean }>;
   // Unified-identity cross-municipality navigation (apex chooser):
   fetchMemberships: () => Promise<MembershipList | null>;
-  handoff: (tenantId: string) => Promise<{ ok: boolean }>;
 };
 
 const Ctx = createContext<AuthState | null>(null);
@@ -151,20 +144,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return response.status === 200 && data ? (data as MembershipList) : null;
   };
 
-  // handoff mints a one-time cross-host token then navigates the browser to the target host's
-  // /auth/accept, which consumes it and mints a fresh host-scoped session (cookies are
-  // host-scoped). The current port is preserved so it works on dev *.localhost:5173 hosts too.
-  const handoff: AuthState["handoff"] = async (tenantId) => {
-    const { data, response } = await api.POST("/auth/handoff", { body: { tenantId } });
-    if (response.status !== 200 || !data) return { ok: false };
-    const { host, token } = data as { host: string; token: string };
-    const port = window.location.port ? `:${window.location.port}` : "";
-    window.location.assign(
-      `${window.location.protocol}//${host}${port}/api/v1/auth/accept?token=${encodeURIComponent(token)}`,
-    );
-    return { ok: true };
-  };
-
   return (
     <Ctx
       value={{
@@ -180,7 +159,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setPassword,
         verifyEmail,
         fetchMemberships,
-        handoff,
       }}
     >
       {children}

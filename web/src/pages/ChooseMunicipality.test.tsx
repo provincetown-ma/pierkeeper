@@ -16,8 +16,8 @@ function membershipsHandler(body: MembershipList) {
 let assignMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
-  // jsdom does not navigate. Capture the target of the handoff redirect instead.
-  assignMock = stubLocation({ protocol: "http:", port: "5173" }).assign;
+  // jsdom does not navigate. Capture the target of the redirect instead.
+  assignMock = stubLocation().assign;
 });
 
 afterEach(() => {
@@ -25,22 +25,19 @@ afterEach(() => {
 });
 
 describe("ChooseMunicipality", () => {
-  it("renders a card per municipality (plus a super-admin card) and hands off on click", async () => {
+  it("renders a link per municipality (plus a super-admin card)", async () => {
     server.use(
       membershipsHandler({
         identity: { displayName: "Sam Boater", email: "sam@x.test" },
         municipalities: [
-          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user", host: "provincetown.localhost" },
-          { tenantId: GLOU, slug: "glou", name: "Gloucester", role: "admin", host: "gloucester.localhost" },
+          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user" },
+          { tenantId: GLOU, slug: "glou", name: "Gloucester", role: "admin" },
         ],
         isPlatformAdmin: true,
-      }),
-      http.post("*/api/v1/auth/handoff", () =>
-        HttpResponse.json({ host: "provincetown.localhost", token: "TOK123" }),
-      ),
+      })
     );
 
-    const { user } = renderWithProviders(<ChooseMunicipality />, { apex: true });
+    renderWithProviders(<ChooseMunicipality />, { apex: true });
 
     await waitFor(() => expect(screen.getByText("Provincetown")).toBeInTheDocument());
     expect(screen.getByText("Gloucester")).toBeInTheDocument();
@@ -48,33 +45,26 @@ describe("ChooseMunicipality", () => {
     expect(screen.getByText("Platform console")).toBeInTheDocument();
     expect(screen.getByText(/Signed in as Sam Boater/)).toBeInTheDocument();
 
-    await user.click(screen.getByText("Provincetown"));
-    await waitFor(() => expect(assignMock).toHaveBeenCalledTimes(1));
-    expect(assignMock).toHaveBeenCalledWith(
-      "http://provincetown.localhost:5173/api/v1/auth/accept?token=TOK123",
-    );
+    expect(screen.getByRole("link", { name: /Provincetown/ })).toHaveAttribute("href", "/ptown");
+    expect(screen.getByRole("link", { name: /Gloucester/ })).toHaveAttribute("href", "/glou");
+    expect(assignMock).not.toHaveBeenCalled();
   });
 
-  it("auto-hands-off when there is a single destination (no chooser UI)", async () => {
+  it("goes straight to the town when there is a single destination (no chooser UI)", async () => {
     server.use(
       membershipsHandler({
         identity: { displayName: "Solo", email: "solo@x.test" },
         municipalities: [
-          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user", host: "provincetown.localhost" },
+          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user" },
         ],
         isPlatformAdmin: false,
-      }),
-      http.post("*/api/v1/auth/handoff", () =>
-        HttpResponse.json({ host: "provincetown.localhost", token: "SOLO1" }),
-      ),
+      })
     );
 
     renderWithProviders(<ChooseMunicipality />, { apex: true });
 
     await waitFor(() => expect(assignMock).toHaveBeenCalledTimes(1));
-    expect(assignMock).toHaveBeenCalledWith(
-      "http://provincetown.localhost:5173/api/v1/auth/accept?token=SOLO1",
-    );
+    expect(assignMock).toHaveBeenCalledWith("/ptown");
     // No chooser heading is rendered for the seamless single-destination case.
     expect(screen.queryByText("Choose a municipality")).not.toBeInTheDocument();
   });
@@ -87,7 +77,7 @@ describe("ChooseMunicipality", () => {
         isPlatformAdmin: false,
       }),
       http.get("*/api/v1/auth/known-municipalities", () =>
-        HttpResponse.json([{ name: "Provincetown", host: "provincetown.localhost" }]),
+        HttpResponse.json([{ name: "Provincetown", slug: "provincetown" }]),
       ),
     );
 
@@ -96,7 +86,7 @@ describe("ChooseMunicipality", () => {
     await waitFor(() =>
       expect(screen.getByText(/not a member of any harbor yet/i)).toBeInTheDocument(),
     );
-    expect(screen.getByText("Provincetown")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Provincetown/ })).toHaveAttribute("href", "/provincetown");
     expect(assignMock).not.toHaveBeenCalled();
   });
 });
