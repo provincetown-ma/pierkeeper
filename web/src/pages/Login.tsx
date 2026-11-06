@@ -9,7 +9,8 @@ import { useFlash } from "../flash/FlashProvider";
 import type { components } from "@harbor/core";
 import { api, resetCsrf } from "../auth/csrf";
 import { TestLoginPicker } from "../auth/TestLoginPicker";
-import { safeNext } from "../auth/safeNext";
+import { goNext, safeNext } from "../auth/safeNext";
+import { tenantSlugFromPath } from "../tenant/base";
 
 export default function Login() {
   usePageTitle("Sign in");
@@ -37,14 +38,6 @@ export default function Login() {
   }
   useEffect(() => { void loadTestState(); }, []);
 
-  // A failed cross-host handoff (/auth/accept) redirects here with ?handoff=invalid.
-  useEffect(() => {
-    if (params.get("handoff") === "invalid") {
-      flash.error("That sign-in link expired — please sign in again.");
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // Where to land after sign-in: the ?next= the guard set (e.g. from an email link), defaulting
   // to home. Only same-app relative paths are honored (no open redirect / protocol-relative).
   const next = safeNext(params.get("next"));
@@ -54,7 +47,7 @@ export default function Login() {
     setBusy(true);
     const { ok } = await login(email, password);
     setBusy(false);
-    if (ok) nav(next);
+    if (ok) goNext(nav, next);
     else flash.error("Invalid email or password.");
   }
 
@@ -64,7 +57,7 @@ export default function Login() {
         Could not check test sign-in. <button type="button" onClick={() => void loadTestState()} className="underline">Retry</button>
       </p>}
       {testState === null ? <p role="status">Loading sign-in options…</p> : testState.enabled && !credentials ? <>
-        <TestLoginPicker initiallyUnlocked={testState.unlocked} onSignedIn={() => nav(next)} onBusyChange={setBusy} />
+        <TestLoginPicker initiallyUnlocked={testState.unlocked} town={tenantSlugFromPath(next)} onSignedIn={() => goNext(nav, next)} onBusyChange={setBusy} />
         <Button type="button" variant="secondary" className="mt-4 w-full disabled:opacity-50" disabled={busy} onClick={() => setCredentials(true)}>Use email and password</Button>
       </> : <>
       <form onSubmit={onSubmit}>

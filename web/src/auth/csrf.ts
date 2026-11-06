@@ -54,7 +54,7 @@ export function signalUnauthorized(path: string) {
   for (const fn of unauthorizedListeners) fn();
 }
 
-api.use({
+const middleware: Parameters<typeof api.use>[0] = {
   async onRequest({ request }) {
     const method = request.method.toUpperCase();
     if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
@@ -76,4 +76,22 @@ api.use({
     }
     return response;
   },
-});
+};
+api.use(middleware);
+
+// apiFor returns the API client for one town, with the same CSRF middleware as `api`. The
+// root sign-in page uses it for the test sign-in picker when `next` names a town. The picker
+// then lists the accounts of that town, and the server audits the selection against that
+// town. One session cookie covers the root and every town, so the cached CSRF token above is
+// valid for each client.
+const perTown = new Map<string, ReturnType<typeof createApiClient>>();
+export function apiFor(town: string | null) {
+  if (!town) return api;
+  let c = perTown.get(town);
+  if (!c) {
+    c = createApiClient(`/${town}/api/v1`);
+    c.use(middleware);
+    perTown.set(town, c);
+  }
+  return c;
+}

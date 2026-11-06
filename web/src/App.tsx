@@ -1,5 +1,8 @@
 import AdminInventoryRecords from "./pages/AdminInventoryRecords";
-import { Routes, Route, Navigate, useParams } from "react-router";
+import { useEffect } from "react";
+import { Routes, Route, Navigate, useLocation, useParams } from "react-router";
+import { basePath, tenantSlug } from "./tenant/base";
+import { leavesRootRouter } from "./auth/safeNext";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
 import { AuthProvider, useAuth } from "./auth/AuthProvider";
 import { FlashProvider } from "./flash/FlashProvider";
@@ -73,6 +76,21 @@ function RedirectPermit() {
   return <Navigate to={`/permits/${id}`} replace />;
 }
 
+// In a town, sign-in is at the root: /provincetown/login goes to /login?next=/provincetown/.
+// The query stays, so a set-password link keeps its token. A `next` without a town is a page
+// of this town, so it gets the base path of the town.
+function ToRootAuth({ page }: { page: string }) {
+  const { search } = useLocation();
+  useEffect(() => {
+    const q = new URLSearchParams(search);
+    const next = q.get("next");
+    if (!next) q.set("next", basePath + "/");
+    else if (next.startsWith("/") && !next.startsWith("//") && !leavesRootRouter(next)) q.set("next", basePath + next);
+    window.location.assign(`/${page}?${q.toString()}`);
+  }, [page, search]);
+  return null;
+}
+
 function Root() {
   const tenant = useTenant();
   const { me, loading } = useAuth();
@@ -96,11 +114,11 @@ export default function App() {
           <Route path="/inventory/:slug" element={<InventoryPage />} />
           <Route path="/apply" element={<Apply />} />
           <Route path="/apply/:slug" element={<Apply />} />
-          <Route path="/login" element={<Login />} />
-          <Route path="/register" element={<Register />} />
-          <Route path="/set-password" element={<SetPassword />} />
-          <Route path="/reset" element={<RequestReset />} />
-          <Route path="/verify-email" element={<VerifyEmail />} />
+          <Route path="/login" element={tenantSlug ? <ToRootAuth page="login" /> : <Login />} />
+          <Route path="/register" element={tenantSlug ? <ToRootAuth page="register" /> : <Register />} />
+          <Route path="/set-password" element={tenantSlug ? <ToRootAuth page="set-password" /> : <SetPassword />} />
+          <Route path="/reset" element={tenantSlug ? <ToRootAuth page="reset" /> : <RequestReset />} />
+          <Route path="/verify-email" element={tenantSlug ? <ToRootAuth page="verify-email" /> : <VerifyEmail />} />
           <Route
             path="/admin/users"
             element={

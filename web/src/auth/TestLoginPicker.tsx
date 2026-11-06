@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
-import { api, resetCsrf } from "./csrf";
+import { apiFor, resetCsrf } from "./csrf";
 import { useAuth } from "./AuthProvider";
 import { Notice } from "./ui";
 import { TextField } from "../ui/TextField";
@@ -11,8 +11,11 @@ const groups = [
   ["member", "Members"], ["admin", "Admins"], ["platformAdmin", "Platform admins"],
 ] as const;
 
-export function TestLoginPicker({ initiallyUnlocked, onSignedIn, onBusyChange }: { initiallyUnlocked: boolean; onSignedIn: () => void; onBusyChange: (busy: boolean) => void }) {
+// `town` is the town named in ?next= on the root sign-in page. The picker then lists the
+// accounts of that town. Without a town it lists the accounts of the root (platform admins).
+export function TestLoginPicker({ initiallyUnlocked, onSignedIn, onBusyChange, town = null }: { initiallyUnlocked: boolean; onSignedIn: () => void; onBusyChange: (busy: boolean) => void; town?: string | null }) {
   const { testLogin } = useAuth();
+  const api = apiFor(town);
   const [unlocked, setUnlocked] = useState(initiallyUnlocked);
   const [accessCode, setAccessCode] = useState("");
   const [users, setUsers] = useState<TestUser[] | null>(null);
@@ -30,7 +33,7 @@ export function TestLoginPicker({ initiallyUnlocked, onSignedIn, onBusyChange }:
       setUsers(data);
     } catch { setError("Could not load test users. Unlock again or retry."); }
   }
-  useEffect(() => { if (unlocked) void loadUsers(); }, [unlocked]);
+  useEffect(() => { if (unlocked) void loadUsers(); }, [unlocked, town]);
 
   async function unlock(event: FormEvent) {
     event.preventDefault();
@@ -59,7 +62,7 @@ export function TestLoginPicker({ initiallyUnlocked, onSignedIn, onBusyChange }:
     onBusyChange(true);
     setError("");
     try {
-      const result = await testLogin(identityId);
+      const result = await testLogin(identityId, town);
       if (result.ok) onSignedIn();
       else {
         if (result.status === 403) { resetCsrf(); setUnlocked(false); setUsers(null); }

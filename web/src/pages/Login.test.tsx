@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import userEvent from "@testing-library/user-event";
 import Login from "./Login";
@@ -47,6 +47,46 @@ describe("Login post-sign-in redirect", () => {
     mountLogin("/login?next=%2F%2Fevil.com");
     await signIn();
     await waitFor(() => expect(screen.getByText("HOME PAGE")).toBeInTheDocument());
+  });
+});
+
+// A `next` that names a town is outside the root router, so the page makes a document load.
+// jsdom does not navigate, so these tests capture window.location.assign.
+const realLocation = window.location;
+function stubAssign() {
+  const assign = vi.fn();
+  Object.defineProperty(window, "location", {
+    value: { origin: realLocation.origin, href: realLocation.href, pathname: realLocation.pathname, search: "", protocol: realLocation.protocol, host: realLocation.host, assign },
+    writable: true,
+    configurable: true,
+  });
+  return assign;
+}
+afterEach(() => {
+  Object.defineProperty(window, "location", { value: realLocation, writable: true, configurable: true });
+});
+
+describe("Login hands over to a town", () => {
+  it("makes a document load to a next that names a town", async () => {
+    const assign = stubAssign();
+    mountLogin("/login?next=%2Fprovincetown%2Fadmin");
+    await signIn();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/admin"));
+  });
+
+  it("navigates in the router to a root next", async () => {
+    const assign = stubAssign();
+    server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({})));
+    renderWithProviders(<></>, {
+      route: "/login?next=%2Fadmin%2Fmunicipalities",
+      routes: [
+        { path: "/login", element: <Login /> },
+        { path: "/admin/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+      ],
+    });
+    await signIn();
+    expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
   });
 });
 
@@ -215,5 +255,49 @@ describe("Test-user picker", () => {
     server.use(http.get(`${API}/auth/test-login`, () => HttpResponse.json({ enabled: true, unlocked: false })));
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByLabelText("Reviewer access code")).toBeInTheDocument();
+  });
+});
+
+// The picker lists accounts of the town named in ?next=. The server lists the accounts of the
+// town that it resolves from the path, so the picker must talk to that town.
+describe("Test-user picker and the town in next", () => {
+  const ROOT = `${window.location.origin}/api/v1`;
+  const TOWN = `${window.location.origin}/provincetown/api/v1`;
+
+  it("lists and selects the accounts of the town named in next", async () => {
+    const assign = stubAssign();
+    const hits: string[] = [];
+    server.use(
+      http.get(`${ROOT}/auth/test-login`, () => HttpResponse.json({ enabled: true, unlocked: true })),
+      http.get(`${ROOT}/auth/test-login/users`, () => { hits.push("root"); return HttpResponse.json([]); }),
+      http.get(`${TOWN}/auth/test-login/users`, () => { hits.push("town"); return HttpResponse.json(testUsers); }),
+      http.post(`${TOWN}/auth/test-login/select`, ({ request }) => {
+        expect(request.headers.get("X-CSRF-Token")).toBe("test-csrf");
+        hits.push("select");
+        return HttpResponse.json(defaultMe);
+      }),
+    );
+    renderWithProviders(<></>, {
+      route: "/login?next=%2Fprovincetown%2Fadmin",
+      routes: [{ path: "/login", element: <Login /> }],
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in as Same name (member@example.test)" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/admin"));
+    expect(hits).toEqual(["town", "select"]);
+  });
+
+  it("lists the accounts of the root without a town in next", async () => {
+    const hits: string[] = [];
+    server.use(
+      http.get(`${ROOT}/auth/test-login`, () => HttpResponse.json({ enabled: true, unlocked: true })),
+      http.get(`${ROOT}/auth/test-login/users`, () => { hits.push("root"); return HttpResponse.json(testUsers); }),
+      http.get(`${TOWN}/auth/test-login/users`, () => { hits.push("town"); return HttpResponse.json([]); }),
+    );
+    renderWithProviders(<></>, {
+      route: "/login?next=%2Fadmin%2Fmunicipalities",
+      routes: [{ path: "/login", element: <Login /> }],
+    });
+    expect(await screen.findByRole("button", { name: "Sign in as Platform reviewer (platform@example.test)" })).toBeInTheDocument();
+    expect(hits).toEqual(["root"]);
   });
 });

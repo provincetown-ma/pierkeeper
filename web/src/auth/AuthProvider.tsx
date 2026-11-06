@@ -9,7 +9,7 @@ import {
 } from "react";
 import type { components } from "@harbor/core";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
-import { api, onUnauthorized, resetCsrf } from "./csrf";
+import { api, apiFor, onUnauthorized, resetCsrf } from "./csrf";
 
 export type Me = Omit<components["schemas"]["Me"], "features"> & {
   features?: components["schemas"]["MeFeatures"];
@@ -34,7 +34,7 @@ type AuthState = {
   loading: boolean;
   refresh: () => Promise<void>;
   login: (email: string, password: string) => Promise<{ ok: boolean; status: number }>;
-  testLogin: (identityId: string) => Promise<{ ok: boolean; status: number }>;
+  testLogin: (identityId: string, town?: string | null) => Promise<{ ok: boolean; status: number }>;
   register: (
     email: string,
     password: string,
@@ -108,8 +108,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: response.status === 200, status: response.status };
   };
 
-  const testLogin: AuthState["testLogin"] = async (identityId) => {
-    const { response } = await api.POST("/auth/test-login/select", { body: { identityId } });
+  // testLogin selects a test account. On the root sign-in page `town` is the town named in
+  // ?next=, so the server selects and audits the account against that town.
+  const testLogin: AuthState["testLogin"] = async (identityId, town) => {
+    const { response } = await apiFor(town ?? null).POST("/auth/test-login/select", { body: { identityId } });
     if (response.status === 200) await refresh();
     return { ok: response.status === 200, status: response.status };
   };

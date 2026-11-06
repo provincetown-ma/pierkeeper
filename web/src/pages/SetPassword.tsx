@@ -6,7 +6,7 @@ import { AuthShell, Notice } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
-import { safeNext } from "../auth/safeNext";
+import { goNext, safeNext } from "../auth/safeNext";
 
 export default function SetPassword() {
   usePageTitle("Set your password");
@@ -35,7 +35,7 @@ export default function SetPassword() {
       const signedIn = await login(email, password);
       setBusy(false);
       if (signedIn.ok) {
-        nav(safeNext(next), { replace: true });
+        goNext(nav, safeNext(next), { replace: true });
         return;
       }
     }

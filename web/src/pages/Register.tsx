@@ -6,7 +6,7 @@ import { AuthShell, Notice } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
-import { safeNext } from "../auth/safeNext";
+import { goNext, safeNext } from "../auth/safeNext";
 
 export default function Register() {
   usePageTitle("Create account");
@@ -29,7 +29,7 @@ export default function Register() {
     setExists(false);
     const { ok, status } = await register(email, password, displayName || undefined);
     setBusy(false);
-    if (ok) nav(next);
+    if (ok) goNext(nav, next);
     else if (status === 409) setExists(true);
     else flash.error("Could not create account. Check your details and try again.");
   }
