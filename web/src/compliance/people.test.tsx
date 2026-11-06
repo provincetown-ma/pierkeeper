@@ -10,9 +10,7 @@ import IncidentsPage from "./IncidentsPage";
 import { BRIEFING_VERSION } from "./briefing";
 import { todayInMassachusetts } from "./shared";
 
-// Any base: the platform pages run at the root, but the test API client keeps the
-// base of the jsdom page (/provincetown).
-const API = "*/api/v1";
+const API = `${window.location.origin}/api/v1`;
 const AREL = "11111111-1111-1111-1111-111111111111";
 const arel = { ...defaultMe, email: "arel@x.test", realm: "platform", role: "", isPlatformAdmin: true };
 

@@ -1,16 +1,22 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 
+// The tests of the root context (no town): the platform pages and the root base.
+const ROOT_TESTS = [
+  "src/tenant/base.root.test.ts",
+  "src/compliance/*.test.tsx",
+  "src/pages/Municipalities.test.tsx",
+  "src/pages/Municipality*.test.tsx",
+  "src/pages/ChooseMunicipality.test.tsx",
+  "src/pages/Landing.test.tsx",
+];
+
 // A standalone vitest config does NOT inherit vite.config.ts's plugins, so the
 // React plugin must be registered here too — otherwise JSX won't transform.
 export default defineConfig({
   plugins: [react()],
   test: {
     environment: "jsdom",
-    // Give jsdom a real origin so the API client's relative base resolves to an absolute
-    // URL (undici's Request can't resolve a bare path). The app reads the town from the
-    // first path segment, as in production, so the tests run inside /provincetown.
-    environmentOptions: { jsdom: { url: "http://localhost/provincetown/" } },
     globals: true,
     setupFiles: ["src/test/setup.ts"],
     css: false,
@@ -27,6 +33,31 @@ export default defineConfig({
     // 2026-10-25; the floors were re-based to the new method then, not lowered for a change.
     // Raise them when coverage rises; never lower them to make a change pass (AGENTS.md,
     // convention #17).
+    // Two projects, each with its own jsdom URL. Give jsdom a real origin so the API
+    // client's relative base resolves to an absolute URL (undici's Request can't resolve a
+    // bare path). The app reads the town from the first path segment, as in production:
+    //   town  runs inside /provincetown (the default; every page of a municipality)
+    //   root  runs at / (the platform pages: no town, the API at /api/v1)
+    // Each file runs in one project only. Coverage (below) counts both projects.
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "town",
+          include: ["src/**/*.test.{ts,tsx}"],
+          exclude: ROOT_TESTS,
+          environmentOptions: { jsdom: { url: "http://localhost/provincetown/" } },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "root",
+          include: ROOT_TESTS,
+          environmentOptions: { jsdom: { url: "http://localhost/" } },
+        },
+      },
+    ],
     coverage: {
       provider: "v8",
       include: ["src/**"],

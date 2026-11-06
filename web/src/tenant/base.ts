@@ -1,14 +1,16 @@
 import { RESERVED } from "./reserved";
 
-const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// The slug rule and the longest slug, the same as the server's (backend/internal/slug/slug.go
+// and maxSlugLen in backend/internal/tenancy/resolver.go). reserved.test.ts keeps them equal.
+export const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const MAX_SLUG_LEN = 80;
 
 // tenantSlugFromPath reads the town from the first path segment: "/provincetown/apply" →
 // "provincetown". Null at the root, on a reserved page, or when the segment is not a slug.
-// The server resolves the same segment (backend/internal/tenancy/resolver.go). 80 is the
-// server's maxSlugLen.
+// The server resolves the same segment (backend/internal/tenancy/resolver.go).
 export function tenantSlugFromPath(pathname: string): string | null {
   const seg = pathname.split("/")[1] ?? "";
-  if (!seg || seg.length > 80 || RESERVED.has(seg) || !SLUG.test(seg)) return null;
+  if (!seg || seg.length > MAX_SLUG_LEN || RESERVED.has(seg) || !SLUG.test(seg)) return null;
   return seg;
 }
 

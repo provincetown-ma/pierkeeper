@@ -6,9 +6,7 @@ import ProvidersPage from "./ProvidersPage";
 import DevicesPage from "./DevicesPage";
 import { oneYearAfter, todayInMassachusetts } from "./shared";
 
-// Any base: the platform pages run at the root, but the test API client keeps the
-// base of the jsdom page (/provincetown).
-const API = "*/api/v1";
+const API = `${window.location.origin}/api/v1`;
 const AREL = "11111111-1111-1111-1111-111111111111";
 const PETE = "22222222-2222-2222-2222-222222222222";
 const arel = { ...defaultMe, email: "arel@x.test", realm: "platform", role: "", isPlatformAdmin: true };

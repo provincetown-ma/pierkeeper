@@ -31,7 +31,8 @@ export function TenantThemeProvider({ children, slug = tenantSlug }: { children:
       } else {
         setState(response.status === 404 ? "missing" : "ready");
       }
-    });
+    // A network failure renders the page with no town, never a blank page.
+    }).catch(() => setState("ready"));
   }, [slug]);
 
   if (state === "loading") return null;

@@ -38,4 +38,10 @@ describe("TenantThemeProvider", () => {
     render(<TenantThemeProvider><TownName /></TenantThemeProvider>);
     expect(await screen.findByText("no town")).toBeInTheDocument();
   });
+
+  it("renders the page with no town when the network fails", async () => {
+    server.use(http.get("*/api/v1/tenant", () => HttpResponse.error()));
+    render(<TenantThemeProvider><TownName /></TenantThemeProvider>);
+    expect(await screen.findByText("no town")).toBeInTheDocument();
+  });
 });
