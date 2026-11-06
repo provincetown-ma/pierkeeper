@@ -77,13 +77,13 @@ func TestStripeWebhookE2E(t *testing.T) {
 
 	store := db.NewStore(appPool)
 	sessions := auth.NewSessionManager(sqlDB, false)
-	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
+	authsvc := auth.NewService(store, auth.LogMailer{}, func(base, path, raw string) string { return base + path }, func(slug string) string { return "http://harbor.app/" + slug })
 	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
 	const secret = "whsec_e2e_test"
 	fakeStripe := finance.NewFakeProvider()
 	newHandlerForProvider := func(webhookSecret, v2WebhookSecret string, provider finance.PaymentProvider) http.Handler {
 		srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store),
-			applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store)),
+			applications.NewService(store, auth.LogMailer{}, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(store)),
 			platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)),
 			permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store),
 			testIngestService(t, store), testDocumentsService(t, store),

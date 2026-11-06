@@ -63,14 +63,15 @@ type InputError struct{ Field, Message string }
 func (e *InputError) Error() string { return e.Message }
 
 type Service struct {
-	store  *db.Store
-	mailer auth.Mailer
-	sms    SMSSender
-	notify func()
+	store   *db.Store
+	mailer  auth.Mailer
+	baseFor func(slug string) string // a town's public base URL, for the in-app link
+	sms     SMSSender
+	notify  func()
 }
 
-func NewService(store *db.Store, mailer auth.Mailer) *Service {
-	return &Service{store: store, mailer: mailer}
+func NewService(store *db.Store, mailer auth.Mailer, baseFor func(slug string) string) *Service {
+	return &Service{store: store, mailer: mailer, baseFor: baseFor}
 }
 
 // SetSMSSender turns the text channel on. Until it is called, texts cannot be chosen.
@@ -360,12 +361,13 @@ func initialStatus(channel string, p Recipient) (string, string) {
 // DeliverPending sends this tenant's pending deliveries in batches until none are left.
 // Returns how many it attempted.
 func (s *Service) DeliverPending(ctx context.Context, tid uuid.UUID) (int, error) {
-	brand := email.DefaultBrand
+	// The worker has no request, so the link base comes from the town's slug.
+	// When the tenant cannot be read, the base is empty and the email has no button.
+	brand, base := email.DefaultBrand, ""
 	if t, err := s.store.Queries().GetTenantByID(ctx, tid); err == nil {
 		brand = email.Brand{Name: t.Name, Color: t.PrimaryColor}
+		base = s.baseFor(t.Slug)
 	}
-	// TODO(task 18): the link base comes from the tenant id. The hostnames table is gone.
-	host := ""
 	total := 0
 	for {
 		var batch []gen.ClaimPendingDeliveriesRow
@@ -380,7 +382,7 @@ func (s *Service) DeliverPending(ctx context.Context, tid uuid.UUID) (int, error
 			return total, nil
 		}
 		for _, d := range batch {
-			status, detail, emailID := s.deliver(ctx, tid, brand, host, d)
+			status, detail, emailID := s.deliver(ctx, tid, brand, base, d)
 			if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 				return q.FinishDelivery(ctx, gen.FinishDeliveryParams{ID: d.ID, Status: status, Detail: detail, EmailMessageID: emailID})
 			}); err != nil {
@@ -392,10 +394,10 @@ func (s *Service) DeliverPending(ctx context.Context, tid uuid.UUID) (int, error
 }
 
 // deliver sends one delivery and returns its final status.
-func (s *Service) deliver(ctx context.Context, tid uuid.UUID, brand email.Brand, host string, d gen.ClaimPendingDeliveriesRow) (string, string, pgtype.UUID) {
+func (s *Service) deliver(ctx context.Context, tid uuid.UUID, brand email.Brand, base string, d gen.ClaimPendingDeliveriesRow) (string, string, pgtype.UUID) {
 	switch d.Channel {
 	case ChannelEmail:
-		html, text := email.Render(BroadcastEmail(brand, host, d.BroadcastID, d.Subject, d.Body, slices.Contains(d.Channels, ChannelInApp)))
+		html, text := email.Render(BroadcastEmail(brand, base, d.BroadcastID, d.Subject, d.Body, slices.Contains(d.Channels, ChannelInApp)))
 		providerID, err := s.mailer.Send(ctx, auth.Email{To: d.Email, Subject: d.Subject, HTMLBody: html, TextBody: text, Track: true})
 		if err != nil {
 			slog.Warn("messaging: email failed", "tenant", tid, "broadcast", d.BroadcastID, "to", d.Email, "err", err)
@@ -433,13 +435,13 @@ func (s *Service) deliver(ctx context.Context, tid uuid.UUID, brand email.Brand,
 // BroadcastEmail is the email a recipient gets: the subject as the heading, the message as
 // paragraphs (a blank line starts a new one), and — when it was also sent in the app — a
 // button to read it there.
-func BroadcastEmail(brand email.Brand, host string, id uuid.UUID, subject, body string, inApp bool) email.Message {
+func BroadcastEmail(brand email.Brand, base string, id uuid.UUID, subject, body string, inApp bool) email.Message {
 	m := email.Message{Brand: brand, Heading: subject, Body: Paragraphs(body)}
 	if len(m.Body) > 0 {
 		m.Preheader = m.Body[0]
 	}
-	if inApp && host != "" {
-		m.Button = &email.Button{Text: "Read it in your account", URL: "https://" + host + "/account/messages/" + id.String()}
+	if inApp && base != "" {
+		m.Button = &email.Button{Text: "Read it in your account", URL: base + "/account/messages/" + id.String()}
 	}
 	return m
 }

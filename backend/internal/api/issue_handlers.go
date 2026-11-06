@@ -59,7 +59,7 @@ func (s *Server) IssuePermit(ctx context.Context, req IssuePermitRequestObject) 
 		pt := string(raw)
 		in.Point = &pt
 	}
-	res, err := s.apps.IssueForCustomer(ctx, tid, id.MembershipID, hostFrom(ctx), in)
+	res, err := s.apps.IssueForCustomer(ctx, tid, id.MembershipID, baseFrom(ctx), in)
 	var placement applications.ErrInvalidPlacement
 	switch {
 	case errors.Is(err, applications.ErrPaymentFailed):

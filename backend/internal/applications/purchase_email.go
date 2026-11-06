@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -60,7 +59,7 @@ func purchaseEmailLines(town string, lines []purchaseLine, totalCents int, refer
 
 // SendPurchaseEmail emails the receipt of an ACCOUNT purchase (nothing to pay now). The
 // handler calls it after the purchase commits; best-effort.
-func (s *Service) SendPurchaseEmail(ctx context.Context, tenantID, saleID uuid.UUID, host string) error {
+func (s *Service) SendPurchaseEmail(ctx context.Context, tenantID, saleID uuid.UUID, base string) error {
 	var sale gen.GetSaleRow
 	var rows []gen.ListChargesForSaleRow
 	var to string
@@ -82,14 +81,14 @@ func (s *Service) SendPurchaseEmail(ctx context.Context, tenantID, saleID uuid.U
 	if err != nil {
 		return err
 	}
-	s.sendPurchaseReceipt(ctx, tenantID, host, to, sale.HolderUserID, nil, "", int(sale.TotalCents), rows, purchasePaid{}, "/account/payments")
+	s.sendPurchaseReceipt(ctx, tenantID, base, to, sale.HolderUserID, nil, "", int(sale.TotalCents), rows, purchasePaid{}, "/account/payments")
 	return nil
 }
 
 // SendPurchaseEmailForPayment is the finance purchase notifier: after a checkout settles, it
 // emails the receipt when the payment paid an online purchase whose invoice is now PAID. Any
 // other payment (a permit fee, a part-payment that leaves the invoice open) sends nothing.
-// The host is the tenant's primary domain: a webhook has none.
+// The base is the town's base URL (tenantBase): a webhook has no request base.
 func (s *Service) SendPurchaseEmailForPayment(ctx context.Context, tenantID, paymentID uuid.UUID) {
 	var sale gen.GetOnlineSaleForPaymentRow
 	var rows []gen.ListChargesForSaleRow
@@ -117,13 +116,13 @@ func (s *Service) SendPurchaseEmailForPayment(ctx context.Context, tenantID, pay
 	}
 	ref := billing.InvoiceReference(sale.IssuedAt.Time, int(sale.InvoiceNumber))
 	invoiceID := sale.InvoiceID
-	s.sendPurchaseReceipt(ctx, tenantID, s.tenantHost(ctx, tenantID), sale.HolderEmail, sale.HolderUserID, &invoiceID, ref,
+	s.sendPurchaseReceipt(ctx, tenantID, s.tenantBase(ctx, tenantID), sale.HolderEmail, sale.HolderUserID, &invoiceID, ref,
 		int(sale.TotalCents), rows, paid, "/invoices/"+invoiceID.String())
 }
 
 // sendPurchaseReceipt renders and sends the receipt. A holder with no password gets a claim
 // link (untracked, the single-use-token rule); anyone else a tracked link to the page.
-func (s *Service) sendPurchaseReceipt(ctx context.Context, tenantID uuid.UUID, host, to string, holder uuid.UUID, invoiceID *uuid.UUID, reference string, totalCents int, rows []gen.ListChargesForSaleRow, paid purchasePaid, path string) {
+func (s *Service) sendPurchaseReceipt(ctx context.Context, tenantID uuid.UUID, base, to string, holder uuid.UUID, invoiceID *uuid.UUID, reference string, totalCents int, rows []gen.ListChargesForSaleRow, paid purchasePaid, path string) {
 	if to == "" {
 		return
 	}
@@ -141,10 +140,10 @@ func (s *Service) sendPurchaseReceipt(ctx context.Context, tenantID uuid.UUID, h
 		subject = "Your purchase on account at " + brand.Name
 		label = "View your account"
 	}
-	btn := &email.Button{Text: label, URL: strings.TrimSuffix(s.resetLink(host), "/reset") + path}
+	btn := &email.Button{Text: label, URL: base + path}
 	track := true
 	if unclaimed, _ := s.memberUnclaimed(ctx, tenantID, holder); unclaimed && s.claimLink != nil {
-		if link, e := s.claimLink(ctx, host, to, path); e == nil && link != "" {
+		if link, e := s.claimLink(ctx, base, to, path); e == nil && link != "" {
 			btn = &email.Button{Text: "Set your password to view it", URL: link}
 			track = false
 		}

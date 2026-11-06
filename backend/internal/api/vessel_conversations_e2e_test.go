@@ -212,9 +212,8 @@ func TestVesselConversationsE2E(t *testing.T) {
 		if !m.Track || len(m.Inline) != 1 || m.Inline[0].ContentID != "p1" || m.Inline[0].ContentType != "image/jpeg" || len(m.Inline[0].Data) == 0 {
 			t.Fatalf("inline: track=%v %+v", m.Track, m.Inline)
 		}
-		// TODO(task 18): the link becomes http://harbor.app/ptown/account/vessels/<id>.
 		if !strings.Contains(m.HTMLBody, `src="cid:p1"`) || !strings.Contains(m.HTMLBody, "Can you replace it?") ||
-			!strings.Contains(m.HTMLBody, "http://provincetown.localhost/account/vessels/"+boat) || !strings.Contains(m.HTMLBody, "View and reply") {
+			!strings.Contains(m.HTMLBody, "http://harbor.app/ptown/account/vessels/"+boat) || !strings.Contains(m.HTMLBody, "View and reply") {
 			t.Fatalf("html: %s", m.HTMLBody)
 		}
 		if !strings.Contains(m.TextBody, "(1 photo attached)") {
@@ -331,8 +330,7 @@ func TestVesselConversationsE2E(t *testing.T) {
 	var adminMail bool
 	for _, m := range e.mail.to(e.adminEmail) {
 		if m.Subject == "Test Applicant replied about Sea Breeze" {
-			// TODO(task 18): the link becomes http://harbor.app/ptown<adminHref>.
-			adminMail = strings.Contains(m.HTMLBody, "http://provincetown.localhost"+adminHref) && strings.Contains(m.HTMLBody, "View and reply")
+			adminMail = strings.Contains(m.HTMLBody, "http://harbor.app/ptown"+adminHref) && strings.Contains(m.HTMLBody, "View and reply")
 		}
 	}
 	if !adminMail {

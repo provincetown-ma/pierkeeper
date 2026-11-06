@@ -27,7 +27,7 @@ func TestExpirationSweepE2E(t *testing.T) {
 
 	// A service handle to drive ProcessExpirations with an injected `today`. mail is unused
 	// (best-effort sends are no-ops against the LogMailer-equivalent; we assert on DB state).
-	svc := applications.NewService(e.store, e.mail, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(e.store))
+	svc := applications.NewService(e.store, e.mail, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(e.store))
 
 	admin := e.client(t, ptown)
 	admin.ensureCSRF()

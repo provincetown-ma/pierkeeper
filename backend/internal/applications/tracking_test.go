@@ -25,7 +25,7 @@ func TestEmailTrackingRecordAndEvents(t *testing.T) {
 	}
 
 	// HM sends a message → an email_messages row is recorded with the capMailer's provider id.
-	msg, err := f.svc.PostAdminMessage(ctx, f.tenant, appID, f.adminID, "How big is your boat?", "app.localhost")
+	msg, err := f.svc.PostAdminMessage(ctx, f.tenant, appID, f.adminID, "How big is your boat?", "http://harbor.app/ptown")
 	if err != nil {
 		t.Fatalf("PostAdminMessage: %v", err)
 	}

@@ -95,21 +95,20 @@ func main() {
 		log.Println("email: allowlist active; blocked message content is omitted")
 	}
 
-	scheme := "http"
-	if cfg.IsProduction() {
-		scheme = "https"
-	}
-	link := func(host, path, rawToken string) string {
-		return scheme + "://" + host + path + "?token=" + url.QueryEscape(rawToken)
+	// Every link that leaves the app is a base URL plus a page path. A handler passes the
+	// request's base. Code with no request (a webhook, a worker) uses tenantBase.
+	tenantBase := func(slug string) string { return tenancy.BaseURL(cfg.PlatformHost, slug) }
+	link := func(base, path, rawToken string) string {
+		return base + path + "?token=" + url.QueryEscape(rawToken)
 	}
 
 	sessions := auth.NewSessionManager(sqlDB, cfg.IsProduction())
-	authsvc := auth.NewService(store, mailer, link)
+	authsvc := auth.NewService(store, mailer, link, tenantBase)
 	authsvc.SetSessionInvalidator(func(subjectID uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, subjectID.String())
 	})
 
-	appsvc := applications.NewService(store, mailer, func(host string) string { return scheme + "://" + host + "/reset" }, billing.NewService(store))
+	appsvc := applications.NewService(store, mailer, tenantBase, billing.NewService(store))
 	permitsvc := permits.NewService(store)
 	vesselsvc := vessels.NewService(store)
 	billingsvc := billing.NewService(store)
@@ -167,13 +166,13 @@ func main() {
 	docsvc := documents.NewService(store, blob)
 	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platformsvc, permitsvc, billingsvc, vesselsvc, profilesvc, ingestsvc, docsvc, financesvc, cfg.PostmarkWebhookSecret, cfg.StripeWebhookSecret, cfg.StripeV2WebhookSecret)
 	server.SetTestLogin(cfg.TestLogin)
-	compliancesvc := compliance.NewService(store, blob, mailer, scheme+"://"+cfg.PlatformHost)
+	compliancesvc := compliance.NewService(store, blob, mailer, tenancy.BaseURL(cfg.PlatformHost, ""))
 	server.SetCompliance(compliancesvc)
 	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
 	// sender yet, so the text channel shows as not set up.
-	messagingsvc := messaging.NewService(store, mailer)
+	messagingsvc := messaging.NewService(store, mailer, tenantBase)
 	server.SetPeoplePhotos(people.NewPhotoService(store, blob))
 	// Certificate reading is on only with a Claude credential in the environment (the SDK
 	// reads it itself). Off, the route answers 503 and the web hides the picker.

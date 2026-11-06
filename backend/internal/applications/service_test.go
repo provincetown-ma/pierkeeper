@@ -89,7 +89,7 @@ func setup(t *testing.T) *fixture {
 	t.Cleanup(appPool.Close)
 	store := db.NewStore(appPool)
 	mailer := &capMailer{}
-	svc := applications.NewService(store, mailer, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store))
+	svc := applications.NewService(store, mailer, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(store))
 	return &fixture{store: store, svc: svc, mailer: mailer, tenant: tid, mooringID: mid, mooringField: cb, adminID: adminID, superPool: pool}
 }
 
@@ -116,7 +116,7 @@ func TestSubmitPointSeamless(t *testing.T) {
 	ctx := context.Background()
 	p := pt(-70.178, 42.046)
 	id, created, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{
-		Kind: applications.KindPoint, Point: &p, ApplicantEmail: "bo@x.test", ApplicantName: "Bo", Host: "app.localhost",
+		Kind: applications.KindPoint, Point: &p, ApplicantEmail: "bo@x.test", ApplicantName: "Bo", Base: "http://harbor.app/ptown",
 	}))
 	if err != nil || id == uuid.Nil {
 		t.Fatalf("submit: %v", err)

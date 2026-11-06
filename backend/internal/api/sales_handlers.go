@@ -196,7 +196,7 @@ func (s *Server) RecordSale(ctx context.Context, req RecordSaleRequestObject) (R
 		out.AccountUnpaidCents = &v
 	}
 	if res.Settlement == sales.SettlePayOnPhone && res.InvoiceID != nil {
-		if e := s.apps.SendInvoice(ctx, tid, *res.InvoiceID, hostFrom(ctx), in.Note); e != nil {
+		if e := s.apps.SendInvoice(ctx, tid, *res.InvoiceID, baseFrom(ctx), in.Note); e != nil {
 			log.Printf("sales: email invoice %s: %v", res.InvoiceID, e)
 			msg := "The sale is recorded, but the invoice email was not sent. Send it from the invoice."
 			out.Message = &msg
@@ -247,11 +247,11 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 	// Email the invoices after the commit, in the background, so the request returns at once.
 	// Best-effort: a failure is logged, and the Payments tab can send an invoice again.
 	if len(res.InvoiceIDs) > 0 {
-		bg, host := context.WithoutCancel(ctx), hostFrom(ctx)
+		bg, base := context.WithoutCancel(ctx), baseFrom(ctx)
 		invoices := append([]uuid.UUID(nil), res.InvoiceIDs...)
 		go func() {
 			for _, id := range invoices {
-				if e := s.apps.SendInvoice(bg, tid, id, host, note); e != nil {
+				if e := s.apps.SendInvoice(bg, tid, id, base, note); e != nil {
 					log.Printf("sales: email account invoice %s: %v", id, e)
 				}
 			}

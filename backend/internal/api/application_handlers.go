@@ -37,7 +37,7 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 		return Apply404Response{}, nil
 	}
 	b := req.Body
-	in := applications.SubmitInput{Host: hostFrom(ctx)}
+	in := applications.SubmitInput{Base: baseFrom(ctx)}
 	if b.Kind != nil {
 		in.Kind = *b.Kind
 	}
@@ -193,7 +193,7 @@ func (s *Server) adminAppTransition(ctx context.Context, appID uuid.UUID, note *
 	if note != nil {
 		n = *note
 	}
-	return fn(ctx, t.ID, appID, id.MembershipID, hostFrom(ctx), n)
+	return fn(ctx, t.ID, appID, id.MembershipID, baseFrom(ctx), n)
 }
 
 func noteOf(b *TransitionRequest) *string {
@@ -523,7 +523,7 @@ func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) 
 	if !okT || !okI || !id.IsTenantMember() {
 		return RenewPermit401Response{}, nil
 	}
-	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id, hostFrom(ctx))
+	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrNotFound):
 		return RenewPermit404Response{}, nil
@@ -911,7 +911,7 @@ func (s *Server) PostAdminMessage(ctx context.Context, req PostAdminMessageReque
 	if req.Body == nil {
 		return PostAdminMessage400Response{}, nil
 	}
-	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, hostFrom(ctx))
+	m, err := s.apps.PostAdminMessage(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return PostAdminMessage400Response{}, nil
@@ -933,7 +933,7 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 	if req.Body == nil {
 		return RequestApplicationInfo400Response{}, nil
 	}
-	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, hostFrom(ctx))
+	err := s.apps.RequestInfo(ctx, t.ID, req.Id, id.MembershipID, req.Body.Body, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrBadRequest):
 		return RequestApplicationInfo400Response{}, nil
@@ -1034,7 +1034,7 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 	if !okT || !okI || !id.IsTenantMember() {
 		return AcceptProposal401Response{}, nil
 	}
-	err := s.apps.Accept(ctx, t.ID, req.Id, id.MembershipID, hostFrom(ctx))
+	err := s.apps.Accept(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):
@@ -1059,7 +1059,7 @@ func (s *Server) DeclineProposal(ctx context.Context, req DeclineProposalRequest
 	if !okT || !okI || !id.IsTenantMember() {
 		return DeclineProposal401Response{}, nil
 	}
-	err := s.apps.Decline(ctx, t.ID, req.Id, id.MembershipID, hostFrom(ctx))
+	err := s.apps.Decline(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	switch {
 	case errors.Is(err, applications.ErrNotOwner):
 		return DeclineProposal403Response{}, nil
@@ -1098,7 +1098,7 @@ func (s *Server) GrantApplication(ctx context.Context, req GrantApplicationReque
 			opts.FieldValues = *req.Body.FieldValues
 		}
 	}
-	err := s.apps.Assign(ctx, t.ID, req.Id, id.MembershipID, hostFrom(ctx), note, opts)
+	err := s.apps.Assign(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx), note, opts)
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):

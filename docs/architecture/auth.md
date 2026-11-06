@@ -75,7 +75,8 @@ Key mechanics (`backend/internal/auth`):
   exception:** `email/template_guard_test.go` fails when a backend file sets `HTMLBody`
   without calling `email.Render`. Platform mail (alerts, the compliance emails) uses
   `email.DefaultBrand`. **Branding is per-municipality:** auth mail
-  brands by host (`brandForHost` → tenant name/color, else default HarborMaster); application
+  brands by tenant id (a town flow → tenant name/color; a root flow → default HarborMaster), and its
+  links are a base URL plus a page path (`LinkBuilder(base, path, token)`); application
   mail brands by tenant (`brandForTenant` via `GetTenantByID`). `EMAIL_FROM` must be on the
   Postmark-verified domain (prod: `no-reply@harbormaster.boats`). **`Mailer.Send` returns the
   provider `MessageID`** (the open/click correlation key; `""` for `LogMailer`), and `auth.Email`

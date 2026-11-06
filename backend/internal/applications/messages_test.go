@@ -15,7 +15,7 @@ import (
 func TestAdminMessageEmailLinksToApplications(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
-	const host = "app.localhost"
+	const base = "http://harbor.app/ptown" // the request base
 
 	p := pt(-70.178, 42.046)
 	id, _, err := f.svc.Submit(ctx, f.tenant, withIntake(applications.SubmitInput{
@@ -24,10 +24,10 @@ func TestAdminMessageEmailLinksToApplications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantLink := "http://" + host + "/permits/" + id.String()
+	wantLink := base + "/permits/" + id.String()
 
 	// A plain HM message → the email links to the applications page (HTML button + text URL).
-	if _, err := f.svc.PostAdminMessage(ctx, f.tenant, id, f.adminID, "What's your boat like?", host); err != nil {
+	if _, err := f.svc.PostAdminMessage(ctx, f.tenant, id, f.adminID, "What's your boat like?", base); err != nil {
 		t.Fatalf("PostAdminMessage: %v", err)
 	}
 	f.mailer.mu.Lock()
@@ -38,7 +38,7 @@ func TestAdminMessageEmailLinksToApplications(t *testing.T) {
 	}
 
 	// A request-for-info → same deep link.
-	if err := f.svc.RequestInfo(ctx, f.tenant, id, f.adminID, "Please send your registration.", host); err != nil {
+	if err := f.svc.RequestInfo(ctx, f.tenant, id, f.adminID, "Please send your registration.", base); err != nil {
 		t.Fatalf("RequestInfo: %v", err)
 	}
 	f.mailer.mu.Lock()

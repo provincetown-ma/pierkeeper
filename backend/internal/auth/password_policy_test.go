@@ -42,7 +42,7 @@ func TestVerifyAllowsExistingShortPassword(t *testing.T) {
 
 func TestWeakPasswordDoesNotAccessStorage(t *testing.T) {
 	// A nil store proves neither flow creates an account or consumes a reset token.
-	svc := NewService(nil, nil, nil)
+	svc := NewService(nil, nil, nil, nil)
 	if _, err := svc.Register(context.Background(), uuid.New(), "town.example", "person@example.com", "short", "Person"); !errors.Is(err, ErrWeakPassword) {
 		t.Fatalf("register: %v", err)
 	}

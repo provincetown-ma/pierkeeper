@@ -105,21 +105,21 @@ func (e ErrInvalidPlacement) Error() string { return fmt.Sprintf("invalid placem
 // the invoice email (finance slice 2); the tx-scoped invoice CREATE goes through
 // billing.CreateInvoiceTx inside this package's own transactions.
 type Service struct {
-	store     *db.Store
-	mailer    auth.Mailer
-	resetLink func(host string) string
-	billing   *billing.Service
+	store   *db.Store
+	mailer  auth.Mailer
+	baseFor func(slug string) string // a town's public base URL, for email links with no request
+	billing *billing.Service
 	// cardPaymentsAvailable reports whether this municipality can take a card right now.
-	// Injected rather than importing finance, mirroring resetLink. NIL ⇒ false, so the
+	// Injected rather than importing finance, mirroring baseFor. NIL ⇒ false, so the
 	// invoice email never offers a payment route the town cannot actually accept.
 	cardPaymentsAvailable func(ctx context.Context, tenantID uuid.UUID) bool
 	// claimLink issues a set-password link for a new customer (auth.Service.ClaimLink), for the
-	// in-person welcome email. Injected like resetLink. NIL ⇒ the welcome email has no link.
-	claimLink func(ctx context.Context, host, email, next string) (string, error)
+	// in-person welcome email. Injected like baseFor. NIL ⇒ the welcome email has no link.
+	claimLink func(ctx context.Context, base, email, next string) (string, error)
 }
 
 // SetClaimLinker wires the set-password link the in-person welcome email carries.
-func (s *Service) SetClaimLinker(fn func(ctx context.Context, host, email, next string) (string, error)) {
+func (s *Service) SetClaimLinker(fn func(ctx context.Context, base, email, next string) (string, error)) {
 	s.claimLink = fn
 }
 
@@ -133,8 +133,8 @@ func (s *Service) acceptsCards(ctx context.Context, tenantID uuid.UUID) bool {
 	return s.cardPaymentsAvailable != nil && s.cardPaymentsAvailable(ctx, tenantID)
 }
 
-func NewService(store *db.Store, mailer auth.Mailer, resetLink func(host string) string, billingsvc *billing.Service) *Service {
-	return &Service{store: store, mailer: mailer, resetLink: resetLink, billing: billingsvc}
+func NewService(store *db.Store, mailer auth.Mailer, baseFor func(slug string) string, billingsvc *billing.Service) *Service {
+	return &Service{store: store, mailer: mailer, baseFor: baseFor, billing: billingsvc}
 }
 
 type SubmitInput struct {
@@ -155,7 +155,7 @@ type SubmitInput struct {
 	AuthedUserID     *uuid.UUID     // membership user-id when the request is authenticated (permit holder)
 	AuthedIdentityID *uuid.UUID     // global identity-id when authenticated (owns vessels/insurance)
 	Profile          map[string]any // applicant-profile field values captured at apply (keyed by field_key)
-	Host             string         // for the email link
+	Base             string         // the request base, for the email links
 	// IssuedBy is the admin issuing this permit for a customer in person (IssueForCustomer).
 	// It changes four things: the required-profile gate does not refuse (the grant is then
 	// conditional, and the customer finishes their profile later); the waitlist is skipped (a
@@ -633,21 +633,21 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 	emailTo := emailMeta{RecipientUserID: &applicantUserID, ApplicationID: &appID}
 	if waitlisted {
 		if toEmail != "" {
-			s.sendWaitlisted(ctx, tenantID, in.Host, toEmail, created, permitTypeName, emailTo)
+			s.sendWaitlisted(ctx, tenantID, in.Base, toEmail, created, permitTypeName, emailTo)
 		}
 		if waitlistInvoiceID != uuid.Nil {
-			_ = s.SendInvoiceEmail(ctx, tenantID, waitlistInvoiceID, in.Host) // best-effort
+			_ = s.SendInvoiceEmail(ctx, tenantID, waitlistInvoiceID, in.Base) // best-effort
 		}
 	} else {
 		if toEmail != "" {
-			s.sendSubmitted(ctx, tenantID, in.Host, toEmail, created, permitTypeName, emailTo)
+			s.sendSubmitted(ctx, tenantID, in.Base, toEmail, created, permitTypeName, emailTo)
 		}
 		// The new profile-based form sends the name in profile.full_name (not ApplicantName).
 		notifyName := profileNameValue(in.Profile)
 		if notifyName == "" {
 			notifyName = in.ApplicantName
 		}
-		s.notifyAdmins(ctx, tenantID, in.Host, notifyName, in.VesselName, permitTypeName)
+		s.notifyAdmins(ctx, tenantID, in.Base, notifyName, in.VesselName, permitTypeName)
 	}
 	return appID, created, nil
 }
@@ -833,14 +833,14 @@ func (s *Service) Queue(ctx context.Context, tenantID uuid.UUID, applicant *uuid
 	return out, err
 }
 
-func (s *Service) StartReview(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note, "admin", host, nil)
+func (s *Service) StartReview(ctx context.Context, tenantID, appID, admin uuid.UUID, base, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusUnderReview, admin, note, "admin", base, nil)
 }
-func (s *Service) Approve(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note, "admin", host, nil)
+func (s *Service) Approve(ctx context.Context, tenantID, appID, admin uuid.UUID, base, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusApproved, admin, note, "admin", base, nil)
 }
-func (s *Service) Reject(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
-	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note, "admin", host, nil)
+func (s *Service) Reject(ctx context.Context, tenantID, appID, admin uuid.UUID, base, note string) error {
+	return s.transition(ctx, tenantID, appID, StatusRejected, admin, note, "admin", base, nil)
 }
 
 // Propose records the harbor master's suggested location (validated) + optional permit
@@ -849,7 +849,7 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 	if point == "" {
 		return ErrBadRequest
 	}
-	var toEmail, host, typeName string
+	var toEmail, base, typeName string
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		app, e := q.GetApplicationForAdmin(ctx, appID)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -900,25 +900,25 @@ func (s *Service) Propose(ctx context.Context, tenantID, appID, admin uuid.UUID,
 	if err != nil {
 		return checkoutTransitionError(err)
 	}
-	_ = host
+	_ = base
 	s.sendStatus(ctx, tenantID, toEmail, StatusProposed, typeName, "", uuid.Nil, emailMeta{ApplicationID: &appID})
 	return nil
 }
 
 // Accept (applicant) accepts a proposed location → assigned at the proposed point.
-func (s *Service) Accept(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
+func (s *Service) Accept(ctx context.Context, tenantID, appID, userID uuid.UUID, base string) error {
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
 		return err
 	}
-	return s.transition(ctx, tenantID, appID, StatusGranted, userID, "", "applicant", host, nil)
+	return s.transition(ctx, tenantID, appID, StatusGranted, userID, "", "applicant", base, nil)
 }
 
 // Decline (applicant) rejects a proposed location → back to under_review.
-func (s *Service) Decline(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
+func (s *Service) Decline(ctx context.Context, tenantID, appID, userID uuid.UUID, base string) error {
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
 		return err
 	}
-	return s.transition(ctx, tenantID, appID, StatusUnderReview, userID, "", "applicant", host, nil)
+	return s.transition(ctx, tenantID, appID, StatusUnderReview, userID, "", "applicant", base, nil)
 }
 
 // requireOwner verifies the application belongs to userID (for applicant actions).
@@ -958,14 +958,14 @@ type AssignOpts struct {
 	SkipStatusEmail bool
 }
 
-func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string, opts AssignOpts) error {
-	return s.transition(ctx, tenantID, appID, StatusGranted, admin, note, "admin", host, &opts)
+func (s *Service) Assign(ctx context.Context, tenantID, appID, admin uuid.UUID, base, note string, opts AssignOpts) error {
+	return s.transition(ctx, tenantID, appID, StatusGranted, admin, note, "admin", base, &opts)
 }
 
 // transition validates the move, applies mooring-status effects, records the event,
 // and emails the applicant (best-effort, after commit) — all in one tx. opts is non-nil
 // only for assign (the moved location + permit number); actorKind is "admin" or "applicant".
-func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note, actorKind, host string, opts *AssignOpts) error {
+func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to string, admin uuid.UUID, note, actorKind, base string, opts *AssignOpts) error {
 	var toEmail, typeName string
 	// needsNumber: this grant landed without a permit number on a boater-driven path
 	// (a waitlist-offer accept or a numberless counter-proposal) — the HM must assign one
@@ -1318,13 +1318,13 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 	sendInvoice := opts == nil || !opts.SkipInvoiceEmail
 	if to == StatusGranted {
 		// One email for the grant and its fee (best-effort).
-		s.sendGrantEmails(ctx, tenantID, toEmail, typeName, host, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, sendStatus, sendInvoice)
+		s.sendGrantEmails(ctx, tenantID, toEmail, typeName, base, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, sendStatus, sendInvoice)
 	} else {
 		if sendStatus {
-			s.sendStatus(ctx, tenantID, toEmail, to, typeName, host, grantedPermitID, emailMeta{ApplicationID: &appID})
+			s.sendStatus(ctx, tenantID, toEmail, to, typeName, base, grantedPermitID, emailMeta{ApplicationID: &appID})
 		}
 		if grantInvoiceID != uuid.Nil && sendInvoice {
-			_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, host) // best-effort, like the status mail
+			_ = s.SendInvoiceEmail(ctx, tenantID, grantInvoiceID, base) // best-effort, like the status mail
 		}
 	}
 	if needsNumber {

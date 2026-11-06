@@ -45,9 +45,9 @@ func (s *Service) raiseWaitlistFee(ctx context.Context, q *gen.Queries, tid, app
 // and opens the type's waitlist flag (so subsequent NEW applications auto-waitlist — B1).
 // waitlisted_at is (re)stamped now() so the app joins the back of the line. There is NO
 // retroactive sweep of other submitted apps — only this one moves.
-// host feeds the waitlist-fee invoice email's view link (Waitlist never grants, so
+// base feeds the waitlist-fee invoice email's view link (Waitlist never grants, so
 // there's no permit link).
-func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID, host, note string) error {
+func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID, base, note string) error {
 	var toEmail, typeName string
 	var feeInvoiceID uuid.UUID // invoice wrapping the waitlist fee (uuid.Nil = no fee)
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
@@ -84,7 +84,7 @@ func (s *Service) Waitlist(ctx context.Context, tenantID, appID, admin uuid.UUID
 	}
 	s.sendStatus(ctx, tenantID, toEmail, StatusWaitlisted, typeName, "", uuid.Nil, emailMeta{ApplicationID: &appID})
 	if feeInvoiceID != uuid.Nil {
-		_ = s.SendInvoiceEmail(ctx, tenantID, feeInvoiceID, host) // best-effort
+		_ = s.SendInvoiceEmail(ctx, tenantID, feeInvoiceID, base) // best-effort
 	}
 	return nil
 }
@@ -227,7 +227,7 @@ func (s *Service) offerFreedMooring(ctx context.Context, q *gen.Queries, tenantI
 //   - any non-mooring spatial mode: → `granted` (mints the permit; spot auto-assigned at grant).
 //
 // Position-holding ends in every case.
-func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
+func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, base string) error {
 	if err := s.requireOwner(ctx, tenantID, appID, userID); err != nil {
 		return err
 	}
@@ -260,10 +260,10 @@ func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.
 		return err
 	}
 	if exactMooring {
-		return s.acceptFreedMooringOffer(ctx, tenantID, appID, userID, host)
+		return s.acceptFreedMooringOffer(ctx, tenantID, appID, userID, base)
 	}
 	// transition handles the granted side-effects (grantPermit) + event + email atomically.
-	return s.transition(ctx, tenantID, appID, to, userID, "", "applicant", host, nil)
+	return s.transition(ctx, tenantID, appID, to, userID, "", "applicant", base, nil)
 }
 
 // acceptFreedMooringOffer grants an exact-spot mooring offer (offered_mooring_id set) directly
@@ -272,7 +272,7 @@ func (s *Service) AcceptOffer(ctx context.Context, tenantID, appID, userID uuid.
 // that mooring with an empty number, flip the app to 'granted', clear offered_mooring_id, and
 // write the event. The empty number is the pending signal — the HM assigns the real number
 // afterward (notifyAdminsPermitNeedsNumber, post-commit). The applicant inherits the exact spot.
-func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, host string) error {
+func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, userID uuid.UUID, base string) error {
 	var toEmail, typeName, holderName string
 	var grantedPermitID uuid.UUID
 	var grantInvoiceID uuid.UUID // invoice wrapping the grant's permit fee (uuid.Nil = $0)
@@ -369,7 +369,7 @@ func (s *Service) acceptFreedMooringOffer(ctx context.Context, tenantID, appID, 
 		return err
 	}
 	// One email for the grant and its fee (best-effort).
-	s.sendGrantEmails(ctx, tenantID, toEmail, typeName, host, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, true, true)
+	s.sendGrantEmails(ctx, tenantID, toEmail, typeName, base, grantedPermitID, grantInvoiceID, emailMeta{ApplicationID: &appID}, true, true)
 	// The exact-spot grant landed with no permit number; the HM assigns one to finalize.
 	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	return nil

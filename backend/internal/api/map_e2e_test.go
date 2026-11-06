@@ -117,7 +117,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 
 	store := db.NewStore(appPool)
 	sessions := auth.NewSessionManager(sqlDB, false)
-	authsvc := auth.NewService(store, auth.LogMailer{}, func(host, path, raw string) string { return host + path })
+	authsvc := auth.NewService(store, auth.LogMailer{}, func(base, path, raw string) string { return base + path }, func(slug string) string { return "http://harbor.app/" + slug })
 	resolver := tenancy.NewPathResolver(api.NewLookup(store), 0)
 	vesselsvc := vessels.NewService(store)
 	profilesvc := profile.NewService(store)
@@ -132,7 +132,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	vesselsvc.SetBlob(blob)
 	ingestsvc := ingest.NewService(store, blob)
 	fakeStripe := finance.NewFakeProvider()
-	appsvc := applications.NewService(store, mail, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store))
+	appsvc := applications.NewService(store, mail, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(store))
 	financesvc := finance.NewService(store, fakeStripe)
 	financesvc.SetRefundNotifier(appsvc.SendRefundEmail)
 	financesvc.SetPurchaseNotifier(appsvc.SendPurchaseEmailForPayment)
@@ -142,7 +142,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	srv := api.NewServer(store, authsvc, sessions, spatial.NewService(store), appsvc, platform.NewService(store, permits.NewService(store), vesselsvc, profilesvc), permits.NewService(store), billing.NewService(store), vesselsvc, profilesvc, ingestsvc, documents.NewService(store, blob), financesvc, "test-webhook-secret", "stripe-test-secret")
 	srv.SetStripePublishableKey("pk_test_platform")
 	// No messaging worker in tests: a test sends deliveries itself with DeliverPending.
-	messagingsvc := messaging.NewService(store, mail)
+	messagingsvc := messaging.NewService(store, mail, func(slug string) string { return "http://harbor.app/" + slug })
 	srv.SetMessaging(messagingsvc)
 	srv.SetPeoplePhotos(people.NewPhotoService(store, blob))
 	certReader := &insurance.FakeReader{Answer: insurance.RawAnswer{IsProofOfInsurance: true}}

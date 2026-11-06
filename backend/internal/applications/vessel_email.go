@@ -86,7 +86,7 @@ func paragraphs(body string) []string {
 
 // SendVesselMessageEmail emails the owner a staff message or a "shared photos" entry, with
 // the photos inline (CID). Kind vessel_message, tracked, recorded with the owner as the
-// recipient. The button opens the owner's vessel page on the municipality's primary domain.
+// recipient. The button opens the owner's vessel page under the town's base URL.
 // An owner with no password gets "Set your password and reply" (a claim link): that email is
 // NOT tracked (a single-use token), but it is recorded.
 func (s *Service) SendVesselMessageEmail(ctx context.Context, tid uuid.UUID, in vessels.VesselMessageEmail) error {
@@ -94,20 +94,20 @@ func (s *Service) SendVesselMessageEmail(ctx context.Context, tid uuid.UUID, in 
 		return fmt.Errorf("the vessel owner has no email address")
 	}
 	brand := s.brandForTenant(ctx, tid)
-	host := s.tenantHost(ctx, tid)
+	base := s.tenantBase(ctx, tid)
 	path := "/account/vessels/" + in.VesselID.String()
 	label := "View and reply"
 	if in.Kind == vessels.EmailKindPhotosShared {
 		label = "View the photos"
 	}
 	var btn *email.Button
-	if host != "" {
-		btn = &email.Button{Text: label, URL: strings.TrimSuffix(s.resetLink(host), "/reset") + path}
+	if base != "" {
+		btn = &email.Button{Text: label, URL: base + path}
 	}
 	track := true
 	owner := in.OwnerMemberID
-	if unclaimed, _ := s.memberUnclaimed(ctx, tid, owner); unclaimed && s.claimLink != nil && host != "" {
-		if link, e := s.claimLink(ctx, host, in.OwnerEmail, path); e == nil && link != "" {
+	if unclaimed, _ := s.memberUnclaimed(ctx, tid, owner); unclaimed && s.claimLink != nil && base != "" {
+		if link, e := s.claimLink(ctx, base, in.OwnerEmail, path); e == nil && link != "" {
 			btn = &email.Button{Text: "Set your password and reply", URL: link}
 			track = false
 		}
@@ -161,8 +161,8 @@ func excerpt(s string, n int) string {
 // "View and reply" button to the admin vessel page (convention #20: admin mail → admin URLs).
 func (s *Service) NotifyAdminsVesselReply(ctx context.Context, tid uuid.UUID, in vessels.VesselReplyNotice) error {
 	var btn *email.Button
-	if host := s.tenantHost(ctx, tid); host != "" {
-		btn = &email.Button{Text: "View and reply", URL: strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/vessels/" + in.VesselID.String()}
+	if base := s.tenantBase(ctx, tid); base != "" {
+		btn = &email.Button{Text: "View and reply", URL: base + "/admin/vessels/" + in.VesselID.String()}
 	}
 	subject := in.OwnerName + " replied about " + in.VesselName
 	s.emailActiveAdmins(ctx, tid, subject, email.Message{

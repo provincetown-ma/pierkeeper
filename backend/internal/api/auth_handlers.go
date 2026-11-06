@@ -69,7 +69,7 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 	if req.Body.DisplayName != nil {
 		dn = *req.Body.DisplayName
 	}
-	id, err := s.auth.Register(ctx, t.ID, hostFrom(ctx), string(req.Body.Email), req.Body.Password, dn)
+	id, err := s.auth.Register(ctx, t.ID, baseFrom(ctx), string(req.Body.Email), req.Body.Password, dn)
 	if errors.Is(err, auth.ErrWeakPassword) {
 		return Register400JSONResponse{Message: "Use at least 10 characters for your password.", Field: fieldPtr("password")}, nil
 	}
@@ -142,7 +142,7 @@ func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) 
 
 func (s *Server) ResendVerification(ctx context.Context, req ResendVerificationRequestObject) (ResendVerificationResponseObject, error) {
 	if req.Body != nil {
-		if err := s.auth.ResendVerification(ctx, hostFrom(ctx), string(req.Body.Email)); err != nil {
+		if err := s.auth.ResendVerification(ctx, baseFrom(ctx), string(req.Body.Email)); err != nil {
 			return nil, err
 		}
 	}
@@ -152,7 +152,7 @@ func (s *Server) ResendVerification(ctx context.Context, req ResendVerificationR
 func (s *Server) RequestPasswordReset(ctx context.Context, req RequestPasswordResetRequestObject) (RequestPasswordResetResponseObject, error) {
 	if req.Body != nil {
 		// Identity-wide reset: one link covers every municipality. Works at any host.
-		if err := s.auth.RequestSetPassword(ctx, hostFrom(ctx), string(req.Body.Email)); err != nil {
+		if err := s.auth.RequestSetPassword(ctx, baseFrom(ctx), string(req.Body.Email)); err != nil {
 			return nil, err
 		}
 	}

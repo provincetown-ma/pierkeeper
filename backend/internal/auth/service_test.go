@@ -90,15 +90,15 @@ func newFixture(t *testing.T) *fixture {
 
 	store := db.NewStore(appPool)
 	mailer := &fakeMailer{}
-	link := func(host, path, raw string) string { return "https://" + host + path + "?token=" + raw }
-	svc := auth.NewService(store, mailer, link)
+	link := func(base, path, raw string) string { return base + path + "?token=" + raw }
+	svc := auth.NewService(store, mailer, link, func(slug string) string { return "http://harbor.app/" + slug })
 	return &fixture{store: store, svc: svc, mailer: mailer, superDSN: superDSN, tenantA: a, tenantB: b, adminID: admin}
 }
 
 func TestRegisterCreatesMembershipAndSendsVerification(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	id, err := f.svc.Register(ctx, f.tenantA, "provincetown.localhost", "boater@x.test", "hunter2hunter2", "Bo Ater")
+	id, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "boater@x.test", "hunter2hunter2", "Bo Ater")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,20 +108,38 @@ func TestRegisterCreatesMembershipAndSendsVerification(t *testing.T) {
 	if f.mailer.Count() != 1 || tokenFromLink(f.mailer.Last().TextBody) == "" {
 		t.Fatalf("expected a verification email with a token link, got %+v", f.mailer.Last())
 	}
+	// The link is built from the town's base. The email has the town's brand.
+	if !strings.Contains(f.mailer.Last().TextBody, "http://harbor.app/ptown/verify-email?token=") {
+		t.Fatalf("the link is not under the town base: %s", f.mailer.Last().TextBody)
+	}
+	if !strings.Contains(f.mailer.Last().TextBody, "Provincetown") {
+		t.Fatalf("the email does not carry the town brand: %s", f.mailer.Last().TextBody)
+	}
+}
+
+func TestTenantBaseUsesTheSlug(t *testing.T) {
+	f := newFixture(t)
+	got, err := f.svc.TenantBase(context.Background(), f.tenantB)
+	if err != nil || got != "http://harbor.app/glou" {
+		t.Fatalf("TenantBase = %q, %v", got, err)
+	}
+	if _, err := f.svc.TenantBase(context.Background(), uuid.New()); err == nil {
+		t.Fatal("an unknown tenant must give an error")
+	}
 }
 
 func TestRegisterDuplicateSameTenantRejected(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Register(ctx, f.tenantA, "h", "dup@x.test", "passwordpassword", ""); err != nil {
+	if _, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "dup@x.test", "passwordpassword", ""); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.svc.Register(ctx, f.tenantA, "h", "dup@x.test", "passwordpassword", "")
+	_, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "dup@x.test", "passwordpassword", "")
 	if !errors.Is(err, auth.ErrEmailTaken) {
 		t.Fatalf("expected ErrEmailTaken, got %v", err)
 	}
 	// The SAME global identity may hold a membership at a DIFFERENT tenant (the unified model).
-	if _, err := f.svc.Register(ctx, f.tenantB, "h", "dup@x.test", "passwordpassword", ""); err != nil {
+	if _, err := f.svc.Register(ctx, f.tenantB, "http://harbor.app/glou", "dup@x.test", "passwordpassword", ""); err != nil {
 		t.Fatalf("same identity at another tenant should work: %v", err)
 	}
 }
@@ -129,7 +147,7 @@ func TestRegisterDuplicateSameTenantRejected(t *testing.T) {
 func TestLoginIdentityFlows(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Register(ctx, f.tenantA, "h", "li@x.test", "correctpassword1", ""); err != nil {
+	if _, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "li@x.test", "correctpassword1", ""); err != nil {
 		t.Fatal(err)
 	}
 	// One global credential authenticates regardless of host.
@@ -161,7 +179,7 @@ func TestClaimUnclaimedAccountThenLogin(t *testing.T) {
 		t.Fatal("unclaimed account must not log in")
 	}
 	// Request an identity-wide set-password link (host only drives branding), then set it.
-	if err := f.svc.RequestSetPassword(ctx, "provincetown.localhost", "claim@x.test"); err != nil {
+	if err := f.svc.RequestSetPassword(ctx, "http://harbor.app", "claim@x.test"); err != nil {
 		t.Fatal(err)
 	}
 	raw := tokenFromLink(f.mailer.Last().TextBody)
@@ -183,7 +201,7 @@ func TestClaimUnclaimedAccountThenLogin(t *testing.T) {
 func TestVerifyEmail(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Register(ctx, f.tenantA, "h", "ve@x.test", "passwordpassword", ""); err != nil {
+	if _, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "ve@x.test", "passwordpassword", ""); err != nil {
 		t.Fatal(err)
 	}
 	raw := tokenFromLink(f.mailer.Last().TextBody)
@@ -202,7 +220,7 @@ func TestVerifyEmail(t *testing.T) {
 func TestDeactivatedAccountTokensRejected(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Register(ctx, f.tenantA, "h", "dead@x.test", "passwordpassword", ""); err != nil {
+	if _, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "dead@x.test", "passwordpassword", ""); err != nil {
 		t.Fatal(err)
 	}
 	// Deactivate the global IDENTITY (login authenticates the identity, not the membership).
@@ -220,7 +238,7 @@ func TestDeactivatedAccountTokensRejected(t *testing.T) {
 	}
 	// No set-password token is issued for a deactivated identity.
 	before := f.mailer.Count()
-	if err := f.svc.RequestSetPassword(ctx, "h", "dead@x.test"); err != nil {
+	if err := f.svc.RequestSetPassword(ctx, "http://harbor.app", "dead@x.test"); err != nil {
 		t.Fatal(err)
 	}
 	if f.mailer.Count() != before {
@@ -232,8 +250,12 @@ func TestPlatformAdminLoginAndClaim(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	// Bootstrapped super-admin identity has no password yet -> claim via the apex.
-	if err := f.svc.RequestSetPassword(ctx, "harbor.app", "ops@harbor.app"); err != nil {
+	if err := f.svc.RequestSetPassword(ctx, "http://harbor.app", "ops@harbor.app"); err != nil {
 		t.Fatal(err)
+	}
+	// A root flow has no town: the link is at the root and the email has the default brand.
+	if body := f.mailer.Last().TextBody; !strings.Contains(body, "http://harbor.app/set-password?token=") || strings.Contains(body, "Provincetown") {
+		t.Fatalf("root set-password email: %s", body)
 	}
 	raw := tokenFromLink(f.mailer.Last().TextBody)
 	if raw == "" {

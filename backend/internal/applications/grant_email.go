@@ -14,25 +14,25 @@ import (
 // apart gave every holder two emails for one event. Either part can be skipped
 // (AssignOpts.SkipStatusEmail / SkipInvoiceEmail); a skipped part is not merged in.
 // Best-effort, after the commit.
-func (s *Service) sendGrantEmails(ctx context.Context, tenantID uuid.UUID, to, typeName, host string, permitID, invoiceID uuid.UUID, meta emailMeta, sendStatus, sendInvoice bool) {
+func (s *Service) sendGrantEmails(ctx context.Context, tenantID uuid.UUID, to, typeName, base string, permitID, invoiceID uuid.UUID, meta emailMeta, sendStatus, sendInvoice bool) {
 	hasInvoice := invoiceID != uuid.Nil && sendInvoice
 	switch {
 	case sendStatus && hasInvoice:
-		if s.sendGrantedWithFee(ctx, tenantID, to, typeName, host, permitID, invoiceID, meta) {
+		if s.sendGrantedWithFee(ctx, tenantID, to, typeName, base, permitID, invoiceID, meta) {
 			return
 		}
 		// Nothing is due on the invoice (or it could not be read): the plain granted email.
-		s.sendStatus(ctx, tenantID, to, StatusGranted, typeName, host, permitID, meta)
+		s.sendStatus(ctx, tenantID, to, StatusGranted, typeName, base, permitID, meta)
 	case sendStatus:
-		s.sendStatus(ctx, tenantID, to, StatusGranted, typeName, host, permitID, meta)
+		s.sendStatus(ctx, tenantID, to, StatusGranted, typeName, base, permitID, meta)
 	case hasInvoice:
-		_ = s.SendInvoiceEmail(ctx, tenantID, invoiceID, host)
+		_ = s.SendInvoiceEmail(ctx, tenantID, invoiceID, base)
 	}
 }
 
 // sendGrantedWithFee sends the one email for a grant with a fee due. It reports false (and
 // sends nothing) when the invoice has nothing due, so the caller sends the plain granted email.
-func (s *Service) sendGrantedWithFee(ctx context.Context, tenantID uuid.UUID, to, typeName, host string, permitID, invoiceID uuid.UUID, meta emailMeta) bool {
+func (s *Service) sendGrantedWithFee(ctx context.Context, tenantID uuid.UUID, to, typeName, base string, permitID, invoiceID uuid.UUID, meta emailMeta) bool {
 	if to == "" || permitID == uuid.Nil {
 		return false
 	}
@@ -52,10 +52,10 @@ func (s *Service) sendGrantedWithFee(ctx context.Context, tenantID uuid.UUID, to
 
 	// The permit page shows the permit AND takes the payment. A holder with no password gets a
 	// single-use set-password link to it, so that email is not tracked.
-	btn := &email.Button{Text: "View your permit and pay", URL: s.permitLink(host, permitID)}
+	btn := &email.Button{Text: "View your permit and pay", URL: permitLink(base, permitID)}
 	track := true
 	if unclaimed && s.claimLink != nil {
-		if link, e := s.claimLink(ctx, host, to, "/permits/"+permitID.String()); e == nil && link != "" {
+		if link, e := s.claimLink(ctx, base, to, "/permits/"+permitID.String()); e == nil && link != "" {
 			btn = &email.Button{Text: "Set your password and pay", URL: link}
 			track = false
 		}

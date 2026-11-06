@@ -10,7 +10,7 @@ import (
 )
 
 func TestPasswordPolicyReturnsBadRequest(t *testing.T) {
-	s := &Server{auth: auth.NewService(nil, nil, nil)}
+	s := &Server{auth: auth.NewService(nil, nil, nil, nil)}
 	ctx := tenancy.WithTenant(context.Background(), &tenancy.Tenant{ID: uuid.New()})
 	registered, err := s.Register(ctx, RegisterRequestObject{Body: &RegisterJSONRequestBody{Password: "short"}})
 	if err != nil {

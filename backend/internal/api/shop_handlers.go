@@ -116,7 +116,7 @@ func (s *Server) CreatePurchase(ctx context.Context, req CreatePurchaseRequestOb
 	// An account purchase is complete now: its receipt goes at once. A pay-now purchase is
 	// emailed when its invoice is paid (the finance purchase notifier).
 	if in.Settlement == sales.PurchaseAccount {
-		if e := s.apps.SendPurchaseEmail(ctx, t.ID, res.SaleID, hostFrom(ctx)); e != nil {
+		if e := s.apps.SendPurchaseEmail(ctx, t.ID, res.SaleID, baseFrom(ctx)); e != nil {
 			log.Printf("purchase %s: receipt email: %v", res.SaleID, e)
 		}
 	}

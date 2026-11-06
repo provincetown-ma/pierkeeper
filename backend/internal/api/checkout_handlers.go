@@ -53,7 +53,7 @@ func (s *Server) StartInvoiceCheckout(ctx context.Context, req StartInvoiceCheck
 	if req.Body != nil && req.Body.Method != nil {
 		method = string(*req.Body.Method)
 	}
-	start, err := s.finance.StartInvoiceCheckout(ctx, t.ID, req.Id, holder, email, webOrigin(hostFrom(ctx)), method, amount)
+	start, err := s.finance.StartInvoiceCheckout(ctx, t.ID, req.Id, holder, email, baseFrom(ctx), method, amount)
 	if resp := paymentAmountError(err); resp != nil {
 		return StartInvoiceCheckout400JSONResponse(*resp), nil
 	}

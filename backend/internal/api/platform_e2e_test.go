@@ -236,6 +236,10 @@ func TestPlatformConsole(t *testing.T) {
 		if r := sa.post("/api/v1/admin/users", obj("email", "admin@ptown.test", "tenantSlug", "ptown")); r.StatusCode != 200 {
 			t.Fatalf("seed tenant admin: %d", r.StatusCode)
 		}
+		// The super-admin calls from the root, but the invite link opens the town.
+		if mails := e.mailer.to("admin@ptown.test"); len(mails) == 0 || !strings.Contains(mails[len(mails)-1].TextBody, "http://harbor.app/ptown/set-password?token=") {
+			t.Fatalf("the invite link is not under the town base: %+v", mails)
+		}
 		ct := e.client(t, "ptown")
 		ct.ensureCSRF()
 		ct.post("/api/v1/auth/request-password-reset", obj("email", "admin@ptown.test"))

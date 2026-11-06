@@ -146,13 +146,13 @@ func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
 
 	store := db.NewStore(appPool)
 	mailer := &captureMailer{}
-	link := func(host, path, raw string) string { return "http://" + host + path + "?token=" + raw }
+	link := func(base, path, raw string) string { return base + path + "?token=" + raw }
 	sessions := auth.NewSessionManager(sqlDB, false)
-	authsvc := auth.NewService(store, mailer, link)
+	authsvc := auth.NewService(store, mailer, link, func(slug string) string { return "http://harbor.app/" + slug })
 	authsvc.SetSessionInvalidator(func(id uuid.UUID) error {
 		return auth.InvalidateSessions(context.Background(), sessions, id.String())
 	})
-	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(host string) string { return "http://" + host + "/reset" }, billing.NewService(store)), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), finance.NewService(store, finance.NewFakeProvider()), "test-webhook-secret", "stripe-test-secret")
+	server := api.NewServer(store, authsvc, sessions, spatial.NewService(store), applications.NewService(store, auth.LogMailer{}, func(slug string) string { return "http://harbor.app/" + slug }, billing.NewService(store)), platform.NewService(store, permits.NewService(store), vessels.NewService(store), profile.NewService(store)), permits.NewService(store), billing.NewService(store), vessels.NewService(store), profile.NewService(store), testIngestService(t, store), testDocumentsService(t, store), finance.NewService(store, finance.NewFakeProvider()), "test-webhook-secret", "stripe-test-secret")
 	for _, apply := range configure {
 		apply(server)
 	}
@@ -417,6 +417,10 @@ func TestAuthMatrix(t *testing.T) {
 		c.ensureCSRF()
 		if r := c.post("/api/v1/auth/register", obj("email", "a@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
 			t.Fatalf("register: %d", r.StatusCode)
+		}
+		// The verification link is built from the town's base, the request base.
+		if mails := e.mailer.to("a@ptown.test"); len(mails) == 0 || !strings.Contains(mails[len(mails)-1].TextBody, "http://harbor.app/ptown/verify-email?token=") {
+			t.Fatalf("the verification link is not under the town base: %+v", mails)
 		}
 		// verify email using the emailed token
 		if r := c.post("/api/v1/auth/verify-email", obj("token", e.mailer.token())); r.StatusCode != 204 {

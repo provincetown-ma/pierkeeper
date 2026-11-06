@@ -627,11 +627,13 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
 - **Email** (Postmark via `Mailer`) on submit/approve/reject/grant/propose; best-effort.
   The **granted** status email carries a **"View your permit" CTA** linking straight to the
   holder's permit page — `transition` captures the minted `grantedPermitID` and threads it +
-  the tenant `host` into `sendStatus`, which builds `<origin>/permits/<id>` via the
-  `permitLink(host, permitID)` helper (sibling of `resetLink`; the permit show page resolves the
-  UUID). `host` is threaded through the
+  the request `base` into `sendStatus`, which builds `<base>/permits/<id>` via the
+  `permitLink(base, permitID)` helper (sibling of `resetLink`; the permit show page resolves the
+  UUID). The base is the town's base URL, for example `https://harbormaster.boats/provincetown`.
+  A handler passes the request base (`baseFrom(ctx)`). Code with no request (a webhook, a worker)
+  uses `tenantBase(ctx, tenantID)`, which builds from `tenancy.BaseURL`. `base` is threaded through the
   transition methods (`Approve`/`Reject`/`StartReview`/`Accept`/`Decline`/`Assign`/`AcceptOffer`,
-  via `adminAppTransition` passing `hostFrom(ctx)`); non-grant arms pass `host=""`/`uuid.Nil` so
+  via `adminAppTransition` passing `baseFrom(ctx)`); non-grant arms pass `base=""`/`uuid.Nil` so
   the button is omitted. Asserted by `transition_test.go` (`capMailer` captures the granted
   email's HTML + text both containing `/account/permits/`).
   Transactional copy **names the permit type** (e.g. "Your Kayak rack application…", "New

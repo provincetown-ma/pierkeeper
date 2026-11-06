@@ -80,9 +80,9 @@ func TestSyntheticResetThroughLoopbackCapture(t *testing.T) {
 		t.Fatal("development capture configuration was rejected")
 	}
 	sessions := scs.New()
-	svc := auth.NewService(store, mailer, func(host, path, raw string) string {
-		return "http://" + host + path + "?token=" + url.QueryEscape(raw)
-	})
+	svc := auth.NewService(store, mailer, func(base, path, raw string) string {
+		return base + path + "?token=" + url.QueryEscape(raw)
+	}, func(slug string) string { return "http://harbor.app/" + slug })
 	s := &Server{store: store, auth: svc, sessions: sessions}
 	app := httptest.NewServer(NewRouter(s, tenancy.NewPathResolver(noTowns{}, 0), sessions, store, nil, "", ""))
 	defer app.Close()

@@ -85,7 +85,7 @@ func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) 
 	if !okT || !okI || !id.IsTenantMember() {
 		return AcceptOffer401Response{}, nil
 	}
-	err := s.apps.AcceptOffer(ctx, t.ID, req.Id, id.MembershipID, hostFrom(ctx))
+	err := s.apps.AcceptOffer(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	var inv applications.ErrInvalidPlacement
 	switch {
 	case errors.As(err, &inv):

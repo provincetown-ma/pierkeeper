@@ -78,7 +78,7 @@ type SendOpenInvoicesResult struct {
 // note on each. An invoice emailed within the last skipWithinDays days is skipped, so pressing
 // the button twice does not email a person twice (0 = skip none).
 // by is the admin who pressed the button (each email writes an invoice.emailed feed row).
-func (s *Service) SendOpenInvoices(ctx context.Context, tenantID, by uuid.UUID, host, note string, skipWithinDays int, now time.Time) (SendOpenInvoicesResult, error) {
+func (s *Service) SendOpenInvoices(ctx context.Context, tenantID, by uuid.UUID, base, note string, skipWithinDays int, now time.Time) (SendOpenInvoicesResult, error) {
 	var res SendOpenInvoicesResult
 	open := "open"
 	invs, err := s.billing.ListInvoices(ctx, tenantID, &open, nil)
@@ -98,7 +98,7 @@ func (s *Service) SendOpenInvoices(ctx context.Context, tenantID, by uuid.UUID, 
 			res.Skipped++
 			continue
 		}
-		if err := s.SendInvoice(ctx, tenantID, inv.ID, host, note); err != nil {
+		if err := s.SendInvoice(ctx, tenantID, inv.ID, base, note); err != nil {
 			return res, err
 		}
 		s.RecordInvoiceEmailed(ctx, tenantID, inv.ID, by, note)

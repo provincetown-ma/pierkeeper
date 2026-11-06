@@ -204,6 +204,11 @@ func TestCheckoutE2E(t *testing.T) {
 	if sess == nil || sess.AccountID != acctID {
 		t.Fatalf("session should be created ON the connected account: %+v", sess)
 	}
+	// Stripe returns the person to the town's pages: the URLs start with the town base.
+	if !strings.HasPrefix(sess.SuccessURL, "http://harbor.app/ptown/checkout/return?") ||
+		sess.CancelURL != "http://harbor.app/ptown/checkout/return?cancel=1&invoice="+inv1.ID {
+		t.Fatalf("the return URLs are not under the town base: %q %q", sess.SuccessURL, sess.CancelURL)
+	}
 	if len(sess.Lines) != 1 || sess.Lines[0].AmountCents != 35000 {
 		t.Fatalf("absorb mode should mirror the invoice lines with no fee: %+v", sess.Lines)
 	}

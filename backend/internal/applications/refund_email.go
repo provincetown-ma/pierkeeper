@@ -19,8 +19,8 @@ import (
 // never tells a boater their money is back before it is. Best-effort, like every applicant
 // email. Kind "refund", tracked, because it is money evidence in the email-activity audit.
 //
-// The link host is the tenant's primary domain, not a request host. A refund issued from
-// the Stripe dashboard arrives through the webhook, which has no tenant host at all.
+// The link base is the town's base URL (tenantBase), not a request base. A refund issued from
+// the Stripe dashboard arrives through the webhook, which has no request base at all.
 func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.UUID) {
 	var p gen.GetPaymentForRefundEmailRow
 	var lines []gen.ListChargesForPaymentRow
@@ -88,8 +88,8 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 	}
 
 	var btn *email.Button
-	if host := s.tenantHost(ctx, tenantID); host != "" && invoiceID != nil {
-		btn = &email.Button{Text: "View invoice", URL: s.invoiceLink(host, *invoiceID)}
+	if base := s.tenantBase(ctx, tenantID); base != "" && invoiceID != nil {
+		btn = &email.Button{Text: "View invoice", URL: invoiceLink(base, *invoiceID)}
 	}
 	s.sendRendered(ctx, tenantID, p.HolderEmail, "Refund of "+amount+" — "+brand.Name, email.Message{
 		Brand:     brand,

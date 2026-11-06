@@ -41,9 +41,9 @@ const (
 	kindSetPassword = "set_password"
 )
 
-// LinkBuilder builds an absolute URL for an email link, e.g.
-// https://provincetown.localhost/set-password?token=RAW
-type LinkBuilder func(host, path, rawToken string) string
+// LinkBuilder builds an absolute URL for an email link from a BASE URL, e.g.
+// https://harbormaster.boats/provincetown/set-password?token=RAW
+type LinkBuilder func(base, path, rawToken string) string
 
 // Service holds the unified-identity auth flows: one global credential (identities), claimed
 // per-host via memberships (users). The credential + claim/reset/verify tokens are global; a
@@ -52,15 +52,17 @@ type Service struct {
 	store      *db.Store
 	mailer     Mailer
 	link       LinkBuilder
+	tenantBase func(slug string) string // a town's public base URL, for links with no request
 	invalidate func(identityID uuid.UUID) error
 	now        func() time.Time
 }
 
-func NewService(store *db.Store, mailer Mailer, link LinkBuilder) *Service {
+func NewService(store *db.Store, mailer Mailer, link LinkBuilder, tenantBase func(slug string) string) *Service {
 	return &Service{
 		store:      store,
 		mailer:     mailer,
 		link:       link,
+		tenantBase: tenantBase,
 		invalidate: func(uuid.UUID) error { return nil },
 		now:        time.Now,
 	}
@@ -138,7 +140,7 @@ func (s *Service) LoginIdentity(ctx context.Context, email, password string) (uu
 // The credential lives on the global identity: a brand-new email mints an identity (with the
 // password) + a verification token; an existing identity keeps its credential untouched and
 // just gains a membership. ErrEmailTaken if a membership already exists at this tenant.
-func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, host, email, password, displayName string) (*Identity, error) {
+func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, base, email, password, displayName string) (*Identity, error) {
 	email = strings.ToLower(email)
 	hash, err := Hash(password)
 	if err != nil {
@@ -187,7 +189,7 @@ func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, host, email,
 		return nil, err
 	}
 	if rawToken != "" {
-		s.email(ctx, host, email, kindVerify, rawToken)
+		s.email(ctx, &tenantID, base, email, kindVerify, rawToken)
 	}
 	return ident, nil
 }
@@ -234,7 +236,7 @@ func (s *Service) GetOrCreateMembershipCreated(ctx context.Context, tenantID uui
 // RequestSetPassword emails an identity-wide set-password link (claim or reset). The link
 // covers every municipality (one credential). Enumeration-safe: returns nil whether or not the
 // identity exists; no token for a deactivated identity.
-func (s *Service) RequestSetPassword(ctx context.Context, host, email string) error {
+func (s *Service) RequestSetPassword(ctx context.Context, base, email string) error {
 	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // no-op, no enumeration
@@ -248,7 +250,7 @@ func (s *Service) RequestSetPassword(ctx context.Context, host, email string) er
 	if err != nil {
 		return err
 	}
-	s.email(ctx, host, i.Email, kindSetPassword, raw)
+	s.email(ctx, nil, base, i.Email, kindSetPassword, raw)
 	return nil
 }
 
@@ -256,7 +258,7 @@ func (s *Service) RequestSetPassword(ctx context.Context, host, email string) er
 // WITHOUT emailing it: the caller puts it in its own message (the in-person welcome email). The
 // link also carries the email (so the set-password page can sign the person in at once) and the
 // page to open next (their invoice or permit). Empty for an unknown or deactivated identity.
-func (s *Service) ClaimLink(ctx context.Context, host, email, next string) (string, error) {
+func (s *Service) ClaimLink(ctx context.Context, base, email, next string) (string, error) {
 	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
@@ -270,7 +272,7 @@ func (s *Service) ClaimLink(ctx context.Context, host, email, next string) (stri
 	if err != nil {
 		return "", err
 	}
-	link := s.link(host, "/set-password", raw)
+	link := s.link(base, "/set-password", raw)
 	sep := "?"
 	if strings.Contains(link, "?") {
 		sep = "&"
@@ -283,7 +285,7 @@ func (s *Service) ClaimLink(ctx context.Context, host, email, next string) (stri
 }
 
 // ResendVerification re-issues an identity-wide verification email (enumeration-safe).
-func (s *Service) ResendVerification(ctx context.Context, host, email string) error {
+func (s *Service) ResendVerification(ctx context.Context, base, email string) error {
 	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -297,7 +299,7 @@ func (s *Service) ResendVerification(ctx context.Context, host, email string) er
 	if err != nil {
 		return err
 	}
-	s.email(ctx, host, i.Email, kindVerify, raw)
+	s.email(ctx, nil, base, i.Email, kindVerify, raw)
 	return nil
 }
 
@@ -438,7 +440,7 @@ func ensureIdentityID(ctx context.Context, q *gen.Queries, email, displayName st
 // CreateTenantAdmin creates an `admin` membership in the given tenant for the email's global
 // identity (minting an unclaimed identity if new) and emails a set-password (claim) link when
 // the identity has no credential yet. ErrEmailTaken on a same-tenant duplicate membership.
-func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, host, email, displayName string) (AdminMembership, error) {
+func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, base, email, displayName string) (AdminMembership, error) {
 	email = strings.ToLower(email)
 	var out AdminMembership
 	var rawToken string
@@ -484,7 +486,7 @@ func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, hos
 		return AdminMembership{}, err
 	}
 	if rawToken != "" {
-		s.email(ctx, host, email, kindSetPassword, rawToken)
+		s.email(ctx, &tenantID, base, email, kindSetPassword, rawToken)
 	}
 	return out, nil
 }
@@ -565,7 +567,9 @@ func (s *Service) expiry() pgtype.Timestamptz {
 	return pgtype.Timestamptz{Time: s.now().Add(tokenTTL), Valid: true}
 }
 
-func (s *Service) email(ctx context.Context, host, to, kind, rawToken string) {
+// email sends a verify or set-password link built from base. A tenant id gives the town's
+// brand. With no tenant id (a root flow), the email has the default brand.
+func (s *Service) email(ctx context.Context, tenantID *uuid.UUID, base, to, kind, rawToken string) {
 	var subject, path, heading, intro, button string
 	switch kind {
 	case kindVerify:
@@ -575,9 +579,9 @@ func (s *Service) email(ctx context.Context, host, to, kind, rawToken string) {
 		subject, path = "Set your password", "/set-password"
 		heading, intro, button = "Set your password", "Use the button below to set or reset your account password.", "Set password"
 	}
-	link := s.link(host, path, rawToken)
+	link := s.link(base, path, rawToken)
 	htmlBody, textBody := email.Render(email.Message{
-		Brand:     s.brandForHost(ctx, host),
+		Brand:     s.brand(ctx, tenantID),
 		Preheader: intro,
 		Heading:   heading,
 		Body:      []string{intro},
@@ -592,11 +596,27 @@ func (s *Service) email(ctx context.Context, host, to, kind, rawToken string) {
 	}
 }
 
-// brandForHost gives the email brand. The hostnames table is gone, so it gives the default
-// HarborMaster brand for now.
-// TODO(task 18): the brand comes from the tenant id.
-func (s *Service) brandForHost(ctx context.Context, host string) email.Brand {
-	return email.DefaultBrand
+// brand gives the email brand: the town's name and color, or the default brand when no
+// tenant id is given or the tenant cannot be read.
+func (s *Service) brand(ctx context.Context, tenantID *uuid.UUID) email.Brand {
+	if tenantID == nil {
+		return email.DefaultBrand
+	}
+	t, err := s.store.Queries().GetTenantByID(ctx, *tenantID)
+	if err != nil {
+		return email.DefaultBrand
+	}
+	return email.Brand{Name: t.Name, Color: t.PrimaryColor}
+}
+
+// TenantBase returns a town's public base URL for a link built with no request at hand, for
+// example a super-admin's invite from the console.
+func (s *Service) TenantBase(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	t, err := s.store.Queries().GetTenantByID(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	return s.tenantBase(t.Slug), nil
 }
 
 func ptrOrNil(s string) *string {

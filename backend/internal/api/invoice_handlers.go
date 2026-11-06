@@ -195,7 +195,7 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	// endpoint covers a failed send).
 	out := invoiceToAPI(inv, true, s.cardsEnabled(ctx, tid), true)
 	if req.Body.SendEmail == nil || *req.Body.SendEmail {
-		if s.apps.SendInvoice(ctx, tid, inv.ID, hostFrom(ctx), strOrEmpty(req.Body.Note)) == nil {
+		if s.apps.SendInvoice(ctx, tid, inv.ID, baseFrom(ctx), strOrEmpty(req.Body.Note)) == nil {
 			s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.MembershipID, strOrEmpty(req.Body.Note))
 		}
 		now := time.Now()
@@ -221,7 +221,7 @@ func (s *Server) ResendInvoice(ctx context.Context, req ResendInvoiceRequestObje
 	if len([]rune(note)) > maxInvoiceNote {
 		return ResendInvoice400JSONResponse(ErrorResponse{Message: "The note is too long. Use 2000 characters or fewer.", Field: fieldPtr("note")}), nil
 	}
-	err := s.apps.SendInvoice(ctx, tid, req.Id, hostFrom(ctx), note)
+	err := s.apps.SendInvoice(ctx, tid, req.Id, baseFrom(ctx), note)
 	if err == nil {
 		by := uuid.Nil
 		if id, ok := auth.IdentityFrom(ctx); ok {
@@ -264,7 +264,7 @@ func (s *Server) SendOpenInvoices(ctx context.Context, req SendOpenInvoicesReque
 	if id, ok := auth.IdentityFrom(ctx); ok {
 		by = id.MembershipID
 	}
-	res, err := s.apps.SendOpenInvoices(ctx, tid, by, hostFrom(ctx), note, skip, time.Now())
+	res, err := s.apps.SendOpenInvoices(ctx, tid, by, baseFrom(ctx), note, skip, time.Now())
 	if err != nil {
 		return nil, err
 	}

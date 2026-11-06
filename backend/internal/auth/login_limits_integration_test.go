@@ -16,7 +16,7 @@ func TestLoginAttemptLimits(t *testing.T) {
 	const password = "validpassword12"
 	register := func(email string) uuid.UUID {
 		t.Helper()
-		id, err := f.svc.Register(ctx, f.tenantA, "provincetown.localhost", email, password, "Person")
+		id, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", email, password, "Person")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -41,7 +41,7 @@ func TestLoginAttemptLimits(t *testing.T) {
 	t.Run("shared_across_instances_and_email_case", func(t *testing.T) {
 		id := register("limited@example.test")
 		otherID := register("unaffected@example.test")
-		other := auth.NewService(f.store, f.mailer, nil)
+		other := auth.NewService(f.store, f.mailer, nil, nil)
 		for range 5 {
 			denied(f.svc, "limited@example.test", "wrong")
 		}
@@ -94,7 +94,7 @@ func TestLoginAttemptLimits(t *testing.T) {
 		for range 5 {
 			denied(f.svc, "recover@example.test", "wrong")
 		}
-		if err := f.svc.RequestSetPassword(ctx, "provincetown.localhost", "recover@example.test"); err != nil {
+		if err := f.svc.RequestSetPassword(ctx, "http://harbor.app", "recover@example.test"); err != nil {
 			t.Fatal(err)
 		}
 		token := tokenFromLink(f.mailer.Last().TextBody)
@@ -120,7 +120,7 @@ func TestLoginAttemptLimits(t *testing.T) {
 		results := make(chan error, 12)
 		for range cap(results) {
 			go func() {
-				_, err := auth.NewService(f.store, f.mailer, nil).LoginIdentity(ctx, "parallel@example.test", "wrong")
+				_, err := auth.NewService(f.store, f.mailer, nil, nil).LoginIdentity(ctx, "parallel@example.test", "wrong")
 				results <- err
 			}()
 		}

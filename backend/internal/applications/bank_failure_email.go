@@ -23,8 +23,8 @@ import (
 // email-activity audit, and it is the notice that the fee is owed again. The harbormaster
 // email is untracked, like every other notice to the office.
 //
-// The link host is the tenant's primary domain: the webhook that brings the failure has no
-// tenant host.
+// The link base is the town's base URL (tenantBase): the webhook that brings the failure has
+// no request base.
 func (s *Service) SendBankPaymentFailedEmails(ctx context.Context, tenantID, paymentID uuid.UUID) {
 	var p gen.GetFailedBankPaymentForEmailRow
 	var lines []gen.ListChargesForPaymentRow
@@ -80,9 +80,9 @@ func (s *Service) SendBankPaymentFailedEmails(ctx context.Context, tenantID, pay
 	// The holder's button opens their own invoice; the harbormasters' opens the admin view
 	// of it. Each reader lands in their own context.
 	var btn, adminBtn *email.Button
-	if host := s.tenantHost(ctx, tenantID); host != "" && invoiceID != nil {
-		btn = &email.Button{Text: "View invoice", URL: s.invoiceLink(host, *invoiceID)}
-		adminBtn = &email.Button{Text: "View invoice", URL: s.adminInvoiceLink(host, *invoiceID)}
+	if base := s.tenantBase(ctx, tenantID); base != "" && invoiceID != nil {
+		btn = &email.Button{Text: "View invoice", URL: invoiceLink(base, *invoiceID)}
+		adminBtn = &email.Button{Text: "View invoice", URL: adminInvoiceLink(base, *invoiceID)}
 	}
 
 	if p.HolderEmail != "" {

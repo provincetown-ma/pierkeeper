@@ -35,7 +35,7 @@ func typeNameOr(name string) string {
 // sendSubmitted emails the applicant a confirmation. For a newly-created unclaimed
 // account it offers a button to set a password (via the existing /reset flow) so they
 // can track the application.
-func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool, typeName string, meta emailMeta) {
+func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, base, to string, newAccount bool, typeName string, meta emailMeta) {
 	if to == "" {
 		return
 	}
@@ -44,7 +44,7 @@ func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, t
 	var btn *email.Button
 	if newAccount {
 		body = append(body, "Set a password to track your application's progress.")
-		btn = &email.Button{Text: "Set your password", URL: s.resetLink(host)}
+		btn = &email.Button{Text: "Set your password", URL: resetLink(base)}
 	}
 	meta.Kind = "application_received"
 	s.sendRendered(ctx, tenantID, to, name+" application received", email.Message{
@@ -60,7 +60,7 @@ func (s *Service) sendSubmitted(ctx context.Context, tenantID uuid.UUID, host, t
 // type's waitlist (the type's capacity-driven waitlist policy routed it there on submit). The full
 // position number arrives with the offer cycle (B2); here it's a simple confirmation.
 // A newly-created unclaimed account is offered the set-a-password link as on submit.
-func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, to string, newAccount bool, typeName string, meta emailMeta) {
+func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, base, to string, newAccount bool, typeName string, meta emailMeta) {
 	if to == "" {
 		return
 	}
@@ -69,7 +69,7 @@ func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, 
 	var btn *email.Button
 	if newAccount {
 		body = append(body, "Set a password to track your place on the waitlist.")
-		btn = &email.Button{Text: "Set your password", URL: s.resetLink(host)}
+		btn = &email.Button{Text: "Set your password", URL: resetLink(base)}
 	}
 	meta.Kind = "waitlisted"
 	s.sendRendered(ctx, tenantID, to, "You're on the "+name+" waitlist", email.Message{
@@ -81,27 +81,26 @@ func (s *Service) sendWaitlisted(ctx context.Context, tenantID uuid.UUID, host, 
 	}, meta)
 }
 
-// permitLink builds the boater-facing permit detail URL for a tenant host, mirroring
-// resetLink: the granted status email links straight to the holder's permit page.
-func (s *Service) permitLink(host string, permitID uuid.UUID) string {
-	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/permits/" + permitID.String()
-}
-
-// applicationsLink builds the boater-facing applications URL for a tenant host (the lifecycle
-// list), mirroring permitLink.
-func (s *Service) applicationsLink(host string) string {
-	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/applications"
+// The email links are the base plus a page path. `base` is the request's base in a handler,
+// or tenantBase(ctx, tenantID) when no request is at hand.
+func resetLink(base string) string                     { return base + "/reset" }
+func permitLink(base string, id uuid.UUID) string      { return base + "/permits/" + id.String() }
+func applicationsLink(base string) string              { return base + "/applications" }
+func invoiceLink(base string, id uuid.UUID) string     { return base + "/invoices/" + id.String() }
+func adminRecordLink(base string, id uuid.UUID) string { return base + "/admin/permits/" + id.String() }
+func adminInvoiceLink(base string, id uuid.UUID) string {
+	return base + "/admin/invoices/" + id.String()
 }
 
 // applicationLink builds the URL of one application's record page (the permit show page resolves
 // an application UUID), where the message thread is read + replied to. Used by the message /
 // request-info CTAs so an email links to the EXACT application, not the list. Falls back to the
 // list when the application id is unknown.
-func (s *Service) applicationLink(host string, applicationID *uuid.UUID) string {
+func applicationLink(base string, applicationID *uuid.UUID) string {
 	if applicationID == nil || *applicationID == uuid.Nil {
-		return s.applicationsLink(host)
+		return applicationsLink(base)
 	}
-	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/permits/" + applicationID.String()
+	return permitLink(base, *applicationID)
 }
 
 // paymentInstructions names every route this municipality accepts, card first when it can
@@ -117,38 +116,20 @@ func paymentInstructions(acceptsCards bool) []string {
 	return []string{"You can pay by check or cash directly to the harbormaster's office."}
 }
 
-// invoiceLink points at the boater invoice page for one invoice, mirroring permitLink.
-func (s *Service) invoiceLink(host string, invoiceID uuid.UUID) string {
-	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/invoices/" + invoiceID.String()
-}
-
-// adminRecordLink points at the admin view of one permit record (the record page resolves the
-// application id). Mail to a harbormaster links to admin URLs (convention #20).
-func (s *Service) adminRecordLink(host string, applicationID uuid.UUID) string {
-	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/permits/" + applicationID.String()
-}
-
-// adminInvoiceLink points at the admin view of one invoice. Mail to a harbormaster links to
-// admin URLs, so the reader lands in the admin area, never in their personal pages.
-func (s *Service) adminInvoiceLink(host string, invoiceID uuid.UUID) string {
-	return strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/invoices/" + invoiceID.String()
-}
-
-// tenantHost is the host for a link when no request host is known: the tenant's primary
-// domain. Emails that can originate from a webhook use it (a refund issued from the Stripe
-// dashboard), because a webhook carries no tenant host. Empty when the tenant has no domain
-// on file. The caller then omits the button rather than link to nowhere.
-//
-// TODO(task 18): the link base comes from the tenant id. The hostnames table is gone, so
-// this gives "" for now.
-func (s *Service) tenantHost(ctx context.Context, tenantID uuid.UUID) string {
-	return ""
+// tenantBase is the base for a link when no request base is known (a webhook, a worker).
+// It is empty when the tenant cannot be read. The caller then omits the button.
+func (s *Service) tenantBase(ctx context.Context, tenantID uuid.UUID) string {
+	t, err := s.store.Queries().GetTenantByID(ctx, tenantID)
+	if err != nil {
+		return ""
+	}
+	return s.baseFor(t.Slug)
 }
 
 // SendInvoiceEmail emails the holder their invoice with no note. Every lifecycle flow that
 // raises an invoice calls it post-commit (best-effort). Unknown id → billing.ErrInvoiceNotFound.
-func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid.UUID, host string) error {
-	return s.SendInvoice(ctx, tenantID, invoiceID, host, "")
+func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid.UUID, base string) error {
+	return s.SendInvoice(ctx, tenantID, invoiceID, base, "")
 }
 
 // ErrInvoiceVoid: a void invoice is not sent; nothing is due on it.
@@ -164,7 +145,7 @@ var ErrInvoiceVoid = errors.New("this invoice is void, so there is nothing to se
 // so for them the button is "Set your password and pay": a single-use claim link that signs
 // them in and opens the invoice. That email is NOT tracked, because click-tracking would let
 // an inbox scanner spend the token; it is still recorded.
-func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID, host, note string) error {
+func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID, base, note string) error {
 	inv, err := s.billing.GetInvoiceDetail(ctx, tenantID, invoiceID)
 	if err != nil {
 		return err
@@ -194,10 +175,10 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 			label = "View your permit and pay"
 		}
 	}
-	btn := &email.Button{Text: label, URL: strings.TrimSuffix(s.resetLink(host), "/reset") + path}
+	btn := &email.Button{Text: label, URL: base + path}
 	track := true
 	if unclaimed && s.claimLink != nil {
-		if link, e := s.claimLink(ctx, host, inv.HolderEmail, path); e == nil && link != "" {
+		if link, e := s.claimLink(ctx, base, inv.HolderEmail, path); e == nil && link != "" {
 			label := "Set your password to view it"
 			if inv.BalanceCents > 0 {
 				label = "Set your password and pay"
@@ -275,10 +256,10 @@ func invoiceEmailBody(reference, town string, lines []invoiceEmailLine, balanceC
 	return body
 }
 
-// sendStatus emails the applicant a status update. host + permitID are threaded only for
+// sendStatus emails the applicant a status update. base + permitID are threaded only for
 // the granted arm, which adds a "View your permit" CTA linking to the holder's permit page
 // (permitID == uuid.Nil → the button is omitted, e.g. for non-grant statuses).
-func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status, typeName, host string, permitID uuid.UUID, meta emailMeta) {
+func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status, typeName, base string, permitID uuid.UUID, meta emailMeta) {
 	if to == "" {
 		return
 	}
@@ -300,8 +281,8 @@ func (s *Service) sendStatus(ctx context.Context, tenantID uuid.UUID, to, status
 		line = "Your " + name + " application was not approved."
 	case StatusGranted:
 		line = "Your " + name + " application has been granted."
-		if permitID != uuid.Nil && host != "" {
-			btn = &email.Button{Text: "View your permit", URL: s.permitLink(host, permitID)}
+		if permitID != uuid.Nil && base != "" {
+			btn = &email.Button{Text: "View your permit", URL: permitLink(base, permitID)}
 		}
 	case StatusProposed:
 		line = "The harbor master has proposed a location for your " + name + ". Sign in to review and accept or decline it."
@@ -350,7 +331,7 @@ func (s *Service) emailActiveAdmins(ctx context.Context, tenantID uuid.UUID, sub
 
 // notifyAdmins emails the municipality's admins that a new application needs review
 // (best-effort, after commit). The button links to the tenant's review queue.
-func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, applicantName, vesselName, typeName string) {
+func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, base, applicantName, vesselName, typeName string) {
 	name := typeNameOr(typeName)
 	who := applicantName
 	if who == "" {
@@ -361,7 +342,7 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 		line += " for " + vesselName
 	}
 	subject := "New " + name + " application"
-	queueURL := strings.TrimSuffix(s.resetLink(host), "/reset") + "/admin/permits?tab=queue"
+	queueURL := base + "/admin/permits?tab=queue"
 	s.emailActiveAdmins(ctx, tenantID, subject, email.Message{
 		Brand:     s.brandForTenant(ctx, tenantID),
 		Preheader: "A new " + name + " application needs review.",
@@ -374,7 +355,7 @@ func (s *Service) notifyAdmins(ctx context.Context, tenantID uuid.UUID, host, ap
 // notifyAdminsPermitNeedsNumber emails the municipality's active admins that a permit was
 // issued via a boater-driven path (a waitlist offer accept, or a numberless counter-proposal)
 // and now needs a permit number — an empty permit_number is the "pending" signal. Best-effort,
-// after commit. Mirrors notifyAdminsReplied (no button — the host isn't threaded here).
+// after commit. Mirrors notifyAdminsReplied (no button — the base isn't threaded here).
 func (s *Service) notifyAdminsPermitNeedsNumber(ctx context.Context, tenantID uuid.UUID, holderName, typeName string) {
 	name := typeNameOr(typeName)
 	who := holderName

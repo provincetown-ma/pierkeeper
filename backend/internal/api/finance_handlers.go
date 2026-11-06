@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -179,20 +178,6 @@ func (s *Server) SaveFinanceSettings(ctx context.Context, req SaveFinanceSetting
 }
 
 // ---- Stripe Connect onboarding ----
-
-// webOrigin builds an absolute origin for the Stripe onboarding redirect URLs. Dev
-// hosts (localhost / *.localhost, with or without a port) are plain http; everything
-// else https — mirrors how the auth/application email links treat hosts.
-func webOrigin(host string) string {
-	h := host
-	if i := strings.Index(h, ":"); i >= 0 {
-		h = h[:i]
-	}
-	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
-		return "http://" + host
-	}
-	return "https://" + host
-}
 
 func (s *Server) GetFinanceStatus(ctx context.Context, _ GetFinanceStatusRequestObject) (GetFinanceStatusResponseObject, error) {
 	tid, ok := adminTenant(ctx)

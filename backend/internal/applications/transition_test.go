@@ -41,7 +41,7 @@ func TestApproveAssignPointCreatesMooring(t *testing.T) {
 	if err := f.svc.Approve(ctx, f.tenant, id, admin, "", "looks good"); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
-	if err := f.svc.Assign(ctx, f.tenant, id, admin, "app.localhost", "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
+	if err := f.svc.Assign(ctx, f.tenant, id, admin, "http://harbor.app/ptown", "", applications.AssignOpts{PermitNumber: "P-1"}); err != nil {
 		t.Fatalf("assign: %v", err)
 	}
 	// The granted status email links straight to the holder's permit page (the

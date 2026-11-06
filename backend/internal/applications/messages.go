@@ -71,7 +71,7 @@ func toMessage(role, authorName, body string, row gen.InsertApplicationMessageRo
 
 // PostAdminMessage records a plain HM message on an application (no status change) and emails
 // the applicant best-effort. Empty body → ErrBadRequest.
-func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body, host string) (Message, error) {
+func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body, base string) (Message, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return Message{}, ErrBadRequest
@@ -107,7 +107,7 @@ func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUs
 	if err != nil {
 		return Message{}, err
 	}
-	s.sendApplicantMessage(ctx, tenantID, toEmail, typeName, body, host,
+	s.sendApplicantMessage(ctx, tenantID, toEmail, typeName, body, base,
 		emailMeta{RecipientUserID: &recipientUserID, ApplicationID: &appID, ApplicationMessageID: &msgID})
 	return out, nil
 }
@@ -115,7 +115,7 @@ func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUs
 // RequestInfo records an HM message AND moves the application to awaiting_applicant (the HM
 // needs more information), then emails the applicant best-effort. Empty body → ErrBadRequest;
 // an illegal transition (e.g. from granted) → ErrIllegalTransition.
-func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body, host string) error {
+func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID uuid.UUID, body, base string) error {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return ErrBadRequest
@@ -159,7 +159,7 @@ func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID 
 	if err != nil {
 		return err
 	}
-	s.sendInfoRequested(ctx, tenantID, toEmail, typeName, body, host,
+	s.sendInfoRequested(ctx, tenantID, toEmail, typeName, body, base,
 		emailMeta{RecipientUserID: &recipientUserID, ApplicationID: &appID, ApplicationMessageID: &msgID})
 	return nil
 }
@@ -280,15 +280,15 @@ func adminDisplayName(ctx context.Context, q *gen.Queries, adminUserID uuid.UUID
 // ---------- emails (best-effort, branded per-municipality) ----------
 
 // sendApplicantMessage tells the applicant the harbor master sent them a message, with a CTA
-// linking to their applications (where the thread is read/replied to). host == "" → no button.
-func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, to, typeName, body, host string, meta emailMeta) {
+// linking to their applications (where the thread is read/replied to). base == "" → no button.
+func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, to, typeName, body, base string, meta emailMeta) {
 	if to == "" {
 		return
 	}
 	name := typeNameOr(typeName)
 	var btn *email.Button
-	if host != "" {
-		btn = &email.Button{Text: "View message & reply", URL: s.applicationLink(host, meta.ApplicationID)}
+	if base != "" {
+		btn = &email.Button{Text: "View message & reply", URL: applicationLink(base, meta.ApplicationID)}
 	}
 	meta.Kind = "hm_message"
 	s.sendRendered(ctx, tenantID, to, "New message about your "+name+" application", email.Message{
@@ -301,15 +301,15 @@ func (s *Service) sendApplicantMessage(ctx context.Context, tenantID uuid.UUID, 
 }
 
 // sendInfoRequested tells the applicant the harbor master needs more information, with a CTA
-// linking to their applications (where the thread is read/replied to). host == "" → no button.
-func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to, typeName, body, host string, meta emailMeta) {
+// linking to their applications (where the thread is read/replied to). base == "" → no button.
+func (s *Service) sendInfoRequested(ctx context.Context, tenantID uuid.UUID, to, typeName, body, base string, meta emailMeta) {
 	if to == "" {
 		return
 	}
 	name := typeNameOr(typeName)
 	var btn *email.Button
-	if host != "" {
-		btn = &email.Button{Text: "View request & reply", URL: s.applicationLink(host, meta.ApplicationID)}
+	if base != "" {
+		btn = &email.Button{Text: "View request & reply", URL: applicationLink(base, meta.ApplicationID)}
 	}
 	meta.Kind = "info_requested"
 	s.sendRendered(ctx, tenantID, to, "More information needed for your "+name+" application", email.Message{
@@ -360,13 +360,13 @@ func (s *Service) notifyAdminsApplicantMessage(ctx context.Context, tenantID, ap
 }
 
 // adminRecordButton is the "View and reply" button of a harbormaster's message email. Mail to a
-// harbormaster links to the ADMIN view of the record (convention #20). The host is the
-// municipality's primary domain, because an applicant's message does not carry the admin's
-// host. No domain → no button.
+// harbormaster links to the ADMIN view of the record (convention #20). The base is the
+// town's base URL (tenantBase), because an applicant's message does not carry the admin's
+// request base. No base → no button.
 func (s *Service) adminRecordButton(ctx context.Context, tenantID, appID uuid.UUID) *email.Button {
-	host := s.tenantHost(ctx, tenantID)
-	if host == "" {
+	base := s.tenantBase(ctx, tenantID)
+	if base == "" {
 		return nil
 	}
-	return &email.Button{Text: "View and reply", URL: s.adminRecordLink(host, appID)}
+	return &email.Button{Text: "View and reply", URL: adminRecordLink(base, appID)}
 }

@@ -66,7 +66,7 @@ var ErrPaymentFailed = errors.New("the permit was issued, but the payment was no
 // record the payment, leave the invoice to pay online, or waive it. It reuses the ONE apply and
 // grant path, so an in-person permit is the same record as any other: application, events,
 // permit, invoice, emails.
-func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.UUID, host string, in IssueInput) (IssueResult, error) {
+func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.UUID, base string, in IssueInput) (IssueResult, error) {
 	var res IssueResult
 	if strings.TrimSpace(in.PermitNumber) == "" {
 		return res, ErrPermitNumberRequired
@@ -92,7 +92,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 		VesselName:      strings.TrimSpace(in.VesselName),
 		VesselType:      strings.TrimSpace(in.VesselType),
 		VesselLoaFt:     in.VesselLoaFt,
-		Host:            host,
+		Base:            base,
 		IssuedBy:        &adminID,
 		Profile:         map[string]any{},
 	}
@@ -142,7 +142,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 		SkipInvoiceEmail: in.Payment != "invoice" || unclaimed,
 		SkipStatusEmail:  unclaimed,
 	}
-	if err := s.Assign(ctx, tenantID, appID, adminID, host, "Issued in person", opts); err != nil {
+	if err := s.Assign(ctx, tenantID, appID, adminID, base, "Issued in person", opts); err != nil {
 		// The application stays filed; the harbormaster can finish it from the record page.
 		return res, err
 	}
@@ -193,7 +193,7 @@ func (s *Service) IssueForCustomer(ctx context.Context, tenantID, adminID uuid.U
 		res.Payment = "invoice"
 	}
 	if unclaimed {
-		s.sendWelcome(ctx, tenantID, host, customerEmail, typeName, res, in.Method)
+		s.sendWelcome(ctx, tenantID, base, customerEmail, typeName, res, in.Method)
 	}
 	return res, nil
 }
@@ -236,7 +236,7 @@ func (s *Service) memberUnclaimed(ctx context.Context, tenantID, membershipID uu
 // button opens their permit, signed in; the permit page also takes the fee. NOT tracked:
 // the link carries a single-use token, and click-tracking would let inbox scanners spend it.
 // Best-effort, after the commits.
-func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, host, to, typeName string, res IssueResult, method string) {
+func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, base, to, typeName string, res IssueResult, method string) {
 	if to == "" {
 		return
 	}
@@ -250,7 +250,7 @@ func (s *Service) sendWelcome(ctx context.Context, tenantID uuid.UUID, host, to,
 	// it whether or not a fee is waiting.
 	var btn *email.Button
 	if s.claimLink != nil {
-		if link, err := s.claimLink(ctx, host, to, next); err == nil && link != "" {
+		if link, err := s.claimLink(ctx, base, to, next); err == nil && link != "" {
 			label := "Set your password"
 			if res.Payment == "invoice" {
 				label = "Set your password and pay"

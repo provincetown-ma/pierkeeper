@@ -15,10 +15,12 @@ import (
 //   - a tenant admin always operates on their own tenant;
 //   - a super-admin (apex) must name a tenant via slug.
 //
+// It also returns the base URL for the invite link: the request base for a tenant admin, and
+// the town's base URL for a super-admin, who calls from the root.
 // Returns ok=false when a super-admin omitted/!resolved the slug.
 func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *string) (uuid.UUID, string, bool) {
 	if id.Role == auth.RoleAdmin {
-		return id.TenantID, hostFrom(ctx), true
+		return id.TenantID, baseFrom(ctx), true
 	}
 	if slug == nil || *slug == "" {
 		return uuid.Nil, "", false
@@ -27,9 +29,11 @@ func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *stri
 	if err != nil {
 		return uuid.Nil, "", false
 	}
-	// The super-admin calls from the platform host, so the town's address is that host plus
-	// its slug. TODO(task 18): use the base URL helper.
-	return tid, hostFrom(ctx) + "/" + *slug, true
+	base, err := s.auth.TenantBase(ctx, tid)
+	if err != nil {
+		return uuid.Nil, "", false
+	}
+	return tid, base, true
 }
 
 func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (ListAdminsResponseObject, error) {
@@ -69,7 +73,7 @@ func (s *Server) CreateAdmin(ctx context.Context, req CreateAdminRequestObject) 
 	if req.Body == nil {
 		return CreateAdmin403Response{}, nil
 	}
-	tid, host, ok := s.targetTenant(ctx, id, req.Body.TenantSlug)
+	tid, base, ok := s.targetTenant(ctx, id, req.Body.TenantSlug)
 	if !ok {
 		return CreateAdmin403Response{}, nil
 	}
@@ -77,7 +81,7 @@ func (s *Server) CreateAdmin(ctx context.Context, req CreateAdminRequestObject) 
 	if req.Body.DisplayName != nil {
 		dn = *req.Body.DisplayName
 	}
-	created, err := s.auth.CreateTenantAdmin(ctx, tid, host, string(req.Body.Email), dn)
+	created, err := s.auth.CreateTenantAdmin(ctx, tid, base, string(req.Body.Email), dn)
 	if errors.Is(err, auth.ErrEmailTaken) {
 		return CreateAdmin409Response{}, nil
 	}

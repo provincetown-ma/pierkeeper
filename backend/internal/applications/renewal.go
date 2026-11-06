@@ -69,7 +69,7 @@ func renewableNow(renewable bool, periodEnd *time.Time, graceDays int, today tim
 // the type isn't renewable, the permit has no expiry,
 // or the renewal window is closed (today > period_end + renewal_grace_days). An unknown permit
 // (or not the caller's) → ErrNotFound (handler 404).
-func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uuid.UUID, host string) error {
+func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uuid.UUID, base string) error {
 	today := time.Now().UTC()
 	var (
 		holderName string
@@ -183,7 +183,7 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 	// notify — the renewed permit's number is now pending; the HM must assign a new one
 	// (reuses the existing pending badge + assign-number flow).
 	if renewInvoiceID != uuid.Nil {
-		_ = s.SendInvoiceEmail(ctx, tenantID, renewInvoiceID, host)
+		_ = s.SendInvoiceEmail(ctx, tenantID, renewInvoiceID, base)
 	}
 	s.notifyAdminsPermitNeedsNumber(ctx, tenantID, holderName, typeName)
 	return nil
