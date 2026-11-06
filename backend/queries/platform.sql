@@ -3,16 +3,16 @@
 -- store.Queries() — never inside WithTenantTx.
 
 -- name: ListTenants :many
-SELECT id, slug, name, primary_color, logo_url, created_at FROM tenants ORDER BY created_at DESC;
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid FROM tenants ORDER BY created_at DESC;
 
 -- name: GetTenantByID :one
-SELECT id, slug, name, primary_color, logo_url, created_at
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid
 FROM tenants WHERE id = $1;
 
 -- name: CreateTenant :one
 INSERT INTO tenants (slug, name, primary_color, logo_url)
 VALUES ($1, $2, $3, sqlc.narg('logo_url'))
-RETURNING id, slug, name, primary_color, logo_url, created_at;
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid;
 
 -- name: UpdateTenant :one
 UPDATE tenants SET
@@ -20,7 +20,7 @@ UPDATE tenants SET
   primary_color = COALESCE(sqlc.narg('primary_color'), primary_color),
   logo_url      = COALESCE(sqlc.narg('logo_url'), logo_url)
 WHERE id = $1
-RETURNING id, slug, name, primary_color, logo_url, created_at;
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid;
 
 -- name: InsertPlatformAudit :exec
 INSERT INTO platform_audit_log (actor_admin_id, actor_email, action, tenant_id, detail)

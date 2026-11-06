@@ -68,6 +68,7 @@ grant harbor_app tenant_stripe_accounts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_registrations DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_usage DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenants DELETE,INSERT,SELECT,UPDATE
+grant harbor_app towns SELECT,UPDATE
 grant harbor_app users DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_message_photos DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_message_reads DELETE,INSERT,SELECT,UPDATE
@@ -1200,9 +1201,33 @@ table tenants column logo_url text
 table tenants column name text not null
 table tenants column primary_color text not null default '#0ea5e9'::text
 table tenants column slug text not null
+table tenants column town_geoid text
 table tenants constraint tenants_pkey PRIMARY KEY (id)
 table tenants constraint tenants_slug_key UNIQUE (slug)
+table tenants constraint tenants_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE SET NULL
+table tenants constraint tenants_town_geoid_key UNIQUE (town_geoid)
 table tenants rls=false forced=false
+table towns column display_geom geometry(MultiPolygon,4326) not null
+table towns column geoid text not null
+table towns column geom geometry(MultiPolygon,4326) not null
+table towns column name text not null
+table towns column state text not null
+table towns column updated_at timestamp with time zone not null default now()
+table towns column website text
+table towns constraint towns_geoid_check CHECK (geoid ~ '^[0-9]{10}$'::text)
+table towns constraint towns_name_check CHECK (name <> ''::text)
+table towns constraint towns_pkey PRIMARY KEY (geoid)
+table towns constraint towns_state_check CHECK (state = ANY (ARRAY['CT'::text, 'RI'::text, 'MA'::text, 'NH'::text, 'VT'::text, 'ME'::text]))
+table towns index towns_display_geom_gist CREATE INDEX towns_display_geom_gist ON public.towns USING gist (display_geom)
+table towns index towns_geom_gist CREATE INDEX towns_geom_gist ON public.towns USING gist (geom)
+table towns rls=false forced=false
+table towns_import column id boolean not null default true
+table towns_import column imported_at timestamp with time zone not null default now()
+table towns_import column sha256 text not null
+table towns_import column town_count integer not null
+table towns_import constraint towns_import_id_check CHECK (id)
+table towns_import constraint towns_import_pkey PRIMARY KEY (id)
+table towns_import rls=false forced=false
 table users column account_allowed boolean not null default false
 table users column account_limit_cents integer
 table users column created_at timestamp with time zone not null default now()

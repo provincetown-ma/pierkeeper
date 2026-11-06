@@ -1,0 +1,3 @@
+ALTER TABLE tenants DROP COLUMN IF EXISTS town_geoid;
+DROP TABLE IF EXISTS towns_import;
+DROP TABLE IF EXISTS towns;

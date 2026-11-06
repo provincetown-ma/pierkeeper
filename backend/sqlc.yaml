@@ -108,6 +108,7 @@ sql:
       - "migrations/0105_compliance_monitoring.up.sql"
       - "migrations/0106_one_host.up.sql"
       - "migrations/0107_provincetown_slug.up.sql"
+      - "migrations/0108_towns.up.sql"
     queries: "queries"
     gen:
       go:

@@ -15,7 +15,7 @@ import (
 const createTenant = `-- name: CreateTenant :one
 INSERT INTO tenants (slug, name, primary_color, logo_url)
 VALUES ($1, $2, $3, $4)
-RETURNING id, slug, name, primary_color, logo_url, created_at
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid
 `
 
 type CreateTenantParams struct {
@@ -40,12 +40,13 @@ func (q *Queries) CreateTenant(ctx context.Context, arg CreateTenantParams) (Ten
 		&i.PrimaryColor,
 		&i.LogoUrl,
 		&i.CreatedAt,
+		&i.TownGeoid,
 	)
 	return i, err
 }
 
 const getTenantByID = `-- name: GetTenantByID :one
-SELECT id, slug, name, primary_color, logo_url, created_at
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid
 FROM tenants WHERE id = $1
 `
 
@@ -59,6 +60,7 @@ func (q *Queries) GetTenantByID(ctx context.Context, id uuid.UUID) (Tenant, erro
 		&i.PrimaryColor,
 		&i.LogoUrl,
 		&i.CreatedAt,
+		&i.TownGeoid,
 	)
 	return i, err
 }
@@ -89,7 +91,7 @@ func (q *Queries) InsertPlatformAudit(ctx context.Context, arg InsertPlatformAud
 
 const listTenants = `-- name: ListTenants :many
 
-SELECT id, slug, name, primary_color, logo_url, created_at FROM tenants ORDER BY created_at DESC
+SELECT id, slug, name, primary_color, logo_url, created_at, town_geoid FROM tenants ORDER BY created_at DESC
 `
 
 // Platform-console queries: tenant (municipality) lifecycle and audit.
@@ -111,6 +113,7 @@ func (q *Queries) ListTenants(ctx context.Context) ([]Tenant, error) {
 			&i.PrimaryColor,
 			&i.LogoUrl,
 			&i.CreatedAt,
+			&i.TownGeoid,
 		); err != nil {
 			return nil, err
 		}
@@ -128,7 +131,7 @@ UPDATE tenants SET
   primary_color = COALESCE($3, primary_color),
   logo_url      = COALESCE($4, logo_url)
 WHERE id = $1
-RETURNING id, slug, name, primary_color, logo_url, created_at
+RETURNING id, slug, name, primary_color, logo_url, created_at, town_geoid
 `
 
 type UpdateTenantParams struct {
@@ -153,6 +156,7 @@ func (q *Queries) UpdateTenant(ctx context.Context, arg UpdateTenantParams) (Ten
 		&i.PrimaryColor,
 		&i.LogoUrl,
 		&i.CreatedAt,
+		&i.TownGeoid,
 	)
 	return i, err
 }

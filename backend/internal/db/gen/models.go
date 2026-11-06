@@ -789,6 +789,7 @@ type Tenant struct {
 	PrimaryColor string             `json:"primary_color"`
 	LogoUrl      *string            `json:"logo_url"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	TownGeoid    *string            `json:"town_geoid"`
 }
 
 type TenantStripeAccount struct {
@@ -822,6 +823,23 @@ type TenantVesselRegistration struct {
 type TenantVesselUsage struct {
 	TenantID uuid.UUID   `json:"tenant_id"`
 	VesselID pgtype.UUID `json:"vessel_id"`
+}
+
+type Town struct {
+	Geoid       string             `json:"geoid"`
+	Name        string             `json:"name"`
+	State       string             `json:"state"`
+	Geom        interface{}        `json:"geom"`
+	DisplayGeom interface{}        `json:"display_geom"`
+	Website     *string            `json:"website"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
+type TownsImport struct {
+	ID         bool               `json:"id"`
+	Sha256     string             `json:"sha256"`
+	TownCount  int32              `json:"town_count"`
+	ImportedAt pgtype.Timestamptz `json:"imported_at"`
 }
 
 type User struct {
