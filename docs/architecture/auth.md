@@ -293,8 +293,11 @@ Five failed password attempts within 15 minutes lock that identity for 15 minute
 A transaction locks the identity row, so concurrent requests and different hosts share the limit.
 Blocked requests do not extend the lock. A successful login or verified password reset clears it.
 The attempt that causes the lock returns `auth.LockedOutError`. It is an `ErrInvalidCredentials`, so the response stays the same 401.
-`Login` records it as `person.locked_out` in the Logbook (`recordLockout`, `api/feed_people.go`), only at a municipality where the person has a membership.
-At the apex or another municipality, the server writes only a log line with the identity id (201 CMR 17.04(4), #10).
+`Login` records it as `person.locked_out` in the Logbook (`recordLockout`, `api/feed_people.go`), only in a municipality where the person has a membership.
+In another municipality, the server writes only a log line with the identity id (201 CMR 17.04(4), #10).
+At the root (no town in the path, where the web app signs in), the server writes the row in each municipality where the person has an active membership.
+The read uses `auth.Service.ListMemberships`. A sign-in at the root (`person.signed_in`) goes to the same municipalities.
+The compliance monitoring counts these rows, so each member town counts the lock once.
 Login failures keep the generic 401 response. Unknown emails create no limit rows.
 These account limits do not replace controls for broad request floods or reset-email abuse.
 

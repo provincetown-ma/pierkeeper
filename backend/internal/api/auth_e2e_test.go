@@ -13,8 +13,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/arelenglish/harbor_master/backend/internal/api"
@@ -22,6 +24,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/permits"
@@ -300,10 +303,11 @@ func TestAuthLoginLimitsAcrossHosts(t *testing.T) {
 	}
 }
 
-// A lock is recorded only in the Logbook of the municipality where it happened, and only
-// when the person belongs there (201 CMR 17.04(4), #10). At the apex, or at a municipality
-// the person does not belong to, nothing is written: it would tell that town's staff that
-// the email has an account somewhere else.
+// A lock is recorded only in the Logbook of a municipality where the person belongs
+// (201 CMR 17.04(4), #10). At a municipality the person does not belong to, nothing is
+// written: it would tell that town's staff that the email has an account somewhere else. At
+// the root (no town in the path), the lock goes to each town where the person is a member, and
+// the compliance monitoring counts it.
 func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	e := setupAPI(t)
 	ctx := context.Background()
@@ -314,22 +318,7 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	defer pool.Close()
 	lockRows := func() map[string]int {
 		t.Helper()
-		rows, err := pool.Query(ctx, `SELECT t.slug, count(*) FROM activity_feed f JOIN tenants t ON t.id = f.tenant_id
-			WHERE f.kind = 'person.locked_out' GROUP BY t.slug`)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		got := map[string]int{}
-		for rows.Next() {
-			var slug string
-			var n int
-			if err := rows.Scan(&slug, &n); err != nil {
-				t.Fatal(err)
-			}
-			got[slug] = n
-		}
-		return got
+		return feedRowsBySlug(t, pool, "person.locked_out")
 	}
 	lockAt := func(host, email string) {
 		t.Helper()
@@ -343,30 +332,162 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 			}
 		}
 	}
-	register := func(email string) {
+	register := func(host, email string) {
 		t.Helper()
-		c := e.client(t, "ptown")
+		c := e.client(t, host)
 		c.ensureCSRF()
 		r := c.post("/api/v1/auth/register", obj("email", email, "password", "validpassword12"))
 		r.Body.Close()
 		if r.StatusCode != 200 {
-			t.Fatalf("register %s: %d", email, r.StatusCode)
+			t.Fatalf("register %s at %s: %d", email, host, r.StatusCode)
 		}
 	}
+	// monthLocks is the lock count of the compliance monitoring for each town, summed.
+	monthLocks := func() int32 {
+		t.Helper()
+		now := time.Now()
+		var sum int32
+		for _, slug := range []string{"ptown", "glou"} {
+			var tid uuid.UUID
+			if err := pool.QueryRow(ctx, `SELECT id FROM tenants WHERE slug = $1`, slug).Scan(&tid); err != nil {
+				t.Fatal(err)
+			}
+			err := e.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+				c, err := q.MonitoringMonthCounts(ctx, gen.MonitoringMonthCountsParams{
+					FromAt: pgtype.Timestamptz{Time: now.Add(-time.Hour), Valid: true},
+					ToAt:   pgtype.Timestamptz{Time: now.Add(time.Hour), Valid: true},
+				})
+				sum += c.Locks
+				return err
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		return sum
+	}
 
-	register("apex-lock@example.test")
-	lockAt("", "apex-lock@example.test")
-	register("other-town-lock@example.test")
+	register("ptown", "other-town-lock@example.test")
 	lockAt("glou", "other-town-lock@example.test")
 	if got := lockRows(); len(got) != 0 {
 		t.Fatalf("a lock away from the person's municipality was recorded: %v", got)
 	}
 
-	register("home-lock@example.test")
+	register("ptown", "home-lock@example.test")
 	lockAt("ptown", "home-lock@example.test")
 	if got := lockRows(); len(got) != 1 || got["ptown"] != 1 {
 		t.Fatalf("lock rows: %v, want one at ptown", got)
 	}
+
+	// At the root, the lock goes to each town where the person is a member.
+	before := monthLocks()
+	register("ptown", "root-lock@example.test")
+	register("glou", "root-lock@example.test")
+	lockAt("", "root-lock@example.test")
+	if got := lockRows(); len(got) != 2 || got["ptown"] != 2 || got["glou"] != 1 {
+		t.Fatalf("lock rows after a lock at the root: %v, want ptown 2 and glou 1", got)
+	}
+	if after := monthLocks(); after != before+2 {
+		t.Fatalf("monitoring lock count: %d, want %d", after, before+2)
+	}
+
+	// A platform admin with no membership: a lock at the root writes no town feed.
+	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE email = 'ops@harbor.app'`, mustHash(t, "validpassword12")); err != nil {
+		t.Fatal(err)
+	}
+	lockAt("", "ops@harbor.app")
+	if got := lockRows(); got["ptown"] != 2 || got["glou"] != 1 {
+		t.Fatalf("a lock of a platform admin with no membership was recorded: %v", got)
+	}
+}
+
+// A sign-in at the root (no town in the path) goes to the Logbook of each town where the
+// person is a member. A platform admin with no membership writes no town feed.
+func TestRootSignInRecordedInEachMemberTown(t *testing.T) {
+	e := setupAPI(t)
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, e.superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	const email = "two-towns@example.test"
+	for _, host := range []string{"ptown", "glou"} {
+		c := e.client(t, host)
+		c.ensureCSRF()
+		r := c.post("/api/v1/auth/register", obj("email", email, "password", "validpassword12"))
+		r.Body.Close()
+		if r.StatusCode != 200 {
+			t.Fatalf("register at %s: %d", host, r.StatusCode)
+		}
+	}
+	before := feedRowsBySlug(t, pool, "person.signed_in")
+
+	c := e.client(t, "")
+	c.ensureCSRF()
+	r := c.post("/api/v1/auth/login", obj("email", email, "password", "validpassword12"))
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatalf("root sign-in: %d", r.StatusCode)
+	}
+	got := feedRowsBySlug(t, pool, "person.signed_in")
+	if got["ptown"] != before["ptown"]+1 || got["glou"] != before["glou"]+1 {
+		t.Fatalf("sign-in rows: before %v, after %v; want one more in each town", before, got)
+	}
+	var subject *uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT f.subject_user_id FROM activity_feed f JOIN tenants t ON t.id = f.tenant_id
+		WHERE f.kind = 'person.signed_in' AND t.slug = 'glou' ORDER BY f.occurred_at DESC LIMIT 1`).Scan(&subject); err != nil {
+		t.Fatal(err)
+	}
+	if subject == nil {
+		t.Fatal("the root sign-in row names no member of glou")
+	}
+
+	// A platform admin with no membership: nothing in any town feed.
+	if _, err := pool.Exec(ctx, `UPDATE identities SET password_hash = $1 WHERE email = 'ops@harbor.app'`, mustHash(t, "validpassword12")); err != nil {
+		t.Fatal(err)
+	}
+	c = e.client(t, "")
+	c.ensureCSRF()
+	r = c.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "validpassword12"))
+	r.Body.Close()
+	if r.StatusCode != 200 {
+		t.Fatalf("platform admin root sign-in: %d", r.StatusCode)
+	}
+	if again := feedRowsBySlug(t, pool, "person.signed_in"); again["ptown"] != got["ptown"] || again["glou"] != got["glou"] {
+		t.Fatalf("a platform admin with no membership was recorded: %v", again)
+	}
+}
+
+// feedRowsBySlug counts the feed rows of one kind for each town slug.
+func feedRowsBySlug(t *testing.T, pool *pgxpool.Pool, kind string) map[string]int {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `SELECT t.slug, count(*) FROM activity_feed f JOIN tenants t ON t.id = f.tenant_id
+		WHERE f.kind = $1 GROUP BY t.slug`, kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	got := map[string]int{}
+	for rows.Next() {
+		var slug string
+		var n int
+		if err := rows.Scan(&slug, &n); err != nil {
+			t.Fatal(err)
+		}
+		got[slug] = n
+	}
+	return got
+}
+
+// mustHash is the argon2id hash of a password.
+func mustHash(t *testing.T, password string) string {
+	t.Helper()
+	h, err := auth.Hash(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
 }
 
 func TestAuthMatrix(t *testing.T) {

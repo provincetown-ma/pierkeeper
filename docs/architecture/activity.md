@@ -48,7 +48,8 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   that is still paid writes `refund.failed` once per refund id (`recordRefundFailedOnce`).
   Missing names are filled from the membership (then the identity, then the email); a
   system actor is "System". `feed.Service.RecordNow` opens its own tenant tx and only logs a
-  failure; it is for sign-in (`Login` and `/auth/accept`, at a tenant host only;
+  failure; it is for sign-in (`Login` and `/auth/accept`; a sign-in at the root goes to each
+  town where the person has an active membership, a platform admin with no membership writes none;
   `SetPassword` writes `person.claimed` on a first password, and the web's login call after
   it writes the sign-in) and the global vessel, insurance and document writes, which go to
   the REQUEST's tenant (`api/feed_people.go`).

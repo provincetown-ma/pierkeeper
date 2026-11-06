@@ -13,15 +13,50 @@ import (
 
 // The live activity feed for sign-in and account claims. These have no transaction for the
 // request's municipality (the credential is global), so they use RecordNow (best-effort,
-// logged). Only at a tenant host: a sign-in at the apex has no municipality to show it to.
+// logged).
+//
+// A sign-in and a lockout at the root (no town in the path) go to the feed of EACH town where
+// the identity has an active membership. Each of these towns already knows the person, so the
+// row tells its staff nothing new about other towns. The compliance monitoring counts the
+// lockouts from these rows.
 
-// recordSignIn writes person.signed_in (minor). An identity with no membership here is
-// recorded with no member id and its name.
+// memberTowns returns one context for each town where the identity has an active membership.
+// Each context carries that town, so Resolve finds the membership there. A failed read is
+// logged and returns no towns: a feed write never fails the action.
+func (s *Server) memberTowns(ctx context.Context, identityID uuid.UUID) []context.Context {
+	ms, err := s.auth.ListMemberships(ctx, identityID)
+	if err != nil {
+		slog.Warn("feed: read memberships failed", "identity", identityID, "err", err)
+		return nil
+	}
+	out := make([]context.Context, 0, len(ms))
+	for _, m := range ms {
+		out = append(out, tenancy.WithTenant(ctx, &tenancy.Tenant{ID: m.TenantID, Slug: m.Slug, Name: m.Name}))
+	}
+	return out
+}
+
+// recordSignIn writes person.signed_in (minor). In a town, an identity with no membership
+// there is recorded with no member id and its name. At the root, the row goes to each town
+// where the identity is a member.
 func (s *Server) recordSignIn(ctx context.Context, id *auth.Identity, how string) {
-	t, ok := tenancy.FromContext(ctx)
-	if !ok || id == nil {
+	if id == nil {
 		return
 	}
+	if t, ok := tenancy.FromContext(ctx); ok {
+		s.recordSignInAt(ctx, t.ID, id, how)
+		return
+	}
+	for _, tctx := range s.memberTowns(ctx, id.IdentityID) {
+		t, _ := tenancy.FromContext(tctx)
+		if here := s.auth.Resolve(tctx, id.IdentityID); here != nil && here.MembershipID != uuid.Nil {
+			s.recordSignInAt(tctx, t.ID, here, how)
+		}
+	}
+}
+
+// recordSignInAt writes person.signed_in to the feed of the town tid.
+func (s *Server) recordSignInAt(ctx context.Context, tid uuid.UUID, id *auth.Identity, how string) {
 	kind, mid, name := feed.Actor(id.Role, id.IsPlatformAdmin, id.MembershipID, id.DisplayName, id.Email)
 	e := feed.Event{
 		Kind: "person.signed_in", ActorKind: kind, ActorUserID: mid, ActorName: name,
@@ -34,19 +69,29 @@ func (s *Server) recordSignIn(ctx context.Context, id *auth.Identity, how string
 	if mid != nil {
 		e.Link = "/admin/users/" + mid.String()
 	}
-	s.feed.RecordNow(ctx, t.ID, e)
+	s.feed.RecordNow(ctx, tid, e)
 }
 
 // recordLockout writes person.locked_out (major, actor system) when wrong passwords lock an
-// account, so staff can review it (201 CMR 17.04(4), #10). Only at a municipality where the
-// person has a membership: at the apex, or at another town, a row would tell that town's
-// staff that the email has an account somewhere. The log line names only the identity id.
+// account, so staff can review it (201 CMR 17.04(4), #10). Only in a town where the person has
+// a membership: in another town, a row would tell that town's staff that the email has an
+// account somewhere. At the root, the row goes to each town where the person is a member. The
+// log line names only the identity id.
 func (s *Server) recordLockout(ctx context.Context, identityID uuid.UUID) {
 	slog.Warn("auth: account locked after wrong passwords", "identity", identityID)
-	t, ok := tenancy.FromContext(ctx)
-	if !ok {
+	if _, ok := tenancy.FromContext(ctx); ok {
+		s.recordLockoutAt(ctx, identityID)
 		return
 	}
+	for _, tctx := range s.memberTowns(ctx, identityID) {
+		s.recordLockoutAt(tctx, identityID)
+	}
+}
+
+// recordLockoutAt writes person.locked_out to the feed of the town in ctx, when the person is
+// a member there.
+func (s *Server) recordLockoutAt(ctx context.Context, identityID uuid.UUID) {
+	t, _ := tenancy.FromContext(ctx)
 	id := s.auth.Resolve(ctx, identityID)
 	if id == nil || id.MembershipID == uuid.Nil {
 		return
