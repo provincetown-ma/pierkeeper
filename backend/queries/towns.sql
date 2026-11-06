@@ -46,3 +46,25 @@ SELECT json_build_object(
 )::text AS body
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid;
+
+-- name: SearchTowns :many
+-- The console's town search. pattern is the query with LIKE's \ % _ escaped.
+SELECT t.geoid, t.name, t.state, t.website, m.slug AS municipality_slug
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE (t.name || ' ' || t.state) ILIKE '%' || sqlc.arg(pattern)::text || '%'
+ORDER BY t.name, t.state
+LIMIT 20;
+
+-- name: GetTown :one
+SELECT t.geoid, t.name, t.state, t.website, m.slug AS municipality_slug
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE t.geoid = $1;
+
+-- name: SetTenantTown :exec
+UPDATE tenants SET town_geoid = sqlc.narg(town_geoid) WHERE id = $1;
+
+-- name: SetTownWebsite :exec
+-- harbor_app may update only website and updated_at on towns (migration 0109).
+UPDATE towns SET website = sqlc.narg(website), updated_at = now() WHERE geoid = $1;

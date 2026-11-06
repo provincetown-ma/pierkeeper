@@ -248,6 +248,10 @@ func municipalitySentence(action string, d map[string]any) string {
 		return "changed the name or branding of the municipality"
 	case "tenant.location":
 		return "moved the start view of the harbor map"
+	case "tenant.town":
+		return "linked the municipality to its town on the map"
+	case "tenant.town.remove":
+		return "removed the link between the municipality and its town on the map"
 	}
 	return strings.ReplaceAll(action, ".", " ")
 }

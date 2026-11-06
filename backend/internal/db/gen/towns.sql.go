@@ -7,7 +7,37 @@ package gen
 
 import (
 	"context"
+
+	"github.com/google/uuid"
 )
+
+const getTown = `-- name: GetTown :one
+SELECT t.geoid, t.name, t.state, t.website, m.slug AS municipality_slug
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE t.geoid = $1
+`
+
+type GetTownRow struct {
+	Geoid            string  `json:"geoid"`
+	Name             string  `json:"name"`
+	State            string  `json:"state"`
+	Website          *string `json:"website"`
+	MunicipalitySlug *string `json:"municipality_slug"`
+}
+
+func (q *Queries) GetTown(ctx context.Context, geoid string) (GetTownRow, error) {
+	row := q.db.QueryRow(ctx, getTown, geoid)
+	var i GetTownRow
+	err := row.Scan(
+		&i.Geoid,
+		&i.Name,
+		&i.State,
+		&i.Website,
+		&i.MunicipalitySlug,
+	)
+	return i, err
+}
 
 const getTownsImportHash = `-- name: GetTownsImportHash :one
 
@@ -22,6 +52,79 @@ func (q *Queries) GetTownsImportHash(ctx context.Context) (string, error) {
 	var sha256 string
 	err := row.Scan(&sha256)
 	return sha256, err
+}
+
+const searchTowns = `-- name: SearchTowns :many
+SELECT t.geoid, t.name, t.state, t.website, m.slug AS municipality_slug
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE (t.name || ' ' || t.state) ILIKE '%' || $1::text || '%'
+ORDER BY t.name, t.state
+LIMIT 20
+`
+
+type SearchTownsRow struct {
+	Geoid            string  `json:"geoid"`
+	Name             string  `json:"name"`
+	State            string  `json:"state"`
+	Website          *string `json:"website"`
+	MunicipalitySlug *string `json:"municipality_slug"`
+}
+
+// The console's town search. pattern is the query with LIKE's \ % _ escaped.
+func (q *Queries) SearchTowns(ctx context.Context, pattern string) ([]SearchTownsRow, error) {
+	rows, err := q.db.Query(ctx, searchTowns, pattern)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchTownsRow
+	for rows.Next() {
+		var i SearchTownsRow
+		if err := rows.Scan(
+			&i.Geoid,
+			&i.Name,
+			&i.State,
+			&i.Website,
+			&i.MunicipalitySlug,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const setTenantTown = `-- name: SetTenantTown :exec
+UPDATE tenants SET town_geoid = $2 WHERE id = $1
+`
+
+type SetTenantTownParams struct {
+	ID        uuid.UUID `json:"id"`
+	TownGeoid *string   `json:"town_geoid"`
+}
+
+func (q *Queries) SetTenantTown(ctx context.Context, arg SetTenantTownParams) error {
+	_, err := q.db.Exec(ctx, setTenantTown, arg.ID, arg.TownGeoid)
+	return err
+}
+
+const setTownWebsite = `-- name: SetTownWebsite :exec
+UPDATE towns SET website = $2, updated_at = now() WHERE geoid = $1
+`
+
+type SetTownWebsiteParams struct {
+	Geoid   string  `json:"geoid"`
+	Website *string `json:"website"`
+}
+
+// harbor_app may update only website and updated_at on towns (migration 0109).
+func (q *Queries) SetTownWebsite(ctx context.Context, arg SetTownWebsiteParams) error {
+	_, err := q.db.Exec(ctx, setTownWebsite, arg.Geoid, arg.Website)
+	return err
 }
 
 const setTownsImportHash = `-- name: SetTownsImportHash :exec
