@@ -1432,6 +1432,11 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 ### Task 11: the backend suite is green
 
+> Run on 2026-11-06 at 1a7b04e: 33 packages pass. Five `internal/api` tests fail, all on emails that
+> lost their town link through the Task 8 stubs (`tenantHost` returns ""): `TestActionItemsE2E`,
+> `TestCheckoutE2E`, `TestMessagingE2E`, `TestVesselConversationsE2E`, `TestVesselPhotosE2E`.
+> Task 18 owns them: it is not done until these five pass.
+
 - [ ] **Step 1: Run the whole backend suite**
 
 Run: `cd backend && go test ./... -count=1 -timeout 30m 2>&1 | grep -v '^ok' | head -60`
