@@ -154,20 +154,13 @@ func (s *Service) SetLocation(ctx context.Context, actor Actor, tenantID uuid.UU
 type CreateParams struct {
 	Slug, Name, PrimaryColor string
 	LogoURL                  *string
-	Hostname                 *string // optional first hostname (set primary)
+	Hostname                 *string // TODO(task 9): the contract loses hostname.
 }
 
 func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.Tenant, error) {
 	sl := strings.ToLower(strings.TrimSpace(p.Slug))
 	if !slug.Valid(sl) {
 		return gen.Tenant{}, ErrInvalidSlug
-	}
-	var host string
-	if p.Hostname != nil {
-		host = strings.ToLower(strings.TrimSpace(*p.Hostname))
-		if host != "" && !hostnameRe.MatchString(host) {
-			return gen.Tenant{}, ErrInvalidHostname
-		}
 	}
 	var out gen.Tenant
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
@@ -178,9 +171,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 			return e
 		}
 		out = t
-		// TODO(task 9): CreateParams loses Hostname. The hostnames table is gone, so the
-		// server does not keep the hostname.
-		return audit(ctx, q, actor, "tenant.create", &t.ID, map[string]any{"slug": sl, "name": t.Name, "hostname": host})
+		return audit(ctx, q, actor, "tenant.create", &t.ID, map[string]any{"slug": sl, "name": t.Name})
 	})
 	if pgerr.IsUniqueViolation(err) {
 		return gen.Tenant{}, ErrConflict

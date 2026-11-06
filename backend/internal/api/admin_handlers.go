@@ -23,13 +23,9 @@ func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *stri
 	if slug == nil || *slug == "" {
 		return uuid.Nil, "", false
 	}
-	tid, err := s.auth.TenantIDBySlug(ctx, *slug)
-	if err != nil {
-		return uuid.Nil, "", false
-	}
-	// TODO(task 18): the link base comes from the tenant id. The hostnames table is gone, so
-	// the host is "" for now.
-	return tid, "", true
+	// TODO(task 18): build the base from the tenant's slug. Until then the super-admin
+	// branch refuses, because an empty host gives broken links (https:///set-password).
+	return uuid.Nil, "", false
 }
 
 func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (ListAdminsResponseObject, error) {

@@ -142,7 +142,6 @@ func (s *Service) adminInvoiceLink(host string, invoiceID uuid.UUID) string {
 // TODO(task 18): the link base comes from the tenant id. The hostnames table is gone, so
 // this gives "" for now.
 func (s *Service) tenantHost(ctx context.Context, tenantID uuid.UUID) string {
-	_, _ = ctx, tenantID
 	return ""
 }
 

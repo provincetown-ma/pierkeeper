@@ -596,7 +596,6 @@ func (s *Service) email(ctx context.Context, host, to, kind, rawToken string) {
 // HarborMaster brand for now.
 // TODO(task 18): the brand comes from the tenant id.
 func (s *Service) brandForHost(ctx context.Context, host string) email.Brand {
-	_, _ = ctx, host
 	return email.DefaultBrand
 }
 

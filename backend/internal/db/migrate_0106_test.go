@@ -2,18 +2,13 @@ package db_test
 
 import (
 	"context"
-	"database/sql"
 	"testing"
 
 	"github.com/golang-migrate/migrate/v4"
-	migpg "github.com/golang-migrate/migrate/v4/database/postgres"
-	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
-	"github.com/arelenglish/harbor_master/backend/migrations"
 )
 
 // Migration 0106: identity_memberships() no longer joins tenant_domains (Postgres does not
@@ -32,8 +27,11 @@ func TestMigration0106OneHost(t *testing.T) {
 	defer pool.Close()
 
 	exists := func(table string) bool {
+		t.Helper()
 		var ok bool
-		_ = pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, table).Scan(&ok)
+		if err := pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, table).Scan(&ok); err != nil {
+			t.Fatalf("to_regclass(%s): %v", table, err)
+		}
 		return ok
 	}
 	if exists("tenant_domains") || exists("auth_handoff_tokens") {
@@ -60,28 +58,21 @@ func TestMigration0106OneHost(t *testing.T) {
 	}
 
 	// Down restores the tables and the old function shape; up again works.
-	sqlDB, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	defer sqlDB.Close()
-	src, err := iofs.New(migrations.FS, ".")
-	if err != nil {
-		t.Fatalf("source: %v", err)
-	}
-	driver, err := migpg.WithInstance(sqlDB, &migpg.Config{})
-	if err != nil {
-		t.Fatalf("driver: %v", err)
-	}
-	m, err := migrate.NewWithInstance("iofs", src, "postgres", driver)
-	if err != nil {
-		t.Fatalf("migrate init: %v", err)
-	}
+	m, closeM := depthMigrator(t, dsn)
+	defer closeM()
 	if err := m.Steps(-1); err != nil && err != migrate.ErrNoChange {
 		t.Fatalf("down: %v", err)
 	}
 	if !exists("tenant_domains") || !exists("auth_handoff_tokens") {
 		t.Fatal("down must recreate the tables")
+	}
+	var cascade bool
+	if err := pool.QueryRow(ctx, `SELECT confdeltype = 'c' FROM pg_constraint
+		WHERE conname = 'tenant_domains_tenant_id_fkey'`).Scan(&cascade); err != nil {
+		t.Fatalf("down must restore tenant_domains_tenant_id_fkey: %v", err)
+	}
+	if !cascade {
+		t.Fatal("tenant_domains_tenant_id_fkey must be ON DELETE CASCADE")
 	}
 	if _, err := pool.Exec(ctx, `SELECT host FROM identity_memberships($1)`, identity); err != nil {
 		t.Fatalf("down must restore the host column: %v", err)
