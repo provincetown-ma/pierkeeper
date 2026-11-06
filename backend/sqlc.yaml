@@ -107,6 +107,7 @@ sql:
       - "migrations/0104_repair_skipped_0097_0098.up.sql"
       - "migrations/0105_compliance_monitoring.up.sql"
       - "migrations/0106_one_host.up.sql"
+      - "migrations/0107_provincetown_slug.up.sql"
     queries: "queries"
     gen:
       go:

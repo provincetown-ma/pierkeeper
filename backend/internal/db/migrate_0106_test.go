@@ -60,7 +60,7 @@ func TestMigration0106OneHost(t *testing.T) {
 	// Down restores the tables and the old function shape; up again works.
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()
-	if err := m.Steps(-1); err != nil && err != migrate.ErrNoChange {
+	if err := m.Migrate(105); err != nil && err != migrate.ErrNoChange {
 		t.Fatalf("down: %v", err)
 	}
 	if !exists("tenant_domains") || !exists("auth_handoff_tokens") {
@@ -77,7 +77,7 @@ func TestMigration0106OneHost(t *testing.T) {
 	if _, err := pool.Exec(ctx, `SELECT host FROM identity_memberships($1)`, identity); err != nil {
 		t.Fatalf("down must restore the host column: %v", err)
 	}
-	if err := m.Steps(1); err != nil {
+	if err := m.Migrate(106); err != nil {
 		t.Fatalf("up again: %v", err)
 	}
 }
