@@ -42,6 +42,16 @@ import (
 
 func main() {
 	cfg := config.Load()
+	// A PR review environment inherits staging's variables. It is reached on its own generated
+	// host, so that host is its platform host: every link and redirect names it. Its banner
+	// names the preview, and it never deletes from the shared bucket.
+	if env := os.Getenv("RAILWAY_ENVIRONMENT_NAME"); previewdb.IsPreview(env) {
+		host := previewdb.PlatformHostFor(env, os.Getenv("RAILWAY_PUBLIC_DOMAIN"), cfg.PlatformHost)
+		cfg.PlatformHost = host
+		cfg.TestLogin.PlatformHost = host
+		cfg.StorageDeleteDisabled = true
+		cfg.EnvironmentBanner = previewdb.Banner(env)
+	}
 	if err := cfg.TestLogin.Validate(); err != nil {
 		log.Fatal(err)
 	}
@@ -109,12 +119,6 @@ func main() {
 	// A PR review environment shares staging's bucket, so it must never delete an object.
 	// STORAGE_DELETE_DISABLED=true says so; the environment name says so too, in case the
 	// variable is missing.
-	// A PR environment inherits staging's ENVIRONMENT_BANNER ("Staging"), which would tell
-	// a reviewer they are on staging. Name the preview instead.
-	if env := os.Getenv("RAILWAY_ENVIRONMENT_NAME"); previewdb.IsPreview(env) {
-		cfg.StorageDeleteDisabled = true
-		cfg.EnvironmentBanner = previewdb.Banner(env)
-	}
 	if cfg.StorageDeleteDisabled {
 		log.Println("storage: deletes are off (PR review environment or STORAGE_DELETE_DISABLED=true)")
 	}

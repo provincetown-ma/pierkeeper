@@ -1,18 +1,11 @@
 -- Production seed: Provincetown demo tenant only. Run as the superuser
 -- (DATABASE_URL) via `railway connect harbor-db < backend/seed/prod_ptown.sql`.
--- Idempotent. The :'host' psql variable maps the live Railway hostname to ptown so
--- the public URL renders a real harbor map. Invoke with:
---   railway connect harbor-db   (then \set host 'xxx.up.railway.app' \i this file)
--- or pipe with: psql "$DSN" -v host="xxx.up.railway.app" -f backend/seed/prod_ptown.sql
+-- Idempotent. The town is served at /ptown on the platform host. Invoke with:
+--   psql "$DSN" -f backend/seed/prod_ptown.sql
 
 INSERT INTO tenants (slug, name, primary_color) VALUES
   ('ptown', 'Provincetown Harbor', '#0ea5e9')
 ON CONFLICT (slug) DO NOTHING;
-
--- Map the Railway host -> ptown (primary), so Host-based tenancy resolves the demo.
-INSERT INTO tenant_domains (tenant_id, hostname, is_primary)
-SELECT id, :'host', true FROM tenants WHERE slug='ptown'
-ON CONFLICT (hostname) DO NOTHING;
 
 -- Built-in Mooring permit type (idempotent). Required so the mooring apply flow works
 -- (permit_applications.permit_type_id is NOT NULL); new tenants get this via the console.

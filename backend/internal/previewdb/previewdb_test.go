@@ -92,3 +92,17 @@ func TestConfigFromEnvSplitsAdmins(t *testing.T) {
 		t.Errorf("AdminEmails = %q", cfg.AdminEmails)
 	}
 }
+
+func TestPlatformHostFor(t *testing.T) {
+	cases := []struct{ env, domain, current, want string }{
+		{"harbor-master-pr-12", " PR-12.Example.test ", "staging.example", "pr-12.example.test"},
+		{"harbor-master-pr-12", "", "staging.example", "staging.example"},
+		{"staging", "web.example", "staging.example", "staging.example"},
+		{"production", "web.example", "harbormaster.boats", "harbormaster.boats"},
+	}
+	for _, c := range cases {
+		if got := PlatformHostFor(c.env, c.domain, c.current); got != c.want {
+			t.Errorf("PlatformHostFor(%q, %q, %q) = %q, want %q", c.env, c.domain, c.current, got, c.want)
+		}
+	}
+}

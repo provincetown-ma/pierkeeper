@@ -4,8 +4,9 @@
 // so the PR gets its own web service and its own harbor-db service with a NEW EMPTY volume,
 // and it inherits staging's variables. The deploy runs /migrate before /server. After the
 // migrations, /migrate calls Seed: in a PR environment it loads the demo seed (seed.sql,
-// the same data as local development) into the empty database, points the preview's own
-// host at the demo municipality, and adds the reviewers' accounts.
+// the same data as local development) into the empty database and adds the reviewers'
+// accounts. The preview serves its demo towns at /provincetown and /gloucester on its own
+// host. That host is its platform host.
 //
 // A preview never reads or writes another environment's database. Seed does nothing
 // outside a PR environment, it refuses a target that is not a Railway private host or the
@@ -19,7 +20,6 @@ import (
 	"log"
 	"net/mail"
 	"os"
-	"regexp"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -28,19 +28,12 @@ import (
 	"github.com/arelenglish/harbor_master/backend/seed"
 )
 
-// DefaultTenantSlug is the demo municipality that the preview's own host serves.
-const DefaultTenantSlug = "ptown"
-
 // Config holds what Seed reads. ConfigFromEnv fills it from the environment.
 type Config struct {
 	// TargetURL is this environment's superuser URL (DATABASE_URL).
 	TargetURL string
 	// EnvironmentName is RAILWAY_ENVIRONMENT_NAME, for example "harbor-master-pr-12".
 	EnvironmentName string
-	// PublicDomain is RAILWAY_PUBLIC_DOMAIN, the generated host of the PR web service.
-	PublicDomain string
-	// TenantSlug is PREVIEW_TENANT_SLUG: the tenant that PublicDomain serves.
-	TenantSlug string
 	// AdminEmails is PREVIEW_ADMIN_EMAILS (comma-separated): the reviewers. Each one gets a
 	// platform admin account with no password; they set one through /reset. The emails
 	// reach them only when EMAIL_ALLOWLIST allows the address.
@@ -60,8 +53,6 @@ func ConfigFromEnv() Config {
 	return Config{
 		TargetURL:       os.Getenv("DATABASE_URL"),
 		EnvironmentName: os.Getenv("RAILWAY_ENVIRONMENT_NAME"),
-		PublicDomain:    os.Getenv("RAILWAY_PUBLIC_DOMAIN"),
-		TenantSlug:      os.Getenv("PREVIEW_TENANT_SLUG"),
 		AdminEmails:     admins,
 	}
 }
@@ -82,6 +73,19 @@ func IsPreview(envName string) bool {
 		return false
 	}
 	return strings.Contains(n, "-pr-") || strings.HasPrefix(n, "pr-")
+}
+
+// PlatformHostFor returns the platform host of a server. A PR environment is reached on its
+// own generated host (publicDomain), so that host is its platform host. Any other
+// environment, or an empty publicDomain, keeps the current host.
+func PlatformHostFor(envName, publicDomain, current string) string {
+	if !IsPreview(envName) {
+		return current
+	}
+	if d := strings.ToLower(strings.TrimSpace(publicDomain)); d != "" {
+		return d
+	}
+	return current
 }
 
 // Banner is the environment banner of a PR environment: "Preview · harbor-master-pr-12".
@@ -116,10 +120,6 @@ func Seed(ctx context.Context, cfg Config) (Result, error) {
 	if err := checkTarget(cfg.TargetURL); err != nil {
 		return Result{}, err
 	}
-	slug := cfg.TenantSlug
-	if slug == "" {
-		slug = DefaultTenantSlug
-	}
 	sql := cfg.SeedSQL
 	if sql == "" {
 		sql = seed.DemoSQL
@@ -152,63 +152,12 @@ func Seed(ctx context.Context, cfg Config) (Result, error) {
 		log.Printf("preview seed: %s", r.Reason)
 	}
 
-	// These steps run on every deploy: they change nothing when they were done before, and
-	// an earlier deploy may have stopped between the seed and them.
-	if err := ensureDomain(ctx, conn, cfg.PublicDomain, slug); err != nil {
-		return Result{}, err
-	}
+	// This step runs on every deploy: it changes nothing when it was done before, and
+	// an earlier deploy may have stopped between the seed and it.
 	if err := ensureAdmins(ctx, conn, cfg.AdminEmails); err != nil {
 		return Result{}, err
 	}
 	return r, nil
-}
-
-// hostRe and slugRe keep the values of the domain step plain.
-var (
-	hostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
-	slugRe = regexp.MustCompile(`^[a-z0-9-]+$`)
-)
-
-// ensureDomain makes the preview's generated host the PRIMARY host of the tenant with the
-// given slug, so the preview serves it and the email links point at the preview. It skips
-// an empty domain and a slug that does not exist (it logs that and continues).
-func ensureDomain(ctx context.Context, conn *pgx.Conn, domain, slug string) error {
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	if domain == "" {
-		log.Printf("preview seed: RAILWAY_PUBLIC_DOMAIN is not set; no preview host added")
-		return nil
-	}
-	if !hostRe.MatchString(domain) {
-		return fmt.Errorf("RAILWAY_PUBLIC_DOMAIN %q is not a host name", domain)
-	}
-	if !slugRe.MatchString(slug) {
-		return fmt.Errorf("PREVIEW_TENANT_SLUG %q is not a slug", slug)
-	}
-	var tenantID string
-	err := conn.QueryRow(ctx, `SELECT id::text FROM tenants WHERE slug = $1`, slug).Scan(&tenantID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		log.Printf("preview seed: no tenant with slug %q; no preview host added for %s", slug, domain)
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("find tenant %q: %w", slug, err)
-	}
-	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx,
-			`UPDATE tenant_domains SET is_primary = false WHERE tenant_id = $1::uuid AND hostname <> $2`,
-			tenantID, domain); err != nil {
-			return fmt.Errorf("demote the other hosts of %q: %w", slug, err)
-		}
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO tenant_domains (tenant_id, hostname, is_primary)
-			VALUES ($1::uuid, $2, true)
-			ON CONFLICT (hostname) DO UPDATE SET tenant_id = EXCLUDED.tenant_id, is_primary = true`,
-			tenantID, domain); err != nil {
-			return fmt.Errorf("add the preview host %s: %w", domain, err)
-		}
-		log.Printf("preview seed: %s serves tenant %q", domain, slug)
-		return nil
-	})
 }
 
 // ensureAdmins gives each reviewer a platform admin identity with no password. An
