@@ -1381,6 +1381,8 @@ Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>"
 
 - [ ] **Step 1: The seed**
 
+Also `backend/seed/prod_ptown.sql` (the production Provincetown seed named in `docs/architecture/deployment.md`): delete its `INSERT INTO tenant_domains` statement and the `:'host'` variable it uses, and update the usage comment at the top of the file. Its slug stays as production has it.
+
 In `backend/seed/seed.sql`: change `'ptown'` to `'provincetown'` everywhere (9 places: the tenants insert and the `WHERE slug='ptown'` clauses), and delete the two `INSERT INTO tenant_domains` statements (lines 7-13).
 
 Run: `grep -c "ptown\|tenant_domains" backend/seed/seed.sql`
@@ -2387,6 +2389,7 @@ Move issue #263 to **in review** with a comment that names the commit. Remove it
 
 - [ ] **Step 4: Production steps, listed in the promotion pull request**
 
+0. Before the promotion, save the production hostnames: `SELECT tenant_id, hostname, is_primary FROM tenant_domains;` (keep the output with the pull request). Migration 0106 drops that table; its down migration recreates it empty. A rollback by redeploying the previous image therefore also needs the down migration and a re-insert of those rows, or every town request fails. During the deploy, once 0106 commits, the old instance cannot resolve hosts until the new one is healthy; deploy at a quiet hour.
 1. Promote `staging` to `master` (fast-forward; `docs/process/git-and-release.md`).
 2. Confirm `https://harbormaster.boats/provincetown` serves and `https://provincetown.harbormaster.boats/` answers `301` to `https://harbormaster.boats/`.
 3. In Railway, remove the custom domains `*.harbormaster.boats`, `*.staging.harbormaster.boats` and every per-town domain from the web services. Keep `harbormaster.boats` and `staging.harbormaster.boats`.
