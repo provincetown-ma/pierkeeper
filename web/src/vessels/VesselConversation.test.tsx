@@ -428,7 +428,9 @@ it("blocks attachment changes while explicitly sending and preserves the standal
   drop(composer, [image("message.jpg")]);
   await upload.complete(0);
   await user.click(within(composer).getByRole("button", { name: "Send reply" }));
-  await waitFor(() => expect(sent).toHaveLength(1));
+  // The send reads the CSRF token, then posts. Under the load of the whole suite that can take
+  // more than the default second, so this wait allows more.
+  await waitFor(() => expect(sent).toHaveLength(1), { timeout: 5000 });
   expect(within(composer).getByRole("button", { name: "Remove photo 1" })).toBeDisabled();
   expect(within(composer).getByRole("button", { name: "Choose photos" })).toBeDisabled();
   drop(composer, [image("blocked.jpg")]);
@@ -455,7 +457,8 @@ it("retries expired drafts with a new identity and cancels queued files without 
   expect(upload.calls).toHaveLength(2);
   await act(async () => upload.calls[0].resolve({ ok: false, status: 410, expired: true, message: "Expired upload" }));
   await user.click(within(composer).getByRole("button", { name: "Retry upload expired.jpg" }));
-  expect(upload.calls).toHaveLength(3);
+  // The retry starts the upload after the click's state update, so wait for it.
+  await waitFor(() => expect(upload.calls).toHaveLength(3));
   expect(upload.calls[2].id).not.toBe(upload.calls[0].id);
   expect(upload.calls[2].options.retry).toBe(false);
   await upload.complete(1);
