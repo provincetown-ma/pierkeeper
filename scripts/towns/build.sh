@@ -18,6 +18,17 @@
 #   4. Simplifies to about 10 m and writes GeoJSON with 5 decimals (about 1 m).
 #   5. Compresses with `gzip -n` (no name, no time), so the same input gives the same bytes.
 # The file must stay under 5 MB. On 2026-11-06 it held 1,603 towns in 1,686,309 bytes.
+#
+# Second step, by hand, after each run: build the test fixture again from the new file. The
+# fixture holds Provincetown (2500155500), Truro (2500170605) and Wellfleet (2500174385).
+# The tests of internal/towns and internal/api import it. Run from the repository root:
+#
+#   gzip -dc backend/internal/towns/new-england.geojson.gz \
+#     | jq -c '{type: "FeatureCollection", features: [.features[] | select(.properties.geoid == "2500155500" or .properties.geoid == "2500170605" or .properties.geoid == "2500174385")]}' \
+#     | gzip -9 -n > backend/internal/towns/testdata/three-towns.geojson.gz
+#   gzip -dc backend/internal/towns/testdata/three-towns.geojson.gz | jq -c '[.features[].properties.name] | sort'
+#
+# The last command must print ["Provincetown","Truro","Wellfleet"]. Commit both files.
 set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 out="$root/backend/internal/towns/new-england.geojson.gz"

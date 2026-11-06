@@ -85,11 +85,15 @@ func TestReadRefusesABadFile(t *testing.T) {
 		"no name":           gz(t, collection(feature("2500155500", " ", "MA"))),
 		"a geoid twice":     gz(t, collection(feature("2500155500", "Provincetown", "MA"), feature("2500155500", "Provincetown", "MA"))),
 		"no geometry":       gz(t, collection(`{"type":"Feature","properties":{"geoid":"2500155500","name":"Provincetown","state":"MA"},"geometry":null}`)),
+		"a point":           gz(t, collection(`{"type":"Feature","properties":{"geoid":"2500155500","name":"Provincetown","state":"MA"},"geometry":{"type":"Point","coordinates":[-70.2,42.0]}}`)),
+		"a line":            gz(t, collection(`{"type":"Feature","properties":{"geoid":"2500155500","name":"Provincetown","state":"MA"},"geometry":{"type":"LineString","coordinates":[[-70.2,42.0],[-70.1,42.0]]}}`)),
 	}
 	for name, data := range cases {
 		fsys := fstest.MapFS{"towns.geojson.gz": {Data: data}}
 		if _, err := towns.Read(fsys, "towns.geojson.gz"); err == nil {
 			t.Errorf("%s: Read accepted the file", name)
+		} else if (name == "a point" || name == "a line") && !strings.Contains(err.Error(), "2500155500") {
+			t.Errorf("%s: the error does not name the geoid: %v", name, err)
 		}
 		if _, err := towns.Sync(context.Background(), nil, fsys, "towns.geojson.gz"); err == nil {
 			t.Errorf("%s: Sync accepted the file", name)

@@ -68,7 +68,7 @@ grant harbor_app tenant_stripe_accounts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_registrations DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_usage DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenants DELETE,INSERT,SELECT,UPDATE
-grant harbor_app towns SELECT,UPDATE
+grant harbor_app towns SELECT
 grant harbor_app users DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_message_photos DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_message_reads DELETE,INSERT,SELECT,UPDATE

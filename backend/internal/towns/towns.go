@@ -57,7 +57,7 @@ type File struct {
 }
 
 // Read decodes and checks a data file. Each feature needs a 10-digit geoid, a name, a New
-// England state and a geometry; a geoid may occur only once.
+// England state and a Polygon or MultiPolygon geometry; a geoid may occur only once.
 func Read(fsys fs.FS, name string) (File, error) {
 	raw, err := fs.ReadFile(fsys, name)
 	if err != nil {
@@ -104,6 +104,12 @@ func Read(fsys fs.FS, name string) (File, error) {
 			return File{}, fmt.Errorf("towns: %s: feature %d (%s) has no geometry", name, i, p.Geoid)
 		case seen[p.Geoid]:
 			return File{}, fmt.Errorf("towns: %s: the geoid %s occurs twice", name, p.Geoid)
+		}
+		var g struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(f.Geometry, &g); err != nil || (g.Type != "Polygon" && g.Type != "MultiPolygon") {
+			return File{}, fmt.Errorf("towns: %s: feature %d (%s): the geometry type %q is not Polygon or MultiPolygon", name, i, p.Geoid, g.Type)
 		}
 		seen[p.Geoid] = true
 		out.Towns = append(out.Towns, Town{Geoid: p.Geoid, Name: p.Name, State: p.State, Geometry: f.Geometry})
