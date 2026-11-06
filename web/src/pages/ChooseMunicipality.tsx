@@ -10,9 +10,11 @@ import { Button } from "../ui/Button";
 type KnownMunicipality = components["schemas"]["KnownMunicipality"];
 
 // The municipality chooser at the root (one host, one session). A signed-in person picks which
-// municipality to enter. Each town is a plain link to /<slug>. One destination needs no chooser.
-// The platform console counts as a destination for a super-admin.
-export default function ChooseMunicipality() {
+// municipality to enter. Each town is a plain link to /<slug>. The platform console counts as a
+// destination for a super-admin, and a super-admin also sees every other municipality.
+// At "/" (forward) one destination needs no chooser. At /towns (forward false) the chooser always
+// shows: "Exit admin" in the console goes there, so it must not send a super-admin back.
+export default function ChooseMunicipality({ forward = true }: { forward?: boolean }) {
   usePageTitle("Choose municipality");
   const { fetchMemberships, logout } = useAuth();
   const navigate = useNavigate();
@@ -32,7 +34,7 @@ export default function ChooseMunicipality() {
       if (cancelled) return;
       setList(ml);
       const destinations = (ml?.municipalities.length ?? 0) + (ml?.isPlatformAdmin ? 1 : 0);
-      if (ml && destinations === 1) {
+      if (forward && ml && destinations === 1) {
         // Seamless: a single destination needs no chooser.
         if (ml.municipalities.length === 1) {
           enter(ml.municipalities[0].slug);
@@ -41,7 +43,7 @@ export default function ChooseMunicipality() {
         }
         return;
       }
-      if (ml && destinations === 0) {
+      if (ml && (destinations === 0 || ml.isPlatformAdmin)) {
         const { data } = await api.GET("/auth/known-municipalities");
         if (!cancelled) setKnown(data ?? []);
       }
@@ -58,6 +60,8 @@ export default function ChooseMunicipality() {
   if (loading) return null;
 
   const municipalities = list?.municipalities ?? [];
+  // A super-admin can enter every municipality, so the ones they are not a member of are listed too.
+  const others = list?.isPlatformAdmin ? known.filter((k) => !municipalities.some((m) => m.slug === k.slug)) : [];
   const destinations = municipalities.length + (list?.isPlatformAdmin ? 1 : 0);
 
   // 0 destinations → the identity belongs to no municipality yet: show the public directory.
@@ -107,6 +111,17 @@ export default function ChooseMunicipality() {
               <span className="block text-xs text-slate-400">
                 /{m.slug} · {m.role === "admin" ? "Harbormaster" : "Boater"}
               </span>
+            </a>
+          </li>
+        ))}
+        {others.map((k) => (
+          <li key={k.slug}>
+            <a
+              href={`/${k.slug}`}
+              className="block w-full text-left rounded-lg border border-slate-200 px-4 py-3 hover:bg-slate-50"
+            >
+              <span className="font-medium">{k.name}</span>
+              <span className="block text-xs text-slate-400">/{k.slug} · Platform admin</span>
             </a>
           </li>
         ))}

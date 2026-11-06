@@ -91,6 +91,16 @@ function Root() {
   return <Landing />;
 }
 
+// /towns is the chooser that never forwards (the console's "Exit admin" goes there). It is a root
+// page: in a town it leaves for the root, and a visitor who is not signed in signs in first.
+function Towns() {
+  const { me, loading } = useAuth();
+  if (tenantSlug) return <LeaveFor href="/towns" />;
+  if (loading) return null;
+  if (!me) return <Navigate to="/login?next=/towns" replace />;
+  return <ChooseMunicipality forward={false} />;
+}
+
 export default function App() {
   return (
     <FlashProvider>
@@ -100,6 +110,7 @@ export default function App() {
           {/* Every page is framed by the navigation of its area (nav/AppLayout). */}
           <Route element={<AppLayout />}>
           <Route path="/" element={<Root />} />
+          <Route path="/towns" element={<Towns />} />
           <Route path="/waitlists" element={<PublicWaitlist />} />
           <Route path="/available" element={<Available />} />
           <Route path="/inventory/:slug" element={<InventoryPage />} />

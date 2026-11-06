@@ -187,7 +187,7 @@
     sees **Sign in · Create account**. An admin also sees a dark **Manage harbor** button
     with the open-applications count; it is the only door into the admin area. The **admin
     area** (every `/admin/*` path) has an ocean blue bar (`AdminBar`, "{municipality} · Management Panel",
-    **← Exit admin** back to the map, Sign out) and a side menu (`AdminSidebar`, a drawer on
+    **← Exit admin** back to the map, or to the chooser at `/towns` in the platform console, Sign out) and a side menu (`AdminSidebar`, a drawer on
     a phone) grouped **Helm Station** (Logbook first, Issue a permit, Sell a Product [requires `sales.record`],
     Review Applications [the combined queue/waitlist/permit destination], Send Messages [every admin reads conversations;
     sending to groups requires `messages.send`]), **Manifest** (one named record index per inventory tree,

@@ -15,7 +15,8 @@ import { NotificationBell } from "./NotificationBell";
 import { OceanBar } from "./OceanBar";
 
 // The ocean blue bar identifies the municipality's admin area.
-// "Exit admin" goes back to the resident area.
+// "Exit admin" goes back to the resident area. In the platform console (no town) that is the
+// chooser at /towns: "/" would send a super-admin with no town straight back to the console.
 export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; onToggleDrawer: () => void }) {
   const tenant = useTenant();
   const { me, logout } = useAuth();
@@ -50,7 +51,7 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
           )}
           <NotificationBell area="admin" enabled={!!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin)} dark />
           {me && <span className="hidden max-w-40 truncate text-sky-100 lg:block">{me.email}</span>}
-          <Link to="/" className="rounded-md px-3 py-1.5 font-medium text-sky-50 hover:bg-white/10">
+          <Link to={tenant ? "/" : "/towns"} className="rounded-md px-3 py-1.5 font-medium text-sky-50 hover:bg-white/10">
             ← Exit admin
           </Link>
           <button type="button" onClick={() => void logout()} className="hidden rounded-md px-3 py-1.5 text-sky-100 hover:bg-white/10 sm:block">

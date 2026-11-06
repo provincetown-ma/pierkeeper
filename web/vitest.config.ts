@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react";
 // The tests of the root context (no town): the platform pages and the root base.
 const ROOT_TESTS = [
   "src/tenant/base.root.test.ts",
+  "src/nav/AdminBar.root.test.tsx",
   "src/compliance/*.test.tsx",
   "src/pages/Municipalities.test.tsx",
   "src/pages/Municipality*.test.tsx",

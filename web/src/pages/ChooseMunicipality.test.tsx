@@ -90,3 +90,66 @@ describe("ChooseMunicipality", () => {
     expect(assignMock).not.toHaveBeenCalled();
   });
 });
+
+describe("ChooseMunicipality for a super-admin", () => {
+  const superAdminAlone = membershipsHandler({
+    identity: { displayName: "Ada Admin", email: "ada@x.test" },
+    municipalities: [],
+    isPlatformAdmin: true,
+  });
+  const known = http.get("*/api/v1/auth/known-municipalities", () =>
+    HttpResponse.json([
+      { name: "Provincetown Harbor", slug: "provincetown" },
+      { name: "Gloucester Harbor", slug: "gloucester" },
+    ]),
+  );
+
+  it("at /towns stays on the chooser and lists every municipality (Exit admin lands here)", async () => {
+    server.use(superAdminAlone, known);
+
+    renderWithProviders(<ChooseMunicipality forward={false} />, {
+      apex: true,
+      route: "/towns",
+      routes: [
+        { path: "/towns", element: <ChooseMunicipality forward={false} /> },
+        { path: "/admin/municipalities", element: <h1>Console</h1> },
+      ],
+    });
+
+    expect(await screen.findByRole("link", { name: /Provincetown Harbor/ })).toHaveAttribute("href", "/provincetown");
+    expect(screen.getByRole("link", { name: /Gloucester Harbor/ })).toHaveAttribute("href", "/gloucester");
+    expect(screen.getByText("Platform console")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Console" })).not.toBeInTheDocument();
+    expect(assignMock).not.toHaveBeenCalled();
+  });
+
+  it("at / still forwards a super-admin with no town to the console", async () => {
+    server.use(superAdminAlone, known);
+
+    renderWithProviders(<ChooseMunicipality />, {
+      apex: true,
+      routes: [
+        { path: "/", element: <ChooseMunicipality /> },
+        { path: "/admin/municipalities", element: <h1>Console</h1> },
+      ],
+    });
+
+    expect(await screen.findByRole("heading", { name: "Console" })).toBeInTheDocument();
+  });
+
+  it("does not list a town twice when the super-admin is also a member", async () => {
+    server.use(
+      membershipsHandler({
+        identity: { displayName: "Ada Admin", email: "ada@x.test" },
+        municipalities: [{ tenantId: PTOWN, slug: "provincetown", name: "Provincetown Harbor", role: "admin" }],
+        isPlatformAdmin: true,
+      }),
+      known,
+    );
+
+    renderWithProviders(<ChooseMunicipality forward={false} />, { apex: true });
+
+    expect(await screen.findByRole("link", { name: /Gloucester Harbor/ })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Provincetown Harbor/ })).toHaveLength(1);
+  });
+});
