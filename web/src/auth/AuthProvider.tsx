@@ -80,18 +80,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
-  // A 401 from any request means the server session is gone: forget the signed-in state so
-  // every guard redirects to /login at once (see csrf.ts, onUnauthorized).
+  // A 401 from a request can mean that the server session is gone. Then forget the signed-in
+  // state, so every guard redirects to /login at once (see csrf.ts, onUnauthorized). But a 401 can
+  // also come from a page of a town where the person is signed in and has no membership (one
+  // session for every town). So ask /auth/me first, and forget the state only when it also
+  // answers 401. One check runs at a time.
   const signedIn = useRef(false);
   signedIn.current = me !== null;
+  const checking = useRef(false);
   useEffect(
     () =>
       onUnauthorized(() => {
-        if (!signedIn.current) return;
-        clearConnectSessions();
-        identityId.current = null;
-        resetCsrf();
-        setMe(null);
+        if (!signedIn.current || checking.current) return;
+        checking.current = true;
+        void (async () => {
+          try {
+            const { response } = await api.GET("/auth/me");
+            if (response.status !== 401) return;
+          } catch {
+            return; // The network failed: that does not prove that the session is gone.
+          } finally {
+            checking.current = false;
+          }
+          clearConnectSessions();
+          identityId.current = null;
+          resetCsrf();
+          setMe(null);
+        })();
       }),
     [clearConnectSessions],
   );

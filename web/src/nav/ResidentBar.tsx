@@ -38,8 +38,11 @@ export function ResidentBar() {
       ? { to: "/admin/municipalities", label: "Platform admin" }
       : null;
   const openCount = useOpenCount(isTenantAdmin);
-  const balance = useMyBalance(!!me && !!tenant);
-  const inboxCount = useInboxCount("personal", !!me && !!tenant);
+  // A balance and an inbox exist only for a member of this town. A signed-in person with no
+  // membership here (one session for every town) has neither, and the server answers 401.
+  const member = !!me && !!tenant && me.role !== "";
+  const balance = useMyBalance(member);
+  const inboxCount = useInboxCount("personal", member);
   const owed = balanceButton(balance.dueCents, balance.unbilledCents);
 
   const linkClass = (item: NavItem) =>

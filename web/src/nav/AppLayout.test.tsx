@@ -114,6 +114,23 @@ describe("resident bar", () => {
     expect(within(bar).queryByRole("link", { name: /See your payments/ })).toBeNull();
   });
 
+  it("keeps a super admin with no membership in this town signed in, and asks for no balance or inbox", async () => {
+    // One session for every town: a super admin is signed in here without a membership. The
+    // balance and the inbox exist only for a member, and the server answers 401 to them.
+    let personal = 0;
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true, displayName: "Ada Admin" })),
+      http.get("*/api/v1/me/account", () => { personal++; return new HttpResponse(null, { status: 401 }); }),
+      http.get("*/api/v1/me/inbox/count", () => { personal++; return new HttpResponse(null, { status: 401 }); }),
+    );
+    app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(await within(bar).findByRole("button", { name: /Ada Admin/ })).toBeInTheDocument();
+    expect(within(bar).getByRole("link", { name: /Manage harbor/ })).toBeInTheDocument();
+    expect(within(bar).queryByRole("link", { name: "Sign in" })).toBeNull();
+    expect(personal).toBe(0);
+  });
+
   it("shows the unread conversations beside Messages in the account menu", async () => {
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "user", displayName: "Pat Boater" })),
