@@ -64,7 +64,19 @@ turns features on with props and never adds a source, a layer, a marker or a con
   **`startView(settings, focus?)`** (pure, tested) — the focus point, else the harbor's center,
   else `DEFAULT_CENTER`; zoom = `defaultZoom`, else `DEFAULT_ZOOM` (13), at least `FOCUS_ZOOM`
   (15) with a focus point. **`harborLayers.ts`** — `renderHarborLayers(map, data, brand,
-  {rasters})` and the pop-up HTML helpers. **`useLayerPanel`** — mounts `addLayerToggles` with
+  {rasters, prefix})`, `removeHarborLayers(map, prefix)` and the pop-up HTML helpers.
+  **Layer ids (`layerIds.ts`, also exported from `harborLayers.ts`):** `layerId(prefix, name)`
+  builds every harbor source and layer id. The name is typed (`HARBOR_SOURCE_NAMES`,
+  `HARBOR_LAYER_NAMES`, and the raster names `depth-tiles`, `sonar-tiles`, `depth-raster`,
+  `sonar-raster`), so a misspelled name does not compile. Prefix `""` (`OWN_PREFIX`) is the
+  town's own harbor, and its ids are the plain names. Prefix `t:<slug>:` is another town on the
+  root map: vector layers only (no rasters), and it ignores the saved layer choices of the
+  current town. `removeHarborLayers` removes the layers, then the sources, of one prefix.
+  `applyInventoryFilters` and `applyMooringStatusFilter` take the prefix too (default `""`).
+  The layer panel, the click order and the pointer work on prefix `""`. The lists in
+  `layerToggles.ts` and `INVENTORY_CLICK_LAYERS` hold names, not ids. A guard test in
+  `harborLayers.test.ts` fails when an app file gives a harbor name to MapLibre as a plain
+  string. **`useLayerPanel`** — mounts `addLayerToggles` with
   `startOpen`, refreshes it on new data or a new viewer, reports Depth on/off for the legend.
   **`useMapPin`** — the ONE pin (`MapPin {lng, lat, radiusM?, valid?, draggable?}`, source
   `pin-circle`): green / red / brand (`recolorMarker` repaints the marker in place: MapLibre 5

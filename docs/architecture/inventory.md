@@ -263,7 +263,10 @@ inventory; they keep their own model (see "Geospatial / maps").
   panel has ONE ROW PER TREE**, labeled with the root's name ("Kayak racks", green dot swatch;
   `inventoryTrees` → `MapData.inventoryTrees` → `inventoryTreeRows`), added late via
   `addLayerToggles().refresh`, right after Moorings. There is no single "Available" row. Every
-  group and unit feature carries its tree's `rootId`; because all trees share the four
+  group and unit feature carries its tree's `rootId`, and `treeSlug` (the slug of the tree's root
+  node, `""` when the root is not in the list; the root map uses it to open the tree's page).
+  `withInventory(data, list)` merges `/inventory/available` into the `/map` data (the harbor page
+  uses it; with no inventory it returns the data unchanged); because all trees share the four
   `inventory-*` layers, a row hides its tree with a MapLibre **filter**, not layout visibility
   (`inventoryLayerFilters`: `["!", ["in", ["get","rootId"], ["literal", hidden]]]`, combined with
   `"all"` with the group layers' zoom rule `INVENTORY_GROUP_ZOOM_FILTER`). Every tree is on by

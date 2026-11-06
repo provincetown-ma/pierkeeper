@@ -8,9 +8,10 @@ import { useMapData } from "../map/useMapData";
 import { HarborMap, type MapPick } from "../map/HarborMap";
 import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { api } from "../auth/csrf";
+import type { AvailableInventory } from "@harbor/core";
 import { usePermitChoice } from "../permitform/usePermitChoice";
 import { ApplyQuickForm } from "../permitform/ApplyQuickForm";
-import { inventoryGroupFeatures, inventoryTrees, inventoryUnitFeatures, type InventoryTree } from "../inventory/mapLayer";
+import { withInventory } from "../inventory/mapLayer";
 import { unitTitle } from "../inventory/tree";
 
 // The tenant root: the harbor map under the top bar (nav/AppLayout), with a side box that holds
@@ -35,23 +36,20 @@ export default function Harbor() {
   const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
   // The inventory layers: what residents can apply for, read once. The map does not wait for
   // it: the layers (and a row per tree in the layer panel) are added when the data arrives.
-  const [inventory, setInventory] = useState<{ groups: GeoJSON.FeatureCollection; units: GeoJSON.FeatureCollection; trees: InventoryTree[] } | null>(null);
+  const [inventory, setInventory] = useState<AvailableInventory[] | null>(null);
   useEffect(() => {
     let live = true;
     api
       .GET("/inventory/available", {})
       .then(({ data: list }) => {
-        if (live && list && list.length > 0) setInventory({ groups: inventoryGroupFeatures(list), units: inventoryUnitFeatures(list), trees: inventoryTrees(list) });
+        if (live && list && list.length > 0) setInventory(list);
       })
       .catch(() => {});
     return () => {
       live = false;
     };
   }, []);
-  const mapData = useMemo(
-    () => (data && inventory ? { ...data, inventoryGroups: inventory.groups, inventoryUnits: inventory.units, inventoryTrees: inventory.trees } : data),
-    [data, inventory],
-  );
+  const mapData = useMemo(() => (data ? withInventory(data, inventory) : data), [data, inventory]);
   const admin = me?.role === "admin" || me?.isPlatformAdmin === true;
   // The side box can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);

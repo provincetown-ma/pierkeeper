@@ -8,6 +8,7 @@ import type { MapData } from "./useMapData";
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
 import { HarborMap } from "./HarborMap";
+import { layerId } from "./harborLayers";
 import { DepthReadout } from "./DepthOverlays";
 import { mapMock, FakeAttributionControl, FakeNavigationControl } from "../test/maplibreMock";
 
@@ -62,7 +63,7 @@ describe("HarborMap base maps", () => {
 
   it("loads the depth tiles from the town's API", () => {
     render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
-    const spec = mapMock.last().getSource("depth-tiles")?.spec as { tiles?: string[] } | undefined;
+    const spec = mapMock.last().getSource(layerId("", "depth-tiles"))?.spec as { tiles?: string[] } | undefined;
     expect(spec?.tiles).toEqual([`${window.location.origin}/provincetown/api/v1/map/depth-tiles/{z}/{x}/{y}.png`]);
   });
 
@@ -72,15 +73,15 @@ describe("HarborMap base maps", () => {
     const center = map.getCenter();
     const zoom = map.getZoom();
     const pin = mapMock.markers[0];
-    const moorings = map.getLayer("moorings-pt");
-    const depth = map.getLayer("depth-raster");
+    const moorings = map.getLayer(layerId("", "moorings-pt"));
+    const depth = map.getLayer(layerId("", "depth-raster"));
     for (const selected of ["massgis-2025", "massgis-2023", "us-naip", "satellite", "osm"]) {
       fireEvent.change(baseMapSelect(), { target: { value: selected } });
       for (const id of ["massgis-2025", "massgis-2023", "us-naip", "satellite"]) {
         expect(map.layout.get(id)?.visibility).toBe(selected === id ? "visible" : "none");
       }
-      expect(map.getLayer("moorings-pt")).toBe(moorings);
-      expect(map.getLayer("depth-raster")).toBe(depth);
+      expect(map.getLayer(layerId("", "moorings-pt"))).toBe(moorings);
+      expect(map.getLayer(layerId("", "depth-raster"))).toBe(depth);
       expect(mapMock.markers[0]).toBe(pin);
       expect(map.getCenter()).toEqual(center);
       expect(map.getZoom()).toBe(zoom);
@@ -198,7 +199,7 @@ describe("HarborMap sizes", () => {
     expect(panelCard().style.display).toBe("none"); // folded to the icon button
     await waitFor(() => expect(screen.getByText(/Intertidal — dries at low tide/)).toBeInTheDocument());
     expect(screen.getByText(/Tap the water to read depth/)).toBeInTheDocument();
-    expect(mapMock.last().getLayer("depth-raster")).toBeTruthy();
+    expect(mapMock.last().getLayer(layerId("", "depth-raster"))).toBeTruthy();
     expect(mapMock.last().controlsOf(FakeNavigationControl)).toHaveLength(1);
     expect(screen.getByRole("region").style.height).toBe("320px");
   });
@@ -209,8 +210,8 @@ describe("HarborMap sizes", () => {
     expect(layerPanel()).toBeUndefined();
     expect(screen.queryByText(/Intertidal — dries at low tide/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Depth at low tide/)).not.toBeInTheDocument();
-    expect(map.getLayer("depth-raster")).toBeUndefined();
-    expect(map.getLayer("moorings-pt")).toBeTruthy(); // it still draws the harbor
+    expect(map.getLayer(layerId("", "depth-raster"))).toBeUndefined();
+    expect(map.getLayer(layerId("", "moorings-pt"))).toBeTruthy(); // it still draws the harbor
     expect(map.controlsOf(FakeNavigationControl)).toHaveLength(0);
     expect(map.options.interactive).toBe(false);
     expect(map.handlers.some((h) => h.event === "click")).toBe(false);
@@ -260,13 +261,13 @@ describe("HarborMap sizes", () => {
     render(<HarborMap size="panel" layers="none" brand="#0f172a" start={{ center: [-70.5, 42.3], zoom: 8 }} />);
     const map = mapMock.last();
     expect(map.options.zoom).toBe(8);
-    expect(map.getLayer("moorings-pt")).toBeUndefined();
+    expect(map.getLayer(layerId("", "moorings-pt"))).toBeUndefined();
     expect(layerPanel()).toBeUndefined();
   });
 });
 
 describe("HarborMap clicks", () => {
-  const mooringHit = [{ layer: { id: "moorings-pt" }, properties: { id: "m1", status: "available", label: "M-1" } }];
+  const mooringHit = [{ layer: { id: layerId("", "moorings-pt") }, properties: { id: "m1", status: "available", label: "M-1" } }];
   const click = (hits: unknown[]) => {
     const map = mapMock.last();
     map.queryRenderedFeatures = (() => hits) as never;
@@ -300,7 +301,7 @@ describe("HarborMap clicks", () => {
   it("gives an inventory unit dot the click before anything else", () => {
     const units: unknown[] = [];
     render(<HarborMap size="full" data={noSurvey} brand="#0f172a" onInventoryUnitClick={(id, types, status) => units.push([id, types, status])} />);
-    click([{ layer: { id: "inventory-units-pt" }, properties: { id: "u1", typeIds: "t1,t2", status: "open" } }, ...mooringHit]);
+    click([{ layer: { id: layerId("", "inventory-units-pt") }, properties: { id: "u1", typeIds: "t1,t2", status: "open" } }, ...mooringHit]);
     expect(units).toEqual([["u1", ["t1", "t2"], "open"]]);
     expect(mapMock.popups).toHaveLength(0);
   });

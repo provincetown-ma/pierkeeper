@@ -30,7 +30,7 @@ function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
 const pt = (lng: number) => ({ type: "Point", coordinates: [lng, 42] });
 // Town Beach → Rack 1 (097 taken, 098 open) and Rack 2 (Slot 3 open, no code).
 const nodes = [
-  node({ id: "beach", kind: "group", name: "Town Beach", markerPoint: [-70, 42] }),
+  node({ id: "beach", kind: "group", name: "Town Beach", slug: "town-beach", markerPoint: [-70, 42] }),
   node({ id: "r1", parentId: "beach", kind: "group", name: "Rack 1", position: 0 }),
   node({ id: "r2", parentId: "beach", kind: "group", name: "Rack 2", position: 1 }),
   node({ id: "s1", parentId: "r1", name: "Slot 1", code: "097", position: 0, status: "taken", geom: pt(-70.1) }),
@@ -113,8 +113,8 @@ describe("Harbor map: picking inventory", () => {
     renderWithProviders(<Harbor />);
     await waitForInventory();
     expect(map.props!.data.inventoryUnits!.features.map((f) => f.properties)).toEqual([
-      { id: "s1", code: "097", status: "taken", typeIds: "t1", rootId: "beach" },
-      { id: "s2", code: "098", status: "open", typeIds: "t1", rootId: "beach" },
+      { id: "s1", code: "097", status: "taken", typeIds: "t1", rootId: "beach", treeSlug: "town-beach" },
+      { id: "s2", code: "098", status: "open", typeIds: "t1", rootId: "beach", treeSlug: "town-beach" },
     ]);
   });
 

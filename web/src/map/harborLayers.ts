@@ -5,6 +5,7 @@ import { applyInventoryFilters, hiddenInventoryRoots } from "./layerToggles";
 import { loadLayerPrefs } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
 import type { MapData } from "./useMapData";
+import { HARBOR_LAYER_NAMES, HARBOR_RASTER_LAYER_NAMES, HARBOR_RASTER_SOURCE_NAMES, HARBOR_SOURCE_NAMES, OWN_PREFIX, layerId, type HarborLayerName, type HarborSourceName } from "./layerIds";
 
 // harborLayers draws the harbor on a map: the harbor boundaries, approved waters, restricted
 // areas, mooring fields, moorings (with their swing circles and labels), the survey layers, the
@@ -19,8 +20,13 @@ function asFC(v: unknown) {
   return (v as GeoJSON.FeatureCollection) ?? { type: "FeatureCollection", features: [] };
 }
 
-// The inventory layers a click (and the pointer cursor) responds to.
-export const INVENTORY_CLICK_LAYERS = ["inventory-units-pt", "inventory-groups-pt"];
+// The names, the prefix of the town's own harbor and layerId live in layerIds.ts (layerToggles.ts
+// needs them too, and imports nothing from this file). They are exported here as well.
+export { HARBOR_SOURCE_NAMES, HARBOR_LAYER_NAMES, HARBOR_RASTER_SOURCE_NAMES, HARBOR_RASTER_LAYER_NAMES, OWN_PREFIX, layerId } from "./layerIds";
+export type { HarborSourceName, HarborLayerName } from "./layerIds";
+
+// The inventory layers a click (and the pointer cursor) responds to (names, see layerId).
+export const INVENTORY_CLICK_LAYERS = ["inventory-units-pt", "inventory-groups-pt"] as const satisfies readonly HarborLayerName[];
 
 export function presentLayers(map: maplibregl.Map, ids: string[]): string[] {
   return ids.filter((id) => map.getLayer(id));
@@ -95,9 +101,25 @@ export function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) 
 
 // renderHarborLayers draws/updates the read-only harbor layers on a map. `rasters: false` skips
 // the depth and sonar rasters: a map without the layer panel (the thumb) must not color the water
-// with no legend and no switch.
-export function renderHarborLayers(map: maplibregl.Map, data: MapData, brand: string, opts: { rasters?: boolean } = {}) {
-  applyData(map, data, brand, opts.rasters ?? true);
+// with no legend and no switch. `prefix` (default "") goes in front of every source and layer id
+// (layerId). A prefixed harbor is another town on the root map: it never draws the rasters (their
+// tiles come from the current town's API) and it ignores the saved layer choices of this town.
+export function renderHarborLayers(map: maplibregl.Map, data: MapData, brand: string, opts: { rasters?: boolean; prefix?: string } = {}) {
+  const prefix = opts.prefix ?? OWN_PREFIX;
+  applyData(map, data, brand, prefix ? false : (opts.rasters ?? true), prefix);
+}
+
+// removeHarborLayers removes the layers of one prefix, then its sources. Safe to call when some
+// or all of them are not on the map.
+export function removeHarborLayers(map: maplibregl.Map, prefix: string): void {
+  for (const n of [...HARBOR_RASTER_LAYER_NAMES, ...HARBOR_LAYER_NAMES].reverse()) {
+    const id = layerId(prefix, n);
+    if (map.getLayer(id)) map.removeLayer(id);
+  }
+  for (const n of [...HARBOR_SOURCE_NAMES, ...HARBOR_RASTER_SOURCE_NAMES]) {
+    const id = layerId(prefix, n);
+    if (map.getSource(id)) map.removeSource(id);
+  }
 }
 
 // addDepthRaster adds the server-rendered color-by-depth raster tile layer when the
@@ -105,17 +127,18 @@ export function renderHarborLayers(map: maplibregl.Map, data: MapData, brand: st
 // harbor/restricted/mooring markers stay on top; opacity ~0.6 lets the basemap show
 // through. Added once (guarded). No survey → no layer.
 function addDepthRaster(map: maplibregl.Map, data: MapData) {
+  const id = (n: HarborLayerName | HarborSourceName) => layerId(OWN_PREFIX, n);
   if (!data.settings.hasDepthSurvey) return;
-  if (!map.getSource("depth-tiles"))
-    map.addSource("depth-tiles", {
+  if (!map.getSource(id("depth-tiles")))
+    map.addSource(id("depth-tiles"), {
       type: "raster",
       tiles: [apiUrl("/map/depth-tiles/{z}/{x}/{y}.png")],
       tileSize: 256,
     });
-  if (!map.getLayer("depth-raster")) {
+  if (!map.getLayer(id("depth-raster"))) {
     // Sit beneath the lowest existing vector overlay so markers/lines render on top.
-    const below = ["approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"].find((id) => map.getLayer(id));
-    map.addLayer({ id: "depth-raster", type: "raster", source: "depth-tiles", paint: { "raster-opacity": 0.6 } }, below);
+    const below = (["approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"] as const).map(id).find((x) => map.getLayer(x));
+    map.addLayer({ id: id("depth-raster"), type: "raster", source: id("depth-tiles"), paint: { "raster-opacity": 0.6 } }, below);
   }
 }
 
@@ -124,59 +147,62 @@ function addDepthRaster(map: maplibregl.Map, data: MapData) {
 // translucent colors read over the imagery when both are on) and below every vector overlay.
 // Added once (guarded). No survey → no layer.
 function addSonarRaster(map: maplibregl.Map, data: MapData) {
+  const id = (n: HarborLayerName | HarborSourceName) => layerId(OWN_PREFIX, n);
   if (!data.settings.hasSonarSurvey) return;
-  if (!map.getSource("sonar-tiles"))
-    map.addSource("sonar-tiles", {
+  if (!map.getSource(id("sonar-tiles")))
+    map.addSource(id("sonar-tiles"), {
       type: "raster",
       tiles: [apiUrl("/map/sonar-tiles/{z}/{x}/{y}.png")],
       tileSize: 256,
     });
-  if (!map.getLayer("sonar-raster")) {
+  if (!map.getLayer(id("sonar-raster"))) {
     // Below depth-raster if present, else below the lowest vector overlay.
-    const below = ["depth-raster", "approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"].find((id) => map.getLayer(id));
-    map.addLayer({ id: "sonar-raster", type: "raster", source: "sonar-tiles", paint: { "raster-opacity": 0.85 } }, below);
+    const below = (["depth-raster", "approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"] as const).map(id).find((x) => map.getLayer(x));
+    map.addLayer({ id: id("sonar-raster"), type: "raster", source: id("sonar-tiles"), paint: { "raster-opacity": 0.85 } }, below);
   }
 }
 
-function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean) {
+function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean, prefix: string) {
+  // Every source and layer id goes through layerId, so two towns can share one map.
+  const id = (n: HarborLayerName | HarborSourceName) => layerId(prefix, n);
   // Approved waters fill (brand, translucent)
   if (data.approvedWaters) {
-    upsertSource(map, "approved", asFeature(data.approvedWaters));
-    if (!map.getLayer("approved-fill"))
-      map.addLayer({ id: "approved-fill", type: "fill", source: "approved", paint: { "fill-color": brand, "fill-opacity": 0.18 } });
+    upsertSource(map, id("approved"), asFeature(data.approvedWaters));
+    if (!map.getLayer(id("approved-fill")))
+      map.addLayer({ id: id("approved-fill"), type: "fill", source: id("approved"), paint: { "fill-color": brand, "fill-opacity": 0.18 } });
   }
   // Harbor boundaries (named polygons; outline only)
-  upsertSource(map, "harbors", asFC(data.harbors));
-  if (!map.getLayer("harbor-line"))
-    map.addLayer({ id: "harbor-line", type: "line", source: "harbors", paint: { "line-color": brand, "line-width": 2 } });
+  upsertSource(map, id("harbors"), asFC(data.harbors));
+  if (!map.getLayer(id("harbor-line")))
+    map.addLayer({ id: id("harbor-line"), type: "line", source: id("harbors"), paint: { "line-color": brand, "line-width": 2 } });
   // Restricted areas (red)
-  upsertSource(map, "restricted", asFC(data.restrictedAreas));
-  if (!map.getLayer("restricted-fill"))
-    map.addLayer({ id: "restricted-fill", type: "fill", source: "restricted", paint: { "fill-color": FEATURE_STYLES.restricted.color, "fill-opacity": FEATURE_STYLES.restricted.fillOpacity } });
-  if (!map.getLayer("restricted-line"))
-    map.addLayer({ id: "restricted-line", type: "line", source: "restricted", paint: { "line-color": FEATURE_STYLES.restricted.color, "line-width": FEATURE_STYLES.restricted.lineWidth } });
+  upsertSource(map, id("restricted"), asFC(data.restrictedAreas));
+  if (!map.getLayer(id("restricted-fill")))
+    map.addLayer({ id: id("restricted-fill"), type: "fill", source: id("restricted"), paint: { "fill-color": FEATURE_STYLES.restricted.color, "fill-opacity": FEATURE_STYLES.restricted.fillOpacity } });
+  if (!map.getLayer(id("restricted-line")))
+    map.addLayer({ id: id("restricted-line"), type: "line", source: id("restricted"), paint: { "line-color": FEATURE_STYLES.restricted.color, "line-width": FEATURE_STYLES.restricted.lineWidth } });
   // Mooring fields (dashed green)
-  upsertSource(map, "mooring-field", asFC(data.mooringFields));
-  if (!map.getLayer("mooring-field-fill"))
-    map.addLayer({ id: "mooring-field-fill", type: "fill", source: "mooring-field", paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity } });
-  if (!map.getLayer("mooring-field-line"))
-    map.addLayer({ id: "mooring-field-line", type: "line", source: "mooring-field", paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash! } });
+  upsertSource(map, id("mooring-field"), asFC(data.mooringFields));
+  if (!map.getLayer(id("mooring-field-fill")))
+    map.addLayer({ id: id("mooring-field-fill"), type: "fill", source: id("mooring-field"), paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity } });
+  if (!map.getLayer(id("mooring-field-line")))
+    map.addLayer({ id: id("mooring-field-line"), type: "line", source: id("mooring-field"), paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash! } });
   // Moorings — a status-colored dot + a two-line text label (mooring number/name on top,
   // boat name + length below for assigned moorings). markerText is precomputed per feature
   // (pure helper) so the symbol layer just reads it.
   const mooringsSrc = asFC(data.moorings);
-  upsertSource(map, "moorings", {
+  upsertSource(map, id("moorings"), {
     type: "FeatureCollection",
     features: mooringsSrc.features.map((f) => ({
       ...f,
       properties: { ...(f.properties ?? {}), markerText: mooringMarkerText(f.properties ?? {}) },
     })),
   });
-  if (!map.getLayer("moorings-pt"))
+  if (!map.getLayer(id("moorings-pt")))
     map.addLayer({
-      id: "moorings-pt",
+      id: id("moorings-pt"),
       type: "circle",
-      source: "moorings",
+      source: id("moorings"),
       paint: {
         "circle-radius": 7,
         "circle-stroke-width": 2,
@@ -201,11 +227,11 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   // Two-line label beneath each mooring dot. Collision-managed (overlapping labels drop) +
   // optional, with a white halo for legibility over the basemap. minzoom keeps wide views
   // clean. Added after moorings-pt so labels sit on top.
-  if (!map.getLayer("moorings-label"))
+  if (!map.getLayer(id("moorings-label")))
     map.addLayer({
-      id: "moorings-label",
+      id: id("moorings-label"),
       type: "symbol",
-      source: "moorings",
+      source: id("moorings"),
       minzoom: 13,
       layout: {
         "text-field": ["get", "markerText"],
@@ -238,28 +264,28 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
       return circle;
     })
     .filter((f): f is GeoJSON.Feature<GeoJSON.Polygon> => f !== null);
-  upsertSource(map, "mooring-circles", { type: "FeatureCollection", features: circleFeatures });
-  if (!map.getLayer("mooring-circles-fill"))
+  upsertSource(map, id("mooring-circles"), { type: "FeatureCollection", features: circleFeatures });
+  if (!map.getLayer(id("mooring-circles-fill")))
     map.addLayer(
-      { id: "mooring-circles-fill", type: "fill", source: "mooring-circles", paint: { "fill-color": brand, "fill-opacity": 0.08 } },
-      "moorings-pt",
+      { id: id("mooring-circles-fill"), type: "fill", source: id("mooring-circles"), paint: { "fill-color": brand, "fill-opacity": 0.08 } },
+      id("moorings-pt"),
     );
-  if (!map.getLayer("mooring-circles-line"))
+  if (!map.getLayer(id("mooring-circles-line")))
     map.addLayer(
-      { id: "mooring-circles-line", type: "line", source: "mooring-circles", paint: { "line-color": brand, "line-opacity": 0.25, "line-width": 1 } },
-      "moorings-pt",
+      { id: id("mooring-circles-line"), type: "line", source: id("mooring-circles"), paint: { "line-color": brand, "line-opacity": 0.25, "line-width": 1 } },
+      id("moorings-pt"),
     );
   // Survey display-only layers (NOT apply/pick targets): eelgrass beds (teal lines) +
   // mooring blocks (slate markers, click-for-attributes popup wired in the map click handler).
-  upsertSource(map, "eelgrass", asFC(data.eelgrass));
-  if (!map.getLayer("eelgrass-line"))
-    map.addLayer({ id: "eelgrass-line", type: "line", source: "eelgrass", paint: { "line-color": FEATURE_STYLES.eelgrass.color, "line-width": FEATURE_STYLES.eelgrass.lineWidth } });
-  upsertSource(map, "mooring-blocks", asFC(data.mooringBlocks));
-  if (!map.getLayer("mooring-blocks-pt"))
+  upsertSource(map, id("eelgrass"), asFC(data.eelgrass));
+  if (!map.getLayer(id("eelgrass-line")))
+    map.addLayer({ id: id("eelgrass-line"), type: "line", source: id("eelgrass"), paint: { "line-color": FEATURE_STYLES.eelgrass.color, "line-width": FEATURE_STYLES.eelgrass.lineWidth } });
+  upsertSource(map, id("mooring-blocks"), asFC(data.mooringBlocks));
+  if (!map.getLayer(id("mooring-blocks-pt")))
     map.addLayer({
-      id: "mooring-blocks-pt",
+      id: id("mooring-blocks-pt"),
       type: "circle",
-      source: "mooring-blocks",
+      source: id("mooring-blocks"),
       paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" },
     });
   // The inventory: one marker per placed inventory group, labeled with its open count, green
@@ -267,12 +293,12 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   // (inventory/mapLayer.ts builds the points). The layer panel has one row per tree; a row
   // hides its tree with a filter (layerToggles.ts), because every tree shares these layers.
   if (data.inventoryGroups) {
-    upsertSource(map, "inventory-groups", asFC(data.inventoryGroups));
-    if (!map.getLayer("inventory-groups-pt"))
+    upsertSource(map, id("inventory-groups"), asFC(data.inventoryGroups));
+    if (!map.getLayer(id("inventory-groups-pt")))
       map.addLayer({
-        id: "inventory-groups-pt",
+        id: id("inventory-groups-pt"),
         type: "circle",
-        source: "inventory-groups",
+        source: id("inventory-groups"),
         paint: {
           "circle-radius": 9,
           "circle-color": ["case", [">", ["get", "open"], 0], "#16a34a", "#dc2626"],
@@ -280,11 +306,11 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
           "circle-stroke-color": "#ffffff",
         },
       });
-    if (!map.getLayer("inventory-groups-label"))
+    if (!map.getLayer(id("inventory-groups-label")))
       map.addLayer({
-        id: "inventory-groups-label",
+        id: id("inventory-groups-label"),
         type: "symbol",
-        source: "inventory-groups",
+        source: id("inventory-groups"),
         layout: {
           "text-field": ["get", "label"],
           "text-font": ["Noto Sans Regular"],
@@ -300,12 +326,12 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   // 16 (the code shows from zoom 17). A group whose units all have points hides its marker from
   // zoom 16, where its dots take over; any other group keeps its marker at every zoom.
   if (data.inventoryUnits) {
-    upsertSource(map, "inventory-units", asFC(data.inventoryUnits));
-    if (!map.getLayer("inventory-units-pt"))
+    upsertSource(map, id("inventory-units"), asFC(data.inventoryUnits));
+    if (!map.getLayer(id("inventory-units-pt")))
       map.addLayer({
-        id: "inventory-units-pt",
+        id: id("inventory-units-pt"),
         type: "circle",
-        source: "inventory-units",
+        source: id("inventory-units"),
         minzoom: 16,
         paint: {
           "circle-radius": 6,
@@ -314,11 +340,11 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
           "circle-stroke-color": "#ffffff",
         },
       });
-    if (!map.getLayer("inventory-units-label"))
+    if (!map.getLayer(id("inventory-units-label")))
       map.addLayer({
-        id: "inventory-units-label",
+        id: id("inventory-units-label"),
         type: "symbol",
-        source: "inventory-units",
+        source: id("inventory-units"),
         minzoom: 17,
         layout: {
           "text-field": ["get", "code"],
@@ -331,8 +357,12 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
         paint: { "text-color": "#334155", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
       });
   }
-  // The filters: the trees the person turned off, and the group markers' zoom rule.
-  if (data.inventoryGroups || data.inventoryUnits) applyInventoryFilters(map, hiddenInventoryRoots(data.inventoryTrees, loadLayerPrefs()));
+  // The filters: the trees the person turned off, and the group markers' zoom rule. The saved
+  // choices belong to the current town, so another town (a prefix) keeps every tree on.
+  if (data.inventoryGroups || data.inventoryUnits) {
+    const hidden = prefix ? [] : hiddenInventoryRoots(data.inventoryTrees, loadLayerPrefs());
+    applyInventoryFilters(map, hidden, prefix);
+  }
   // Raster backdrops (below the vector overlays). Added last so their beforeId targets (the
   // lowest overlay) already exist; guarded so each is added once. Depth first, then sonar
   // (which sits below depth-raster) so depth's translucent colors read over the sonar imagery.

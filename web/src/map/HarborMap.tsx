@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, type StartView } from "./startView";
-import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, townPopupHTML } from "./harborLayers";
+import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
 import { useLayerPanel } from "./useLayerPanel";
 import { useMapPin, type MapPin } from "./useMapPin";
 import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlaces";
@@ -87,6 +87,9 @@ export type HarborMapProps = {
 // The raster rule: a map that draws the depth or sonar raster also draws its switch (the layer
 // panel), the depth legend and the depth readout; a thumb has no panel, so it draws no raster.
 // MapLibre rendering is the jsdom carve-out (convention #17): tests use test/maplibreMock.ts.
+// The town's own harbor uses the prefix "" (OWN_PREFIX): `own` gives the id of one of its layers.
+const own = (name: HarborLayerName) => layerId(OWN_PREFIX, name);
+
 export function HarborMap(props: HarborMapProps) {
   const { brand, size, layers = "harbor", data, focus, admin = false, children } = props;
   const thumb = size === "thumb";
@@ -144,15 +147,15 @@ export function HarborMap(props: HarborMapProps) {
     if (!map || !ready || !interactive) return;
     const onClick = (ev: maplibregl.MapMouseEvent) => {
       const p = propsRef.current;
-      const ids = presentLayers(map, [...INVENTORY_CLICK_LAYERS, PLACE_AREA_LAYER, "moorings-pt", "mooring-blocks-pt", TOWN_FILL_LAYER]);
+      const ids = presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("mooring-blocks-pt"), TOWN_FILL_LAYER]);
       const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
       const find = (id: string) => hits.find((h) => h.layer.id === id);
-      const unit = find("inventory-units-pt");
-      const group = find("inventory-groups-pt");
+      const unit = find(own("inventory-units-pt"));
+      const group = find(own("inventory-groups-pt"));
       const area = find(PLACE_AREA_LAYER);
       const place = area ? (p.places ?? []).find((x) => x.id === area.properties?.id && isSelectable(x)) : undefined;
-      const mooring = find("moorings-pt");
-      const block = find("mooring-blocks-pt");
+      const mooring = find(own("moorings-pt"));
+      const block = find(own("mooring-blocks-pt"));
       // A town counts only on a map that draws the towns. A linked town counts only when the page
       // handles its click.
       const town = p.towns ? find(TOWN_FILL_LAYER) : undefined;
@@ -216,9 +219,9 @@ export function HarborMap(props: HarborMapProps) {
     const leave = () => {
       map.getCanvas().style.cursor = propsRef.current.onPick ? "crosshair" : "";
     };
-    for (const id of INVENTORY_CLICK_LAYERS) {
-      map.on("mouseenter", id, enter);
-      map.on("mouseleave", id, leave);
+    for (const name of INVENTORY_CLICK_LAYERS) {
+      map.on("mouseenter", own(name), enter);
+      map.on("mouseleave", own(name), leave);
     }
     const moved = () => {
       const c = map.getCenter();
@@ -246,9 +249,9 @@ export function HarborMap(props: HarborMapProps) {
       map.off("moveend", moved);
       map.off("dragstart", onDrag);
       map.off("movestart", onMoveStart);
-      for (const id of INVENTORY_CLICK_LAYERS) {
-        map.off("mouseenter", id, enter);
-        map.off("mouseleave", id, leave);
+      for (const name of INVENTORY_CLICK_LAYERS) {
+        map.off("mouseenter", own(name), enter);
+        map.off("mouseleave", own(name), leave);
       }
     };
   }, [mapRef, ready, interactive]);

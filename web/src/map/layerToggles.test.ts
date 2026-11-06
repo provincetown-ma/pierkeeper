@@ -14,7 +14,11 @@ import {
   hiddenInventoryRoots,
   inventoryLayerFilters,
   INVENTORY_GROUP_ZOOM_FILTER,
+  applyMooringStatusFilter,
+  applyInventoryFilters,
 } from "./layerToggles";
+import { FakeMap } from "../test/maplibreMock";
+import { layerId } from "./layerIds";
 import { HIDDEN_MOORING_STATUSES } from "./featureStyles";
 import type { MapData } from "./useMapData";
 
@@ -131,6 +135,25 @@ describe("mooringStatusFilter", () => {
   it("governs the dot, label, and swing-circle mooring layers", () => {
     expect([...MOORING_FILTER_LAYERS]).toEqual(["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"]);
   });
+
+  it("filters the layers of one prefix only (another town on the root map)", () => {
+    const m = new FakeMap({});
+    for (const p of ["", "t:glou:"]) for (const n of MOORING_FILTER_LAYERS) m.addLayer({ id: layerId(p, n) });
+    applyMooringStatusFilter(m as unknown as maplibregl.Map, false, "t:glou:");
+    expect([...m.filters.keys()].sort()).toEqual(MOORING_FILTER_LAYERS.map((n) => layerId("t:glou:", n)).sort());
+    applyMooringStatusFilter(m as unknown as maplibregl.Map, false);
+    expect(m.filters.get("moorings-pt")).toEqual(mooringStatusFilter(false));
+  });
+});
+
+describe("inventory filters with a prefix", () => {
+  it("sets the filters on the layers of that prefix only", () => {
+    const m = new FakeMap({});
+    for (const p of ["", "t:glou:"]) for (const n of ["inventory-groups-pt", "inventory-units-pt"] as const) m.addLayer({ id: layerId(p, n) });
+    applyInventoryFilters(m as unknown as maplibregl.Map, ["racks"], "t:glou:");
+    expect([...m.filters.keys()].sort()).toEqual(["t:glou:inventory-groups-pt", "t:glou:inventory-units-pt"]);
+    expect(m.filters.get("t:glou:inventory-units-pt")).toEqual(inventoryLayerFilters(["racks"])["inventory-units-pt"]);
+  });
 });
 
 describe("one row per inventory tree", () => {
@@ -215,8 +238,8 @@ describe("rows added after the map loads", () => {
     expect(labels(controls[0])).toEqual(["Harbor", "Moorings", "Kayak racks", "Dinghy dock", "Eelgrass"]);
     expect(box(controls[0], "Kayak racks").checked).toBe(true);
     expect(box(controls[0], "Dinghy dock").checked).toBe(true);
-    expect(lastFilter(setFilter, "inventory-units-pt")).toBeNull();
-    expect(lastFilter(setFilter, "inventory-groups-pt")).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
+    expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toBeNull();
+    expect(lastFilter(setFilter, layerId("", "inventory-groups-pt"))).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
     expect(map.addControl).toHaveBeenCalledTimes(1);
   });
 
@@ -227,8 +250,8 @@ describe("rows added after the map loads", () => {
     cb.checked = false;
     cb.dispatchEvent(new Event("change"));
     const tree = ["!", ["in", ["get", "rootId"], ["literal", ["dock"]]]];
-    expect(lastFilter(setFilter, "inventory-units-pt")).toEqual(tree);
-    expect(lastFilter(setFilter, "inventory-groups-pt")).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
+    expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toEqual(tree);
+    expect(lastFilter(setFilter, layerId("", "inventory-groups-pt"))).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
     expect(JSON.parse(localStorage.getItem("harbor.mapLayerVisibility:provincetown")!)).toEqual({ "inventory:dock": false });
   });
 
@@ -238,7 +261,7 @@ describe("rows added after the map loads", () => {
     addLayerToggles(map, { data: { ...data(1), inventoryTrees: trees }, admin: true });
     expect(box(controls[0], "Kayak racks").checked).toBe(false);
     expect(box(controls[0], "Dinghy dock").checked).toBe(true);
-    expect(lastFilter(setFilter, "inventory-units-pt")).toEqual(["!", ["in", ["get", "rootId"], ["literal", ["racks"]]]]);
+    expect(lastFilter(setFilter, layerId("", "inventory-units-pt"))).toEqual(["!", ["in", ["get", "rootId"], ["literal", ["racks"]]]]);
   });
 
   it("mounts the panel only once it has a row, and a tree row starts on for the public", () => {

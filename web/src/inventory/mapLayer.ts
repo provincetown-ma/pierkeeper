@@ -1,5 +1,6 @@
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
 import { childrenOf, unitOpen, unitTitle } from "./tree";
+import type { MapData } from "../map/useMapData";
 
 // unitPoint returns a unit's own map point ([lng, lat]): its geom when that is a GeoJSON Point.
 // A unit without its own point gives null.
@@ -60,16 +61,23 @@ export function groupMarkerAt(g: InventoryNode, nodes: InventoryNode[]): [number
   return pointedUnit ? mp : null;
 }
 
+// rootSlugs maps the id of each root node in the list to its slug.
+function rootSlugs(nodes: InventoryNode[]): Map<string, string> {
+  return new Map(nodes.filter((n) => n.id === n.rootId).map((n) => [n.id, n.slug]));
+}
+
 // inventoryGroupFeatures builds the harbor map's inventory layer: one point per group that
 // has its own marker (see groupMarkerAt), labeled "Washington Ave · 11 open". When two permit
 // types sell from the same group, the label names each type: "Town Beach · Kayak rack 3 open ·
 // Dinghy 2 open". Each point carries the group's id, the permit types that sell it (`typeIds`),
 // `pointed` (all its units have their own point, so the marker hides close up where the unit
-// dots show), and `rootId` (its tree, which the layer panel turns on and off).
+// dots show), `rootId` (its tree, which the layer panel turns on and off) and `treeSlug` (the
+// slug of its tree's root node; the root map opens that tree's page).
 export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  const byNode = new Map<string, { node: InventoryNode; at: [number, number]; counts: { type: string; open: number }[]; typeIds: string[]; pointed: boolean }>();
+  const byNode = new Map<string, { node: InventoryNode; at: [number, number]; counts: { type: string; open: number }[]; typeIds: string[]; pointed: boolean; treeSlug: string }>();
   for (const t of list) {
     const pointedIds = pointedNodes(t.nodes);
+    const slugs = rootSlugs(t.nodes);
     const unitParents = new Set(t.nodes.filter((n) => n.kind === "unit" && unitPoint(n) !== null).map((n) => n.parentId));
     for (const g of t.nodes) {
       if (g.kind !== "group") continue;
@@ -77,7 +85,7 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
       if (!g.geom && !unitParents.has(g.id)) continue;
       const at = groupMarkerAt(g, t.nodes);
       if (!at) continue;
-      const entry = byNode.get(g.id) ?? { node: g, at, counts: [], typeIds: [], pointed: true };
+      const entry = byNode.get(g.id) ?? { node: g, at, counts: [], typeIds: [], pointed: true, treeSlug: slugs.get(g.rootId) ?? "" };
       entry.counts.push({ type: t.permitTypeName, open: g.openCount });
       entry.typeIds.push(t.permitTypeId);
       entry.pointed = entry.pointed && pointedIds.has(g.id);
@@ -85,7 +93,7 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
     }
   }
   const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
-  for (const { node, at, counts, typeIds, pointed } of byNode.values()) {
+  for (const { node, at, counts, typeIds, pointed, treeSlug } of byNode.values()) {
     const open = counts.reduce((s, c) => s + c.open, 0);
     const label =
       counts.length === 1
@@ -94,7 +102,7 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
     features.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: at },
-      properties: { id: node.id, label, open, typeIds: typeIdsProp(typeIds), pointed, rootId: node.rootId },
+      properties: { id: node.id, label, open, typeIds: typeIdsProp(typeIds), pointed, rootId: node.rootId, treeSlug },
     });
   }
   return { type: "FeatureCollection", features };
@@ -102,25 +110,27 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
 
 // inventoryUnitFeatures builds the unit dots: one point per active unit that has its own point,
 // with its title (the code, else the name), "open" or "taken", and the permit types that sell
-// it, and its tree (`rootId`). The same unit sold by two types gives one dot. Never a holder: the map is public.
+// it, and its tree (`rootId`, and `treeSlug`, the slug of the tree's root node). The same unit
+// sold by two types gives one dot. Never a holder: the map is public.
 export function inventoryUnitFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  const byUnit = new Map<string, { unit: InventoryNode; at: [number, number]; typeIds: string[] }>();
+  const byUnit = new Map<string, { unit: InventoryNode; at: [number, number]; typeIds: string[]; treeSlug: string }>();
   for (const t of list) {
+    const slugs = rootSlugs(t.nodes);
     for (const n of t.nodes) {
       if (n.kind !== "unit" || !n.active) continue;
       const at = unitPoint(n);
       if (!at) continue;
-      const entry = byUnit.get(n.id) ?? { unit: n, at, typeIds: [] };
+      const entry = byUnit.get(n.id) ?? { unit: n, at, typeIds: [], treeSlug: slugs.get(n.rootId) ?? "" };
       entry.typeIds.push(t.permitTypeId);
       byUnit.set(n.id, entry);
     }
   }
   return {
     type: "FeatureCollection",
-    features: [...byUnit.values()].map(({ unit, at, typeIds }) => ({
+    features: [...byUnit.values()].map(({ unit, at, typeIds, treeSlug }) => ({
       type: "Feature",
       geometry: { type: "Point", coordinates: at },
-      properties: { id: unit.id, code: unitTitle(unit), status: unitOpen(unit) ? "open" : "taken", typeIds: typeIdsProp(typeIds), rootId: unit.rootId },
+      properties: { id: unit.id, code: unitTitle(unit), status: unitOpen(unit) ? "open" : "taken", typeIds: typeIdsProp(typeIds), rootId: unit.rootId, treeSlug },
     })),
   };
 }
@@ -141,4 +151,12 @@ export function inventoryTrees(list: AvailableInventory[]): InventoryTree[] {
     }
   }
   return [...out.values()];
+}
+
+// withInventory adds the inventory layers of GET /inventory/available to a town's GET /map data,
+// the way the harbor page draws them. The root map uses it for the other towns. With no inventory
+// it gives the data back unchanged.
+export function withInventory(data: MapData, list: AvailableInventory[] | null | undefined): MapData {
+  if (!list || list.length === 0) return data;
+  return { ...data, inventoryGroups: inventoryGroupFeatures(list), inventoryUnits: inventoryUnitFeatures(list), inventoryTrees: inventoryTrees(list) };
 }

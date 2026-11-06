@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { inventoryGroupFeatures, inventoryTrees, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitPoint } from "./mapLayer";
+import { inventoryGroupFeatures, inventoryTrees, inventoryUnitFeatures, parseTypeIds, pointedNodes, unitPoint, withInventory } from "./mapLayer";
+import type { MapData } from "../map/useMapData";
 import { unitTitle } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
@@ -88,7 +89,7 @@ describe("inventory map layer", () => {
 
   it("makes one dot per active unit with its own point, titled by its code", () => {
     const nodes = [
-      node({ id: "beach" }),
+      node({ id: "beach", slug: "town-beach" }),
       node({ id: "u1", parentId: "beach", kind: "unit", name: "Slot 1", code: "097", status: "open", geom: { type: "Point", coordinates: [-70.1, 42] } }),
       node({ id: "u2", parentId: "beach", kind: "unit", name: "Slot 2", code: "", status: "taken", geom: { type: "Point", coordinates: [-70.2, 42] } }),
       node({ id: "u3", parentId: "beach", kind: "unit", name: "Slot 3", status: "open" }), // no point
@@ -97,8 +98,8 @@ describe("inventory map layer", () => {
     ];
     const fc = inventoryUnitFeatures([type("Kayak", nodes), type("Dinghy", nodes.slice(0, 2))]);
     expect(fc.features.map((f) => f.properties)).toEqual([
-      { id: "u1", code: "097", status: "open", typeIds: "Kayak,Dinghy", rootId: "beach" },
-      { id: "u2", code: "Slot 2", status: "taken", typeIds: "Kayak", rootId: "beach" },
+      { id: "u1", code: "097", status: "open", typeIds: "Kayak,Dinghy", rootId: "beach", treeSlug: "town-beach" },
+      { id: "u2", code: "Slot 2", status: "taken", typeIds: "Kayak", rootId: "beach", treeSlug: "town-beach" },
     ]);
     expect(fc.features[0].geometry.coordinates).toEqual([-70.1, 42]);
   });
@@ -147,5 +148,38 @@ describe("inventory map layer", () => {
     expect(fc.features.find((f) => f.properties?.id === "r7")?.properties?.pointed).toBe(false);
     expect(fc.features.find((f) => f.properties?.id === "r0")?.properties?.pointed).toBe(true);
     expect(inventoryUnitFeatures([type("Kayak rack", nodes)]).features).toHaveLength(4999);
+  });
+
+  // The root map opens the page of a tree from a click on another town's dot: each feature
+  // carries the slug of its tree's root node.
+  const tree = [
+    node({ id: "beach", name: "Kayak racks", slug: "kayak-racks" }),
+    node({ id: "wash", parentId: "beach", name: "Washington Ave", slug: "washington-ave", geom: pt(-70.2, 42.1), markerPoint: [-70.2, 42.1], openCount: 1 }),
+    node({ id: "u1", parentId: "wash", kind: "unit", code: "A1", geom: pt(-70.2, 42.1) }),
+  ];
+
+  it("gives each group marker and unit dot the slug of its tree", () => {
+    const groups = inventoryGroupFeatures([type("Kayak rack", tree)]);
+    expect(groups.features.map((f) => f.properties?.treeSlug)).toEqual(["kayak-racks"]);
+    const units = inventoryUnitFeatures([type("Kayak rack", tree)]);
+    expect(units.features.map((f) => f.properties?.treeSlug)).toEqual(["kayak-racks"]);
+  });
+
+  it("gives an empty tree slug when the root is not in the list", () => {
+    const noRoot = tree.filter((n) => n.id !== "beach");
+    expect(inventoryGroupFeatures([type("Kayak rack", noRoot)]).features[0].properties?.treeSlug).toBe("");
+    expect(inventoryUnitFeatures([type("Kayak rack", noRoot)]).features[0].properties?.treeSlug).toBe("");
+  });
+
+  it("withInventory adds the inventory layers to the map data, and keeps the data without inventory", () => {
+    const data = { settings: { defaultZoom: 12, defaultReservedRadiusM: 15, ownershipVisibility: "occupancy_only" }, restrictedAreas: {}, mooringFields: {}, moorings: {} } as MapData;
+    expect(withInventory(data, [])).toBe(data);
+    expect(withInventory(data, null)).toBe(data);
+    expect(withInventory(data, undefined)).toBe(data);
+    const list = [type("Kayak rack", tree)];
+    const out = withInventory(data, list);
+    expect(out).toEqual({ ...data, inventoryGroups: inventoryGroupFeatures(list), inventoryUnits: inventoryUnitFeatures(list), inventoryTrees: inventoryTrees(list) });
+    expect(out.inventoryTrees).toEqual([{ rootId: "beach", name: "Kayak racks" }]);
+    expect(data).not.toHaveProperty("inventoryGroups");
   });
 });
