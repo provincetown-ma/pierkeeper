@@ -13,6 +13,7 @@ import (
 	"embed"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -20,6 +21,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
 // FileName is the name of the embedded data file.
@@ -120,11 +123,64 @@ type Result struct {
 	SHA256  string // the SHA-256 of the file
 }
 
-// Sync imports a data file. Task 4 adds the database part.
+// batchSize is the number of towns in one upsert statement (about 1 MB of GeoJSON).
+const batchSize = 200
+
+// Sync imports a data file into the towns table, in one transaction. When the file's
+// SHA-256 equals the last import (towns_import), it changes nothing. Otherwise it upserts
+// every town by geoid (name, state, geom, display_geom) and stores the new hash. It never
+// changes a website and never deletes a town.
 func Sync(ctx context.Context, db Beginner, fsys fs.FS, name string) (Result, error) {
 	f, err := Read(fsys, name)
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Towns: len(f.Towns), SHA256: f.SHA256}, nil
+	res := Result{Towns: len(f.Towns), SHA256: f.SHA256}
+	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		q := gen.New(tx)
+		last, err := q.GetTownsImportHash(ctx)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("read the last import: %w", err)
+		}
+		if last == f.SHA256 {
+			return nil
+		}
+		for start := 0; start < len(f.Towns); start += batchSize {
+			batch := f.Towns[start:min(start+batchSize, len(f.Towns))]
+			p := gen.UpsertTownsParams{
+				Geoids: make([]string, 0, len(batch)),
+				Names:  make([]string, 0, len(batch)),
+				States: make([]string, 0, len(batch)),
+				Geoms:  make([]string, 0, len(batch)),
+			}
+			for _, t := range batch {
+				p.Geoids = append(p.Geoids, t.Geoid)
+				p.Names = append(p.Names, t.Name)
+				p.States = append(p.States, t.State)
+				p.Geoms = append(p.Geoms, string(t.Geometry))
+			}
+			if err := q.UpsertTowns(ctx, p); err != nil {
+				return fmt.Errorf("upsert towns %d to %d: %w", start+1, start+len(batch), err)
+			}
+		}
+		res.Changed = true
+		return q.SetTownsImportHash(ctx, gen.SetTownsImportHashParams{
+			Sha256:    f.SHA256,
+			TownCount: int32(len(f.Towns)), // #nosec G115 -- Read refuses more than maxTowns (10000) towns
+		})
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("towns: import %s: %w", name, err)
+	}
+	return res, nil
+}
+
+// SyncURL connects to databaseURL (the owner, as /migrate does) and imports the embedded file.
+func SyncURL(ctx context.Context, databaseURL string) (Result, error) {
+	conn, err := pgx.Connect(ctx, databaseURL)
+	if err != nil {
+		return Result{}, fmt.Errorf("towns: connect: %w", err)
+	}
+	defer conn.Close(ctx)
+	return Sync(ctx, conn, Data, FileName)
 }

@@ -1,0 +1,31 @@
+-- The New England towns (internal/towns): platform data, no row-level security. Run on the
+-- plain pool (store.Queries) or in the import transaction. Geometry never crosses the sqlc
+-- boundary as a Go type: writes take GeoJSON text, reads give GeoJSON text.
+
+-- name: GetTownsImportHash :one
+SELECT sha256 FROM towns_import WHERE id;
+
+-- name: SetTownsImportHash :exec
+INSERT INTO towns_import (id, sha256, town_count, imported_at)
+VALUES (true, sqlc.arg(sha256), sqlc.arg(town_count), now())
+ON CONFLICT (id) DO UPDATE SET
+  sha256 = EXCLUDED.sha256, town_count = EXCLUDED.town_count, imported_at = now();
+
+-- name: UpsertTowns :exec
+-- One batch of the import. The four arrays have one entry per town, in the same order.
+-- sqlc does not know unnest() with several arrays, so the subquery zips four unnest() calls.
+-- The upsert never changes website.
+INSERT INTO towns (geoid, name, state, geom, display_geom)
+SELECT u.geoid, u.name, u.state, g.geom, ST_Multi(ST_SimplifyPreserveTopology(g.geom, 0.001))
+FROM (
+  SELECT unnest(sqlc.arg(geoids)::text[]) AS geoid,
+         unnest(sqlc.arg(names)::text[]) AS name,
+         unnest(sqlc.arg(states)::text[]) AS state,
+         unnest(sqlc.arg(geoms)::text[]) AS geom_json
+) AS u
+CROSS JOIN LATERAL (
+  SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326)), 3)) AS geom
+) AS g
+ON CONFLICT (geoid) DO UPDATE SET
+  name = EXCLUDED.name, state = EXCLUDED.state, geom = EXCLUDED.geom,
+  display_geom = EXCLUDED.display_geom, updated_at = now();
