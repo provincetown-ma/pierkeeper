@@ -35,4 +35,89 @@ describe("Municipality", () => {
     expect(link).toHaveAttribute("href", "/ptown");
     expect(screen.queryByRole("heading", { name: "Domains" })).not.toBeInTheDocument();
   });
+
+  const ptown = { geoid: "2500155500", name: "Provincetown", state: "MA" };
+
+  it("links the municipality to its town, saves the town's website and removes the link", async () => {
+    let current: Record<string, unknown> = { ...detail };
+    const bodies: unknown[] = [];
+    let searched = "";
+    server.use(
+      http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(current)),
+      http.get("*/api/v1/admin/towns", ({ request }) => {
+        searched = new URL(request.url).searchParams.get("q") ?? "";
+        return HttpResponse.json([
+          ptown,
+          { geoid: "2500170605", name: "Truro", state: "MA", municipalitySlug: "truro" },
+        ]);
+      }),
+      http.put("*/api/v1/admin/tenants/m1/town", async ({ request }) => {
+        const body = (await request.json()) as { townGeoid: string | null; website?: string };
+        bodies.push(body);
+        current = body.townGeoid
+          ? { ...detail, town: { ...ptown, website: body.website || null, municipalitySlug: "ptown" } }
+          : { ...detail };
+        return HttpResponse.json(current);
+      }),
+    );
+
+    const { user } = renderWithProviders(<Municipality />, {
+      route: "/admin/municipalities/ptown",
+      path: "/admin/municipalities/:slug",
+      apex: true,
+    });
+
+    expect(await screen.findByText("No town is linked.")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Town name"), "provincetown");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Truro, MA")).toBeInTheDocument();
+    expect(searched).toBe("provincetown");
+    // Another municipality uses Truro: no link button for it.
+    expect(screen.getByText("Used by /truro")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Link Truro, MA" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Link Provincetown, MA" }));
+    expect(await screen.findByText("Provincetown, MA", { selector: "strong" })).toBeInTheDocument();
+    expect(bodies[0]).toEqual({ townGeoid: "2500155500" });
+
+    await user.type(screen.getByLabelText("Town website"), "https://www.provincetown-ma.gov");
+    await user.click(screen.getByRole("button", { name: "Save website" }));
+    expect(await screen.findByRole("button", { name: "Saved ✓" })).toBeInTheDocument();
+    expect(bodies[1]).toEqual({ townGeoid: "2500155500", website: "https://www.provincetown-ma.gov" });
+
+    await user.click(screen.getByRole("button", { name: "Remove the link" }));
+    expect(await screen.findByText("No town is linked.")).toBeInTheDocument();
+    expect(bodies[2]).toEqual({ townGeoid: null });
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("shows the server's reason under the website field, and asks for 2 letters before a search", async () => {
+    server.use(
+      http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
+        HttpResponse.json({ ...detail, town: { ...ptown, municipalitySlug: "ptown" } }),
+      ),
+      http.put("*/api/v1/admin/tenants/m1/town", () =>
+        HttpResponse.json(
+          { message: "Enter the full address of the website, for example https://www.provincetown-ma.gov.", field: "website" },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    const { user } = renderWithProviders(<Municipality />, {
+      route: "/admin/municipalities/ptown",
+      path: "/admin/municipalities/:slug",
+      apex: true,
+    });
+
+    await user.type(await screen.findByLabelText("Town name"), "p");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(await screen.findByText("Type at least 2 letters of the town's name.")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Town website"), "provincetown");
+    await user.click(screen.getByRole("button", { name: "Save website" }));
+    expect(
+      await screen.findByText("Enter the full address of the website, for example https://www.provincetown-ma.gov."),
+    ).toBeInTheDocument();
+  });
 });

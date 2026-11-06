@@ -11,6 +11,7 @@ import { useFormErrors } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
+import { MunicipalityTown } from "./MunicipalityTown";
 
 type Detail = components["schemas"]["MunicipalityDetail"];
 
@@ -159,6 +160,9 @@ export default function Municipality() {
           </div>
           <Button type="submit">Save branding</Button>
         </form>
+
+        {/* Town on the map (the Census town this municipality is) */}
+        <MunicipalityTown key={m.town?.geoid ?? "none"} m={m} onSaved={setM} />
 
         {/* Location */}
         <div className="rounded-xl border bg-white p-5 space-y-3">
