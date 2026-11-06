@@ -78,9 +78,9 @@ func handler(sub fs.FS, banner string) http.Handler {
 		}
 		// SPA fallback: serve index.html for client-side routes. The head is rewritten for this
 		// request. tenancy.Middleware already resolved the town from the first path segment and
-		// stripped it, so r.URL.Path is the page path and the base is origin + "/<slug>".
+		// stripped it, so r.URL.Path is the page path. It also stored the base, origin + "/<slug>".
 		tenant, _ := tenancy.FromContext(r.Context())
-		base := pageBase(r, tenant)
+		base := tenancy.BaseFromContext(r.Context())
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(renderHead(index, base, r.URL.Path, tenant, banner)) // #nosec G705 -- renderHead HTML-escapes the base and the path (TestRenderHeadEscapesPathInOgURL)
 	})
@@ -257,23 +257,3 @@ func injectBanner(out []byte, banner string) []byte {
 
 // bodyOpenRe finds the opening <body> tag (with or without attributes).
 var bodyOpenRe = regexp.MustCompile(`(?i)<body[^>]*>`)
-
-// pageBase is the public base of this request's app: the origin, plus "/<slug>" in a town.
-// Link previews and the og:image URL are built from it.
-func pageBase(r *http.Request, tenant *tenancy.Tenant) string {
-	base := requestOrigin(r)
-	if tenant != nil {
-		base += "/" + tenant.Slug
-	}
-	return base
-}
-
-// requestOrigin reconstructs the public origin (scheme://host); Railway terminates TLS
-// and forwards X-Forwarded-Proto.
-func requestOrigin(r *http.Request) string {
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
-}

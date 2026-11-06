@@ -5,7 +5,8 @@ import (
 	"net/http"
 )
 
-// Middleware resolves the tenant once and stores it in context. It never rejects a page
+// Middleware resolves the tenant once and stores it in context, with the request's host and
+// base URL (BaseFromContext). It never rejects a page
 // request; downstream RequireTenant guards tenant-only routes. It writes one refusal itself:
 // an API call under an unknown town, `/<unknown>/api/...` (ErrNoSuchMunicipality), gets 404
 // JSON, so the API never falls through to the SPA's HTML. tenancy cannot import api (an
@@ -24,7 +25,9 @@ func Middleware(r Resolver) func(http.Handler) http.Handler {
 				http.Error(w, "tenant resolution failed", http.StatusBadGateway)
 				return
 			}
-			next.ServeHTTP(w, req.WithContext(WithTenant(req.Context(), t)))
+			// The request base carries the slug of the town, so it is computed after the resolve.
+			ctx := WithRequest(WithTenant(req.Context(), t), req.Host, requestBase(req, t))
+			next.ServeHTTP(w, req.WithContext(ctx))
 		})
 	}
 }

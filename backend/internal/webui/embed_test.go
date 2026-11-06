@@ -171,29 +171,14 @@ func TestHandlerServesTheTownOgImage(t *testing.T) {
 	}
 }
 
-func TestPageBase(t *testing.T) {
-	https := httptest.NewRequest("GET", "/apply", nil)
-	https.Host = "harbormaster.boats"
-	https.Header.Set("X-Forwarded-Proto", "https")
-	if got := pageBase(https, &tenancy.Tenant{Slug: "provincetown"}); got != "https://harbormaster.boats/provincetown" {
-		t.Fatalf("town base: %q", got)
-	}
-	if got := pageBase(https, nil); got != "https://harbormaster.boats" {
-		t.Fatalf("no-town base: %q", got)
-	}
-	plain := httptest.NewRequest("GET", "/", nil)
-	plain.Host = "localhost:8080"
-	if got := pageBase(plain, nil); got != "http://localhost:8080" {
-		t.Fatalf("plain http base: %q", got)
-	}
-}
-
 func TestHandlerHeadUsesTheTownBase(t *testing.T) {
 	h := handler(fstest.MapFS{"index.html": {Data: []byte(sampleIndex)}}, "")
 	req := httptest.NewRequest("GET", "/apply", nil)
 	req.Host = "harbormaster.boats"
 	req.Header.Set("X-Forwarded-Proto", "https")
-	req = req.WithContext(tenancy.WithTenant(req.Context(), &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}))
+	// tenancy.Middleware stores the base. This test gives the handler the same context.
+	ctx := tenancy.WithTenant(req.Context(), &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"})
+	req = req.WithContext(tenancy.WithRequest(ctx, req.Host, "https://harbormaster.boats/provincetown"))
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	body := rec.Body.String()
@@ -205,5 +190,16 @@ func TestHandlerHeadUsesTheTownBase(t *testing.T) {
 	}
 	if !strings.Contains(body, "Apply for a permit · Provincetown") {
 		t.Fatalf("title missing: %s", body)
+	}
+}
+
+func TestHandlerHeadUsesTheRootBase(t *testing.T) {
+	h := handler(fstest.MapFS{"index.html": {Data: []byte(sampleIndex)}}, "")
+	req := httptest.NewRequest("GET", "/login", nil)
+	req = req.WithContext(tenancy.WithRequest(req.Context(), "localhost:8080", "http://localhost:8080"))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if !strings.Contains(rec.Body.String(), `content="http://localhost:8080/login"`) {
+		t.Fatalf("og:url not under the root base: %s", rec.Body.String())
 	}
 }

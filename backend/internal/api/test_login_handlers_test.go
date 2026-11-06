@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"github.com/alexedwards/scs/v2"
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/config"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/google/uuid"
 )
 
@@ -26,10 +28,18 @@ func gateServer() *Server {
 	return s
 }
 
+// rootResolver resolves no town, so tenancy.Middleware only stores the host and the base.
+type rootResolver struct{}
+
+func (rootResolver) Resolve(context.Context, *http.Request) (*tenancy.Tenant, error) { return nil, nil }
+
+// rootRequest runs next as a request at the root, with the host and base in its context.
+func rootRequest(next http.Handler) http.Handler { return tenancy.Middleware(rootResolver{})(next) }
+
 // These HTTP tests use an in-memory session store and no application or database.
 func TestTestLoginReviewerGateHTTP(t *testing.T) {
 	s := gateServer()
-	handler := s.sessions.LoadAndSave(BaseMiddleware(auth.CSRF(s.sessions)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := s.sessions.LoadAndSave(rootRequest(auth.CSRF(s.sessions)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		switch r.URL.Path {
 		case "/csrf":
@@ -148,7 +158,7 @@ func TestTestLoginSessionRevocation(t *testing.T) {
 
 func TestTestLoginUnlockRateAndHost(t *testing.T) {
 	s := gateServer()
-	h := s.sessions.LoadAndSave(BaseMiddleware(s.limitTestLoginUnlock(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))))
+	h := s.sessions.LoadAndSave(rootRequest(s.limitTestLoginUnlock(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))))
 	for i := range 6 {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("POST", "https://harbor.app/unlock", nil))
