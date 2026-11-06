@@ -9,6 +9,7 @@ vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplib
 
 import { HarborMap } from "./HarborMap";
 import { layerId } from "./harborLayers";
+import { mooringStatusFilter } from "./layerToggles";
 import { DepthReadout } from "./DepthOverlays";
 import { mapMock, FakeAttributionControl, FakeNavigationControl } from "../test/maplibreMock";
 
@@ -370,7 +371,7 @@ describe("HarborMap towns (the map of the region)", () => {
     const opened: unknown[] = [];
     render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} onTownClick={(t) => opened.push(t)} />);
     click(linkedHit);
-    expect(opened).toEqual([{ slug: "provincetown", name: "Provincetown" }]);
+    expect(opened).toEqual([{ slug: "provincetown", name: "Provincetown", path: "/" }]);
     expect(mapMock.popups).toHaveLength(0);
   });
 
@@ -410,6 +411,129 @@ describe("HarborMap towns (the map of the region)", () => {
     expect(map.getCanvas().style.cursor).toBe("");
     fire("mousemove", { features: [{ properties: towns.features[0].properties }] });
     fire("mouseleave", {});
+    expect(map.getCanvas().style.cursor).toBe("");
+  });
+});
+
+describe("HarborMap others (other towns' harbors on the root map)", () => {
+  const start = { center: [-70.66, 42.61] as [number, number], zoom: 12 };
+  const glou: MapData = {
+    ...withSurvey({ hasSonarSurvey: true }),
+    approvedWaters: { type: "Polygon", coordinates: [[[-70.6, 42.6], [-70.7, 42.6], [-70.7, 42.7], [-70.6, 42.6]]] } as MapData["approvedWaters"],
+    moorings: {
+      type: "FeatureCollection",
+      features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.66, 42.61] }, properties: { id: "m-7", label: "G-7", status: "available" } }],
+    } as MapData["moorings"],
+    inventoryGroups: { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.65, 42.6] }, properties: { id: "g1", rootId: "racks", treeSlug: "kayak-racks", open: 1 } }] },
+    inventoryTrees: [{ rootId: "racks", name: "Kayak racks" }],
+  };
+  const others = [{ slug: "glou", brand: "#b91c1c", data: glou }];
+  const click = (hits: unknown[]) => {
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => hits) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.66, lat: 42.61 } }));
+  };
+
+  it("draws another town with its prefix, vector layers only", () => {
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} others={others} />);
+    const map = mapMock.last();
+    expect(map.getLayer("t:glou:moorings-pt")).toBeTruthy();
+    expect(map.getLayer("t:glou:inventory-groups-pt")).toBeTruthy();
+    expect((map.getSource("t:glou:moorings")?.data as GeoJSON.FeatureCollection).features[0].properties?.id).toBe("m-7");
+    expect([...map.layers.keys()].filter((id) => /raster/.test(id))).toEqual([]);
+    expect([...map.sources.keys()].filter((id) => /tiles/.test(id))).toEqual([]);
+  });
+
+  it("adds no layer panel row for another town", () => {
+    const { unmount } = render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    const alone = layerPanel()!.querySelectorAll('input[type="checkbox"]').length;
+    unmount();
+    mapMock.reset();
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" others={others} />);
+    expect(mapMock.last().getLayer("t:glou:inventory-groups-pt")).toBeTruthy();
+    expect(layerPanel()!.querySelectorAll('input[type="checkbox"]').length).toBe(alone);
+    expect(layerPanel()!.textContent).not.toContain("Kayak racks");
+  });
+
+  it("removes a town that leaves the list, and keeps the others", () => {
+    const ptown = { slug: "ptown", brand: "#0369a1", data: glou };
+    const { rerender } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} others={[...others, ptown]} />);
+    const map = mapMock.last();
+    expect(map.getLayer("t:glou:moorings-pt")).toBeTruthy();
+    rerender(<HarborMap size="full" layers="none" brand="#0f172a" start={start} others={[ptown]} />);
+    expect([...map.layers.keys(), ...map.sources.keys()].filter((id) => id.startsWith("t:glou:"))).toEqual([]);
+    expect(map.getLayer("t:ptown:moorings-pt")).toBeTruthy();
+  });
+
+  it("hides the expired and derelict moorings of another town (the public filter)", () => {
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} others={others} />);
+    const map = mapMock.last();
+    expect(map.filters.get("t:glou:moorings-pt")).toEqual(mooringStatusFilter(false));
+    expect(map.filters.get("t:glou:mooring-circles-fill")).toEqual(mooringStatusFilter(false));
+  });
+
+  it("routes a click on another town's mooring, inventory or approved water through onTownClick", () => {
+    const opened: unknown[] = [];
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} others={others} onTownClick={(t) => opened.push(t)} />);
+    click([{ layer: { id: "t:glou:moorings-pt" }, properties: { id: "m-7" } }, { layer: { id: "t:glou:approved-fill" }, properties: {} }]);
+    click([{ layer: { id: "t:glou:inventory-groups-pt" }, properties: { id: "g1", treeSlug: "kayak-racks" } }]);
+    click([{ layer: { id: "t:glou:approved-fill" }, properties: {} }]);
+    expect(opened).toEqual([
+      { slug: "glou", name: "", path: "/?mooring=m-7" },
+      { slug: "glou", name: "", path: "/inventory/kayak-racks" },
+      { slug: "glou", name: "", path: "/?lng=-70.660000&lat=42.610000" },
+    ]);
+    // Another town's mooring opens that town; it shows no card here.
+    expect(mapMock.popups).toHaveLength(0);
+  });
+
+  it("asks MapLibre for the click layers of each drawn town", () => {
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} others={others} onTownClick={() => {}} />);
+    const map = mapMock.last();
+    let asked: string[] = [];
+    map.queryRenderedFeatures = ((_p: unknown, o: { layers: string[] }) => {
+      asked = o.layers;
+      return [];
+    }) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.66, lat: 42.61 } }));
+    expect(asked).toEqual(expect.arrayContaining(["t:glou:moorings-pt", "t:glou:inventory-groups-pt", "t:glou:approved-fill"]));
+    // The units layer is not drawn (no unit dots), so it is not asked.
+    expect(asked).not.toContain("t:glou:inventory-units-pt");
+  });
+
+  it("a click on another town's harbor line (no destination) falls through to the town", () => {
+    const towns: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.66, 42.61] }, properties: { slug: "glou", name: "Gloucester" } }],
+    };
+    const opened: unknown[] = [];
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} others={others} onTownClick={(t) => opened.push(t)} />);
+    click([{ layer: { id: "t:glou:harbor-line" }, properties: {} }, { layer: { id: "towns-fill" }, properties: towns.features[0].properties }]);
+    expect(opened).toEqual([{ slug: "glou", name: "Gloucester", path: "/" }]);
+  });
+
+  it("without onTownClick, another town's mooring takes no click", () => {
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} others={others} />);
+    click([{ layer: { id: "t:glou:moorings-pt" }, properties: { id: "m-7" } }]);
+    expect(mapMock.popups).toHaveLength(0);
+  });
+
+  it("shows the pointer over another town's harbor inside a town that does not use HarborMaster", () => {
+    const towns: GeoJSON.FeatureCollection = {
+      type: "FeatureCollection",
+      features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.62, 42.65] }, properties: { name: "Rockport", state: "MA" } }],
+    };
+    render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} others={others} onTownClick={() => {}} />);
+    const map = mapMock.last();
+    const move = (hits: unknown[]) => {
+      map.queryRenderedFeatures = (() => hits) as never;
+      for (const h of map.handlers.filter((x) => x.event === "mousemove" && x.layer === "towns-fill")) {
+        act(() => h.fn({ point: { x: 1, y: 1 }, features: [{ properties: towns.features[0].properties }] }));
+      }
+    };
+    move([{ layer: { id: "t:glou:moorings-pt" }, properties: { id: "m-7" } }]);
+    expect(map.getCanvas().style.cursor).toBe("pointer");
+    move([]);
     expect(map.getCanvas().style.cursor).toBe("");
   });
 });

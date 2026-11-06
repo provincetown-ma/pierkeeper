@@ -20,7 +20,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `data` (from `useMapData()`; the map waits for it), `focus`, `openMooring` (open the card of
   this mooring once, after the harbor is drawn), `admin`, `places` / `selectedId` /
   `onSelect` (choose an existing place), `onPick` (place something new; crosshair cursor),
-  `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `onViewChange`
+  `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `towns` /
+  `onTownClick` / `others` (the root map, below), `onViewChange`
   (`{ lng, lat, zoom, bounds }`, where `bounds` is `[west, south, east, north]`), `fit` (a box
   to frame once, below), `onReady`, `children` (overlays), `label`.
 - **`fit`:** the map frames the box once, when it first arrives, with `FIT_PADDING` (48 px on
@@ -36,7 +37,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **One click order** (`clickTarget.ts`, pure, tested): an inventory unit dot, then a group marker
   (not while placing), then a place's area, then placing (`onPick`: a mooring, else the point; a
   survey block only shows its card), then the pop-up (a mooring, then a block; none on a drawing
-  page), then the depth at that point (the touch way to read depth). A place's dot is a button.
+  page), then another town's harbor on the root map (`others`), then a town of the region
+  (`towns`), then the depth at that point (the touch way to read depth). A place's dot is a
+  button.
 - **Every map shows the attribution** (compact on `panel` and `thumb`); the OpenStreetMap license
   requires it.
 - **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
@@ -74,7 +77,12 @@ turns features on with props and never adds a source, a layer, a marker or a con
   root map: vector layers only (no rasters), and it ignores the saved layer choices of the
   current town. `removeHarborLayers` removes the layers, then the sources, of one prefix.
   `applyInventoryFilters` and `applyMooringStatusFilter` take the prefix too (default `""`).
-  The layer panel, the click order and the pointer work on prefix `""`. The lists in
+  The layer panel works on prefix `""` only. The click order and the pointer also ask the
+  click layers of each town in `others` (`REGION_CLICK_NAMES` in `map/regionClick.ts`).
+  **The layer order of another town:** each of its layers goes below the same layer of the own
+  town when the own town is on the map (`beforeId` = the own id), so the own harbor stays on
+  top, type by type. Without the own town, a prefixed town keeps its own order (its swing
+  circles below its moorings), and each new town draws over the towns before it. The lists in
   `layerToggles.ts` and `INVENTORY_CLICK_LAYERS` hold names, not ids. A guard test in
   `harborLayers.test.ts` fails when an app file gives a harbor name to MapLibre as a plain
   string. **`useLayerPanel`** — mounts `addLayerToggles` with
@@ -568,8 +576,19 @@ turns features on with props and never adds a source, a layer, a marker or a con
   has a thin slate line and a fill at 0.01, so that it still takes clicks. The look is
   `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town.
 - **The click on a town.** `clickTarget` gives a town the click last, before the depth, and
-  never while placing or on a drawing page. A linked town calls `onTownClick({ slug, name })`;
+  never while placing or on a drawing page. A linked town calls
+  `onTownClick({ slug, name, path: "/" })`;
   `Region` then moves to `/<slug>/` with `switchContext` (no page load). Another town opens a card
   (`townPopupHTML`): the name and state, "This town does not use HarborMaster yet.", and
   "Visit the town's website" (a new tab, http or https only) when the town has a website. All
   values are escaped.
+- **Other towns on the root map.** `HarborMap` `others` (`{ slug, brand, data }[]`) draws each
+  town with the prefix `t:<slug>:` (`townPrefix` in `map/regionClick.ts`): vector layers only,
+  the public mooring filter (expired and derelict hidden), no layer panel rows. A town that
+  leaves the list loses its layers and sources (`removeHarborLayers`). The others draw after the
+  towns layer in the same commit, so they sit over it. `regionDestination` (pure, tested) routes
+  a click, in this order: an inventory dot → `/<slug>/inventory/<treeSlug>` (`/<slug>/available`
+  when the tree has no slug), a mooring → `/<slug>/?mooring=<id>`, approved water →
+  `/<slug>/?lng=…&lat=…` (six decimals). The rest of a linked town → `/<slug>/` (the town step).
+  `HarborMap` calls `onTownClick({ slug, name: "", path })`. The pointer shows over those layers
+  through the one pointer handler of `useTownLayers` (`pointerAt`).

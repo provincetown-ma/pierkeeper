@@ -18,14 +18,17 @@ const brand: maplibregl.ExpressionSpecification = ["to-color", ["get", "color"],
 // `towns`, a fill (`towns-fill`) and an outline (`towns-line`). The look is TOWN_STYLES. The
 // pointer shows over a linked town, because a click opens it. The click itself goes through the
 // map's click order (HarborMap, clickTarget). `pointerAllowed` is false while a click places
-// something (the crosshair stays).
+// something (the crosshair stays). `pointerAt` says whether another town's harbor answers a click
+// at a point (HarborMap `others`): the same handler shows the pointer there too, so two handlers
+// never fight over the cursor.
 export function useTownLayers(opts: {
   mapRef: RefObject<maplibregl.Map | null>;
   ready: boolean;
   towns: GeoJSON.FeatureCollection | null | undefined;
   pointerAllowed: () => boolean;
+  pointerAt?: (point: maplibregl.PointLike) => boolean;
 }) {
-  const { mapRef, ready, towns, pointerAllowed } = opts;
+  const { mapRef, ready, towns, pointerAllowed, pointerAt } = opts;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -63,7 +66,7 @@ export function useTownLayers(opts: {
     let pointer = false;
     const move = (ev: maplibregl.MapLayerMouseEvent) => {
       if (!pointerAllowed()) return;
-      const on = !!ev.features?.[0]?.properties?.slug;
+      const on = !!ev.features?.[0]?.properties?.slug || (pointerAt?.(ev.point) ?? false);
       if (on === pointer) return;
       pointer = on;
       map.getCanvas().style.cursor = on ? "pointer" : "";
@@ -79,7 +82,7 @@ export function useTownLayers(opts: {
       map.off("mousemove", TOWN_FILL_LAYER, move);
       map.off("mouseleave", TOWN_FILL_LAYER, leave);
     };
-    // pointerAllowed reads a ref of the map; it never needs a new handler.
+    // pointerAllowed and pointerAt read refs of the map; they never need a new handler.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapRef, ready, enabled]);
 }

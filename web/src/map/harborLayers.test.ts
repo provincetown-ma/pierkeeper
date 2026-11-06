@@ -124,6 +124,45 @@ describe("harbor layer ids", () => {
     expect(ids(m)).toEqual([]);
   });
 
+  // The fake map ignores beforeId, so these tests record the second argument of addLayer.
+  const recordBefore = (m: FakeMap) => {
+    const calls = new Map<string, string | undefined>();
+    const add = m.addLayer.bind(m);
+    m.addLayer = ((layer: Record<string, unknown>, before?: string) => {
+      calls.set(String(layer.id), before);
+      add(layer);
+    }) as typeof m.addLayer;
+    return calls;
+  };
+
+  it("puts each layer of another town below the same layer of the own town", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000");
+    const before = recordBefore(m);
+    renderHarborLayers(asMap(m), harbor("glou-1"), "#000", { prefix: "t:glou:", rasters: false });
+    for (const n of HARBOR_LAYER_NAMES) expect([n, before.get(layerId("t:glou:", n))]).toEqual([n, layerId("", n)]);
+  });
+
+  it("without the own town, keeps the order inside the other town (its swing circles under its moorings)", () => {
+    const m = new FakeMap({});
+    const before = recordBefore(m);
+    renderHarborLayers(asMap(m), harbor("glou-1"), "#000", { prefix: "t:glou:", rasters: false });
+    expect(before.get("t:glou:mooring-circles-fill")).toBe("t:glou:moorings-pt");
+    expect(before.get("t:glou:mooring-circles-line")).toBe("t:glou:moorings-pt");
+    expect(before.get("t:glou:approved-fill")).toBeUndefined();
+    expect(before.get("t:glou:moorings-pt")).toBeUndefined();
+  });
+
+  it("the own town keeps its order (no beforeId from another town)", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("glou-1"), "#000", { prefix: "t:glou:", rasters: false });
+    const before = recordBefore(m);
+    renderHarborLayers(asMap(m), harbor("m1"), "#000", { rasters: false });
+    expect(before.get("approved-fill")).toBeUndefined();
+    expect(before.get("moorings-pt")).toBeUndefined();
+    expect(before.get("mooring-circles-fill")).toBe("moorings-pt");
+  });
+
   it("a prefixed town gets the zoom rule but not the current town's saved tree choices", () => {
     // The person hid the tree "racks" in the current town.
     localStorage.setItem(layerPrefsKey(), JSON.stringify({ "inventory:racks": false }));

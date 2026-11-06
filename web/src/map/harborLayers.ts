@@ -165,28 +165,35 @@ function addSonarRaster(map: maplibregl.Map, data: MapData) {
 function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean, prefix: string) {
   // Every source and layer id goes through layerId, so two towns can share one map.
   const id = (n: HarborLayerName | HarborSourceName) => layerId(prefix, n);
+  // add adds one layer. A layer of another town (a prefix) goes below the same layer of the own
+  // town when the own town is on the map, so the own harbor stays on top, type by type. Else it
+  // keeps the order inside its own town (`before`, e.g. the swing circles under the moorings).
+  const add = (layer: Parameters<maplibregl.Map["addLayer"]>[0], before?: string) => {
+    const own = prefix ? layerId(OWN_PREFIX, layer.id.slice(prefix.length) as HarborLayerName) : undefined;
+    map.addLayer(layer, own && map.getLayer(own) ? own : before);
+  };
   // Approved waters fill (brand, translucent)
   if (data.approvedWaters) {
     upsertSource(map, id("approved"), asFeature(data.approvedWaters));
     if (!map.getLayer(id("approved-fill")))
-      map.addLayer({ id: id("approved-fill"), type: "fill", source: id("approved"), paint: { "fill-color": brand, "fill-opacity": 0.18 } });
+      add({ id: id("approved-fill"), type: "fill", source: id("approved"), paint: { "fill-color": brand, "fill-opacity": 0.18 } });
   }
   // Harbor boundaries (named polygons; outline only)
   upsertSource(map, id("harbors"), asFC(data.harbors));
   if (!map.getLayer(id("harbor-line")))
-    map.addLayer({ id: id("harbor-line"), type: "line", source: id("harbors"), paint: { "line-color": brand, "line-width": 2 } });
+    add({ id: id("harbor-line"), type: "line", source: id("harbors"), paint: { "line-color": brand, "line-width": 2 } });
   // Restricted areas (red)
   upsertSource(map, id("restricted"), asFC(data.restrictedAreas));
   if (!map.getLayer(id("restricted-fill")))
-    map.addLayer({ id: id("restricted-fill"), type: "fill", source: id("restricted"), paint: { "fill-color": FEATURE_STYLES.restricted.color, "fill-opacity": FEATURE_STYLES.restricted.fillOpacity } });
+    add({ id: id("restricted-fill"), type: "fill", source: id("restricted"), paint: { "fill-color": FEATURE_STYLES.restricted.color, "fill-opacity": FEATURE_STYLES.restricted.fillOpacity } });
   if (!map.getLayer(id("restricted-line")))
-    map.addLayer({ id: id("restricted-line"), type: "line", source: id("restricted"), paint: { "line-color": FEATURE_STYLES.restricted.color, "line-width": FEATURE_STYLES.restricted.lineWidth } });
+    add({ id: id("restricted-line"), type: "line", source: id("restricted"), paint: { "line-color": FEATURE_STYLES.restricted.color, "line-width": FEATURE_STYLES.restricted.lineWidth } });
   // Mooring fields (dashed green)
   upsertSource(map, id("mooring-field"), asFC(data.mooringFields));
   if (!map.getLayer(id("mooring-field-fill")))
-    map.addLayer({ id: id("mooring-field-fill"), type: "fill", source: id("mooring-field"), paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity } });
+    add({ id: id("mooring-field-fill"), type: "fill", source: id("mooring-field"), paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity } });
   if (!map.getLayer(id("mooring-field-line")))
-    map.addLayer({ id: id("mooring-field-line"), type: "line", source: id("mooring-field"), paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash! } });
+    add({ id: id("mooring-field-line"), type: "line", source: id("mooring-field"), paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash! } });
   // Moorings — a status-colored dot + a two-line text label (mooring number/name on top,
   // boat name + length below for assigned moorings). markerText is precomputed per feature
   // (pure helper) so the symbol layer just reads it.
@@ -199,7 +206,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
     })),
   });
   if (!map.getLayer(id("moorings-pt")))
-    map.addLayer({
+    add({
       id: id("moorings-pt"),
       type: "circle",
       source: id("moorings"),
@@ -228,7 +235,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   // optional, with a white halo for legibility over the basemap. minzoom keeps wide views
   // clean. Added after moorings-pt so labels sit on top.
   if (!map.getLayer(id("moorings-label")))
-    map.addLayer({
+    add({
       id: id("moorings-label"),
       type: "symbol",
       source: id("moorings"),
@@ -266,12 +273,12 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
     .filter((f): f is GeoJSON.Feature<GeoJSON.Polygon> => f !== null);
   upsertSource(map, id("mooring-circles"), { type: "FeatureCollection", features: circleFeatures });
   if (!map.getLayer(id("mooring-circles-fill")))
-    map.addLayer(
+    add(
       { id: id("mooring-circles-fill"), type: "fill", source: id("mooring-circles"), paint: { "fill-color": brand, "fill-opacity": 0.08 } },
       id("moorings-pt"),
     );
   if (!map.getLayer(id("mooring-circles-line")))
-    map.addLayer(
+    add(
       { id: id("mooring-circles-line"), type: "line", source: id("mooring-circles"), paint: { "line-color": brand, "line-opacity": 0.25, "line-width": 1 } },
       id("moorings-pt"),
     );
@@ -279,10 +286,10 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   // mooring blocks (slate markers, click-for-attributes popup wired in the map click handler).
   upsertSource(map, id("eelgrass"), asFC(data.eelgrass));
   if (!map.getLayer(id("eelgrass-line")))
-    map.addLayer({ id: id("eelgrass-line"), type: "line", source: id("eelgrass"), paint: { "line-color": FEATURE_STYLES.eelgrass.color, "line-width": FEATURE_STYLES.eelgrass.lineWidth } });
+    add({ id: id("eelgrass-line"), type: "line", source: id("eelgrass"), paint: { "line-color": FEATURE_STYLES.eelgrass.color, "line-width": FEATURE_STYLES.eelgrass.lineWidth } });
   upsertSource(map, id("mooring-blocks"), asFC(data.mooringBlocks));
   if (!map.getLayer(id("mooring-blocks-pt")))
-    map.addLayer({
+    add({
       id: id("mooring-blocks-pt"),
       type: "circle",
       source: id("mooring-blocks"),
@@ -295,7 +302,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   if (data.inventoryGroups) {
     upsertSource(map, id("inventory-groups"), asFC(data.inventoryGroups));
     if (!map.getLayer(id("inventory-groups-pt")))
-      map.addLayer({
+      add({
         id: id("inventory-groups-pt"),
         type: "circle",
         source: id("inventory-groups"),
@@ -307,7 +314,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
         },
       });
     if (!map.getLayer(id("inventory-groups-label")))
-      map.addLayer({
+      add({
         id: id("inventory-groups-label"),
         type: "symbol",
         source: id("inventory-groups"),
@@ -328,7 +335,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   if (data.inventoryUnits) {
     upsertSource(map, id("inventory-units"), asFC(data.inventoryUnits));
     if (!map.getLayer(id("inventory-units-pt")))
-      map.addLayer({
+      add({
         id: id("inventory-units-pt"),
         type: "circle",
         source: id("inventory-units"),
@@ -341,7 +348,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
         },
       });
     if (!map.getLayer(id("inventory-units-label")))
-      map.addLayer({
+      add({
         id: id("inventory-units-label"),
         type: "symbol",
         source: id("inventory-units"),

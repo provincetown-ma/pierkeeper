@@ -6,9 +6,12 @@
 //      point in the water is the new place;
 //   4. the information pop-up: a mooring, else a mooring block (not on a drawing page, where
 //      the clicks draw shapes);
-//   5. a town of the map of the region (`towns`): a linked town opens, another town shows its
+//   5. another town's harbor on the root map (`others`): its inventory dot, mooring or approved
+//      water opens that town at the page that regionDestination names (not while placing, not
+//      on a drawing page);
+//   6. a town of the map of the region (`towns`): a linked town opens, another town shows its
 //      card (not while placing, not on a drawing page);
-//   6. the depth at that point (the touch way to read depth; there is no hover on a phone).
+//   7. the depth at that point (the touch way to read depth; there is no hover on a phone).
 // A place's dot is a button of its own, so its clicks never reach the map. Pure, so tested.
 
 export type ClickHits = {
@@ -20,6 +23,7 @@ export type ClickHits = {
   picking: boolean; // the page set onPick
   drawing?: boolean; // a drawing page (useMapEditor) owns the clicks: no pop-ups
   town?: boolean; // a town's area was hit AND the map draws the towns
+  otherTown?: boolean; // another town's harbor names a page (regionDestination) AND the page handles onTownClick
 };
 
 export type ClickTarget =
@@ -30,6 +34,7 @@ export type ClickTarget =
   | "pick-point"
   | "popup-mooring"
   | "popup-block"
+  | "other-town"
   | "town"
   | "depth";
 
@@ -44,6 +49,7 @@ export function clickTarget(h: ClickHits): ClickTarget {
   }
   if (!h.drawing && h.mooring) return "popup-mooring";
   if (!h.drawing && h.block) return "popup-block";
+  if (!h.drawing && h.otherTown) return "other-town";
   if (!h.drawing && h.town) return "town";
   return "depth";
 }

@@ -45,4 +45,15 @@ describe("clickTarget (the one click order)", () => {
     expect(hit({ town: true, picking: true })).toBe("pick-point");
     expect(hit({ town: true, drawing: true })).toBe("depth");
   });
+
+  it("gives another town's harbor the click after the own pop-ups and before the town", () => {
+    expect(hit({ otherTown: true })).toBe("other-town");
+    expect(hit({ otherTown: true, town: true })).toBe("other-town");
+    expect(hit({ otherTown: true, mooring: true })).toBe("popup-mooring");
+    expect(hit({ otherTown: true, block: true })).toBe("popup-block");
+    expect(hit({ otherTown: true, picking: true })).toBe("pick-point");
+    expect(hit({ otherTown: true, inventoryUnit: true })).toBe("inventory-unit");
+    expect(hit({ otherTown: true, place: true })).toBe("place");
+    expect(hit({ otherTown: true, drawing: true })).toBe("depth");
+  });
 });
