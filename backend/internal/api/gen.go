@@ -7605,7 +7605,7 @@ type ServerInterface interface {
 	// ListAdmins List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(w http.ResponseWriter, r *http.Request, params ListAdminsParams)
-	// CreateAdmin Create an admin (unclaimed; emails a set-password link)
+	// CreateAdmin Give admin access to a person in a town
 	// (POST /admin/users)
 	CreateAdmin(w http.ResponseWriter, r *http.Request)
 	// GetAdminUser Fetch a single admin user by ID
@@ -8809,7 +8809,7 @@ func (_ Unimplemented) ListAdmins(w http.ResponseWriter, r *http.Request, params
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// CreateAdmin Create an admin (unclaimed; emails a set-password link)
+// CreateAdmin Give admin access to a person in a town
 // (POST /admin/users)
 func (_ Unimplemented) CreateAdmin(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -23595,6 +23595,20 @@ func (response DeactivateAdmin403Response) VisitDeactivateAdminResponse(w http.R
 	return nil
 }
 
+type DeactivateAdmin409JSONResponse ErrorResponse
+
+func (response DeactivateAdmin409JSONResponse) VisitDeactivateAdminResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetAdminUserInsuranceRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -28706,7 +28720,7 @@ type StrictServerInterface interface {
 	// ListAdmins List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(ctx context.Context, request ListAdminsRequestObject) (ListAdminsResponseObject, error)
-	// CreateAdmin Create an admin (unclaimed; emails a set-password link)
+	// CreateAdmin Give admin access to a person in a town
 	// (POST /admin/users)
 	CreateAdmin(ctx context.Context, request CreateAdminRequestObject) (CreateAdminResponseObject, error)
 	// GetAdminUser Fetch a single admin user by ID

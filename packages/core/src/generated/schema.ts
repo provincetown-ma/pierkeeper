@@ -357,10 +357,16 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List admins (tenant admin = own tenant; super-admin must pass tenantSlug) */
+        /**
+         * List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
+         * @description A town admin lists the people of the own town. A super user who names a town with tenantSlug gets the admins of that town only, whatever the role filter says.
+         */
         get: operations["listAdmins"];
         put?: never;
-        /** Create an admin (unclaimed; emails a set-password link) */
+        /**
+         * Give admin access to a person in a town
+         * @description Creates the town record of the person as an admin, or promotes (and reactivates) the existing record. Emails a set-password link when the person has no password yet. A super user may name himself. The grant of a super user is written to the platform audit log as platform.town_admin.grant.
+         */
         post: operations["createAdmin"];
         delete?: never;
         options?: never;
@@ -7658,7 +7664,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description already exists */
+            /** @description the person is already an admin of the town */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7741,6 +7747,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description the person is the last active admin of the town */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

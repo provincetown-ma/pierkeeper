@@ -207,6 +207,35 @@ func (q *Queries) ListTenantUsers(ctx context.Context, role string) ([]ListTenan
 	return items, nil
 }
 
+const promoteToAdmin = `-- name: PromoteToAdmin :one
+UPDATE users SET role = 'admin', status = 'active' WHERE id = $1
+RETURNING id, tenant_id, identity_id, email, role, status
+`
+
+type PromoteToAdminRow struct {
+	ID         uuid.UUID `json:"id"`
+	TenantID   uuid.UUID `json:"tenant_id"`
+	IdentityID uuid.UUID `json:"identity_id"`
+	Email      string    `json:"email"`
+	Role       string    `json:"role"`
+	Status     string    `json:"status"`
+}
+
+// Makes an existing record an active admin (a grant to a person who already has a record).
+func (q *Queries) PromoteToAdmin(ctx context.Context, id uuid.UUID) (PromoteToAdminRow, error) {
+	row := q.db.QueryRow(ctx, promoteToAdmin, id)
+	var i PromoteToAdminRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.IdentityID,
+		&i.Email,
+		&i.Role,
+		&i.Status,
+	)
+	return i, err
+}
+
 const reactivateUser = `-- name: ReactivateUser :execrows
 UPDATE users SET status = 'active' WHERE id = $1 AND status <> 'active'
 `

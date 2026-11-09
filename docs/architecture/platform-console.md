@@ -40,6 +40,16 @@ creation (`internal/platform`).
   (migration 0018; no RLS): actor admin id + email snapshot, action, tenant_id, jsonb
   detail. `harbor_app` is auto-granted via 0005's `ALTER DEFAULT PRIVILEGES`. No audit
   *viewer* UI yet — that belongs to the dedicated audit-log deliverable.
+- **Town admins (#263).** `POST /admin/users` with `tenantSlug` gives admin access. It creates
+  the town record of the person as an admin, or promotes (and reactivates) the existing record.
+  It answers 409 when the person is already an active admin. A super user may name himself:
+  the **Add me as admin** button on `pages/Municipality.tsx` posts his own email. Every grant by
+  a super user writes the platform audit action `platform.town_admin.grant` (town, actor,
+  target email, `self`) in the same transaction, and a feed row (`member.created` or
+  `member.role`). `GET /admin/users?tenantSlug=` returns the admins of that town only, whatever
+  the `role` filter says, so the console never reads customer data. A town cannot lose its last
+  active admin: `POST /admin/users/{id}/deactivate` answers 409 `A town needs at least one
+  admin.` (field `role`).
 - **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
   list + create + sign-out) and `pages/Municipality.tsx` (`/admin/municipalities/{slug}`,
   branding + **town on the map** (`pages/MunicipalityTown.tsx`: search, link, remove, the

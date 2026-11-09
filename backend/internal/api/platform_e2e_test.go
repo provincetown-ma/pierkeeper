@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // patch/del extend the shared test client (package api_test) with the verbs the
@@ -261,4 +263,112 @@ func TestPlatformConsole(t *testing.T) {
 			t.Fatalf("expected >=1 tenant.create audit rows, got %d", n)
 		}
 	})
+}
+
+// TestSuperUserGrantsHimselfAndAnotherPerson: a super user makes himself, and then a person
+// who already has a customer record, an admin of a town. Each grant is audited. The console
+// list of a town returns the admins only.
+func TestSuperUserGrantsHimselfAndAnotherPerson(t *testing.T) {
+	e := setupAPI(t)
+	sa := e.superAdmin(t)
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, e.superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	// A customer who already has a record in the town.
+	var identityID, recordID string
+	if err := pool.QueryRow(ctx, `INSERT INTO identities (email,status) VALUES ('boater@x.test','active') RETURNING id::text`).Scan(&identityID); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status) VALUES ($1,$2,'boater@x.test','user','active') RETURNING id::text`,
+		e.tenantA, identityID).Scan(&recordID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Before any grant the console list is empty.
+	var list []struct {
+		Id    string `json:"id"`
+		Email string `json:"email"`
+		Role  string `json:"role"`
+	}
+	decode(t, sa.get("/api/v1/admin/users?tenantSlug=ptown&role=all"), &list)
+	if len(list) != 0 {
+		t.Fatalf("no admin yet, the console must see no customer: %+v", list)
+	}
+
+	// The super user grants himself (he has no record: one is created).
+	if r := sa.post("/api/v1/admin/users", obj("email", "ops@harbor.app", "tenantSlug", "ptown")); r.StatusCode != 200 {
+		t.Fatalf("self grant: %d", r.StatusCode)
+	}
+	// And promotes the customer (the record is reused).
+	var promoted struct{ Id, Role string }
+	r := sa.post("/api/v1/admin/users", obj("email", "boater@x.test", "tenantSlug", "ptown"))
+	if r.StatusCode != 200 {
+		t.Fatalf("promote: %d", r.StatusCode)
+	}
+	decode(t, r, &promoted)
+	if promoted.Id != recordID || promoted.Role != "admin" {
+		t.Fatalf("promotion must keep the record: %+v want %s", promoted, recordID)
+	}
+	// A second grant of an active admin answers 409.
+	if c := sa.post("/api/v1/admin/users", obj("email", "boater@x.test", "tenantSlug", "ptown")).StatusCode; c != 409 {
+		t.Fatalf("repeat: want 409, got %d", c)
+	}
+
+	// The town detail lists both. The admin list ignores role=all and returns admins only.
+	var detail municipalityDetail
+	decode(t, sa.get("/api/v1/admin/tenants/by-slug/ptown"), &detail)
+	if len(detail.Admins) != 2 {
+		t.Fatalf("admins: %+v", detail.Admins)
+	}
+	// Add a customer too: the console list must not show him.
+	if _, err := pool.Exec(ctx, `INSERT INTO identities (email,status) VALUES ('other@x.test','active')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status)
+		SELECT $1, id, email, 'user', 'active' FROM identities WHERE email='other@x.test'`, e.tenantA); err != nil {
+		t.Fatal(err)
+	}
+	decode(t, sa.get("/api/v1/admin/users?tenantSlug=ptown&role=all"), &list)
+	if len(list) != 2 {
+		t.Fatalf("console list: %+v", list)
+	}
+	for _, u := range list {
+		if u.Role != "admin" {
+			t.Fatalf("the console list must return admins only: %+v", list)
+		}
+	}
+
+	// Two audit rows, one for each grant, with the town, the actor and the target.
+	var self, other int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action='platform.town_admin.grant'
+		AND tenant_id=$1 AND actor_email='ops@harbor.app' AND detail->>'email'='ops@harbor.app' AND detail->>'self'='true'`, e.tenantA).Scan(&self); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action='platform.town_admin.grant'
+		AND tenant_id=$1 AND detail->>'email'='boater@x.test' AND detail->>'self'='false'`, e.tenantA).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	if self != 1 || other != 1 {
+		t.Fatalf("audit rows: self %d other %d", self, other)
+	}
+	// The feed carries the grant too.
+	var feedRows int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE tenant_id=$1 AND kind IN ('member.created','member.role')`, e.tenantA).Scan(&feedRows); err != nil {
+		t.Fatal(err)
+	}
+	if feedRows != 2 {
+		t.Fatalf("feed rows: %d", feedRows)
+	}
+	// The super user, now an admin of the town, holds every permission there.
+	var perms int
+	if err := pool.QueryRow(ctx, `SELECT coalesce(array_length(permissions,1),0) FROM users u JOIN identities i ON i.id=u.identity_id WHERE i.email='ops@harbor.app' AND u.tenant_id=$1`, e.tenantA).Scan(&perms); err != nil {
+		t.Fatal(err)
+	}
+	if perms == 0 {
+		t.Fatal("the self-granted admin holds no permission")
+	}
 }

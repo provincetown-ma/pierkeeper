@@ -22,6 +22,10 @@ func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *stri
 	if id.Role == auth.RoleAdmin {
 		return id.TenantID, baseFrom(ctx), true
 	}
+	// Only a super user names a town by its slug.
+	if !id.IsPlatformAdmin {
+		return uuid.Nil, "", false
+	}
 	if slug == nil || *slug == "" {
 		return uuid.Nil, "", false
 	}
@@ -48,6 +52,11 @@ func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (L
 	role := "all"
 	if req.Params.Role != nil && string(*req.Params.Role) != "" {
 		role = string(*req.Params.Role)
+	}
+	// A super user who is not an admin of the town reads the admins only, so the customer
+	// data of the town stays closed to the console.
+	if id.Role != auth.RoleAdmin {
+		role = "admin"
 	}
 	rows, err := s.auth.ListTenantUsers(ctx, tid, role)
 	if err != nil {
@@ -81,7 +90,7 @@ func (s *Server) CreateAdmin(ctx context.Context, req CreateAdminRequestObject) 
 	if req.Body.DisplayName != nil {
 		dn = *req.Body.DisplayName
 	}
-	created, err := s.auth.CreateTenantAdmin(ctx, tid, base, string(req.Body.Email), dn)
+	created, err := s.auth.CreateTenantAdmin(ctx, id, tid, base, string(req.Body.Email), dn)
 	if errors.Is(err, auth.ErrEmailTaken) {
 		return CreateAdmin409Response{}, nil
 	}
@@ -133,7 +142,11 @@ func (s *Server) DeactivateAdmin(ctx context.Context, req DeactivateAdminRequest
 	if id.Role != auth.RoleAdmin {
 		return DeactivateAdmin403Response{}, nil
 	}
-	if err := s.auth.DeactivateUser(ctx, id.TenantID, req.Id); err != nil {
+	err := s.auth.DeactivateUser(ctx, id.TenantID, req.Id)
+	if errors.Is(err, auth.ErrLastAdmin) {
+		return DeactivateAdmin409JSONResponse{Message: "A town needs at least one admin.", Field: fieldPtr("role")}, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return DeactivateAdmin204Response{}, nil

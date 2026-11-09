@@ -13,6 +13,7 @@ import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { MunicipalityTown } from "./MunicipalityTown";
 import { ContextLink } from "../tenant/ContextLink";
+import { useAuth } from "../auth/AuthProvider";
 
 type Detail = components["schemas"]["MunicipalityDetail"];
 
@@ -23,6 +24,7 @@ export default function Municipality() {
   const { slug = "" } = useParams();
   const flash = useFlash();
   const fe = useFormErrors();
+  const { me } = useAuth();
   const [m, setM] = useState<Detail | null>(null);
   // Terminal not-found flag: drives the page body when `m` is null. NOT a flash —
   // routing it through flash would leave the body stuck on "Loading…".
@@ -88,27 +90,33 @@ export default function Municipality() {
     );
   }
 
+  // One grant call for the invite form and the "Add me as admin" button.
+  async function grant(email: string, onDone?: () => void) {
+    if (!m) return;
+    await apiCall(() => api.POST("/admin/users", { body: { email, tenantSlug: m.slug } }), {
+      flash,
+      success: "Admin added.",
+      errors: { 409: "That person is already an admin here." },
+      onSuccess: () => {
+        onDone?.();
+        void load();
+      },
+    });
+  }
+
   async function invite(e: FormEvent) {
     e.preventDefault();
-    if (!m) return;
     fe.clearField("inviteEmail");
     if (!EMAIL_RE.test(inviteEmail.trim())) {
       fe.setFieldError("inviteEmail", "Enter a valid email address.");
       return;
     }
-    await apiCall(
-      () => api.POST("/admin/users", { body: { email: inviteEmail.trim(), tenantSlug: m.slug } }),
-      {
-        flash,
-        success: "Admin invited — a set-password link was emailed.",
-        errors: { 409: "That email already has an account in this municipality." },
-        onSuccess: () => {
-          setInviteEmail("");
-          void load();
-        },
-      },
-    );
+    await grant(inviteEmail.trim(), () => setInviteEmail(""));
   }
+
+  const myEmail = me?.email?.toLowerCase() ?? "";
+  const iAmAdminHere = !!m && m.admins.some((a) => a.status === "active" && a.email.toLowerCase() === myEmail);
+  const canAddMe = !!me?.isPlatformAdmin && myEmail !== "" && !iAmAdminHere;
 
   // Terminal not-found / loading body. Stays inline (NOT PageShell-wrapped): it
   // renders off the local `notFound` state, not flash.
@@ -189,10 +197,16 @@ export default function Municipality() {
             ))}
             {m.admins.length === 0 && <li className="px-3 py-2 text-slate-400 text-sm">No admins yet.</li>}
           </ul>
+          {canAddMe && (
+            <div className="flex items-center gap-3">
+              <Button type="button" onClick={() => void grant(me!.email)}>Add me as admin</Button>
+              <span className="text-xs text-slate-500">The grant is written to the platform audit log.</span>
+            </div>
+          )}
           <form onSubmit={invite} className="flex gap-2 items-start">
             <div className="flex-1">
               <TextField
-                label="Invite admin (email)"
+                label="Give admin access (email)"
                 id="muni-inviteEmail"
                 type="email"
                 value={inviteEmail}
@@ -200,7 +214,7 @@ export default function Municipality() {
                 error={fe.errors.inviteEmail}
               />
             </div>
-            <Button type="submit" className="mt-7">Invite</Button>
+            <Button type="submit" className="mt-7">Give access</Button>
           </form>
         </div>
       </div>

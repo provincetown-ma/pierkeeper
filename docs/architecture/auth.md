@@ -194,7 +194,10 @@ VALUES ('you@example.com', true, 'active');
    Use a configured provider and an approved recipient. Logs do not contain the link.
 
 Once in, a super-admin creates a municipality's first **admin** (`POST /admin/users`
-with `tenantSlug` — this mints/links a global identity and an admin membership); that admin then
+with `tenantSlug` — this mints/links a global identity and creates or promotes the town record
+as `admin`; the super user may grant himself with **Add me as admin**; every grant by a super
+user is audited as `platform.town_admin.grant`; see `platform-console.md`). Deactivating the last
+active admin of a town answers 409. That admin then
 manages other admins in their municipality via
 the "Manage admins" UI — a list (`/admin/users`) of clickable rows → a per-admin **view**
 (`/admin/users/:id`, `people/PersonPage.tsx` in admin mode). Admin-user endpoints (all tenant-admin only —

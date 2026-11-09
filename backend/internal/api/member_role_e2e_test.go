@@ -147,4 +147,27 @@ func TestMemberRoleE2E(t *testing.T) {
 	if role, _ := roleOf(mID); role != "admin" {
 		t.Fatalf("the last admin was demoted: %q", role)
 	}
+
+	// --- deactivating the last active admin is refused; one of two admins can go ---
+	if _, err := e.superPool.Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, adminID); err != nil {
+		t.Fatal(err)
+	}
+	if c := admin.post("/api/v1/admin/users/"+mID+"/deactivate", nil).StatusCode; c != 204 {
+		t.Fatalf("deactivate one of two admins: want 204, got %d", c)
+	}
+	var status string
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM users WHERE id=$1`, mID).Scan(&status); err != nil || status != "deactivated" {
+		t.Fatalf("status %q %v", status, err)
+	}
+	r = admin.post("/api/v1/admin/users/"+adminID+"/deactivate", nil)
+	if r.StatusCode != 409 {
+		t.Fatalf("deactivate the last admin: want 409, got %d", r.StatusCode)
+	}
+	decode(t, r, &eb)
+	if eb.Message != "A town needs at least one admin." || eb.Field != "role" {
+		t.Fatalf("deactivate last admin body: %+v", eb)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT status FROM users WHERE id=$1`, adminID).Scan(&status); err != nil || status != "active" {
+		t.Fatalf("the last admin was deactivated: %q %v", status, err)
+	}
 }

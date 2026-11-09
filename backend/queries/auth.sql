@@ -15,6 +15,11 @@ INSERT INTO users (tenant_id, identity_id, email, role, status)
 VALUES ($1, $2, $3, $4, 'active')
 RETURNING id, tenant_id, identity_id, email, role, status;
 
+-- name: PromoteToAdmin :one
+-- Makes an existing record an active admin (a grant to a person who already has a record).
+UPDATE users SET role = 'admin', status = 'active' WHERE id = $1
+RETURNING id, tenant_id, identity_id, email, role, status;
+
 -- name: DeactivateUser :execrows
 -- 0 rows: no such member, or already deactivated (no change, so no feed row).
 UPDATE users SET status = 'deactivated' WHERE id = $1 AND status <> 'deactivated';

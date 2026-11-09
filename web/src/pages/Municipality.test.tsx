@@ -3,7 +3,7 @@ import { http, HttpResponse } from "msw";
 import Municipality from "./Municipality";
 import { appHost } from "../lib/appBase";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
-import { server } from "../test/server";
+import { server, defaultMe } from "../test/server";
 
 // MapLibre cannot start under jsdom. Stub the picker, as Municipalities.test.tsx does.
 vi.mock("../map/LocationPicker", () => ({
@@ -174,5 +174,62 @@ describe("Municipality", () => {
     await user.type(await screen.findByLabelText("Town name"), ", ,");
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Type at least 2 letters of the town's name.")).toBeInTheDocument();
+  });
+
+  describe("admins", () => {
+    const superMe = { ...defaultMe, id: "s1", email: "ops@harbor.app", role: undefined, realm: "platform", isPlatformAdmin: true };
+    const boss = { id: "a1", email: "boss@ptown.example", role: "admin", status: "active", emailVerified: true };
+    const mount = () =>
+      renderWithProviders(<Municipality />, {
+        route: "/admin/municipalities/ptown",
+        path: "/admin/municipalities/:slug",
+        apex: true,
+      });
+
+    it("lets a super user add himself as admin, then shows him in the list", async () => {
+      let admins: unknown[] = [boss];
+      const bodies: unknown[] = [];
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json({ ...detail, admins })),
+        http.post("*/api/v1/admin/users", async ({ request }) => {
+          const body = (await request.json()) as { email: string };
+          bodies.push(body);
+          const added = { id: "a2", email: body.email, role: "admin", status: "active", emailVerified: true };
+          admins = [...admins, added];
+          return HttpResponse.json(added);
+        }),
+      );
+      const { user } = mount();
+      expect(await screen.findByText("boss@ptown.example")).toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: "Add me as admin" }));
+      expect(await screen.findByText("ops@harbor.app")).toBeInTheDocument();
+      expect(bodies).toEqual([{ email: "ops@harbor.app", tenantSlug: "ptown" }]);
+      expect(screen.queryByRole("button", { name: "Add me as admin" })).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Give admin access (email)")).toBeInTheDocument();
+    });
+
+    it("hides the button when the super user is already an admin of the town", async () => {
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
+          HttpResponse.json({ ...detail, admins: [boss, { ...boss, id: "a2", email: "OPS@harbor.app" }] }),
+        ),
+      );
+      mount();
+      expect(await screen.findByText("OPS@harbor.app")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Add me as admin" })).not.toBeInTheDocument();
+    });
+
+    it("shows the button again when the super user's admin record is deactivated", async () => {
+      server.use(
+        http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+        http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
+          HttpResponse.json({ ...detail, admins: [{ ...boss, email: "ops@harbor.app", status: "deactivated" }] }),
+        ),
+      );
+      mount();
+      expect(await screen.findByRole("button", { name: "Add me as admin" })).toBeInTheDocument();
+    });
   });
 });

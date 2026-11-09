@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/url"
 	"strings"
@@ -81,6 +82,7 @@ type AdminMembership struct {
 	Status        string
 	DisplayName   *string // identity-owned (nil when unset)
 	EmailVerified bool
+	Created       bool // true when the grant made a new record; false when it promoted an existing one
 }
 
 // ---------- credential (global identity) ----------
@@ -441,10 +443,13 @@ func ensureIdentityID(ctx context.Context, q *gen.Queries, email, displayName st
 
 // ---------- admin management (tenant memberships) ----------
 
-// CreateTenantAdmin creates an `admin` membership in the given tenant for the email's global
-// identity (minting an unclaimed identity if new) and emails a set-password (claim) link when
-// the identity has no credential yet. ErrEmailTaken on a same-tenant duplicate membership.
-func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, base, email, displayName string) (AdminMembership, error) {
+// CreateTenantAdmin makes the email's global identity an active `admin` of the given tenant
+// (minting an unclaimed identity if new). It creates the per-town record when none exists and
+// promotes (and reactivates) an existing record. It emails a set-password (claim) link when the
+// identity has no credential yet. ErrEmailTaken when the person is already an active admin.
+// actor is the person who grants. When the actor is a super user, the grant is also written to
+// the platform audit log (`platform.town_admin.grant`) in the same transaction.
+func (s *Service) CreateTenantAdmin(ctx context.Context, actor *Identity, tenantID uuid.UUID, base, email, displayName string) (AdminMembership, error) {
 	email = strings.ToLower(email)
 	var out AdminMembership
 	var rawToken string
@@ -453,30 +458,57 @@ func (s *Service) CreateTenantAdmin(ctx context.Context, tenantID uuid.UUID, bas
 		if e != nil {
 			return e
 		}
-		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID}); e == nil {
-			return ErrEmailTaken
-		} else if !errors.Is(e, pgx.ErrNoRows) {
-			return e
-		}
-		m, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
-			TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleAdmin,
-		})
-		if e != nil {
+		var m gen.CreateMembershipRow
+		existing, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID})
+		switch {
+		case e == nil:
+			if existing.Role == RoleAdmin && existing.Status == "active" {
+				return ErrEmailTaken
+			}
+			p, e := q.PromoteToAdmin(ctx, existing.ID)
+			if e != nil {
+				return e
+			}
+			m = gen.CreateMembershipRow(p)
+			out.Created = false
+			if e := auditMember(ctx, q, tenantID, actor, "member.role", m.ID, map[string]any{"from": existing.Role, "to": RoleAdmin}); e != nil {
+				return e
+			}
+		case errors.Is(e, pgx.ErrNoRows):
+			m, e = q.CreateMembership(ctx, gen.CreateMembershipParams{
+				TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleAdmin,
+			})
+			if e != nil {
+				return e
+			}
+			out.Created = true
+			if e := recordMember(ctx, q, tenantID, nil, "member.created", m.ID, func(a, member string) string {
+				return a + " added " + member + " as an admin"
+			}, map[string]any{"role": RoleAdmin}); e != nil {
+				return e
+			}
+		default:
 			return e
 		}
 		i, e := q.GetIdentityByID(ctx, identityID)
 		if e != nil {
 			return e
 		}
-		if e := recordMember(ctx, q, tenantID, nil, "member.created", m.ID, func(a, member string) string {
-			return a + " added " + member + " as an admin"
-		}, map[string]any{"role": RoleAdmin}); e != nil {
-			return e
+		if actor != nil && actor.IsPlatformAdmin {
+			detail, _ := json.Marshal(map[string]any{"email": email, "self": identityID == actor.IdentityID, "created": out.Created})
+			p := gen.InsertPlatformAuditParams{
+				ActorEmail: actor.Email, Action: "platform.town_admin.grant", Detail: detail,
+				TenantID: pgtype.UUID{Bytes: tenantID, Valid: true},
+			}
+			if actor.IdentityID != uuid.Nil {
+				p.ActorAdminID = pgtype.UUID{Bytes: actor.IdentityID, Valid: true}
+			}
+			if e := q.InsertPlatformAudit(ctx, p); e != nil {
+				return e
+			}
 		}
-		out = AdminMembership{
-			ID: m.ID, Email: m.Email, Role: m.Role, Status: m.Status,
-			DisplayName: i.DisplayName, EmailVerified: i.EmailVerifiedAt.Valid,
-		}
+		out.ID, out.Email, out.Role, out.Status = m.ID, m.Email, m.Role, m.Status
+		out.DisplayName, out.EmailVerified = i.DisplayName, i.EmailVerifiedAt.Valid
 		if i.PasswordHash == nil { // unclaimed identity -> send a claim link
 			raw, e := s.issueIdentityToken(ctx, q, identityID, kindSetPassword)
 			if e != nil {
@@ -518,9 +550,27 @@ func (s *Service) ListTenantUsers(ctx context.Context, tenantID uuid.UUID, role 
 	return rows, err
 }
 
-// DeactivateUser deactivates a user within a tenant (RLS confines it to that tenant).
+// DeactivateUser deactivates a user within a tenant (RLS confines it to that tenant). It
+// refuses to deactivate the last active admin (ErrLastAdmin). The admin rows are locked, so
+// two deactivations cannot remove the last two admins together.
 func (s *Service) DeactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
 	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+		m, err := q.LockMemberForRole(ctx, userID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil // nothing changed, so nothing to record
+		}
+		if err != nil {
+			return err
+		}
+		if m.Role == RoleAdmin && m.Status == "active" {
+			others, err := q.LockOtherActiveAdmins(ctx, userID)
+			if err != nil {
+				return err
+			}
+			if len(others) == 0 {
+				return ErrLastAdmin
+			}
+		}
 		n, err := q.DeactivateUser(ctx, userID)
 		if err != nil || n == 0 {
 			return err // 0 rows: nothing changed, so nothing to record
