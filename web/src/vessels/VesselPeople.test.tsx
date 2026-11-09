@@ -58,7 +58,7 @@ describe("vessel contacts and linked insurance", () => {
   it.each([
     { ...vessel, ownerMemberId: null },
     { ...vessel, userId: null, ownerMemberId: null, ownerName: null, ownerEmail: "", insurance: null },
-  ])("never requests a profile without a municipality membership", async (record) => {
+  ])("never requests a profile without a customer record in the municipality", async (record) => {
     let reads = 0;
     server.use(http.get("*/api/v1/admin/users/:id/profile", () => { reads++; return HttpResponse.json({ fields: [], values: {} }); }));
     setup(record);

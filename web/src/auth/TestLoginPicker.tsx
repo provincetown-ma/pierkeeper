@@ -8,7 +8,7 @@ import { Button } from "../ui/Button";
 
 type TestUser = components["schemas"]["TestLoginUser"];
 const groups = [
-  ["member", "Members"], ["admin", "Admins"], ["platformAdmin", "Platform admins"],
+  ["member", "People"], ["admin", "Admins"], ["platformAdmin", "Platform admins"],
 ] as const;
 
 // `town` is the town named in ?next= on the root sign-in page. The picker then lists the

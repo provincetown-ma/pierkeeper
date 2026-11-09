@@ -59,14 +59,18 @@ Key mechanics (`backend/internal/auth`):
   the page. A Ctrl, Cmd, Shift or middle click keeps the browser's action (a new tab).
   `hasActivity` is true when the person holds a permit or an application (of any status) in
   that municipality. The root map frames these towns.
-  The chooser is at `/towns` and never forwards. A super admin sees every municipality there,
-  also the towns where the super admin is not a member. In the platform console,
-  **← Exit admin** goes to `/towns`.
+  The chooser is at `/towns` and never forwards. It lists the towns where the person has an admin
+  grant (labelled "Admin") or an activity (no label). The web filters the list; the API still returns
+  every town record. A super admin also sees the "Platform console" row. A link "See all towns on the map" goes to `/`.
+  When no town is listed, the page shows the public directory under "Pick a town to see its harbor."
+  The page never says "member", "Boater" or "Platform admin" on a town. In the platform console,
+  **← Exit admin** goes to `/towns`. The console lists "Towns you administer": a quick link to
+  `/<slug>/admin/permits?tab=queue` for each town where the super admin has an admin grant.
 - **The landing at sign-in (only there).** When the sign-in link has no `next`, the login page
   reads `GET /auth/memberships` and sends the person by role (`web/src/auth/landing.ts`): a
-  super admin to `/admin/municipalities`; an admin of one town to
-  `/<slug>/admin/permits?tab=queue`; an admin of two or more towns to `/towns`; a person with one
-  town to `/<slug>`; everyone else to `/`. When the read fails, the person goes to `/`. A `next`
+  super admin to `/admin/municipalities` (with or without grants); an admin of one town to
+  `/<slug>/admin/permits?tab=queue`; an admin of two or more towns to `/towns`; a person with
+  activity in exactly one town to `/<slug>`; everyone else to `/`. When the read fails, the person goes to `/`. A `next`
   always wins. Opening `/` never redirects anyone: a signed-in person there sees the map of the
   towns (`web/src/pages/Region.tsx`), and a person who is not signed in sees the marketing page.
   The cross-host handoff (`POST /auth/handoff`, `GET /auth/accept`) was removed on 2026-11-05.

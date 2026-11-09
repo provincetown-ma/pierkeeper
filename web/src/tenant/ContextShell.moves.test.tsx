@@ -34,7 +34,7 @@ const rootMe = { ...defaultMe, role: "" };
 const memberships = {
   identity: { displayName: "Sam Boater", email: "sam@x.test" },
   isPlatformAdmin: false,
-  municipalities: [{ tenantId: "00000000-0000-0000-0000-00000000000a", slug: "provincetown", name: "Provincetown Harbor", role: "user", hasActivity: false }],
+  municipalities: [{ tenantId: "00000000-0000-0000-0000-00000000000a", slug: "provincetown", name: "Provincetown Harbor", role: "user", hasActivity: true }],
 };
 const towns = {
   type: "FeatureCollection",

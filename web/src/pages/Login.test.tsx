@@ -114,9 +114,9 @@ describe("Login lands by role when the link names no page", () => {
     expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
   });
 
-  it("sends a person with one town to that town with a document load", async () => {
+  it("sends a person with activity in one town to that town with a document load", async () => {
     const assign = stubLocation().assign;
-    server.use(memberships({ municipalities: [{ tenantId: "t1", slug: "provincetown", name: "Provincetown", role: "user", hasActivity: false }], isPlatformAdmin: false }));
+    server.use(memberships({ municipalities: [{ tenantId: "t1", slug: "provincetown", name: "Provincetown", role: "user", hasActivity: true }], isPlatformAdmin: false }));
     mountLogin("/login");
     await signIn();
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown"));
@@ -210,7 +210,7 @@ describe("Test-user picker", () => {
     expect(screen.queryByLabelText("Email")).not.toBeInTheDocument();
     await userEvent.type(input, "synthetic-reviewer-code-for-web-tests");
     await userEvent.click(screen.getByRole("button", { name: "Unlock test users" }));
-    expect(await screen.findByRole("region", { name: "Members" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "People" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Admins" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Platform admins" })).toBeInTheDocument();
     expect(submitted).toBe("synthetic-reviewer-code-for-web-tests");
@@ -304,7 +304,7 @@ describe("Test-user picker", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Reviewer access refused");
     await userEvent.type(screen.getByLabelText("Reviewer access code"), "synthetic-reviewer-code-for-web-tests");
     await userEvent.click(screen.getByRole("button", { name: "Unlock test users" }));
-    expect(await screen.findByRole("region", { name: "Members" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "People" })).toBeInTheDocument();
     expect(tokens).toBe(2);
   });
 

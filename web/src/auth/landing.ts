@@ -5,7 +5,7 @@ import type { MembershipList } from "./AuthProvider";
 //   - a super admin goes to the platform console;
 //   - an admin of exactly one town goes to the queue of that town; an admin of two or more
 //     towns goes to the list of municipalities (/towns);
-//   - a person with exactly one town goes to that town;
+//   - a person with activity (a permit or an application) in exactly one town goes to that town;
 //   - everyone else goes to the map of the towns at "/".
 // Pure, so tested (landing.test.ts).
 export function landingFor(ml: MembershipList): string {
@@ -13,6 +13,7 @@ export function landingFor(ml: MembershipList): string {
   const admin = ml.municipalities.filter((m) => m.role === "admin");
   if (admin.length === 1) return `/${admin[0].slug}/admin/permits?tab=queue`;
   if (admin.length >= 2) return "/towns";
-  if (ml.municipalities.length === 1) return `/${ml.municipalities[0].slug}`;
+  const active = ml.municipalities.filter((m) => m.hasActivity);
+  if (active.length === 1) return `/${active[0].slug}`;
   return "/";
 }

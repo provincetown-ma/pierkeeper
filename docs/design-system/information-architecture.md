@@ -42,10 +42,10 @@ menus in `web/src/nav/navLinks.ts`.
 
 **Person** — anyone who can hold a permit, own a vessel, pay or be contacted: an individual or
 an organization. A login and a staff role are things an individual *has*, not kinds of person.
-Links between people (emergency contact, agent, member) are recorded as Events.
+Links between people (emergency contact, agent) are recorded as Events.
 Pages: `/account` · `/admin/users/:id` (`PersonPage`).
 **Actual:** individuals only. A global identity (one per email, possibly with no password yet)
-plus a membership per municipality with a role (Member, Admin) and permissions. No
+plus a membership per municipality with a role (Customer, Admin) and permissions. No
 organizations, no people without an email, no links between people.
 
 **Vehicle/Vessel** — a craft that can be recognised over time, identified by its HIN or VIN.

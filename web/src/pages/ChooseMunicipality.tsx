@@ -13,9 +13,10 @@ import { Button } from "../ui/Button";
 type KnownMunicipality = components["schemas"]["KnownMunicipality"];
 
 // The list of municipalities at /towns (one host, one session). A signed-in person picks which
-// municipality to enter. Each town is a ContextLink to /<slug>: a plain click opens the town
-// without a page load. The platform console counts as a
-// destination for a super-admin, and a super-admin also sees every other municipality.
+// municipality to enter. It lists the towns where the person has an admin grant or an activity
+// (a permit or an application). Each town is a ContextLink to /<slug>: a plain click opens the
+// town without a page load. A super user also sees the platform console row. A link to the map
+// of all towns ends the list.
 // It never forwards: the landing by role applies only at sign-in (auth/landing.ts), and
 // "Exit admin" in the console comes here, so it must not send a super-admin back.
 export default function ChooseMunicipality() {
@@ -34,8 +35,8 @@ export default function ChooseMunicipality() {
       const ml = await fetchMemberships();
       if (cancelled) return;
       setList(ml);
-      const destinations = (ml?.municipalities.length ?? 0) + (ml?.isPlatformAdmin ? 1 : 0);
-      if (ml && (destinations === 0 || ml.isPlatformAdmin)) {
+      const listed = ml?.municipalities.filter((m) => m.role === "admin" || m.hasActivity) ?? [];
+      if (ml && !ml.isPlatformAdmin && listed.length === 0) {
         const { data } = await api.GET("/auth/known-municipalities");
         if (!cancelled) setKnown(data ?? []);
       }
@@ -51,15 +52,13 @@ export default function ChooseMunicipality() {
 
   if (loading) return null;
 
-  const municipalities = list?.municipalities ?? [];
-  // A super-admin can enter every municipality, so the ones they are not a member of are listed too.
-  const others = list?.isPlatformAdmin ? known.filter((k) => !municipalities.some((m) => m.slug === k.slug)) : [];
+  const municipalities = (list?.municipalities ?? []).filter((m) => m.role === "admin" || m.hasActivity);
   const destinations = municipalities.length + (list?.isPlatformAdmin ? 1 : 0);
 
-  // 0 destinations → the identity belongs to no municipality yet: show the public directory.
+  // 0 destinations → the person has no town to list yet: show the public directory.
   if (destinations === 0) {
     return (
-      <PageShell title="Choose a municipality" subtitle="You're signed in, but not a member of any harbor yet.">
+      <PageShell title="Choose a municipality" subtitle="Pick a town to see its harbor.">
         {known.length === 0 ? (
           <p className="text-sm text-slate-500">No municipalities are available yet.</p>
         ) : (
@@ -77,6 +76,7 @@ export default function ChooseMunicipality() {
             ))}
           </ul>
         )}
+        <AllTownsLink />
         <div className="mt-6">
           <Button variant="secondary" onClick={() => void logout()}>
             Sign out
@@ -101,19 +101,8 @@ export default function ChooseMunicipality() {
             >
               <span className="font-medium">{m.name}</span>
               <span className="block text-xs text-slate-400">
-                /{m.slug} · {m.role === "admin" ? "Harbormaster" : "Boater"}
+                /{m.slug}{m.role === "admin" ? " · Admin" : ""}
               </span>
-            </ContextLink>
-          </li>
-        ))}
-        {others.map((k) => (
-          <li key={k.slug}>
-            <ContextLink
-              href={`/${k.slug}`}
-              className="block w-full text-left rounded-lg border border-slate-200 px-4 py-3 hover:bg-slate-50"
-            >
-              <span className="font-medium">{k.name}</span>
-              <span className="block text-xs text-slate-400">/{k.slug} · Platform admin</span>
             </ContextLink>
           </li>
         ))}
@@ -130,12 +119,23 @@ export default function ChooseMunicipality() {
           </li>
         )}
       </ul>
+      <AllTownsLink />
       <div className="mt-6">
         <Button variant="secondary" onClick={() => void logout()}>
           Sign out
         </Button>
       </div>
     </PageShell>
+  );
+}
+
+function AllTownsLink() {
+  return (
+    <p className="mt-4 text-sm">
+      <ContextLink href="/" className="underline">
+        See all towns on the map
+      </ContextLink>
+    </p>
   );
 }
 

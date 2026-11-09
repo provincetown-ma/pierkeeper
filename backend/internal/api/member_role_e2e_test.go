@@ -42,7 +42,7 @@ func TestMemberRoleE2E(t *testing.T) {
 		Label string `json:"label"`
 	}
 	decode(t, admin.get("/api/v1/admin/roles"), &roles)
-	if len(roles) != 2 || roles[0].Key != "user" || roles[0].Label != "Member" || roles[1].Key != "admin" || roles[1].Label != "Admin" {
+	if len(roles) != 2 || roles[0].Key != "user" || roles[0].Label != "Customer" || roles[1].Key != "admin" || roles[1].Label != "Admin" {
 		t.Fatalf("roles: %+v", roles)
 	}
 

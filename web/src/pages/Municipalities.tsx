@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
+import { useAuth } from "../auth/AuthProvider";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
@@ -28,6 +29,21 @@ export default function Municipalities() {
   const [primaryColor, setPrimaryColor] = useState("#0ea5e9");
   const [loc, setLoc] = useState<LatLngZoom>(DEFAULT_LOCATION);
   const [busy, setBusy] = useState(false);
+  const { fetchMemberships } = useAuth();
+  // The towns where this super user holds an admin grant: quick links to the queue of each.
+  const [adminTowns, setAdminTowns] = useState<{ slug: string; name: string }[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchMemberships().then((ml) => {
+      if (!cancelled) setAdminTowns((ml?.municipalities ?? []).filter((m) => m.role === "admin"));
+    });
+    return () => {
+      cancelled = true;
+    };
+    // Run once on mount: the auth-context fns are recreated each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/tenants");
@@ -106,6 +122,23 @@ export default function Municipalities() {
       subtitle="Create and manage the municipalities on the platform."
       maxWidth="max-w-3xl"
     >
+      {adminTowns.length > 0 && (
+        <section aria-label="Your towns" className="mb-8">
+          <h2 className="mb-2 font-semibold text-slate-700">Towns you administer</h2>
+          <ul className="flex flex-wrap gap-2">
+            {adminTowns.map((t) => (
+              <li key={t.slug}>
+                <ContextLink
+                  href={`/${t.slug}/admin/permits?tab=queue`}
+                  className="inline-block rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
+                >
+                  {t.name} admin queue
+                </ContextLink>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <form onSubmit={create} className="mb-8 rounded-xl border bg-white p-5 grid grid-cols-2 gap-4">
         <h2 className="col-span-2 font-semibold text-slate-700">New municipality</h2>
         <TextField

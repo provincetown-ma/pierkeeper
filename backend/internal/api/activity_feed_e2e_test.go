@@ -747,7 +747,7 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := admin.put("/api/v1/admin/users/"+deputy.Id+"/role", obj("role", "user")); r.StatusCode != 200 {
 		t.Fatalf("role: %d", r.StatusCode)
 	}
-	has("member.role", "major", "staff", "Boss Admin changed the role of Dee Deputy to Member")
+	has("member.role", "major", "staff", "Boss Admin changed the role of Dee Deputy to Customer")
 	if r := admin.post("/api/v1/admin/users/"+deputy.Id+"/deactivate", nil); r.StatusCode != 204 {
 		t.Fatalf("deactivate: %d", r.StatusCode)
 	}

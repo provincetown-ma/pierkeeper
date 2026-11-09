@@ -139,7 +139,7 @@ func permissionLabels(keys []string) []string {
 	return out
 }
 
-// RoleLabel is the label of a role key ("Admin", "Member"), else the key.
+// RoleLabel is the label of a role key ("Admin", "Customer"), else the key.
 func RoleLabel(key string) string {
 	for _, r := range Roles {
 		if r.Key == key {

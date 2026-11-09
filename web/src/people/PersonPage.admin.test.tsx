@@ -75,7 +75,7 @@ describe("PersonPage — admin view", () => {
     mountHandlers();
 
     // The admin sees the role, the account status and verification as badges.
-    expect(await screen.findByText("Boater")).toBeInTheDocument();
+    expect(await screen.findByText("Customer")).toBeInTheDocument();
     expect(screen.getByText("Active account")).toBeInTheDocument();
     expect(screen.getByText("Email verified")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Deactivate" })).toBeInTheDocument();

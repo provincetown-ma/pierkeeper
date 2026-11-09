@@ -60,7 +60,7 @@ export function ApplicantCard({
           }
         />
         <DetailRow label="Email verified" value={a.emailVerified ? "verified" : "unverified"} />
-        <DetailRow label="Member since" value={fmtDate(a.createdAt)} />
+        <DetailRow label="Customer since" value={fmtDate(a.createdAt)} />
       </dl>
 
       {profileFields.length > 0 && (

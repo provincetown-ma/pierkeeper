@@ -157,4 +157,26 @@ describe("Municipalities", () => {
     const link = await screen.findByRole("link", { name: `${appHost()}/ptown` });
     expect(link).toHaveAttribute("href", "/ptown");
   });
+
+  it("shows quick links to the admin queue of each town where the super user has a grant", async () => {
+    server.use(
+      http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])),
+      http.get("*/api/v1/auth/memberships", () =>
+        HttpResponse.json({
+          identity: { displayName: "Ada", email: "ada@x.test" },
+          isPlatformAdmin: true,
+          municipalities: [
+            { tenantId: "t1", slug: "ptown", name: "Provincetown Harbor", role: "admin", hasActivity: false },
+            { tenantId: "t2", slug: "truro", name: "Truro Harbor", role: "user", hasActivity: true },
+          ],
+        }),
+      ),
+    );
+
+    renderWithProviders(<Municipalities />, { route: "/admin/municipalities", path: "/admin/municipalities", apex: true });
+
+    const link = await screen.findByRole("link", { name: "Provincetown Harbor admin queue" });
+    expect(link).toHaveAttribute("href", "/ptown/admin/permits?tab=queue");
+    expect(screen.queryByRole("link", { name: /Truro Harbor/ })).toBeNull();
+  });
 });

@@ -157,7 +157,7 @@ describe("AdminUsers", () => {
   });
 
   it("filters the directory by role and shows vessel counts", async () => {
-    // Capture the role query param so we can assert the Members filter sends ?role=user.
+    // Capture the role query param so we can assert the Customers filter sends ?role=user.
     let lastRole: string | null = null;
     server.use(
       http.get("*/api/v1/admin/users", ({ request }) => {
@@ -180,8 +180,8 @@ describe("AdminUsers", () => {
     expect(await screen.findByText(/2 vessels/)).toBeInTheDocument();
     expect(await screen.findByText(/0 vessels/)).toBeInTheDocument();
 
-    // Switch to "Members" → re-fetch with ?role=user, only the boater remains.
-    await user.click(screen.getByRole("button", { name: /^members$/i }));
+    // Switch to "Customers" → re-fetch with ?role=user, only the boater remains.
+    await user.click(screen.getByRole("button", { name: /^customers$/i }));
 
     await screen.findByText("boater@provincetown.example");
     await waitFor(() => expect(lastRole).toBe("user"));
@@ -227,7 +227,7 @@ describe("AdminUsers", () => {
     const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
 
     const boaterRole = await screen.findByRole("combobox", { name: "Role for boater@provincetown.example" });
-    expect(boaterRole).toHaveDisplayValue("Member");
+    expect(boaterRole).toHaveDisplayValue("Customer");
     expect(screen.getByRole("combobox", { name: "Role for admin@provincetown.example" })).toBeDisabled();
 
     await user.selectOptions(boaterRole, "admin");

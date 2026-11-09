@@ -24,38 +24,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const noWords = () => expect(screen.queryByText(/boater|platform admin|member/i)).toBeNull();
+
 describe("ChooseMunicipality", () => {
-  it("renders a link per municipality (plus a super-admin card)", async () => {
+  it("lists a town with an admin grant, labelled Admin, and a town with activity, with no label", async () => {
     server.use(
       membershipsHandler({
-        identity: { displayName: "Sam Boater", email: "sam@x.test" },
+        identity: { displayName: "Sam", email: "sam@x.test" },
         municipalities: [
-          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user", hasActivity: false },
+          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user", hasActivity: true },
           { tenantId: GLOU, slug: "glou", name: "Gloucester", role: "admin", hasActivity: false },
-        ],
-        isPlatformAdmin: true,
-      }),
-    );
-
-    renderWithProviders(<ChooseMunicipality />, { apex: true });
-
-    await waitFor(() => expect(screen.getByText("Provincetown")).toBeInTheDocument());
-    expect(screen.getByText("Gloucester")).toBeInTheDocument();
-    // The super-admin gets the platform console as a destination card.
-    expect(screen.getByText("Platform console")).toBeInTheDocument();
-    expect(screen.getByText(/Signed in as Sam Boater/)).toBeInTheDocument();
-
-    expect(screen.getByRole("link", { name: /Provincetown/ })).toHaveAttribute("href", "/ptown");
-    expect(screen.getByRole("link", { name: /Gloucester/ })).toHaveAttribute("href", "/glou");
-    expect(assignMock).not.toHaveBeenCalled();
-  });
-
-  it("shows one destination as a card and never forwards (the landing applies only at sign-in)", async () => {
-    server.use(
-      membershipsHandler({
-        identity: { displayName: "Solo", email: "solo@x.test" },
-        municipalities: [
-          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user", hasActivity: false },
         ],
         isPlatformAdmin: false,
       }),
@@ -64,14 +42,38 @@ describe("ChooseMunicipality", () => {
     renderWithProviders(<ChooseMunicipality />, { apex: true });
 
     expect(await screen.findByRole("link", { name: /Provincetown/ })).toHaveAttribute("href", "/ptown");
+    expect(screen.getByRole("link", { name: /Gloucester/ })).toHaveAttribute("href", "/glou");
+    expect(screen.getByRole("link", { name: /Gloucester/ })).toHaveTextContent("Admin");
+    expect(screen.getByRole("link", { name: /Provincetown/ })).not.toHaveTextContent("Admin");
+    expect(screen.getByText(/Signed in as Sam/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /all towns/i })).toHaveAttribute("href", "/");
+    noWords();
     expect(assignMock).not.toHaveBeenCalled();
   });
 
-  it("shows the public directory when the identity belongs to no municipality", async () => {
+  it("does not list a town with no grant and no activity", async () => {
+    server.use(
+      membershipsHandler({
+        identity: { displayName: "Sam", email: "sam@x.test" },
+        municipalities: [
+          { tenantId: PTOWN, slug: "ptown", name: "Provincetown", role: "user", hasActivity: true },
+          { tenantId: GLOU, slug: "glou", name: "Gloucester", role: "user", hasActivity: false },
+        ],
+        isPlatformAdmin: false,
+      }),
+    );
+
+    renderWithProviders(<ChooseMunicipality />, { apex: true });
+
+    expect(await screen.findByRole("link", { name: /Provincetown/ })).toBeInTheDocument();
+    expect(screen.queryByText("Gloucester")).toBeNull();
+  });
+
+  it("shows the map link and the towns when the person has no town to list", async () => {
     server.use(
       membershipsHandler({
         identity: { displayName: "New Person", email: "new@x.test" },
-        municipalities: [],
+        municipalities: [{ tenantId: GLOU, slug: "glou", name: "Gloucester", role: "user", hasActivity: false }],
         isPlatformAdmin: false,
       }),
       http.get("*/api/v1/auth/known-municipalities", () =>
@@ -81,29 +83,25 @@ describe("ChooseMunicipality", () => {
 
     renderWithProviders(<ChooseMunicipality />, { apex: true });
 
-    await waitFor(() =>
-      expect(screen.getByText(/not a member of any harbor yet/i)).toBeInTheDocument(),
-    );
+    expect(await screen.findByText(/pick a town to see its harbor/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Provincetown/ })).toHaveAttribute("href", "/provincetown");
+    expect(screen.getByRole("link", { name: /all towns/i })).toHaveAttribute("href", "/");
+    expect(screen.queryByText("Gloucester")).toBeNull();
+    noWords();
     expect(assignMock).not.toHaveBeenCalled();
   });
 });
 
-describe("ChooseMunicipality for a super-admin", () => {
-  const superAdminAlone = membershipsHandler({
-    identity: { displayName: "Ada Admin", email: "ada@x.test" },
-    municipalities: [],
-    isPlatformAdmin: true,
-  });
-  const known = http.get("*/api/v1/auth/known-municipalities", () =>
-    HttpResponse.json([
-      { name: "Provincetown Harbor", slug: "provincetown" },
-      { name: "Gloucester Harbor", slug: "gloucester" },
-    ]),
-  );
-
-  it("stays on the list for a super-admin with no town and lists every municipality (Exit admin lands here)", async () => {
-    server.use(superAdminAlone, known);
+describe("ChooseMunicipality for a super user", () => {
+  it("shows only the console row and the map link when there is no grant and no activity", async () => {
+    server.use(
+      membershipsHandler({
+        identity: { displayName: "Ada Admin", email: "ada@x.test" },
+        municipalities: [{ tenantId: GLOU, slug: "glou", name: "Gloucester", role: "user", hasActivity: false }],
+        isPlatformAdmin: true,
+      }),
+      http.get("*/api/v1/auth/known-municipalities", () => HttpResponse.json([{ name: "Provincetown Harbor", slug: "provincetown" }])),
+    );
 
     renderWithProviders(<ChooseMunicipality />, {
       apex: true,
@@ -114,26 +112,30 @@ describe("ChooseMunicipality for a super-admin", () => {
       ],
     });
 
-    expect(await screen.findByRole("link", { name: /Provincetown Harbor/ })).toHaveAttribute("href", "/provincetown");
-    expect(screen.getByRole("link", { name: /Gloucester Harbor/ })).toHaveAttribute("href", "/gloucester");
-    expect(screen.getByText("Platform console")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Console" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Platform console")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /all towns/i })).toHaveAttribute("href", "/");
+    expect(screen.queryByText("Provincetown Harbor")).toBeNull();
+    expect(screen.queryByText("Gloucester")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Console" })).toBeNull();
+    noWords();
     expect(assignMock).not.toHaveBeenCalled();
   });
 
-  it("does not list a town twice when the super-admin is also a member", async () => {
+  it("lists the town of a grant once, labelled Admin, next to the console row", async () => {
     server.use(
       membershipsHandler({
         identity: { displayName: "Ada Admin", email: "ada@x.test" },
         municipalities: [{ tenantId: PTOWN, slug: "provincetown", name: "Provincetown Harbor", role: "admin", hasActivity: false }],
         isPlatformAdmin: true,
       }),
-      known,
     );
 
     renderWithProviders(<ChooseMunicipality />, { apex: true });
 
-    expect(await screen.findByRole("link", { name: /Gloucester Harbor/ })).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Provincetown Harbor/ })).toHaveLength(1);
+    expect(await screen.findByText("Platform console")).toBeInTheDocument();
+    const links = screen.getAllByRole("link", { name: /Provincetown Harbor/ });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveTextContent("Admin");
+    noWords();
   });
 });

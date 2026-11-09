@@ -215,7 +215,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         badges={
           a && (
             <>
-              <Badge tone={a.role === "admin" ? "amber" : "slate"}>{a.role === "admin" ? "Admin" : "Boater"}</Badge>
+              <Badge tone={a.role === "admin" ? "amber" : "slate"}>{a.role === "admin" ? "Admin" : "Customer"}</Badge>
               <Badge tone={a.status === "active" ? "green" : "red"}>{a.status === "active" ? "Active account" : "Deactivated"}</Badge>
               <Badge tone={a.emailVerified ? "green" : "amber"}>{a.emailVerified ? "Email verified" : "Email not verified"}</Badge>
             </>

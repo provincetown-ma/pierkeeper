@@ -24,7 +24,7 @@ type Role struct {
 
 // Roles is the catalog, in display order.
 var Roles = []Role{
-	{Key: RoleUser, Label: "Member", Description: "A resident or boater. Applies for permits and manages their own account."},
+	{Key: RoleUser, Label: "Customer", Description: "A resident or boater. Applies for permits and manages their own account."},
 	{Key: RoleAdmin, Label: "Admin", Description: "Works for the municipality. Opens the admin area and manages permits, people and money."},
 }
 

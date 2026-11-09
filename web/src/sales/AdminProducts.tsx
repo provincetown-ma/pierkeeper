@@ -20,7 +20,7 @@ type Draft = { name: string; unit: string; price: string; glCodeId: string | nul
 // The Sell online choices, in the admin's words.
 export const ONLINE_SALE_LABELS: Record<OnlineSale, string> = {
   off: "Not online",
-  members: "Signed-in members",
+  members: "Signed-in customers",
   anyone: "Anyone with an email",
 };
 

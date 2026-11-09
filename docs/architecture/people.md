@@ -148,3 +148,10 @@ below). Web (Phases 3/4) built.
     a **"Conditional"** badge for a held conditional permit (auto-clears on profile completion).
   - The webui `routeTable` gains `/admin/profile-fields` ("Applicant info") + `/account/profile`
     ("My profile") for link previews.
+
+## Words for people (2026-11-09)
+
+There is no town membership in the screens. The role label of `user` is "Customer" (the role
+catalog in `auth/roles.go`, the badge on the person page, the "Customers" filter in the user list,
+"Customer since" on the applicant card). The role label of `admin` is "Admin". The word "member" is
+not shown to people.

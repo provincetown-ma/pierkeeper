@@ -21,7 +21,7 @@ type RoleFilter = "all" | "admin" | "user";
 const ROLE_FILTERS: { value: RoleFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "admin", label: "Admins" },
-  { value: "user", label: "Members" },
+  { value: "user", label: "Customers" },
 ];
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -165,7 +165,7 @@ export default function AdminUsers() {
         <Button className="mb-4">Add admin</Button>
       </form>
 
-      {/* Role filter — All / Admins / Members. */}
+      {/* Role filter — All / Admins / Customers. */}
       <div className="mb-4 inline-flex rounded-lg border bg-white p-0.5 text-sm">
         {ROLE_FILTERS.map((f) => (
           <button

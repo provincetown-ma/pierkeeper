@@ -22,6 +22,7 @@ Harbor Master is municipal software for moorings, permits and payments. Each mun
 - **Write in Simplified Technical English.** Short sentences (at most 20 words in a step, 25 in a description). Active voice, simple present tense. One word for one meaning: "vessel" stays "vessel", never "boat" in the same view.
 - **Say what happened and what to do next.** A refusal names the field and the reason: "Line 2: 9500-OFF is not an active GL code. Choose another one." Never "Something went wrong" when the server gave a reason.
 - **Address the reader as "you"; the municipality's staff are "the harbormaster".** "The harbormaster raises this fee when your application is approved." Use "You" for the viewer's own actions in a history.
+- **There is no "member".** A person is signed in or not. The role words are "Admin" and "Customer"; a place is a "town". Never write "member", "membership" or "Boater" as a role.
 - **Buttons say what they do, with the amount.** "Issue permit · collect $40.00", "Put $10.00 on account", "Send to 42 people", "Pay $720.00". Not "Submit" or "OK".
 - **Sentence case** for headings, buttons and nav ("Make payment"). The Admin menu retains the exact labels confirmed in issue #133. Section labels in DetailGrid and FormStep are set uppercase by style (`section-label`), but are written in sentence case.
 - **Money as `$1,234.56`; dates as "Sep 29, 2026".** Never raw ISO dates or seconds. Never show a GL code to a resident.
@@ -219,7 +220,7 @@ column on a phone. No navigation link is added before rollout approval.
 
 The optional nonproduction picker stays inside AuthShell and uses existing TextField, Button, and Notice controls.
 A visible Test sign-in notice names the mode. The reviewer unlock form precedes any account list.
-Members, Admins, and Platform admins have separate headings. Each full-width user button includes the name and email.
+People, Admins, and Platform admins have separate headings. Each full-width user button includes the name and email.
 Emails wrap at narrow widths, including duplicate or long names. Accessible button names state the sign-in action.
 Loading, empty, and recoverable error states remain inline. All sign-in choices are disabled while selection runs.
 Use email and password keeps the real credential form available. No new design tokens or shared-control styles are introduced.

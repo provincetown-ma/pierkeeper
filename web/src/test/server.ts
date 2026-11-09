@@ -58,10 +58,15 @@ export const handlers = [
   http.get(`${API}/admin/users/:id/permissions`, () =>
     HttpResponse.json({ role: "admin", permissions: [] }),
   ),
+  // The platform console reads the towns where the super user has an admin grant (quick links).
+  // Benign default: none; tests that exercise the links override per-test.
+  http.get(`${API}/auth/memberships`, () =>
+    HttpResponse.json({ identity: { displayName: "", email: "" }, municipalities: [], isPlatformAdmin: true }),
+  ),
   // The users list reads the role catalog on mount (fire-and-forget): the real two roles.
   http.get(`${API}/admin/roles`, () =>
     HttpResponse.json([
-      { key: "user", label: "Member", description: "A resident or boater." },
+      { key: "user", label: "Customer", description: "A resident or boater." },
       { key: "admin", label: "Admin", description: "Works for the municipality." },
     ]),
   ),
