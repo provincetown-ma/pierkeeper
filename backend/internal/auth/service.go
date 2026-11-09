@@ -547,48 +547,147 @@ func (s *Service) ListTenantUsers(ctx context.Context, tenantID uuid.UUID, role 
 	return rows, err
 }
 
-// DeactivateUser deactivates a user within a tenant (RLS confines it to that tenant). It
-// refuses to deactivate the last active admin (ErrLastAdmin). The admin rows are locked, so
-// two deactivations cannot remove the last two admins together.
-func (s *Service) DeactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		m, err := q.LockMemberForRole(ctx, userID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // nothing changed, so nothing to record
+// adminTowns lists the towns where the actor holds an active admin grant. The town of the
+// request comes first, and it is always in the list. Each entry carries the actor's own record id
+// in that town, so the audit and Logbook rows name the actor correctly.
+func (s *Service) adminTowns(ctx context.Context, actor *Identity) ([]*Identity, error) {
+	out := []*Identity{actor}
+	rows, err := s.ListMemberships(ctx, actor.IdentityID)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range rows {
+		if m.Role != RoleAdmin || m.TenantID == actor.TenantID {
+			continue
 		}
-		if err != nil {
-			return err
+		var rec uuid.UUID
+		if err := s.store.WithTenantTx(ctx, m.TenantID, func(q *gen.Queries) error {
+			g, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: actor.IdentityID, TenantID: m.TenantID})
+			rec = g.ID
+			return e
+		}); err != nil {
+			return nil, err
 		}
-		if m.Role == RoleAdmin && m.Status == "active" {
-			others, err := q.LockOtherActiveAdmins(ctx, userID)
-			if err != nil {
-				return err
-			}
-			if len(others) == 0 {
-				return ErrLastAdmin
-			}
-		}
-		n, err := q.DeactivateUser(ctx, userID)
-		if err != nil || n == 0 {
-			return err // 0 rows: nothing changed, so nothing to record
-		}
-		return recordMember(ctx, q, tenantID, nil, "member.deactivated", userID, func(a, m string) string {
-			return a + " deactivated the account of " + m
-		}, nil)
-	})
+		here := *actor
+		here.TenantID, here.MembershipID, here.Role = m.TenantID, rec, RoleAdmin
+		out = append(out, &here)
+	}
+	return out, nil
 }
 
-// ReactivateUser reactivates a deactivated user within a tenant (RLS confines it to that tenant).
-func (s *Service) ReactivateUser(ctx context.Context, tenantID, userID uuid.UUID) error {
-	return s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
-		n, err := q.ReactivateUser(ctx, userID)
-		if err != nil || n == 0 {
-			return err // 0 rows: nothing changed, so nothing to record
-		}
-		return recordMember(ctx, q, tenantID, nil, "member.reactivated", userID, func(a, m string) string {
-			return a + " reactivated the account of " + m
-		}, nil)
+// BlockPerson blocks the person with the record userID in the town of the actor, and in every
+// other town where the actor holds an active admin grant. It creates a blocked record in such a
+// town when the person has none, so the person cannot start in that town later. It refuses
+// (ErrLastAdmin) when the person is the last active admin of any of these towns, and then it
+// changes nothing. Each town gets its own admin audit row and Logbook row.
+func (s *Service) BlockPerson(ctx context.Context, actor *Identity, userID uuid.UUID) error {
+	return s.setBlocked(ctx, actor, userID, true)
+}
+
+// UnblockPerson reverses BlockPerson in the same towns. It creates no record.
+func (s *Service) UnblockPerson(ctx context.Context, actor *Identity, userID uuid.UUID) error {
+	return s.setBlocked(ctx, actor, userID, false)
+}
+
+func (s *Service) setBlocked(ctx context.Context, actor *Identity, userID uuid.UUID, block bool) error {
+	var personID uuid.UUID
+	err := s.store.WithTenantTx(ctx, actor.TenantID, func(q *gen.Queries) error {
+		u, e := q.GetUserByID(ctx, userID)
+		personID = u.IdentityID
+		return e
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // nothing changed, so nothing to record
+	}
+	if err != nil {
+		return err
+	}
+	towns, err := s.adminTowns(ctx, actor)
+	if err != nil {
+		return err
+	}
+	if block {
+		// Check every town first, so a refusal in one town changes none.
+		for _, t := range towns {
+			if err := s.store.WithTenantTx(ctx, t.TenantID, func(q *gen.Queries) error {
+				return checkNotLastAdmin(ctx, q, t.TenantID, personID)
+			}); err != nil {
+				return err
+			}
+		}
+	}
+	for _, t := range towns {
+		if err := s.store.WithTenantTx(ctx, t.TenantID, func(q *gen.Queries) error {
+			return setRecordBlocked(ctx, q, t, personID, block)
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkNotLastAdmin returns ErrLastAdmin when the person is the only active admin of the town.
+func checkNotLastAdmin(ctx context.Context, q *gen.Queries, tid, identityID uuid.UUID) error {
+	m, err := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tid})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if m.Role != RoleAdmin || m.Status != "active" {
+		return nil
+	}
+	// The admin rows are locked, so two blocks cannot remove the last two admins together.
+	if _, err := q.LockMemberForRole(ctx, m.ID); err != nil {
+		return err
+	}
+	others, err := q.LockOtherActiveAdmins(ctx, m.ID)
+	if err != nil {
+		return err
+	}
+	if len(others) == 0 {
+		return ErrLastAdmin
+	}
+	return nil
+}
+
+// setRecordBlocked blocks or unblocks the record of the person in one town and writes the audit
+// and Logbook rows. actor is the acting admin as seen in this town. It writes nothing when the
+// record already has the status.
+func setRecordBlocked(ctx context.Context, q *gen.Queries, actor *Identity, identityID uuid.UUID, block bool) error {
+	tid := actor.TenantID
+	m, err := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tid})
+	recordID := m.ID
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if !block {
+			return nil
+		}
+		ident, e := q.GetIdentityByID(ctx, identityID)
+		if e != nil {
+			return e
+		}
+		cm, e := q.CreateMembership(ctx, gen.CreateMembershipParams{TenantID: tid, IdentityID: identityID, Email: ident.Email, Role: RoleUser})
+		if e != nil {
+			return e
+		}
+		recordID = cm.ID
+	case err != nil:
+		return err
+	}
+	var n int64
+	action := "member.reactivated"
+	if block {
+		action = "member.deactivated"
+		n, err = q.DeactivateUser(ctx, recordID)
+	} else {
+		n, err = q.ReactivateUser(ctx, recordID)
+	}
+	if err != nil || n == 0 {
+		return err // 0 rows: nothing changed, so nothing to record
+	}
+	return auditMember(ctx, q, tid, actor, action, recordID, map[string]any{})
 }
 
 // GetAdminUser fetches a single user by ID within a tenant (RLS confines it to that tenant).

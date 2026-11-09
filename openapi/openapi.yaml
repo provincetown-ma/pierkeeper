@@ -295,6 +295,8 @@ paths:
   /admin/users/{id}/deactivate:
     post:
       operationId: deactivateAdmin
+      summary: Block a person in every town where the admin holds an admin grant
+      description: Blocks the person in the town of the request and in every other town where the signed-in admin holds an active admin grant. A town where the person has no record gets a blocked record. Each town gets its own admin audit row and Logbook row. A town needs one active admin, so the call answers 409 and changes nothing when the person is the last admin of any of these towns.
       parameters:
         - in: path
           name: id
@@ -308,6 +310,8 @@ paths:
   /admin/users/{id}/reactivate:
     post:
       operationId: reactivateAdmin
+      summary: Unblock a person in every town where the admin holds an admin grant
+      description: Reverses the block in the same towns. It creates no record.
       parameters:
         - in: path
           name: id
@@ -572,7 +576,8 @@ paths:
   /admin/platform/people/{id}/status:
     put:
       operationId: setPlatformAccountStatus
-      summary: Deactivate or reactivate an account everywhere (super-admin only)
+      summary: Block or unblock an account from the whole service (super-admin only)
+      description: A blocked account cannot sign in, its sessions end at once, and sign-up with its email answers 409. The platform audit log records the change. A super user cannot block himself.
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true

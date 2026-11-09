@@ -118,6 +118,12 @@ func TestCreateTenantAdminCreatesRecordAndAuditsSuperUserGrant(t *testing.T) {
 	}
 }
 
+func townActor(f *fixture) *auth.Identity {
+	a := superActor(f)
+	a.TenantID = f.tenantA
+	return a
+}
+
 func TestDeactivateUserRefusesTheLastAdmin(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -125,7 +131,7 @@ func TestDeactivateUserRefusesTheLastAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.DeactivateUser(ctx, f.tenantA, a.ID); !errors.Is(err, auth.ErrLastAdmin) {
+	if err := f.svc.BlockPerson(ctx, townActor(f), a.ID); !errors.Is(err, auth.ErrLastAdmin) {
 		t.Fatalf("want ErrLastAdmin, got %v", err)
 	}
 	if r := superQuery(t, f, `SELECT status FROM users WHERE id=$1`, a.ID); r[0] != "active" {
@@ -135,17 +141,17 @@ func TestDeactivateUserRefusesTheLastAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.svc.DeactivateUser(ctx, f.tenantA, a.ID); err != nil {
+	if err := f.svc.BlockPerson(ctx, townActor(f), a.ID); err != nil {
 		t.Fatalf("two admins: %v", err)
 	}
 	// Now b is the last one.
-	if err := f.svc.DeactivateUser(ctx, f.tenantA, b.ID); !errors.Is(err, auth.ErrLastAdmin) {
+	if err := f.svc.BlockPerson(ctx, townActor(f), b.ID); !errors.Is(err, auth.ErrLastAdmin) {
 		t.Fatalf("want ErrLastAdmin, got %v", err)
 	}
 	// A customer is deactivated freely.
 	person := newPerson(t, f, "cust@x.test")
 	rec, _, _ := f.svc.EnsureTownRecord(ctx, f.tenantA, person)
-	if err := f.svc.DeactivateUser(ctx, f.tenantA, rec); err != nil {
+	if err := f.svc.BlockPerson(ctx, townActor(f), rec); err != nil {
 		t.Fatal(err)
 	}
 }

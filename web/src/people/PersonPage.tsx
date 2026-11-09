@@ -150,7 +150,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
     const path = { params: { path: { id } } };
     await apiCall(
       () => (action === "deactivate" ? api.POST("/admin/users/{id}/deactivate", path) : api.POST("/admin/users/{id}/reactivate", path)),
-      { flash, success: action === "deactivate" ? "Account deactivated." : "Account reactivated.", onSuccess: reload },
+      { flash, success: action === "deactivate" ? "Blocked in your towns." : "Unblocked.", onSuccess: reload },
     );
   }
 
@@ -216,7 +216,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
           a && (
             <>
               <Badge tone={a.role === "admin" ? "amber" : "slate"}>{a.role === "admin" ? "Admin" : "Customer"}</Badge>
-              <Badge tone={a.status === "active" ? "green" : "red"}>{a.status === "active" ? "Active account" : "Deactivated"}</Badge>
+              <Badge tone={a.status === "active" ? "green" : "red"}>{a.status === "active" ? "Active account" : "Blocked"}</Badge>
               <Badge tone={a.emailVerified ? "green" : "amber"}>{a.emailVerified ? "Email verified" : "Email not verified"}</Badge>
             </>
           )
@@ -239,12 +239,12 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                   </Link>
                 )}
                 <Button type="button" variant="secondary" size="sm" onClick={() => void setStatus("deactivate")}>
-                  Deactivate
+                  Block in my towns
                 </Button>
               </>
             ) : (
               <Button type="button" size="sm" onClick={() => void setStatus("reactivate")}>
-                Reactivate
+                Unblock
               </Button>
             )
           ) : (

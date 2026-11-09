@@ -7512,7 +7512,7 @@ type ServerInterface interface {
 	// SearchPlatformPeople Search accounts by email or name; empty q lists the super users (super-admin only)
 	// (GET /admin/platform/people)
 	SearchPlatformPeople(w http.ResponseWriter, r *http.Request, params SearchPlatformPeopleParams)
-	// SetPlatformAccountStatus Deactivate or reactivate an account everywhere (super-admin only)
+	// SetPlatformAccountStatus Block or unblock an account from the whole service (super-admin only)
 	// (PUT /admin/platform/people/{id}/status)
 	SetPlatformAccountStatus(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SetPlatformSuperUser Give or remove the super user role (super-admin only)
@@ -7617,7 +7617,7 @@ type ServerInterface interface {
 	// SetCustomerAccount Allow or stop buying on account, and set the limit (admin)
 	// (PUT /admin/users/{id}/account)
 	SetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-
+	// DeactivateAdmin Block a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetAdminUserInsurance One user's insurance policies (admin)
@@ -7635,7 +7635,7 @@ type ServerInterface interface {
 	// SaveAdminUserProfile Save (merge) one user's profile values (admin)
 	// (PUT /admin/users/{id}/profile)
 	SaveAdminUserProfile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-
+	// ReactivateAdmin Unblock a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SetMemberRole Change a member's role (admin)
@@ -8627,7 +8627,7 @@ func (_ Unimplemented) SearchPlatformPeople(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// SetPlatformAccountStatus Deactivate or reactivate an account everywhere (super-admin only)
+// SetPlatformAccountStatus Block or unblock an account from the whole service (super-admin only)
 // (PUT /admin/platform/people/{id}/status)
 func (_ Unimplemented) SetPlatformAccountStatus(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8833,6 +8833,7 @@ func (_ Unimplemented) SetCustomerAccount(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// DeactivateAdmin Block a person in every town where the admin holds an admin grant
 // (POST /admin/users/{id}/deactivate)
 func (_ Unimplemented) DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8868,6 +8869,7 @@ func (_ Unimplemented) SaveAdminUserProfile(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ReactivateAdmin Unblock a person in every town where the admin holds an admin grant
 // (POST /admin/users/{id}/reactivate)
 func (_ Unimplemented) ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -28627,7 +28629,7 @@ type StrictServerInterface interface {
 	// SearchPlatformPeople Search accounts by email or name; empty q lists the super users (super-admin only)
 	// (GET /admin/platform/people)
 	SearchPlatformPeople(ctx context.Context, request SearchPlatformPeopleRequestObject) (SearchPlatformPeopleResponseObject, error)
-	// SetPlatformAccountStatus Deactivate or reactivate an account everywhere (super-admin only)
+	// SetPlatformAccountStatus Block or unblock an account from the whole service (super-admin only)
 	// (PUT /admin/platform/people/{id}/status)
 	SetPlatformAccountStatus(ctx context.Context, request SetPlatformAccountStatusRequestObject) (SetPlatformAccountStatusResponseObject, error)
 	// SetPlatformSuperUser Give or remove the super user role (super-admin only)
@@ -28732,7 +28734,7 @@ type StrictServerInterface interface {
 	// SetCustomerAccount Allow or stop buying on account, and set the limit (admin)
 	// (PUT /admin/users/{id}/account)
 	SetCustomerAccount(ctx context.Context, request SetCustomerAccountRequestObject) (SetCustomerAccountResponseObject, error)
-
+	// DeactivateAdmin Block a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(ctx context.Context, request DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error)
 	// GetAdminUserInsurance One user's insurance policies (admin)
@@ -28750,7 +28752,7 @@ type StrictServerInterface interface {
 	// SaveAdminUserProfile Save (merge) one user's profile values (admin)
 	// (PUT /admin/users/{id}/profile)
 	SaveAdminUserProfile(ctx context.Context, request SaveAdminUserProfileRequestObject) (SaveAdminUserProfileResponseObject, error)
-
+	// ReactivateAdmin Unblock a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(ctx context.Context, request ReactivateAdminRequestObject) (ReactivateAdminResponseObject, error)
 	// SetMemberRole Change a member's role (admin)

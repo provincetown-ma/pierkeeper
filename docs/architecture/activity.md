@@ -43,8 +43,8 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   (`LockStripeAccount`), compares the stored state before and after the update, and records
   only a change — so the settings page refresh and the v2 webhook never both record, and
   never both miss. `invoice.emailed` (`RecordInvoiceEmailed`) is written after the email was
-  sent and only logs a failure (no 500, no stopped batch). Deactivate/reactivate write a
-  row only when the status changed (`:execrows`). A `refund.failed` webhook for a payment
+  sent and only logs a failure (no 500, no stopped batch). Block and unblock (`member.deactivated`, `member.reactivated`, sentences "X blocked Y" and "X unblocked Y") write a
+  row in each town they change, and only when the status changed (`:execrows`). A `refund.failed` webhook for a payment
   that is still paid writes `refund.failed` once per refund id (`recordRefundFailedOnce`).
   Missing names are filled from the membership (then the identity, then the email); a
   system actor is "System". `feed.Service.RecordNow` opens its own tenant tx and only logs a

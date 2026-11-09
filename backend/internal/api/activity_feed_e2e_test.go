@@ -755,7 +755,7 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/users/"+deputy.Id+"/deactivate", nil); r.StatusCode != 204 {
 		t.Fatalf("deactivate: %d", r.StatusCode)
 	}
-	has("member.deactivated", "major", "staff", "Boss Admin deactivated the account of Dee Deputy")
+	has("member.deactivated", "major", "staff", "Boss Admin blocked Dee Deputy")
 	// A second press changes no row, so it writes no second feed row.
 	if r := admin.post("/api/v1/admin/users/"+deputy.Id+"/deactivate", nil); r.StatusCode != 204 {
 		t.Fatalf("deactivate again: %d", r.StatusCode)
@@ -766,7 +766,7 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/users/"+deputy.Id+"/reactivate", nil); r.StatusCode != 204 {
 		t.Fatalf("reactivate: %d", r.StatusCode)
 	}
-	has("member.reactivated", "major", "staff", "Boss Admin reactivated the account of Dee Deputy")
+	has("member.reactivated", "major", "staff", "Boss Admin unblocked Dee Deputy")
 	if r := admin.post("/api/v1/admin/users/"+deputy.Id+"/reactivate", nil); r.StatusCode != 204 {
 		t.Fatalf("reactivate again: %d", r.StatusCode)
 	}

@@ -55,7 +55,7 @@ export default function PlatformPeople() {
     setBusy(p.id);
     await apiCall(() => api.PUT("/admin/platform/people/{id}/status", { params: { path: { id: p.id } }, body: { status } }), {
       flash,
-      success: status === "deactivated" ? `${p.name}'s account is deactivated. They cannot sign in anywhere.` : `${p.name}'s account is active again.`,
+      success: status === "deactivated" ? `${p.name} is blocked from HarborMaster. They cannot sign in anywhere.` : `${p.name}'s account is active again.`,
       onSuccess: () => void load(searched),
     });
     setBusy(null);
@@ -99,7 +99,7 @@ export default function PlatformPeople() {
                   <div className="truncate text-sm text-slate-500">{p.email}</div>
                   <div className="mt-1 flex gap-2 text-xs">
                     {p.superUser && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">Super user</span>}
-                    {p.status === "deactivated" && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-slate-700">Deactivated</span>}
+                    {p.status === "deactivated" && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-slate-700">Blocked</span>}
                   </div>
                 </div>
                 {!confirming && (
@@ -115,10 +115,10 @@ export default function PlatformPeople() {
                     )}
                     {p.status === "active" ? (
                       <Button variant="secondary" size="sm" disabled={busy === p.id || self} onClick={() => setPending({ id: p.id, kind: "deactivate" })}>
-                        Deactivate
+                        Block from HarborMaster
                       </Button>
                     ) : (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => void setStatus(p, "active")}>Reactivate</Button>
+                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => void setStatus(p, "active")}>Unblock</Button>
                     )}
                   </div>
                 )}
@@ -128,11 +128,11 @@ export default function PlatformPeople() {
                   <p className="mb-2">
                     {confirming === "revoke"
                       ? `Remove ${p.name}'s super user role? They keep their account but lose the platform console.`
-                      : `Deactivate ${p.name}'s account? They cannot sign in at any municipality until it is reactivated.`}
+                      : `Block ${p.name} from HarborMaster? They cannot sign in at any municipality until you unblock them.`}
                   </p>
                   <div className="flex gap-2">
                     <Button size="sm" disabled={busy === p.id} onClick={() => void (confirming === "revoke" ? setRole(p, false) : setStatus(p, "deactivated"))}>
-                      {confirming === "revoke" ? "Remove the role" : "Deactivate"}
+                      {confirming === "revoke" ? "Remove the role" : "Block from HarborMaster"}
                     </Button>
                     <Button variant="secondary" size="sm" onClick={() => setPending(null)}>Cancel</Button>
                   </div>

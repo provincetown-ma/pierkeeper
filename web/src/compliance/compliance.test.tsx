@@ -216,7 +216,7 @@ describe("dates", () => {
 describe("compliance forms: the other paths", () => {
   const pete = { id: PETE, email: "peter.whinn@gmail.com", name: "Pete Whinn", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
 
-  it("deactivates after a confirm, then reactivates", async () => {
+  it("blocks from HarborMaster after a confirm, then unblocks", async () => {
     let current = { ...pete };
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
@@ -228,15 +228,15 @@ describe("compliance forms: the other paths", () => {
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: "Deactivate" }));
+    await user.click(within(row).getByRole("button", { name: "Block from HarborMaster" }));
     expect(within(row).getByText(/cannot sign in at any municipality/)).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Cancel" }));
-    await user.click(within(row).getByRole("button", { name: "Deactivate" }));
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Deactivate" }));
-    expect(await screen.findByText("Pete Whinn's account is deactivated. They cannot sign in anywhere.")).toBeInTheDocument();
-    expect(await within(row).findByText("Deactivated")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Block from HarborMaster" }));
+    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from HarborMaster" }));
+    expect(await screen.findByText("Pete Whinn is blocked from HarborMaster. They cannot sign in anywhere.")).toBeInTheDocument();
+    expect(await within(row).findByText("Blocked")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: "Make super user" })).not.toBeInTheDocument();
-    await user.click(within(row).getByRole("button", { name: "Reactivate" }));
+    await user.click(within(row).getByRole("button", { name: "Unblock" }));
     expect(await screen.findByText("Pete Whinn's account is active again.")).toBeInTheDocument();
   });
 

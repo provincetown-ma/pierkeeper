@@ -222,7 +222,7 @@ the "Manage admins" UI — a list (`/admin/users`) of clickable rows → a per-a
 (`/admin/users/:id`, `people/PersonPage.tsx` in admin mode). Admin-user endpoints (all tenant-admin only —
 `RoleAdmin` at the host, RLS-scoped): `GET/POST /admin/users` (list/create),
 `GET /admin/users/{id}` (one admin), `POST /admin/users/{id}/{deactivate,reactivate}` (status
-toggle — reactivate re-enables a deactivated admin). (Tenant CRUD/branding + richer user admin =
+toggle). (Tenant CRUD/branding + richer user admin =
 later platform-console deliverable.)
 
 ## Permissions (built; migration 0078, `internal/auth/permissions.go`)
@@ -430,3 +430,25 @@ Rotating the reviewer key, changing the deployment identity, or reaching the ori
 Ordinary credential sessions remain valid. A successful credential login clears the test marker.
 Sign-out destroys the reviewer grant too. Enter the reviewer code again to choose another account after sign-out.
 Disable the feature and revoke test access before rolling back to a server version without these controls.
+
+## Blocking a person (2026-11-09)
+
+A block follows who blocks. A person is signed in or out. There is no town membership.
+
+- **A town admin blocks in the admin's own towns.** `POST /admin/users/{id}/deactivate` calls
+  `Service.BlockPerson`. It blocks the person's record in the town of the request, and in every
+  other town where the signed-in admin holds an active admin grant. A super user has no grant
+  unless a grant exists, so a super user blocks in the request town only. The web says
+  "Block in my towns" and "Unblock". `UnblockPerson` follows the same rule.
+- **A town where the person has no record gets a blocked record.** If it did not, the person
+  could start a new active record there with the first application or purchase. Unblock creates
+  no record.
+- **Each town writes its own admin audit row and Logbook row** (`member.deactivated`,
+  `member.reactivated`), and only when the status changes. The Logbook says "X blocked Y".
+- **The last-admin refusal stays.** The server checks every town first. If the person is the
+  last active admin of any of them, it answers 409 and changes nothing.
+- **A super user blocks from the whole service** with
+  `PUT /admin/platform/people/{id}/status` (`compliance.Service.SetStatus`). The identity
+  becomes `deactivated`. `resolveIdentity` returns nothing for it, so open sessions end at once.
+  Sign-in answers 401 and sign-up with the email answers 409. A super user cannot block himself.
+  The change goes to `platform_audit_log`. The console says "Block from HarborMaster" and "Unblock".

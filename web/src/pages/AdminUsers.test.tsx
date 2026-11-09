@@ -144,16 +144,16 @@ describe("AdminUsers", () => {
     // (a) Row → view: click the deactivated user's row, land on its detail.
     const row = await screen.findByText("former@provincetown.example");
     await user.click(row);
-    await screen.findByText(/deactivated/i);
+    await screen.findByText(/blocked/i);
 
     // (b) Reactivate: the deactivated detail shows a Reactivate button.
-    await user.click(screen.getByRole("button", { name: /reactivate/i }));
+    await user.click(screen.getByRole("button", { name: /^unblock$/i }));
 
     // The POST fired, a success flash shows, and the refetch flips to active —
     // the Deactivate button now appears (status === "active").
     expect(reactivateCalled).toBe(true);
-    expect(await screen.findByText("Account reactivated.")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /deactivate/i })).toBeInTheDocument();
+    expect(await screen.findByText("Unblocked.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /block in my towns/i })).toBeInTheDocument();
   });
 
   it("filters the directory by role and shows vessel counts", async () => {

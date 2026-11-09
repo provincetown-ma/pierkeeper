@@ -129,7 +129,7 @@ export default function AdminUsers() {
   async function deactivate(id: string) {
     await apiCall(
       () => api.POST("/admin/users/{id}/deactivate", { params: { path: { id } } }),
-      { flash, success: "Admin deactivated.", onSuccess: () => void load() },
+      { flash, success: "Blocked in your towns.", onSuccess: () => void load() },
     );
   }
 
@@ -206,7 +206,7 @@ export default function AdminUsers() {
                   </select>
                 )}
                 {a.status === "active" && (
-                  <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Deactivate</button>
+                  <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Block in my towns</button>
                 )}
               </div>
             }

@@ -48,7 +48,7 @@ func recordMemberRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *
 	}
 	// The subject goes through MemberHere: the feed's foreign key accepts only a member of
 	// this municipality.
-	subject, member, err := feed.MemberAndName(ctx, q, &memberID, "a member")
+	subject, member, err := feed.MemberAndName(ctx, q, &memberID, "a person")
 	if err != nil {
 		return err
 	}
@@ -85,6 +85,10 @@ func auditMember(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *Iden
 // auditSentence is the sentence of an audited member change. Pure.
 func auditSentence(action, actor, member string, d map[string]any) string {
 	switch action {
+	case "member.deactivated":
+		return actor + " blocked " + member
+	case "member.reactivated":
+		return actor + " unblocked " + member
 	case "member.role":
 		return actor + " changed the role of " + member + " to " + RoleLabel(asString(d["to"]))
 	case "member.permissions":

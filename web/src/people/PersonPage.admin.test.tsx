@@ -78,7 +78,7 @@ describe("PersonPage — admin view", () => {
     expect(await screen.findByText("Customer")).toBeInTheDocument();
     expect(screen.getByText("Active account")).toBeInTheDocument();
     expect(screen.getByText("Email verified")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Deactivate" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Block in my towns" })).toBeInTheDocument();
 
     // Profile section renders the formatted mailing address.
     expect(screen.getByText("Mailing address")).toBeInTheDocument();

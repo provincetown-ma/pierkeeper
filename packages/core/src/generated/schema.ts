@@ -400,6 +400,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Block a person in every town where the admin holds an admin grant
+         * @description Blocks the person in the town of the request and in every other town where the signed-in admin holds an active admin grant. A town where the person has no record gets a blocked record. Each town gets its own admin audit row and Logbook row. A town needs one active admin, so the call answers 409 and changes nothing when the person is the last admin of any of these towns.
+         */
         post: operations["deactivateAdmin"];
         delete?: never;
         options?: never;
@@ -416,6 +420,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /**
+         * Unblock a person in every town where the admin holds an admin grant
+         * @description Reverses the block in the same towns. It creates no record.
+         */
         post: operations["reactivateAdmin"];
         delete?: never;
         options?: never;
@@ -660,7 +668,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Deactivate or reactivate an account everywhere (super-admin only) */
+        /**
+         * Block or unblock an account from the whole service (super-admin only)
+         * @description A blocked account cannot sign in, its sessions end at once, and sign-up with its email answers 409. The platform audit log records the change. A super user cannot block himself.
+         */
         put: operations["setPlatformAccountStatus"];
         post?: never;
         delete?: never;

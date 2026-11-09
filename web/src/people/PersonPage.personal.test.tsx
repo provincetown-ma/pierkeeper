@@ -60,7 +60,7 @@ describe("PersonPage — personal view (My account)", () => {
 
     // No admin-only detail.
     expect(screen.queryByText("Boater")).toBeNull();
-    expect(screen.queryByRole("button", { name: /deactivate/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /block/i })).toBeNull();
   });
 
   it("opens an insurance policy to show the coverage and the personal certificate link", async () => {

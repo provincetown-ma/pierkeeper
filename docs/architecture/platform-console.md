@@ -51,7 +51,7 @@ creation (`internal/platform`).
   target email, `self`) in the same transaction, and a feed row (`member.created` or
   `member.role`). `GET /admin/users?tenantSlug=` returns the admins of that town only, whatever
   the `role` filter says, so the console never reads customer data. A town cannot lose its last
-  active admin: `POST /admin/users/{id}/deactivate` answers 409 `A town needs at least one
+  active admin: a block (`POST /admin/users/{id}/deactivate`) answers 409 `A town needs at least one
   admin.` (field `role`).
 - **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
   list + create + sign-out) and `pages/Municipality.tsx` (`/admin/municipalities/{slug}`,
@@ -66,7 +66,7 @@ creation (`internal/platform`).
   created the first time its start view is known, never again, and handlers read live values via
   refs — recreating a map on every edit/refetch reset the view to its start position.
 - **Super users (`/admin/platform/people`, #266).** Search accounts by email or name; give
-  or remove the super user role; deactivate or reactivate an account everywhere
+  or remove the super user role; block or unblock an account from the whole service ("Block from HarborMaster", "Unblock")
   (`internal/compliance`, `SetSuperUser`, `SetStatus`). Rules, checked in one transaction
   that locks the active super users: not your own role or account; not the last active super
   user; not the program's responsible person or backup; not a deactivated account. A new

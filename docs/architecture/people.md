@@ -162,3 +162,6 @@ There is no town membership in the screens. The role label of `user` is "Custome
 catalog in `auth/roles.go`, the badge on the person page, the "Customers" filter in the user list,
 "Customer since" on the applicant card). The role label of `admin` is "Admin". The word "member" is
 not shown to people.
+
+A town admin blocks a person with "Block in my towns" and reverses it with "Unblock". The block
+covers every town where the admin holds an admin grant. See "Blocking a person" in `auth.md`.

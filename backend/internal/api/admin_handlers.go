@@ -142,7 +142,7 @@ func (s *Server) DeactivateAdmin(ctx context.Context, req DeactivateAdminRequest
 	if id.Role != auth.RoleAdmin {
 		return DeactivateAdmin403Response{}, nil
 	}
-	err := s.auth.DeactivateUser(ctx, id.TenantID, req.Id)
+	err := s.auth.BlockPerson(ctx, id, req.Id)
 	if errors.Is(err, auth.ErrLastAdmin) {
 		return DeactivateAdmin409JSONResponse{Message: "A town needs at least one admin.", Field: fieldPtr("role")}, nil
 	}
@@ -160,7 +160,7 @@ func (s *Server) ReactivateAdmin(ctx context.Context, req ReactivateAdminRequest
 	if id.Role != auth.RoleAdmin {
 		return ReactivateAdmin403Response{}, nil
 	}
-	if err := s.auth.ReactivateUser(ctx, id.TenantID, req.Id); err != nil {
+	if err := s.auth.UnblockPerson(ctx, id, req.Id); err != nil {
 		return nil, err
 	}
 	return ReactivateAdmin204Response{}, nil
