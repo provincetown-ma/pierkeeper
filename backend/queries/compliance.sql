@@ -194,12 +194,27 @@ WHERE kind = 'document.downloaded' AND occurred_at >= sqlc.arg('since')
 GROUP BY 1, 2, 3 HAVING count(*) > sqlc.arg('limit_per_month')::int;
 
 -- name: MonitoringLocks :many
--- Each account lock since $1, newest first.
-SELECT COALESCE(subject_user_id::text, subject_name)::text AS subject_key, subject_name,
-       (occurred_at AT TIME ZONE 'America/New_York')::date AS day
-FROM activity_feed
-WHERE kind = 'person.locked_out' AND occurred_at >= sqlc.arg('since')
-ORDER BY occurred_at DESC;
+-- Each account lock written in this town's Logbook since $1, newest first. lock_key is the lock id
+-- that all rows of one lock share (a row with no id counts by its row id). subject_key is the
+-- identity of the person when the town knows it, so one account has one key in every town.
+SELECT COALESCE(a.detail->>'lock', 'row:' || a.id::text)::text AS lock_key,
+       COALESCE(u.identity_id::text, a.subject_user_id::text, a.subject_name)::text AS subject_key,
+       a.subject_name,
+       (a.occurred_at AT TIME ZONE 'America/New_York')::date AS day
+FROM activity_feed a LEFT JOIN users u ON u.id = a.subject_user_id
+WHERE a.kind = 'person.locked_out' AND a.occurred_at >= sqlc.arg('since')
+ORDER BY a.occurred_at DESC;
+
+-- name: MonitoringPlatformLocks :many
+-- Each account lock since $1 from the platform audit rows, newest first. Every lock writes one,
+-- whether or not the person has a town record.
+SELECT (detail->>'lock')::text AS lock_key,
+       COALESCE(detail->>'identity', actor_email)::text AS subject_key,
+       actor_email::text AS subject_name,
+       (created_at AT TIME ZONE 'America/New_York')::date AS day
+FROM platform_audit_log
+WHERE action = 'auth.account_locked' AND detail ? 'lock' AND created_at >= sqlc.arg('since')
+ORDER BY created_at DESC;
 
 -- name: MonitoringMonthCounts :one
 -- The counts for the monthly record: documents opened by staff, the staff who opened them, locks.

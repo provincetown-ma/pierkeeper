@@ -1003,20 +1003,25 @@ func (q *Queries) MonitoringBulkDocumentMonths(ctx context.Context, arg Monitori
 }
 
 const monitoringLocks = `-- name: MonitoringLocks :many
-SELECT COALESCE(subject_user_id::text, subject_name)::text AS subject_key, subject_name,
-       (occurred_at AT TIME ZONE 'America/New_York')::date AS day
-FROM activity_feed
-WHERE kind = 'person.locked_out' AND occurred_at >= $1
-ORDER BY occurred_at DESC
+SELECT COALESCE(a.detail->>'lock', 'row:' || a.id::text)::text AS lock_key,
+       COALESCE(u.identity_id::text, a.subject_user_id::text, a.subject_name)::text AS subject_key,
+       a.subject_name,
+       (a.occurred_at AT TIME ZONE 'America/New_York')::date AS day
+FROM activity_feed a LEFT JOIN users u ON u.id = a.subject_user_id
+WHERE a.kind = 'person.locked_out' AND a.occurred_at >= $1
+ORDER BY a.occurred_at DESC
 `
 
 type MonitoringLocksRow struct {
+	LockKey     string      `json:"lock_key"`
 	SubjectKey  string      `json:"subject_key"`
 	SubjectName string      `json:"subject_name"`
 	Day         pgtype.Date `json:"day"`
 }
 
-// Each account lock since $1, newest first.
+// Each account lock written in this town's Logbook since $1, newest first. lock_key is the lock id
+// that all rows of one lock share (a row with no id counts by its row id). subject_key is the
+// identity of the person when the town knows it, so one account has one key in every town.
 func (q *Queries) MonitoringLocks(ctx context.Context, since pgtype.Timestamptz) ([]MonitoringLocksRow, error) {
 	rows, err := q.db.Query(ctx, monitoringLocks, since)
 	if err != nil {
@@ -1026,7 +1031,12 @@ func (q *Queries) MonitoringLocks(ctx context.Context, since pgtype.Timestamptz)
 	var items []MonitoringLocksRow
 	for rows.Next() {
 		var i MonitoringLocksRow
-		if err := rows.Scan(&i.SubjectKey, &i.SubjectName, &i.Day); err != nil {
+		if err := rows.Scan(
+			&i.LockKey,
+			&i.SubjectKey,
+			&i.SubjectName,
+			&i.Day,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1124,6 +1134,50 @@ func (q *Queries) MonitoringPlatformLockKeys(ctx context.Context, arg Monitoring
 			return nil, err
 		}
 		items = append(items, lock_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const monitoringPlatformLocks = `-- name: MonitoringPlatformLocks :many
+SELECT (detail->>'lock')::text AS lock_key,
+       COALESCE(detail->>'identity', actor_email)::text AS subject_key,
+       actor_email::text AS subject_name,
+       (created_at AT TIME ZONE 'America/New_York')::date AS day
+FROM platform_audit_log
+WHERE action = 'auth.account_locked' AND detail ? 'lock' AND created_at >= $1
+ORDER BY created_at DESC
+`
+
+type MonitoringPlatformLocksRow struct {
+	LockKey     string      `json:"lock_key"`
+	SubjectKey  string      `json:"subject_key"`
+	SubjectName string      `json:"subject_name"`
+	Day         pgtype.Date `json:"day"`
+}
+
+// Each account lock since $1 from the platform audit rows, newest first. Every lock writes one,
+// whether or not the person has a town record.
+func (q *Queries) MonitoringPlatformLocks(ctx context.Context, since pgtype.Timestamptz) ([]MonitoringPlatformLocksRow, error) {
+	rows, err := q.db.Query(ctx, monitoringPlatformLocks, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []MonitoringPlatformLocksRow
+	for rows.Next() {
+		var i MonitoringPlatformLocksRow
+		if err := rows.Scan(
+			&i.LockKey,
+			&i.SubjectKey,
+			&i.SubjectName,
+			&i.Day,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

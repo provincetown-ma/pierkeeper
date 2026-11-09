@@ -661,7 +661,7 @@ func TestMonitoring(t *testing.T) {
 	mail := f.mail.take()
 	if len(mail) != 1 || mail[0].To != "arel@x.test" || !strings.Contains(mail[0].Subject, "3 finding(s)") ||
 		!strings.Contains(mail[0].TextBody, "Boss Admin opened 26 documents at Provincetown on November 2, 2026") ||
-		!strings.Contains(mail[0].TextBody, "Lou Locked's account at Provincetown was locked 3 times in 30 days") ||
+		!strings.Contains(mail[0].TextBody, "Lou Locked's account was locked 3 times in 30 days") ||
 		!strings.Contains(mail[0].TextBody, "10 accounts were locked on October 20, 2026") || !strings.Contains(mail[0].HTMLBody, "<!DOCTYPE html>") {
 		t.Fatalf("finding email: %+v", mail)
 	}
@@ -739,5 +739,75 @@ func TestProgramLegalAndContacts(t *testing.T) {
 		if it.Key == "coverage.17.04(1)" && it.State != compliance.StateMissing {
 			t.Fatalf("coverage without evidence: %s", it.State)
 		}
+	}
+}
+
+// The daily lock checks read the platform audit rows too. A lock of an account with no town
+// record leaves only the platform row, and it still counts.
+func TestMonitoringFindsLocksWithNoTownRecord(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	acct := uuid.NewString()
+	platformLock := func(identity, at string) {
+		t.Helper()
+		if _, err := f.super.Exec(ctx, `INSERT INTO platform_audit_log (actor_email, action, detail, created_at)
+			VALUES ('nobody@x.test', 'auth.account_locked', jsonb_build_object('lock', gen_random_uuid()::text, 'identity', $1::text), $2)`, identity, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Three locks of one account in 30 days, and ten locks of different accounts in one day.
+	platformLock(acct, "2026-10-15 09:00-04")
+	platformLock(acct, "2026-10-25 09:00-04")
+	platformLock(acct, "2026-11-01 09:00-04")
+	for i := 0; i < compliance.ManyLocksPerDay; i++ {
+		platformLock(uuid.NewString(), "2026-10-20 09:00-04")
+	}
+	n, err := f.svc.RunMonitoring(ctx)
+	if err != nil || n != 2 {
+		t.Fatalf("run: %d findings, %v, want 2 (repeated locks, many locks)", n, err)
+	}
+	var kinds []string
+	rows, err := f.super.Query(ctx, `SELECT kind FROM compliance_monitoring_findings ORDER BY kind`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		_ = rows.Scan(&k)
+		kinds = append(kinds, k)
+	}
+	if strings.Join(kinds, ",") != "many_locks,repeated_locks" {
+		t.Fatalf("kinds: %v", kinds)
+	}
+}
+
+// One lock writes a platform row and one Logbook row in each town of the person. The daily check
+// counts the lock once, not once for each town.
+func TestMonitoringCountsOneLockOnceInTheDailyCheck(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	for _, stmt := range []string{`INSERT INTO tenants (slug, name) VALUES ('ptown', 'Provincetown')`, `INSERT INTO tenants (slug, name) VALUES ('glou', 'Gloucester')`} {
+		if _, err := f.super.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Six locks, each written in both towns and in the platform log: 12 town rows, 6 locks.
+	for i := 0; i < compliance.ManyLocksPerDay/2+1; i++ {
+		lock := uuid.NewString()
+		if _, err := f.super.Exec(ctx, `INSERT INTO platform_audit_log (actor_email, action, detail, created_at)
+			VALUES ('p@x.test', 'auth.account_locked', jsonb_build_object('lock', $1::text, 'identity', $1::text), '2026-10-20 09:00-04')`, lock); err != nil {
+			t.Fatal(err)
+		}
+		for _, slug := range []string{"ptown", "glou"} {
+			if _, err := f.super.Exec(ctx, `INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind, actor_name, subject_name, summary, detail)
+				SELECT id, '2026-10-20 09:00-04', 'person.locked_out', 'people', 'major', 'system', 'System', 'Person', 'synthetic', jsonb_build_object('lock', $2::text)
+				FROM tenants WHERE slug = $1`, slug, lock); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if n, err := f.svc.RunMonitoring(ctx); err != nil || n != 0 {
+		t.Fatalf("run: %d findings, %v, want 0 (6 locks are fewer than %d)", n, err, compliance.ManyLocksPerDay)
 	}
 }

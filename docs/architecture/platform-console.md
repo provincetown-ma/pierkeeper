@@ -102,7 +102,7 @@ creation (`internal/platform`).
   last month's evidence entry (`recorded_by_email = 'automatic monitoring'`), counted by when the
   activity happened. The lock total of that entry counts the platform audit rows `auth.account_locked`
   (one for each lock, with or without a town record) and the older town rows, each lock once.
-  The daily finding "many locks in a day" still reads the town Logbook rows only. The Program page also holds the legal applicability (a lawyer's
+  The daily findings "repeated locks" and "many locks in a day" use the same set: the distinct lock ids (`detail.lock`) of the platform audit rows and the town rows. An account with no town record counts, and a lock written in several towns counts once. The repeated-locks finding names the account, not a town. The Program page also holds the legal applicability (a lawyer's
   confirmation) and the incident contacts. Coverage: the requirements no page covers
   (`compliance.CoverageRequirements`, including the yearly backup restore test) each need an
   evidence entry every year. Reminders: a daily job in `cmd/server/main.go`

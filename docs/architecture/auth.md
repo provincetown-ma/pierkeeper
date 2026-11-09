@@ -352,7 +352,7 @@ The read uses `auth.Service.ListMemberships`. A sign-in at the root (`person.sig
 The town rows are for the Logbook. They are not the only trace: a new account has no record in any town.
 So `LoginIdentity` also writes one row in `platform_audit_log` for every lock, in the same transaction as the lock.
 Its action is `auth.account_locked`. Its detail holds the lock id (`lock`) and the identity id.
-The compliance monitoring counts a town's locks from its Logbook rows. The platform total of the monthly record (`compliance.PlatformLocks`) counts the distinct lock ids of the platform audit rows and of the town rows.
+The daily monitoring and the platform total of the monthly record (`compliance.PlatformLocks`) count the distinct lock ids of the platform audit rows and of the town rows.
 The platform audit row and the town rows of one lock share the id `detail.lock`, so the total counts one lock once. A person with no record in any town still counts.
 Login failures keep the generic 401 response. Unknown emails create no limit rows.
 These account limits do not replace controls for broad request floods or reset-email abuse.

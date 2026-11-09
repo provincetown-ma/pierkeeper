@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"time"
 
@@ -52,7 +51,16 @@ func (s *Service) RunMonitoring(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	var found []newFinding
-	locksPerDay := map[string]int{}
+	lockEvents := map[string]lockEvent{}
+	// The platform audit rows come first: every lock writes one, with or without a town record.
+	audited, err := s.store.Queries().MonitoringPlatformLocks(ctx, pgTime(since))
+	if err != nil {
+		return 0, err
+	}
+	for i := len(audited) - 1; i >= 0; i-- {
+		l := audited[i]
+		addLock(lockEvents, l.LockKey, l.SubjectKey, l.SubjectName, *dayOf(l.Day))
+	}
 	for _, t := range tenants {
 		err := s.store.WithTenantTx(ctx, t.ID, func(q *gen.Queries) error {
 			days, err := q.MonitoringBulkDocumentDays(ctx, gen.MonitoringBulkDocumentDaysParams{Since: pgTime(since), LimitPerDay: BulkDocumentsPerDay})
@@ -86,22 +94,8 @@ func (s *Service) RunMonitoring(ctx context.Context) (int, error) {
 			if err != nil {
 				return err
 			}
-			bySubject := map[string][]gen.MonitoringLocksRow{}
 			for _, l := range locks {
-				locksPerDay[dayOf(l.Day).Format("2006-01-02")]++
-				if !today.AddDate(0, 0, -30).After(*dayOf(l.Day)) {
-					bySubject[l.SubjectKey] = append(bySubject[l.SubjectKey], l)
-				}
-			}
-			for key, ls := range bySubject {
-				if len(ls) >= RepeatedLocks {
-					latest := dayOf(ls[0].Day) // newest first
-					found = append(found, newFinding{
-						key: fmt.Sprintf("repeated_locks:%s:%s:%s", t.ID, key, latest.Format("2006-01-02")), kind: "repeated_locks",
-						summary: fmt.Sprintf("%s's account at %s was locked %d times in 30 days, last on %s", orSomeone(ls[0].SubjectName), t.Name, len(ls), longDay(*latest)),
-						on:      *latest,
-					})
-				}
+				addLock(lockEvents, l.LockKey, l.SubjectKey, l.SubjectName, *dayOf(l.Day))
 			}
 			return nil
 		})
@@ -109,15 +103,7 @@ func (s *Service) RunMonitoring(ctx context.Context) (int, error) {
 			return 0, fmt.Errorf("monitoring %s: %w", t.Name, err)
 		}
 	}
-	for d, n := range locksPerDay {
-		if n >= ManyLocksPerDay {
-			on, _ := time.Parse("2006-01-02", d)
-			found = append(found, newFinding{key: "many_locks:" + d, kind: "many_locks", on: on,
-				summary: fmt.Sprintf("%d accounts were locked on %s, across all municipalities", n, longDay(on))})
-		}
-	}
-	sort.Slice(found, func(i, j int) bool { return found[i].key < found[j].key })
-
+	found = append(found, lockFindings(lockEvents, today)...)
 	q := s.store.Queries()
 	var fresh []gen.ComplianceMonitoringFinding
 	for _, f := range found {
@@ -137,6 +123,58 @@ func (s *Service) RunMonitoring(ctx context.Context) (int, error) {
 		return len(fresh), err
 	}
 	return len(fresh), nil
+}
+
+// lockEvent is one account lock. One lock can have several rows (a platform row and one in each
+// town of the person). They share the lock id, so the map holds the lock once.
+type lockEvent struct {
+	subjectKey, subjectName string
+	day                     time.Time
+}
+
+// addLock stores a lock once. The first row of a lock wins.
+func addLock(events map[string]lockEvent, lock, subjectKey, subjectName string, day time.Time) {
+	if _, seen := events[lock]; !seen {
+		events[lock] = lockEvent{subjectKey: subjectKey, subjectName: subjectName, day: day}
+	}
+}
+
+// lockFindings finds an account locked RepeatedLocks times in 30 days, and ManyLocksPerDay locks
+// in one day across all municipalities. Each lock counts once.
+func lockFindings(events map[string]lockEvent, today time.Time) []newFinding {
+	var found []newFinding
+	perDay := map[string]int{}
+	bySubject := map[string][]lockEvent{}
+	for _, e := range events {
+		perDay[e.day.Format("2006-01-02")]++
+		if !today.AddDate(0, 0, -30).After(e.day) {
+			bySubject[e.subjectKey] = append(bySubject[e.subjectKey], e)
+		}
+	}
+	for key, ls := range bySubject {
+		if len(ls) < RepeatedLocks {
+			continue
+		}
+		latest := ls[0]
+		for _, e := range ls {
+			if e.day.After(latest.day) {
+				latest = e
+			}
+		}
+		found = append(found, newFinding{
+			key: fmt.Sprintf("repeated_locks:%s:%s", key, latest.day.Format("2006-01-02")), kind: "repeated_locks",
+			summary: fmt.Sprintf("%s's account was locked %d times in 30 days, last on %s", orSomeone(latest.subjectName), len(ls), longDay(latest.day)),
+			on:      latest.day,
+		})
+	}
+	for d, n := range perDay {
+		if n >= ManyLocksPerDay {
+			on, _ := time.Parse("2006-01-02", d)
+			found = append(found, newFinding{key: "many_locks:" + d, kind: "many_locks", on: on,
+				summary: fmt.Sprintf("%d accounts were locked on %s, across all municipalities", n, longDay(on))})
+		}
+	}
+	return found
 }
 
 func orSomeone(name string) string {
