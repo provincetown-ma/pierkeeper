@@ -236,6 +236,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// only. It does not give town admin access: the town routes need an admin grant.
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireSuperAdmin)
+			r.Use(platformFeedActor) // console work in a town's Logbook reads as staff, not a resident
 			r.Get("/admin/tenants", si.ListTenants)
 			r.Post("/admin/tenants", si.CreateTenant)
 			r.Get("/admin/tenants/by-slug/{slug}", si.GetTenantBySlug)

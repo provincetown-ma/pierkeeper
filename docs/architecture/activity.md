@@ -64,7 +64,9 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   give the system when there is no request actor (a webhook, a worker). So a service needs
   no actor parameter, and a platform super user with no record shows their real name
   with a null actor id. `feed.Actor` marks `staff` only for `role == admin`: a super user with no
-  grant in the town is a `resident`.
+  grant in the town is a `resident`. The platform console's routes run `platformFeedActor`
+  after `RequireSuperAdmin`: console work that a town's Logbook records (for example the start
+  view of the harbor map) is `staff`, with the super user's name and a null actor id.
   The admin audit helpers map their action through `feed.AuditKind` and record in the same
   tx, so an audited site makes no second call. Helpers in `subjects.go` (`MemberHere` drops
   an id that is not a member here, `Money`, `Excerpt`, `LoadApplication/Permit/Invoice` with

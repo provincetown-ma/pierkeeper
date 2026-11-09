@@ -836,7 +836,7 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := apex.put("/api/v1/admin/tenants/"+e.tenantID.String()+"/location", obj("centerLat", 42.05, "centerLng", -70.18, "zoom", 13)); r.StatusCode != 204 {
 		t.Fatalf("set location: %d", r.StatusCode)
 	}
-	if it := has("setup.municipality", "major", "resident", "Olive Ops moved the start view of the harbor map"); it.ActorUserID != nil {
+	if it := has("setup.municipality", "major", "staff", "Olive Ops moved the start view of the harbor map"); it.ActorUserID != nil {
 		t.Fatalf("municipality row: %+v", it)
 	}
 

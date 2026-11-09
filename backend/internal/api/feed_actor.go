@@ -19,3 +19,20 @@ func feedActor(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// platformFeedActor runs on the platform console's routes, after RequireSuperAdmin. Console
+// work that a town's Logbook records (for example the start view of the harbor map) is the
+// platform's work, so the actor is staff, not a resident. It names no town record: the super
+// user may have none in that town. It gives no access: the route guards decide that.
+func platformFeedActor(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if id, ok := auth.IdentityFrom(r.Context()); ok && id.IsPlatformAdmin {
+			name := id.DisplayName
+			if name == "" {
+				name = id.Email
+			}
+			r = r.WithContext(feed.WithActor(r.Context(), feed.ActorStaff, nil, name))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
