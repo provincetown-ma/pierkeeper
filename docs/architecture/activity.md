@@ -49,7 +49,7 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   Missing names are filled from the membership (then the identity, then the email); a
   system actor is "System". `feed.Service.RecordNow` opens its own tenant tx and only logs a
   failure; it is for sign-in (`Login` and `/auth/accept`; a sign-in at the root goes to each
-  town where the person has an active membership, a platform admin with no membership writes none;
+  town where the person has an active record, a platform admin with no record writes none;
   `SetPassword` writes `person.claimed` on a first password, and the web's login call after
   it writes the sign-in) and the global vessel, insurance and document writes, which go to
   the REQUEST's tenant (`api/feed_people.go`).
@@ -62,8 +62,9 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   after `auth.LoadIdentity`) puts the signed-in person in the context (`feed.WithActor`);
   `feed.Acting(ctx, q)` / `feed.RecordActing` read it (checked against this municipality) and
   give the system when there is no request actor (a webhook, a worker). So a service needs
-  no actor parameter, and a platform super-admin with no membership shows their real name
-  with a null actor id.
+  no actor parameter, and a platform super user with no record shows their real name
+  with a null actor id. `feed.Actor` marks `staff` only for `role == admin`: a super user with no
+  grant in the town is a `resident`.
   The admin audit helpers map their action through `feed.AuditKind` and record in the same
   tx, so an audited site makes no second call. Helpers in `subjects.go` (`MemberHere` drops
   an id that is not a member here, `Money`, `Excerpt`, `LoadApplication/Permit/Invoice` with

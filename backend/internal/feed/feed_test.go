@@ -61,13 +61,14 @@ func TestCatalog(t *testing.T) {
 
 func TestActor(t *testing.T) {
 	m := uuid.New()
-	if k, id, n := feed.Actor("admin", false, m, "", "a@x.test"); k != feed.ActorStaff || id == nil || *id != m || n != "a@x.test" {
+	if k, id, n := feed.Actor("admin", m, "", "a@x.test"); k != feed.ActorStaff || id == nil || *id != m || n != "a@x.test" {
 		t.Fatalf("admin: %s %v %s", k, id, n)
 	}
-	if k, id, n := feed.Actor("", true, uuid.Nil, "Root", "r@x.test"); k != feed.ActorStaff || id != nil || n != "Root" {
-		t.Fatalf("super-admin: %s %v %s", k, id, n)
+	// A super user with no admin grant in the town acts as a resident, with his real name.
+	if k, id, n := feed.Actor("", uuid.Nil, "Root", "r@x.test"); k != feed.ActorResident || id != nil || n != "Root" {
+		t.Fatalf("super user without a grant: %s %v %s", k, id, n)
 	}
-	if k, _, _ := feed.Actor("user", false, m, "Jane", ""); k != feed.ActorResident {
+	if k, _, _ := feed.Actor("user", m, "Jane", ""); k != feed.ActorResident {
 		t.Fatalf("user: %s", k)
 	}
 }

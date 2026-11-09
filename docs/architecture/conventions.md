@@ -193,7 +193,7 @@
     sending to groups requires `messages.send`]), **Manifest** (one named record index per inventory tree,
     Accounting, People, Vessels), and **Engine Room** (Harbor settings, Finances, Configure Permits,
     Manage Products, Manage Inventory, Set up Vessels, Edit Applications), plus **Platform**
-    (Municipalities) for a platform super-admin. The Management Panel chip and side menu identify the admin area.
+    (Municipalities) for a platform super-admin at the root. The Management Panel chip and side menu identify the admin area.
     `OceanBar` shares decorative waves between both bars, with styles in `AdminNav.css`.
     The resident bar uses a sea-green gradient. The Management Panel keeps its ocean blue gradient.
     Resident links and the account button use light text. The active link has a translucent white background.

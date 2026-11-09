@@ -42,12 +42,9 @@ func KnownPermission(key string) bool {
 	return slices.ContainsFunc(Permissions, func(p Permission) bool { return p.Key == key })
 }
 
-// Can reports whether the principal holds a permission at the current host: a platform
-// super-admin always does; otherwise only an admin membership that was granted it.
+// Can reports whether the principal holds a permission in the current town: only an admin
+// grant that holds it. A platform super user holds none without a grant.
 func (i *Identity) Can(perm string) bool {
-	if i.IsPlatformAdmin {
-		return true
-	}
 	return i.Role == RoleAdmin && slices.Contains(i.Permissions, perm)
 }
 

@@ -47,6 +47,14 @@ func (s *Service) MemberPermissions(ctx context.Context, tid, memberID uuid.UUID
 // only permissions they hold themselves, so a permission spreads only from someone trusted
 // with it. The change is written to the admin audit log.
 func (s *Service) SetMemberPermissions(ctx context.Context, tid uuid.UUID, actor *Identity, memberID uuid.UUID, want []string) ([]string, error) {
+	return s.setMemberPermissions(ctx, tid, actor, memberID, want, false)
+}
+
+// setMemberPermissions is SetMemberPermissions. With console=true the actor is a platform
+// super user who acts from the console: he holds no permission in the town, so the rule "only
+// a permission you hold" does not apply. Only GrantAllPermissions sets it.
+func (s *Service) setMemberPermissions(ctx context.Context, tid uuid.UUID, actor *Identity, memberID uuid.UUID, want []string, console bool) ([]string, error) {
+	console = console && actor.IsPlatformAdmin
 	next := []string{}
 	for _, p := range want {
 		if !KnownPermission(p) {
@@ -79,7 +87,7 @@ func (s *Service) SetMemberPermissions(ctx context.Context, tid uuid.UUID, actor
 			}
 		}
 		for _, p := range append(slices.Clone(added), removed...) {
-			if !actor.Can(p) {
+			if !console && !actor.Can(p) {
 				return ErrPermissionDenied
 			}
 		}
@@ -106,6 +114,6 @@ func (s *Service) GrantAllPermissions(ctx context.Context, tid uuid.UUID, actor 
 	for _, p := range Permissions {
 		all = append(all, p.Key)
 	}
-	_, err := s.SetMemberPermissions(ctx, tid, actor, memberID, all)
+	_, err := s.setMemberPermissions(ctx, tid, actor, memberID, all, true)
 	return err
 }

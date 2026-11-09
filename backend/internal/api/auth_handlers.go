@@ -11,9 +11,9 @@ import (
 )
 
 // meFrom builds the API Me payload from an internal identity. Id is the membership user-id at
-// this host when present (the acting tenant user), else the global identity id (apex). Realm is
-// derived for backward-compat: "tenant" when a membership is resolved here, else "platform".
-func meFrom(id *auth.Identity, insuranceExtraction bool) Me {
+// this host when present (the acting town record), else the global identity id. Realm follows
+// the request: "tenant" at a town path, "platform" at the root.
+func meFrom(ctx context.Context, id *auth.Identity, insuranceExtraction bool) Me {
 	var dn *string
 	if id.DisplayName != "" {
 		d := id.DisplayName
@@ -23,8 +23,10 @@ func meFrom(id *auth.Identity, insuranceExtraction bool) Me {
 	if who == uuid.Nil {
 		who = id.IdentityID
 	}
+	// The realm follows the request: a town path is "tenant", the root is "platform". A
+	// person with no record in the town is still at the town.
 	realm := "platform"
-	if id.HasTownRecord() {
+	if _, atTown := tenancy.FromContext(ctx); atTown {
 		realm = "tenant"
 	}
 	order := append([]string{}, id.AdminNavigationOrder...)
@@ -82,7 +84,7 @@ func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (Regis
 	if err := s.startSession(ctx, id.IdentityID); err != nil {
 		return nil, err
 	}
-	return Register200JSONResponse(meFrom(id, s.extraction != nil)), nil
+	return Register200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
 }
 
 func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginResponseObject, error) {
@@ -108,7 +110,7 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 		return Login401Response{}, nil
 	}
 	s.recordSignIn(ctx, id, "")
-	return Login200JSONResponse(meFrom(id, s.extraction != nil)), nil
+	return Login200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
 }
 
 func (s *Server) Logout(ctx context.Context, _ LogoutRequestObject) (LogoutResponseObject, error) {
@@ -123,7 +125,7 @@ func (s *Server) GetMe(ctx context.Context, _ GetMeRequestObject) (GetMeResponse
 	if !ok {
 		return GetMe401Response{}, nil
 	}
-	return GetMe200JSONResponse(meFrom(id, s.extraction != nil)), nil
+	return GetMe200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
 }
 
 func (s *Server) VerifyEmail(ctx context.Context, req VerifyEmailRequestObject) (VerifyEmailResponseObject, error) {

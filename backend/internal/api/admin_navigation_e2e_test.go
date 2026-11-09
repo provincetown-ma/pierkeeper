@@ -208,6 +208,12 @@ func TestAdminNavigationInventoryE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email=$1`, e.adminEmail); err != nil {
 		t.Fatal(err)
 	}
+	// An explicit admin grant at the second municipality: a super user has no admin power
+	// there without one.
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO users (tenant_id, identity_id, email, role, status)
+		SELECT $1, id, email, 'admin', 'active' FROM identities WHERE email=$2`, otherID, e.adminEmail); err != nil {
+		t.Fatal(err)
+	}
 	other := e.client(t, "gloucester")
 	other.ensureCSRF()
 	r = other.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass))

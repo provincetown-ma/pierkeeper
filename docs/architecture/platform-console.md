@@ -10,7 +10,10 @@ Super-admin management of municipalities, at the root of the platform host, — 
 creation (`internal/platform`).
 
 - **Super-admin only.** Endpoints are guarded by `auth.RequireSuperAdmin` (platform realm),
-  a stricter group nested inside the `RequireAdmin` admin routes. Tenant admins get 403.
+  in a router group that is a sibling of the town admin group. Tenant admins get 403. The
+  console gives no town admin access: a super user needs a town grant ("Add me as admin") to use
+  the town admin routes. The shared routes `/admin/navigation`, `/admin/roles` and `/admin/users`
+  (GET, POST) use `RequireStaffOrPlatform`; the handler names the town by the slug of a super user.
 - **Non-tenant tables, no RLS.** `tenants`/`platform_audit_log` are
   platform-level, so the service uses `store.Queries()` / new `store.WithTx` (plain tx) —
   **never** `WithTenantTx`. A municipality's *admins* live in the RLS'd `users` table, so

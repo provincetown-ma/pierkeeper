@@ -74,8 +74,10 @@ Key mechanics (`backend/internal/auth`):
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
   Migration 0110 added the `has_activity` column. It reads `permits` and `permit_applications`
   for the passed identity only.
-- Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = tenant admin here OR super-admin),
-  `RequireSuperAdmin` (`IsPlatformAdmin`, any host). Authorization is server-side on every route.
+- Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = `Role == admin` in the town of the path; a super user passes only with that grant),
+  `RequireStaffOrPlatform` (a town admin or a super user; only `/admin/navigation`, `/admin/roles` and `/admin/users` GET and POST, where the handler decides the town),
+  `RequireSuperAdmin` (`IsPlatformAdmin`: the console routes, which are siblings of the admin group, not inside it). Authorization is server-side on every route.
+  A super user has no town admin access without a grant. At a town he is a signed-in person with no admin power (`/auth/me` returns `role: ""`, no permissions). `/auth/me` `realm` follows the request: `tenant` at a town path, `platform` at the root.
   The web guards (`web/src/auth/guards.tsx`) redirect an unauthenticated visitor to
   **`/login?next=<intended path>`**; `Login` returns them there after sign-in (`safeNext` rejects
   open/protocol-relative redirects) — so an emailed deep link survives the login detour.
@@ -215,8 +217,8 @@ membership. The catalog is code (`auth.Permissions`); today it has TWO entries,
 sales", see "Products and counter sales"). Add a new one there and gate its routes
 with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
 
-- **`Identity.Can(perm)`**: a platform super-admin holds every permission; otherwise only an
-  admin membership that was granted it. `resolveIdentity` loads `permissions` with the
+- **`Identity.Can(perm)`**: only an admin grant that holds the permission. A platform super user
+  holds none without a town grant. `resolveIdentity` loads `permissions` with the
   membership (`GetMembership`). **`/auth/me` returns `permissions`** (the effective list);
   the web reads it through `can(me, perm)` (`web/src/auth/permissions.ts`), hides a
   `NavItem` with a `permission` it lacks, and guards pages with `<RequirePermission>`.
@@ -378,8 +380,8 @@ A town lists all active, claimed identities with an active membership in that mu
 Accounts with a current password lock do not appear. Unclaimed and deactivated identities do not appear.
 A separate test-account marker is not required because this deployment contains only reviewed nonproduction data.
 The root lists claimed, active platform admins only. Every other host redirects to `PLATFORM_HOST`.
-Tenant lists include platform admins only when they have an active membership there.
-Members and Admins use their stored membership roles. Platform admins appear in a separate capability group.
+Tenant lists include platform admins only when they have an active record there, listed by their role in the town.
+Members and Admins use their stored roles. The group "platformAdmin" exists only at the root.
 No cross-tenant directory or RLS bypass is added. Duplicate names remain distinguishable by email.
 
 Selection requires CSRF and rechecks both gates and the account's current eligibility.

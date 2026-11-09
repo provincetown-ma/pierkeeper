@@ -341,8 +341,8 @@ func TestActivityFeedReadE2E(t *testing.T) {
 	for _, path := range []string{"/api/v1/admin/activity", "/api/v1/admin/activity/counts"} {
 		r := apex.get(path)
 		r.Body.Close()
-		if r.StatusCode != http.StatusNotFound {
-			t.Fatalf("apex %s: %d, want 404", path, r.StatusCode)
+		if r.StatusCode != http.StatusForbidden {
+			t.Fatalf("apex %s: %d, want 403", path, r.StatusCode)
 		}
 	}
 }

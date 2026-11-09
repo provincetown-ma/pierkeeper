@@ -97,8 +97,9 @@ type env struct {
 	mailer   *captureMailer
 	authsvc  *auth.Service
 	store    *db.Store
-	tenantA  uuid.UUID // slug ptown
-	superDSN string    // superuser DSN for direct row setup/asserts (bypasses RLS)
+	tenantA  uuid.UUID    // slug ptown
+	handler  http.Handler // the router, for tests that walk its routes
+	superDSN string       // superuser DSN for direct row setup/asserts (bypasses RLS)
 }
 
 func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
@@ -173,7 +174,7 @@ func setupAPIOn(t *testing.T, platformHost string, configure ...func(*api.Server
 
 	ts := httptest.NewServer(handler)
 	t.Cleanup(ts.Close)
-	return &env{server: server, addr: ts.Listener.Addr().String(), mailer: mailer, authsvc: authsvc, store: store, tenantA: tenantA, superDSN: superDSN}
+	return &env{server: server, addr: ts.Listener.Addr().String(), mailer: mailer, authsvc: authsvc, store: store, tenantA: tenantA, superDSN: superDSN, handler: handler}
 }
 
 // client routes all requests to the test server while preserving the URL's Host,

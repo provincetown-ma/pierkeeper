@@ -222,10 +222,61 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/me/photo/image", server.handleMyPhotoImage)
 		})
 
-		// Admin: requires an admin (tenant) or super-admin (platform) identity.
+		// Routes the console shares with the town admin. A town admin or a super user passes the
+		// guard; each handler decides the town (a super user names a town by its slug).
+		r.Group(func(r chi.Router) {
+			r.Use(auth.RequireStaffOrPlatform)
+			r.Put("/admin/navigation", si.SaveAdminNavigation)
+			r.Get("/admin/roles", si.ListRoles)
+			r.Get("/admin/users", si.ListAdmins)
+			r.Post("/admin/users", si.CreateAdmin)
+		})
+
+		// Platform console: municipalities, super users and compliance. A platform super user
+		// only. It does not give town admin access: the town routes need an admin grant.
+		r.Group(func(r chi.Router) {
+			r.Use(auth.RequireSuperAdmin)
+			r.Get("/admin/tenants", si.ListTenants)
+			r.Post("/admin/tenants", si.CreateTenant)
+			r.Get("/admin/tenants/by-slug/{slug}", si.GetTenantBySlug)
+			r.Get("/admin/tenants/{id}", si.GetTenantDetail)
+			r.Patch("/admin/tenants/{id}", si.UpdateTenant)
+			r.Put("/admin/tenants/{id}/location", si.SetTenantLocation)
+			r.Put("/admin/tenants/{id}/town", si.SetTenantTown)
+			r.Get("/admin/towns", si.SearchTowns)
+			// Super users and the compliance section (#10, #266).
+			r.Get("/admin/platform/people", si.SearchPlatformPeople)
+			r.Put("/admin/platform/people/{id}/super-user", si.SetPlatformSuperUser)
+			r.Put("/admin/platform/people/{id}/status", si.SetPlatformAccountStatus)
+			r.Get("/admin/compliance/overview", si.GetComplianceOverview)
+			r.Get("/admin/compliance/program", si.GetComplianceProgram)
+			r.Put("/admin/compliance/program", si.UpdateComplianceProgram)
+			r.Post("/admin/compliance/reviews", si.RecordComplianceReview)
+			r.Get("/admin/compliance/providers", si.ListComplianceProviders)
+			r.Post("/admin/compliance/providers", si.AddComplianceProvider)
+			r.Put("/admin/compliance/providers/{id}", si.UpdateComplianceProvider)
+			r.Get("/admin/compliance/devices", si.ListComplianceDevices)
+			r.Post("/admin/compliance/devices", si.AddComplianceDevice)
+			r.Put("/admin/compliance/devices/{id}", si.UpdateComplianceDevice)
+			r.Delete("/admin/compliance/devices/{id}", si.DeleteComplianceDevice)
+			r.Get("/admin/compliance/training", si.GetComplianceTraining)
+			r.Post("/admin/compliance/training", si.ConfirmComplianceTraining)
+			r.Get("/admin/compliance/offboarding", si.ListComplianceOffboarding)
+			r.Post("/admin/compliance/offboarding", si.StartComplianceOffboarding)
+			r.Put("/admin/compliance/offboarding/{id}", si.UpdateComplianceOffboarding)
+			r.Get("/admin/compliance/incidents", si.ListComplianceIncidents)
+			r.Post("/admin/compliance/incidents", si.RecordComplianceIncident)
+			r.Get("/admin/compliance/monitoring", si.GetComplianceMonitoring)
+			r.Post("/admin/compliance/monitoring/{id}/review", si.ReviewComplianceFinding)
+			r.Get("/admin/compliance/evidence", si.ListComplianceEvidence)
+			r.Post("/admin/compliance/evidence", server.handleAddComplianceEvidence) // multipart
+			r.Delete("/admin/compliance/evidence/{id}", si.DeleteComplianceEvidence)
+			r.Get("/admin/compliance/evidence/{id}/file", server.handleComplianceEvidenceFile) // a stream
+		})
+
+		// Town admin: an admin grant in the town of the path. A super user needs the grant too.
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireAdmin)
-			r.Put("/admin/navigation", si.SaveAdminNavigation)
 			// HM document review via the usage-link (hand-mounted: binary stream, not strict-gen).
 			r.Get("/admin/documents/{id}", server.handleAdminDocumentDownload)
 			r.Get("/admin/applications", si.ListApplicationQueue)
@@ -293,8 +344,6 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/inventory/nodes/{id}/duplicate", si.DuplicateInventoryNode)
 			r.Patch("/admin/inventory/nodes/{id}", si.UpdateInventoryNode)
 			r.Delete("/admin/inventory/nodes/{id}", si.DeleteInventoryNode)
-			r.Get("/admin/users", si.ListAdmins)
-			r.Post("/admin/users", si.CreateAdmin)
 			r.Get("/admin/users/{id}", si.GetAdminUser)
 			r.Get("/admin/users/{id}/vessels", si.GetAdminUserVessels)
 			r.Get("/admin/users/{id}/photo/image", server.handleAdminUserPhotoImage) // binary: hand-mounted
@@ -303,7 +352,6 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/users/{id}/permissions", si.GetMemberPermissions)
 			r.Put("/admin/users/{id}/permissions", si.SetMemberPermissions)
 			r.Put("/admin/users/{id}/role", si.SetMemberRole)
-			r.Get("/admin/roles", si.ListRoles)
 			// Messages to customers: gated by the messages.send permission, not only the role.
 			r.Group(func(r chi.Router) {
 				r.Use(auth.RequirePermission(auth.PermissionSendMessages))
@@ -344,48 +392,6 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// Applicant profile-field schema configurator (admin).
 			r.Get("/admin/profile-fields", si.GetProfileSchema)
 			r.Put("/admin/profile-fields", si.SaveProfileSchema)
-
-			// Platform console: municipality lifecycle. Super-admin only (the console runs at the root) —
-			// stricter than the surrounding RequireAdmin group.
-			r.Group(func(r chi.Router) {
-				r.Use(auth.RequireSuperAdmin)
-				r.Get("/admin/tenants", si.ListTenants)
-				r.Post("/admin/tenants", si.CreateTenant)
-				r.Get("/admin/tenants/by-slug/{slug}", si.GetTenantBySlug)
-				r.Get("/admin/tenants/{id}", si.GetTenantDetail)
-				r.Patch("/admin/tenants/{id}", si.UpdateTenant)
-				r.Put("/admin/tenants/{id}/location", si.SetTenantLocation)
-				r.Put("/admin/tenants/{id}/town", si.SetTenantTown)
-				r.Get("/admin/towns", si.SearchTowns)
-				// Super users and the compliance section (#10, #266).
-				r.Get("/admin/platform/people", si.SearchPlatformPeople)
-				r.Put("/admin/platform/people/{id}/super-user", si.SetPlatformSuperUser)
-				r.Put("/admin/platform/people/{id}/status", si.SetPlatformAccountStatus)
-				r.Get("/admin/compliance/overview", si.GetComplianceOverview)
-				r.Get("/admin/compliance/program", si.GetComplianceProgram)
-				r.Put("/admin/compliance/program", si.UpdateComplianceProgram)
-				r.Post("/admin/compliance/reviews", si.RecordComplianceReview)
-				r.Get("/admin/compliance/providers", si.ListComplianceProviders)
-				r.Post("/admin/compliance/providers", si.AddComplianceProvider)
-				r.Put("/admin/compliance/providers/{id}", si.UpdateComplianceProvider)
-				r.Get("/admin/compliance/devices", si.ListComplianceDevices)
-				r.Post("/admin/compliance/devices", si.AddComplianceDevice)
-				r.Put("/admin/compliance/devices/{id}", si.UpdateComplianceDevice)
-				r.Delete("/admin/compliance/devices/{id}", si.DeleteComplianceDevice)
-				r.Get("/admin/compliance/training", si.GetComplianceTraining)
-				r.Post("/admin/compliance/training", si.ConfirmComplianceTraining)
-				r.Get("/admin/compliance/offboarding", si.ListComplianceOffboarding)
-				r.Post("/admin/compliance/offboarding", si.StartComplianceOffboarding)
-				r.Put("/admin/compliance/offboarding/{id}", si.UpdateComplianceOffboarding)
-				r.Get("/admin/compliance/incidents", si.ListComplianceIncidents)
-				r.Post("/admin/compliance/incidents", si.RecordComplianceIncident)
-				r.Get("/admin/compliance/monitoring", si.GetComplianceMonitoring)
-				r.Post("/admin/compliance/monitoring/{id}/review", si.ReviewComplianceFinding)
-				r.Get("/admin/compliance/evidence", si.ListComplianceEvidence)
-				r.Post("/admin/compliance/evidence", server.handleAddComplianceEvidence) // multipart
-				r.Delete("/admin/compliance/evidence/{id}", si.DeleteComplianceEvidence)
-				r.Get("/admin/compliance/evidence/{id}/file", server.handleComplianceEvidenceFile) // a stream
-			})
 
 			// Harbor geometry editing (tenant admins).
 			r.Put("/admin/harbor/settings", si.PutHarborSettings)

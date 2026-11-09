@@ -104,7 +104,7 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	for _, u := range users {
 		seen[u.Email] = string(u.Group)
 	}
-	if seen[fixtures[0].email] != "member" || seen[fixtures[1].email] != "admin" || seen[fixtures[2].email] != "platformAdmin" {
+	if seen[fixtures[0].email] != "member" || seen[fixtures[1].email] != "admin" || seen[fixtures[2].email] != "admin" {
 		t.Fatalf("wrong groups: %v", seen)
 	}
 	for _, f := range fixtures[3:] {

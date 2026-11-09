@@ -822,12 +822,12 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := sa.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 		t.Fatalf("super-admin login: %d", r.StatusCode)
 	}
-	if it := newest("person.signed_in"); it.ActorName != "Olive Ops" || it.ActorUserID != nil || it.ActorKind != "staff" {
-		t.Fatalf("a super-admin's sign-in has their name and no member id: %+v", it)
+	if it := newest("person.signed_in"); it.ActorName != "Olive Ops" || it.ActorUserID != nil || it.ActorKind != "resident" {
+		t.Fatalf("a super-admin's sign-in has their name, no member id and no staff kind: %+v", it)
 	}
-	glCodeID(t, sa, "9100-OPS")
-	if it := newest("setup.gl_code"); it.ActorName != "Olive Ops" || it.ActorUserID != nil || !strings.HasPrefix(it.Summary, "Olive Ops added") {
-		t.Fatalf("a super-admin's change has their real name: %+v", it)
+	// He has no admin grant in the town: the town admin routes refuse him (account model, #263).
+	if r := sa.get("/api/v1/admin/gl-codes"); r.StatusCode != 403 {
+		t.Fatalf("a super user without a grant reads the GL codes: %d", r.StatusCode)
 	}
 	apex := e.anon(t, "")
 	if r := apex.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
@@ -836,7 +836,7 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := apex.put("/api/v1/admin/tenants/"+e.tenantID.String()+"/location", obj("centerLat", 42.05, "centerLng", -70.18, "zoom", 13)); r.StatusCode != 204 {
 		t.Fatalf("set location: %d", r.StatusCode)
 	}
-	if it := has("setup.municipality", "major", "staff", "Olive Ops moved the start view of the harbor map"); it.ActorUserID != nil {
+	if it := has("setup.municipality", "major", "resident", "Olive Ops moved the start view of the harbor map"); it.ActorUserID != nil {
 		t.Fatalf("municipality row: %+v", it)
 	}
 

@@ -57,7 +57,7 @@ func (s *Server) recordSignIn(ctx context.Context, id *auth.Identity, how string
 
 // recordSignInAt writes person.signed_in to the feed of the town tid.
 func (s *Server) recordSignInAt(ctx context.Context, tid uuid.UUID, id *auth.Identity, how string) {
-	kind, mid, name := feed.Actor(id.Role, id.IsPlatformAdmin, id.MembershipID, id.DisplayName, id.Email)
+	kind, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
 	e := feed.Event{
 		Kind: "person.signed_in", ActorKind: kind, ActorUserID: mid, ActorName: name,
 		SubjectUserID: mid, SubjectName: name, Summary: name + " signed in" + how,
@@ -99,7 +99,7 @@ func (s *Server) recordLockoutAt(ctx context.Context, identityID uuid.UUID, lock
 	if id == nil || id.MembershipID == uuid.Nil {
 		return
 	}
-	_, mid, name := feed.Actor(id.Role, false, id.MembershipID, id.DisplayName, id.Email)
+	_, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
 	s.feed.RecordNow(ctx, t.ID, feed.Event{
 		Kind: "person.locked_out", ActorKind: feed.ActorSystem, ActorName: feed.SystemName,
 		SubjectUserID: mid, SubjectName: name, Link: "/admin/users/" + id.MembershipID.String(),
@@ -119,7 +119,7 @@ func (s *Server) recordClaimed(ctx context.Context, identityID uuid.UUID) {
 	if id == nil {
 		return
 	}
-	_, mid, name := feed.Actor(id.Role, false, id.MembershipID, id.DisplayName, id.Email)
+	_, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
 	e := feed.Event{
 		Kind: "person.claimed", ActorKind: feed.ActorResident, ActorUserID: mid, ActorName: name,
 		SubjectUserID: mid, SubjectName: name, Summary: name + " set a password and claimed their account",

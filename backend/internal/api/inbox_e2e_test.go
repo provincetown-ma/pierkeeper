@@ -284,21 +284,14 @@ func TestInboxE2E(t *testing.T) {
 	if r := root.post("/api/v1/auth/login", obj("email", "root@harbor.test", "password", "secondadmin123")); r.StatusCode != 200 {
 		t.Fatalf("super-admin login: %d", r.StatusCode)
 	}
-	rp := read(root, "/api/v1/admin/inbox")
-	if len(rp.Items) != 2 {
-		t.Fatalf("super-admin inbox: %+v", rp)
-	}
-	for _, c := range rp.Items {
-		if c.Unread || c.NeedsReply {
-			t.Fatalf("super-admin unread: %+v", c)
+	// He has no admin grant here, so the admin inbox refuses him (account model, #263).
+	for _, p := range []string{"/api/v1/admin/inbox", "/api/v1/admin/inbox/count"} {
+		if r := root.get(p); r.StatusCode != 403 {
+			t.Fatalf("super-admin without a grant %s: %d", p, r.StatusCode)
 		}
 	}
-	decode(t, root.get("/api/v1/admin/inbox/count"), &n)
-	if n.Unread != 0 {
-		t.Fatalf("super-admin count: %d", n.Unread)
-	}
-	if r := root.post("/api/v1/admin/vessels/"+boat.Id+"/messages/read", nil); r.StatusCode != 204 {
-		t.Fatalf("super-admin read is a no-op: %d", r.StatusCode)
+	if r := root.post("/api/v1/admin/vessels/"+boat.Id+"/messages/read", nil); r.StatusCode != 403 {
+		t.Fatalf("super-admin without a grant marks a thread read: %d", r.StatusCode)
 	}
 
 	// The resident still sees the admin's latest reply state: their own count is unchanged

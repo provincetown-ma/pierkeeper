@@ -22,7 +22,7 @@ func identityActor(ctx context.Context, q *gen.Queries, a *Identity) (kind strin
 	if a == nil {
 		return feed.Acting(ctx, q)
 	}
-	kind, id, name = feed.Actor(a.Role, a.IsPlatformAdmin, a.MembershipID, a.DisplayName, a.Email)
+	kind, id, name = feed.Actor(a.Role, a.MembershipID, a.DisplayName, a.Email)
 	if id, err = feed.MemberHere(ctx, q, id); err != nil {
 		return "", nil, "", err
 	}

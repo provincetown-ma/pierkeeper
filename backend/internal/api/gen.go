@@ -4831,16 +4831,16 @@ type Me struct {
 	// IsPlatformAdmin global super-admin capability
 	IsPlatformAdmin bool `json:"isPlatformAdmin"`
 
-	// Permissions the permissions held in this town (a super-admin holds all), e.g. messages.send
+	// Permissions the permissions held in this town through an admin grant, e.g. messages.send. A super user without a grant holds none.
 	Permissions *[]string `json:"permissions,omitempty"`
 
 	// PhotoUpdatedAt when the profile photo was last set; null = none. The image is GET /me/photo/image?size=thumb|full
 	PhotoUpdatedAt *time.Time `json:"photoUpdatedAt,omitempty"`
 
-	// Realm tenant | platform (derived: tenant when a membership is resolved here)
+	// Realm tenant at a town path, platform at the root. It follows the request, not the existence of a town record.
 	Realm string `json:"realm"`
 
-	// Role admin | user | '' (role-less visitor in this town)
+	// Role admin | user | '' (no admin grant and no record in this town; also the root). A platform super user has role '' in a town where he has no grant.
 	Role string `json:"role"`
 }
 

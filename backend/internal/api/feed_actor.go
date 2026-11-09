@@ -13,7 +13,7 @@ import (
 func feedActor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if id, ok := auth.IdentityFrom(r.Context()); ok {
-			kind, mid, name := feed.Actor(id.Role, id.IsPlatformAdmin, id.MembershipID, id.DisplayName, id.Email)
+			kind, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
 			r = r.WithContext(feed.WithActor(r.Context(), kind, mid, name))
 		}
 		next.ServeHTTP(w, r)

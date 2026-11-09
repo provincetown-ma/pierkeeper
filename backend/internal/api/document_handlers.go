@@ -255,7 +255,7 @@ func (s *Server) recordStaffDownload(ctx context.Context, tenantID uuid.UUID, do
 	e := feed.Event{Kind: "document.downloaded", Detail: map[string]any{"documentId": doc.ID}}
 	whose := "a person's"
 	if owner := s.auth.Resolve(ctx, doc.IdentityID); owner != nil {
-		_, mid, name := feed.Actor(owner.Role, false, owner.MembershipID, owner.DisplayName, owner.Email)
+		_, mid, name := feed.Actor(owner.Role, owner.MembershipID, owner.DisplayName, owner.Email)
 		e.SubjectUserID, e.SubjectName, whose = mid, name, name+"'s"
 		if mid != nil {
 			e.Link = "/admin/users/" + mid.String()

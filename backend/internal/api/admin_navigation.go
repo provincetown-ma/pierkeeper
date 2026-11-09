@@ -35,7 +35,10 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 	if !ok {
 		return SaveAdminNavigation401Response{}, nil
 	}
-	if !id.IsAdminHere() {
+	// The route is shared with the console. A town needs an admin grant there. The root menu
+	// of a super user is saved at the root only.
+	_, atTown := tenancy.FromContext(ctx)
+	if !id.IsAdminHere() && (atTown || !id.IsPlatformAdmin) {
 		return SaveAdminNavigation403Response{}, nil
 	}
 	field := "order"
@@ -87,7 +90,7 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 		}); err != nil {
 			return err
 		}
-		kind, mid, name := feed.Actor(id.Role, id.IsPlatformAdmin, id.MembershipID, id.DisplayName, id.Email)
+		kind, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
 		return feed.Record(ctx, q, tenant.ID, feed.Event{
 			Kind: "person.navigation_updated", ActorKind: kind, ActorUserID: mid, ActorName: name,
 			SubjectUserID: mid, SubjectName: name, Summary: name + " updated their admin menu order",

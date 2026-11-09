@@ -182,13 +182,13 @@ func fillName(ctx context.Context, q *gen.Queries, id *uuid.UUID, name string) (
 	return n, nil
 }
 
-// Actor gives the actor fields for a signed-in person: staff when they are an admin here or
-// a platform super-admin, else a resident. The id is the membership (nil when there is none,
-// e.g. a super-admin with no membership). The name is the display name, else the email.
+// Actor gives the actor fields for a signed-in person: staff when they are an admin here,
+// else a resident. A platform super user with no grant in the town is a resident. The id is
+// the town record (nil when there is none). The name is the display name, else the email.
 // The handlers pass the fields of auth.Identity (feed does not import auth).
-func Actor(role string, isPlatformAdmin bool, membershipID uuid.UUID, displayName, email string) (kind string, id *uuid.UUID, name string) {
+func Actor(role string, membershipID uuid.UUID, displayName, email string) (kind string, id *uuid.UUID, name string) {
 	kind = ActorResident
-	if role == "admin" || isPlatformAdmin {
+	if role == "admin" {
 		kind = ActorStaff
 	}
 	if membershipID != uuid.Nil {

@@ -92,7 +92,8 @@ func RequireAuth(next http.Handler) http.Handler {
 	})
 }
 
-// RequireAdmin allows a tenant admin or a super-admin; others get 401/403.
+// RequireAdmin allows only an admin grant in the current town; others get 401/403. A platform
+// super user passes only where he holds the grant.
 func RequireAdmin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, ok := IdentityFrom(r.Context())
@@ -101,6 +102,23 @@ func RequireAdmin(next http.Handler) http.Handler {
 			return
 		}
 		if !id.IsAdminHere() {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireStaffOrPlatform lets in a town admin or a platform super user. Use it only on the few
+// routes the console shares with the town admin. The handler decides the town.
+func RequireStaffOrPlatform(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, ok := IdentityFrom(r.Context())
+		if !ok {
+			http.Error(w, "authentication required", http.StatusUnauthorized)
+			return
+		}
+		if id.Role != RoleAdmin && !id.IsPlatformAdmin {
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}

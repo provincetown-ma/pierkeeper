@@ -42,9 +42,8 @@ func (s *Service) TestLoginUsers(ctx context.Context) ([]TestUser, error) {
 				} else if row.Role != RoleUser {
 					continue
 				}
-				if row.IsPlatformAdmin {
-					group = "platformAdmin"
-				}
+				// A super user with a record in the town is listed by his role there. The
+				// "platformAdmin" group exists only at the root.
 				out = append(out, TestUser{row.ID, row.Email, row.DisplayName, group})
 			}
 			return nil

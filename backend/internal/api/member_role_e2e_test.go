@@ -126,7 +126,7 @@ func TestMemberRoleE2E(t *testing.T) {
 
 	// --- the last active admin stays an admin ---
 	// Make the promote@ member the ONLY active admin here, and the test admin a platform
-	// super-admin (an admin at every host without being one of this municipality's admins).
+	// super user with no admin grant here.
 	if c := admin.put("/api/v1/admin/users/"+mID+"/role", obj("role", "admin")).StatusCode; c != 200 {
 		t.Fatalf("re-promote: %d", c)
 	}
@@ -136,14 +136,13 @@ func TestMemberRoleE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(ctx, `UPDATE users SET role='user' WHERE tenant_id=$1 AND role='admin' AND id<>$2`, e.tenantID, mID); err != nil {
 		t.Fatal(err)
 	}
+	// A super user holds no admin power in a town without a grant (account model, #263): the
+	// role route refuses him, and the last admin keeps the role.
 	r = admin.put("/api/v1/admin/users/"+mID+"/role", obj("role", "user"))
-	if r.StatusCode != 409 {
-		t.Fatalf("last admin: want 409, got %d", r.StatusCode)
+	if r.StatusCode != 403 {
+		t.Fatalf("super user without a grant: want 403, got %d", r.StatusCode)
 	}
-	decode(t, r, &eb)
-	if eb.Message != "This is the last admin. Make another person an admin first." {
-		t.Fatalf("last admin message: %q", eb.Message)
-	}
+	r.Body.Close()
 	if role, _ := roleOf(mID); role != "admin" {
 		t.Fatalf("the last admin was demoted: %q", role)
 	}

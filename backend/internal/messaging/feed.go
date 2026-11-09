@@ -19,7 +19,7 @@ func recordBroadcast(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *
 
 // recordBroadcastRow is the body of recordBroadcast; recordBroadcast runs it inside a feed savepoint.
 func recordBroadcastRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *auth.Identity, b Broadcast) error {
-	kind, id, name := feed.Actor(actor.Role, actor.IsPlatformAdmin, actor.MembershipID, actor.DisplayName, actor.Email)
+	kind, id, name := feed.Actor(actor.Role, actor.MembershipID, actor.DisplayName, actor.Email)
 	if n, err := feed.Name(ctx, q, id, ""); err != nil {
 		return err
 	} else if n != "" {

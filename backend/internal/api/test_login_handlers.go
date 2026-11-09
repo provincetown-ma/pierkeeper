@@ -158,7 +158,7 @@ func (s *Server) SelectTestLoginUser(ctx context.Context, req SelectTestLoginUse
 		s.sessions.Put(ctx, auth.TestLoginUntilKey, s.sessions.GetInt64(ctx, reviewerUntilKey))
 		s.sessions.SetDeadline(ctx, time.Unix(s.sessions.GetInt64(ctx, reviewerUntilKey), 0))
 		s.recordSignIn(ctx, id, " using test login")
-		return SelectTestLoginUser200JSONResponse(meFrom(id, s.extraction != nil)), nil
+		return SelectTestLoginUser200JSONResponse(meFrom(ctx, id, s.extraction != nil)), nil
 	}
 	return SelectTestLoginUser403Response{}, nil
 }

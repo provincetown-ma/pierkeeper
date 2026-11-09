@@ -3774,15 +3774,15 @@ export interface components {
              */
             id: string;
             email: string;
-            /** @description admin | user | '' (role-less visitor in this town) */
+            /** @description admin | user | '' (no admin grant and no record in this town; also the root). A platform super user has role '' in a town where he has no grant. */
             role: string;
-            /** @description tenant | platform (derived: tenant when a membership is resolved here) */
+            /** @description tenant at a town path, platform at the root. It follows the request, not the existence of a town record. */
             realm: string;
             displayName?: string | null;
             emailVerified: boolean;
             /** @description global super-admin capability */
             isPlatformAdmin: boolean;
-            /** @description the permissions held in this town (a super-admin holds all), e.g. messages.send */
+            /** @description the permissions held in this town through an admin grant, e.g. messages.send. A super user without a grant holds none. */
             permissions?: string[];
             /** @description Personal admin menu layout, shared across sessions and municipalities. Section markers precede their links. Empty means default sections. */
             adminNavigationOrder?: string[];
