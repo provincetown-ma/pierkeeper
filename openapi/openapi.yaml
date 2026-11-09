@@ -1541,7 +1541,7 @@ paths:
       operationId: listMyApplications
       summary: The authenticated user's applications
       responses:
-        "200": { description: "applications (empty, or the zero account, when the person has nothing in this town)", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Application" } } } } }
+        "200": { description: "applications (an empty list when the person has nothing in this town)", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Application" } } } } }
         "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
   /vessels/{id}/records:
     get:
@@ -1568,7 +1568,7 @@ paths:
       operationId: listMyPermits
       summary: The authenticated user's granted permits
       responses:
-        "200": { description: "permits (empty, or the zero account, when the person has nothing in this town)", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
+        "200": { description: "permits (an empty list when the person has nothing in this town)", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
         "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
   /permits/{id}:
     get:
@@ -3188,7 +3188,7 @@ paths:
       operationId: getMyAccount
       summary: My balance due and my unbilled account purchases at this municipality
       responses:
-        "200": { description: "the account (empty, or the zero account, when the person has nothing in this town)", content: { application/json: { schema: { $ref: "#/components/schemas/MyAccount" } } } }
+        "200": { description: "the account (the zero account when the person has nothing in this town)", content: { application/json: { schema: { $ref: "#/components/schemas/MyAccount" } } } }
         "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
 
 components:

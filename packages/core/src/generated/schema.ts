@@ -12294,7 +12294,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description applications (empty, or the zero account, when the person has nothing in this town) */
+            /** @description applications (an empty list when the person has nothing in this town) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12407,7 +12407,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description permits (empty, or the zero account, when the person has nothing in this town) */
+            /** @description permits (an empty list when the person has nothing in this town) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -18425,7 +18425,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description the account (empty, or the zero account, when the person has nothing in this town) */
+            /** @description the account (the zero account when the person has nothing in this town) */
             200: {
                 headers: {
                     [name: string]: unknown;
