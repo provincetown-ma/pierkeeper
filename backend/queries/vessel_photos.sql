@@ -53,7 +53,7 @@ WHERE p.id = sqlc.arg(id) AND p.vessel_id = sqlc.arg(vessel_id);
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
        p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
        t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), u.email, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui.email, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
@@ -72,7 +72,7 @@ ORDER BY p.created_at DESC, p.id DESC;
 -- only this municipality's photos have.
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
        p.width, p.height, p.caption, p.created_at, t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), u.email, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui.email, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
@@ -100,7 +100,7 @@ DELETE FROM vessel_photos WHERE id = $1 RETURNING storage_key, thumb_storage_key
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
        p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
        t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), u.email, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui.email, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id

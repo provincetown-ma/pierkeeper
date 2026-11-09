@@ -92,7 +92,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (u
 const getInvoice = `-- name: GetInvoice :one
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
        i.issued_at, i.paid_at,
-       u.email AS holder_email, ident.display_name AS holder_name
+       COALESCE(ident.email, '')::text AS holder_email, ident.display_name AS holder_name
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
@@ -133,7 +133,7 @@ func (q *Queries) GetInvoice(ctx context.Context, id uuid.UUID) (GetInvoiceRow, 
 const getInvoiceForCheckout = `-- name: GetInvoiceForCheckout :one
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
        i.issued_at, i.paid_at,
-       u.email AS holder_email, ident.display_name AS holder_name
+       COALESCE(ident.email, '')::text AS holder_email, ident.display_name AS holder_name
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
@@ -315,7 +315,7 @@ func (q *Queries) ListInvoicesByHolder(ctx context.Context, holderUserID uuid.UU
 
 const listInvoicesForTenant = `-- name: ListInvoicesForTenant :many
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.issued_at, i.paid_at,
-       u.email AS holder_email, ident.display_name AS holder_name,
+       COALESCE(ident.email, '')::text AS holder_email, ident.display_name AS holder_name,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status <> 'void'), 0)::int AS total_cents,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
 FROM invoices i

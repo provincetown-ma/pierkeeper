@@ -367,7 +367,7 @@ SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.no
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.vessel_draft_ft,
-       u.email AS applicant_email, i.display_name AS applicant_name,
+       i.email AS applicant_email, i.display_name AS applicant_name,
        u.status AS applicant_account_status, i.email_verified_at AS applicant_email_verified_at,
        u.created_at AS applicant_created_at
 FROM permit_applications a
@@ -596,7 +596,7 @@ func (q *Queries) InsertApplicationMessage(ctx context.Context, arg InsertApplic
 
 const listApplicationEvents = `-- name: ListApplicationEvents :many
 SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
-       u.email AS actor_email, i.display_name AS actor_name
+       i.email AS actor_email, i.display_name AS actor_name
 FROM permit_application_events e
 LEFT JOIN users u ON u.id = e.actor_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
@@ -646,7 +646,7 @@ func (q *Queries) ListApplicationEvents(ctx context.Context, applicationID uuid.
 
 const listApplicationMessages = `-- name: ListApplicationMessages :many
 SELECT m.id, m.author_role, m.body, m.created_at,
-       i.display_name AS author_name, u.email AS author_email
+       i.display_name AS author_name, i.email AS author_email
 FROM application_messages m
 LEFT JOIN users u ON u.id = m.author_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
@@ -697,7 +697,7 @@ SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
-       u.email AS applicant_email, i.display_name AS applicant_name,
+       i.email AS applicant_email, i.display_name AS applicant_name,
        -- '' when there is no permit: sqlc infers these LATERAL columns as NOT NULL, and a
        -- NULL would fail to scan. permit_status '' is the "no permit yet" signal.
        COALESCE(pm.permit_number, '')::text AS permit_number,

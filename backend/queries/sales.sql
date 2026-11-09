@@ -64,15 +64,15 @@ DELETE FROM products WHERE id = $1;
 -- name: LockMemberAccount :one
 -- The customer's membership, locked: two sales on account for one customer run one after the
 -- other, so both see the account total the other wrote.
-SELECT u.id, u.email, u.role, u.status, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), u.email)::text AS name
+SELECT u.id, i.email, u.role, u.status, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1
 FOR UPDATE OF u;
 
 -- name: GetMemberAccount :one
-SELECT u.id, u.email, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), u.email)::text AS name
+SELECT u.id, i.email, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1;
 
@@ -151,11 +151,12 @@ SELECT (
 -- The online purchase a payment paid, once its invoice is PAID (a part-payment leaves it open,
 -- so the receipt waits for the last part). The sender reads it after the settlement commits.
 SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id, i.invoice_number, i.issued_at,
-       u.email AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
+       hi.email AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
 FROM payments p
 JOIN sales s ON s.invoice_id = p.checkout_invoice_id AND s.settlement = 'online'
 JOIN invoices i ON i.id = s.invoice_id
 JOIN users u ON u.id = s.holder_user_id
+JOIN identities hi ON hi.id = u.identity_id
 WHERE p.id = $1 AND i.status = 'paid';
 
 -- name: CreateProductCharge :one

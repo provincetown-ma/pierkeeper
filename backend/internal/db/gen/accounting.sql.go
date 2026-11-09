@@ -19,7 +19,7 @@ SELECT c.id, c.kind, c.description, c.amount_cents, c.gl_code, c.method, c.refer
        COALESCE(i.invoice_number, 0)::int AS invoice_number,
        COALESCE(i.issued_at, c.created_at)::timestamptz AS issued_at,
        COALESCE(p.status, '')::text AS payment_status,
-       c.holder_user_id, COALESCE(u.email, '')::text AS holder_email,
+       c.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
        COALESCE(ident.display_name, '')::text AS holder_name
 FROM charges c
 LEFT JOIN invoices i ON i.id = c.invoice_id
@@ -100,7 +100,7 @@ const listOwedLines = `-- name: ListOwedLines :many
 SELECT c.id, c.kind, c.description, c.amount_cents, c.gl_code, c.invoice_id,
        COALESCE(i.invoice_number, 0)::int AS invoice_number,
        COALESCE(i.issued_at, c.created_at)::timestamptz AS issued_at,
-       c.holder_user_id, COALESCE(u.email, '')::text AS holder_email,
+       c.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
        COALESCE(ident.display_name, '')::text AS holder_name
 FROM charges c
 LEFT JOIN invoices i ON i.id = c.invoice_id
@@ -163,7 +163,7 @@ SELECT c.id, c.kind, c.description, c.amount_cents, c.gl_code, c.method, c.refer
        c.refunded_at::timestamptz AS at, c.invoice_id,
        COALESCE(i.invoice_number, 0)::int AS invoice_number,
        COALESCE(i.issued_at, c.created_at)::timestamptz AS issued_at,
-       c.holder_user_id, COALESCE(u.email, '')::text AS holder_email,
+       c.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
        COALESCE(ident.display_name, '')::text AS holder_name
 FROM charges c
 LEFT JOIN invoices i ON i.id = c.invoice_id

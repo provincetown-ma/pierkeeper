@@ -82,7 +82,7 @@ func (q *Queries) CountActivityByCategory(ctx context.Context, arg CountActivity
 
 const feedApplication = `-- name: FeedApplication :one
 SELECT a.id, a.user_id, a.vessel_id, a.vessel_name, pt.name AS type_name,
-       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS subject_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS subject_name,
        COALESCE(pm.id::text, '')::text AS permit_id,
        COALESCE(pm.permit_number, '')::text AS permit_number
 FROM permit_applications a
@@ -126,10 +126,11 @@ func (q *Queries) FeedApplication(ctx context.Context, id uuid.UUID) (FeedApplic
 const feedEmailMessage = `-- name: FeedEmailMessage :one
 SELECT m.id, m.kind, m.subject, m.recipient_email, u.id AS recipient_user_id, m.application_id,
        m.permit_id, m.invoice_id,
-       COALESCE(NULLIF(i.display_name, ''), u.email, m.recipient_email)::text AS recipient_name
+       COALESCE(NULLIF(i.display_name, ''), i.email, m.recipient_email)::text AS recipient_name
 FROM email_messages m
 LEFT JOIN users u ON u.id = COALESCE(m.recipient_user_id,
-    (SELECT x.id FROM users x WHERE lower(x.email) = lower(m.recipient_email) ORDER BY x.created_at LIMIT 1))
+    (SELECT x.id FROM users x JOIN identities xi ON xi.id = x.identity_id
+     WHERE lower(xi.email) = lower(m.recipient_email) ORDER BY x.created_at LIMIT 1))
 LEFT JOIN identities i ON i.id = u.identity_id
 WHERE m.id = $1
 `
@@ -168,7 +169,7 @@ func (q *Queries) FeedEmailMessage(ctx context.Context, id uuid.UUID) (FeedEmail
 
 const feedInvoice = `-- name: FeedInvoice :one
 SELECT inv.id, inv.holder_user_id, inv.invoice_number, inv.issued_at,
-       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS holder_name,
        COALESCE((SELECT sum(c.amount_cents) FROM charges c
                  WHERE c.invoice_id = inv.id AND c.status <> 'void'), 0)::int AS total_cents
 FROM invoices inv
@@ -203,7 +204,7 @@ func (q *Queries) FeedInvoice(ctx context.Context, id uuid.UUID) (FeedInvoiceRow
 }
 
 const feedMemberName = `-- name: FeedMemberName :one
-SELECT COALESCE(NULLIF(i.display_name, ''), u.email)::text AS name
+SELECT COALESCE(NULLIF(i.display_name, ''), i.email)::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1
 `
@@ -222,7 +223,7 @@ SELECT p.id, p.holder_user_id, p.amount_cents, p.applied_cents, p.method, p.chan
        COALESCE(p.checkout_invoice_id,
                 (SELECT c.invoice_id FROM charges c WHERE c.payment_id = p.id AND c.invoice_id IS NOT NULL
                  ORDER BY c.created_at LIMIT 1)) AS invoice_id,
-       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS holder_name
 FROM payments p
 LEFT JOIN users u ON u.id = p.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
@@ -264,7 +265,7 @@ func (q *Queries) FeedPayment(ctx context.Context, id uuid.UUID) (FeedPaymentRow
 
 const feedPermit = `-- name: FeedPermit :one
 SELECT p.id, p.holder_user_id, p.permit_number, p.application_id, pt.name AS type_name,
-       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS holder_name,
        a.vessel_id, COALESCE(a.vessel_name, '')::text AS vessel_name
 FROM permits p
 JOIN permit_types pt ON pt.id = p.permit_type_id

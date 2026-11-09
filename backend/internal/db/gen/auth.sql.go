@@ -70,7 +70,7 @@ func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) (int64, erro
 
 const getUserByID = `-- name: GetUserByID :one
 
-SELECT u.id, u.tenant_id, u.identity_id, u.email, u.role, u.status,
+SELECT u.id, u.tenant_id, u.identity_id, i.email, u.role, u.status,
        i.email_verified_at, i.display_name, i.photo_updated_at
 FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.id = $1
 `
@@ -109,7 +109,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 }
 
 const listTenantAdmins = `-- name: ListTenantAdmins :many
-SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at
+SELECT u.id, i.email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.role = 'admin' ORDER BY u.created_at
 `
@@ -153,7 +153,7 @@ func (q *Queries) ListTenantAdmins(ctx context.Context) ([]ListTenantAdminsRow, 
 }
 
 const listTenantUsers = `-- name: ListTenantUsers :many
-SELECT u.id, u.email, u.role, u.status, i.email_verified_at, i.display_name, i.photo_updated_at, u.created_at,
+SELECT u.id, i.email, u.role, u.status, i.email_verified_at, i.display_name, i.photo_updated_at, u.created_at,
        COALESCE(vc.cnt, 0)::int AS vessel_count
 FROM users u
 JOIN identities i ON i.id = u.identity_id
@@ -209,14 +209,13 @@ func (q *Queries) ListTenantUsers(ctx context.Context, role string) ([]ListTenan
 
 const promoteToAdmin = `-- name: PromoteToAdmin :one
 UPDATE users SET role = 'admin', status = 'active' WHERE id = $1
-RETURNING id, tenant_id, identity_id, email, role, status
+RETURNING id, tenant_id, identity_id, role, status
 `
 
 type PromoteToAdminRow struct {
 	ID         uuid.UUID `json:"id"`
 	TenantID   uuid.UUID `json:"tenant_id"`
 	IdentityID uuid.UUID `json:"identity_id"`
-	Email      string    `json:"email"`
 	Role       string    `json:"role"`
 	Status     string    `json:"status"`
 }
@@ -229,7 +228,6 @@ func (q *Queries) PromoteToAdmin(ctx context.Context, id uuid.UUID) (PromoteToAd
 		&i.ID,
 		&i.TenantID,
 		&i.IdentityID,
-		&i.Email,
 		&i.Role,
 		&i.Status,
 	)

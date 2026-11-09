@@ -255,7 +255,7 @@ func (q *Queries) ListChargesForPermitRecord(ctx context.Context, arg ListCharge
 const listChargesForTenant = `-- name: ListChargesForTenant :many
 SELECT c.id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id, c.description, c.amount_cents,
        c.gl_code, c.status, c.method, c.reference, c.paid_at, c.created_at, p.card_brand, p.card_last4,
-       COALESCE(u.email, '')::text AS holder_email, ident.display_name AS holder_name
+       COALESCE(ident.email, '')::text AS holder_email, ident.display_name AS holder_name
 FROM charges c LEFT JOIN payments p ON p.id = c.payment_id AND c.status IN ('paid', 'refunded')
 LEFT JOIN users u ON u.id = c.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id

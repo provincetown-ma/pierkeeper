@@ -466,7 +466,7 @@ func (s *Service) CreateTenantAdmin(ctx context.Context, actor *Identity, tenant
 			if e != nil {
 				return e
 			}
-			m = gen.CreateMembershipRow(p)
+			m = gen.CreateMembershipRow{ID: p.ID, TenantID: p.TenantID, IdentityID: p.IdentityID, Email: existing.Email, Role: p.Role, Status: p.Status}
 			out.Created = false
 			if e := auditMember(ctx, q, tenantID, actor, "member.role", m.ID, map[string]any{"from": existing.Role, "to": RoleAdmin}); e != nil {
 				return e

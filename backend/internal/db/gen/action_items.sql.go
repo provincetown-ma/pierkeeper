@@ -103,7 +103,7 @@ func (q *Queries) ListRenewalsDueForHolder(ctx context.Context, arg ListRenewals
 const listUnreadThreadsForAdmin = `-- name: ListUnreadThreadsForAdmin :many
 SELECT a.id AS application_id, a.application_number, a.created_at AS applied_at, pt.name AS permit_type_name,
        COALESCE(pm.permit_number, '')::text AS permit_number,
-       COALESCE(NULLIF(i.display_name, ''), u.email)::text AS applicant_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS applicant_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM permit_applications a
 JOIN permit_types pt ON pt.id = a.permit_type_id
@@ -115,7 +115,7 @@ LEFT JOIN LATERAL (
     SELECT p.permit_number FROM permits p WHERE p.application_id = a.id ORDER BY p.created_at DESC LIMIT 1
 ) pm ON true
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
-GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number, i.display_name, u.email
+GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number, i.display_name, i.email
 `
 
 type ListUnreadThreadsForAdminRow struct {
@@ -215,7 +215,7 @@ func (q *Queries) ListUnreadThreadsForApplicant(ctx context.Context, userID uuid
 
 const listUnreadVesselThreadsForAdmin = `-- name: ListUnreadVesselThreadsForAdmin :many
 SELECT th.vessel_id, v.name AS vessel_name,
-       COALESCE(NULLIF(i.display_name, ''), u.email)::text AS owner_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS owner_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM vessel_threads th
 JOIN vessels v ON v.id = th.vessel_id
@@ -224,7 +224,7 @@ LEFT JOIN identities i ON i.id = u.identity_id
 JOIN vessel_messages m ON m.thread_id = th.id AND m.author_role = 'owner'
 LEFT JOIN vessel_message_reads r ON r.thread_id = th.id AND r.user_id = $1
 WHERE r.read_at IS NULL OR m.created_at > r.read_at
-GROUP BY th.vessel_id, v.name, i.display_name, u.email
+GROUP BY th.vessel_id, v.name, i.display_name, i.email
 `
 
 type ListUnreadVesselThreadsForAdminRow struct {

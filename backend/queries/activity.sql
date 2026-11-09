@@ -14,7 +14,7 @@ RETURNING id;
 
 -- name: FeedMemberName :one
 -- A member's name now: the identity's display name, else the email.
-SELECT COALESCE(NULLIF(i.display_name, ''), u.email)::text AS name
+SELECT COALESCE(NULLIF(i.display_name, ''), i.email)::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1;
 
@@ -96,7 +96,7 @@ SELECT clock_timestamp()::timestamptz AS now;
 -- What a feed row about an application names: the applicant, the permit type, the vessel
 -- snapshot, and the newest permit granted from it (if any).
 SELECT a.id, a.user_id, a.vessel_id, a.vessel_name, pt.name AS type_name,
-       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS subject_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS subject_name,
        COALESCE(pm.id::text, '')::text AS permit_id,
        COALESCE(pm.permit_number, '')::text AS permit_number
 FROM permit_applications a
@@ -111,7 +111,7 @@ WHERE a.id = $1;
 -- What a feed row about a permit names: the holder, the permit type, the number, and the
 -- vessel of its source application (if any).
 SELECT p.id, p.holder_user_id, p.permit_number, p.application_id, pt.name AS type_name,
-       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS holder_name,
        a.vessel_id, COALESCE(a.vessel_name, '')::text AS vessel_name
 FROM permits p
 JOIN permit_types pt ON pt.id = p.permit_type_id
@@ -124,7 +124,7 @@ WHERE p.id = $1;
 -- What a feed row about an invoice names: the holder, the reference parts, and the total of
 -- the lines that are not void.
 SELECT inv.id, inv.holder_user_id, inv.invoice_number, inv.issued_at,
-       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS holder_name,
        COALESCE((SELECT sum(c.amount_cents) FROM charges c
                  WHERE c.invoice_id = inv.id AND c.status <> 'void'), 0)::int AS total_cents
 FROM invoices inv
@@ -140,7 +140,7 @@ SELECT p.id, p.holder_user_id, p.amount_cents, p.applied_cents, p.method, p.chan
        COALESCE(p.checkout_invoice_id,
                 (SELECT c.invoice_id FROM charges c WHERE c.payment_id = p.id AND c.invoice_id IS NOT NULL
                  ORDER BY c.created_at LIMIT 1)) AS invoice_id,
-       COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS holder_name
 FROM payments p
 LEFT JOIN users u ON u.id = p.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
@@ -152,10 +152,11 @@ WHERE p.id = $1;
 -- scoped, so only this municipality's).
 SELECT m.id, m.kind, m.subject, m.recipient_email, u.id AS recipient_user_id, m.application_id,
        m.permit_id, m.invoice_id,
-       COALESCE(NULLIF(i.display_name, ''), u.email, m.recipient_email)::text AS recipient_name
+       COALESCE(NULLIF(i.display_name, ''), i.email, m.recipient_email)::text AS recipient_name
 FROM email_messages m
 LEFT JOIN users u ON u.id = COALESCE(m.recipient_user_id,
-    (SELECT x.id FROM users x WHERE lower(x.email) = lower(m.recipient_email) ORDER BY x.created_at LIMIT 1))
+    (SELECT x.id FROM users x JOIN identities xi ON xi.id = x.identity_id
+     WHERE lower(xi.email) = lower(m.recipient_email) ORDER BY x.created_at LIMIT 1))
 LEFT JOIN identities i ON i.id = u.identity_id
 WHERE m.id = $1;
 

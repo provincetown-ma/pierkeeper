@@ -213,8 +213,9 @@ func (q *Queries) GetIdentityProfileValues(ctx context.Context, id uuid.UUID) ([
 
 const getMembership = `-- name: GetMembership :one
 
-SELECT id, tenant_id, identity_id, email, role, status, permissions
-FROM users WHERE identity_id = $1 AND tenant_id = $2
+SELECT u.id, u.tenant_id, u.identity_id, i.email, u.role, u.status, u.permissions
+FROM users u JOIN identities i ON i.id = u.identity_id
+WHERE u.identity_id = $1 AND u.tenant_id = $2
 `
 
 type GetMembershipParams struct {

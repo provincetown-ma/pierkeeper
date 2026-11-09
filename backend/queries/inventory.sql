@@ -78,7 +78,7 @@ SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.p
                    WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL))), '')::text AS marker_json,
        n.traits,
        pm.id AS permit_id, COALESCE(pm.permit_number, '')::text AS permit_number,
-       pm.period_end, COALESCE(NULLIF(i.display_name, ''), u.email, '')::text AS holder_name
+       pm.period_end, COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS holder_name
 FROM inventory_nodes n
 LEFT JOIN permits pm ON pm.inventory_unit_id = n.id AND pm.status = 'active'
 LEFT JOIN users u ON u.id = pm.holder_user_id

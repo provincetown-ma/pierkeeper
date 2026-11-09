@@ -126,14 +126,13 @@ func (q *Queries) GetBroadcast(ctx context.Context, id uuid.UUID) (GetBroadcastR
 
 const getMemberPermissions = `-- name: GetMemberPermissions :one
 
-SELECT id, role, status, email, permissions FROM users WHERE id = $1
+SELECT id, role, status, permissions FROM users WHERE id = $1
 `
 
 type GetMemberPermissionsRow struct {
 	ID          uuid.UUID `json:"id"`
 	Role        string    `json:"role"`
 	Status      string    `json:"status"`
-	Email       string    `json:"email"`
 	Permissions []string  `json:"permissions"`
 }
 
@@ -146,7 +145,6 @@ func (q *Queries) GetMemberPermissions(ctx context.Context, id uuid.UUID) (GetMe
 		&i.ID,
 		&i.Role,
 		&i.Status,
-		&i.Email,
 		&i.Permissions,
 	)
 	return i, err
@@ -446,25 +444,19 @@ func (q *Queries) ListMyBroadcasts(ctx context.Context, userID uuid.UUID) ([]Lis
 }
 
 const lockMemberForRole = `-- name: LockMemberForRole :one
-SELECT id, role, status, email FROM users WHERE id = $1 FOR UPDATE
+SELECT id, role, status FROM users WHERE id = $1 FOR UPDATE
 `
 
 type LockMemberForRoleRow struct {
 	ID     uuid.UUID `json:"id"`
 	Role   string    `json:"role"`
 	Status string    `json:"status"`
-	Email  string    `json:"email"`
 }
 
 func (q *Queries) LockMemberForRole(ctx context.Context, id uuid.UUID) (LockMemberForRoleRow, error) {
 	row := q.db.QueryRow(ctx, lockMemberForRole, id)
 	var i LockMemberForRoleRow
-	err := row.Scan(
-		&i.ID,
-		&i.Role,
-		&i.Status,
-		&i.Email,
-	)
+	err := row.Scan(&i.ID, &i.Role, &i.Status)
 	return i, err
 }
 
@@ -549,12 +541,12 @@ WITH matched AS (
     UNION
     SELECT u.id FROM users u WHERE u.id = ANY($9::uuid[])
 )
-SELECT u.id, u.email, u.role, COALESCE(i.display_name, '')::text AS name,
+SELECT u.id, i.email, u.role, COALESCE(i.display_name, '')::text AS name,
        COALESCE(i.profile_values->>'phone', '')::text AS phone
 FROM users u
 JOIN identities i ON i.id = u.identity_id
 WHERE u.id IN (SELECT id FROM matched) AND u.status = 'active' AND i.status = 'active'
-ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), u.email)), u.id
+ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), i.email)), u.id
 `
 
 type ResolveAudienceParams struct {

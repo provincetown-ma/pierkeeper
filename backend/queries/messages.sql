@@ -2,10 +2,10 @@
 -- WithTenantTx).
 
 -- name: GetMemberPermissions :one
-SELECT id, role, status, email, permissions FROM users WHERE id = $1;
+SELECT id, role, status, permissions FROM users WHERE id = $1;
 
 -- name: LockMemberForRole :one
-SELECT id, role, status, email FROM users WHERE id = $1 FOR UPDATE;
+SELECT id, role, status FROM users WHERE id = $1 FOR UPDATE;
 
 -- name: LockOtherActiveAdmins :many
 -- The other active admins, locked, so two demotions cannot remove the last admin together.
@@ -58,12 +58,12 @@ WITH matched AS (
     UNION
     SELECT u.id FROM users u WHERE u.id = ANY(sqlc.arg(user_ids)::uuid[])
 )
-SELECT u.id, u.email, u.role, COALESCE(i.display_name, '')::text AS name,
+SELECT u.id, i.email, u.role, COALESCE(i.display_name, '')::text AS name,
        COALESCE(i.profile_values->>'phone', '')::text AS phone
 FROM users u
 JOIN identities i ON i.id = u.identity_id
 WHERE u.id IN (SELECT id FROM matched) AND u.status = 'active' AND i.status = 'active'
-ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), u.email)), u.id;
+ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), i.email)), u.id;
 
 -- name: InsertBroadcast :one
 INSERT INTO broadcasts (tenant_id, sender_user_id, sender_email, subject, body, channels, audience, audience_summary, recipient_count)

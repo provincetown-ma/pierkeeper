@@ -255,7 +255,7 @@ func (q *Queries) CreatePendingOnlinePayment(ctx context.Context, arg CreatePend
 }
 
 const getFailedBankPaymentForEmail = `-- name: GetFailedBankPaymentForEmail :one
-SELECT p.id, p.amount_cents, p.holder_user_id, u.email AS holder_email,
+SELECT p.id, p.amount_cents, p.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
        ident.display_name AS holder_name
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
@@ -499,9 +499,10 @@ func (q *Queries) GetPaymentForRefund(ctx context.Context, id uuid.UUID) (GetPay
 
 const getPaymentForRefundEmail = `-- name: GetPaymentForRefundEmail :one
 SELECT p.id, p.amount_cents, p.method, p.holder_user_id,
-       u.email AS holder_email
+       hi.email AS holder_email
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
+JOIN identities hi ON hi.id = u.identity_id
 WHERE p.id = $1 AND p.status = 'refunded'
 `
 
