@@ -75,13 +75,14 @@ func (s *Server) recordSignInAt(ctx context.Context, tid uuid.UUID, id *auth.Ide
 // recordLockout writes person.locked_out (major, actor system) when wrong passwords lock an
 // account, so staff can review it (201 CMR 17.04(4), #10). Only in a town where the person has
 // a membership: in another town, a row would tell that town's staff that the email has an
-// account somewhere. At the root, the row goes to each town where the person is a member. The
-// log line names only the identity id.
-func (s *Server) recordLockout(ctx context.Context, identityID uuid.UUID) {
+// account somewhere. At the root, the row goes to each town where the person is a member. These
+// town rows are for the Logbook only. The platform audit row, written for every lock by
+// `auth.Service.LoginIdentity`, is the count of record. The log line names only the identity id.
+func (s *Server) recordLockout(ctx context.Context, identityID uuid.UUID, lock string) {
 	slog.Warn("auth: account locked after wrong passwords", "identity", identityID)
-	// The rows written for one lock share this id in their detail ("lock"), so the platform
-	// total of the compliance monitoring counts the lock once (compliance.PlatformLocks).
-	lock := uuid.NewString()
+	// The rows written for one lock share its id in their detail ("lock") with the platform
+	// audit row that LoginIdentity wrote, so the monitoring counts the lock once
+	// (compliance.PlatformLocks).
 	if _, ok := tenancy.FromContext(ctx); ok {
 		s.recordLockoutAt(ctx, identityID, lock)
 		return

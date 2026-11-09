@@ -95,7 +95,7 @@ func (s *Server) Login(ctx context.Context, req LoginRequestObject) (LoginRespon
 	if err != nil {
 		var locked *auth.LockedOutError
 		if errors.As(err, &locked) {
-			s.recordLockout(ctx, locked.IdentityID)
+			s.recordLockout(ctx, locked.IdentityID, locked.Lock)
 		}
 		// Collapse all login errors to a single 401 (no enumeration).
 		return Login401Response{}, nil

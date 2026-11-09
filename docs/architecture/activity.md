@@ -58,7 +58,8 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   review access: `document.downloaded` (a harbormaster opened a person's document,
   `recordStaffDownload` in `api/document_handlers.go`; the owner's own download stays exempt)
   and `person.locked_out` (5 wrong passwords locked an account; written only where the person
-  has a membership, see `docs/architecture/auth.md`). Both are best-effort.
+  has a record. The platform total of the monitoring also counts the platform audit row of each
+  lock, see `docs/architecture/auth.md`). Both are best-effort.
   **The actor comes from the request:** the `feedActor` middleware (`api/feed_actor.go`,
   after `auth.LoadIdentity`) puts the signed-in person in the context (`feed.WithActor`);
   `feed.Acting(ctx, q)` / `feed.RecordActing` read it (checked against this municipality) and

@@ -28,8 +28,17 @@ var (
 
 // LockedOutError is the refusal of the attempt that locked the identity. It is an
 // ErrInvalidCredentials, so the response does not change. It carries the identity so the
-// handler can record the lock for monitoring (201 CMR 17.04(4), #10).
-type LockedOutError struct{ IdentityID uuid.UUID }
+// handler can record the lock in the Logbook of each town where the person has a record.
+// Lock is the id of this one lock. The platform audit row (action AuditAccountLocked) and the
+// town rows share it, so the compliance monitoring counts the lock once (201 CMR 17.04(4), #10).
+type LockedOutError struct {
+	IdentityID uuid.UUID
+	Lock       string
+}
+
+// AuditAccountLocked is the platform audit action written for every lock of an account, in the
+// same transaction as the lock. It does not depend on a town record.
+const AuditAccountLocked = "auth.account_locked"
 
 func (e *LockedOutError) Error() string        { return ErrInvalidCredentials.Error() }
 func (e *LockedOutError) Is(target error) bool { return target == ErrInvalidCredentials }
@@ -118,7 +127,16 @@ func (s *Service) LoginIdentity(ctx context.Context, email, password string) (uu
 		} else {
 			attempts = attempts.failed(now)
 			if attempts.blocked(now) {
-				denied = &LockedOutError{IdentityID: i.ID} // this attempt caused the lock
+				// This attempt caused the lock. One platform audit row records it, whether or
+				// not the person has a record in any town.
+				lock := uuid.NewString()
+				detail, _ := json.Marshal(map[string]any{"lock": lock, "identity": i.ID})
+				if e := q.InsertPlatformAudit(ctx, gen.InsertPlatformAuditParams{
+					ActorEmail: strings.ToLower(email), Action: AuditAccountLocked, Detail: detail,
+				}); e != nil {
+					return e
+				}
+				denied = &LockedOutError{IdentityID: i.ID, Lock: lock}
 			}
 		}
 		return q.SetIdentityLoginAttempts(ctx, gen.SetIdentityLoginAttemptsParams{

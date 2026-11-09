@@ -1097,6 +1097,40 @@ func (q *Queries) MonitoringMonthLockKeys(ctx context.Context, arg MonitoringMon
 	return items, nil
 }
 
+const monitoringPlatformLockKeys = `-- name: MonitoringPlatformLockKeys :many
+SELECT DISTINCT (detail->>'lock')::text AS lock_key
+FROM platform_audit_log
+WHERE action = 'auth.account_locked' AND detail ? 'lock'
+  AND created_at >= $1 AND created_at < $2
+`
+
+type MonitoringPlatformLockKeysParams struct {
+	FromAt pgtype.Timestamptz `json:"from_at"`
+	ToAt   pgtype.Timestamptz `json:"to_at"`
+}
+
+// One key for each lock in the period, from the platform audit row that every lock writes. It
+// does not depend on a town record. The key is the lock id that the town rows share.
+func (q *Queries) MonitoringPlatformLockKeys(ctx context.Context, arg MonitoringPlatformLockKeysParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, monitoringPlatformLockKeys, arg.FromAt, arg.ToAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var lock_key string
+		if err := rows.Scan(&lock_key); err != nil {
+			return nil, err
+		}
+		items = append(items, lock_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const reviewMonitoringFinding = `-- name: ReviewMonitoringFinding :one
 UPDATE compliance_monitoring_findings SET reviewed_on = $2, reviewed_by_email = $3, review_note = $4
 WHERE id = $1 RETURNING id, key, kind, summary, found_on, event_on, reviewed_on, reviewed_by_email, review_note, created_at

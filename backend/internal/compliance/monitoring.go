@@ -154,10 +154,12 @@ func monthName(yyyymm string) string {
 	return t.Format("January 2006")
 }
 
-// PlatformLocks counts the account locks of all towns from `from` to `to`, each lock once. A
-// lock at the root writes one row in each town where the person is a member. These rows share
-// the id detail->>'lock', so the count is the number of distinct lock ids. Each town is read in
-// its own WithTenantTx, as the town counts are.
+// PlatformLocks counts the account locks from `from` to `to`, each lock once. Every lock writes
+// one platform audit row (`auth.account_locked`), whether or not the person has a town record.
+// Town feed rows from before that row existed are counted too. A lock at the root writes one
+// town row in each town where the person is a member. All rows of one lock share the id
+// detail->>'lock', so the count is the number of distinct lock ids. Each town is read in its own
+// WithTenantTx, as the town counts are.
 func (s *Service) PlatformLocks(ctx context.Context, from, to time.Time) (int, error) {
 	tenants, err := s.store.Queries().ListTenants(ctx)
 	if err != nil {
@@ -168,6 +170,13 @@ func (s *Service) PlatformLocks(ctx context.Context, from, to time.Time) (int, e
 
 func (s *Service) platformLocks(ctx context.Context, tenants []gen.Tenant, from, to time.Time) (int, error) {
 	keys := map[string]struct{}{}
+	audited, err := s.store.Queries().MonitoringPlatformLockKeys(ctx, gen.MonitoringPlatformLockKeysParams{FromAt: pgTime(from), ToAt: pgTime(to)})
+	if err != nil {
+		return 0, err
+	}
+	for _, k := range audited {
+		keys[k] = struct{}{}
+	}
 	for _, t := range tenants {
 		err := s.store.WithTenantTx(ctx, t.ID, func(q *gen.Queries) error {
 			ks, err := q.MonitoringMonthLockKeys(ctx, gen.MonitoringMonthLockKeysParams{FromAt: pgTime(from), ToAt: pgTime(to)})

@@ -231,3 +231,11 @@ WHERE id = $1 RETURNING *;
 
 -- name: HasEvidenceTitle :one
 SELECT EXISTS (SELECT 1 FROM compliance_evidence WHERE requirement = $1 AND title = $2);
+
+-- name: MonitoringPlatformLockKeys :many
+-- One key for each lock in the period, from the platform audit row that every lock writes. It
+-- does not depend on a town record. The key is the lock id that the town rows share.
+SELECT DISTINCT (detail->>'lock')::text AS lock_key
+FROM platform_audit_log
+WHERE action = 'auth.account_locked' AND detail ? 'lock'
+  AND created_at >= sqlc.arg('from_at') AND created_at < sqlc.arg('to_at');
