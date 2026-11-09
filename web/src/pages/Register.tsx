@@ -67,8 +67,9 @@ export default function Register() {
     <AuthShell title="Create account">
       {exists && (
         <Notice kind="info">
-          An account with that email already exists here.{" "}
-          <Link to={signInHref} className="underline font-medium">Sign in instead</Link>.
+          An account with that email already exists.{" "}
+          <Link to={signInHref} className="underline font-medium">Sign in instead</Link>. If you never set a
+          password, use "Forgot / set password" on the sign-in page.
         </Notice>
       )}
       <form onSubmit={onSubmit}>

@@ -50,7 +50,11 @@ Key mechanics (`backend/internal/auth`):
   top bar are `ContextLink`s to the root sign-in pages, so they do not load the page either.
   An account belongs to a town, so the root `/register` posts to the API of the town in `next`
   (`/<slug>/api/v1/auth/register`). Without a town in `next`, the page shows no form and links
-  to the chooser at `/`. The other root calls (`request-password-reset`,
+  to the chooser at `/`. Sign-up creates only a NEW account: when the email already has an
+  account (in any town, with or without a password), it answers 409 and starts no session. The
+  owner signs in; a guest account with no password is claimed through the emailed link. Before
+  2026-11-09, sign-up in a town where the owner had no record reused the owner's account and
+  signed the caller in as the owner (an account takeover). The other root calls (`request-password-reset`,
   `resend-verification`, `verify-email`, `set-password`, `login`) are identity-wide.
 - **The chooser at the root:** `GET /auth/memberships` (the identity's navigable
   municipalities, each with its `slug` and `hasActivity`) and `GET /auth/known-municipalities` (the public

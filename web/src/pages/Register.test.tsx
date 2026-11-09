@@ -51,6 +51,21 @@ describe("Register at the root", () => {
     expect(body).toEqual({ email: "jane@example.test", password: "supersecret12", displayName: "Jane Doe" });
   });
 
+  it("says that the account exists, and starts no session, when the email has an account", async () => {
+    const { assign } = stubLocation();
+    server.use(http.post(`${TOWN}/auth/register`, () => new HttpResponse(null, { status: 409 })));
+    mountRegister("/register?next=%2Fprovincetown%2F");
+
+    await userEvent.type(await screen.findByLabelText(/email/i), "owner@example.test");
+    await userEvent.type(screen.getByLabelText(/password/i), "supersecret12");
+    await userEvent.click(screen.getByRole("button", { name: /create account/i }));
+
+    expect(await screen.findByText(/An account with that email already exists\./)).toBeInTheDocument();
+    expect(screen.getByText(/Forgot \/ set password/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in instead" })).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("shows no form without a town, and links to the list of municipalities", async () => {
     mountRegister("/register");
 
