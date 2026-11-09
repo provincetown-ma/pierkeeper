@@ -125,8 +125,11 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 func (s *Server) ListMyApplications(ctx context.Context, _ ListMyApplicationsRequestObject) (ListMyApplicationsResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return ListMyApplications401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return ListMyApplications200JSONResponse([]Application{}), nil
 	}
 	rows, err := s.apps.ListMine(ctx, t.ID, id.MembershipID)
 	if err != nil {
@@ -142,8 +145,11 @@ func (s *Server) ListMyApplications(ctx context.Context, _ ListMyApplicationsReq
 func (s *Server) WithdrawApplication(ctx context.Context, req WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return WithdrawApplication401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return WithdrawApplication403Response{}, nil
 	}
 	err := s.apps.Withdraw(ctx, t.ID, req.Id, id.MembershipID)
 	switch {
@@ -297,8 +303,11 @@ func permitToAPI(p applications.Permit) Permit {
 func (s *Server) ListMyPermits(ctx context.Context, _ ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return ListMyPermits401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return ListMyPermits200JSONResponse([]Permit{}), nil
 	}
 	rows, err := s.apps.ListMyPermits(ctx, t.ID, id.MembershipID)
 	if err != nil {
@@ -314,8 +323,11 @@ func (s *Server) ListMyPermits(ctx context.Context, _ ListMyPermitsRequestObject
 func (s *Server) GetMyPermit(ctx context.Context, req GetMyPermitRequestObject) (GetMyPermitResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return GetMyPermit401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return GetMyPermit404Response{}, nil
 	}
 	p, err := s.apps.GetMyPermit(ctx, t.ID, id.MembershipID, req.Id)
 	if errors.Is(err, applications.ErrNotFound) {
@@ -355,8 +367,11 @@ func permitDetailToAPI(p applications.PermitDetail) PermitDetail {
 func (s *Server) GetPermitView(ctx context.Context, req GetPermitViewRequestObject) (GetPermitViewResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || (!id.HasTownRecord() && !id.IsAdminHere()) {
+	if !okT || !okI {
 		return GetPermitView401Response{}, nil
+	}
+	if !id.HasTownRecord() && !id.IsAdminHere() {
+		return GetPermitView404Response{}, nil
 	}
 	isAdmin := id.IsAdminHere()
 	rec, err := s.apps.GetPermitRecord(ctx, t.ID, id.MembershipID, isAdmin, req.Key)
@@ -522,8 +537,11 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) (RenewPermitResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return RenewPermit401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return RenewPermit404Response{}, nil
 	}
 	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id, baseFrom(ctx))
 	switch {
@@ -953,8 +971,11 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 func (s *Server) ListApplicationMessages(ctx context.Context, req ListApplicationMessagesRequestObject) (ListApplicationMessagesResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return ListApplicationMessages401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return ListApplicationMessages404Response{}, nil
 	}
 	msgs, err := s.apps.ListMessagesForOwner(ctx, t.ID, req.Id, id.MembershipID)
 	switch {
@@ -977,8 +998,11 @@ func (s *Server) ListApplicationMessages(ctx context.Context, req ListApplicatio
 func (s *Server) PostApplicantMessage(ctx context.Context, req PostApplicantMessageRequestObject) (PostApplicantMessageResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return PostApplicantMessage401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return PostApplicantMessage404Response{}, nil
 	}
 	if req.Body == nil {
 		return PostApplicantMessage400Response{}, nil
@@ -1033,8 +1057,11 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestObject) (AcceptProposalResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return AcceptProposal401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return AcceptProposal403Response{}, nil
 	}
 	err := s.apps.Accept(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	var inv applications.ErrInvalidPlacement
@@ -1058,8 +1085,11 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 func (s *Server) DeclineProposal(ctx context.Context, req DeclineProposalRequestObject) (DeclineProposalResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return DeclineProposal401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return DeclineProposal403Response{}, nil
 	}
 	err := s.apps.Decline(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
 	switch {

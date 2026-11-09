@@ -51,8 +51,11 @@ func (s *Server) ListAdminActionItems(ctx context.Context, _ ListAdminActionItem
 func (s *Server) MarkApplicationRead(ctx context.Context, req MarkApplicationReadRequestObject) (MarkApplicationReadResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return MarkApplicationRead401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return MarkApplicationRead404Response{}, nil
 	}
 	err := s.apps.MarkRecordRead(ctx, t.ID, id.MembershipID, req.Id, true)
 	if errors.Is(err, applications.ErrNotFound) {

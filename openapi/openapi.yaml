@@ -1541,8 +1541,8 @@ paths:
       operationId: listMyApplications
       summary: The authenticated user's applications
       responses:
-        "200": { description: applications, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Application" } } } } }
-        "401": { description: not authenticated }
+        "200": { description: "applications (empty, or the zero account, when the person has nothing in this town)", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Application" } } } } }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
   /vessels/{id}/records:
     get:
       operationId: getVesselRecords
@@ -1568,8 +1568,8 @@ paths:
       operationId: listMyPermits
       summary: The authenticated user's granted permits
       responses:
-        "200": { description: permits, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
-        "401": { description: not authenticated }
+        "200": { description: "permits (empty, or the zero account, when the person has nothing in this town)", content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Permit" } } } } }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
   /permits/{id}:
     get:
       operationId: getMyPermit
@@ -1577,8 +1577,8 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200": { description: permit, content: { application/json: { schema: { $ref: "#/components/schemas/PermitDetail" } } } }
-        "401": { description: not authenticated }
-        "404": { description: permit not found or not the holder's }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "404": { description: permit not found or not the holder's, or the person has no record in this town }
   /permits/view/{key}:
     get:
       operationId: getPermitView
@@ -1586,8 +1586,8 @@ paths:
       parameters: [{ in: path, name: key, required: true, schema: { type: string }, description: "a permit number, or a permit/application UUID" }]
       responses:
         "200": { description: permit record, content: { application/json: { schema: { $ref: "#/components/schemas/PermitView" } } } }
-        "401": { description: not authenticated }
-        "404": { description: not found, or not the holder's and the viewer is not an admin }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "404": { description: not found, or not the holder's and the viewer is not an admin (including a person with no record in this town) }
   /permits/{id}/renew:
     post:
       operationId: renewPermit
@@ -1595,8 +1595,8 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "204": { description: renewed (term extended; permit number cleared → pending) }
-        "401": { description: not authenticated }
-        "404": { description: permit not found or not the holder's }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "404": { description: permit not found or not the holder's, or the person has no record in this town }
         "409": { description: not renewable, or the renewal window is closed }
   /vessel-types:
     get:
@@ -1921,7 +1921,7 @@ paths:
                 required: [invoices]
                 properties:
                   invoices: { type: array, items: { $ref: "#/components/schemas/Invoice" } }
-        "401": { description: unauth }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
   /invoices/{id}:
     get:
       operationId: getInvoice
@@ -1947,8 +1947,8 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/PaymentOption" } }
         "400": { description: "an amount above the balance or below the minimum", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
-        "401": { description: unauth }
-        "404": { description: unknown, or not yours }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "404": { description: unknown, not yours, or the person has no record in this town }
         "409": { description: nothing owed on this invoice, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /invoices/{id}/checkout:
     post:
@@ -1969,8 +1969,8 @@ paths:
       responses:
         "200": { description: credentials for the in-app payment form, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutStart" } } } }
         "400": { description: "an unknown method, or an amount above the balance or below the minimum", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
-        "401": { description: unauth }
-        "404": { description: unknown, or not yours }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "404": { description: unknown, not yours, or the person has no record in this town }
         "409": { description: "nothing owed, a payment still in progress, or this municipality can't take the chosen method yet", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /checkout/status:
     get:
@@ -1980,8 +1980,8 @@ paths:
         - { name: session, in: query, required: true, schema: { type: string } }
       responses:
         "200": { description: payment status, content: { application/json: { schema: { $ref: "#/components/schemas/CheckoutStatus" } } } }
-        "401": { description: unauth }
-        "404": { description: unknown session, or not yours }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "404": { description: unknown session, not yours, or the person has no record in this town }
   /checkout/cancel:
     post:
       operationId: cancelCheckout
@@ -1997,8 +1997,8 @@ paths:
                 invoiceId: { type: string, format: uuid }
       responses:
         "204": { description: torn down (or nothing was pending) }
-        "401": { description: unauth }
-        "404": { description: unknown, or not yours }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "404": { description: unknown, not yours, or the person has no record in this town }
         "409": { description: the pending attempt has not yet attached or cannot be reconciled safely }
   /admin/payments/{id}/refund:
     post:
@@ -2114,7 +2114,7 @@ paths:
                 properties:
                   charges: { type: array, items: { $ref: "#/components/schemas/Charge" } }
                   balanceCents: { type: integer, description: "sum of amountCents across owed charges" }
-        "401": { description: not authenticated }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
   /admin/charges:
     get:
       operationId: listCharges
@@ -2607,16 +2607,16 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "204": { description: marked read }
-        "401": { description: not authenticated }
-        "404": { description: not the applicant's record }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "404": { description: not the applicant's record, or the person has no record in this town }
   /applications/{id}/withdraw:
     post:
       operationId: withdrawApplication
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "204": { description: withdrawn }
-        "401": { description: not authenticated }
-        "403": { description: not the applicant }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "403": { description: not the applicant, or the person has no record in this town }
         "409": { description: not withdrawable }
   /applications/{id}/accept:
     post:
@@ -2625,8 +2625,8 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "204": { description: accepted }
-        "401": { description: not authenticated }
-        "403": { description: not the applicant }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "403": { description: not the applicant, or the person has no record in this town }
         "400": { description: "the unit is no longer sold by this permit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: "not in a proposed state, or the unit was just taken", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: proposed location no longer valid, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
@@ -2637,8 +2637,8 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "204": { description: declined }
-        "401": { description: not authenticated }
-        "403": { description: not the applicant }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "403": { description: not the applicant, or the person has no record in this town }
         "409": { description: not in a proposed state }
   /applications/{id}/accept-offer:
     post:
@@ -2647,8 +2647,8 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "204": { description: accepted }
-        "401": { description: not authenticated }
-        "403": { description: not the applicant }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "403": { description: not the applicant, or the person has no record in this town }
         "400": { description: "the offered unit is no longer sold by this permit", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: "not in an offered state, or the unit was just taken", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "422": { description: placement no longer valid, content: { application/json: { schema: { $ref: "#/components/schemas/ValidationResult" } } } }
@@ -2661,8 +2661,8 @@ paths:
       responses:
         "204": { description: declined }
         "400": { description: invalid input }
-        "401": { description: not authenticated }
-        "403": { description: not the applicant }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "403": { description: not the applicant, or the person has no record in this town }
         "409": { description: not in an offered state }
   /public/waitlists:
     get:
@@ -2871,9 +2871,9 @@ paths:
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses:
         "200": { description: the thread, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/ApplicationMessage" } } } } }
-        "401": { description: not authenticated }
-        "403": { description: not the applicant }
-        "404": { description: not found }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "403": { description: not the applicant, or the person has no record in this town }
+        "404": { description: not found, or the person has no record in this town }
     post:
       operationId: postApplicantMessage
       summary: Applicant posts a reply (a reply to a request-for-info bounces it back to under_review)
@@ -2882,9 +2882,9 @@ paths:
       responses:
         "200": { description: the created message, content: { application/json: { schema: { $ref: "#/components/schemas/ApplicationMessage" } } } }
         "400": { description: empty body }
-        "401": { description: not authenticated }
-        "403": { description: not the applicant }
-        "404": { description: not found }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
+        "403": { description: not the applicant, or the person has no record in this town }
+        "404": { description: not found, or the person has no record in this town }
 
   /admin/inventory:
     get:
@@ -3188,8 +3188,8 @@ paths:
       operationId: getMyAccount
       summary: My balance due and my unbilled account purchases at this municipality
       responses:
-        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/MyAccount" } } } }
-        "401": { description: unauth }
+        "200": { description: "the account (empty, or the zero account, when the person has nothing in this town)", content: { application/json: { schema: { $ref: "#/components/schemas/MyAccount" } } } }
+        "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
 
 components:
   schemas:

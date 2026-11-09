@@ -69,8 +69,11 @@ func invoiceToAPI(inv billing.Invoice, includeHolder, cardsEnabled, forAdmin boo
 func (s *Server) ListMyInvoices(ctx context.Context, _ ListMyInvoicesRequestObject) (ListMyInvoicesResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return ListMyInvoices401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return ListMyInvoices200JSONResponse{Invoices: []Invoice{}}, nil
 	}
 	rows, err := s.billing.ListMyInvoices(ctx, t.ID, id.MembershipID)
 	if err != nil {

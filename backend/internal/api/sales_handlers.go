@@ -323,8 +323,11 @@ func (s *Server) SetCustomerAccount(ctx context.Context, req SetCustomerAccountR
 func (s *Server) GetMyAccount(ctx context.Context, _ GetMyAccountRequestObject) (GetMyAccountResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.HasTownRecord() {
+	if !okT || !okI {
 		return GetMyAccount401Response{}, nil
+	}
+	if !id.HasTownRecord() {
+		return GetMyAccount200JSONResponse(MyAccount{Lines: []MyAccountLine{}}), nil
 	}
 	a, err := s.sales.MyAccount(ctx, t.ID, id.MembershipID)
 	if err != nil {

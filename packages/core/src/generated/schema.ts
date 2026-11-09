@@ -12294,7 +12294,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description applications */
+            /** @description applications (empty, or the zero account, when the person has nothing in this town) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12303,7 +12303,7 @@ export interface operations {
                     "application/json": components["schemas"]["Application"][];
                 };
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12407,7 +12407,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description permits */
+            /** @description permits (empty, or the zero account, when the person has nothing in this town) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12416,7 +12416,7 @@ export interface operations {
                     "application/json": components["schemas"]["Permit"][];
                 };
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12445,7 +12445,7 @@ export interface operations {
                     "application/json": components["schemas"]["PermitDetail"];
                 };
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12482,7 +12482,7 @@ export interface operations {
                     "application/json": components["schemas"]["PermitView"];
                 };
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -12516,7 +12516,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -13677,7 +13677,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description unauth */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -13754,7 +13754,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description unauth */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -13820,7 +13820,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description unauth */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -13865,7 +13865,7 @@ export interface operations {
                     "application/json": components["schemas"]["CheckoutStatus"];
                 };
             };
-            /** @description unauth */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -13904,7 +13904,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description unauth */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -14321,7 +14321,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -16160,7 +16160,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -16194,7 +16194,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -16244,7 +16244,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -16296,7 +16296,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -16346,7 +16346,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -16409,7 +16409,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -17218,7 +17218,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApplicationMessage"][];
                 };
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -17272,7 +17272,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description not authenticated */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -18425,7 +18425,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description the account */
+            /** @description the account (empty, or the zero account, when the person has nothing in this town) */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -18434,7 +18434,7 @@ export interface operations {
                     "application/json": components["schemas"]["MyAccount"];
                 };
             };
-            /** @description unauth */
+            /** @description no session. A signed-in person with no record in this town is never refused with 401 */
             401: {
                 headers: {
                     [name: string]: unknown;

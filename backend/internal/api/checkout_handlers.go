@@ -22,7 +22,8 @@ import (
 func invoiceHolder(ctx context.Context, invoiceID uuid.UUID) (holder uuid.UUID, email string, ok, forOther bool) {
 	if id, has := auth.IdentityFrom(ctx); has {
 		if !id.HasTownRecord() {
-			return uuid.Nil, "", false, false
+			// Signed in, but nothing here: answered as for an invoice that is not theirs.
+			return uuid.Nil, "", false, true
 		}
 		return id.MembershipID, id.Email, true, false
 	}
@@ -159,12 +160,15 @@ func checkoutRefusal(err error) string {
 func (s *Server) GetCheckoutStatus(ctx context.Context, req GetCheckoutStatusRequestObject) (GetCheckoutStatusResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	// The invoice is known only after the read, so a grant is checked against the result.
-	holder, _, okH, _ := invoiceHolder(ctx, uuid.Nil)
+	holder, _, okH, other := invoiceHolder(ctx, uuid.Nil)
 	grant, byToken := auth.PurchaseGrantFrom(ctx)
 	if byToken {
 		holder, okH = grant.HolderID, true
 	}
 	if !okT || !okH {
+		if okT && other && !byToken {
+			return GetCheckoutStatus404Response{}, nil
+		}
 		return GetCheckoutStatus401Response{}, nil
 	}
 	st, err := s.finance.CheckoutStatusFor(ctx, t.ID, holder, req.Params.Session)

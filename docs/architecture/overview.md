@@ -61,6 +61,11 @@ need; do not share the UI layer.
   `identity_memberships()` function (the app role is NOBYPASSRLS). See **Auth (built)**.
 - `users` is **tenant-scoped (RLS) AND identity-linked** — a per-municipality membership
   (`identity_id` → `identities`) rather than a standalone account.
+- **A request never needs a town record.** A signed-in person has an `Identity` with `TenantID`
+  set in every town. `HasTownRecord()` is true only when an active `users` row exists. A
+  reader or an item route answers a person with no record as a person with nothing there: an
+  empty list, a zero balance, or the 404 or 403 that a non-owner gets. 401 means only "no
+  session". Only an action that needs a record creates it, through `auth.EnsureTownRecordTx`.
 - Tenant-scoped tables: `tenant_id uuid NOT NULL REFERENCES tenants(id)`, plus
   `ENABLE` + `FORCE ROW LEVEL SECURITY` and a `tenant_isolation` policy using
   `current_setting('app.current_tenant_id', true)::uuid` (missing → NULL → 0 rows,

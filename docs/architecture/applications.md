@@ -263,6 +263,14 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   the caller's). Handler `GetMyPermit` (`internal/api/application_handlers.go`, `permitDetailToAPI`).
   Powers the boater permit page. Covered by `TestPermitApplyE2E` (holder gets the detail incl.
   permit #, period, spot, type price/period; another user → 404; unknown id → 404; unauth → 401).
+- **A person with no record in the town (issue #263).** The personal reads answer empty for a
+  signed-in person who has nothing in the town: `GET /applications/mine`, `/permits/mine`,
+  `/invoices/mine` and `/charges/mine` return an empty list, and `GET /me/account` returns the
+  zero account. An item route (`/permits/{id}`, `/permits/view/{key}`, renew, the application
+  messages and read mark, the invoice payment routes, the checkout routes) answers 404. The
+  owner actions (withdraw, accept and decline a proposal or an offer) answer 403. 401 means
+  only "no session". These calls never create a record. The first application creates it.
+  Test: `no_record_e2e_test.go`.
 - **Permit show page (`web/src/record/PermitRecord.tsx`, `/permits/:key`, "Permit", `RequireAuth`):**
   the **one canonical, read-only** record page for a permit, reachable from anywhere a permit or
   permit number appears — it **replaced the boater-only `MyPermit.tsx`**. Served by **`GET

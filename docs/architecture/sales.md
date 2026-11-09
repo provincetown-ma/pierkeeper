@@ -112,6 +112,7 @@ reader, no stock count and no sales tax.
   finds nothing returns zeros and writes nothing (no audit row). `dryRun=true` counts with a
   read that takes NO lock (`ListUnbilledAccountLinesThroughForRead`), writes nothing and
   sends nothing.
+- **Resident read, no record** — a signed-in person with no record in the town gets the zero account from **`GET /me/account`** (not 401). The read creates no record.
 - **Resident read** — **`GET /me/account`** → `MyAccount {unbilledCents, unbilledCount,
   lines: [{description, amountCents, createdAt}]}` (no GL code). Billed purchases are on the
   person's invoices, as any other invoice. **`GET /charges/mine`'s `balanceCents` leaves out
