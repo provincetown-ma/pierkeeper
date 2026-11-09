@@ -9,15 +9,17 @@
 Self-hosted sessions (`alexedwards/scs`, Postgres-backed, opaque cookie for the one host)
 + argon2id passwords. **One global identity per email across the whole platform** owns
 the credential, the super-admin capability, and globally-shared profile values; a person
-logs in once and is *visible* to each municipality they belong to.
+logs in once. A person is signed in or out. A person does not belong to a town.
 
 - **`identities`** (non-RLS, migration 0045): the global account — `email` (lowercased,
   UNIQUE — the one credential key), `password_hash` (nullable ⇒ unclaimed), `email_verified_at`,
   `display_name`, `status`, **`is_platform_admin`** (folds the former super-admin realm), and
   global `profile_values jsonb`.
-- **`users` is now a per-municipality MEMBERSHIP** (`identity_id` FK + denormalized `email`,
-  migration 0046): roles `admin` and `user`. A person can be a member of many municipalities
-  (one `users` row each), all sharing one identity. (The dead credential columns on `users`
+- **`users` is the internal per-town person record** (`identity_id` FK + a copy of `email`,
+  migration 0046): roles `admin` and `user`. The first action of a person in a town creates the
+  record (see below). A person can have a record in many towns (one `users` row each), all
+  sharing one identity. The copy of `email` is not read to show or send an email: the queries
+  read `identities.email` (guard test `db/users_email_guard_test.go`). (The dead credential columns on `users`
   — `password_hash`/`email_verified_at` etc. — are slated for removal once the admin/detail
   reads repoint to `identities`.)
 - **Tokens** (non-RLS, migration 0049): `identity_auth_tokens` (identity-wide claim/reset/verify
@@ -25,6 +27,28 @@ logs in once and is *visible* to each municipality they belong to.
   Migration 0106 dropped `auth_handoff_tokens` on 2026-11-05.
 - The legacy `platform_admins` / `platform_auth_tokens` / tenant-scoped `auth_tokens` tables
   were **dropped in migration 0052** (folded into identities + identity_auth_tokens).
+
+The account model (decided on 2026-11-09, issue #263):
+- A person is signed in or out. There is no town membership. The person has one account for
+  the whole platform, created at the root.
+- Admin is a grant for one town. A super user has no town admin power without a grant. The
+  console gives the grant ("Add me as admin"), and it writes `platform.town_admin.grant`.
+- The internal record in `users` is created when the person first acts in a town: an
+  application, a purchase, or a staff message about a vessel of the person.
+- A block follows who blocks (see "Blocking a person"). A town admin blocks in the towns where
+  the admin has a grant. The console blocks a person from the whole service.
+- There is no "delete account" action. A person cannot leave, and a town cannot remove a person
+  record: its history (charges, messages) stays. This is a gap to decide, not a rule.
+- `vessels.origin_tenant_id` and `vessel_photos.tenant_id` record where the data was first made.
+  They do not decide who owns the data and they do not limit access.
+- The emails of sign-up, verification and password reset have the brand of the page where the
+  request began, and the platform brand at the root. An email about a permit has the brand of
+  the town that issued it.
+- The town People list shows only the people with a record in that town. A person who only
+  signed up is not in it.
+- Names that still say "membership" in the code (`Membership`, `/auth/memberships`,
+  `GetMembership`, `MembershipID`, `identity_memberships()`, the `member.*` feed kinds) are
+  internal. People never see them. Rename them only when the API changes next.
 
 Key mechanics (`backend/internal/auth`):
 - **The internal town record.** `users` holds one internal record for each person and town. It
@@ -36,10 +60,12 @@ Key mechanics (`backend/internal/auth`):
 - **One global credential, one session for the root and every town** (`Service.LoginIdentity`).
   The session carries only `identity_id`. The cookie `harbor_session` has no `Domain` and
   `Path=/`, so on the one host it covers the root and every town. On each request
-  `resolvePrincipal` loads the identity **plus the membership for the request's town**
-  (`Identity{IdentityID, IsPlatformAdmin, + per-town TenantID/MembershipID/Role}`). At the root
-  the principal has no membership. In a town without a membership, the visitor is signed in
-  but has no role. The membership check in each town keeps the towns apart.
+  `resolvePrincipal` loads the identity **plus the town record for the request's town, if one
+  exists** (`Identity{IdentityID, IsPlatformAdmin, + per-town TenantID/MembershipID/Role}`). At the
+  root the principal has no town record. In a town without a record, the visitor is signed in but
+  has no role. A missing record is never a 401: 401 means no session. Row-level security keeps
+  the towns apart. The guard test `no_record_refusal_test.go` fails when an API handler
+  answers 401 in a branch that tests `HasTownRecord()`.
 - **Sign-in lives at the root.** `/login`, `/register`, `/set-password`, `/reset` and
   `/verify-email` exist only at the root. A town's copy, such as `/provincetown/login`,
   redirects to `/login?next=/provincetown`. The redirect (`LeaveFor`) moves with
@@ -63,8 +89,7 @@ Key mechanics (`backend/internal/auth`):
   2026-11-09, sign-up in a town where the owner had no record reused the owner's account and
   signed the caller in as the owner (an account takeover). The other root calls (`request-password-reset`,
   `resend-verification`, `verify-email`, `set-password`, `login`) are identity-wide.
-- **The chooser at the root:** `GET /auth/memberships` (the identity's navigable
-  municipalities, each with its `slug` and `hasActivity`) and `GET /auth/known-municipalities` (the public
+- **The chooser at the root:** `GET /auth/memberships` (the towns the person can open, as admin or with activity, each with its `slug` and `hasActivity`) and `GET /auth/known-municipalities` (the public
   directory for the empty state). The chooser shows a link to `/<slug>` for each town. Each one is a `ContextLink`
   (`web/src/tenant/ContextLink.tsx`): a plain click moves with `switchContext` and does not load
   the page. A Ctrl, Cmd, Shift or middle click keeps the browser's action (a new tab).
@@ -74,7 +99,7 @@ Key mechanics (`backend/internal/auth`):
   grant (labelled "Admin") or an activity (no label). The web filters the list; the API still returns
   every town record. A super admin also sees the "Platform console" row. A link "See all towns on the map" goes to `/`.
   When no town is listed, the page shows the public directory under "Pick a town to see its harbor."
-  The page never says "member", "Boater" or "Platform admin" on a town. In the platform console,
+  The page never says "member", "membership", "Boater" or "Platform admin" on a town. In the platform console,
   **← Exit admin** goes to `/towns`. The console lists "Towns you administer": a quick link to
   `/<slug>/admin/permits?tab=queue` for each town where the super admin has an admin grant.
 - **The landing at sign-in (only there).** When the sign-in link has no `next`, the login page
@@ -85,7 +110,7 @@ Key mechanics (`backend/internal/auth`):
   always wins. Opening `/` never redirects anyone: a signed-in person there sees the map of the
   towns (`web/src/pages/Region.tsx`), and a person who is not signed in sees the marketing page.
   The cross-host handoff (`POST /auth/handoff`, `GET /auth/accept`) was removed on 2026-11-05.
-  The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
+  The cross-tenant read of the town records goes through the **SECURITY DEFINER `identity_memberships()`**
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
   Migration 0110 added the `has_activity` column. Migration 0111 made a purchase, an invoice and
   a charge count too. It reads `permits`, `permit_applications`, `sales`, `invoices` and `charges`
@@ -101,7 +126,7 @@ Key mechanics (`backend/internal/auth`):
 - **CSRF:** session-bound token from `GET /auth/csrf`, required in `X-CSRF-Token` on
   unsafe methods. The SPA client (`web/src/auth/csrf.ts`) attaches it automatically.
 - **Accounts can be passwordless ("unclaimed").** `Service.GetOrCreateMembership` mints an
-  unclaimed global identity + a membership (seamless apply calls it); the person **claims** it
+  unclaimed global identity + a town record (seamless apply calls it); the person **claims** it
   later by setting a password via an emailed link. The same `set_password` token flow serves both
   claim and forgot-password; tokens are single-use, expiring, **identity-wide** (consumable at any
   host), and never issued for deactivated identities.
@@ -162,7 +187,7 @@ Tenant-scoped + RLS forced (it's evidence). Provider = Postmark; events arrive v
   `clicked_url`, `client_info` jsonb (IP/user-agent/mail-client — the evidence). 0057 also adds a
   **SECURITY DEFINER `email_message_for_provider(text)`** resolver (the webhook arrives with only a
   MessageID and no tenant/host; the NOBYPASSRLS app role can't read `email_messages` cross-tenant —
-  mirrors `identity_memberships()`), read via the hand-written `db.Store.EmailMessageTenant`.
+  mirrors `identity_memberships()`, the function that reads the town records across towns), read via the hand-written `db.Store.EmailMessageTenant`.
 - **Recording (`internal/applications/tracking.go`):** the applicant send chokepoint `sendRendered`
   sends with `Track:true`, captures the provider id, and records an `email_messages` row
   (best-effort, own tenant tx) via an `emailMeta{Kind, RecipientUserID, ApplicationID, PermitID,
@@ -228,19 +253,18 @@ later platform-console deliverable.)
 ## Permissions (built; migration 0078, `internal/auth/permissions.go`)
 
 The role says a person works for the municipality (`admin`); a **permission** says which
-sensitive things that admin may do. `users.permissions text[]` holds them on the admin
-membership. The catalog is code (`auth.Permissions`); today it has TWO entries,
+sensitive things that admin may do. `users.permissions text[]` holds them on the town record of the admin. The catalog is code (`auth.Permissions`); today it has TWO entries,
 **`messages.send`** ("Send messages to customers") and **`sales.record`** ("Record counter
 sales", see "Products and counter sales"). Add a new one there and gate its routes
 with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
 
 - **`Identity.Can(perm)`**: only an admin grant that holds the permission. A platform super user
   holds none without a town grant. `resolveIdentity` loads `permissions` with the
-  membership (`GetMembership`). **`/auth/me` returns `permissions`** (the effective list);
+  town record (`GetMembership`). **`/auth/me` returns `permissions`** (the effective list);
   the web reads it through `can(me, perm)` (`web/src/auth/permissions.ts`), hides a
   `NavItem` with a `permission` it lacks, and guards pages with `<RequirePermission>`.
 - **A permission spreads only from a holder.** `PUT /admin/users/{id}/permissions
-  {permissions}` (admin) replaces an admin member's set; the actor may add or remove only a
+  {permissions}` (admin) replaces the set of an admin; the actor may add or remove only a
   permission they hold (else **403** `ErrorResponse`), the target must be an admin (a
   resident → 400), an unknown key → 400. `GET` returns the catalog with `granted` and
   `canChange` per entry. Every change writes **`admin_audit_log`** (migration 0078; the
@@ -252,20 +276,20 @@ with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
   permission (`GrantAllPermissions`); an admin a tenant admin creates gets none until a
   holder grants it.
 - **Roles are a catalog too** (`internal/auth/roles.go`, `auth.Roles`): `user` (shown as
-  **Member**) and `admin` (**Admin**). The stored key never changes; the label is what people
+  **Customer**) and `admin` (**Admin**). The stored key never changes; the label is what people
   read. To add a role: add it to `auth.Roles` AND widen `users_role_check` in a migration.
   `GET /admin/roles` returns the catalog; **`PUT /admin/users/{id}/role {role}`** (admin) →
-  `{id, role}` changes a member's role. Refusals are `ErrorResponse` with `field: role`: an
+  `{id, role}` changes the role of a person. Refusals are `ErrorResponse` with `field: role`: an
   unknown role → 400; **your own role → 409** (you could lock yourself out); **the last active
   admin → 409** (the other active admins are locked `FOR UPDATE`, so two demotions cannot race
-  past it); unknown member → 404. A member who stops being an admin **loses their
+  past it); unknown person → 404 ("We did not find this person in this town."). A person who stops being an admin **loses their
   permissions** (`SetMemberRole` clears them), so they do not come back with a later
   promotion. Every change writes `admin_audit_log` (`action='member.role'`, `{from, to}`).
-  The role is read on every request, so it applies on the member's next request. **Web:**
+  The role is read on every request, so it applies on the next request of the person. **Web:**
   each row of `/admin/users` has a **role dropdown** (disabled on your own row), and the
-  filter reads All / Admins / **Members**. Test: `api/member_role_e2e_test.go`.
+  filter reads All / Admins / **Customers**. Test: `api/member_role_e2e_test.go`.
 - **Web:** the admin person page (`PersonPage`, admin mode) shows a **Permissions** section
-  for an admin member (`people/MemberPermissions.tsx`): one checkbox per permission, saved
+  for an admin (`people/MemberPermissions.tsx`): one checkbox per permission, saved
   on change, read-only with a reason when the viewer lacks it.
 
 ## Claude workload identity federation (built; migration 0094, `internal/workloadid`)
@@ -345,9 +369,9 @@ Five failed password attempts within 15 minutes lock that identity for 15 minute
 A transaction locks the identity row, so concurrent requests and different hosts share the limit.
 Blocked requests do not extend the lock. A successful login or verified password reset clears it.
 The attempt that causes the lock returns `auth.LockedOutError`. It is an `ErrInvalidCredentials`, so the response stays the same 401.
-`Login` records it as `person.locked_out` in the Logbook (`recordLockout`, `api/feed_people.go`), only in a municipality where the person has a membership.
+`Login` records it as `person.locked_out` in the Logbook (`recordLockout`, `api/feed_people.go`), only in a municipality where the person has a town record.
 In another municipality, the server writes only a log line with the identity id (201 CMR 17.04(4), #10).
-At the root (no town in the path, where the web app signs in), the server writes the row in each municipality where the person has an active membership.
+At the root (no town in the path, where the web app signs in), the server writes the row in each municipality where the person has an active town record.
 The read uses `auth.Service.ListMemberships`. A sign-in at the root (`person.signed_in`) goes to the same municipalities.
 The town rows are for the Logbook. They are not the only trace: a new account has no record in any town.
 So `LoginIdentity` also writes one row in `platform_audit_log` for every lock, in the same transaction as the lock.

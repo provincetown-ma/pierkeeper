@@ -282,7 +282,8 @@ The full text of each convention, with its reasons and examples, is in
    body. Handlers use `tenancy.FromContext`; they MUST NOT read the `Host` header or the URL path.
 5. **Two-layer scoping.** Queries run inside `db.Store.WithTenantTx`; Postgres RLS is the
    backstop. The app role `harbor_app` is never a superuser and never has BYPASSRLS, or RLS
-   is silently bypassed.
+   is silently bypassed. A request never needs a town record: 401 means no session, and a super
+   user has no town admin power without a grant. A query shows an email from `identities`.
 6. **Server is the source of truth** for spatial validation, authorization, and money.
 7. **Explicit state machines** for lifecycles (applications, payments). No boolean soup.
 8. **Security:** strict CORS, API key for programmatic access, validate and sanitize all

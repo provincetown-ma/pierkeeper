@@ -58,7 +58,8 @@ agent. A change that reaches `master` another way is a defect, even when the cha
   1. **Finish on staging.** Every commit of the release is on `origin/staging`, Railway has
      deployed it to staging, and CI is green on the head commit.
   2. **Validate on staging.** Run the checks for the release (the matching sections of
-     `docs/prod-launch-checklist.md`) and get the stakeholder's approval.
+     `docs/prod-launch-checklist.md`) and get the stakeholder's approval. The release of the
+     account model (#263) also needs the data checks and the town admin grants of section A0.
   3. **Open the promotion pull request** from `staging` into `master`:
      `gh pr create --base master --head staging --title "Release: <summary>"`. Its body lists
      the commits (`git log --oneline origin/master..origin/staging`), the issues that move to

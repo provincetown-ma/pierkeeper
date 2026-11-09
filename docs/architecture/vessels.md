@@ -114,10 +114,10 @@ the Phase 1b HM reads; the Phase 2 configurator).
     is UNTOUCHED** — the platform console (`platform_handlers.go` municipality detail) still uses the
     admins-only read.
   - **`GET /admin/users/{id}/vessels`** (`vessels.Service.ListForUser` → **`ListVesselsUsedAtTenantForIdentity`**)
-    — the member's vessels USED at this tenant. The handler resolves the membership id → its
-    `identity_id` first (`resolveMemberIdentity`).
+    — the vessels of the person USED at this tenant. The handler resolves the id of the town record → its
+    `identity_id` first (`resolveMemberIdentity`: town record → identity).
   - **`GET /admin/users/{id}/insurance`** (`vessels.Service.ListPoliciesForUser` →
-    **`ListInsuranceUsedAtTenantForIdentity`**) — the member's policies linked to a vessel used at
+    **`ListInsuranceUsedAtTenantForIdentity`**) — the policies of the person linked to a vessel used at
     this tenant, read-only.
   - **`GET /admin/users/{id}/profile`** (operationId `getAdminUserProfile`, handler
     `GetAdminUserProfile` in `profile_handlers.go`) — any tenant user's applicant profile
@@ -188,13 +188,13 @@ the Phase 1b HM reads; the Phase 2 configurator).
   Choose an active existing customer using `people/CustomerPicker`, or select **Owner unknown**, then reuse `account/VesselForm`.
   Save returns to the list, where the vessel links to its existing admin detail page.
   Changing customers clears the vessel form and insurance selection. Creating customers is outside this flow.
-- **API:** `POST /admin/vessels` takes `AdminVesselInput` (`VesselInput` plus either `customerUserId`, the membership HERE, or explicit `ownerUnknown: true`).
-  Requires a tenant admin and CSRF. `vessels.CreateForAdmin` resolves the active membership with RLS,
+- **API:** `POST /admin/vessels` takes `AdminVesselInput` (`VesselInput` plus either `customerUserId`, the town record HERE, or explicit `ownerUnknown: true`).
+  Requires a tenant admin and CSRF. `vessels.CreateForAdmin` resolves the active town record with RLS,
   validates the current town's active type, and uses the same `createTx`/`validateWrite` as personal creation.
   The customer owns the global vessel. No application, permit, charge, invoice or welcome email is created.
   Invalid fields return `ErrorResponse {message, field}`. Document references must belong to the owner on personal writes too.
 - **Unknown owners (0093):** `vessels.identity_id` is nullable; no identity or placeholder person is created.
-  `AdminVessel.userId` is null; owner email is empty and owner membership/name are null. Lists and detail use LEFT JOIN identities.
+  `AdminVessel.userId` is null; owner email is empty and owner record/name are null. Lists and detail use LEFT JOIN identities.
   The town registration remains mandatory for staff visibility. Personal account reads/writes reject the null owner.
   Discovery skips owner-document and insurance requirements, and rejects supplied references. Other vessel requirements still apply.
   Staff can add private photos; single/batch uploads and share edits refuse owner sharing on the server.
@@ -204,14 +204,14 @@ the Phase 1b HM reads; the Phase 2 configurator).
   The `tenant_vessel_usage` view combines application references and explicit registrations with
   **`security_invoker=true`**. Every underlying read applies the caller's RLS, including when the view owner is a superuser.
   Admin vessel lists, customer vessels, detail/photos/conversations, insurance and certificate authorization use this root.
-  It does not expose the customer's other vessels or policies. Merely having an origin tenant or membership grants no visibility.
+  It does not expose the customer's other vessels or policies. Merely having an origin tenant or a town record grants no visibility.
   Existing permit references still work without any backfill. A removed vessel stays visible to its town as before.
 - **Insurance:** the admin form only offers the customer's policies already visible through this town's usage root.
   The service enforces both visibility and ownership. It cannot create a new policy or reach staff's personal insurance.
   If a type requires a policy and none is available, the customer must first share the required policy through the existing flow.
 - **Documents:** `POST /admin/users/{id}/documents` uploads for an active customer HERE, with the existing size/type checks.
   It is documented in OpenAPI but hand-mounted for multipart streaming (excluded from Go strict-handler generation).
-  `DocumentField` takes the selected membership in admin mode; uploaded documents belong to that customer's identity.
+  `DocumentField` takes the selected customer in admin mode; uploaded documents belong to that customer's identity.
   Admin vessel creation accepts only that customer's uploads from this municipality.
   Unlinking or cancelling leaves the uploaded file in the customer's account. Owner deletion is unchanged.
   Staff download access begins once the document is referenced by a visible vessel; the query also checks document ownership.
@@ -290,8 +290,8 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   `/moorings/validate` refuse a removed `vesselId` with no code change; `ListVesselsByIdentity`
   excludes removed vessels. The harbormaster: the usage-link — `VesselUsedAtTenant(id)` (an
   application or a permit here, removed or not) then `GetVesselForTenant` (inside
-  `WithTenantTx`; `owner_member_id` = the owner's membership HERE via a LEFT JOIN on `users`,
-  which RLS narrows to this municipality, null for a non-member). Not used here → 404, never 403.
+  `WithTenantTx`; `owner_member_id` = the town record of the owner HERE via a LEFT JOIN on `users`,
+  which RLS narrows to this municipality, null when the owner has no record yet; the first staff message or photo share creates it, see `ensureOwnerRecordTx`). Not used here → 404, never 403.
 - **Upload (`image.go`, pure + tested).** JPEG, PNG, WebP only (HEIC → 415 "Use a JPEG or
   PNG photo."; Safari on an iPhone converts HEIC to JPEG when the input accepts
   `image/jpeg,image/png,image/webp`), ≤ **20 MB**, ≤ **50 photos per vessel per source** (the
@@ -317,7 +317,7 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   carry `heroPhotoId` + `removedAt` (null on an owner read; a null is omitted from the JSON).
 - **Audit + feed.** A harbormaster photo mutation runs in ONE `WithTenantTx`: the usage-link
   check, the photo row (global, written in the tenant tx), the `admin_audit_log` row
-  (`vessel.photo.add|update|delete`; `target_user_id` = the owner's membership here;
+  (`vessel.photo.add|update|delete`; `target_user_id` = the town record of the owner here;
   `detail` = `{vesselId, vesselName, photoId, shared?, caption?}`) and the feed row through
   `feed.RecordActing` (`auditPhoto`; `feed.AuditKind` returns false for `vessel.photo.*`,
   because one audit action maps to two kinds). Owner photo writes are global (`store.Queries()`)
@@ -334,8 +334,8 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   `Stamp`/`ETag`) is given to the server with `SetPeoplePhotos` (`main.go`, `map_e2e_test.go`).
   Routes, hand-mounted (multipart + binary, not in the spec): `POST /me/photo` (`file`) → 200
   `{photoUpdatedAt}`, `DELETE /me/photo` (404 when none), `GET /me/photo/image?size=`, and
-  `GET /admin/users/{id}/photo/image` (the member's, through `resolveMemberIdentity`; a
-  non-member → 404). The ETag is the identity + `photo_updated_at` + size, so a replaced photo
+  `GET /admin/users/{id}/photo/image` (the person's, through `resolveMemberIdentity`; a
+  person with no record here → 404). The ETag is the identity + `photo_updated_at` + size, so a replaced photo
   is never served from the old cache; **`Me.photoUpdatedAt`** and **`AdminUser.photoUpdatedAt`**
   (null = none) tell the web whether to draw a photo and bust its URL (`?v=`). Feed:
   `person.photo_updated` (minor; set, replaced or removed). Web: **`ui/PhotoPicker`** is the
@@ -355,8 +355,8 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   vessel timeline"). A harbormaster photo that becomes visible to the owner (added shared, or
   shared later) writes ONE system entry in the vessel thread per request ("The harbormaster
   shared 2 photos."), unread for the owner, a bell item, and an email with the photos inline.
-  A caption change, an unshare or a delete tells the owner nothing. Skipped for a non-member
-  owner or a removed vessel. `messaging.NotifyMember` still exists but photos do not use it.
+  A caption change, an unshare or a delete tells the owner nothing. The share creates the town record of the owner when there is none. Skipped for a blocked
+  owner, an unknown owner or a removed vessel. `messaging.NotifyMember` still exists but photos do not use it.
 - **Web (`web/src/vessels/`).** `photoUrl.ts` (pure: `vesselPhotoUrl(mode, …)`,
   `vesselPagePath(mode, id)` — the viewer's OWN area, convention #20). **`VesselAvatar` is
   THE vessel picture** (the profile thumbnail, or a boat placeholder with `role="img"`

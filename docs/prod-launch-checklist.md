@@ -47,6 +47,47 @@ The [written security program](security/wisp.md) and [incident procedure](securi
 
 These application fixes do not complete issue #10 or establish a compliance claim.
 
+## A0. Account model release (issue #263) — run BEFORE the promotion to `master`
+
+After this release a super user has no town admin power without an admin grant in that town.
+Check the data first, so that no town and no person loses the last way in. Run the SQL as the
+database owner, not as `harbor_app`: `users` forces RLS, and the app role reads one town only.
+
+```sql
+-- A. Towns with no active admin. Fix each one before the release.
+SELECT t.slug FROM tenants t
+WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = t.id AND u.role = 'admin' AND u.status = 'active');
+
+-- B. Active super users with no admin row in a town. This is the access that goes away.
+SELECT i.email, t.slug
+FROM identities i CROSS JOIN tenants t
+WHERE i.is_platform_admin AND i.status = 'active'
+  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.identity_id = i.id AND u.tenant_id = t.id
+                  AND u.role = 'admin' AND u.status = 'active');
+
+-- C. Where a super user acted as staff without a record. This is evidence of real use.
+SELECT t.slug, f.actor_name, count(*) AS rows, max(f.occurred_at) AS last_seen
+FROM activity_feed f JOIN tenants t ON t.id = f.tenant_id
+WHERE f.actor_kind = 'staff' AND f.actor_user_id IS NULL
+GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+- [ ] Staging first: run A, B and C.
+- [ ] For each town in A and each row of C that Arel wants to keep, give the grant: console,
+      the town, "Add me as admin". On production Arel can do this before the new code deploys,
+      because `POST /admin/users` already works for a person who has no record. If the person
+      has a record in the town, use the promotion on staging, or update the row as the owner:
+      `UPDATE users SET role='admin', status='active' WHERE id=... AND tenant_id=...`.
+- [ ] Run A again. It must return zero rows on staging and on production. Arel is the super
+      user on both. Ask Pete whether he runs a town.
+- [ ] Validate on staging: sign in as the super user at `/ptown` without a grant (resident view,
+      no "Manage harbor"). Grant. Sign in again (admin menu, no Platform group). Open the root
+      (the console, with the quick link to the town).
+- [ ] Put A, B and the grants in the body of the promotion pull request as a production step.
+- [ ] After the release, run A again on production.
+- [ ] Rollback: redeploy the previous build in Railway. No data changed except the grants,
+      and the old code ignores them.
+
 ## A. Staging validation — slices 1+2 (GL registry, Connect, invoices) — BEFORE the next prod push
 
 Human validation (Arel), on staging:

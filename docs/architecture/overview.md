@@ -59,8 +59,8 @@ need; do not share the UI layer.
   `platform_audit_log`, and the global identity-owned `documents` + `insurance_extractions`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
   cross-tenant `users` read (the chooser at the root) goes through the SECURITY DEFINER
   `identity_memberships()` function (the app role is NOBYPASSRLS). See **Auth (built)**.
-- `users` is **tenant-scoped (RLS) AND identity-linked** — a per-municipality membership
-  (`identity_id` → `identities`) rather than a standalone account.
+- `users` is **tenant-scoped (RLS) AND identity-linked** — the internal per-town person record
+  (`identity_id` → `identities`), created when the person first acts in the town. It is not an account.
 - **A request never needs a town record.** A signed-in person has an `Identity` with `TenantID`
   set in every town. `HasTownRecord()` is true only when an active `users` row exists. A
   reader or an item route answers a person with no record as a person with nothing there: an

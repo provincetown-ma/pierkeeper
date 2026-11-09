@@ -275,6 +275,8 @@ export function can(me, permission) { return !!me && me.role === "admin" && (me.
 
 ### Task 7. Sign-up creates no town record (separate PR if it grows)
 
+**Built on 2026-11-09.** Sign-up creates only the account and starts no session for an existing email. The lock audit has a platform row. The test-login picker lists people with no record.
+
 Today `POST /<slug>/api/v1/auth/register` makes a `users` row (`auth.Register`). The root `/register` posts to the town in `next` (commit `a52fee1`). Under the new model sign-up creates an identity only.
 
 **Tests first.** `auth/service_test.go` `TestRegisterCreatesIdentityOnly` (no `users` row); `api/auth_e2e_test.go`: register at the ROOT answers 200 with the new person signed in and `role:""`; register in a town works the same; web `Register.test.tsx`: the root page shows its form without `next`, and still returns to `next`. Fix every existing test that registers and then reads a `users` row (`member_role_e2e_test.go:50` and others; grep `auth/register`): they create the record with a first application or `EnsureTownRecord`.
@@ -288,6 +290,17 @@ Why last: it breaks the most existing tests and needs none of the earlier tasks.
 ---
 
 ### Task 8. Docs, the guard test and the data runbook
+
+**Built on 2026-11-09.** The guard test is `auth/no_record_refusal_test.go`. The data runbook is section A0 of `docs/prod-launch-checklist.md`. The docs of `auth.md`, `overview.md`, `messaging.md`, `sales.md`, `maps.md`, `vessels.md`, `people.md`, `activity.md`, `applications.md` and the security files no longer describe membership. The words, the email from the account (`identities.email`) and the confirmation before a block are done in the commits after the audit.
+
+**Left to do.**
+- Run the runbook queries A, B and C on staging and on production, and give each town an admin grant before the promotion.
+- Validate the account model on staging (the steps of section A0).
+- Decide whether a person can delete the account, and what a town may do with a person record (the audit calls it a gap).
+- Add a seed identity with no `users` row, so staging shows the default state.
+- Drop the column `users.email` in a later migration, after one release without reads of it.
+- Rename the internal names (`Membership`, `/auth/memberships`, `GetMembership`, `MembershipID`, the `member.*` kinds) only when the API next changes.
+- The vessel thread says `canSend: true` for a vessel with an unknown owner; the send answers 409.
 
 - `docs/architecture/conventions.md`: new convention text under #3/#5: "A request never needs a town record. 401 means no session. A super user has no town admin power without a grant." Add one line to `AGENTS.md` (the file is 24 KB; limit 32 KiB).
 - `docs/architecture/overview.md` (line 62: "`users` ... a per-municipality membership" -> "the internal per-town person record"), `auth.md` (every "membership" sentence in the user-facing explanation), `platform-console.md`, `people.md`, `applications.md`, `activity.md`, `docs/security/wisp.md` and `201-cmr-17-assessment.md` (a super user reaches a town's data in the app only with a grant; direct database access is a separate control and is unchanged).

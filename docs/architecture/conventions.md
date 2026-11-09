@@ -26,6 +26,12 @@
    sets a transaction-local `app.current_tenant_id`; Postgres RLS is the backstop.
    The runtime DB role (`harbor_app`) is **non-superuser / NOBYPASSRLS** — never run
    the app as a superuser, or RLS is silently bypassed.
+   **A request never needs a town record.** A person is signed in or out. The internal
+   per-town record (`users`) is created when the person first acts in a town. A missing record
+   gives an empty answer or creates the record; it is never a 401. 401 means no session. A
+   super user has no town admin power without a grant. Guard test:
+   `auth/no_record_refusal_test.go`. A query that shows or sends an email reads
+   `identities.email`, never `users.email` (guard test `db/users_email_guard_test.go`).
 6. **Server is the source of truth** for spatial validation, authorization, and money.
    The client may preview/optimize UX but never decides these.
 7. **Explicit state machines** for lifecycles (applications, payments) — no boolean soup.

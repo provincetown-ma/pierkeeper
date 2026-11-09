@@ -26,9 +26,9 @@ below). Web (Phases 3/4) built.
 > answers, so a new municipality asks only for any field IT requires that isn't already filled. The
 > `profile.Service` (GetProfile/SaveProfile/GetProfileForUser) + `applications.Submit` + the
 > conditional-grant/waitlist/detail reads all key by **identity**; admin paths resolve
-> membership→identity (`resolveMemberIdentity`). full_name syncs to `identities.display_name`. The
+> town record → identity (`resolveMemberIdentity`). full_name syncs to `identities.display_name`. The
 > conditional-permit clear stays **tenant-scoped** (per-tenant schema), evaluated against the
-> current tenant's membership. (Migration 0054 dropped the old `users.profile_values`/`display_name`.)
+> current tenant's town record. (Migration 0054 dropped the old `users.profile_values`/`display_name`.)
 > **The first application creates the internal record:** a logged-in identity applying at a
 > municipality where it has no `users` record yet gets one (role `user`, through
 > `auth.EnsureTownRecordTx`). The record gates nothing. The person reuses their global identity
@@ -164,4 +164,4 @@ catalog in `auth/roles.go`, the badge on the person page, the "Customers" filter
 not shown to people.
 
 A town admin blocks a person with "Block in my towns" and reverses it with "Unblock". The block
-covers every town where the admin holds an admin grant. See "Blocking a person" in `auth.md`.
+covers every town where the admin holds an admin grant. A confirmation comes first. It names those towns (from `GET /auth/memberships`, role `admin`) and says what a block does. See "Blocking a person" in `auth.md`.

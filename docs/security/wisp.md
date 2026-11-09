@@ -98,6 +98,7 @@ Do not mark a control complete solely because a policy describes it.
 ## Access and credentials
 
 Give each worker an individual account with only the access their duties require.
+A platform super user reaches the data of a town in the application only with an admin grant in that town. The grant writes a platform audit row. Direct database access is a separate control and does not change.
 Record approval before granting application, database, bucket, repository, provider, or log access.
 Use supported password managers and unique credentials.
 Remove vendor default credentials before use.
@@ -117,7 +118,7 @@ Verify this control after an authorized staging deployment and separately addres
 
 Review privileged access quarterly and after duty changes.
 At termination, remove access before or when the worker leaves.
-Disable the relevant global identity or municipal membership without disrupting authorized access at other municipalities.
+Disable the relevant global identity, or block the person in a town (the town record), without disrupting authorized access at other municipalities.
 Revoke provider access, active sessions, personal tokens, repository access, and shared secrets the worker knew.
 Record the reviewer, completion time, and verification result.
 Do not rely on application deactivation to revoke provider or previously downloaded data access.

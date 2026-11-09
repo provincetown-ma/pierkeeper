@@ -566,7 +566,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once.
   When the request fails, the panel shows an inline message. The panel links to `/towns`.
   `Region` also reads `GET /auth/memberships` once. Then it frames the union of the boundaries
-  of the towns where a membership has `hasActivity` (a permit or an application of any status):
+  of the towns where the person has `hasActivity` (a permit or an application of any status):
   `activityBounds` in `web/src/lib/geoBounds.ts`, passed as the `HarborMap` `fit` (max zoom 12,
   once, not after a drag). With no activity, or when no active municipality has a town on the
   map, the map stays on New England.

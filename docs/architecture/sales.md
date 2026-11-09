@@ -25,7 +25,7 @@ reader, no stock count and no sales tax.
   `settlement` account|paid|pay_on_phone, `method` cash|check, `reference`, `invoice_id`,
   `total_cents`). `charges` gains the columns above, the kind `product`, a CHECK that a
   product line carries its product, quantity and unit price, and the partial index
-  `idx_charges_unbilled_account` (owed, on account, no invoice). `users` (the membership)
+  `idx_charges_unbilled_account` (owed, on account, no invoice). `users` (the internal town record)
   gains `account_allowed` (default false) and `account_limit_cents` (NULL = no limit). It
   grants `sales.record` to every existing admin. **Down** refuses while a product charge
   exists; otherwise it drops every (unsold) product, the sales rows and the account settings. Test: `db/migrate_products_sales_test.go`.
@@ -52,7 +52,7 @@ reader, no stock count and no sales tax.
   message?, customerUserId, customerName, accountUnpaidCents? (account only), lines:
   [{chargeId, productId, description, quantity, amountCents}]}`. ONE `WithTenantTx`
   (`sales.Service.RecordSale`):
-  1. Lock the customer's membership `FOR UPDATE` (`LockMemberAccount`), so two sales on
+  1. Lock the town record of the customer `FOR UPDATE` (`LockMemberAccount`), so two sales on
      account for one customer cannot both pass the limit. An unknown customer → 400 field
      `customerUserId`; a deactivated one → 400.
   2. Read every product `FOR SHARE` with its GL code. Unknown, inactive, or a GL code that is
@@ -96,7 +96,7 @@ reader, no stock count and no sales tax.
   limitCents, unbilledCents, unbilledCount, unpaidCents, lines: [AccountLine {id (the charge
   id), description, amountCents, quantity, unitPriceCents, productId, createdAt}]}` (lines =
   the unbilled purchases, oldest first). An absent or null `limitCents` = no limit; a
-  negative one → 400 field `limitCents`; unknown member → 404. A lower limit changes no
+  negative one → 400 field `limitCents`; unknown person → 404. A lower limit changes no
   purchase already made. Audit `member.account` (from/to).
 - **Bill the accounts** (admin) — **`POST /admin/sales/bill-accounts?dryRun=`
   `{throughDate?, note?}`** → `BillAccountsResult {invoices, customers, totalCents,
@@ -146,7 +146,7 @@ reader, no stock count and no sales tax.
     `?customer=` pre-fills the customer. Steps: Customer (the shared
     **`people/CustomerPicker.tsx`** — `CustomerSearch` + `ChosenCustomer`, extracted from
     Issue a permit, which uses it too; Sell passes no `onNew`, because a sale needs an
-    existing member), the account line from `GET /admin/users/{id}/account`
+    existing customer), the account line from `GET /admin/users/{id}/account`
     (`accountLine`: "On account: $42.00 of $300.00" / "(no limit)" / "Cannot buy on
     account"); Products (active, GL-usable products as buttons with − / + and a quantity box staff can also type into — digits only, empty = 0, at most 999 — and a live total);
     Payment (radio: **Put on account** — disabled with "Jane Doe cannot buy on account." when
@@ -176,7 +176,7 @@ reader, no stock count and no sales tax.
 ## Products sold online (built; migration 0088, `internal/sales/shop.go`, `web/src/permitform/`)
 
 A product the harbormaster marks **Sell online** shows under "What and where" beside the permits,
-on the harbor map's side box and on `/apply` (the shared `ApplyQuickForm`). A member pays now or
+on the harbor map's side box and on `/apply` (the shared `ApplyQuickForm`). A signed-in customer pays now or
 puts it on their account; a guest pays now with only an email. Spec:
 `docs/superpowers/specs/2026-10-23-online-products-design.md`.
 
@@ -194,7 +194,7 @@ puts it on their account; a guest pays now with only an email. Spec:
   the limit, the same 409 texts). A guest must give an email (400 `field: email`), may only pay
   now (400 `field: settlement`), and may buy only `anyone` products (400 `lines[i].productId`,
   "sign in to buy X" for a `members` one). The handler runs the cheap checks first, THEN mints
-  the guest's unclaimed membership (`auth.GetOrCreateMembershipCreated`; its `person.account_created`
+  the unclaimed account and town record of the guest (`auth.GetOrCreateMembershipCreated`; its `person.account_created`
   row is written in its own tx by `RecordGuestAccount`, so a purchase refused later keeps it).
   A signed-in identity with no record here gets one on the first purchase (`auth.EnsureTownRecordTx`). Feed `sale.purchased_online`
   (major, the resident as an explicit actor: `RecordActing` would name the system for a guest).
@@ -208,8 +208,8 @@ puts it on their account; a guest pays now with only an email. Spec:
   resolve the holder through ONE helper, `invoiceHolder(ctx, invoiceID)`: a grant acts for its
   ONE invoice and answers **404** for any other; status and cancel check the grant's invoice
   against the session's / the body's. Nothing else accepts the header. **A guest never learns
-  who owns an email:** a guest's email may find an existing member, so the token's invoice read
-  carries no holder fields (`invoiceToAPI(…, includeHolder=false)`), and a deactivated member's
+  who owns an email:** a guest's email may find an existing account, so the token's invoice read
+  carries no holder fields (`invoiceToAPI(…, includeHolder=false)`), and a blocked person's
   email gets a general 400 `field: email` that does not name them. The web keeps the token
   in `sessionStorage` (`auth/purchaseToken.ts`), sends it on those five routes from the api
   client, and does not treat their 401 as a lost session.
@@ -234,7 +234,7 @@ puts it on their account; a guest pays now with only an email. Spec:
   `ShopSection` (`ProductsRow` under the permit chips via `PermitChoice.afterTypes` + `heading`
   "Permits", `Basket` over the shared `sales/ProductQuantityList`, `PurchaseDone`). Picking a
   product clears the permit and opens the basket; picking a permit clears the basket. Step 2
-  asks a guest for an email only. A member who may buy on account gets **Pay now · Put it on my
+  asks a guest for an email only. A customer who may buy on account gets **Pay now · Put it on my
   account** radios with their account line (`GET /me/account` now carries `accountAllowed` +
   `limitCents`); the button says "Pay $10.00" or "Put $10.00 on my account". Pay opens the
   `InvoicePayPanel` in place (`purchase` prop → the result adds "Show this to the harbormaster's

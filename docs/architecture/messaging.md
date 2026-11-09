@@ -17,7 +17,7 @@ app**, and (later) **text**. Gated by the `messages.send` permission (above).
   (a boat on an application, or a mooring permit), `roles`. **`userIds` are always added**
   (people picked by hand). A permit type with no status means holders of an ACTIVE permit;
   an audience with nothing chosen is refused (400, `field: audience`). One SQL query
-  resolves it (`ResolveAudience`, active members of active identities only).
+  resolves it (`ResolveAudience`, the town records of active identities only).
   `Audience.Summary` says it in words ("Holders of an active Mooring permit · who owe
   money · plus 2 people picked by hand"), stored on the message.
 - **Endpoints** (all `RequirePermission(messages.send)`): `GET /admin/messages/channels`
@@ -73,21 +73,21 @@ replies with text and photos. Each vessel has ONE timeline that both sides see. 
 decisions" override the text above them).
 
 - **Tables (0086, tenant-scoped, RLS forced, uuid ids):** `vessel_threads` (one per vessel per
-  municipality, `UNIQUE (tenant_id, vessel_id)`; the owner's membership; `awaiting_owner`,
+  municipality, `UNIQUE (tenant_id, vessel_id)`; the town record of the owner; `awaiting_owner`,
   `last_message_at`), `vessel_messages` (`author_role` staff|owner|system, author + name
   snapshot, `body` ≤ 5000, `asks_reply`), `vessel_message_photos` (→ the GLOBAL
   `vessel_photos` ON DELETE CASCADE: a deleted photo leaves the message) and
   `vessel_message_reads` (per person, like `application_message_reads`). Children use
   composite FKs on `(tenant_id, …)`; `ON DELETE SET NULL (author_user_id)` names its column.
 - **Sending (`vessels.Service`).** `SendFromStaff` (one tenant tx): the usage-link, the
-  removed vessel (409 "The owner removed this vessel."), the owner's membership here (409
-  "The owner of this vessel has no account here."), each photo must be this municipality's
+  removed vessel (409 "The owner removed this vessel."), the town record of the owner (created in the same transaction when the owner has none; a blocked record → 409
+  "The owner of this vessel is blocked in this town."), each photo must be this municipality's
   harbormaster photo of THIS vessel (400 `field: photoIds`; ≤ 10) and becomes shared, the
-  message + links, `awaiting_owner = asksReply`, read for a sender with a membership, audit
+  message + links, `awaiting_owner = asksReply`, read for a sender with a town record, audit
   `vessel.message.send` `{vesselId, vesselName, photoIds, asksReply}`, feed
   `vessel.message_from_staff`. Empty body and no photos → 400 `field: body`.
-  `ReplyFromOwner`: the owner (`Get`: 403 / removed 404), the usage-link (404), the membership
-  (409); the owner's own photos only; clears `awaiting_owner`; feed
+  `ReplyFromOwner`: the owner (`Get`: 403 / removed 404), the usage-link (404), the town record
+  (created when missing; a blocked record → 409); the owner's own photos only; clears `awaiting_owner`; feed
   `vessel.message_from_owner`. The web uploads the photos FIRST through the existing
   multipart routes (the admin composer sends `shared=false` explicitly) and then sends the ids.
 - **Emails, after the commit, OFF the request (best-effort, logged).** `goChat` runs them in a
@@ -123,7 +123,7 @@ decisions" override the text above them).
   vessel's applications and permits here (applied, granted, renewed, revoked and later application states, including withdrawal;
   expired from `permits.status`, dated at `period_end`; a permit reaches a vessel only through
   its application), each linked to the VIEWER's own record URL.
-- **The inbox (`internal/inbox`, a read model, no table).** `GET /me/inbox` (the member's
+- **The inbox (`internal/inbox`, a read model, no table).** `GET /me/inbox` (the inbox of the person:
   application threads, vessel threads and in-app announcements at this municipality; a
   removed vessel's thread is left out) and `GET /admin/inbox` (every application and vessel
   thread; announcements stay under Sent to groups), filters `kind`, `vessel`, `application` /
@@ -131,7 +131,7 @@ decisions" override the text above them).
   newest. `Conversation {kind, id, title, lastAt, lastSnippet, lastFromRole, lastFromName,
   unread, needsReply, link, vesselId?, …, counterpart…}`; `needsReply` = `awaiting_applicant` /
   `awaiting_owner` for the resident, an unread resident message for the admin. Unread is per
-  person; a platform super-admin with no membership has none. `GET /me/inbox/count` and
+  person; a platform super-admin with no town record has none. `GET /me/inbox/count` and
   `GET /admin/inbox/count` → `{unread, capped}` for the menu badges (dedicated count queries,
   capped at 1000: `capped` true → the badge shows "999+", `CountBadge`). The `before` cursor
   can repeat or skip a conversation that changes between pages; reading again from the first

@@ -46,7 +46,7 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   sent and only logs a failure (no 500, no stopped batch). Block and unblock (`member.deactivated`, `member.reactivated`, sentences "X blocked Y" and "X unblocked Y") write a
   row in each town they change, and only when the status changed (`:execrows`). A `refund.failed` webhook for a payment
   that is still paid writes `refund.failed` once per refund id (`recordRefundFailedOnce`).
-  Missing names are filled from the membership (then the identity, then the email); a
+  Missing names are filled from the town record (then the identity, then the email); a
   system actor is "System". `feed.Service.RecordNow` opens its own tenant tx and only logs a
   failure; it is for sign-in (`Login` and `/auth/accept`; a sign-in at the root goes to each
   town where the person has an active record, a platform admin with no record writes none;
@@ -71,7 +71,7 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   view of the harbor map) is `staff`, with the super user's name and a null actor id.
   The admin audit helpers map their action through `feed.AuditKind` and record in the same
   tx, so an audited site makes no second call. Helpers in `subjects.go` (`MemberHere` drops
-  an id that is not a member here, `Money`, `Excerpt`, `LoadApplication/Permit/Invoice` with
+  an id that has no record here, `Money`, `Excerpt`, `LoadApplication/Permit/Invoice` with
   their admin `Link()`). Application events are written by `applications/feed.go`
   `recordAppEvent`, which writes the event row and its feed row together; invoices by
   `billing/feed.go` from `CreateInvoiceTx` (so every invoice, whatever made it, is in the feed).

@@ -550,7 +550,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `GetApplicationForAdmin` queries JOIN `permit_types` for the name; `field_values` jsonb →
   JSON object), so the unified UI can render any permit type's submitted answers.
 - **Submit confirmation goes to every applicant:** anonymous, auto-joined, and a logged-in
-  member alike get the "application received" email (asserted in `permit_activity_e2e_test.go`).
+  resident alike get the "application received" email (asserted in `permit_activity_e2e_test.go`).
 - **Seamless apply:** anonymous applicants supply an email → unclaimed account
   (`GetUserByEmail`/`CreateUserAccount`); the confirmation email points them at
   `/reset` to claim. Authenticated tenant users skip the email step.
@@ -912,7 +912,7 @@ drop-down; each item is a link to where the person acts.
   bell updates at once (`nav/useActionItems.ts`; the bell also re-reads on navigation and on
   window focus; `InvoicePage` dispatches it after a payment). 0076 backfills every existing
   thread as read for its applicant and every admin, so launch day does not open with the whole
-  history in the bell. A platform super-admin with no membership has no read record (the admin
+  history in the bell. A platform super-admin with no town record has no read record (the admin
   bell skips unread messages for them).
 - **The harbormasters' message emails carry a "View and reply" button** to the admin record
   (`adminRecordButton` → `/admin/permits/{applicationId}` on the tenant's primary domain):
