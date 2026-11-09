@@ -28,6 +28,7 @@ import { Tabs } from "../ui/Tabs";
 import { can, PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "../auth/permissions";
 import { CustomerAccountSection, MyAccountSection } from "../sales/AccountSections";
 import { MemberPermissionsSection } from "./MemberPermissions";
+import { BlockPersonDialog } from "./BlockPersonDialog";
 import { invoiceInDates, invoiceInTab, recordInYear, recordTabs, yearRange, type InvoiceTab, type RecordTab } from "../lib/personFilters";
 
 type AdminUser = components["schemas"]["AdminUser"];
@@ -146,6 +147,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
     reload();
   }, [reload]);
 
+  const [confirmBlock, setConfirmBlock] = useState(false);
   async function setStatus(action: "deactivate" | "reactivate") {
     const path = { params: { path: { id } } };
     await apiCall(
@@ -238,7 +240,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
                     Send a message
                   </Link>
                 )}
-                <Button type="button" variant="secondary" size="sm" onClick={() => void setStatus("deactivate")}>
+                <Button type="button" variant="secondary" size="sm" onClick={() => setConfirmBlock(true)}>
                   Block in my towns
                 </Button>
               </>
@@ -477,6 +479,13 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         </div>
       </div>
       {asAdmin && <div className="mt-6"><Logbook key={id} scope={{ kind: "person", id }} /></div>}
+      {confirmBlock && a && (
+        <BlockPersonDialog
+          name={p.name}
+          onClose={() => setConfirmBlock(false)}
+          onConfirm={() => { setConfirmBlock(false); void setStatus("deactivate"); }}
+        />
+      )}
     </PageShell>
   );
 }

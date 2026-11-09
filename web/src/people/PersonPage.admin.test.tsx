@@ -85,6 +85,26 @@ describe("PersonPage — admin view", () => {
     expect(screen.getByText("1 Main St, Provincetown, MA, 02657")).toBeInTheDocument();
   });
 
+  it("asks before it blocks, names the towns, and blocks only after Block", async () => {
+    let blocked = 0;
+    server.use(
+      http.get("*/api/v1/auth/memberships", () =>
+        HttpResponse.json({
+          identity: { displayName: "", email: "" },
+          isPlatformAdmin: false,
+          municipalities: [{ tenantId: "t1", slug: "ptown", name: "Provincetown", role: "admin", hasActivity: true }],
+        })),
+      http.post(`*/api/v1/admin/users/${USER_ID}/deactivate`, () => { blocked++; return new HttpResponse(null, { status: 204 }); }),
+    );
+    mountHandlers();
+    await userEvent.click(await screen.findByRole("button", { name: "Block in my towns" }));
+    const dialog = await screen.findByRole("dialog", { name: "Block in my towns" });
+    expect(await within(dialog).findByText("Provincetown")).toBeInTheDocument();
+    expect(blocked).toBe(0);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Block" }));
+    await waitFor(() => expect(blocked).toBe(1));
+  });
+
   it("says the page could not load when the network fails, instead of loading forever", async () => {
     server.use(http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.error()));
     renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${USER_ID}`, path: "/admin/users/:id" });

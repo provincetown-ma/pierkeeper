@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { http, HttpResponse } from "msw";
 import AdminUsers from "./AdminUsers";
 import PersonPage from "../people/PersonPage";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 
 // A minimal admin-user row (server list shape) for the GET /admin/users fixture.
@@ -82,6 +82,39 @@ describe("AdminUsers", () => {
 
     expect(await screen.findByText("Enter a valid email address.")).toBeInTheDocument();
     expect(await screen.findByText("Please fix the highlighted fields.")).toBeInTheDocument();
+  });
+
+  it("asks before it blocks and names the towns where the block applies", async () => {
+    let blocked = 0;
+    server.use(
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([aBoater])),
+      http.get("*/api/v1/auth/memberships", () =>
+        HttpResponse.json({
+          identity: { displayName: "", email: "" },
+          isPlatformAdmin: false,
+          municipalities: [
+            { tenantId: "t1", slug: "ptown", name: "Provincetown", role: "admin", hasActivity: true },
+            { tenantId: "t2", slug: "glou", name: "Gloucester", role: "admin", hasActivity: false },
+            { tenantId: "t3", slug: "bos", name: "Boston", role: "user", hasActivity: true },
+          ],
+        })),
+      http.post("*/api/v1/admin/users/u3/deactivate", () => { blocked++; return new HttpResponse(null, { status: 204 }); }),
+    );
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    await user.click(await screen.findByRole("button", { name: "Block in my towns" }));
+    const dialog = await screen.findByRole("dialog", { name: "Block in my towns" });
+    expect(await within(dialog).findByText("Provincetown, Gloucester")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Boston/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/cannot apply, buy or message/)).toBeInTheDocument();
+    expect(blocked).toBe(0);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(blocked).toBe(0);
+    await user.click(screen.getByRole("button", { name: "Block in my towns" }));
+    const again = await screen.findByRole("dialog", { name: "Block in my towns" });
+    await within(again).findByText("Provincetown, Gloucester");
+    await user.click(within(again).getByRole("button", { name: "Block" }));
+    await waitFor(() => expect(blocked).toBe(1));
   });
 
   it("shows an inline email error on a 409 conflict", async () => {

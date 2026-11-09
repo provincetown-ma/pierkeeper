@@ -13,6 +13,7 @@ import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
+import { BlockPersonDialog } from "../people/BlockPersonDialog";
 
 type AdminUser = components["schemas"]["AdminUser"];
 type RoleInfo = components["schemas"]["RoleInfo"];
@@ -126,6 +127,7 @@ export default function AdminUsers() {
     );
   }
 
+  const [blocking, setBlocking] = useState<{ id: string; name: string } | null>(null);
   async function deactivate(id: string) {
     await apiCall(
       () => api.POST("/admin/users/{id}/deactivate", { params: { path: { id } } }),
@@ -206,7 +208,7 @@ export default function AdminUsers() {
                   </select>
                 )}
                 {a.status === "active" && (
-                  <button onClick={() => void deactivate(a.id)} className="text-sm text-red-600 hover:underline">Block in my towns</button>
+                  <button onClick={() => setBlocking({ id: a.id, name: a.displayName || a.email })} className="text-sm text-red-600 hover:underline">Block in my towns</button>
                 )}
               </div>
             }
@@ -231,6 +233,13 @@ export default function AdminUsers() {
         ))}
         {admins.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No users to show.</li>}
       </ul>
+      {blocking && (
+        <BlockPersonDialog
+          name={blocking.name}
+          onClose={() => setBlocking(null)}
+          onConfirm={() => { const id = blocking.id; setBlocking(null); void deactivate(id); }}
+        />
+      )}
     </PageShell>
   );
 }

@@ -93,6 +93,7 @@ The combined vessel view replaces activity categories and person selection with 
 Owner history never reads the admin activity feed.
 Header and history thumbnails open the same labeled modal viewer. Close receives focus; Escape closes it and restores focus.
 Upload and viewer dialogs share `ui/Dialog`: a portal, inert background, scroll lock and contained keyboard focus.
+A block asks first. "Block in my towns" opens `people/BlockPersonDialog` (on `ui/Dialog`). It names the towns where the admin is an admin and says what a block does. Cancel changes nothing.
 Deletion returns focus to Add photos. Existing caption, sharing, deletion and profile-photo permissions remain in effect.
 Person details shows the authorized owner contacts and linked policy agent, with the source stated.
 Insurance and permit summaries describe recorded facts. Missing reads have retry states rather than empty-data claims.
