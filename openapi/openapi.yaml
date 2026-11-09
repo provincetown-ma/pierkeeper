@@ -3264,7 +3264,7 @@ components:
         identityId: { type: string, format: uuid }
         email: { type: string }
         displayName: { type: string }
-        group: { type: string, enum: [member, admin, platformAdmin] }
+        group: { type: string, enum: [person, admin, platformAdmin] }
     Me:
       type: object
       required: [id, email, role, realm, emailVerified, isPlatformAdmin, features]

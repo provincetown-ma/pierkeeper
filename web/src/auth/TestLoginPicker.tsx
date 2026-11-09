@@ -8,11 +8,12 @@ import { Button } from "../ui/Button";
 
 type TestUser = components["schemas"]["TestLoginUser"];
 const groups = [
-  ["member", "People"], ["admin", "Admins"], ["platformAdmin", "Platform admins"],
+  ["person", "People"], ["admin", "Admins"], ["platformAdmin", "Platform admins"],
 ] as const;
 
 // `town` is the town named in ?next= on the root sign-in page. The picker then lists the
 // accounts of that town. Without a town it lists the accounts of the root (platform admins).
+// Both lists also hold the people with no town record, which sign-up makes.
 export function TestLoginPicker({ initiallyUnlocked, onSignedIn, onBusyChange, town = null }: { initiallyUnlocked: boolean; onSignedIn: () => void; onBusyChange: (busy: boolean) => void; town?: string | null }) {
   const { testLogin } = useAuth();
   const api = apiFor(town);

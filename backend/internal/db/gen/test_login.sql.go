@@ -47,6 +47,83 @@ func (q *Queries) ListTestLoginPlatformUsers(ctx context.Context) ([]ListTestLog
 	return items, nil
 }
 
+const listTestLoginSignedUpOnlyAtRoot = `-- name: ListTestLoginSignedUpOnlyAtRoot :many
+SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name
+FROM identities i
+WHERE i.status = 'active' AND NOT i.is_platform_admin
+  AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
+  AND i.password_hash IS NOT NULL AND i.password_hash <> ''
+  AND NOT EXISTS (SELECT 1 FROM identity_memberships(i.id))
+ORDER BY lower(COALESCE(i.display_name, '')), i.email, i.id
+`
+
+type ListTestLoginSignedUpOnlyAtRootRow struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+}
+
+func (q *Queries) ListTestLoginSignedUpOnlyAtRoot(ctx context.Context) ([]ListTestLoginSignedUpOnlyAtRootRow, error) {
+	rows, err := q.db.Query(ctx, listTestLoginSignedUpOnlyAtRoot)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTestLoginSignedUpOnlyAtRootRow
+	for rows.Next() {
+		var i ListTestLoginSignedUpOnlyAtRootRow
+		if err := rows.Scan(&i.ID, &i.Email, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTestLoginSignedUpOnlyInTenant = `-- name: ListTestLoginSignedUpOnlyInTenant :many
+SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name
+FROM identities i
+WHERE i.status = 'active' AND NOT i.is_platform_admin
+  AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
+  AND i.password_hash IS NOT NULL AND i.password_hash <> ''
+  AND NOT EXISTS (SELECT 1 FROM identity_memberships(i.id))
+  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.identity_id = i.id)
+ORDER BY lower(COALESCE(i.display_name, '')), i.email, i.id
+`
+
+type ListTestLoginSignedUpOnlyInTenantRow struct {
+	ID          uuid.UUID `json:"id"`
+	Email       string    `json:"email"`
+	DisplayName string    `json:"display_name"`
+}
+
+// People who only signed up: a claimed, active account with no record in any town. Sign-up makes
+// this state. identity_memberships() is SECURITY DEFINER, so it sees the records of all towns
+// (it returns active records). The users check inside the tenant transaction also excludes a
+// deactivated record in this town.
+func (q *Queries) ListTestLoginSignedUpOnlyInTenant(ctx context.Context) ([]ListTestLoginSignedUpOnlyInTenantRow, error) {
+	rows, err := q.db.Query(ctx, listTestLoginSignedUpOnlyInTenant)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTestLoginSignedUpOnlyInTenantRow
+	for rows.Next() {
+		var i ListTestLoginSignedUpOnlyInTenantRow
+		if err := rows.Scan(&i.ID, &i.Email, &i.DisplayName); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTestLoginTenantUsers = `-- name: ListTestLoginTenantUsers :many
 SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name,
        u.role, i.is_platform_admin

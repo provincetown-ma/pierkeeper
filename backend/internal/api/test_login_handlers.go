@@ -139,9 +139,6 @@ func (s *Server) SelectTestLoginUser(ctx context.Context, req SelectTestLoginUse
 		if id == nil {
 			return SelectTestLoginUser403Response{}, nil
 		}
-		if _, tenantHost := tenancy.FromContext(ctx); tenantHost && !id.HasTownRecord() {
-			return SelectTestLoginUser403Response{}, nil
-		}
 		// Audit authorization before creating a session, including apex selections.
 		detail, _ := json.Marshal(map[string]any{"identityId": u.IdentityID, "method": "test_login", "stage": "authorized"})
 		audit := gen.InsertPlatformAuditParams{ActorAdminID: pgtype.UUID{Bytes: u.IdentityID, Valid: true}, ActorEmail: u.Email, Action: "auth.test_login", Detail: detail}

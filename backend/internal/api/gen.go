@@ -2086,7 +2086,7 @@ func (e ShopProductBuyers) Valid() bool {
 // Defines values for TestLoginUserGroup.
 const (
 	TestLoginUserGroupAdmin         TestLoginUserGroup = "admin"
-	TestLoginUserGroupMember        TestLoginUserGroup = "member"
+	TestLoginUserGroupPerson        TestLoginUserGroup = "person"
 	TestLoginUserGroupPlatformAdmin TestLoginUserGroup = "platformAdmin"
 )
 
@@ -2095,7 +2095,7 @@ func (e TestLoginUserGroup) Valid() bool {
 	switch e {
 	case TestLoginUserGroupAdmin:
 		return true
-	case TestLoginUserGroupMember:
+	case TestLoginUserGroupPerson:
 		return true
 	case TestLoginUserGroupPlatformAdmin:
 		return true

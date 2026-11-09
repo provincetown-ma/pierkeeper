@@ -3765,7 +3765,7 @@ export interface components {
             email: string;
             displayName: string;
             /** @enum {string} */
-            group: "member" | "admin" | "platformAdmin";
+            group: "person" | "admin" | "platformAdmin";
         };
         Me: {
             /**

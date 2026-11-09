@@ -167,7 +167,7 @@ describe("Register navigation", () => {
 
 
 const testUsers = [
-  { identityId: "00000000-0000-0000-0000-000000000011", email: "member@example.test", displayName: "Same name", group: "member" },
+  { identityId: "00000000-0000-0000-0000-000000000011", email: "member@example.test", displayName: "Same name", group: "person" },
   { identityId: "00000000-0000-0000-0000-000000000012", email: "admin@example.test", displayName: "Same name", group: "admin" },
   { identityId: "00000000-0000-0000-0000-000000000013", email: "platform@example.test", displayName: "Platform reviewer", group: "platformAdmin" },
 ];

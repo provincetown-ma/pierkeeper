@@ -26,7 +26,8 @@ type TestUser struct {
 	Group       string
 }
 
-// TestLoginUsers returns claimed, active accounts within the current host's scope.
+// TestLoginUsers returns claimed, active accounts within the current host's scope: the records of
+// the town (or the platform admins at the root), and the people with no record in any town.
 func (s *Service) TestLoginUsers(ctx context.Context) ([]TestUser, error) {
 	out := []TestUser{}
 	if tenant, ok := tenancy.FromContext(ctx); ok {
@@ -36,7 +37,7 @@ func (s *Service) TestLoginUsers(ctx context.Context) ([]TestUser, error) {
 				return err
 			}
 			for _, row := range rows {
-				group := "member"
+				group := "person"
 				if row.Role == RoleAdmin {
 					group = "admin"
 				} else if row.Role != RoleUser {
@@ -45,6 +46,14 @@ func (s *Service) TestLoginUsers(ctx context.Context) ([]TestUser, error) {
 				// A super user with a record in the town is listed by his role there. The
 				// "platformAdmin" group exists only at the root.
 				out = append(out, TestUser{row.ID, row.Email, row.DisplayName, group})
+			}
+			// A person with no record in any town signs in too. Sign-up makes this state.
+			only, err := q.ListTestLoginSignedUpOnlyInTenant(ctx)
+			if err != nil {
+				return err
+			}
+			for _, row := range only {
+				out = append(out, TestUser{row.ID, row.Email, row.DisplayName, "person"})
 			}
 			return nil
 		})
@@ -56,6 +65,13 @@ func (s *Service) TestLoginUsers(ctx context.Context) ([]TestUser, error) {
 	}
 	for _, row := range rows {
 		out = append(out, TestUser{row.ID, row.Email, row.DisplayName, "platformAdmin"})
+	}
+	only, err := s.store.Queries().ListTestLoginSignedUpOnlyAtRoot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range only {
+		out = append(out, TestUser{row.ID, row.Email, row.DisplayName, "person"})
 	}
 	return out, nil
 }

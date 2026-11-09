@@ -396,12 +396,16 @@ The gate lasts one hour and remains in the HttpOnly session.
 The picker is on the sign-in page at the root. It takes its town from `next`.
 When `next` starts with a known slug, the picker lists and selects through `/<slug>/api/v1/auth/test-login/users` and `/select`.
 Otherwise it uses the root endpoints. To reach a town's picker, open the town first, for example `/provincetown/admin`.
-A town lists all active, claimed identities with an active membership in that municipality.
+A town lists all active, claimed identities with an active record in that municipality.
+It also lists the people with no record in any town ("person" group): sign-up makes this state, so a tester must be able to sign in as it.
 Accounts with a current password lock do not appear. Unclaimed and deactivated identities do not appear.
 A separate test-account marker is not required because this deployment contains only reviewed nonproduction data.
-The root lists claimed, active platform admins only. Every other host redirects to `PLATFORM_HOST`.
+The root lists claimed, active platform admins ("platformAdmin") and the people with no record in any town ("person").
+Every other host redirects to `PLATFORM_HOST`.
 Tenant lists include platform admins only when they have an active record there, listed by their role in the town.
-Members and Admins use their stored roles. The group "platformAdmin" exists only at the root.
+The groups are "person", "admin" and "platformAdmin". Selecting a person with no record is allowed at a town and at the root.
+The person then has no role. The group "platformAdmin" exists only at the root.
+The lists use `identity_memberships()` (a security definer function) only to learn that a person has no record anywhere.
 No cross-tenant directory or RLS bypass is added. Duplicate names remain distinguishable by email.
 
 Selection requires CSRF and rechecks both gates and the account's current eligibility.

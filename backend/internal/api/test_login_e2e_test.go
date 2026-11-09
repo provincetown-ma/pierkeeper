@@ -75,6 +75,15 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO users(tenant_id,identity_id,email,role,status) VALUES($1,$2,$3,'admin','active')`, tenantB, fixtures[0].id, fixtures[0].email); err != nil {
 		t.Fatal(err)
 	}
+	// People who only signed up: an account with a password and no record in any town (the
+	// normal state after sign-up), and a guest account with no password.
+	var signedUp, guest uuid.UUID
+	if err := pool.QueryRow(ctx, `INSERT INTO identities(email,password_hash,display_name) VALUES('signedup@example.test',$1,'Duplicate long display name') RETURNING id`, hash).Scan(&signedUp); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `INSERT INTO identities(email,display_name) VALUES('guest-only@example.test','Guest') RETURNING id`).Scan(&guest); err != nil {
+		t.Fatal(err)
+	}
 	c := e.client(t, "ptown")
 	c.ensureCSRF()
 	assertStatus := func(r *http.Response, want int) {
@@ -97,18 +106,35 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Body.Close()
-	if len(users) != 3 {
-		t.Fatalf("got %d eligible users, want 3", len(users))
+	if len(users) != 4 {
+		t.Fatalf("got %d eligible users, want 4 (3 records and the person with no record)", len(users))
 	}
 	seen := map[string]string{}
 	for _, u := range users {
 		seen[u.Email] = string(u.Group)
 	}
-	if seen[fixtures[0].email] != "member" || seen[fixtures[1].email] != "admin" || seen[fixtures[2].email] != "admin" {
+	if seen[fixtures[0].email] != "person" || seen[fixtures[1].email] != "admin" || seen[fixtures[2].email] != "admin" || seen["signedup@example.test"] != "person" {
 		t.Fatalf("wrong groups: %v", seen)
 	}
 	for _, f := range fixtures[3:] {
 		assertStatus(c.post("/api/v1/auth/test-login/select", obj("identityId", f.id)), 403)
+	}
+	assertStatus(c.post("/api/v1/auth/test-login/select", obj("identityId", guest)), 403)
+	// A person with no record in any town signs in, at a town and at the root, and has no role.
+	for _, host := range []string{"ptown", ""} {
+		pc := e.client(t, host)
+		pc.ensureCSRF()
+		assertStatus(pc.post("/api/v1/auth/test-login/unlock", obj("accessCode", testReviewerCode)), 204)
+		r := pc.post("/api/v1/auth/test-login/select", obj("identityId", signedUp))
+		var picked api.Me
+		if err := json.NewDecoder(r.Body).Decode(&picked); err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != 200 || picked.Role != "" || picked.IsPlatformAdmin || picked.Email != "signedup@example.test" {
+			t.Fatalf("test sign-in of a person with no record at %q: status=%d %+v", host, r.StatusCode, picked)
+		}
+		assertStatus(pc.get("/api/v1/auth/me"), 200)
 	}
 
 	// Each selected identity has the same effective principal as credential login.
@@ -160,8 +186,15 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Body.Close()
-	if len(apexUsers) != 1 || apexUsers[0].IdentityId != fixtures[2].id {
+	if len(apexUsers) != 2 {
 		t.Fatalf("apex directory escaped scope: %+v", apexUsers)
+	}
+	apexGroups := map[uuid.UUID]string{}
+	for _, u := range apexUsers {
+		apexGroups[u.IdentityId] = string(u.Group)
+	}
+	if apexGroups[fixtures[2].id] != "platformAdmin" || apexGroups[signedUp] != "person" {
+		t.Fatalf("apex directory groups: %+v", apexUsers)
 	}
 	var emptyTenant uuid.UUID
 	if err := pool.QueryRow(ctx, `INSERT INTO tenants(slug,name) VALUES('empty','Empty municipality') RETURNING id`).Scan(&emptyTenant); err != nil {
@@ -176,8 +209,8 @@ func TestTestLoginPickerRLSAndSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Body.Close()
-	if len(emptyUsers) != 0 {
-		t.Fatal("empty municipality must return an empty list")
+	if len(emptyUsers) != 1 || emptyUsers[0].IdentityId != signedUp {
+		t.Fatalf("an empty municipality lists only the person with no record: %+v", emptyUsers)
 	}
 	// Stored permission and role data win over forged fields.
 	hostURL, _ := url.Parse(c.base)
