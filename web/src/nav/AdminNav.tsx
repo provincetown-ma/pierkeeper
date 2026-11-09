@@ -5,7 +5,7 @@ import { api } from "../auth/csrf";
 import { Link } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { useTenant } from "../tenant/TenantThemeProvider";
-import { can, PERMISSION_RECORD_SALES } from "../auth/permissions";
+import { can, isTownAdmin, PERMISSION_RECORD_SALES } from "../auth/permissions";
 import { ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, inventoryMenuKey, type NavItem } from "./navLinks";
 import { useOpenCount } from "./useOpenCount";
 import { useInboxCount } from "./useInboxCount";
@@ -49,7 +49,7 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
               + Sell a Product
             </Link>
           )}
-          <NotificationBell area="admin" enabled={!!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin)} dark />
+          <NotificationBell area="admin" enabled={!!tenant && isTownAdmin(me)} dark />
           {me && <span className="hidden max-w-40 truncate text-sky-100 lg:block">{me.email}</span>}
           <Link to={tenant ? "/" : "/towns"} className="rounded-md px-3 py-1.5 font-medium text-sky-50 hover:bg-white/10">
             ← Exit admin
@@ -63,12 +63,12 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
   );
 }
 
-// AdminSidebar groups operations, records and configuration. A platform admin also gets Platform. On a phone
+// AdminSidebar groups operations, records and configuration. Platform and Compliance show only at the root, never in a town menu. On a phone
 // it is a drawer, opened from the AdminBar.
 export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
   const tenant = useTenant();
   const { me } = useAuth();
-  const isTenantAdmin = !!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin);
+  const isTenantAdmin = !!tenant && isTownAdmin(me);
   const openCount = useOpenCount(isTenantAdmin);
   const inboxCount = useInboxCount("admin", isTenantAdmin);
 
@@ -104,7 +104,7 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
     links: group.heading === "Manifest" ? [...roots.map((root): NavItem => ({
       to: `/admin/inventory-records/${root.id}`, label: root.name, menuKey: inventoryMenuKey(tenant.slug, root.id),
     })), ...group.links] : group.links,
-  })) : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP, COMPLIANCE_GROUP] : [])]
+  })) : []), ...(!tenant && me?.isPlatformAdmin ? [PLATFORM_GROUP, COMPLIANCE_GROUP] : [])]
     .map((g) => ({ ...g, links: g.links.filter((l) => !l.permission || can(me, l.permission)) }));
 
   return (

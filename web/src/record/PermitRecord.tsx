@@ -4,6 +4,7 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
+import { isTownAdmin } from "../auth/permissions";
 import { useBrand } from "../auth/ui";
 import { useMapData } from "../map/useMapData";
 import { PageShell } from "../ui/PageShell";
@@ -71,7 +72,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
     : "Permit";
   usePageTitle(title);
 
-  const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
+  const isAdminHere = isTownAdmin(me);
   // The server sends holderEmail to every viewer it lets in (the holder or an admin), so "the
   // viewer is the holder" is one exact comparison. In the admin view nobody is the holder.
   const viewerIsHolder = !asAdmin && !!me && !!view?.holderEmail && me.email === view.holderEmail;

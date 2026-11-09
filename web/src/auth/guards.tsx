@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { Navigate, useLocation, type Location } from "react-router";
 import { useAuth } from "./AuthProvider";
 import { getPurchaseToken } from "./purchaseToken";
-import { can } from "./permissions";
+import { can, isTownAdmin } from "./permissions";
 import { currentBasePath } from "../tenant/context";
 import { LeaveFor } from "./LeaveFor";
 import { Loading } from "./Loading";
@@ -33,8 +33,9 @@ export function RequireAdmin({ children }: { children: ReactNode }) {
   const location = useLocation();
   if (loading) return <Loading />;
   if (!me) return loginRedirect(location);
-  // Unified identity: a tenant admin at this host, OR a platform super-admin (any host).
-  if (me.role !== "admin" && !me.isPlatformAdmin) return <Navigate to="/" replace />;
+  // Only an admin grant in this town opens the town admin area. A super user without a grant
+  // sees the town as any other person does. The console routes use RequireSuperAdmin.
+  if (!isTownAdmin(me)) return <Navigate to="/" replace />;
   return <>{children}</>;
 }
 

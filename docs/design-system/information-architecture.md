@@ -33,7 +33,7 @@ menus in `web/src/nav/navLinks.ts`.
 - **Areas.** In a municipality, `/<slug>/admin/*` is the **admin area** (the harbormaster acts for
   the municipality). Every other path is the **resident area** (a person acts for themselves).
   The URL decides the area, never who the viewer is.
-- **Doors.** "Manage harbor" goes from the resident area to the admin area; "← Exit admin" goes
+- **Doors.** "Manage harbor" needs an admin grant in the town (a super user without one does not see it). It goes from the resident area to the admin area; "← Exit admin" goes
   back. No other link crosses. Email follows the same rule.
 
 ## 3. The nouns
@@ -178,8 +178,8 @@ Account menu: My account · Payments · Messages · My profile · My vessels · 
 - **Helm Station:** Logbook · Issue a permit · Sell a Product · Review Applications · Send Messages
 - **Manifest:** one named entry per municipality inventory tree · Accounting · People · Vessels
 - **Engine Room:** Harbor settings · Finances · Configure Permits · Manage Products · Manage Inventory · Set up Vessels · Edit Applications
-- **Platform:** Municipalities · Super users (platform admins only)
-- **Compliance:** Overview · Program · Evidence · Providers · Devices · Training · Offboarding · Incidents and drills · Monitoring (platform admins only; the company's security program, #266)
+- **Platform:** Municipalities · Super users (a super user, at the root only; a town admin menu never shows it, also for a super user who administers that town)
+- **Compliance:** Overview · Program · Evidence · Providers · Devices · Training · Offboarding · Incidents and drills · Monitoring (a super user, at the root only; never in a town menu; the company's security program, #266)
 
 Inventory tree entries open `/admin/inventory-records/:rootId`, listing all units, including nested and retired items.
 The existing tree editor remains under Manage Inventory. Stable root UUIDs keep personal placement through tree name and slug changes.

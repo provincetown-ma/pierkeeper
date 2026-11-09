@@ -13,6 +13,7 @@ import { InvoiceAdminActions } from "./InvoiceAdminActions";
 import { InvoicePayPanel } from "./InvoicePayPanel";
 import { backLabel, fromState } from "../lib/checkoutReturn";
 import { useAuth } from "../auth/AuthProvider";
+import { isTownAdmin } from "../auth/permissions";
 import { actionItemsChanged } from "../nav/useActionItems";
 
 type Invoice = components["schemas"]["Invoice"];
@@ -39,7 +40,7 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
   const location = useLocation();
   const from = fromState(location.state);
   const { me } = useAuth();
-  const isAdminHere = !!me && (me.role === "admin" || me.isPlatformAdmin);
+  const isAdminHere = isTownAdmin(me);
   const othersInvoice =
     !asAdmin && !!invoice && isAdminHere && !!invoice.holderEmail && invoice.holderEmail !== me?.email;
 

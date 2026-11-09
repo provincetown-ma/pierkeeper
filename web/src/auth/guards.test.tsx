@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
-import { RequireAdmin } from "./guards";
+import { RequireAdmin, RequirePermission } from "./guards";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { defaultMe, loggedOutMeHandler, server } from "../test/server";
 import { stubLocation } from "../test/stubLocation";
@@ -43,5 +43,36 @@ describe("the guards in a town", () => {
     expect(await screen.findByText("TOWN HOME")).toBeInTheDocument();
     expect(assignMock).not.toHaveBeenCalled();
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  it("send a super user with no admin grant home, as any non-admin", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true })));
+    mountAdmin();
+    expect(await screen.findByText("TOWN HOME")).toBeInTheDocument();
+    expect(screen.queryByText("ADMIN PAGE")).not.toBeInTheDocument();
+  });
+
+  it("let in a super user who holds an admin grant in the town", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "admin", isPlatformAdmin: true })));
+    mountAdmin();
+    expect(await screen.findByText("ADMIN PAGE")).toBeInTheDocument();
+  });
+
+  it("let in a town admin who is not a super user", async () => {
+    mountAdmin();
+    expect(await screen.findByText("ADMIN PAGE")).toBeInTheDocument();
+  });
+
+  it("send a super user with no grant away from a permission page", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true })));
+    renderWithProviders(<></>, {
+      route: "/admin/sell",
+      routes: [
+        { path: "/admin/sell", element: <RequirePermission permission="sales.record"><div>SELL PAGE</div></RequirePermission> },
+        { path: "/admin/permits", element: <div>QUEUE</div> },
+      ],
+    });
+    expect(await screen.findByText("QUEUE")).toBeInTheDocument();
+    expect(screen.queryByText("SELL PAGE")).not.toBeInTheDocument();
   });
 });

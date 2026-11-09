@@ -3,6 +3,7 @@ import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
+import { useTenant } from "../tenant/TenantThemeProvider";
 import { useBrand } from "../auth/ui";
 import { PersonAvatar, personPhotoUrl } from "../people/PersonAvatar";
 import { useFlash } from "../flash/FlashProvider";
@@ -32,7 +33,8 @@ export default function AdminUsers() {
   const brand = useBrand();
   const flash = useFlash();
   const fe = useFormErrors();
-  const isPlatform = me?.realm === "platform";
+  const tenant = useTenant();
+  const isPlatform = !tenant;
   const [tenantSlug, setTenantSlug] = useState("");
   const [admins, setAdmins] = useState<AdminUser[]>([]);
   const [email, setEmail] = useState("");

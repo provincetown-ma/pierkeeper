@@ -7,6 +7,7 @@ import { apiCall } from "../lib/apiCall";
 import { useFormErrors, FieldError } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { useAuth } from "../auth/AuthProvider";
+import { isTownAdmin } from "../auth/permissions";
 import { BankOnboarding } from "../ui/BankOnboarding";
 import { Button } from "../ui/Button";
 import { SaveButton } from "../ui/SaveButton";
@@ -456,7 +457,7 @@ export default function AdminFinances() {
         {future}
 
         {/* An operator note: only the platform can act on it. */}
-        {me?.isPlatformAdmin && st.readiness !== "closed" && (
+        {isTownAdmin(me) && me?.isPlatformAdmin && st.readiness !== "closed" && (
           <p className="text-xs text-slate-500">
             Platform note: bank payments also need "US bank account" turned on in the platform's Stripe Dashboard.
           </p>

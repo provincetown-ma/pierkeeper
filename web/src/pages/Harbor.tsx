@@ -3,6 +3,7 @@ import { usePageTitle } from "../usePageTitle";
 import { Link, useSearchParams } from "react-router";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useAuth } from "../auth/AuthProvider";
+import { isTownAdmin } from "../auth/permissions";
 import { useFlash } from "../flash/FlashProvider";
 import { useMapData } from "../map/useMapData";
 import { HarborMap, type MapPick } from "../map/HarborMap";
@@ -59,7 +60,7 @@ export default function Harbor() {
     };
   }, []);
   const mapData = useMemo(() => (data ? withInventory(data, inventory) : data), [data, inventory]);
-  const admin = me?.role === "admin" || me?.isPlatformAdmin === true;
+  const admin = isTownAdmin(me);
   // The side box can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
   // A map click on inventory that several permit types sell: the box first asks which permit.

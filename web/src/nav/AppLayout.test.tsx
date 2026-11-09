@@ -114,21 +114,35 @@ describe("resident bar", () => {
     expect(within(bar).queryByRole("link", { name: /See your payments/ })).toBeNull();
   });
 
-  it("keeps a super admin with no membership in this town signed in, and asks for no balance or inbox", async () => {
-    // One session for every town: a super admin is signed in here without a membership. The
-    // balance and the inbox exist only for a member, and the server answers 401 to them.
-    let personal = 0;
+  it("shows a super user with no admin grant here the town as any person sees it", async () => {
+    // One session for every town: a super user is signed in here with no record. He has no
+    // Manage harbor button. The balance and the inbox answer empty, not 401.
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true, displayName: "Ada Admin" })),
-      http.get("*/api/v1/me/account", () => { personal++; return new HttpResponse(null, { status: 401 }); }),
-      http.get("*/api/v1/me/inbox/count", () => { personal++; return new HttpResponse(null, { status: 401 }); }),
+      http.get("*/api/v1/me/account", () => HttpResponse.json({ dueCents: 0, unbilledCents: 0 })),
+      http.get("*/api/v1/me/inbox/count", () => HttpResponse.json({ unread: 0 })),
     );
     app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });
     expect(await within(bar).findByRole("button", { name: /Ada Admin/ })).toBeInTheDocument();
-    expect(within(bar).getByRole("link", { name: /Manage harbor/ })).toBeInTheDocument();
+    expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).toBeNull();
+    expect(within(bar).queryByRole("link", { name: "Platform admin" })).toBeNull();
     expect(within(bar).queryByRole("link", { name: "Sign in" })).toBeNull();
-    expect(personal).toBe(0);
+  });
+
+  it("shows Manage harbor to a super user who holds an admin grant here", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "admin", isPlatformAdmin: true, displayName: "Ada Admin" })));
+    app("/");
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(await within(bar).findByRole("link", { name: /Manage harbor/ })).toBeInTheDocument();
+  });
+
+  it("shows the Platform admin link to a super user at the root", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", realm: "platform", isPlatformAdmin: true, displayName: "Ada Admin" })));
+    renderWithProviders(<Routes><Route element={<AppLayout />}><Route path="/" element={<Page name="Map page" />} /></Route></Routes>, { apex: true, route: "/" });
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(await within(bar).findByRole("link", { name: "Platform admin" })).toHaveAttribute("href", "/admin/municipalities");
+    expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).toBeNull();
   });
 
   it("shows the unread conversations beside Messages in the account menu", async () => {
@@ -303,7 +317,10 @@ describe("personal admin menu", () => {
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    for (const section of ["Helm Station", "Manifest", "Engine Room", "Platform"]) {
+    // A town menu never holds Platform or Compliance, even for a super user who is also its admin.
+    expect(within(menu).queryByRole("heading", { name: "Platform" })).toBeNull();
+    expect(within(menu).queryByRole("heading", { name: "Compliance" })).toBeNull();
+    for (const section of ["Helm Station", "Manifest", "Engine Room"]) {
       expect(within(menu).getByRole("heading", { name: section })).toBeInTheDocument();
       expect(within(menu).getByRole("button", { name: `Move ${section} section` })).toBeInTheDocument();
     }

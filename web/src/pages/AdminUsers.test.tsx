@@ -27,6 +27,14 @@ const aBoater = {
   vesselCount: 2,
 };
 
+describe("AdminUsers at the root", () => {
+  it("asks for a town slug because there is no town context, not because of the realm", async () => {
+    server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([])));
+    renderWithProviders(<AdminUsers />, { apex: true, route: "/admin/users", path: "/admin/users" });
+    expect(await screen.findByLabelText(/Municipality/i)).toBeInTheDocument();
+  });
+});
+
 describe("AdminUsers", () => {
   it("creates an admin and flashes success", async () => {
     // The default identity is a tenant admin, so the page loads /admin/users on mount.

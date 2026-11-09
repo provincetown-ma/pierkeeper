@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
+import { isTownAdmin } from "../auth/permissions";
 import { useTenant } from "../tenant/TenantThemeProvider";
 import { useBrand } from "../auth/ui";
 import { ACCOUNT_LINKS, RESIDENT_LINKS, RESIDENT_SIGNED_IN_LINKS, isActive, type NavItem } from "./navLinks";
@@ -32,18 +33,17 @@ export function ResidentBar() {
 
   // The account pages and the map need a municipality; the apex has only the chooser.
   const links: NavItem[] = tenant ? [...RESIDENT_LINKS, ...(me ? RESIDENT_SIGNED_IN_LINKS : [])] : [];
-  const isTenantAdmin = !!tenant && !!me && (me.role === "admin" || me.isPlatformAdmin);
+  const isTenantAdmin = !!tenant && isTownAdmin(me);
   const admin = isTenantAdmin
     ? { to: "/admin/permits?tab=queue", label: "Manage harbor" }
     : !tenant && me?.isPlatformAdmin
       ? { to: "/admin/municipalities", label: "Platform admin" }
       : null;
   const openCount = useOpenCount(isTenantAdmin);
-  // A balance and an inbox exist only for a member of this town. A signed-in person with no
-  // membership here (one session for every town) has neither, and the server answers 401.
-  const member = !!me && !!tenant && me.role !== "";
-  const balance = useMyBalance(member);
-  const inboxCount = useInboxCount("personal", member);
+  // A signed-in person with no record in this town has no balance and no inbox: the server
+  // answers empty, not 401.
+  const balance = useMyBalance(!!me && !!tenant);
+  const inboxCount = useInboxCount("personal", !!me && !!tenant);
   const owed = balanceButton(balance.dueCents, balance.unbilledCents);
 
   const linkClass = (item: NavItem) =>

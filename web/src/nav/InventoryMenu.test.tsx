@@ -48,13 +48,11 @@ async function menuReady() {
 describe("municipality inventory navigation", () => {
   it("matches every application default without changing the catalog", async () => {
     fixture(); mount(); const menu = await menuReady();
-    expect(within(menu).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Helm Station", "Manifest", "Engine Room", "Platform", "Compliance"]);
+    expect(within(menu).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Helm Station", "Manifest", "Engine Room"]);
     const labels = (name: string) => within(within(menu).getByRole("region", { name })).getAllByRole("link").map((link) => link.querySelector("span")?.textContent);
     expect(labels("Helm Station")).toEqual(["Logbook", "Issue a permit", "Sell a Product", "Review Applications", "Send Messages"]);
     expect(labels("Manifest")).toEqual(["Kayak racks", "Accounting", "People", "Vessels"]);
     expect(labels("Engine Room")).toEqual(["Harbor settings", "Finances", "Configure Permits", "Manage Products", "Manage Inventory", "Set up Vessels", "Edit Applications"]);
-    expect(labels("Platform")).toEqual(["Municipalities", "Super users"]);
-    expect(labels("Compliance")).toEqual(["Overview", "Program", "Evidence", "Providers", "Devices", "Training", "Offboarding", "Incidents and drills", "Monitoring"]);
     expect(ADMIN_GROUPS[1].links.map((link) => link.label)).toEqual(["Accounting", "People", "Vessels"]);
   });
 
@@ -66,7 +64,7 @@ describe("municipality inventory navigation", () => {
     expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Manifest");
     await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
-    expect(prefs.writes[0].indexOf("section:cargo")).toBeGreaterThan(prefs.writes[0].indexOf("section:platform"));
+    expect(prefs.writes[0].indexOf("section:cargo")).toBeGreaterThan(prefs.writes[0].indexOf("section:setup"));
     first.unmount(); mount(); const restored = await menuReady();
     expect(within(restored).getAllByRole("heading").at(-1)).toHaveTextContent("Manifest");
     expect(within(within(restored).getByRole("region", { name: "Manifest" })).getByRole("link", { name: "Kayak racks" })).toBeInTheDocument();
