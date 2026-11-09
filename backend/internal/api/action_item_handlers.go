@@ -22,7 +22,7 @@ func (s *Server) ListMyActionItems(ctx context.Context, _ ListMyActionItemsReque
 		return ListMyActionItems401Response{}, nil
 	}
 	// A visitor with no membership here has nothing at this municipality.
-	if !id.IsTenantMember() {
+	if !id.HasTownRecord() {
 		return ListMyActionItems200JSONResponse{Items: []ActionItem{}, Count: 0}, nil
 	}
 	items, n, err := s.apps.ActionItemsForHolder(ctx, t.ID, id.MembershipID, time.Now().UTC())
@@ -51,7 +51,7 @@ func (s *Server) ListAdminActionItems(ctx context.Context, _ ListAdminActionItem
 func (s *Server) MarkApplicationRead(ctx context.Context, req MarkApplicationReadRequestObject) (MarkApplicationReadResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return MarkApplicationRead401Response{}, nil
 	}
 	err := s.apps.MarkRecordRead(ctx, t.ID, id.MembershipID, req.Id, true)

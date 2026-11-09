@@ -82,7 +82,7 @@ func (s *Server) GetWaitlist(ctx context.Context, req GetWaitlistRequestObject) 
 func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) (AcceptOfferResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return AcceptOffer401Response{}, nil
 	}
 	err := s.apps.AcceptOffer(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
@@ -109,7 +109,7 @@ func (s *Server) AcceptOffer(ctx context.Context, req AcceptOfferRequestObject) 
 func (s *Server) DeclineOffer(ctx context.Context, req DeclineOfferRequestObject) (DeclineOfferResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return DeclineOffer401Response{}, nil
 	}
 	if req.Body == nil {

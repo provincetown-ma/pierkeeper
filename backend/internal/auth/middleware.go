@@ -64,11 +64,13 @@ func resolveIdentity(ctx context.Context, store *db.Store, identityID uuid.UUID)
 		id.PhotoUpdatedAt = &pt
 	}
 	if tenant, ok := tenancy.FromContext(ctx); ok {
-		// Resolve the membership for THIS host (RLS-scoped). Absent => role-less visitor.
+		// The tenant id is always set in a town, with or without a record. A person with no
+		// record has MembershipID zero and no role.
+		id.TenantID = tenant.ID
+		// Resolve the record for THIS host (RLS-scoped). Absent => no record yet.
 		_ = store.WithTenantTx(ctx, tenant.ID, func(q *gen.Queries) error {
 			m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenant.ID})
 			if e == nil && m.Status == "active" {
-				id.TenantID = tenant.ID
 				id.MembershipID = m.ID
 				id.Role = m.Role
 				id.Permissions = m.Permissions

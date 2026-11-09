@@ -22,8 +22,9 @@ below). Web (Phases 3/4) built.
 > membership→identity (`resolveMemberIdentity`). full_name syncs to `identities.display_name`. The
 > conditional-permit clear stays **tenant-scoped** (per-tenant schema), evaluated against the
 > current tenant's membership. (Migration 0054 dropped the old `users.profile_values`/`display_name`.)
-> **Apply auto-joins:** a logged-in identity applying at a municipality where it has no membership
-> yet is auto-joined (a `users` membership is created, role `user`) and reuses its global identity
+> **The first application creates the internal record:** a logged-in identity applying at a
+> municipality where it has no `users` record yet gets one (role `user`, through
+> `auth.EnsureTownRecordTx`). The record gates nothing. The person reuses their global identity
 > (vessel + profile) — never a duplicate account, never re-entering data. Proven by
 > `internal/api/cross_municipality_apply_e2e_test.go`.
 

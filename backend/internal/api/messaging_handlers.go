@@ -228,7 +228,7 @@ func (s *Server) ListMyMessages(ctx context.Context, _ ListMyMessagesRequestObje
 	if !ok {
 		return ListMyMessages401Response{}, nil
 	}
-	if !id.IsTenantMember() || s.messaging == nil {
+	if !id.HasTownRecord() || s.messaging == nil {
 		return ListMyMessages200JSONResponse{}, nil
 	}
 	rows, err := s.messaging.Inbox(ctx, id.TenantID, id.MembershipID)
@@ -247,7 +247,7 @@ func (s *Server) MarkMyMessageRead(ctx context.Context, req MarkMyMessageReadReq
 	if !ok {
 		return MarkMyMessageRead401Response{}, nil
 	}
-	if !id.IsTenantMember() || s.messaging == nil {
+	if !id.HasTownRecord() || s.messaging == nil {
 		return MarkMyMessageRead404Response{}, nil
 	}
 	err := s.messaging.MarkRead(ctx, id.TenantID, id.MembershipID, req.Id)

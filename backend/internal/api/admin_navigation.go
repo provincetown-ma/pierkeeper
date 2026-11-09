@@ -74,7 +74,7 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 		if err != nil || changed == 0 {
 			return err
 		}
-		actorID := pgtype.UUID{Bytes: id.MembershipID, Valid: id.IsTenantMember()}
+		actorID := pgtype.UUID{Bytes: id.MembershipID, Valid: id.HasTownRecord()}
 		if !atTenant {
 			return q.InsertPlatformAudit(ctx, gen.InsertPlatformAuditParams{
 				ActorAdminID: pgtype.UUID{Bytes: id.IdentityID, Valid: true}, ActorEmail: id.Email,

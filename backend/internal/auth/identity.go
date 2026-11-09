@@ -46,9 +46,9 @@ type Identity struct {
 // IsAdminHere reports a tenant admin at the current host OR a platform super-admin.
 func (i *Identity) IsAdminHere() bool { return i.Role == RoleAdmin || i.IsPlatformAdmin }
 
-// IsTenantMember reports whether the principal has an active membership at the current host
-// (i.e. acts as a tenant user here, as opposed to the apex or a role-less visitor).
-func (i *Identity) IsTenantMember() bool { return i.MembershipID != uuid.Nil }
+// HasTownRecord reports whether an active internal record exists for the person in the current
+// town. Nothing may refuse a signed-in person only because the record is missing.
+func (i *Identity) HasTownRecord() bool { return i.MembershipID != uuid.Nil }
 
 type idCtxKey struct{}
 

@@ -212,22 +212,20 @@ func (s *Service) GetOrCreateMembershipCreated(ctx context.Context, tenantID uui
 		if e != nil {
 			return e
 		}
-		m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID})
-		if e == nil {
-			membershipID = m.ID
-			return nil
+		id, c, e := EnsureTownRecordTx(ctx, q, tenantID, identityID)
+		if errors.Is(e, ErrRecordDeactivated) {
+			// A deactivated record keeps its id. The sale refuses it with a general message
+			// that does not name the person, so the email is not revealed.
+			m, ge := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID})
+			if ge != nil {
+				return ge
+			}
+			id, c, e = m.ID, false, nil
 		}
-		if !errors.Is(e, pgx.ErrNoRows) {
-			return e
-		}
-		cm, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
-			TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleUser,
-		})
 		if e != nil {
 			return e
 		}
-		membershipID = cm.ID
-		created = true
+		membershipID, created = id, c
 		return nil
 	})
 	return membershipID, created, err

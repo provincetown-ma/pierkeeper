@@ -240,14 +240,11 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				return e
 			}
 			toEmail = i.Email
-			cm, ce := q.CreateMembership(ctx, gen.CreateMembershipParams{
-				TenantID: tenantID, IdentityID: identityID,
-				Email: i.Email, Role: "user",
-			})
+			rid, madeNow, ce := auth.EnsureTownRecordTx(ctx, q, tenantID, identityID)
 			if ce != nil {
 				return ce
 			}
-			userID, joined = cm.ID, true // joined an existing person to this municipality; NOT a new account
+			userID, joined = rid, madeNow // joined = the internal record is new; NOT a new account
 		default:
 			if in.ApplicantEmail == "" {
 				return ErrBadRequest

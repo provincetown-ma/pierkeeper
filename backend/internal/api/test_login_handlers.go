@@ -139,7 +139,7 @@ func (s *Server) SelectTestLoginUser(ctx context.Context, req SelectTestLoginUse
 		if id == nil {
 			return SelectTestLoginUser403Response{}, nil
 		}
-		if _, tenantHost := tenancy.FromContext(ctx); tenantHost && !id.IsTenantMember() {
+		if _, tenantHost := tenancy.FromContext(ctx); tenantHost && !id.HasTownRecord() {
 			return SelectTestLoginUser403Response{}, nil
 		}
 		// Audit authorization before creating a session, including apex selections.

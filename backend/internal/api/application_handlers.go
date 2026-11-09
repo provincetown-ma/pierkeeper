@@ -80,7 +80,7 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 	if id, ok := auth.IdentityFrom(ctx); ok {
 		idv := id.IdentityID
 		in.AuthedIdentityID = &idv
-		if id.IsTenantMember() {
+		if id.HasTownRecord() {
 			uid := id.MembershipID
 			in.AuthedUserID = &uid
 		}
@@ -108,6 +108,8 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 		return Apply400JSONResponse{Message: unitNotSoldMessage, Field: fieldPtr("inventoryUnitId")}, nil
 	case errors.Is(err, applications.ErrInvalidPermitType):
 		return Apply400JSONResponse{Message: "Choose an active permit type.", Field: fieldPtr("permitTypeId")}, nil
+	case errors.Is(err, auth.ErrRecordDeactivated):
+		return Apply409JSONResponse{Message: "This account cannot apply in this town. Contact the harbor office."}, nil
 	case errors.Is(err, applications.ErrBadRequest):
 		msg := "Check the application: a required detail is missing or not valid."
 		if d := badRequestDetail(err); d != "" {
@@ -123,7 +125,7 @@ func (s *Server) Apply(ctx context.Context, req ApplyRequestObject) (ApplyRespon
 func (s *Server) ListMyApplications(ctx context.Context, _ ListMyApplicationsRequestObject) (ListMyApplicationsResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return ListMyApplications401Response{}, nil
 	}
 	rows, err := s.apps.ListMine(ctx, t.ID, id.MembershipID)
@@ -140,7 +142,7 @@ func (s *Server) ListMyApplications(ctx context.Context, _ ListMyApplicationsReq
 func (s *Server) WithdrawApplication(ctx context.Context, req WithdrawApplicationRequestObject) (WithdrawApplicationResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return WithdrawApplication401Response{}, nil
 	}
 	err := s.apps.Withdraw(ctx, t.ID, req.Id, id.MembershipID)
@@ -295,7 +297,7 @@ func permitToAPI(p applications.Permit) Permit {
 func (s *Server) ListMyPermits(ctx context.Context, _ ListMyPermitsRequestObject) (ListMyPermitsResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return ListMyPermits401Response{}, nil
 	}
 	rows, err := s.apps.ListMyPermits(ctx, t.ID, id.MembershipID)
@@ -312,7 +314,7 @@ func (s *Server) ListMyPermits(ctx context.Context, _ ListMyPermitsRequestObject
 func (s *Server) GetMyPermit(ctx context.Context, req GetMyPermitRequestObject) (GetMyPermitResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return GetMyPermit401Response{}, nil
 	}
 	p, err := s.apps.GetMyPermit(ctx, t.ID, id.MembershipID, req.Id)
@@ -353,7 +355,7 @@ func permitDetailToAPI(p applications.PermitDetail) PermitDetail {
 func (s *Server) GetPermitView(ctx context.Context, req GetPermitViewRequestObject) (GetPermitViewResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || (!id.IsTenantMember() && !id.IsAdminHere()) {
+	if !okT || !okI || (!id.HasTownRecord() && !id.IsAdminHere()) {
 		return GetPermitView401Response{}, nil
 	}
 	isAdmin := id.IsAdminHere()
@@ -520,7 +522,7 @@ func permitRecordToAPI(rec applications.PermitRecord, charges []billing.Charge, 
 func (s *Server) RenewPermit(ctx context.Context, req RenewPermitRequestObject) (RenewPermitResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return RenewPermit401Response{}, nil
 	}
 	err := s.apps.RenewPermit(ctx, t.ID, id.MembershipID, req.Id, baseFrom(ctx))
@@ -951,7 +953,7 @@ func (s *Server) RequestApplicationInfo(ctx context.Context, req RequestApplicat
 func (s *Server) ListApplicationMessages(ctx context.Context, req ListApplicationMessagesRequestObject) (ListApplicationMessagesResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return ListApplicationMessages401Response{}, nil
 	}
 	msgs, err := s.apps.ListMessagesForOwner(ctx, t.ID, req.Id, id.MembershipID)
@@ -975,7 +977,7 @@ func (s *Server) ListApplicationMessages(ctx context.Context, req ListApplicatio
 func (s *Server) PostApplicantMessage(ctx context.Context, req PostApplicantMessageRequestObject) (PostApplicantMessageResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return PostApplicantMessage401Response{}, nil
 	}
 	if req.Body == nil {
@@ -1031,7 +1033,7 @@ func (s *Server) ProposeApplication(ctx context.Context, req ProposeApplicationR
 func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestObject) (AcceptProposalResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return AcceptProposal401Response{}, nil
 	}
 	err := s.apps.Accept(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))
@@ -1056,7 +1058,7 @@ func (s *Server) AcceptProposal(ctx context.Context, req AcceptProposalRequestOb
 func (s *Server) DeclineProposal(ctx context.Context, req DeclineProposalRequestObject) (DeclineProposalResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return DeclineProposal401Response{}, nil
 	}
 	err := s.apps.Decline(ctx, t.ID, req.Id, id.MembershipID, baseFrom(ctx))

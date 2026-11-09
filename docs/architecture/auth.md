@@ -27,6 +27,12 @@ logs in once and is *visible* to each municipality they belong to.
   were **dropped in migration 0052** (folded into identities + identity_auth_tokens).
 
 Key mechanics (`backend/internal/auth`):
+- **The internal town record.** `users` holds one internal record for each person and town. It
+  gates nothing. `EnsureTownRecordTx` and `Service.EnsureTownRecord` (`town_record.go`) create it
+  with role `user` on the first action that needs it (apply, buy). They return
+  `ErrRecordDeactivated` for a deactivated record and never grant a role.
+  `Identity.TenantID` is set in every town. `Identity.HasTownRecord()` says whether a record
+  exists.
 - **One global credential, one session for the root and every town** (`Service.LoginIdentity`).
   The session carries only `identity_id`. The cookie `harbor_session` has no `Domain` and
   `Path=/`, so on the one host it covers the root and every town. On each request

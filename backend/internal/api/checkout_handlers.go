@@ -21,7 +21,7 @@ import (
 // token on another invoice, forOther is true and the handler answers 404, the no-leak rule.
 func invoiceHolder(ctx context.Context, invoiceID uuid.UUID) (holder uuid.UUID, email string, ok, forOther bool) {
 	if id, has := auth.IdentityFrom(ctx); has {
-		if !id.IsTenantMember() {
+		if !id.HasTownRecord() {
 			return uuid.Nil, "", false, false
 		}
 		return id.MembershipID, id.Email, true, false

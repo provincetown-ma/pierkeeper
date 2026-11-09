@@ -195,7 +195,7 @@ puts it on their account; a guest pays now with only an email. Spec:
   "sign in to buy X" for a `members` one). The handler runs the cheap checks first, THEN mints
   the guest's unclaimed membership (`auth.GetOrCreateMembershipCreated`; its `person.account_created`
   row is written in its own tx by `RecordGuestAccount`, so a purchase refused later keeps it).
-  A signed-in identity with no membership here is auto-joined. Feed `sale.purchased_online`
+  A signed-in identity with no record here gets one on the first purchase (`auth.EnsureTownRecordTx`). Feed `sale.purchased_online`
   (major, the resident as an explicit actor: `RecordActing` would name the system for a guest).
 - **A guest pays through a purchase token.** `purchase_tokens` (tenant-scoped, RLS; invoice,
   holder, `token_hash`, `expires_at` = +2 h; the raw token lives only in the response and the

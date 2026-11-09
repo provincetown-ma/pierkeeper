@@ -54,7 +54,7 @@ func (s *Server) CreatePurchase(ctx context.Context, req CreatePurchaseRequestOb
 
 	id, signedIn := auth.IdentityFrom(ctx)
 	switch {
-	case signedIn && id.IsTenantMember():
+	case signedIn && id.HasTownRecord():
 		in.Buyer, in.SignedIn = id.MembershipID, true
 	case signedIn:
 		// A member of another municipality buying here for the first time joins this one.
@@ -130,6 +130,23 @@ func (s *Server) recordShopAccount(ctx context.Context, tid, member uuid.UUID) {
 	if err := s.sales.RecordGuestAccount(ctx, tid, member); err != nil {
 		log.Printf("shop: account-created feed row for %s: %v", member, err)
 	}
+}
+
+// ensureRecord returns the signed-in person's internal record in this town. It creates the
+// record on first use and records the account-created feed row. It returns
+// auth.ErrRecordDeactivated unchanged.
+func (s *Server) ensureRecord(ctx context.Context, id *auth.Identity) (uuid.UUID, error) {
+	if id.HasTownRecord() {
+		return id.MembershipID, nil
+	}
+	rid, created, err := s.auth.EnsureTownRecord(ctx, id.TenantID, id.IdentityID)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if created {
+		s.recordShopAccount(ctx, id.TenantID, rid)
+	}
+	return rid, nil
 }
 
 // purchaseRefusal maps a *sales.Error to the purchase's 400/409 response; any other error is

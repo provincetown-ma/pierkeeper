@@ -103,7 +103,7 @@ func TestRegisterCreatesMembershipAndSendsVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id.Role != auth.RoleUser || !id.IsTenantMember() {
+	if id.Role != auth.RoleUser || !id.HasTownRecord() {
 		t.Fatalf("unexpected identity: %+v", id)
 	}
 	if f.mailer.Count() != 1 || tokenFromLink(f.mailer.Last().TextBody) == "" {

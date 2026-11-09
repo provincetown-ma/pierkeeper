@@ -139,7 +139,7 @@ func (s *Server) VoidCharge(ctx context.Context, req VoidChargeRequestObject) (V
 func (s *Server) GetMyCharges(ctx context.Context, _ GetMyChargesRequestObject) (GetMyChargesResponseObject, error) {
 	t, okT := tenancy.FromContext(ctx)
 	id, okI := auth.IdentityFrom(ctx)
-	if !okT || !okI || !id.IsTenantMember() {
+	if !okT || !okI || !id.HasTownRecord() {
 		return GetMyCharges401Response{}, nil
 	}
 	rows, err := s.billing.ListMine(ctx, t.ID, id.MembershipID)

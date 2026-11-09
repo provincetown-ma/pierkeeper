@@ -24,7 +24,7 @@ func meFrom(id *auth.Identity, insuranceExtraction bool) Me {
 		who = id.IdentityID
 	}
 	realm := "platform"
-	if id.IsTenantMember() {
+	if id.HasTownRecord() {
 		realm = "tenant"
 	}
 	order := append([]string{}, id.AdminNavigationOrder...)

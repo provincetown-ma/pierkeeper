@@ -64,7 +64,7 @@ func (s *Server) ListMyInbox(ctx context.Context, req ListMyInboxRequestObject) 
 	// A visitor with no membership here has no conversation here: uuid.Nil matches no row
 	// (the filters are still checked).
 	member := uuid.Nil
-	if id.IsTenantMember() {
+	if id.HasTownRecord() {
 		member = id.MembershipID
 	}
 	page, err := s.inbox.ForMember(ctx, t.ID, member, f)
@@ -86,7 +86,7 @@ func (s *Server) GetMyInboxCount(ctx context.Context, _ GetMyInboxCountRequestOb
 	if !okI {
 		return GetMyInboxCount401Response{}, nil
 	}
-	if !id.IsTenantMember() {
+	if !id.HasTownRecord() {
 		return GetMyInboxCount200JSONResponse{}, nil
 	}
 	n, err := s.inbox.UnreadForMember(ctx, t.ID, id.MembershipID)
