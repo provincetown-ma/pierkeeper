@@ -335,14 +335,14 @@ func (s *Server) SetMemberRole(ctx context.Context, req SetMemberRoleRequestObje
 		return SetMemberRole401Response{}, nil
 	}
 	if !okT || req.Body == nil {
-		return SetMemberRole404JSONResponse{Message: "This person is not a member here."}, nil
+		return SetMemberRole404JSONResponse{Message: "We did not find this person in this town."}, nil
 	}
 	err := s.auth.SetMemberRole(ctx, tid, id, req.Id, req.Body.Role)
 	switch {
 	case errors.Is(err, auth.ErrUnknownRole):
 		return SetMemberRole400JSONResponse{Message: "That role does not exist.", Field: fieldPtr("role")}, nil
 	case errors.Is(err, auth.ErrMemberNotFound):
-		return SetMemberRole404JSONResponse{Message: "This person is not a member here."}, nil
+		return SetMemberRole404JSONResponse{Message: "We did not find this person in this town."}, nil
 	case errors.Is(err, auth.ErrOwnRole):
 		return SetMemberRole409JSONResponse{Message: "You cannot change your own role. Ask another admin to do it.", Field: fieldPtr("role")}, nil
 	case errors.Is(err, auth.ErrLastAdmin):

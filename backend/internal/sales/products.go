@@ -28,7 +28,7 @@ const (
 // Who may buy a product online (products.online_sale).
 const (
 	OnlineOff     = "off"     // not sold online
-	OnlineMembers = "members" // a signed-in member may buy it
+	OnlineMembers = "members" // a signed-in customer may buy it
 	OnlineAnyone  = "anyone"  // anyone with an email may buy it
 )
 
@@ -140,7 +140,7 @@ func cleanProduct(in *ProductInput, create bool) error {
 		in.Active = &t
 	}
 	if in.OnlineSale != nil && !validOnlineSale(*in.OnlineSale) {
-		return badRequest("onlineSale", "Choose Not online, Signed-in members or Anyone with an email.")
+		return badRequest("onlineSale", "Choose Not online, Signed-in customers or Anyone with an email.")
 	}
 	if create && in.OnlineSale == nil {
 		off := OnlineOff

@@ -180,7 +180,7 @@ on the harbor map's side box and on `/apply` (the shared `ApplyQuickForm`). A me
 puts it on their account; a guest pays now with only an email. Spec:
 `docs/superpowers/specs/2026-10-23-online-products-design.md`.
 
-- **The setting:** `products.online_sale` = `off` (default) | `members` (a signed-in member) |
+- **The setting:** `products.online_sale` = `off` (default) | `members` (a signed-in customer) |
   `anyone` (anyone with an email). A product shows online only when it is ALSO active with a
   usable GL code (the counter rule). `Product`/`ProductInput`/`ProductUpdate.onlineSale`; the
   product form has a **Sell online** select and the list an **Online** badge.

@@ -140,7 +140,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/shop/purchases", si.CreatePurchase)                             // buy online (a guest gives an email)
 		})
 
-		// The holder payment routes: a signed-in member, OR a guest's purchase token, which
+		// The holder payment routes: a signed-in customer, OR a guest's purchase token, which
 		// opens exactly one invoice (auth.RequireAuthOrPurchaseToken; the handlers check the
 		// invoice against the grant).
 		r.Group(func(r chi.Router) {

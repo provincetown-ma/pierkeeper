@@ -34,7 +34,7 @@ func (s *Server) ListShopProducts(ctx context.Context, _ ListShopProductsRequest
 	return out, nil
 }
 
-// CreatePurchase records an online purchase. A signed-in member buys as themselves (and is
+// CreatePurchase records an online purchase. A signed-in customer buys as themselves (and is
 // auto-joined here when they have no membership yet, the apply rule). A guest gives an email:
 // the cheap checks run first, so a refused body makes no account; then an unclaimed account
 // is found or made, and the purchase carries a token that opens its one invoice.

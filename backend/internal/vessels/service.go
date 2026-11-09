@@ -262,7 +262,7 @@ type TenantVessel struct {
 	IdentityID        *uuid.UUID
 	OwnerEmail        string
 	OwnerName         *string
-	OwnerMemberID     *uuid.UUID // the owner's membership at this municipality, nil for a non-member
+	OwnerMemberID     *uuid.UUID // the owner's record at this municipality, nil until one exists
 	VesselTypeID      uuid.UUID
 	TypeName          string
 	Name              string

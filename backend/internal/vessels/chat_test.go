@@ -326,8 +326,20 @@ func TestVesselChat(t *testing.T) {
 		SELECT tenant_id, user_id, permit_type_id, 3, 'submitted', $2 FROM permit_applications WHERE tenant_id=$1 AND application_number=1`, tid, strangerVessel); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SendFromStaff(ctx, tid, staff, strangerVessel, "Hello", nil, false); !errors.Is(err, vessels.ErrOwnerNotMember) {
-		t.Fatalf("non-member owner: %v", err)
+	// The owner has no record in this town: a staff message creates it (same transaction).
+	if _, err := svc.SendFromStaff(ctx, tid, staff, strangerVessel, "Hello", nil, false); err != nil {
+		t.Fatalf("owner without a town record: %v", err)
+	}
+	var strangerRecords int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE tenant_id=$1 AND identity_id=$2 AND status='active'`, tid, strangerIdentity).Scan(&strangerRecords); err != nil || strangerRecords != 1 {
+		t.Fatalf("record created: %d %v", strangerRecords, err)
+	}
+	// A blocked record refuses the send.
+	if _, err := pool.Exec(ctx, `UPDATE users SET status='deactivated' WHERE tenant_id=$1 AND identity_id=$2`, tid, strangerIdentity); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SendFromStaff(ctx, tid, staff, strangerVessel, "Hello again", nil, false); !errors.Is(err, vessels.ErrOwnerBlocked) {
+		t.Fatalf("blocked owner: %v", err)
 	}
 
 	// The owner removes the vessel: the owner routes refuse, staff cannot send.

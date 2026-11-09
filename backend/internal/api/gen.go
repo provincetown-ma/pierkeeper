@@ -2893,7 +2893,7 @@ type AdminVessel struct {
 	Name              string              `json:"name"`
 	OwnerEmail        string              `json:"ownerEmail"`
 
-	// OwnerMemberId the owner's membership at this municipality
+	// OwnerMemberId the owner's record at this municipality; null until a staff message or a permit creates it
 	OwnerMemberId *openapi_types.UUID `json:"ownerMemberId,omitempty"`
 	OwnerName     *string             `json:"ownerName,omitempty"`
 
@@ -2910,7 +2910,7 @@ type AdminVessel struct {
 type AdminVesselInput struct {
 	Commercial bool `json:"commercial"`
 
-	// CustomerUserId An active customer's membership at this municipality.
+	// CustomerUserId The record of an active customer at this municipality.
 	CustomerUserId    *openapi_types.UUID     `json:"customerUserId,omitempty"`
 	FieldValues       *map[string]interface{} `json:"fieldValues,omitempty"`
 	InsurancePolicyId *openapi_types.UUID     `json:"insurancePolicyId,omitempty"`
@@ -3171,7 +3171,7 @@ type AssignRequest struct {
 	Point *map[string]interface{} `json:"point,omitempty"`
 }
 
-// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
+// Audience Who receives a message. everyone = every active customer of the town. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
 type Audience struct {
 	// ApplicantStatuses has an application with one of these statuses; with holderStatuses, either matches
 	ApplicantStatuses *[]AudienceApplicantStatuses `json:"applicantStatuses,omitempty"`
@@ -3225,7 +3225,7 @@ type AudienceRecipient struct {
 
 // AudienceRequest defines model for AudienceRequest.
 type AudienceRequest struct {
-	// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
+	// Audience Who receives a message. everyone = every active customer of the town. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
 	Audience Audience `json:"audience"`
 }
 
@@ -3308,7 +3308,7 @@ type BroadcastDeliveryStatus string
 
 // BroadcastDetail defines model for BroadcastDetail.
 type BroadcastDetail struct {
-	// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
+	// Audience Who receives a message. everyone = every active customer of the town. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
 	Audience        Audience           `json:"audience"`
 	AudienceSummary string             `json:"audienceSummary"`
 	Body            string             `json:"body"`
@@ -3342,7 +3342,7 @@ type BroadcastRecipient struct {
 
 // BroadcastRequest defines model for BroadcastRequest.
 type BroadcastRequest struct {
-	// Audience Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
+	// Audience Who receives a message. everyone = every active customer of the town. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
 	Audience Audience `json:"audience"`
 
 	// Body plain text; a blank line starts a new paragraph
@@ -3771,7 +3771,7 @@ type Conversation struct {
 	// CounterpartName admin view: the resident
 	CounterpartName *string `json:"counterpartName,omitempty"`
 
-	// CounterpartUserId admin view: the resident's membership
+	// CounterpartUserId admin view: the record of the resident
 	CounterpartUserId *openapi_types.UUID `json:"counterpartUserId,omitempty"`
 
 	// Id the application id, the vessel id, or the broadcast id
@@ -3794,7 +3794,7 @@ type Conversation struct {
 	// Title "Mooring permit · 2026-0004", the vessel name, or the announcement subject
 	Title string `json:"title"`
 
-	// Unread the other side wrote after the viewer's read (always false for a super-admin with no membership here)
+	// Unread the other side wrote after the viewer's read (always false for a super-admin with no record here)
 	Unread     bool                `json:"unread"`
 	VesselId   *openapi_types.UUID `json:"vesselId,omitempty"`
 	VesselName *string             `json:"vesselName,omitempty"`
@@ -4673,7 +4673,7 @@ type IssueQuote struct {
 	SuggestedPermitNumber string `json:"suggestedPermitNumber"`
 }
 
-// IssueRequest An in-person issue. The customer is customerUserId (an existing member) OR email (+ name, phone) for a new one.
+// IssueRequest An in-person issue. The customer is customerUserId (an existing customer) OR email (+ name, phone) for a new one.
 type IssueRequest struct {
 	CustomerUserId *openapi_types.UUID `json:"customerUserId,omitempty"`
 	Email          *string             `json:"email,omitempty"`
@@ -4825,7 +4825,7 @@ type Me struct {
 	EmailVerified        bool       `json:"emailVerified"`
 	Features             MeFeatures `json:"features"`
 
-	// Id membership user-id in this town, else the global identity id
+	// Id id of the person record in this town, else the global identity id
 	Id openapi_types.UUID `json:"id"`
 
 	// IsPlatformAdmin global super-admin capability
@@ -4963,7 +4963,7 @@ type MunicipalityDetail struct {
 
 // MyAccount defines model for MyAccount.
 type MyAccount struct {
-	// AccountAllowed the member may put a purchase on account
+	// AccountAllowed the customer may put a purchase on account
 	AccountAllowed bool `json:"accountAllowed"`
 
 	// DueCents what is due now: every owed line except an unbilled account purchase (the same rule as GET /charges/mine balanceCents)
@@ -4992,7 +4992,7 @@ type MyProfile struct {
 	Values map[string]interface{} `json:"values"`
 }
 
-// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+// OnlineSale who may buy the product online: nobody (off), a signed-in customer, or anyone with an email. It shows online only when it is also active with a usable GL code.
 type OnlineSale string
 
 // OpenCount defines model for OpenCount.
@@ -5072,7 +5072,7 @@ type PendingCount struct {
 
 // PermissionInfo defines model for PermissionInfo.
 type PermissionInfo struct {
-	// CanChange the viewer holds it, and the member is an admin
+	// CanChange the viewer holds it, and the person is an admin
 	CanChange   bool   `json:"canChange"`
 	Description string `json:"description"`
 	Granted     bool   `json:"granted"`
@@ -5517,7 +5517,7 @@ type Product struct {
 	Id           openapi_types.UUID `json:"id"`
 	Name         string             `json:"name"`
 
-	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	// OnlineSale who may buy the product online: nobody (off), a signed-in customer, or anyone with an email. It shows online only when it is also active with a usable GL code.
 	OnlineSale OnlineSale `json:"onlineSale"`
 	Position   int        `json:"position"`
 
@@ -5538,7 +5538,7 @@ type ProductInput struct {
 	GlCodeId openapi_types.UUID `json:"glCodeId"`
 	Name     string             `json:"name"`
 
-	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	// OnlineSale who may buy the product online: nobody (off), a signed-in customer, or anyone with an email. It shows online only when it is also active with a usable GL code.
 	OnlineSale *OnlineSale `json:"onlineSale,omitempty"`
 	Position   *int        `json:"position,omitempty"`
 	PriceCents int         `json:"priceCents"`
@@ -5551,7 +5551,7 @@ type ProductUpdate struct {
 	GlCodeId *openapi_types.UUID `json:"glCodeId,omitempty"`
 	Name     *string             `json:"name,omitempty"`
 
-	// OnlineSale who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+	// OnlineSale who may buy the product online: nobody (off), a signed-in customer, or anyone with an email. It shows online only when it is also active with a usable GL code.
 	OnlineSale *OnlineSale `json:"onlineSale,omitempty"`
 	Position   *int        `json:"position,omitempty"`
 	PriceCents *int        `json:"priceCents,omitempty"`
@@ -5680,11 +5680,11 @@ type PurchaseRequest struct {
 	Email *string         `json:"email,omitempty"`
 	Lines []SaleLineInput `json:"lines"`
 
-	// Settlement pay_now opens an invoice to pay in place; account puts it on a member's account
+	// Settlement pay_now opens an invoice to pay in place; account puts it on the account of the customer
 	Settlement PurchaseRequestSettlement `json:"settlement"`
 }
 
-// PurchaseRequestSettlement pay_now opens an invoice to pay in place; account puts it on a member's account
+// PurchaseRequestSettlement pay_now opens an invoice to pay in place; account puts it on the account of the customer
 type PurchaseRequestSettlement string
 
 // PurchaseResult defines model for PurchaseResult.
@@ -5975,7 +5975,7 @@ type SettingsInputDepthUnit string
 
 // ShopProduct defines model for ShopProduct.
 type ShopProduct struct {
-	// Buyers who may buy it online
+	// Buyers who may buy it online (members = signed-in customers)
 	Buyers     ShopProductBuyers  `json:"buyers"`
 	Id         openapi_types.UUID `json:"id"`
 	Name       string             `json:"name"`
@@ -5983,7 +5983,7 @@ type ShopProduct struct {
 	Unit       string             `json:"unit"`
 }
 
-// ShopProductBuyers who may buy it online
+// ShopProductBuyers who may buy it online (members = signed-in customers)
 type ShopProductBuyers string
 
 // SoldLine defines model for SoldLine.
@@ -6261,7 +6261,7 @@ type VesselMessage struct {
 	AuthorName string                  `json:"authorName"`
 	AuthorRole VesselMessageAuthorRole `json:"authorRole"`
 
-	// AuthorUserId the author's membership here
+	// AuthorUserId the author's record here
 	AuthorUserId *openapi_types.UUID `json:"authorUserId,omitempty"`
 	Body         string              `json:"body"`
 	CreatedAt    time.Time           `json:"createdAt"`
@@ -6388,7 +6388,7 @@ type VesselThread struct {
 	// Messages oldest first
 	Messages []VesselMessage `json:"messages"`
 
-	// OwnerMemberId the owner's membership here; null = no account here
+	// OwnerMemberId the owner's record here; null until a staff message or a permit creates it
 	OwnerMemberId *openapi_types.UUID `json:"ownerMemberId,omitempty"`
 	OwnerName     string              `json:"ownerName"`
 
@@ -6532,7 +6532,7 @@ type ListActivityParams struct {
 	// To occurred at or before
 	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
 
-	// Person a member: the actor OR the subject
+	// Person a person: the actor OR the subject
 	Person *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
 	Vessel *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
 
@@ -6611,7 +6611,7 @@ type UploadDepthSurveyMultipartBody struct {
 type ListAdminInboxParams struct {
 	Kind *ListAdminInboxParamsKind `form:"kind,omitempty" json:"kind,omitempty"`
 
-	// Person a member: the resident of the conversation
+	// Person a person: the resident of the conversation
 	Person *openapi_types.UUID `form:"person,omitempty" json:"person,omitempty"`
 	Vessel *openapi_types.UUID `form:"vessel,omitempty" json:"vessel,omitempty"`
 	Unread *bool               `form:"unread,omitempty" json:"unread,omitempty"`
@@ -7548,7 +7548,7 @@ type ServerInterface interface {
 
 	// (PUT /admin/restricted-areas/{id})
 	UpdateRestrictedArea(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// ListRoles The roles a member can hold at this municipality, in display order (admin)
+	// ListRoles The roles a person can hold at this municipality, in display order (admin)
 	// (GET /admin/roles)
 	ListRoles(w http.ResponseWriter, r *http.Request)
 	// RecordSale Record a counter sale for a customer (permission sales.record)
@@ -7623,10 +7623,10 @@ type ServerInterface interface {
 	// GetAdminUserInsurance One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// GetMemberPermissions A member's permissions, with the catalog and which ones the viewer may change (admin)
+	// GetMemberPermissions The permissions of a person, with the catalog and which ones the viewer may change (admin)
 	// (GET /admin/users/{id}/permissions)
 	GetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// SetMemberPermissions Replace an admin member's permissions; you may only grant or remove a permission you hold (admin)
+	// SetMemberPermissions Replace the permissions of an admin; you may only grant or remove a permission you hold (admin)
 	// (PUT /admin/users/{id}/permissions)
 	SetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetAdminUserProfile One user's applicant profile (schema + values) (admin)
@@ -7638,7 +7638,7 @@ type ServerInterface interface {
 	// ReactivateAdmin Unblock a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// SetMemberRole Change a member's role (admin)
+	// SetMemberRole Change a person's role (admin)
 	// (PUT /admin/users/{id}/role)
 	SetMemberRole(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetAdminUserVessels One user's vessels (admin)
@@ -7755,7 +7755,7 @@ type ServerInterface interface {
 	// GetMe The current authenticated principal
 	// (GET /auth/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
-	// GetMemberships The authenticated identity's navigable municipality memberships (the chooser at the root)
+	// GetMemberships The towns the signed-in person can open, as admin or with activity (the chooser at the root)
 	// (GET /auth/memberships)
 	GetMemberships(w http.ResponseWriter, r *http.Request)
 	// Register Create an account with an email and a password, at the root or in a town. Makes no town record.
@@ -8695,7 +8695,7 @@ func (_ Unimplemented) UpdateRestrictedArea(w http.ResponseWriter, r *http.Reque
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListRoles The roles a member can hold at this municipality, in display order (admin)
+// ListRoles The roles a person can hold at this municipality, in display order (admin)
 // (GET /admin/roles)
 func (_ Unimplemented) ListRoles(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8845,13 +8845,13 @@ func (_ Unimplemented) GetAdminUserInsurance(w http.ResponseWriter, r *http.Requ
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMemberPermissions A member's permissions, with the catalog and which ones the viewer may change (admin)
+// GetMemberPermissions The permissions of a person, with the catalog and which ones the viewer may change (admin)
 // (GET /admin/users/{id}/permissions)
 func (_ Unimplemented) GetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// SetMemberPermissions Replace an admin member's permissions; you may only grant or remove a permission you hold (admin)
+// SetMemberPermissions Replace the permissions of an admin; you may only grant or remove a permission you hold (admin)
 // (PUT /admin/users/{id}/permissions)
 func (_ Unimplemented) SetMemberPermissions(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -8875,7 +8875,7 @@ func (_ Unimplemented) ReactivateAdmin(w http.ResponseWriter, r *http.Request, i
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// SetMemberRole Change a member's role (admin)
+// SetMemberRole Change a person's role (admin)
 // (PUT /admin/users/{id}/role)
 func (_ Unimplemented) SetMemberRole(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -9106,7 +9106,7 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMemberships The authenticated identity's navigable municipality memberships (the chooser at the root)
+// GetMemberships The towns the signed-in person can open, as admin or with activity (the chooser at the root)
 // (GET /auth/memberships)
 func (_ Unimplemented) GetMemberships(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -28665,7 +28665,7 @@ type StrictServerInterface interface {
 
 	// (PUT /admin/restricted-areas/{id})
 	UpdateRestrictedArea(ctx context.Context, request UpdateRestrictedAreaRequestObject) (UpdateRestrictedAreaResponseObject, error)
-	// ListRoles The roles a member can hold at this municipality, in display order (admin)
+	// ListRoles The roles a person can hold at this municipality, in display order (admin)
 	// (GET /admin/roles)
 	ListRoles(ctx context.Context, request ListRolesRequestObject) (ListRolesResponseObject, error)
 	// RecordSale Record a counter sale for a customer (permission sales.record)
@@ -28740,10 +28740,10 @@ type StrictServerInterface interface {
 	// GetAdminUserInsurance One user's insurance policies (admin)
 	// (GET /admin/users/{id}/insurance)
 	GetAdminUserInsurance(ctx context.Context, request GetAdminUserInsuranceRequestObject) (GetAdminUserInsuranceResponseObject, error)
-	// GetMemberPermissions A member's permissions, with the catalog and which ones the viewer may change (admin)
+	// GetMemberPermissions The permissions of a person, with the catalog and which ones the viewer may change (admin)
 	// (GET /admin/users/{id}/permissions)
 	GetMemberPermissions(ctx context.Context, request GetMemberPermissionsRequestObject) (GetMemberPermissionsResponseObject, error)
-	// SetMemberPermissions Replace an admin member's permissions; you may only grant or remove a permission you hold (admin)
+	// SetMemberPermissions Replace the permissions of an admin; you may only grant or remove a permission you hold (admin)
 	// (PUT /admin/users/{id}/permissions)
 	SetMemberPermissions(ctx context.Context, request SetMemberPermissionsRequestObject) (SetMemberPermissionsResponseObject, error)
 	// GetAdminUserProfile One user's applicant profile (schema + values) (admin)
@@ -28755,7 +28755,7 @@ type StrictServerInterface interface {
 	// ReactivateAdmin Unblock a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/reactivate)
 	ReactivateAdmin(ctx context.Context, request ReactivateAdminRequestObject) (ReactivateAdminResponseObject, error)
-	// SetMemberRole Change a member's role (admin)
+	// SetMemberRole Change a person's role (admin)
 	// (PUT /admin/users/{id}/role)
 	SetMemberRole(ctx context.Context, request SetMemberRoleRequestObject) (SetMemberRoleResponseObject, error)
 	// GetAdminUserVessels One user's vessels (admin)
@@ -28872,7 +28872,7 @@ type StrictServerInterface interface {
 	// GetMe The current authenticated principal
 	// (GET /auth/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
-	// GetMemberships The authenticated identity's navigable municipality memberships (the chooser at the root)
+	// GetMemberships The towns the signed-in person can open, as admin or with activity (the chooser at the root)
 	// (GET /auth/memberships)
 	GetMemberships(ctx context.Context, request GetMembershipsRequestObject) (GetMembershipsResponseObject, error)
 	// Register Create an account with an email and a password, at the root or in a town. Makes no town record.

@@ -76,7 +76,7 @@ export function AudienceBuilder({ value, onChange }: { value: Audience; onChange
       </div>
 
       {mode === "everyone" ? (
-        <p className="text-sm text-slate-500">Every active account at this municipality, residents and staff.</p>
+        <p className="text-sm text-slate-500">Every customer of this town, residents and staff.</p>
       ) : (
         <div className="space-y-5">
           <p className="text-sm text-slate-500">A person must match every choice you make below. People you add by name always get it.</p>

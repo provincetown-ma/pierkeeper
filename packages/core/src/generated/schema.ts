@@ -303,7 +303,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The authenticated identity's navigable municipality memberships (the chooser at the root) */
+        /** The towns the signed-in person can open, as admin or with activity (the chooser at the root) */
         get: operations["getMemberships"];
         put?: never;
         post?: never;
@@ -1647,7 +1647,7 @@ export interface paths {
         };
         /**
          * The products a person may buy online (public; tenant required; sign-in optional)
-         * @description Active products with a usable GL code that are sold online. Never a GL code. A visitor gets every online product; the web says "Sign in to buy" on a members-only one.
+         * @description Active products with a usable GL code that are sold online. Never a GL code. A visitor gets every online product; the web says "Sign in to buy" on a signed-in-only one.
          */
         get: operations["listShopProducts"];
         put?: never;
@@ -1669,7 +1669,7 @@ export interface paths {
         put?: never;
         /**
          * Buy products online (tenant required; sign-in optional)
-         * @description Records the purchase first, then the person pays it. A signed-in member pays now (an open invoice is returned) or puts it on their account (the counter-sale rules: allowed, within the limit). A guest gives an email and pays now; the server makes an unclaimed account for that email and returns a purchase token that opens that one invoice on the invoice payment routes (X-Purchase-Token). An online purchase nobody pays within 2 hours is voided.
+         * @description Records the purchase first, then the person pays it. A signed-in person pays now (an open invoice is returned) or puts it on their account (the counter-sale rules: allowed, within the limit). A guest gives an email and pays now; the server makes an unclaimed account for that email and returns a purchase token that opens that one invoice on the invoice payment routes (X-Purchase-Token). An online purchase nobody pays within 2 hours is voided.
          */
         post: operations["createPurchase"];
         delete?: never;
@@ -2633,7 +2633,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** The roles a member can hold at this municipality, in display order (admin) */
+        /** The roles a person can hold at this municipality, in display order (admin) */
         get: operations["listRoles"];
         put?: never;
         post?: never;
@@ -2652,8 +2652,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Change a member's role (admin)
-         * @description Changes one member's role at this municipality. You cannot change your own role, and the last active admin cannot be made a member. A member who stops being an admin loses their permissions. Every change is written to the admin audit log. The new role applies on the member's next request.
+         * Change a person's role (admin)
+         * @description Changes the role of one person at this municipality. You cannot change your own role, and the last active admin cannot be made a customer. A person who stops being an admin loses their permissions. Every change is written to the admin audit log. The new role applies on the next request of the person.
          */
         put: operations["setMemberRole"];
         post?: never;
@@ -2670,9 +2670,9 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A member's permissions, with the catalog and which ones the viewer may change (admin) */
+        /** The permissions of a person, with the catalog and which ones the viewer may change (admin) */
         get: operations["getMemberPermissions"];
-        /** Replace an admin member's permissions; you may only grant or remove a permission you hold (admin) */
+        /** Replace the permissions of an admin; you may only grant or remove a permission you hold (admin) */
         put: operations["setMemberPermissions"];
         post?: never;
         delete?: never;
@@ -3781,7 +3781,7 @@ export interface components {
         Me: {
             /**
              * Format: uuid
-             * @description membership user-id in this town, else the global identity id
+             * @description id of the person record in this town, else the global identity id
              */
             id: string;
             email: string;
@@ -4173,7 +4173,7 @@ export interface components {
             removedAt?: string | null;
             /**
              * Format: uuid
-             * @description the owner's membership at this municipality
+             * @description the owner's record at this municipality; null until a staff message or a permit creates it
              */
             ownerMemberId?: string | null;
             /** @description the linked policy; the detail read only */
@@ -4259,7 +4259,7 @@ export interface components {
             authorRole: "staff" | "owner" | "system";
             /**
              * Format: uuid
-             * @description the author's membership here
+             * @description the author's record here
              */
             authorUserId?: string | null;
             authorName: string;
@@ -4285,7 +4285,7 @@ export interface components {
             vesselName: string;
             /**
              * Format: uuid
-             * @description the owner's membership here; null = no account here
+             * @description the owner's record here; null until a staff message or a permit creates it
              */
             ownerMemberId?: string | null;
             ownerName: string;
@@ -4359,7 +4359,7 @@ export interface components {
             /** @enum {string} */
             lastFromRole: "staff" | "resident" | "system";
             lastFromName: string;
-            /** @description the other side wrote after the viewer's read (always false for a super-admin with no membership here) */
+            /** @description the other side wrote after the viewer's read (always false for a super-admin with no record here) */
             unread: boolean;
             /** @description awaiting the viewer */
             needsReply: boolean;
@@ -4373,7 +4373,7 @@ export interface components {
             permitNumber?: string | null;
             /**
              * Format: uuid
-             * @description admin view: the resident's membership
+             * @description admin view: the record of the resident
              */
             counterpartUserId?: string | null;
             /** @description admin view: the resident */
@@ -4436,7 +4436,7 @@ export interface components {
         AdminVesselInput: components["schemas"]["VesselInput"] & {
             /**
              * Format: uuid
-             * @description An active customer's membership at this municipality.
+             * @description The record of an active customer at this municipality.
              */
             customerUserId?: string;
             /** @description Record a discovered vessel without an owner. Insurance and owner documents cannot be supplied. */
@@ -4663,7 +4663,7 @@ export interface components {
             onlineSale: components["schemas"]["OnlineSale"];
         };
         /**
-         * @description who may buy the product online: nobody (off), a signed-in member, or anyone with an email. It shows online only when it is also active with a usable GL code.
+         * @description who may buy the product online: nobody (off), a signed-in customer, or anyone with an email. It shows online only when it is also active with a usable GL code.
          * @enum {string}
          */
         OnlineSale: "off" | "members" | "anyone";
@@ -4695,7 +4695,7 @@ export interface components {
             unit: string;
             priceCents: number;
             /**
-             * @description who may buy it online
+             * @description who may buy it online (members = signed-in customers)
              * @enum {string}
              */
             buyers: "members" | "anyone";
@@ -4703,7 +4703,7 @@ export interface components {
         PurchaseRequest: {
             lines: components["schemas"]["SaleLineInput"][];
             /**
-             * @description pay_now opens an invoice to pay in place; account puts it on a member's account
+             * @description pay_now opens an invoice to pay in place; account puts it on the account of the customer
              * @enum {string}
              */
             settlement: "pay_now" | "account";
@@ -4855,7 +4855,7 @@ export interface components {
             dueCents: number;
             /** @description the invoices that carry the money due now */
             openInvoiceCount: number;
-            /** @description the member may put a purchase on account */
+            /** @description the customer may put a purchase on account */
             accountAllowed: boolean;
             /** @description the most the unpaid account may reach; null = no limit */
             limitCents: number | null;
@@ -6101,7 +6101,7 @@ export interface components {
             /** @description the full number of items (may exceed the list) */
             count: number;
         };
-        /** @description An in-person issue. The customer is customerUserId (an existing member) OR email (+ name, phone) for a new one. */
+        /** @description An in-person issue. The customer is customerUserId (an existing customer) OR email (+ name, phone) for a new one. */
         IssueRequest: {
             /** Format: uuid */
             customerUserId?: string;
@@ -6386,7 +6386,7 @@ export interface components {
             available: boolean;
             description: string;
         };
-        /** @description Who receives a message. everyone = every active member. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit. */
+        /** @description Who receives a message. everyone = every active customer of the town. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit. */
         Audience: {
             everyone?: boolean;
             /** @description narrows the permit filters to these types (empty = any type) */
@@ -6503,7 +6503,7 @@ export interface components {
             label: string;
             description: string;
             granted: boolean;
-            /** @description the viewer holds it, and the member is an admin */
+            /** @description the viewer holds it, and the person is an admin */
             canChange: boolean;
         };
         MemberPermissions: {
@@ -14586,7 +14586,7 @@ export interface operations {
                 from?: string;
                 /** @description occurred at or before */
                 to?: string;
-                /** @description a member: the actor OR the subject */
+                /** @description a person: the actor OR the subject */
                 person?: string;
                 vessel?: string;
                 /** @description comma list of categories */
@@ -14960,7 +14960,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description the member's role now */
+            /** @description the role of the person now */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -15594,7 +15594,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description the owner has no account here */
+            /** @description the owner is blocked in this town */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15786,7 +15786,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description the owner has no account here */
+            /** @description the owner is blocked in this town */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15975,7 +15975,7 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: "application" | "vessel";
-                /** @description a member: the resident of the conversation */
+                /** @description a person: the resident of the conversation */
                 person?: string;
                 vessel?: string;
                 unread?: boolean;

@@ -46,7 +46,7 @@ var (
 	ErrMessageTooLong     = errors.New("the message is too long")
 	ErrMessagePhoto       = errors.New("a photo cannot be sent with this message")
 	ErrTooManyMsgPhotos   = errors.New("too many photos in one message")
-	ErrOwnerNotMember     = errors.New("the owner of this vessel has no account here")
+	ErrOwnerBlocked       = errors.New("the owner of this vessel is blocked in this town")
 	ErrVesselRemovedOwner = errors.New("the owner removed this vessel")
 	ErrEmailUnavailable   = errors.New("email is not available for vessel messages")
 )
@@ -306,8 +306,8 @@ func (s *Service) SendFromStaffWithDrafts(ctx context.Context, tid uuid.UUID, ac
 		if emailChoice != nil && *emailChoice && !available {
 			return ErrEmailUnavailable
 		}
-		if v.OwnerMemberID == nil {
-			return ErrOwnerNotMember
+		if e := ensureOwnerRecordTx(ctx, q, tid, &v); e != nil {
+			return e
 		}
 		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, identityID, v, true, actor, draftIDs)
 		if e != nil {
@@ -402,7 +402,7 @@ func (s *Service) SendFromStaffWithDrafts(ctx context.Context, tid uuid.UUID, ac
 
 // ReplyFromOwner is the owner's message about their vessel at this municipality. The vessel
 // must be the caller's and not removed, used here (else ErrNotFound) and the owner a member
-// here (else ErrOwnerNotMember). Photos must be the owner's own photos of this vessel. One
+// here (else it is created). Photos must be the owner's own photos of this vessel. One
 // tenant tx; after the commit, the active admins are emailed (best-effort).
 func (s *Service) ReplyFromOwner(ctx context.Context, tid, identityID, vesselID uuid.UUID, body string, photoIDs []uuid.UUID) (VesselMessage, error) {
 	return s.ReplyFromOwnerWithDrafts(ctx, tid, identityID, vesselID, body, photoIDs, nil)
@@ -425,11 +425,11 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		if e != nil {
 			return e
 		}
-		if v.OwnerMemberID == nil {
-			return ErrOwnerNotMember
-		}
 		if v.RemovedAt != nil {
 			return ErrVesselRemovedOwner
+		}
+		if e := ensureOwnerRecordTx(ctx, q, tid, &v); e != nil {
+			return e
 		}
 		promoted, e := s.promotePhotoDraftsTx(ctx, q, tid, identityID, v, false, Actor{}, draftIDs)
 		if e != nil {
@@ -488,12 +488,19 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 
 // systemPhotosShared writes the system entry "The harbormaster shared N photos" when a
 // harbormaster photo becomes visible to the owner (added shared, or shared later). It runs in
-// the photo action's tenant tx. Skipped when the owner has no membership here or the vessel
-// is removed. Returns the owner email to send after the commit (nil when skipped). It writes
+// the photo action's tenant tx. It creates the town record of the owner when there is none.
+// Skipped when the owner's record is blocked or the vessel is removed. Returns the owner email to send after the commit (nil when skipped). It writes
 // no feed row: the photo row covers it.
 func (s *Service) systemPhotosShared(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, v TenantVessel, photoIDs []uuid.UUID) (*pendingEmail, error) {
-	if v.OwnerMemberID == nil || v.RemovedAt != nil || len(photoIDs) == 0 {
+	if v.RemovedAt != nil || len(photoIDs) == 0 {
 		return nil, nil
+	}
+	// The owner has no record in this town yet: the share creates it, like a message does.
+	// A blocked or unknown owner gets no entry and no email, and the share itself stays valid.
+	if err := ensureOwnerRecordTx(ctx, q, tid, &v); errors.Is(err, ErrOwnerBlocked) || errors.Is(err, ErrOwnerUnknown) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
 	}
 	memberID, name, err := feed.MemberAndName(ctx, q, actor.UserID, feed.CtxName(ctx, feed.Or(actor.Email, "Staff")))
 	if err != nil {
@@ -834,4 +841,22 @@ func (s *Service) MarkRead(ctx context.Context, tid uuid.UUID, viewer ChatViewer
 		}
 		return q.MarkVesselThreadRead(ctx, gen.MarkVesselThreadReadParams{TenantID: tid, UserID: *member, ThreadID: th.ID})
 	})
+}
+
+// ensureOwnerRecordTx makes sure the owner has an internal record in this town. A vessel
+// is used in a town without the owner acting there, so the first message about it creates
+// the record, in the same transaction. A blocked record refuses the message.
+func ensureOwnerRecordTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, v *TenantVessel) error {
+	if v.IdentityID == nil {
+		return ErrOwnerUnknown
+	}
+	id, _, err := auth.EnsureTownRecordTx(ctx, q, tid, *v.IdentityID)
+	if errors.Is(err, auth.ErrRecordDeactivated) {
+		return ErrOwnerBlocked
+	}
+	if err != nil {
+		return err
+	}
+	v.OwnerMemberID = &id
+	return nil
 }

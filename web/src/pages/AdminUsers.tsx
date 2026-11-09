@@ -114,7 +114,7 @@ export default function AdminUsers() {
           if (status === 409) {
             // Email-exists is field-specific → an inline email error reads clearer
             // than a top-of-page flash.
-            fe.setFieldError("email", "That email already has an account in this municipality.");
+            fe.setFieldError("email", "That person already has admin access here.");
             const el = document.getElementById("au-email");
             el?.scrollIntoView({ block: "center" });
             el?.focus();

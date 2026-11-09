@@ -75,9 +75,6 @@ func (s *Service) draftTarget(ctx context.Context, q *gen.Queries, identityID, v
 	if v.RemovedAt != nil {
 		return v, ErrVesselRemovedOwner
 	}
-	if v.OwnerMemberID == nil {
-		return v, ErrOwnerNotMember
-	}
 	return v, nil
 }
 

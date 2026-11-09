@@ -100,7 +100,7 @@ describe("AdminUsers", () => {
     await user.click(screen.getByRole("button", { name: /add admin/i }));
 
     expect(
-      await screen.findByText("That email already has an account in this municipality."),
+      await screen.findByText("That person already has admin access here."),
     ).toBeInTheDocument();
   });
 

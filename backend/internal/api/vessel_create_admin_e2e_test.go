@@ -337,7 +337,7 @@ func TestAdminUnknownOwnerVesselE2E(t *testing.T) {
 		}
 		r.Body.Close()
 	}
-	// The existing messaging service refuses staff sends when there is no owner membership.
+	// The existing messaging service refuses staff sends when the owner is unknown.
 	r = admin.post(base+"/"+v.ID.String()+"/messages", obj("body", "Hello"))
 	if r.StatusCode != 409 {
 		raw, _ := io.ReadAll(r.Body)

@@ -16,7 +16,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
-// invoiceHolder is who acts for an invoice on the holder payment routes: the signed-in member,
+// invoiceHolder is who acts for an invoice on the holder payment routes: the signed-in customer,
 // or a purchase token's holder for the token's ONE invoice (a guest who bought online). For a
 // token on another invoice, forOther is true and the handler answers 404, the no-leak rule.
 func invoiceHolder(ctx context.Context, invoiceID uuid.UUID) (holder uuid.UUID, email string, ok, forOther bool) {

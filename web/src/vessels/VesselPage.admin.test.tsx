@@ -79,7 +79,7 @@ describe("VesselPage — admin", () => {
     expect(screen.getByRole("img", { name: "No photo of Sea Breeze" })).toBeInTheDocument();
   });
 
-  it("names the owner without a link when they are not a member here", async () => {
+  it("names the owner without a link when they have no record here", async () => {
     mountHandlers({ ...adminVessel, ownerMemberId: null });
     renderPage();
     await screen.findByRole("heading", { name: "Sea Breeze" });

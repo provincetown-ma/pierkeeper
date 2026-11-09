@@ -444,7 +444,7 @@ func TestVesselConversationsE2E(t *testing.T) {
 		t.Fatalf("gloucester owner inbox: %+v", inbox)
 	}
 
-	// 9. A vessel whose owner has no account here → 409, and the thread says why.
+	// 9. A vessel whose owner has no record here: a staff send creates it; a blocked record → 409.
 	const strangerEmail = "stranger@glou.test"
 	stranger := e.client(t, glou)
 	stranger.ensureCSRF()
@@ -460,14 +460,20 @@ func TestVesselConversationsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	link(e.tenantID.String(), e.ownerID.String(), mooringType, strangerBoat)
-	msg, _ := postRefusal(t, admin, "/api/v1/admin/vessels/"+strangerBoat+"/messages", obj("body", "Hello"), 409)
-	if msg != "The owner of this vessel has no account here." {
-		t.Fatalf("non-member: %q", msg)
-	}
 	th = convThreadJSON{}
 	decode(t, admin.get("/api/v1/admin/vessels/"+strangerBoat+"/messages"), &th)
-	if th.CanSend || th.CannotSendReason == nil || *th.CannotSendReason != msg {
-		t.Fatalf("non-member thread: %+v", th)
+	if !th.CanSend {
+		t.Fatalf("owner without a record can be written to: %+v", th)
+	}
+	if r := admin.post("/api/v1/admin/vessels/"+strangerBoat+"/messages", obj("body", "Hello")); r.StatusCode >= 300 {
+		t.Fatalf("staff send creates the record: %d", r.StatusCode)
+	}
+	if _, err := e.superPool.Exec(ctx, `UPDATE users SET status='deactivated' WHERE email=$1 AND tenant_id=$2`, strangerEmail, e.tenantID); err != nil {
+		t.Fatal(err)
+	}
+	msg, _ := postRefusal(t, admin, "/api/v1/admin/vessels/"+strangerBoat+"/messages", obj("body", "Hello again"), 409)
+	if msg != "The owner of this vessel is blocked in this town." || strings.Contains(strings.ToLower(msg), "member") {
+		t.Fatalf("blocked owner: %q", msg)
 	}
 
 	// 10. The owner removes the vessel: 404 for the owner, 409 for the admin, kept for staff.

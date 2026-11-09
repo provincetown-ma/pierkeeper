@@ -18,8 +18,8 @@ import (
 // owner, /admin/vessels/… for the harbormaster).
 
 const (
-	msgOwnerNotMember = "The owner of this vessel has no account here."
-	msgVesselRemoved  = "The owner removed this vessel."
+	msgOwnerBlocked  = "The owner of this vessel is blocked in this town."
+	msgVesselRemoved = "The owner removed this vessel."
 )
 
 // chatRefusal maps a chat-service error to a status + message + field (convention #9).
@@ -40,8 +40,10 @@ func chatRefusal(err error) (status int, msg, field string, ok bool) {
 		return 400, "One of the photos cannot be sent with this message. Use photos of this vessel that you added.", "photoIds", true
 	case errors.Is(err, vessels.ErrTooManyMsgPhotos):
 		return 400, "Send at most 10 photos in one message.", "photoIds", true
-	case errors.Is(err, vessels.ErrOwnerNotMember):
-		return 409, msgOwnerNotMember, "", true
+	case errors.Is(err, vessels.ErrOwnerBlocked):
+		return 409, msgOwnerBlocked, "", true
+	case errors.Is(err, vessels.ErrOwnerUnknown):
+		return 409, "This vessel has no known owner, so there is no one to write to.", "", true
 	case errors.Is(err, vessels.ErrVesselRemovedOwner):
 		return 409, msgVesselRemoved, "", true
 	case errors.Is(err, vessels.ErrNotOwner):
@@ -75,8 +77,6 @@ func vesselThreadToAPI(t vessels.VesselThread) VesselThread {
 	switch {
 	case t.RemovedAt != nil:
 		out.CanSend, out.CannotSendReason = false, new(msgVesselRemoved)
-	case t.OwnerMemberID == nil:
-		out.CanSend, out.CannotSendReason = false, new(msgOwnerNotMember)
 	}
 	return out
 }
