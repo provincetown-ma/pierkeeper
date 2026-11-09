@@ -139,9 +139,10 @@ func TestRegisterDuplicateSameTenantRejected(t *testing.T) {
 	if !errors.Is(err, auth.ErrEmailTaken) {
 		t.Fatalf("expected ErrEmailTaken, got %v", err)
 	}
-	// The SAME global identity may hold a membership at a DIFFERENT tenant (the unified model).
-	if _, err := f.svc.Register(ctx, f.tenantB, "http://harbor.app/glou", "dup@x.test", "passwordpassword", ""); err != nil {
-		t.Fatalf("same identity at another tenant should work: %v", err)
+	// A sign-up in ANOTHER town with the same email is refused too. Sign-up never reuses an
+	// existing account: the caller did not prove they own it (the account takeover fix).
+	if _, err := f.svc.Register(ctx, f.tenantB, "http://harbor.app/glou", "dup@x.test", "otherpassword1", ""); !errors.Is(err, auth.ErrEmailTaken) {
+		t.Fatalf("a sign-up in another town with an existing email must be refused, got %v", err)
 	}
 }
 

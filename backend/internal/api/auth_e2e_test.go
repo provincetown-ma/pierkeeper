@@ -309,6 +309,19 @@ func TestAuthLoginLimitsAcrossHosts(t *testing.T) {
 // written: it would tell that town's staff that the email has an account somewhere else. At
 // the root (no town in the path), the lock goes to each town where the person is a member, and
 // the compliance monitoring counts it.
+// addTownRecord gives an existing account a record in a second town, the way a first application
+// or purchase there does. Sign-up cannot do it: it never reuses an existing account.
+func addTownRecord(t *testing.T, pool *pgxpool.Pool, email, slug string) {
+	t.Helper()
+	tag, err := pool.Exec(context.Background(),
+		`INSERT INTO users (tenant_id, identity_id, email, role)
+		 SELECT t.id, i.id, i.email, 'user' FROM tenants t, identities i WHERE t.slug = $2 AND i.email = $1`,
+		email, slug)
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("add a record for %s in %s: %v (%d rows)", email, slug, err, tag.RowsAffected())
+	}
+}
+
 func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	e := setupAPI(t)
 	ctx := context.Background()
@@ -389,7 +402,7 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 	// At the root, the lock goes to each town where the person is a member.
 	before, beforeTotal := monthLocks()
 	register("ptown", "root-lock@example.test")
-	register("glou", "root-lock@example.test")
+	addTownRecord(t, pool, "root-lock@example.test", "glou")
 	lockAt("", "root-lock@example.test")
 	if got := lockRows(); len(got) != 2 || got["ptown"] != 2 || got["glou"] != 1 {
 		t.Fatalf("lock rows after a lock at the root: %v, want ptown 2 and glou 1", got)
@@ -424,15 +437,16 @@ func TestRootSignInRecordedInEachMemberTown(t *testing.T) {
 	}
 	defer pool.Close()
 	const email = "two-towns@example.test"
-	for _, host := range []string{"ptown", "glou"} {
-		c := e.client(t, host)
+	{
+		c := e.client(t, "ptown")
 		c.ensureCSRF()
 		r := c.post("/api/v1/auth/register", obj("email", email, "password", "validpassword12"))
 		r.Body.Close()
 		if r.StatusCode != 200 {
-			t.Fatalf("register at %s: %d", host, r.StatusCode)
+			t.Fatalf("register at ptown: %d", r.StatusCode)
 		}
 	}
+	addTownRecord(t, pool, email, "glou")
 	before := feedRowsBySlug(t, pool, "person.signed_in")
 
 	c := e.client(t, "")

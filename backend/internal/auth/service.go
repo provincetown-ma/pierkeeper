@@ -136,10 +136,11 @@ func (s *Service) LoginIdentity(ctx context.Context, email, password string) (uu
 	return identityID, nil
 }
 
-// Register creates a tenant `user` membership with a password and emails a verification link.
-// The credential lives on the global identity: a brand-new email mints an identity (with the
-// password) + a verification token; an existing identity keeps its credential untouched and
-// just gains a membership. ErrEmailTaken if a membership already exists at this tenant.
+// Register creates a new account (a global identity with the password) and its record in this
+// town, and emails a verification link. ErrEmailTaken when the email already has an account, in
+// any town and with or without a password. Sign-up never reuses an existing account: the caller
+// has not proved that they own it, and the handler starts a session for the result. The owner
+// signs in instead; a guest account with no password is claimed through the emailed link.
 func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, base, email, password, displayName string) (*Identity, error) {
 	email = strings.ToLower(email)
 	hash, err := Hash(password)
@@ -152,6 +153,9 @@ func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, base, email,
 		identityID, created, e := ensureIdentityID(ctx, q, email, displayName, &hash)
 		if e != nil {
 			return e
+		}
+		if !created {
+			return ErrEmailTaken // never sign in as an account that this request did not create
 		}
 		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID}); e == nil {
 			return ErrEmailTaken
