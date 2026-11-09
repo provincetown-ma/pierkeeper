@@ -322,6 +322,9 @@ async function drop(composer: HTMLElement, files: File[]) {
     fireEvent.drop(within(composer).getByRole("region", { name: "Drop photos here" }), { dataTransfer: { types: ["Files"], files } });
   });
 }
+// The queue starts an upload in an effect after a state change, and the next one in a promise
+// callback. A check right after the action can run before them, so wait for the positive signal.
+const uploadsStarted = (upload: { calls: unknown[] }, n: number) => waitFor(() => expect(upload.calls).toHaveLength(n));
 function controlledUploads() {
   const calls: { id: string; file: File; options: draftTransport.DraftUploadOptions; resolve: (value: draftTransport.DraftUploadResult) => void }[] = [];
   vi.spyOn(draftTransport, "uploadPhotoDraft").mockImplementation((_mode, _vessel, id, file, options) => new Promise((resolve) => { calls.push({ id, file, options, resolve }); }));
@@ -335,21 +338,24 @@ it("immediately previews eight photos, uploads two at a time and shows real or i
   ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
   await drop(composer, Array.from({ length: 8 }, (_, i) => image(`boat${i}.jpg`)));
-  expect(within(composer).getAllByRole("img")).toHaveLength(8);
-  expect(upload.calls).toHaveLength(2);
+  await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(8));
+  await uploadsStarted(upload, 2);
   expect(within(composer).getByRole("button", { name: "Send reply" })).toBeDisabled();
   expect(within(composer).getByRole("button", { name: "Choose photos" })).toBeEnabled();
   act(() => upload.calls[0].options.onProgress({ loaded: 25, total: 100 }));
-  expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat0.jpg" })).toHaveAttribute("aria-valuenow", "25");
+  await waitFor(() => expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat0.jpg" })).toHaveAttribute("aria-valuenow", "25"));
   expect(within(composer).getByRole("progressbar", { name: "Upload progress for boat1.jpg" })).not.toHaveAttribute("aria-valuenow");
   act(() => upload.calls[0].options.onProcessing());
-  expect(within(composer).getByRole("status", { name: "Upload status for boat0.jpg" })).toHaveTextContent("Processing photo");
+  await waitFor(() => expect(within(composer).getByRole("status", { name: "Upload status for boat0.jpg" })).toHaveTextContent("Processing photo"));
   await upload.complete(0);
-  expect(upload.calls).toHaveLength(3);
-  for (let i = 1; i < 8; i++) await upload.complete(i);
-  expect(within(composer).getAllByText("Ready to send")).toHaveLength(8);
+  await uploadsStarted(upload, 3);
+  for (let i = 1; i < 8; i++) {
+    await waitFor(() => expect(upload.calls.length).toBeGreaterThan(i)); // the queue starts upload i
+    await upload.complete(i);
+  }
+  await waitFor(() => expect(within(composer).getAllByText("Ready to send")).toHaveLength(8));
   expect(within(composer).getByText("Photos are ready. Send the message to share them.")).toBeInTheDocument();
-  expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled();
+  await waitFor(() => expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled());
 });
 
 it("retains thumbnails and message text through upload and send retries, reusing successful drafts", async () => {
@@ -363,16 +369,18 @@ it("retains thumbnails and message text through upload and send retries, reusing
   const composer = await screen.findByRole("group", { name: "Write to the owner" });
   await user.type(within(composer).getByLabelText("Message"), "My draft");
   await drop(composer, [image("a.jpg"), image("b.jpg")]);
+  await uploadsStarted(upload, 2);
   await upload.complete(0);
   await act(async () => upload.calls[1].resolve({ ok: false, status: 503, message: "Retry this photo." }));
-  expect(within(composer).getByRole("alert")).toHaveTextContent("Retry this photo.");
-  await user.click(within(composer).getByRole("button", { name: "Retry upload b.jpg" }));
+  expect(await within(composer).findByRole("alert")).toHaveTextContent("Retry this photo.");
+  await user.click(await within(composer).findByRole("button", { name: "Retry upload b.jpg" }));
+  await uploadsStarted(upload, 3);
   expect(upload.calls[2].id).toBe(upload.calls[1].id);
   expect(upload.calls[2].options.retry).toBe(true);
   await upload.complete(2);
   await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
   expect(await within(composer).findByRole("alert")).toHaveTextContent("Retry this message.");
-  expect(within(composer).getByLabelText("Message")).toHaveValue("My draft");
+  await waitFor(() => expect(within(composer).getByLabelText("Message")).toHaveValue("My draft"));
   expect(within(composer).getAllByRole("img")).toHaveLength(2);
   await user.click(within(composer).getByRole("button", { name: "Send to Jane Doe" }));
   await waitFor(() => expect(within(composer).getByLabelText("Message")).toHaveValue(""));
@@ -387,18 +395,20 @@ it("cancels and retries with a fresh reservation and ignores stale completion af
   const { user, unmount } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
   await drop(composer, [image("cancel.jpg"), image("remove.jpg")]);
-  await user.click(within(composer).getByRole("button", { name: "Cancel upload cancel.jpg" }));
-  expect(upload.calls[0].options.signal.aborted).toBe(true);
+  await uploadsStarted(upload, 2);
+  await user.click(await within(composer).findByRole("button", { name: "Cancel upload cancel.jpg" }));
+  await waitFor(() => expect(upload.calls[0].options.signal.aborted).toBe(true));
   await act(async () => upload.calls[0].resolve({ ok: false, status: 0, message: "Cancelled", aborted: true }));
-  await user.click(within(composer).getByRole("button", { name: "Retry upload cancel.jpg" }));
+  await user.click(await within(composer).findByRole("button", { name: "Retry upload cancel.jpg" }));
+  await uploadsStarted(upload, 3);
   expect(upload.calls[2].id).not.toBe(upload.calls[0].id);
   await user.click(within(composer).getByRole("button", { name: "Remove photo 2" }));
-  expect(upload.calls[1].options.signal.aborted).toBe(true);
+  await waitFor(() => expect(upload.calls[1].options.signal.aborted).toBe(true));
   await upload.complete(1);
-  expect(within(composer).queryByText("remove.jpg")).toBeNull();
+  await waitFor(() => expect(within(composer).queryByText("remove.jpg")).toBeNull());
   await waitFor(() => expect(discarded).toContain(upload.calls[1].id));
   unmount();
-  expect(upload.calls[2].options.signal.aborted).toBe(true);
+  await waitFor(() => expect(upload.calls[2].options.signal.aborted).toBe(true));
   expect(revoke).toHaveBeenCalledTimes(2);
   await upload.complete(2);
   await waitFor(() => expect(discarded).toContain(upload.calls[2].id));
@@ -411,14 +421,15 @@ it("preserves message drafts and selections after invalid or too many dropped fi
   const composer = await screen.findByRole("group", { name: "Reply" });
   await user.type(within(composer).getByLabelText("Message"), "My reply draft");
   await drop(composer, [image("keep.jpg")]);
+  await waitFor(() => expect(within(composer).getAllByRole("img")).toHaveLength(1));
   await drop(composer, [new File(["pdf"], "bad.pdf", { type: "application/pdf" })]);
-  expect(within(composer).getByRole("alert")).toHaveTextContent("bad.pdf: use a JPEG, PNG or WebP photo.");
+  await waitFor(() => expect(within(composer).getByRole("alert")).toHaveTextContent("bad.pdf: use a JPEG, PNG or WebP photo."));
   await drop(composer, Array.from({ length: 10 }, (_, i) => image(`${i}.jpg`)));
-  expect(within(composer).getByRole("alert")).toHaveTextContent("Attach at most 10 photos to one message.");
+  await waitFor(() => expect(within(composer).getByRole("alert")).toHaveTextContent("Attach at most 10 photos to one message."));
   expect(within(composer).getAllByRole("img")).toHaveLength(1);
   expect(within(composer).getByLabelText("Message")).toHaveValue("My reply draft");
   await user.click(within(composer).getByRole("button", { name: "Remove photo 1" }));
-  expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull();
+  await waitFor(() => expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull());
 });
 
 it("blocks attachment changes while explicitly sending and preserves the standalone modal draft", async () => {
@@ -430,23 +441,26 @@ it("blocks attachment changes while explicitly sending and preserves the standal
   const { user } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
   await drop(composer, [image("message.jpg")]);
+  await uploadsStarted(upload, 1);
   await upload.complete(0);
+  await waitFor(() => expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled());
   await user.click(within(composer).getByRole("button", { name: "Send reply" }));
   // The send reads the CSRF token, then posts. Under the load of the whole suite that can take
   // more than the default second, so this wait allows more.
-  await waitFor(() => expect(sent).toHaveLength(1), { timeout: 5000 });
-  expect(within(composer).getByRole("button", { name: "Remove photo 1" })).toBeDisabled();
+  await waitFor(() => expect(sent).toHaveLength(1));
+  await waitFor(() => expect(within(composer).getByRole("button", { name: "Remove photo 1" })).toBeDisabled());
   expect(within(composer).getByRole("button", { name: "Choose photos" })).toBeDisabled();
   await drop(composer, [image("blocked.jpg")]);
   expect(within(composer).queryByText("blocked.jpg")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Add photos" }));
-  const dialog = screen.getByRole("dialog", { name: "Add photos" });
+  const dialog = await screen.findByRole("dialog", { name: "Add photos" });
   await user.type(within(dialog).getByLabelText("Caption (optional)"), "Keep this modal draft");
   await drop(dialog, [image("standalone.jpg")]);
+  await waitFor(() => expect(within(dialog).getByText("standalone.jpg")).toBeInTheDocument());
   finish();
   await waitFor(() => expect(within(composer).queryByRole("list", { name: "Photos to send" })).toBeNull());
   expect(screen.getByRole("dialog", { name: "Add photos" })).toBe(dialog);
-  expect(within(dialog).getByLabelText("Caption (optional)")).toHaveValue("Keep this modal draft");
+  await waitFor(() => expect(within(dialog).getByLabelText("Caption (optional)")).toHaveValue("Keep this modal draft"));
   expect(within(dialog).getByText("standalone.jpg")).toBeInTheDocument();
   expect(upload.calls).toHaveLength(1);
 });
@@ -457,18 +471,18 @@ it("retries expired drafts with a new identity and cancels queued files without 
   const { user } = ownerPage();
   const composer = await screen.findByRole("group", { name: "Reply" });
   await drop(composer, [image("expired.jpg"), image("active.jpg"), image("queued.jpg")]);
-  await user.click(within(composer).getByRole("button", { name: "Cancel upload queued.jpg" }));
-  expect(upload.calls).toHaveLength(2);
+  await uploadsStarted(upload, 2);
+  await user.click(await within(composer).findByRole("button", { name: "Cancel upload queued.jpg" }));
   await act(async () => upload.calls[0].resolve({ ok: false, status: 410, expired: true, message: "Expired upload" }));
-  await user.click(within(composer).getByRole("button", { name: "Retry upload expired.jpg" }));
+  await user.click(await within(composer).findByRole("button", { name: "Retry upload expired.jpg" }));
   // The retry starts the upload after the click's state update, so wait for it.
-  await waitFor(() => expect(upload.calls).toHaveLength(3));
+  await uploadsStarted(upload, 3);
   expect(upload.calls[2].id).not.toBe(upload.calls[0].id);
   expect(upload.calls[2].options.retry).toBe(false);
   await upload.complete(1);
   await upload.complete(2);
   expect(within(composer).getByRole("button", { name: "Send reply" })).toBeDisabled();
-  expect(within(composer).getByText("Retry failed or cancelled photos, or remove them before sending.")).toBeInTheDocument();
+  expect(await within(composer).findByText("Retry failed or cancelled photos, or remove them before sending.")).toBeInTheDocument();
   await user.click(within(composer).getByRole("button", { name: "Remove photo 3" }));
-  expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled();
+  await waitFor(() => expect(within(composer).getByRole("button", { name: "Send reply" })).toBeEnabled());
 });

@@ -63,9 +63,11 @@ export function usePhotoDraftUploads(mode: VesselMode, vesselId: string, enabled
     locked.current = false;
     protectedIds.current.clear();
     sendTicket.current = null;
-    update([]);
+    // No reset of the list here. A photo can be added before this effect first runs (a drop right
+    // after the composer appears), and a reset would remove it. The cleanup below empties the list.
     return () => {
       alive.current = false;
+      setItems([]); // a new vessel or mode starts with an empty list
       const previous = current.current;
       current.current = [];
       for (const ticket of active.current.values()) ticket.controller.abort();
