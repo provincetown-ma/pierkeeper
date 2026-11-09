@@ -226,9 +226,9 @@ Built on 2026-11-06 (issue #263): `web/src/auth/landing.ts` (`landingFor`) and `
 `ChooseMunicipality` no longer forwards. Built on 2026-11-06: migration 0110, `hasActivity`,
 and `Region` frames those towns.
 
-`GET /auth/memberships` gains, per membership, `hasActivity` (a permit or an application
-there). A migration replaces the SECURITY DEFINER function `identity_memberships()` to return
-it. It reads `permits` and `permit_applications`, whose row-level security is forced; it works
+`GET /auth/memberships` gains, per membership, `hasActivity` (a permit, an application, a purchase, an invoice or a charge
+there; migration 0111 added the last three). A migration replaces the SECURITY DEFINER function `identity_memberships()` to return
+it. It reads `permits`, `permit_applications`, `sales`, `invoices` and `charges`, whose row-level security is forced; it works
 because the function's owner (the migration superuser) bypasses row-level security, and it
 stays safe because it returns only the passed identity's rows. A test with two towns proves
 that. The web frames the map on the union of those towns' boundaries from `/api/v1/towns`.

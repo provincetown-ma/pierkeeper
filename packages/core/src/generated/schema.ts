@@ -3804,7 +3804,7 @@ export interface components {
             name: string;
             /** @description admin | user */
             role: string;
-            /** @description the identity holds a permit or an application (any status) in this municipality; the root map frames these towns */
+            /** @description the identity holds a permit, an application, a purchase, an invoice or a charge in this municipality; the root map frames these towns */
             hasActivity: boolean;
         };
         MembershipList: {

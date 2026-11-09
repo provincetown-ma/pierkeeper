@@ -4864,7 +4864,7 @@ type MemberRole struct {
 
 // Membership defines model for Membership.
 type Membership struct {
-	// HasActivity the identity holds a permit or an application (any status) in this municipality; the root map frames these towns
+	// HasActivity the identity holds a permit, an application, a purchase, an invoice or a charge in this municipality; the root map frames these towns
 	HasActivity bool   `json:"hasActivity"`
 	Name        string `json:"name"`
 

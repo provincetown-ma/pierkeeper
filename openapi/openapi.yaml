@@ -3298,7 +3298,7 @@ components:
         slug: { type: string }
         name: { type: string }
         role: { type: string, description: "admin | user" }
-        hasActivity: { type: boolean, description: "the identity holds a permit or an application (any status) in this municipality; the root map frames these towns" }
+        hasActivity: { type: boolean, description: "the identity holds a permit, an application, a purchase, an invoice or a charge in this municipality; the root map frames these towns" }
     MembershipList:
       type: object
       required: [identity, municipalities, isPlatformAdmin]

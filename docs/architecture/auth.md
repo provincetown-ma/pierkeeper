@@ -57,8 +57,8 @@ Key mechanics (`backend/internal/auth`):
   directory for the empty state). The chooser shows a link to `/<slug>` for each town. Each one is a `ContextLink`
   (`web/src/tenant/ContextLink.tsx`): a plain click moves with `switchContext` and does not load
   the page. A Ctrl, Cmd, Shift or middle click keeps the browser's action (a new tab).
-  `hasActivity` is true when the person holds a permit or an application (of any status) in
-  that municipality. The root map frames these towns.
+  `hasActivity` is true when the person holds a permit, an application (of any status), a
+  purchase, an invoice or a charge in that municipality. The root map frames these towns.
   The chooser is at `/towns` and never forwards. It lists the towns where the person has an admin
   grant (labelled "Admin") or an activity (no label). The web filters the list; the API still returns
   every town record. A super admin also sees the "Platform console" row. A link "See all towns on the map" goes to `/`.
@@ -76,7 +76,8 @@ Key mechanics (`backend/internal/auth`):
   The cross-host handoff (`POST /auth/handoff`, `GET /auth/accept`) was removed on 2026-11-05.
   The cross-tenant membership read goes through the **SECURITY DEFINER `identity_memberships()`**
   function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
-  Migration 0110 added the `has_activity` column. It reads `permits` and `permit_applications`
+  Migration 0110 added the `has_activity` column. Migration 0111 made a purchase, an invoice and
+  a charge count too. It reads `permits`, `permit_applications`, `sales`, `invoices` and `charges`
   for the passed identity only.
 - Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = `Role == admin` in the town of the path; a super user passes only with that grant),
   `RequireStaffOrPlatform` (a town admin or a super user; only `/admin/navigation`, `/admin/roles` and `/admin/users` GET and POST, where the handler decides the town),

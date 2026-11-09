@@ -3,7 +3,7 @@
 extension postgis
 extension postgis_raster
 function email_message_for_provider(text) md5=f022165d37b00097887fab4253c2d17d
-function identity_memberships(uuid) md5=258bd48e6ec60b6bc28e7f748c7c54ad
+function identity_memberships(uuid) md5=9dedbd297069fdd3060a96d4129d5a38
 function payments_channel_from_method() md5=f5f453bbf330c8e3cb7cff6d25ea0f49
 function reject_charge_change_during_checkout() md5=8bf55df4b78840b62f498d83b19d3629
 grant harbor_app activity_feed DELETE,INSERT,SELECT,UPDATE
