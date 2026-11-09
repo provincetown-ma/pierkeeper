@@ -19,6 +19,7 @@ import (
 
 const (
 	msgOwnerBlocked  = "The owner of this vessel is blocked in this town."
+	msgOwnerUnknown  = "This vessel has no known owner, so there is no one to write to."
 	msgVesselRemoved = "The owner removed this vessel."
 )
 
@@ -43,7 +44,7 @@ func chatRefusal(err error) (status int, msg, field string, ok bool) {
 	case errors.Is(err, vessels.ErrOwnerBlocked):
 		return 409, msgOwnerBlocked, "", true
 	case errors.Is(err, vessels.ErrOwnerUnknown):
-		return 409, "This vessel has no known owner, so there is no one to write to.", "", true
+		return 409, msgOwnerUnknown, "", true
 	case errors.Is(err, vessels.ErrVesselRemovedOwner):
 		return 409, msgVesselRemoved, "", true
 	case errors.Is(err, vessels.ErrNotOwner):
@@ -77,6 +78,8 @@ func vesselThreadToAPI(t vessels.VesselThread) VesselThread {
 	switch {
 	case t.RemovedAt != nil:
 		out.CanSend, out.CannotSendReason = false, new(msgVesselRemoved)
+	case t.OwnerUnknown:
+		out.CanSend, out.CannotSendReason = false, new(msgOwnerUnknown)
 	}
 	return out
 }

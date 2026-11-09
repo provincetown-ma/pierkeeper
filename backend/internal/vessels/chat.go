@@ -157,6 +157,8 @@ type VesselThread struct {
 	ReadAt         *time.Time
 	Messages       []VesselMessage
 	EmailAvailable bool
+	// OwnerUnknown: the vessel has no known owner account, so no one can receive a message.
+	OwnerUnknown bool
 
 	// linkedPhotos holds every photo linked to a message of the thread, visible or not: the
 	// timeline leaves them out of its loose photo groups.
@@ -739,6 +741,7 @@ func (s *Service) threadTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, v
 		OwnerName: strOr(tv.OwnerName, tv.OwnerEmail), OwnerEmail: tv.OwnerEmail, RemovedAt: tv.RemovedAt,
 		Messages:       []VesselMessage{},
 		EmailAvailable: s.chatNotify != nil && tv.OwnerEmail != "",
+		OwnerUnknown:   tv.IdentityID == nil,
 	}
 	th, err := q.GetVesselThreadByVessel(ctx, tv.ID)
 	if errors.Is(err, pgx.ErrNoRows) {
