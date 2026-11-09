@@ -58,6 +58,7 @@ func TestInboxE2E(t *testing.T) {
 	}
 	decode(t, r, &boat)
 	var janeMember, appID, mooringType string
+	e.giveRecord(t, janeEmail)
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND tenant_id=$2`, janeEmail, e.tenantID).Scan(&janeMember); err != nil {
 		t.Fatal(err)
 	}

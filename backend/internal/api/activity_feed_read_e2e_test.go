@@ -61,6 +61,7 @@ func TestActivityFeedReadE2E(t *testing.T) {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
 	var res uuid.UUID
+	e.giveRecord(t, "feed-res@x.test")
 	if err := e.superPool.QueryRow(ctx, `SELECT id FROM users WHERE email='feed-res@x.test'`).Scan(&res); err != nil {
 		t.Fatalf("resident id: %v", err)
 	}

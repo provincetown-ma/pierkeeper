@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/alexedwards/argon2id"
-	"github.com/google/uuid"
 )
 
 func TestHashRejectsShortPasswords(t *testing.T) {
@@ -43,7 +42,7 @@ func TestVerifyAllowsExistingShortPassword(t *testing.T) {
 func TestWeakPasswordDoesNotAccessStorage(t *testing.T) {
 	// A nil store proves neither flow creates an account or consumes a reset token.
 	svc := NewService(nil, nil, nil, nil)
-	if _, err := svc.Register(context.Background(), uuid.New(), "town.example", "person@example.com", "short", "Person"); !errors.Is(err, ErrWeakPassword) {
+	if _, err := svc.Register(context.Background(), nil, "town.example", "person@example.com", "short", "Person"); !errors.Is(err, ErrWeakPassword) {
 		t.Fatalf("register: %v", err)
 	}
 	if _, _, err := svc.SetPasswordFor(context.Background(), "unconsumed-token", "short"); !errors.Is(err, ErrWeakPassword) {

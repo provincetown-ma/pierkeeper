@@ -116,6 +116,7 @@ func TestApplicationMessagesE2E(t *testing.T) {
 		if r := other.post("/api/v1/auth/register", obj("email", "other@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
 			t.Fatalf("register other: %d", r.StatusCode)
 		}
+		e.giveRecord(t, "other@ptown.test")
 		if r := other.get("/api/v1/applications/" + app.Id + "/messages"); r.StatusCode != 403 {
 			t.Fatalf("non-owner read thread: want 403, got %d", r.StatusCode)
 			r.Body.Close()

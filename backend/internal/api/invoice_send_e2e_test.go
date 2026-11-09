@@ -25,6 +25,7 @@ func TestInvoiceSendE2E(t *testing.T) {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
 	var holderID string
+	e.giveRecord(t, "send-holder@x.test")
 	if err := e.superPool.QueryRow(t.Context(), `SELECT id::text FROM users WHERE email='send-holder@x.test'`).Scan(&holderID); err != nil {
 		t.Fatalf("holder id: %v", err)
 	}

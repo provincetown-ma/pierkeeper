@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 type convMsgJSON struct {
@@ -122,6 +124,7 @@ func TestVesselConversationsE2E(t *testing.T) {
 	boat := newVessel(owner, "Sea Breeze")
 	other := newVessel(owner, "Dinghy")
 	var ownerMember string
+	e.giveRecord(t, ownerEmail)
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND tenant_id=$2`, ownerEmail, e.tenantID).Scan(&ownerMember); err != nil {
 		t.Fatal(err)
 	}
@@ -449,6 +452,7 @@ func TestVesselConversationsE2E(t *testing.T) {
 		t.Fatalf("register stranger: %d", r.StatusCode)
 	}
 	// Gloucester has no seeded vessel types here: the vessel is made with ptown's type.
+	giveRecord(t, e.superPool, uuid.MustParse(gtid), strangerEmail)
 	var strangerBoat string
 	if err := e.superPool.QueryRow(ctx, `INSERT INTO vessels (identity_id, origin_tenant_id, vessel_type_id, vessel_type_name, vessel_type_slug, name, length_ft)
 		SELECT identity_id, $2, $3, 'Kayak', 'kayak', 'Far Away', 12 FROM users WHERE email=$1 AND tenant_id=$2 RETURNING id::text`,

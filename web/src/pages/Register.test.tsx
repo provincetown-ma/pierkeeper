@@ -6,34 +6,40 @@ import { renderWithProviders, screen, waitFor } from "../test/renderWithProvider
 import { defaultMe, server } from "../test/server";
 import { stubLocation } from "../test/stubLocation";
 
-// The sign-in pages are only at the root. A town's /register sends the visitor to the root
-// with ?next=/<slug>/..., and an account belongs to a town, so the form must post to the API of
-// the town named in next. At the root the server has no town and refuses the request.
+// An account belongs to no town. The form always shows and posts to the root API. With a next
+// the person goes there. Without one the person lands by role, as at sign-in.
 const ROOT = `${window.location.origin}/api/v1`;
-const TOWN = `${window.location.origin}/provincetown/api/v1`;
 
 function mountRegister(route: string) {
   return renderWithProviders(<></>, {
     route,
     routes: [
       { path: "/register", element: <Register /> },
-      { path: "/", element: <div>CHOOSER PAGE</div> },
+      { path: "/", element: <div>HOME PAGE</div> },
     ],
   });
 }
 
+async function fillAndSubmit(name?: string) {
+  if (name) await userEvent.type(await screen.findByLabelText(/name/i), name);
+  await userEvent.type(await screen.findByLabelText(/email/i), "jane@example.test");
+  await userEvent.type(screen.getByLabelText(/password/i), "supersecret12");
+  await userEvent.click(screen.getByRole("button", { name: /create account/i }));
+}
+
 describe("Register at the root", () => {
-  it("creates the account in the town named in next, then goes to that town", async () => {
+  it("shows the form without a town and says nothing about a municipality", async () => {
+    mountRegister("/register");
+    expect(await screen.findByRole("button", { name: /create account/i })).toBeInTheDocument();
+    expect(screen.queryByText(/municipality/i)).not.toBeInTheDocument();
+    expect(document.title).toMatch(/create account/i);
+  });
+
+  it("posts to the root API and goes to next when next is set", async () => {
     const { assign } = stubLocation();
-    const hits: string[] = [];
     let body: unknown = null;
     server.use(
-      http.post(`${ROOT}/auth/register`, () => {
-        hits.push("root");
-        return HttpResponse.json({ message: "Create an account on your municipality's website." }, { status: 400 });
-      }),
-      http.post(`${TOWN}/auth/register`, async ({ request }) => {
-        hits.push("town");
+      http.post(`${ROOT}/auth/register`, async ({ request }) => {
         expect(request.headers.get("X-CSRF-Token")).toBe("test-csrf");
         body = await request.json();
         return HttpResponse.json(defaultMe);
@@ -41,41 +47,35 @@ describe("Register at the root", () => {
     );
     mountRegister("/register?next=%2Fprovincetown%2F");
 
-    await userEvent.type(await screen.findByLabelText(/name/i), "Jane Doe");
-    await userEvent.type(screen.getByLabelText(/email/i), "jane@example.test");
-    await userEvent.type(screen.getByLabelText(/password/i), "supersecret12");
-    await userEvent.click(screen.getByRole("button", { name: /create account/i }));
+    await fillAndSubmit("Jane Doe");
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/"));
-    expect(hits).toEqual(["town"]);
     expect(body).toEqual({ email: "jane@example.test", password: "supersecret12", displayName: "Jane Doe" });
+  });
+
+  it("lands by role when there is no next", async () => {
+    server.use(
+      http.post(`${ROOT}/auth/register`, () => HttpResponse.json(defaultMe)),
+      http.get(`${ROOT}/auth/memberships`, () =>
+        HttpResponse.json({ identity: { displayName: "Jane", email: "jane@example.test" }, municipalities: [], isPlatformAdmin: false })),
+    );
+    mountRegister("/register");
+
+    await fillAndSubmit();
+
+    expect(await screen.findByText("HOME PAGE")).toBeInTheDocument();
   });
 
   it("says that the account exists, and starts no session, when the email has an account", async () => {
     const { assign } = stubLocation();
-    server.use(http.post(`${TOWN}/auth/register`, () => new HttpResponse(null, { status: 409 })));
+    server.use(http.post(`${ROOT}/auth/register`, () => new HttpResponse(null, { status: 409 })));
     mountRegister("/register?next=%2Fprovincetown%2F");
 
-    await userEvent.type(await screen.findByLabelText(/email/i), "owner@example.test");
-    await userEvent.type(screen.getByLabelText(/password/i), "supersecret12");
-    await userEvent.click(screen.getByRole("button", { name: /create account/i }));
+    await fillAndSubmit();
 
     expect(await screen.findByText(/An account with that email already exists\./)).toBeInTheDocument();
     expect(screen.getByText(/Forgot \/ set password/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Sign in instead" })).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
-  });
-
-  it("shows no form without a town, and links to the list of municipalities", async () => {
-    mountRegister("/register");
-
-    const link = await screen.findByRole("link", { name: /choose your municipality/i });
-    expect(link).toHaveAttribute("href", "/");
-    expect(screen.queryByRole("button", { name: /create account/i })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument();
-    expect(document.title).toMatch(/create account/i);
-
-    await userEvent.click(link);
-    expect(await screen.findByText("CHOOSER PAGE")).toBeInTheDocument();
   });
 });

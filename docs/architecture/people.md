@@ -4,6 +4,13 @@
 > the rules for every change and an index of these files. Update this file in the same
 > change as the code it describes (convention #12).
 
+## Who is in a town's list
+
+A person who only signed up has an account (an identity) and no town record. The town People
+list shows town records only, so it does not show that person. The record comes with the first
+application, purchase or invoice in the town (`auth.EnsureTownRecordTx`). Profile values belong
+to the identity and follow the person into every town.
+
 ## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 
 A per-tenant HM-configurable **applicant profile-field schema** (mirrors the vessel-type field

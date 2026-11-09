@@ -87,7 +87,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Self-register a tenant user (in a town only) */
+        /** Create an account with an email and a password, at the root or in a town. Makes no town record. */
         post: operations["register"];
         delete?: never;
         options?: never;
@@ -7147,7 +7147,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description account already exists for this municipality */
+            /** @description the email already has an account; the caller signs in instead and no session starts */
             409: {
                 headers: {
                     [name: string]: unknown;

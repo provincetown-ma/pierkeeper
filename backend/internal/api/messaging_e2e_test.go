@@ -32,6 +32,7 @@ func TestMessagingE2E(t *testing.T) {
 	}
 	memberID := func(email string) string {
 		var id string
+		e.giveRecord(t, email)
 		if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1`, email).Scan(&id); err != nil {
 			t.Fatalf("member %s: %v", email, err)
 		}

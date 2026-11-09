@@ -80,7 +80,7 @@ paths:
   /auth/register:
     post:
       operationId: register
-      summary: Self-register a tenant user (in a town only)
+      summary: Create an account with an email and a password, at the root or in a town. Makes no town record.
       requestBody:
         required: true
         content:
@@ -88,7 +88,7 @@ paths:
             schema: { $ref: "#/components/schemas/RegisterRequest" }
       responses:
         "200": { description: registered, content: { application/json: { schema: { $ref: "#/components/schemas/Me" } } } }
-        "409": { description: account already exists for this municipality }
+        "409": { description: the email already has an account; the caller signs in instead and no session starts }
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /auth/login:
     post:

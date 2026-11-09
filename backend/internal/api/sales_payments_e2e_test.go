@@ -48,6 +48,7 @@ func TestSalesPartPaymentsE2E(t *testing.T) {
 	}
 	completeProfile(t, jane)
 	var janeID string
+	e.giveRecord(t, "jane-parts@x.test")
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email='jane-parts@x.test'`).Scan(&janeID); err != nil {
 		t.Fatal(err)
 	}

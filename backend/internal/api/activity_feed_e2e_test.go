@@ -54,6 +54,7 @@ func strv(p *string) string {
 // notCovered lists the catalog kinds that no activity e2e test writes, with the reason. Keep
 // it short and honest: a new kind needs a test, or a line here that says why not.
 var notCovered = map[string]string{
+	"person.signed_up":     "no code writes it since 2026-11-09: sign-up makes no town record. The kind stays so old rows still render",
 	"system.survey_ingest": "needs the GDAL command-line tools and a GeoTIFF; the ingest worker tests cover the job, not the feed row",
 }
 
@@ -513,9 +514,12 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := bob.post("/api/v1/auth/register", obj("email", "bob@x.test", "password", "bobpassword12", "displayName", "Bob Boater")); r.StatusCode != 200 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
-	bobID := userID("bob@x.test")
-	check("signed up", newest("person.signed_up"), "major", "resident", "Bob Boater", bobID, "Bob Boater", "/admin/users/"+bobID,
-		"Bob Boater created an account")
+	// Sign-up makes an account and no town record, so it writes no town feed row.
+	var signedUp int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE kind = 'person.signed_up'`).Scan(&signedUp); err != nil || signedUp != 0 {
+		t.Fatalf("sign-up wrote %d person.signed_up rows (%v), want 0", signedUp, err)
+	}
+	e.giveRecord(t, "bob@x.test")
 	bobProfile := reqProfile()
 	bobProfile["full_name"] = "Bob Boater"
 	if r := bob.put("/api/v1/me/profile", obj("values", bobProfile)); r.StatusCode != 200 {
@@ -880,6 +884,7 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := locked.post("/api/v1/auth/register", obj("email", "locked@x.test", "password", "rightpassword12", "displayName", "Lou Locked")); r.StatusCode != 200 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	e.giveRecord(t, "locked@x.test")
 	lockedID := userID("locked@x.test")
 	for attempt := 1; attempt <= 6; attempt++ {
 		r := e.anon(t, ptown).post("/api/v1/auth/login", obj("email", "locked@x.test", "password", "wrong"))

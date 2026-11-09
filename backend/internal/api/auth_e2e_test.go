@@ -356,6 +356,8 @@ func TestLockoutRecordedOnlyWhereThePersonBelongs(t *testing.T) {
 		if r.StatusCode != 200 {
 			t.Fatalf("register %s at %s: %d", email, host, r.StatusCode)
 		}
+		// Sign-up makes no town record. A first application or purchase makes it.
+		addTownRecord(t, pool, email, host)
 	}
 	// monthLocks is the lock count of the compliance monitoring for each town, and the
 	// platform total, which counts each lock once.
@@ -447,6 +449,7 @@ func TestRootSignInRecordedInEachMemberTown(t *testing.T) {
 			t.Fatalf("register at ptown: %d", r.StatusCode)
 		}
 	}
+	addTownRecord(t, pool, email, "ptown")
 	addTownRecord(t, pool, email, "glou")
 	before := feedRowsBySlug(t, pool, "person.signed_in")
 
@@ -746,12 +749,14 @@ func TestAuthMatrix(t *testing.T) {
 func TestAuthChooser(t *testing.T) {
 	e := setupAPI(t)
 
-	// A boater registers at ptown. This makes a global identity and a ptown membership (role user).
+	// A boater registers at ptown. This makes a global identity only. A first application or
+	// purchase makes the ptown record (role user); here a direct insert stands in for it.
 	c := e.client(t, "ptown")
 	c.ensureCSRF()
 	if r := c.post("/api/v1/auth/register", obj("email", "chooser@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	e.giveRecord(t, "chooser@ptown.test")
 
 	t.Run("memberships_lists_the_identitys_municipalities", func(t *testing.T) {
 		r := c.get("/api/v1/auth/memberships")
@@ -889,4 +894,30 @@ func TestResetEmailBrandFollowsTheTown(t *testing.T) {
 	if body := last(); strings.Contains(body, "Provincetown") || !strings.Contains(body, email.DefaultBrand.Name) {
 		t.Fatalf("a root reset carries the default brand: %s", body)
 	}
+}
+
+// giveRecord gives an account a record in a town, the way a first application or purchase does.
+// Sign-up makes an account only, so a test that needs the record calls this after sign-up.
+func giveRecord(t *testing.T, pool *pgxpool.Pool, tenantID uuid.UUID, email string) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(),
+		`INSERT INTO users (tenant_id, identity_id, email, role)
+		 SELECT $1, i.id, i.email, 'user' FROM identities i WHERE i.email = $2
+		   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.tenant_id = $1 AND u.identity_id = i.id)`,
+		tenantID, email); err != nil {
+		t.Fatalf("give %s a record: %v", email, err)
+	}
+}
+
+func (e *env) giveRecord(t *testing.T, email string) {
+	t.Helper()
+	pool, err := pgxpool.New(context.Background(), e.superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	giveRecord(t, pool, e.tenantA, email)
+}
+func (e *mapEnv) giveRecord(t *testing.T, email string) {
+	giveRecord(t, e.superPool, e.tenantID, email)
 }

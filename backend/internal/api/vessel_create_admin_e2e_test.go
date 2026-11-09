@@ -35,6 +35,7 @@ func TestAdminVesselCreateE2E(t *testing.T) {
 	}
 	r.Body.Close()
 	var customerID, ownerIdentity uuid.UUID
+	e.giveRecord(t, "customer14@test.local")
 	if err := e.superPool.QueryRow(ctx, `SELECT id,identity_id FROM users WHERE email='customer14@test.local'`).Scan(&customerID, &ownerIdentity); err != nil {
 		t.Fatal(err)
 	}

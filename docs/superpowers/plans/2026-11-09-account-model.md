@@ -280,6 +280,7 @@ Today `POST /<slug>/api/v1/auth/register` makes a `users` row (`auth.Register`).
 **Tests first.** `auth/service_test.go` `TestRegisterCreatesIdentityOnly` (no `users` row); `api/auth_e2e_test.go`: register at the ROOT answers 200 with the new person signed in and `role:""`; register in a town works the same; web `Register.test.tsx`: the root page shows its form without `next`, and still returns to `next`. Fix every existing test that registers and then reads a `users` row (`member_role_e2e_test.go:50` and others; grep `auth/register`): they create the record with a first application or `EnsureTownRecord`.
 **Implementation.** `Service.Register` skips `CreateMembership` and the `member.created` feed row (the feed row now comes from `ensureRecord`). `Register` handler: allow no tenant (drop the 400). Web `Register.tsx`: remove the "pick a town first" state. `FormShell` and flash code unchanged.
 **Docs.** `auth.md` ("An account belongs to a town" sentence is removed).
+**Built on 2026-11-09** (issue #281): `Service.Register` makes the identity only (`tenantID` is nil at the root and only picks the email brand). `person.signed_up` is dropped: the Logbook is per town. Tests: `register_no_record_e2e_test.go`, `giveRecord` in `auth_e2e_test.go`.
 **Commit.** `feat(auth): sign-up makes an account, not a town record` ... `Refs #263`.
 Why last: it breaks the most existing tests and needs none of the earlier tasks. If review wants a smaller PR, ship tasks 1-6 first.
 

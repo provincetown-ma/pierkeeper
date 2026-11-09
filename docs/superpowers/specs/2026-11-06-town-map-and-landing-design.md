@@ -223,6 +223,8 @@ signed-in person at `/` sees the map of the towns, and a link to the list of mun
 A person who is not signed in sees the marketing page at `/` (until it moves to `/about`).
 
 Built on 2026-11-06 (issue #263): `web/src/auth/landing.ts` (`landingFor`) and `Login.tsx`.
+Built on 2026-11-09 (issues #263 and #281): `Register.tsx` has no municipality step. It posts to the root and
+lands by role with `landingFor` when `next` is not set.
 `ChooseMunicipality` no longer forwards. Built on 2026-11-06: migration 0110, `hasActivity`,
 and `Region` frames those towns.
 

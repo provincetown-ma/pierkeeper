@@ -48,9 +48,16 @@ Key mechanics (`backend/internal/auth`):
   path. A `next` in another context is a move with `switchContext`, with no page load. A `next`
   in the same context is a router move. The **Sign in** and **Create account** doors of a town's
   top bar are `ContextLink`s to the root sign-in pages, so they do not load the page either.
-  An account belongs to a town, so the root `/register` posts to the API of the town in `next`
-  (`/<slug>/api/v1/auth/register`). Without a town in `next`, the page shows no form and links
-  to the chooser at `/`. Sign-up creates only a NEW account: when the email already has an
+  An account belongs to no town. The root `/register` always shows its form and posts to the
+  root API (`/api/v1/auth/register`, issue #281). `POST /auth/register` also works in a town.
+  It creates only the identity (with the password) and the verification token, and it starts the
+  session. It creates no town record and no town feed row: the record comes with the first
+  application or purchase in a town (`EnsureTownRecordTx`). A new person is signed in with no
+  role anywhere. After sign-up the page goes to `next`, or else to the landing by role
+  (`landingFor`). The verification email has the brand of the town of the request, and the
+  default brand at the root. The town People list does not show a person who only signed up. The
+  event `person.signed_up` is not written any more: the Logbook is per town and the person has
+  no town yet. Old rows keep their text. Sign-up creates only a NEW account: when the email already has an
   account (in any town, with or without a password), it answers 409 and starts no session. The
   owner signs in; a guest account with no password is claimed through the emailed link. Before
   2026-11-09, sign-up in a town where the owner had no record reused the owner's account and

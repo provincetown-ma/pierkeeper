@@ -51,6 +51,7 @@ func TestAdminVesselsE2E(t *testing.T) {
 	if r := boater.post("/api/v1/auth/register", obj("email", boaterEmail, "password", "supersecret12")); r.StatusCode != 200 {
 		t.Fatalf("register boater: %d", r.StatusCode)
 	}
+	e.giveRecord(t, boaterEmail)
 	type withID struct {
 		Id string `json:"id"`
 	}
@@ -180,6 +181,7 @@ func TestAdminVesselsE2E(t *testing.T) {
 		if r := other.post("/api/v1/auth/register", obj("email", "plain@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
 			t.Fatalf("register plain user: %d", r.StatusCode)
 		}
+		e.giveRecord(t, "plain@ptown.test")
 		for _, path := range []string{"/api/v1/admin/vessels", "/api/v1/admin/users/" + boaterID + "/vessels", "/api/v1/admin/users/" + boaterID + "/insurance"} {
 			if r := other.get(path); r.StatusCode != 403 {
 				t.Fatalf("non-admin GET %s: want 403, got %d", path, r.StatusCode)

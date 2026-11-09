@@ -16,7 +16,7 @@ func TestLoginAttemptLimits(t *testing.T) {
 	const password = "validpassword12"
 	register := func(email string) uuid.UUID {
 		t.Helper()
-		id, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", email, password, "Person")
+		id, err := f.svc.Register(ctx, &f.tenantA, "http://harbor.app/ptown", email, password, "Person")
 		if err != nil {
 			t.Fatal(err)
 		}

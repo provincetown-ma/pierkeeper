@@ -120,6 +120,7 @@ func TestVesselPhotosE2E(t *testing.T) {
 	}
 	decode(t, r, &kayakV)
 	var boaterID string
+	e.giveRecord(t, boaterEmail)
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND tenant_id=$2`, boaterEmail, e.tenantID).Scan(&boaterID); err != nil {
 		t.Fatal(err)
 	}
@@ -649,6 +650,7 @@ func TestVesselPhotoBatchE2E(t *testing.T) {
 	}
 	decode(t, r, &boat)
 	var member string
+	e.giveRecord(t, ownerEmail)
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email=$1 AND tenant_id=$2`, ownerEmail, e.tenantID).Scan(&member); err != nil {
 		t.Fatal(err)
 	}

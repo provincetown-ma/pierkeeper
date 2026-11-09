@@ -33,7 +33,6 @@ type AuthState = {
     email: string,
     password: string,
     displayName?: string,
-    town?: string | null,
   ) => Promise<{ ok: boolean; status: number }>;
   logout: () => Promise<void>;
   retainConnectInstance: (instance: StripeConnectInstance) => void;
@@ -130,10 +129,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { ok: response.status === 200, status: response.status };
   };
 
-  // register creates the account in a town. The root sign-in pages pass the town named in
-  // ?next=, because at the root the server has no town for the account.
-  const register: AuthState["register"] = async (email, password, displayName, town) => {
-    const { response } = await apiFor(town ?? null).POST("/auth/register", {
+  // register creates an account. It posts to the root: an account belongs to no town, and the
+  // server makes no town record.
+  const register: AuthState["register"] = async (email, password, displayName) => {
+    const { response } = await api.POST("/auth/register", {
       body: { email, password, displayName },
     });
     if (response.status === 200) await refresh();

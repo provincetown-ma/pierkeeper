@@ -7758,7 +7758,7 @@ type ServerInterface interface {
 	// GetMemberships The authenticated identity's navigable municipality memberships (the chooser at the root)
 	// (GET /auth/memberships)
 	GetMemberships(w http.ResponseWriter, r *http.Request)
-	// Register Self-register a tenant user (in a town only)
+	// Register Create an account with an email and a password, at the root or in a town. Makes no town record.
 	// (POST /auth/register)
 	Register(w http.ResponseWriter, r *http.Request)
 
@@ -9110,7 +9110,7 @@ func (_ Unimplemented) GetMemberships(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// Register Self-register a tenant user (in a town only)
+// Register Create an account with an email and a password, at the root or in a town. Makes no town record.
 // (POST /auth/register)
 func (_ Unimplemented) Register(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -28873,7 +28873,7 @@ type StrictServerInterface interface {
 	// GetMemberships The authenticated identity's navigable municipality memberships (the chooser at the root)
 	// (GET /auth/memberships)
 	GetMemberships(ctx context.Context, request GetMembershipsRequestObject) (GetMembershipsResponseObject, error)
-	// Register Self-register a tenant user (in a town only)
+	// Register Create an account with an email and a password, at the root or in a town. Makes no town record.
 	// (POST /auth/register)
 	Register(ctx context.Context, request RegisterRequestObject) (RegisterResponseObject, error)
 

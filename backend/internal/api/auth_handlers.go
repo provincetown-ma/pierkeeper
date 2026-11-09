@@ -63,15 +63,14 @@ func (s *Server) GetCsrf(ctx context.Context, _ GetCsrfRequestObject) (GetCsrfRe
 }
 
 func (s *Server) Register(ctx context.Context, req RegisterRequestObject) (RegisterResponseObject, error) {
-	t, ok := tenancy.FromContext(ctx)
-	if !ok || req.Body == nil {
-		return Register400JSONResponse{Message: "Create an account on your municipality's website with your email and password."}, nil
+	if req.Body == nil {
+		return Register400JSONResponse{Message: "Enter your email and password."}, nil
 	}
 	var dn string
 	if req.Body.DisplayName != nil {
 		dn = *req.Body.DisplayName
 	}
-	id, err := s.auth.Register(ctx, t.ID, baseFrom(ctx), string(req.Body.Email), req.Body.Password, dn)
+	id, err := s.auth.Register(ctx, requestTenantID(ctx), baseFrom(ctx), string(req.Body.Email), req.Body.Password, dn)
 	if errors.Is(err, auth.ErrWeakPassword) {
 		return Register400JSONResponse{Message: "Use at least 10 characters for your password.", Field: fieldPtr("password")}, nil
 	}

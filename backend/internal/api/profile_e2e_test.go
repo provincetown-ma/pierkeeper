@@ -159,8 +159,7 @@ func TestApplicantProfileE2E(t *testing.T) {
 	// display_name synced to the GLOBAL identity (not the per-municipality membership).
 	var displayName string
 	if err := e.superPool.QueryRow(context.Background(),
-		`SELECT i.display_name FROM identities i JOIN users u ON u.identity_id = i.id
-		  WHERE u.tenant_id=$1 AND u.email='boater@ptown.test'`, e.tenantID).Scan(&displayName); err != nil {
+		`SELECT i.display_name FROM identities i WHERE i.email='boater@ptown.test'`).Scan(&displayName); err != nil {
 		t.Fatalf("read identity display_name: %v", err)
 	}
 	if displayName != "Cap Ahab" {
@@ -177,6 +176,7 @@ func TestApplicantProfileE2E(t *testing.T) {
 	}
 
 	// ---- admin write of the boater's profile ----
+	e.giveRecord(t, "boater@ptown.test")
 	var boaterID string
 	if err := e.superPool.QueryRow(context.Background(),
 		`SELECT id FROM users WHERE tenant_id=$1 AND email='boater@ptown.test'`, e.tenantID).Scan(&boaterID); err != nil {

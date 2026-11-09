@@ -33,6 +33,7 @@ func TestVesselRecordsE2E(t *testing.T) {
 	var vessel struct{ Id string }
 	decode(t, owner.post("/api/v1/vessels", obj("vesselTypeId", typeID, "name", "Record history", "lengthFt", 12, "commercial", false)), &vessel)
 	var member string
+	e.giveRecord(t, ownerEmail)
 	if err := e.superPool.QueryRow(ctx, "SELECT id::text FROM users WHERE tenant_id=$1 AND email=$2", e.tenantID, ownerEmail).Scan(&member); err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +106,7 @@ func TestVesselRecordsE2E(t *testing.T) {
 	if r := stranger.get("/api/v1/vessels/" + vessel.Id + "/records"); r.StatusCode != 403 {
 		t.Fatal("wrong-owner read", r.StatusCode)
 	}
+	e.giveRecord(t, "records-stranger@ptown.test")
 	var strangerMember string
 	if err := e.superPool.QueryRow(ctx, "SELECT id::text FROM users WHERE tenant_id=$1 AND email='records-stranger@ptown.test'", e.tenantID).Scan(&strangerMember); err != nil {
 		t.Fatal(err)

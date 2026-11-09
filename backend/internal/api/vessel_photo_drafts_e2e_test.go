@@ -58,6 +58,7 @@ func TestVesselPhotoDraftsE2E(t *testing.T) {
 	var vessel struct{ Id string }
 	decode(t, owner.post("/api/v1/vessels", obj("vesselTypeId", typ, "name", "Private attachment", "lengthFt", 12, "commercial", false)), &vessel)
 	var member, permitType string
+	e.giveRecord(t, email)
 	if err := e.superPool.QueryRow(ctx, "SELECT id::text FROM users WHERE tenant_id=$1 AND email=$2", e.tenantID, email).Scan(&member); err != nil {
 		t.Fatal(err)
 	}

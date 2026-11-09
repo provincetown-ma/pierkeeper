@@ -50,6 +50,7 @@ emails delivered and opened, staff setup changes, and system actions. Spec:
   system actor is "System". `feed.Service.RecordNow` opens its own tenant tx and only logs a
   failure; it is for sign-in (`Login` and `/auth/accept`; a sign-in at the root goes to each
   town where the person has an active record, a platform admin with no record writes none;
+  Sign-up (`person.signed_up`) writes no row any more: it makes no town record.
   `SetPassword` writes `person.claimed` on a first password, and the web's login call after
   it writes the sign-in) and the global vessel, insurance and document writes, which go to
   the REQUEST's tenant (`api/feed_people.go`).

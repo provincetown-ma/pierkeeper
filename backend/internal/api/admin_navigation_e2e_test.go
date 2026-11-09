@@ -76,6 +76,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 		t.Fatal("preferences leaked to another account")
 	}
 	// A second admin saves an independent order on their own account.
+	e.giveRecord(t, "nav@ptown.test")
 	if _, err := e.superPool.Exec(context.Background(), `UPDATE users SET role='admin' WHERE email='nav@ptown.test'`); err != nil {
 		t.Fatal(err)
 	}

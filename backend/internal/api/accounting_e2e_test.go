@@ -25,6 +25,7 @@ func TestAccountingReportsE2E(t *testing.T) {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
 	var holderID string
+	e.giveRecord(t, "acct-holder@x.test")
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email='acct-holder@x.test'`).Scan(&holderID); err != nil {
 		t.Fatalf("holder id: %v", err)
 	}

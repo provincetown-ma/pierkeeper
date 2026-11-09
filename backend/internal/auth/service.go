@@ -15,7 +15,6 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
-	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
 // Sentinel errors. Handlers collapse login-related errors to a single generic 401
@@ -138,12 +137,14 @@ func (s *Service) LoginIdentity(ctx context.Context, email, password string) (uu
 	return identityID, nil
 }
 
-// Register creates a new account (a global identity with the password) and its record in this
-// town, and emails a verification link. ErrEmailTaken when the email already has an account, in
-// any town and with or without a password. Sign-up never reuses an existing account: the caller
-// has not proved that they own it, and the handler starts a session for the result. The owner
-// signs in instead; a guest account with no password is claimed through the emailed link.
-func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, base, email, password, displayName string) (*Identity, error) {
+// Register creates a new account: a global identity with the password, and a verification link
+// by email. It creates no town record and no town feed row; the record comes with the first
+// application or purchase in a town. tenantID is the town of the request, or nil at the root. It
+// only picks the brand of the email. ErrEmailTaken when the email already has an account, with
+// or without a password. Sign-up never reuses an existing account: the caller has not proved that
+// they own it, and the handler starts a session for the result. The owner signs in instead; a
+// guest account with no password is claimed through the emailed link.
+func (s *Service) Register(ctx context.Context, tenantID *uuid.UUID, base, email, password, displayName string) (*Identity, error) {
 	email = strings.ToLower(email)
 	hash, err := Hash(password)
 	if err != nil {
@@ -151,7 +152,7 @@ func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, base, email,
 	}
 	var ident *Identity
 	var rawToken string
-	err = s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
 		identityID, created, e := ensureIdentityID(ctx, q, email, displayName, &hash)
 		if e != nil {
 			return e
@@ -159,44 +160,18 @@ func (s *Service) Register(ctx context.Context, tenantID uuid.UUID, base, email,
 		if !created {
 			return ErrEmailTaken // never sign in as an account that this request did not create
 		}
-		if _, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tenantID}); e == nil {
-			return ErrEmailTaken
-		} else if !errors.Is(e, pgx.ErrNoRows) {
-			return e
-		}
-		m, e := q.CreateMembership(ctx, gen.CreateMembershipParams{
-			TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleUser,
-		})
+		raw, e := s.issueIdentityToken(ctx, q, identityID, kindVerify)
 		if e != nil {
 			return e
 		}
-		name := feed.Or(displayName, email)
-		if e := feed.Record(ctx, q, tenantID, feed.Event{
-			Kind: "person.signed_up", ActorKind: feed.ActorResident, ActorUserID: &m.ID, ActorName: name,
-			SubjectUserID: &m.ID, SubjectName: name,
-			Summary: name + " created an account", Link: "/admin/users/" + m.ID.String(),
-		}); e != nil {
-			return e
-		}
-		if created {
-			raw, e := s.issueIdentityToken(ctx, q, identityID, kindVerify)
-			if e != nil {
-				return e
-			}
-			rawToken = raw
-		}
-		ident = &Identity{
-			IdentityID: identityID, Email: email, DisplayName: displayName,
-			TenantID: tenantID, MembershipID: m.ID, Role: RoleUser,
-		}
+		rawToken = raw
+		ident = &Identity{IdentityID: identityID, Email: email, DisplayName: displayName}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	if rawToken != "" {
-		s.email(ctx, &tenantID, base, email, kindVerify, rawToken)
-	}
+	s.email(ctx, tenantID, base, email, kindVerify, rawToken)
 	return ident, nil
 }
 

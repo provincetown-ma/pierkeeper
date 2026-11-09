@@ -143,6 +143,7 @@ func TestShopE2E(t *testing.T) {
 	}
 	jane := mkCustomer("jane@x.test", "Jane Doe")
 	var janeID string
+	e.giveRecord(t, "jane@x.test")
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email='jane@x.test'`).Scan(&janeID); err != nil {
 		t.Fatal(err)
 	}
@@ -398,6 +399,7 @@ func TestShopE2E(t *testing.T) {
 	spy.header("X-Purchase-Token", "")
 	// A deactivated member's email: a general refusal that does not name them.
 	mkCustomer("dana@x.test", "Dana Lee")
+	e.giveRecord(t, "dana@x.test")
 	var danaID string
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email='dana@x.test'`).Scan(&danaID); err != nil {
 		t.Fatal(err)

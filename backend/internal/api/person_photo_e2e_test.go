@@ -23,6 +23,7 @@ func TestPersonPhotoE2E(t *testing.T) {
 	if r := boater.post("/api/v1/auth/register", obj("email", "face@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
 		t.Fatalf("register: %d", r.StatusCode)
 	}
+	e.giveRecord(t, "face@ptown.test")
 	type me struct {
 		Id             string  `json:"id"`
 		PhotoUpdatedAt *string `json:"photoUpdatedAt"`

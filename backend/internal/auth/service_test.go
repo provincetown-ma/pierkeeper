@@ -96,15 +96,24 @@ func newFixture(t *testing.T) *fixture {
 	return &fixture{store: store, svc: svc, mailer: mailer, superDSN: superDSN, tenantA: a, tenantB: b, adminID: admin}
 }
 
-func TestRegisterCreatesMembershipAndSendsVerification(t *testing.T) {
+func TestRegisterCreatesIdentityOnly(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	id, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "boater@x.test", "hunter2hunter2", "Bo Ater")
+	id, err := f.svc.Register(ctx, &f.tenantA, "http://harbor.app/ptown", "boater@x.test", "hunter2hunter2", "Bo Ater")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id.Role != auth.RoleUser || !id.HasTownRecord() {
+	if id.Role != "" || id.HasTownRecord() || id.IdentityID == uuid.Nil {
 		t.Fatalf("unexpected identity: %+v", id)
+	}
+	var records int
+	pool, perr := pgxpool.New(ctx, f.superDSN)
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	defer pool.Close()
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE identity_id = $1`, id.IdentityID).Scan(&records); err != nil || records != 0 {
+		t.Fatalf("sign-up made %d town records (%v), want 0", records, err)
 	}
 	if f.mailer.Count() != 1 || tokenFromLink(f.mailer.Last().TextBody) == "" {
 		t.Fatalf("expected a verification email with a token link, got %+v", f.mailer.Last())
@@ -132,16 +141,16 @@ func TestTenantBaseUsesTheSlug(t *testing.T) {
 func TestRegisterDuplicateSameTenantRejected(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "dup@x.test", "passwordpassword", ""); err != nil {
+	if _, err := f.svc.Register(ctx, &f.tenantA, "http://harbor.app/ptown", "dup@x.test", "passwordpassword", ""); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "dup@x.test", "passwordpassword", "")
+	_, err := f.svc.Register(ctx, &f.tenantA, "http://harbor.app/ptown", "dup@x.test", "passwordpassword", "")
 	if !errors.Is(err, auth.ErrEmailTaken) {
 		t.Fatalf("expected ErrEmailTaken, got %v", err)
 	}
 	// A sign-up in ANOTHER town with the same email is refused too. Sign-up never reuses an
 	// existing account: the caller did not prove they own it (the account takeover fix).
-	if _, err := f.svc.Register(ctx, f.tenantB, "http://harbor.app/glou", "dup@x.test", "otherpassword1", ""); !errors.Is(err, auth.ErrEmailTaken) {
+	if _, err := f.svc.Register(ctx, &f.tenantB, "http://harbor.app/glou", "dup@x.test", "otherpassword1", ""); !errors.Is(err, auth.ErrEmailTaken) {
 		t.Fatalf("a sign-up in another town with an existing email must be refused, got %v", err)
 	}
 }
@@ -149,7 +158,7 @@ func TestRegisterDuplicateSameTenantRejected(t *testing.T) {
 func TestLoginIdentityFlows(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "li@x.test", "correctpassword1", ""); err != nil {
+	if _, err := f.svc.Register(ctx, &f.tenantA, "http://harbor.app/ptown", "li@x.test", "correctpassword1", ""); err != nil {
 		t.Fatal(err)
 	}
 	// One global credential authenticates regardless of host.
@@ -203,7 +212,7 @@ func TestClaimUnclaimedAccountThenLogin(t *testing.T) {
 func TestVerifyEmail(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "ve@x.test", "passwordpassword", ""); err != nil {
+	if _, err := f.svc.Register(ctx, &f.tenantA, "http://harbor.app/ptown", "ve@x.test", "passwordpassword", ""); err != nil {
 		t.Fatal(err)
 	}
 	raw := tokenFromLink(f.mailer.Last().TextBody)
@@ -222,7 +231,7 @@ func TestVerifyEmail(t *testing.T) {
 func TestDeactivatedAccountTokensRejected(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	if _, err := f.svc.Register(ctx, f.tenantA, "http://harbor.app/ptown", "dead@x.test", "passwordpassword", ""); err != nil {
+	if _, err := f.svc.Register(ctx, &f.tenantA, "http://harbor.app/ptown", "dead@x.test", "passwordpassword", ""); err != nil {
 		t.Fatal(err)
 	}
 	// Deactivate the global IDENTITY (login authenticates the identity, not the membership).

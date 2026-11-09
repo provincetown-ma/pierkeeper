@@ -2,66 +2,61 @@ import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell, Notice, useBrand } from "../auth/ui";
+import { AuthShell, Notice } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
 import { goNext, safeNext } from "../auth/safeNext";
-import { tenantSlugFromPath } from "../tenant/base";
+import { landingFor } from "../auth/landing";
 
 export default function Register() {
   usePageTitle("Create account");
-  const { register } = useAuth();
-  const brand = useBrand();
+  const { register, fetchMemberships } = useAuth();
   const flash = useFlash();
   const nav = useNavigate();
   // A guard-driven detour (e.g. RequireAuth → /login?next=/invoices/x → "create account")
   // must land back where the boater was headed, not on the map.
   const [params] = useSearchParams();
   const next = safeNext(params.get("next"));
-  // The sign-in pages are only at the root. An account belongs to a town, so the form posts to
-  // the town named in `next` (a town's /register sends ?next=/<slug>/...).
-  const town = tenantSlugFromPath(next);
   const [email, setEmail] = useState("");
   const [displayName, setName] = useState("");
   const [password, setPassword] = useState("");
   const [exists, setExists] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  // A link that names a page (?next=) goes there. Without one, the person lands by role, as at
+  // sign-in. A new account has no town, so the landing is "/".
+  async function afterSignUp() {
+    if (params.get("next") !== null) {
+      goNext(nav, next);
+      return;
+    }
+    let to = "/";
+    try {
+      const ml = await fetchMemberships();
+      if (ml) to = landingFor(ml);
+    } catch {
+      // The list is not available: "/" is a safe place.
+    }
+    goNext(nav, to);
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setExists(false);
-    const { ok, status } = await register(email, password, displayName || undefined, town);
+    const { ok, status } = await register(email, password, displayName || undefined);
+    if (ok) {
+      await afterSignUp();
+      setBusy(false);
+      return;
+    }
     setBusy(false);
-    if (ok) goNext(nav, next);
-    else if (status === 409) setExists(true);
+    if (status === 409) setExists(true);
     else flash.error("Could not create account. Check your details and try again.");
   }
 
   const signInHref = next === "/" ? "/login" : `/login?next=${encodeURIComponent(next)}`;
-
-  if (!town) {
-    return (
-      <AuthShell title="Create account">
-        <Notice kind="info">
-          An account belongs to a municipality. Choose your municipality, then create your account
-          on its page.
-        </Notice>
-        <Link
-          to="/"
-          className="block w-full rounded-lg px-4 py-2 text-center text-white font-medium"
-          style={{ background: brand }}
-        >
-          Choose your municipality
-        </Link>
-        <div className="mt-4 text-sm text-slate-500">
-          Already have an account?{" "}
-          <Link to={signInHref} className="hover:underline">Sign in</Link>
-        </div>
-      </AuthShell>
-    );
-  }
 
   return (
     <AuthShell title="Create account">

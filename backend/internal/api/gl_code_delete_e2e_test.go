@@ -107,6 +107,7 @@ func TestDeleteGLCodeE2E(t *testing.T) {
 	boater.ensureCSRF()
 	boater.post("/api/v1/auth/register", obj("email", "gldel@x.test", "password", "supersecret12"))
 	var holderID string
+	e.giveRecord(t, "gldel@x.test")
 	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM users WHERE email='gldel@x.test'`).Scan(&holderID); err != nil {
 		t.Fatalf("holder id: %v", err)
 	}
