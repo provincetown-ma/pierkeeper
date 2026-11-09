@@ -68,7 +68,7 @@ export function InvoicesView({ brand }: { brand: string }) {
   async function createInvoice(e: FormEvent) {
     e.preventDefault();
     if (!holderId) {
-      flash.error("Pick the boater to invoice.");
+      flash.error("Pick the customer to invoice.");
       return;
     }
     const bodyLines: { description: string; amountCents: number; glCodeId: string }[] = [];
@@ -143,14 +143,14 @@ export function InvoicesView({ brand }: { brand: string }) {
         <form onSubmit={createInvoice} className="rounded-lg border bg-slate-50 p-4 space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <label className="block text-sm">
-              <span className="block text-slate-600 mb-1">Boater</span>
+              <span className="block text-slate-600 mb-1">Customer</span>
               <select
                 className="w-full rounded-sm border border-slate-300 px-2 py-1.5"
                 value={holderId}
                 onChange={(e) => setHolderId(e.target.value)}
-                aria-label="Boater to invoice"
+                aria-label="Customer to invoice"
               >
-                <option value="">— pick a boater —</option>
+                <option value="">— pick a customer —</option>
                 {users.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.displayName ? `${u.displayName} (${u.email})` : u.email}

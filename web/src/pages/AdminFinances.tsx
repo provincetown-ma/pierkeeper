@@ -164,7 +164,7 @@ export default function AdminFinances() {
           if (!data) return;
           setStatus(data);
           flash.success(data.canAcceptBankPayments
-            ? "Bank payments are on. Boaters can pay by bank."
+            ? "Bank payments are on. Customers can pay by bank."
             : "Bank payments requested. Stripe reviews the request.");
         },
       });
@@ -379,7 +379,7 @@ export default function AdminFinances() {
     );
     const bankRow =
       st.bankPaymentsStatus === "active" && st.bankMethodEnabled
-        ? row("Bank payments (ACH)", "ok", "Active", "Boaters can pay by bank ✓")
+        ? row("Bank payments (ACH)", "ok", "Active", "Customers can pay by bank ✓")
         : st.bankPaymentsStatus === "active"
           ? // Stripe approved bank payments, but the municipality's own Stripe settings have the
             // method off, so Stripe would refuse every bank payment.
@@ -387,10 +387,10 @@ export default function AdminFinances() {
           : st.bankPaymentsStatus === "pending"
             ? row("Bank payments (ACH)", "wait", "In review", "Stripe is reviewing bank payments. Nothing is needed from you.")
             : st.bankPaymentsStatus === "restricted"
-              ? row("Bank payments (ACH)", "wait", "Needs information", "Stripe needs more information before boaters can pay by bank.")
+              ? row("Bank payments (ACH)", "wait", "Needs information", "Stripe needs more information before customers can pay by bank.")
               : st.bankPaymentsStatus === "unsupported"
                 ? row("Bank payments (ACH)", "stop", "Not available", "Stripe can't offer bank payments for this account.")
-                : row("Bank payments (ACH)", "wait", "Off", "Let boaters pay by bank transfer, with a lower fee than a card.", enableBank);
+                : row("Bank payments (ACH)", "wait", "Off", "Let customers pay by bank transfer, with a lower fee than a card.", enableBank);
 
     // The one task, with its button INSIDE it: the button is there only while Stripe needs
     // something, and it is named after what Stripe needs.
@@ -600,7 +600,7 @@ export default function AdminFinances() {
               <label className="flex items-start gap-2 text-sm text-slate-700">
                 <input type="radio" name="feeMode" className="mt-0.5" checked={feeMode === "absorb"} onChange={() => setFeeMode("absorb")} />
                 <span>
-                  <span className="font-medium">The municipality covers it</span> — boaters pay face value, up to any
+                  <span className="font-medium">The municipality covers it</span> — customers pay face value, up to any
                   limit you set.
                 </span>
               </label>
@@ -736,7 +736,7 @@ function ConnectForm({ connecting, onConnect }: { connecting: boolean; onConnect
       }}
     >
       <p className="text-sm text-slate-600">
-        Connect the municipality's bank account so boaters can pay online. Stripe collects the bank
+        Connect the municipality's bank account so customers can pay online. Stripe collects the bank
         details and identity information; funds settle directly to the town's account.
       </p>
       <TextField

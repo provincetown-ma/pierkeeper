@@ -66,7 +66,7 @@ export const handlers = [
   // The users list reads the role catalog on mount (fire-and-forget): the real two roles.
   http.get(`${API}/admin/roles`, () =>
     HttpResponse.json([
-      { key: "user", label: "Customer", description: "A resident or boater." },
+      { key: "user", label: "Customer", description: "A resident or visitor." },
       { key: "admin", label: "Admin", description: "Works for the municipality." },
     ]),
   ),

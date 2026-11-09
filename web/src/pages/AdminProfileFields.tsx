@@ -171,7 +171,7 @@ export default function AdminProfileFields() {
   return (
     <PageShell
       title="Applicant info"
-      subtitle="Configure the contact and applicant details you collect from boaters — what's asked, and what's required — across all your permit applications."
+      subtitle="Configure the contact and applicant details you collect from customers — what's asked, and what's required — across all your permit applications."
       maxWidth="max-w-3xl"
     >
       {!loaded ? (

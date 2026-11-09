@@ -179,7 +179,7 @@ describe("AdminInvoices (InvoicesView)", () => {
 
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /new invoice/i }));
-    await user.selectOptions(screen.getByLabelText(/boater to invoice/i), "u1");
+    await user.selectOptions(screen.getByLabelText(/customer to invoice/i), "u1");
     await user.type(screen.getByPlaceholderText("Dock repair"), "Repairs");
     await user.type(screen.getByLabelText("Line 1 description"), "Cleat replacement");
     await user.type(screen.getByLabelText("Line 1 amount"), "25");
@@ -202,7 +202,7 @@ describe("AdminInvoices (InvoicesView)", () => {
     const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /new invoice/i }));
-    await user.selectOptions(screen.getByLabelText(/boater to invoice/i), "u1");
+    await user.selectOptions(screen.getByLabelText(/customer to invoice/i), "u1");
     await user.type(screen.getByLabelText("Line 1 description"), "Cleat replacement");
     await user.type(screen.getByLabelText("Line 1 amount"), "25");
     await user.type(document.getElementById("inv-line-0-gl") as HTMLInputElement, "6000-MISC");
@@ -217,7 +217,7 @@ describe("AdminInvoices (InvoicesView)", () => {
     const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /new invoice/i }));
-    await user.selectOptions(screen.getByLabelText(/boater to invoice/i), "u1");
+    await user.selectOptions(screen.getByLabelText(/customer to invoice/i), "u1");
     await user.type(screen.getByLabelText("Line 1 description"), "Cleat replacement");
     await user.type(screen.getByLabelText("Line 1 amount"), "25");
     await user.type(document.getElementById("inv-line-0-gl") as HTMLInputElement, "6000-MISC");
@@ -235,7 +235,7 @@ describe("AdminInvoices (InvoicesView)", () => {
 
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /new invoice/i }));
-    await user.selectOptions(screen.getByLabelText(/boater to invoice/i), "u1");
+    await user.selectOptions(screen.getByLabelText(/customer to invoice/i), "u1");
     await user.type(screen.getByLabelText("Line 1 description"), "Cleat replacement");
     await user.type(screen.getByLabelText("Line 1 amount"), "25");
     const glInput = document.getElementById("inv-line-0-gl") as HTMLInputElement;

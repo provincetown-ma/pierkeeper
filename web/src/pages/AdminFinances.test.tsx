@@ -640,10 +640,10 @@ describe("AdminFinances", () => {
     expect(screen.getByText(/ready to accept payments/i)).toBeInTheDocument();
   });
 
-  it("says boaters can pay by bank when the capability is active and the method is on", async () => {
+  it("says customers can pay by bank when the capability is active and the method is on", async () => {
     useHandlers({ status: { ...statusReady, bankPaymentsStatus: "active", bankMethodEnabled: true, canAcceptBankPayments: true } });
     renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
-    expect(await screen.findByText(/boaters can pay by bank/i)).toBeInTheDocument();
+    expect(await screen.findByText(/customers can pay by bank/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
   });
 
@@ -659,11 +659,11 @@ describe("AdminFinances", () => {
     const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
 
     expect(await screen.findByText(/approved, but they are turned off in the municipality's stripe settings/i)).toBeInTheDocument();
-    expect(screen.queryByText(/boaters can pay by bank ✓/i)).toBeNull();
+    expect(screen.queryByText(/customers can pay by bank ✓/i)).toBeNull();
     await user.click(screen.getByRole("button", { name: /enable bank payments/i }));
 
     await waitFor(() => expect(posted).toBe(1));
-    expect(await screen.findByText(/boaters can pay by bank ✓/i)).toBeInTheDocument();
+    expect(await screen.findByText(/customers can pay by bank ✓/i)).toBeInTheDocument();
     expect(screen.queryByText(/turned off in the municipality's stripe settings/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
   });
@@ -678,7 +678,7 @@ describe("AdminFinances", () => {
   it("says Stripe needs more information when bank payments are restricted", async () => {
     useHandlers({ status: { ...statusReady, bankPaymentsStatus: "restricted" } });
     renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
-    expect(await screen.findByText(/stripe needs more information before boaters can pay by bank/i)).toBeInTheDocument();
+    expect(await screen.findByText(/stripe needs more information before customers can pay by bank/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
   });
 

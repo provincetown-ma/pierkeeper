@@ -45,7 +45,7 @@ const KNOWN: Record<string, FriendlyRequirement> = {
   "configuration.merchant.statement_descriptor": {
     key: "descriptor",
     label: "The name that appears on a card statement",
-    hint: "Boaters see this on their bank statement. For example: PROVINCETOWN HARBOR.",
+    hint: "Customers see this on their bank statement. For example: PROVINCETOWN HARBOR.",
   },
 };
 

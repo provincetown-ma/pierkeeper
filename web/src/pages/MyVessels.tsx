@@ -103,7 +103,7 @@ export default function MyVessels() {
           </div>
           {vessels.length === 0 ? (
             <p className="text-slate-400 text-sm">
-              You haven't registered any vessels yet, {me?.displayName ?? "boater"}.
+              You haven't registered any vessels yet, {me?.displayName ?? "customer"}.
             </p>
           ) : (
             <ul className="divide-y rounded-xl border bg-white">

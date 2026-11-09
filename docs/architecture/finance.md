@@ -178,7 +178,7 @@ Cart/instant purchase and reports remain future work.
   gate and payment-options both use it through `methodAvailable`. `FinanceStatus` carries
   `bankPaymentsStatus` + `bankMethodEnabled` + `canAcceptBankPayments`. **Bank status never
   changes `readiness`**: "ready" still means cards, and bank is an extra. The Finances page
-  shows a "Bank payments (ACH)" line (active + method on → "Boaters can pay by bank";
+  shows a "Bank payments (ACH)" line (active + method on → "Customers can pay by bank";
   active + method off → "approved, but turned off in the municipality's Stripe settings"
   with the **Enable bank payments** button; pending → "Stripe is reviewing"; restricted →
   "Stripe needs more information"; unknown → the **Enable bank payments** button).

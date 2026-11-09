@@ -337,7 +337,7 @@ export default function AdminVesselTypes() {
   return (
     <PageShell
       title="Vessel types"
-      subtitle="Configure the kinds of vessels boaters register — which details you collect, what's required, and the insurance rules — per type."
+      subtitle="Configure the kinds of vessels customers register — which details you collect, what's required, and the insurance rules — per type."
       maxWidth="max-w-3xl"
     >
       {!draft && (
