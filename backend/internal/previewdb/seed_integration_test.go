@@ -414,3 +414,102 @@ func TestSeedAddsAMissingDemoTown(t *testing.T) {
 		t.Fatalf("truro moorings after the third Seed = %d, %v; want 4", truro, err)
 	}
 }
+
+// TestSeedAddsTheDemoTownsToStaging: staging gets the demo municipalities that are missing.
+// The municipalities that staging made by hand keep their data: Provincetown and Wellfleet
+// get only their town link, and Wellfleet gets demo moorings inside its own mooring field.
+func TestSeedAddsTheDemoTownsToStaging(t *testing.T) {
+	ctx := context.Background()
+	target := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(target); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := towns.Sync(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz"); err != nil {
+		t.Fatalf("import the towns: %v", err)
+	}
+	cfg := previewdb.Config{TargetURL: target, EnvironmentName: "staging", AdminEmails: []string{"reviewer@example.test"}}
+
+	// An empty staging database stays empty: staging is seeded by hand.
+	r, err := previewdb.Seed(ctx, cfg)
+	if err != nil || r.Seeded {
+		t.Fatalf("Seed on an empty staging = %+v, %v; want a no-op", r, err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM tenants`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("tenants = %d, %v; want 0", n, err)
+	}
+
+	// Staging as it is: Provincetown with one mooring, and a Wellfleet made in the console
+	// with its own color, harbor and mooring field, and no mooring.
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO tenants (slug, name, primary_color) VALUES
+			('provincetown', 'Provincetown Harbor', '#0ea5e9'), ('wellfleet', 'Wellfleet', '#0de744');
+		INSERT INTO moorings (tenant_id, geom, status, label)
+		SELECT id, ST_GeomFromText('POINT(-70.18 42.05)', 4326), 'inactive', 'OLD-1' FROM tenants WHERE slug = 'provincetown';
+		INSERT INTO harbors (tenant_id, name, geom)
+		SELECT id, 'Hand-made harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.040 41.924,-70.024 41.924,-70.024 41.930,-70.040 41.930,-70.040 41.924))', 4326)) FROM tenants WHERE slug = 'wellfleet';
+		INSERT INTO mooring_fields (tenant_id, name, geom)
+		SELECT id, 'Hand-made field', ST_GeomFromText('POLYGON((-70.036 41.9265,-70.0316 41.9265,-70.0316 41.9294,-70.03424 41.9294,-70.036 41.9265))', 4326) FROM tenants WHERE slug = 'wellfleet';`); err != nil {
+		t.Fatalf("set up staging: %v", err)
+	}
+
+	const snapshot = `
+		SELECT string_agg(row, ';' ORDER BY row) FROM (
+			SELECT t.slug || ' ' || t.name || ' ' || t.primary_color || ' town=' || COALESCE(t.town_geoid, '') ||
+			       ' harbors=' || (SELECT COALESCE(string_agg(x.name, ','), '') FROM harbors x WHERE x.tenant_id = t.id) ||
+			       ' fields=' || (SELECT COALESCE(string_agg(x.name, ','), '') FROM mooring_fields x WHERE x.tenant_id = t.id) ||
+			       ' restricted=' || (SELECT count(*) FROM restricted_areas x WHERE x.tenant_id = t.id) ||
+			       ' settings=' || (SELECT count(*) FROM harbor_settings x WHERE x.tenant_id = t.id) ||
+			       ' moorings=' || (SELECT COALESCE(string_agg(x.label || ':' || x.status, ',' ORDER BY x.label), '') FROM moorings x WHERE x.tenant_id = t.id) ||
+			       ' gl=' || (SELECT count(*) FROM gl_codes x WHERE x.tenant_id = t.id) ||
+			       ' permit_types=' || (SELECT count(*) FROM permit_types x WHERE x.tenant_id = t.id) ||
+			       ' vessel_types=' || (SELECT count(*) FROM vessel_types x WHERE x.tenant_id = t.id) ||
+			       ' profile_fields=' || (SELECT count(*) FROM profile_fields x WHERE x.tenant_id = t.id) AS row
+			FROM tenants t WHERE t.slug IN ('provincetown', 'wellfleet')) s`
+	// The field has a slanted west side: the one point of the grid outside it (D-7) is left out.
+	const want = "provincetown Provincetown Harbor #0ea5e9 town=2500155500 harbors= fields= restricted=0 settings=0 moorings=OLD-1:inactive gl=0 permit_types=0 vessel_types=0 profile_fields=0;" +
+		"wellfleet Wellfleet #0de744 town=2500174385 harbors=Hand-made harbor fields=Hand-made field restricted=0 settings=0 " +
+		"moorings=D-1:assigned,D-2:assigned,D-3:available,D-4:assigned,D-5:available,D-6:expired_reserved,D-8:available,D-9:inactive gl=0 permit_types=0 vessel_types=0 profile_fields=0"
+	for run := 1; run <= 2; run++ {
+		r, err := previewdb.Seed(ctx, cfg)
+		if err != nil {
+			t.Fatalf("run %d: Seed: %v", run, err)
+		}
+		if run == 1 && (!r.Seeded || strings.Join(r.Added, ",") != "gloucester,truro") {
+			t.Fatalf("run 1: Seed = %+v, want gloucester and truro added", r)
+		}
+		if run == 2 && (r.Seeded || len(r.Added) != 0) {
+			t.Fatalf("run 2: Seed = %+v, want a no-op", r)
+		}
+		var got string
+		if err := pool.QueryRow(ctx, snapshot).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Fatalf("run %d: the municipalities of staging:\n got  %s\n want %s", run, got, want)
+		}
+	}
+	// The demo moorings of Wellfleet are inside its own mooring field.
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM moorings m JOIN tenants t ON t.id = m.tenant_id
+		WHERE t.slug = 'wellfleet' AND NOT EXISTS (
+			SELECT 1 FROM mooring_fields f WHERE f.tenant_id = t.id AND ST_Contains(f.geom, m.geom))`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("moorings outside the field = %d, %v", n, err)
+	}
+	// Truro is complete and linked; staging gets no reviewer account.
+	var truro string
+	if err := pool.QueryRow(ctx, `
+		SELECT COALESCE(t.town_geoid, '') || ' moorings=' || (SELECT count(*) FROM moorings m WHERE m.tenant_id = t.id) ||
+		       ' identities=' || (SELECT count(*) FROM identities)
+		FROM tenants t WHERE t.slug = 'truro'`).Scan(&truro); err != nil {
+		t.Fatal(err)
+	}
+	if truro != "2500170605 moorings=5 identities=0" {
+		t.Fatalf("truro = %q", truro)
+	}
+}

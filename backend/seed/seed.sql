@@ -30,6 +30,8 @@ ON CONFLICT (id) DO NOTHING;
 -- towns before the preview seed. A database without the towns (for example `make seed` on a
 -- database where /migrate never ran) keeps the link empty: the foreign key needs the town.
 -- The GEOIDs are those of new-england.geojson.gz in internal/towns.
+-- The setting seed.link (a list of slugs with commas) also links a municipality that this run
+-- does not write to (internal/previewdb sets it on staging). The link is the only change to it.
 UPDATE tenants t SET town_geoid = v.geoid
 FROM (VALUES
   ('provincetown', '2500155500'),
@@ -37,8 +39,9 @@ FROM (VALUES
   ('truro', '2500170605'),
   ('wellfleet', '2500174385')
 ) AS v (slug, geoid)
-JOIN seed_tenants s ON s.slug = v.slug
-WHERE t.id = s.id
+WHERE t.slug = v.slug
+  AND (t.id IN (SELECT id FROM seed_tenants)
+       OR t.slug = ANY (string_to_array(COALESCE(current_setting('seed.link', true), ''), ',')))
   AND t.town_geoid IS NULL
   AND EXISTS (SELECT 1 FROM towns WHERE towns.geoid = v.geoid);
 

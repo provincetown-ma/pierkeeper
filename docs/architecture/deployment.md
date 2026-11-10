@@ -87,7 +87,8 @@ slice adds its checklist entries there in the same change (convention #12 applie
 
 - **No production data, ever.** The staging DB was migrated from scratch and seeded only
   with `backend/seed/prod_ptown.sql` (the Provincetown demo tenant, slug `provincetown`) + a staging-only admin
-  identity. Prod identities/credentials don't exist there, so no real user can log into
+  identity. Each deploy also adds the demo municipalities of `seed.sql` that are missing
+  ("PR review environments" below, "Staging gets the demo municipalities too"). Prod identities/credentials don't exist there, so no real user can log into
   staging with their production password (fresh accounts only).
 - **Hosts (one host, towns by path, since 2026-11-05):** `PLATFORM_HOST` =
   **`staging.harbormaster.boats`**, and each town is a path under it, e.g.
@@ -384,8 +385,18 @@ the PR environment that name is the PR's own database.
   depends on it.
 - **The guards.** Seed does nothing (it logs one line) when `RAILWAY_ENVIRONMENT_NAME` is
   not a PR name (`previewdb.IsPreview`: the name contains `-pr-` or starts with `pr-`;
-  `staging` and `production` never are). It refuses a target (`DATABASE_URL`) that is not
-  `*.railway.internal`, `localhost` or `127.0.0.1`.
+  `staging` and `production` never are) and not `staging`. It refuses a target
+  (`DATABASE_URL`) that is not `*.railway.internal`, `localhost` or `127.0.0.1`.
+  Production gets nothing.
+- **Staging gets the demo municipalities too** (`previewdb.IsStaging`, since 2026-11-10), so
+  a reviewer can click from one harbor to the next on the map. At each staging deploy Seed
+  adds the demo municipalities that are missing (Gloucester and Truro on the first run). It
+  links Provincetown and Wellfleet, which staging made by hand, to their Census towns
+  (`stagingLink`). It gives Wellfleet nine demo moorings (`D-1` to `D-9`) inside its own
+  mooring field when it has no mooring (`stagingFill`, `fillMooringsSQL`). It changes nothing
+  else in a municipality that was there before, it adds no reviewer account, and it never
+  loads into an empty staging database. A demo municipality that someone deletes from
+  staging comes back at the next deploy.
 - **The preview host.** A preview's platform host is `RAILWAY_PUBLIC_DOMAIN`, the generated
   host of the PR `web` service (`previewdb.PlatformHostFor`, called in `cmd/server`). The
   towns are paths under it, e.g. `https://web-harbormaster-pr-<N>.up.railway.app/provincetown`.

@@ -14,6 +14,13 @@
 // municipality. On a database that has municipalities, it adds only a demo municipality
 // that is missing (one that a later version of seed.sql added) and it does not write to a
 // municipality that was there before.
+//
+// Staging gets the demo municipalities too (IsStaging), so a reviewer can click from one
+// harbor to the next on the map there. On staging Seed never loads the full demo data. It adds
+// the demo municipalities that are missing, links the municipalities in stagingLink to their
+// Census towns, and gives the municipalities in stagingFill demo moorings in their own
+// mooring field when they have no mooring. It changes nothing else in a municipality that
+// was there before, and it adds no reviewer. Production gets nothing.
 package previewdb
 
 import (
@@ -83,6 +90,53 @@ func IsPreview(envName string) bool {
 	return strings.Contains(n, "-pr-") || strings.HasPrefix(n, "pr-")
 }
 
+// IsStaging reports whether a Railway environment name is the staging environment.
+func IsStaging(envName string) bool {
+	return strings.ToLower(strings.TrimSpace(envName)) == "staging"
+}
+
+// The municipalities that staging made by hand and that share a slug with a demo
+// municipality. stagingLink: Seed links them to their Census towns, so they show as towns
+// that can be clicked on the map. stagingFill: Seed gives them demo moorings.
+const (
+	stagingLink = "provincetown,wellfleet"
+	stagingFill = "wellfleet"
+)
+
+// fillMooringsSQL gives a municipality ($1 is its slug) nine demo moorings, in three rows
+// inside its first mooring field. It adds nothing when the municipality has a mooring or
+// has no mooring field. A point outside the field (a field that is not a rectangle) is
+// left out.
+const fillMooringsSQL = `
+WITH field AS (
+  SELECT f.tenant_id, f.geom,
+         ST_XMin(f.geom) AS x0, ST_XMax(f.geom) AS x1, ST_YMin(f.geom) AS y0, ST_YMax(f.geom) AS y1
+  FROM mooring_fields f
+  JOIN tenants t ON t.id = f.tenant_id
+  WHERE t.slug = $1
+    AND NOT EXISTS (SELECT 1 FROM moorings m WHERE m.tenant_id = t.id)
+  ORDER BY f.created_at, f.id
+  LIMIT 1
+)
+INSERT INTO moorings (tenant_id, geom, status, label)
+SELECT field.tenant_id, p.geom, v.status, v.label
+FROM field
+CROSS JOIN (VALUES
+  ('D-1', 0.25, 0.25, 'assigned'),
+  ('D-2', 0.50, 0.25, 'assigned'),
+  ('D-3', 0.75, 0.25, 'available'),
+  ('D-4', 0.25, 0.50, 'assigned'),
+  ('D-5', 0.50, 0.50, 'available'),
+  ('D-6', 0.75, 0.50, 'expired_reserved'),
+  ('D-7', 0.25, 0.75, 'assigned'),
+  ('D-8', 0.50, 0.75, 'available'),
+  ('D-9', 0.75, 0.75, 'inactive')
+) AS v (label, fx, fy, status)
+CROSS JOIN LATERAL (
+  SELECT ST_SetSRID(ST_MakePoint(field.x0 + (field.x1 - field.x0) * v.fx, field.y0 + (field.y1 - field.y0) * v.fy), 4326) AS geom
+) p
+WHERE ST_Contains(field.geom, p.geom)`
+
 // hostRe accepts a plain host name with at least two labels.
 var hostRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
 
@@ -120,6 +174,9 @@ func checkTarget(target string) error {
 // Seed loads the demo data into a PR environment's database. Run it after the migrations.
 // See the package comment for the rules.
 func Seed(ctx context.Context, cfg Config) (Result, error) {
+	if IsStaging(cfg.EnvironmentName) {
+		return seedStaging(ctx, cfg)
+	}
 	if !IsPreview(cfg.EnvironmentName) {
 		r := Result{Reason: fmt.Sprintf("environment %q is not a PR environment", cfg.EnvironmentName)}
 		log.Printf("preview seed: skipped: %s", r.Reason)
@@ -160,7 +217,7 @@ func Seed(ctx context.Context, cfg Config) (Result, error) {
 		r = Result{Seeded: true, Reason: "loaded the demo data"}
 		log.Printf("preview seed: loaded the demo data (environment %s)", cfg.EnvironmentName)
 	} else {
-		added, err := addMissing(ctx, conn, sql)
+		added, err := addMissing(ctx, conn, sql, nil)
 		if err != nil {
 			return Result{}, err
 		}
@@ -184,7 +241,8 @@ func Seed(ctx context.Context, cfg Config) (Result, error) {
 // that this run adds. A municipality that was there before keeps every row as it is, and a
 // row that a reviewer removed stays removed. It returns the slugs that the run added.
 // One transaction: a failed run adds nothing, and the next deploy tries again.
-func addMissing(ctx context.Context, conn *pgx.Conn, sql string) ([]string, error) {
+// `after` runs in the same transaction, after the seed (staging uses it).
+func addMissing(ctx context.Context, conn *pgx.Conn, sql string, after func(pgx.Tx) error) ([]string, error) {
 	var added []string
 	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
 		var before []string
@@ -194,8 +252,19 @@ func addMissing(ctx context.Context, conn *pgx.Conn, sql string) ([]string, erro
 		if _, err := tx.Exec(ctx, `SET LOCAL seed.new_only = 'on'`); err != nil {
 			return err
 		}
+		if after != nil {
+			// seed.sql links these municipalities to their Census towns (staging).
+			if _, err := tx.Exec(ctx, `SELECT set_config('seed.link', $1, true)`, stagingLink); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, sql); err != nil {
 			return err
+		}
+		if after != nil {
+			if err := after(tx); err != nil {
+				return err
+			}
 		}
 		return tx.QueryRow(ctx,
 			`SELECT COALESCE(array_agg(slug ORDER BY slug), '{}') FROM tenants WHERE NOT (slug = ANY($1))`,
@@ -225,4 +294,51 @@ func ensureAdmins(ctx context.Context, conn *pgx.Conn, emails []string) error {
 		log.Printf("preview seed: %s is a platform admin (set a password at /reset)", email)
 	}
 	return nil
+}
+
+// seedStaging adds the demo municipalities to staging. See the package comment for the
+// rules. It never loads into an empty database: staging is seeded by hand.
+func seedStaging(ctx context.Context, cfg Config) (Result, error) {
+	if cfg.TargetURL == "" {
+		return Result{}, errors.New("DATABASE_URL is required")
+	}
+	if err := checkTarget(cfg.TargetURL); err != nil {
+		return Result{}, err
+	}
+	sql := cfg.SeedSQL
+	if sql == "" {
+		sql = seed.DemoSQL
+	}
+	conn, err := pgx.Connect(ctx, cfg.TargetURL)
+	if err != nil {
+		return Result{}, fmt.Errorf("connect to the target database: %w", err)
+	}
+	defer conn.Close(ctx)
+
+	var tenants int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM tenants`).Scan(&tenants); err != nil {
+		return Result{}, fmt.Errorf("count tenants (run the migrations first): %w", err)
+	}
+	if tenants == 0 {
+		r := Result{Reason: "staging has no municipality; the demo data is not loaded into an empty staging database"}
+		log.Printf("preview seed: skipped: %s", r.Reason)
+		return r, nil
+	}
+	added, err := addMissing(ctx, conn, sql, func(tx pgx.Tx) error {
+		for _, slug := range strings.Split(stagingFill, ",") {
+			if _, err := tx.Exec(ctx, fillMooringsSQL, slug); err != nil {
+				return fmt.Errorf("demo moorings of %s: %w", slug, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Result{}, err
+	}
+	r := Result{Reason: "staging has every demo municipality"}
+	if len(added) > 0 {
+		r = Result{Seeded: true, Added: added, Reason: "added the missing demo municipalities to staging: " + strings.Join(added, ", ")}
+	}
+	log.Printf("preview seed: %s", r.Reason)
+	return r, nil
 }

@@ -59,12 +59,21 @@ func TestCheckTarget(t *testing.T) {
 	}
 }
 
-// TestSeedDoesNothingOutsideAPreview: outside a PR environment Seed returns without an
-// error and without connecting to any database.
+// TestIsStaging: only the staging environment gets the demo municipalities outside a preview.
+func TestIsStaging(t *testing.T) {
+	for env, want := range map[string]bool{"staging": true, " Staging ": true, "production": false, "": false, "harbor-master-staging": false, "harbor-master-pr-12": false} {
+		if got := IsStaging(env); got != want {
+			t.Errorf("IsStaging(%q) = %v, want %v", env, got, want)
+		}
+	}
+}
+
+// TestSeedDoesNothingOutsideAPreview: outside a PR environment and staging, Seed returns
+// without an error and without connecting to any database.
 func TestSeedDoesNothingOutsideAPreview(t *testing.T) {
 	// The target does not resolve: a no-op must not try to connect.
 	target := "postgres://u@does-not-exist.railway.internal:5432/harbor"
-	for _, env := range []string{"", "staging", "production", "development"} {
+	for _, env := range []string{"", "production", "development"} {
 		r, err := Seed(context.Background(), Config{TargetURL: target, EnvironmentName: env})
 		if err != nil || r.Seeded || r.Reason == "" {
 			t.Errorf("env %q: Seed = %+v, %v; want a no-op with a reason", env, r, err)
@@ -76,6 +85,12 @@ func TestSeedDoesNothingOutsideAPreview(t *testing.T) {
 // it connects.
 func TestSeedRefusesBadInput(t *testing.T) {
 	ctx := context.Background()
+	if _, err := Seed(ctx, Config{EnvironmentName: "staging"}); err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
+		t.Errorf("staging, empty target: err = %v", err)
+	}
+	if _, err := Seed(ctx, Config{EnvironmentName: "staging", TargetURL: "postgres://u@db.example.com:5432/harbor"}); err == nil || !strings.Contains(err.Error(), "refusing") {
+		t.Errorf("staging, public target: err = %v", err)
+	}
 	if _, err := Seed(ctx, Config{EnvironmentName: "harbor-master-pr-3"}); err == nil || !strings.Contains(err.Error(), "DATABASE_URL") {
 		t.Errorf("empty target: err = %v", err)
 	}
