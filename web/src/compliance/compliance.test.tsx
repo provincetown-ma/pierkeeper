@@ -67,6 +67,19 @@ describe("super users", () => {
     expect(await within(row).findByText("Super user")).toBeInTheDocument();
   });
 
+  it("shows the phone of an account that has no email", async () => {
+    const pat = { id: PETE, email: "", phone: "+15085550142", name: "Pat Phone", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, ({ request }) => HttpResponse.json(new URL(request.url).searchParams.get("q") ? [pat] : people)),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    await user.type(await screen.findByRole("searchbox", { name: "Email or name" }), "pat");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    const row = (await screen.findByText("Pat Phone")).closest("li")!;
+    expect(within(row).getByText("(508) 555-0142")).toBeInTheDocument();
+  });
+
   it("asks before it removes a role, and shows the server's reason (AC 3, AC 4)", async () => {
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),

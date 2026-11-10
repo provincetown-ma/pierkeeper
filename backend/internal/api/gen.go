@@ -5548,12 +5548,17 @@ type PickerUser struct {
 
 // PlatformPerson defines model for PlatformPerson.
 type PlatformPerson struct {
-	CreatedAt time.Time          `json:"createdAt"`
-	Email     string             `json:"email"`
-	Id        openapi_types.UUID `json:"id"`
+	CreatedAt time.Time `json:"createdAt"`
 
-	// Name The display name, else the email.
-	Name      string               `json:"name"`
+	// Email empty when the account has no email
+	Email string             `json:"email"`
+	Id    openapi_types.UUID `json:"id"`
+
+	// Name The display name, else the email, else the phone.
+	Name string `json:"name"`
+
+	// Phone E.164; empty when the account has no phone
+	Phone     *string              `json:"phone,omitempty"`
 	Status    PlatformPersonStatus `json:"status"`
 	SuperUser bool                 `json:"superUser"`
 }

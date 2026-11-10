@@ -878,7 +878,7 @@ const listVesselsUsedAtTenant = `-- name: ListVesselsUsedAtTenant :many
 SELECT DISTINCT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name,
        v.name, v.length_ft, v.commercial, v.insurance_policy_id, v.field_values, v.created_at,
        v.hero_photo_id, v.removed_at,
-       COALESCE(i.email, '')::text AS owner_email, i.display_name AS owner_name,
+       COALESCE(i.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name,
        u.id AS owner_member_id
 FROM vessels v
 LEFT JOIN identities i ON i.id = v.identity_id

@@ -235,7 +235,7 @@ WHERE pp.channel = 'online' AND pp.status = 'pending'
 -- The facts for the two "bank payment failed" emails. Read after the reversal commits.
 -- The status guard means a payment that is not a returned bank debit sends nothing.
 SELECT p.id, p.amount_cents, p.holder_user_id, COALESCE(ident.email, '')::text AS holder_email,
-       ident.display_name AS holder_name
+       COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id

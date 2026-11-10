@@ -98,13 +98,14 @@ func (q *Queries) GetComplianceProgram(ctx context.Context) (ComplianceProgram, 
 }
 
 const getPlatformPerson = `-- name: GetPlatformPerson :one
-SELECT id, COALESCE(email, '')::text AS email, display_name, status, is_platform_admin, created_at
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at
 FROM identities WHERE id = $1
 `
 
 type GetPlatformPersonRow struct {
 	ID              uuid.UUID          `json:"id"`
 	Email           string             `json:"email"`
+	Phone           string             `json:"phone"`
 	DisplayName     *string            `json:"display_name"`
 	Status          string             `json:"status"`
 	IsPlatformAdmin bool               `json:"is_platform_admin"`
@@ -117,6 +118,7 @@ func (q *Queries) GetPlatformPerson(ctx context.Context, id uuid.UUID) (GetPlatf
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.Phone,
 		&i.DisplayName,
 		&i.Status,
 		&i.IsPlatformAdmin,
@@ -547,13 +549,14 @@ func (q *Queries) LatestComplianceTraining(ctx context.Context) ([]LatestComplia
 }
 
 const listActiveSuperUsers = `-- name: ListActiveSuperUsers :many
-SELECT id, COALESCE(email, '')::text AS email, display_name FROM identities
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name FROM identities
 WHERE is_platform_admin AND status = 'active' ORDER BY email
 `
 
 type ListActiveSuperUsersRow struct {
 	ID          uuid.UUID `json:"id"`
 	Email       string    `json:"email"`
+	Phone       string    `json:"phone"`
 	DisplayName *string   `json:"display_name"`
 }
 
@@ -566,7 +569,12 @@ func (q *Queries) ListActiveSuperUsers(ctx context.Context) ([]ListActiveSuperUs
 	var items []ListActiveSuperUsersRow
 	for rows.Next() {
 		var i ListActiveSuperUsersRow
-		if err := rows.Scan(&i.ID, &i.Email, &i.DisplayName); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Phone,
+			&i.DisplayName,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1223,10 +1231,11 @@ func (q *Queries) ReviewMonitoringFinding(ctx context.Context, arg ReviewMonitor
 const searchPlatformPeople = `-- name: SearchPlatformPeople :many
 
 
-SELECT id, COALESCE(email, '')::text AS email, display_name, status, is_platform_admin, created_at
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at
 FROM identities
 WHERE ($1::text = '' AND is_platform_admin)
-   OR ($1::text <> '' AND (email ILIKE $1 OR display_name ILIKE $1))
+   OR ($1::text <> '' AND (email ILIKE $1 OR display_name ILIKE $1
+        OR phone ILIKE $1))
 ORDER BY is_platform_admin DESC, email
 LIMIT 50
 `
@@ -1234,6 +1243,7 @@ LIMIT 50
 type SearchPlatformPeopleRow struct {
 	ID              uuid.UUID          `json:"id"`
 	Email           string             `json:"email"`
+	Phone           string             `json:"phone"`
 	DisplayName     *string            `json:"display_name"`
 	Status          string             `json:"status"`
 	IsPlatformAdmin bool               `json:"is_platform_admin"`
@@ -1256,6 +1266,7 @@ func (q *Queries) SearchPlatformPeople(ctx context.Context, pattern string) ([]S
 		if err := rows.Scan(
 			&i.ID,
 			&i.Email,
+			&i.Phone,
 			&i.DisplayName,
 			&i.Status,
 			&i.IsPlatformAdmin,

@@ -5,15 +5,16 @@
 
 -- name: SearchPlatformPeople :many
 -- pattern is an ILIKE pattern the caller escaped; '' lists the super users only.
-SELECT id, COALESCE(email, '')::text AS email, display_name, status, is_platform_admin, created_at
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at
 FROM identities
 WHERE (sqlc.arg('pattern')::text = '' AND is_platform_admin)
-   OR (sqlc.arg('pattern')::text <> '' AND (email ILIKE sqlc.arg('pattern') OR display_name ILIKE sqlc.arg('pattern')))
+   OR (sqlc.arg('pattern')::text <> '' AND (email ILIKE sqlc.arg('pattern') OR display_name ILIKE sqlc.arg('pattern')
+        OR phone ILIKE sqlc.arg('pattern')))
 ORDER BY is_platform_admin DESC, email
 LIMIT 50;
 
 -- name: GetPlatformPerson :one
-SELECT id, COALESCE(email, '')::text AS email, display_name, status, is_platform_admin, created_at
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at
 FROM identities WHERE id = $1;
 
 -- name: LockActiveSuperUsers :many
@@ -21,7 +22,7 @@ FROM identities WHERE id = $1;
 SELECT id FROM identities WHERE is_platform_admin AND status = 'active' ORDER BY id FOR UPDATE;
 
 -- name: ListActiveSuperUsers :many
-SELECT id, COALESCE(email, '')::text AS email, display_name FROM identities
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name FROM identities
 WHERE is_platform_admin AND status = 'active' ORDER BY email;
 
 -- name: SetIdentityPlatformAdmin :execrows

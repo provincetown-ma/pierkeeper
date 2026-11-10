@@ -16,7 +16,7 @@ UPDATE charges SET invoice_id = $2 WHERE id = $1;
 -- name: GetInvoice :one
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
        i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, ident.display_name AS holder_name
+       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
@@ -27,7 +27,7 @@ WHERE i.id = $1;
 -- The durable attempt commits before the provider call begins.
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.created_by_user_id,
        i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, ident.display_name AS holder_name
+       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name
 FROM invoices i
 JOIN users u ON u.id = i.holder_user_id
 LEFT JOIN identities ident ON ident.id = u.identity_id
@@ -42,7 +42,7 @@ WHERE i.id = $1;
 
 -- name: ListInvoicesForTenant :many
 SELECT i.id, i.invoice_number, i.holder_user_id, i.status, i.memo, i.issued_at, i.paid_at,
-       COALESCE(ident.email, '')::text AS holder_email, ident.display_name AS holder_name,
+       COALESCE(ident.email, '')::text AS holder_email, COALESCE(NULLIF(ident.display_name, ''), ident.phone) AS holder_name,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status <> 'void'), 0)::int AS total_cents,
        COALESCE((SELECT SUM(c.amount_cents) FROM charges c WHERE c.invoice_id = i.id AND c.status = 'owed'), 0)::int AS balance_cents
 FROM invoices i

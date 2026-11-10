@@ -89,3 +89,18 @@ func TestValidateAndDeliveries(t *testing.T) {
 		t.Fatalf("paragraphs: %q", got)
 	}
 }
+
+// A person with only a phone (issue #15): the email channel skips them with a reason, the text
+// channel reaches the phone, and the in-app channel always delivers.
+func TestDeliveriesForAPersonWithOnlyAPhone(t *testing.T) {
+	p := Recipient{Phone: "+15085550142"}
+	if s, d := initialStatus(ChannelEmail, p); s != "skipped" || d != "No email address" {
+		t.Fatalf("email: %s %q", s, d)
+	}
+	if s, _ := initialStatus(ChannelSMS, p); s != "pending" {
+		t.Fatalf("sms: %s", s)
+	}
+	if s, _ := initialStatus(ChannelInApp, p); s != "sent" {
+		t.Fatalf("in app: %s", s)
+	}
+}

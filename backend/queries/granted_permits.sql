@@ -58,7 +58,7 @@ SELECT pm.id, pm.tenant_id, pm.permit_type_id, pm.application_id, pm.holder_user
        pm.mooring_id, pm.inventory_unit_id, pm.conditional, pm.created_at,
        pt.name AS permit_type_name,
        COALESCE(ul.label, '')::text AS unit_label,
-       i.email AS holder_email, i.display_name AS holder_name
+       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 LEFT JOIN LATERAL (
@@ -93,7 +93,7 @@ SELECT pm.id, pm.application_id, pm.status, pm.period_end, pm.mooring_id,
        -- float64 would fail and break renewal outright. 0 = "length unknown", which
        -- billing.PermitFeeCents treats as the minimum rather than a guess.
        COALESCE(v.length_ft, a.vessel_loa_ft, 0) AS charge_loa_ft,
-       i.display_name AS holder_name
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name
 FROM permits pm
 JOIN permit_types pt ON pt.id = pm.permit_type_id
 JOIN gl_codes g ON g.id = pt.gl_code_id
@@ -181,7 +181,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, i.display_name AS holder_name,
+       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
@@ -225,7 +225,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, i.display_name AS holder_name,
+       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,
@@ -270,7 +270,7 @@ SELECT pm.id, pm.application_id, pm.holder_user_id, pm.permit_number, pm.status,
        pt.name AS permit_type_name, pt.price_cents, pt.billing_period,
        pt.pricing_mode, pt.minimum_charge_cents,
        pt.renewable, pt.renewal_grace_days,
-       i.email AS holder_email, i.display_name AS holder_name,
+       i.email AS holder_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS holder_name,
        COALESCE(ul.label, '')::text AS unit_label,
        COALESCE(m.label, '') AS mooring_label,
        COALESCE(ST_AsGeoJSON(m.geom)::text, '')::text AS mooring_point_json,

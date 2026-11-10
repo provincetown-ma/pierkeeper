@@ -131,7 +131,7 @@ func (s *Server) deviceRow(ctx context.Context, d gen.ComplianceDevice) (Complia
 	}
 	for _, r := range rows {
 		if r.ID == d.ID {
-			return deviceOut(d, compliance.PersonName(&r.OwnerName, r.OwnerEmail), r.OwnerEmail), nil
+			return deviceOut(d, compliance.PersonName(&r.OwnerName, r.OwnerEmail, ""), r.OwnerEmail), nil
 		}
 	}
 	return deviceOut(d, "", ""), nil
@@ -150,7 +150,7 @@ func (s *Server) ListComplianceDevices(ctx context.Context, _ ListComplianceDevi
 		d := gen.ComplianceDevice{ID: r.ID, OwnerIdentityID: r.OwnerIdentityID, Name: r.Name, OperatingSystem: r.OperatingSystem,
 			DiskEncrypted: r.DiskEncrypted, AutomaticUpdates: r.AutomaticUpdates, FirewallOn: r.FirewallOn,
 			MalwareProtection: r.MalwareProtection, Notes: r.Notes, CheckedOn: r.CheckedOn, NextCheckOn: r.NextCheckOn}
-		out = append(out, deviceOut(d, compliance.PersonName(&r.OwnerName, r.OwnerEmail), r.OwnerEmail))
+		out = append(out, deviceOut(d, compliance.PersonName(&r.OwnerName, r.OwnerEmail, ""), r.OwnerEmail))
 	}
 	return out, nil
 }

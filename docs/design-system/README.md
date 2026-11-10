@@ -197,6 +197,11 @@ person shows first in the list, and a flash says "Added <name>." The form takes 
 A person with no email shows the phone as the second line and **no sign-in yet** in the status
 line, in place of "verified" and "unverified". A phone reads `(508) 555-0142` (`formatPhone`).
 `personLabel` names a person by name, then email, then phone. Never show a blank label.
+The profile field **Phone** is the same value: it shows as `(508) 555-0142` in the profile card
+and in the profile form. The Contact card on the person page hides **Add email** and **Edit phone**
+when only the person can change the details, and shows the reason in a plain sentence. **Issue a
+permit** opens this form inside its own form (`embedded`, without the account box), filled with
+the phone or email typed in the search.
 
 ## Images
 

@@ -31,6 +31,14 @@ beforeEach(() => {
   );
 });
 
+// Typing one key at a time re-renders the whole wizard, and builds its preview again, for every
+// key. These tests check the result of the typing, not the keys, so a field is filled in one
+// paste event. This keeps the test fast when the machine is busy.
+async function fill(user: ReturnType<typeof renderWizard>["user"], field: HTMLElement, text: string) {
+  await user.click(field);
+  await user.paste(text);
+}
+
 function renderWizard() {
   return renderWithProviders(<AdminInventoryImport />, {
     routes: [
@@ -78,10 +86,10 @@ describe("AdminInventoryImport (the import wizard)", () => {
     expect(within(cols).getByLabelText("Code column")).toHaveDisplayValue("Property (col 1)");
     expect(within(cols).getByLabelText("Group")).toHaveDisplayValue("Column: Location");
     expect(within(cols).getByLabelText("GPS column")).toHaveDisplayValue("GPS");
-    await user.type(within(cols).getByLabelText("Name of the new inventory"), "Kayak racks");
+    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Kayak racks");
     await user.click(within(cols).getByRole("button", { name: "+ Add trait" }));
-    await user.type(within(cols).getByLabelText("Trait name"), "Level");
-    await user.type(within(cols).getByLabelText("Choices (separate them with commas)"), "Top, Middle Upper, Middle Lower, Middle, Bottom");
+    await fill(user, within(cols).getByLabelText("Trait name"), "Level");
+    await fill(user, within(cols).getByLabelText("Choices (separate them with commas)"), "Top, Middle Upper, Middle Lower, Middle, Bottom");
 
     // Step 4: the preview.
     const preview = screen.getByRole("region", { name: "Preview" });
@@ -145,12 +153,12 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const csv = "Space,Location\nA 1,North\nB 2,South\n";
     await user.upload(await screen.findByLabelText("CSV file"), new File([csv], "docks.csv", { type: "text/csv" }));
     const cols = await screen.findByRole("region", { name: "Columns" });
-    await user.type(within(cols).getByLabelText("Name of the new inventory"), "Town Docks");
+    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Town Docks");
     const link = within(cols).getByLabelText("Link of the new inventory");
     expect(link).toHaveValue("town-docks");
     await user.clear(link);
-    await user.type(link, "docks");
-    await user.type(within(cols).getByLabelText("Name of the new inventory"), " 2");
+    await fill(user, link, "docks");
+    await fill(user, within(cols).getByLabelText("Name of the new inventory"), " 2");
     expect(link).toHaveValue("docks");
     await user.click(within(screen.getByRole("region", { name: "Preview" })).getByRole("button", { name: "Import 2 units" }));
     expect(await within(cols).findByText("docks is already used by Docks.")).toBeInTheDocument();
@@ -162,7 +170,7 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const csv = "Space,Location\nA 1,North\nA 1,North\nB 2,South\n";
     await user.upload(await screen.findByLabelText("CSV file"), new File([csv], "dups.csv", { type: "text/csv" }));
     const cols = await screen.findByRole("region", { name: "Columns" });
-    await user.type(within(cols).getByLabelText("Name of the new inventory"), "Dock");
+    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Dock");
     const preview = screen.getByRole("region", { name: "Preview" });
     expect(within(preview).getByRole("region", { name: "Duplicate codes in the file" })).toHaveTextContent("Code A 1 is on more than one row.");
     expect(within(preview).getByRole("button", { name: "Import 3 units" })).toBeDisabled();
@@ -173,15 +181,15 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const { user } = renderWizard();
     await user.upload(await screen.findByLabelText("CSV file"), new File([placesCsv], "places.csv", { type: "text/csv" }));
     const cols = await screen.findByRole("region", { name: "Columns" });
-    await user.type(within(cols).getByLabelText("Name of the new inventory"), "Kayak racks");
+    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Kayak racks");
     await user.click(within(cols).getByRole("button", { name: "+ Add trait" }));
     await user.click(within(cols).getByRole("button", { name: "+ Add trait" }));
     const items = within(within(cols).getByRole("list", { name: "Trait mapping" })).getAllByRole("listitem");
-    await user.type(within(items[0]).getByLabelText("Trait name"), "Level");
+    await fill(user, within(items[0]).getByLabelText("Trait name"), "Level");
     await user.selectOptions(within(items[0]).getByLabelText("Take the value"), "column");
     await user.selectOptions(within(items[0]).getByLabelText("In column"), "Owner");
     expect(within(items[0]).getByText("This column may hold personal details. Only map place information.")).toBeInTheDocument();
-    await user.type(within(items[1]).getByLabelText("Trait name"), "level");
+    await fill(user, within(items[1]).getByLabelText("Trait name"), "level");
     expect(within(items[1]).getByText("Another trait has the same name. Give each trait its own name.")).toBeInTheDocument();
     const preview = screen.getByRole("region", { name: "Preview" });
     expect(within(preview).getByRole("button", { name: /^Import/ })).toBeDisabled();
@@ -192,7 +200,7 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const lines = ["Space,Location", ...Array.from({ length: 60 }, (_, i) => `Test,Row ${i}`), "A 1,North"];
     await user.upload(await screen.findByLabelText("CSV file"), new File([lines.join("\n")], "many.csv", { type: "text/csv" }));
     const cols = await screen.findByRole("region", { name: "Columns" });
-    await user.type(within(cols).getByLabelText("Name of the new inventory"), "Dock");
+    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Dock");
     const skipped = within(screen.getByRole("region", { name: "Preview" })).getByRole("region", { name: "Rows left out" });
     expect(within(skipped).getAllByRole("listitem")).toHaveLength(51);
     expect(skipped).toHaveTextContent("and 10 more");

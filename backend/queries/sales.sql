@@ -65,14 +65,14 @@ DELETE FROM products WHERE id = $1;
 -- The customer's membership, locked: two sales on account for one customer run one after the
 -- other, so both see the account total the other wrote.
 SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
+       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1
 FOR UPDATE OF u;
 
 -- name: GetMemberAccount :one
 SELECT u.id, COALESCE(i.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
+       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1;
 

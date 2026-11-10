@@ -5114,8 +5114,11 @@ export interface components {
         PlatformPerson: {
             /** Format: uuid */
             id: string;
+            /** @description empty when the account has no email */
             email: string;
-            /** @description The display name, else the email. */
+            /** @description E.164; empty when the account has no phone */
+            phone?: string;
+            /** @description The display name, else the email, else the phone. */
             name: string;
             /** @enum {string} */
             status: "active" | "deactivated";

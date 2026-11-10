@@ -38,7 +38,7 @@ func (s *Service) Training(ctx context.Context) ([]TrainingRow, error) {
 	today := s.Today()
 	out := make([]TrainingRow, 0, len(rows))
 	for _, r := range rows {
-		tr := TrainingRow{PersonID: r.IdentityID, Name: PersonName(&r.DisplayName, r.Email), Email: r.Email, Version: r.BriefingVersion}
+		tr := TrainingRow{PersonID: r.IdentityID, Name: PersonName(&r.DisplayName, r.Email, ""), Email: r.Email, Version: r.BriefingVersion}
 		if r.ConfirmedAt.Valid {
 			y, m, d := r.ConfirmedAt.Time.In(newYork).Date()
 			on := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)

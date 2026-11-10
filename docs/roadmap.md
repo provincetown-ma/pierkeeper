@@ -21,6 +21,10 @@
   into permit types are all delivered (see "Applications / lifecycle"); each type now also
   carries a per-municipality URL **slug** with admin + boater **deep links**
   (`/admin/permit-types/:slug`, `/apply/:slug`). (Next: online payment/purchase.)
+- **Text sign-in and text messages (#284).** A person with only a phone cannot sign in yet
+  (issue #15 added the phone, `identities.phone`, as E.164 and not unique). Next: text messages
+  to that phone, text sign-in, phone verification, and a unique index on VERIFIED phones. Also
+  drop the dead column `users.email` (nothing reads it for output).
 - **Inventory** (spec `docs/superpowers/specs/2026-10-01-inventory-design.md`):
   - ~~Slice 1 — inventory trees + browse (`/available`, the map layer, apply/issue by unit,
     the admin builder; spots folded into the tree).~~ **Done** — see "Inventory (built)".

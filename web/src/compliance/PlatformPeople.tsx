@@ -5,6 +5,7 @@ import { api } from "../auth/csrf";
 import { useAuth } from "../auth/AuthProvider";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
+import { formatPhone } from "../lib/phone";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 
@@ -96,7 +97,7 @@ export default function PlatformPeople() {
                     {p.name}
                     {self && <span className="ml-2 text-xs text-slate-500">(you)</span>}
                   </div>
-                  <div className="truncate text-sm text-slate-500">{p.email}</div>
+                  <div className="truncate text-sm text-slate-500">{p.email || formatPhone(p.phone)}</div>
                   <div className="mt-1 flex gap-2 text-xs">
                     {p.superUser && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">Super user</span>}
                     {p.status === "deactivated" && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-slate-700">Blocked</span>}

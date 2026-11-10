@@ -4300,8 +4300,9 @@ components:
       required: [id, email, name, status, superUser, createdAt]
       properties:
         id: { type: string, format: uuid }
-        email: { type: string }
-        name: { type: string, description: "The display name, else the email." }
+        email: { type: string, description: "empty when the account has no email" }
+        phone: { type: string, description: "E.164; empty when the account has no phone" }
+        name: { type: string, description: "The display name, else the email, else the phone." }
         status: { type: string, enum: [active, deactivated] }
         superUser: { type: boolean }
         createdAt: { type: string, format: date-time }

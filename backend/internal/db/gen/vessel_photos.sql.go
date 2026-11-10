@@ -50,7 +50,7 @@ func (q *Queries) DeleteVesselPhoto(ctx context.Context, id uuid.UUID) (DeleteVe
 const getVesselForTenant = `-- name: GetVesselForTenant :one
 SELECT v.id, v.identity_id, v.vessel_type_id, v.vessel_type_name AS type_name, v.name, v.length_ft,
        v.commercial, v.insurance_policy_id, v.field_values, v.created_at, v.hero_photo_id, v.removed_at,
-       COALESCE(i.email, '')::text AS owner_email, i.display_name AS owner_name,
+       COALESCE(i.email, '')::text AS owner_email, COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name,
        u.id AS owner_member_id
 FROM vessels v LEFT JOIN identities i ON i.id = v.identity_id
 LEFT JOIN users u ON u.identity_id = v.identity_id
@@ -186,7 +186,7 @@ const getVesselPhotoForTenant = `-- name: GetVesselPhotoForTenant :one
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
        p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
        t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
@@ -304,7 +304,7 @@ const listVesselPhotosByIDs = `-- name: ListVesselPhotosByIDs :many
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploader_user_id, p.shared_with_owner,
        p.storage_key, p.thumb_storage_key, p.content_type, p.size_bytes, p.width, p.height, p.caption, p.created_at,
        t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
@@ -437,7 +437,7 @@ func (q *Queries) ListVesselPhotosForOwner(ctx context.Context, vesselID uuid.UU
 const listVesselPhotosForTenant = `-- name: ListVesselPhotosForTenant :many
 SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_type, p.size_bytes,
        p.width, p.height, p.caption, p.created_at, t.name AS municipality_name,
-       COALESCE(NULLIF(ui.display_name, ''), ui.email, '')::text AS uploaded_by_name
+       COALESCE(NULLIF(ui.display_name, ''), ui.email, ui.phone, '')::text AS uploaded_by_name
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id

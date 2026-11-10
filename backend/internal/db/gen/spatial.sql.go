@@ -722,7 +722,7 @@ const listMoorings = `-- name: ListMoorings :many
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
        m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
-       i.display_name AS owner_name, i.email AS owner_email
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id
@@ -785,7 +785,7 @@ const listPublicMoorings = `-- name: ListPublicMoorings :many
 SELECT m.id, ST_AsGeoJSON(m.geom)::text AS geom_json, m.reserved_radius_m, m.status,
        m.owner_user_id, m.label, m.permit_number, m.holder_name,
        m.vessel_name, m.vessel_type, m.vessel_loa_ft,
-       i.display_name AS owner_name, i.email AS owner_email
+       COALESCE(NULLIF(i.display_name, ''), i.phone) AS owner_name, i.email AS owner_email
 FROM moorings m
   LEFT JOIN users u ON u.id = m.owner_user_id
   LEFT JOIN identities i ON i.id = u.identity_id

@@ -348,6 +348,63 @@ func TestIssuePermitPhoneOnlyCustomerE2E(t *testing.T) {
 		t.Fatalf("a person with no email gets no email: %d sent", after-before)
 	}
 
+	// Every other action that can email the person gives no error and sends nothing to them: a
+	// message on the application, a revoke, and a message to everyone by email and text.
+	var one struct {
+		ApplicationId string `json:"applicationId"`
+		PermitId      string `json:"permitId"`
+	}
+	decode(t, admin.post("/api/v1/admin/permits/issue", obj("customerUserId", pat, "permitTypeId", pt.ID,
+		"permitNumber", "PO-9", "payment", "waive")), &one)
+	if r := admin.post("/api/v1/admin/applications/"+one.ApplicationId+"/messages", obj("body", "Your sticker is ready.")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("message to a person with no email: %d", r.StatusCode)
+	}
+	if r := admin.post("/api/v1/admin/permits/"+one.PermitId+"/revoke", obj("refund", false)); r.StatusCode != 200 {
+		t.Fatalf("revoke for a person with no email: %d", r.StatusCode)
+	}
+	if _, err := e.superPool.Exec(context.Background(), `UPDATE users SET permissions='{messages.send}' WHERE id=$1`, e.ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if r := admin.post("/api/v1/admin/messages", obj("subject", "Storm warning", "body", "Secure your kayak.",
+		"channels", []string{"email", "in_app"}, "audience", obj("everyone", true))); r.StatusCode != 202 {
+		t.Fatalf("broadcast: %d", r.StatusCode)
+	}
+	if _, err := e.messaging.DeliverPending(context.Background(), e.tenantID); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	var status, detail string
+	if err := e.superPool.QueryRow(context.Background(), `SELECT d.status, d.detail FROM broadcast_deliveries d
+		JOIN broadcast_recipients r ON r.id = d.recipient_id WHERE r.user_id = $1 AND d.channel = 'email'`, pat).Scan(&status, &detail); err != nil ||
+		status != "skipped" || detail != "No email address" {
+		t.Fatalf("email delivery to a person with no email: %q %q (%v)", status, detail, err)
+	}
+	e.mail.mu.Lock()
+	for _, m := range e.mail.sent {
+		if strings.TrimSpace(m.To) == "" {
+			t.Fatalf("an email with no recipient was sent: %q", m.Subject)
+		}
+	}
+	e.mail.mu.Unlock()
+
+	// A person with a phone and no name and no email never shows a blank name: the phone stands in.
+	var nameless string
+	if err := e.superPool.QueryRow(context.Background(), `WITH i AS (INSERT INTO identities (phone) VALUES ('+15085550177') RETURNING id)
+		INSERT INTO users (tenant_id, identity_id, email, role) SELECT $1, id, NULL, 'user' FROM i RETURNING id`, e.tenantID).Scan(&nameless); err != nil {
+		t.Fatal(err)
+	}
+	var nl struct {
+		ApplicationId string `json:"applicationId"`
+	}
+	decode(t, admin.post("/api/v1/admin/permits/issue", obj("customerUserId", nameless, "permitTypeId", pt.ID,
+		"permitNumber", "PO-11", "payment", "waive")), &nl)
+	var view struct {
+		HolderName *string `json:"holderName"`
+	}
+	decode(t, admin.get("/api/v1/permits/view/"+nl.ApplicationId), &view)
+	if view.HolderName == nil || *view.HolderName != "+15085550177" {
+		t.Fatalf("the holder name falls back to the phone: %v", view.HolderName)
+	}
+
 	// The old path with the email of an account that has a phone: the phone does not change.
 	decode(t, admin.post("/api/v1/admin/people", obj("displayName", "Has Phone", "email", "hasphone@x.test", "phone", "508-555-0188")), &made)
 	if r := admin.post("/api/v1/admin/permits/issue", obj("email", "hasphone@x.test", "phone", "617-555-0100",

@@ -186,13 +186,17 @@ func TestApplicantProfileE2E(t *testing.T) {
 	if r := boater.put("/api/v1/admin/users/"+boaterID+"/profile", obj("values", obj("phone", "000"))); r.StatusCode != 403 {
 		t.Fatalf("non-admin admin-profile write expected 403, got %d", r.StatusCode)
 	}
-	// admin → 204
-	if r := admin.put("/api/v1/admin/users/"+boaterID+"/profile", obj("values", obj("phone", "508-555-0000"))); r.StatusCode != 204 {
+	// The boater has a password, so only the boater changes the phone: the admin gets 409.
+	if r := admin.put("/api/v1/admin/users/"+boaterID+"/profile", obj("values", obj("phone", "508-555-0000"))); r.StatusCode != 409 {
+		t.Fatalf("admin phone change for a person with a password expected 409, got %d", r.StatusCode)
+	}
+	// admin → 204 (the same phone is not a change)
+	if r := admin.put("/api/v1/admin/users/"+boaterID+"/profile", obj("values", obj("phone", "617-555-9999", "full_name", "Cap Ahab"))); r.StatusCode != 204 {
 		t.Fatalf("admin profile write expected 204, got %d", r.StatusCode)
 	}
 	decode(t, boater.get("/api/v1/me/profile"), &mp)
-	if mp.Values["phone"] != "+15085550000" {
-		t.Fatalf("admin write not reflected: %+v", mp.Values)
+	if mp.Values["phone"] != "+16175559999" {
+		t.Fatalf("the phone must not change: %+v", mp.Values)
 	}
 
 	// non-admin schema read → 403
@@ -218,7 +222,7 @@ func TestApplicantProfileE2E(t *testing.T) {
 	if adminView.Values["full_name"] != "Cap Ahab" {
 		t.Fatalf("admin profile read: full_name not surfaced: %+v", adminView.Values)
 	}
-	if adminView.Values["phone"] != "+15085550000" {
+	if adminView.Values["phone"] != "+16175559999" {
 		t.Fatalf("admin profile read: phone not surfaced: %+v", adminView.Values)
 	}
 	if ma, ok := adminView.Values["mailing_address"].(map[string]any); !ok || ma["city"] != "Provincetown" {

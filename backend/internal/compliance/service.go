@@ -132,12 +132,16 @@ func audit(ctx context.Context, q *gen.Queries, a Actor, action string, detail m
 
 // ---------- accounts and super users ----------
 
-// PersonName is the name to show: the display name, else the email.
-func PersonName(displayName *string, email string) string {
+// PersonName is the name to show: the display name, else the email, else the phone. An account
+// can have no email (issue #15), so a label never reads the email alone.
+func PersonName(displayName *string, email, phone string) string {
 	if displayName != nil && strings.TrimSpace(*displayName) != "" {
 		return strings.TrimSpace(*displayName)
 	}
-	return email
+	if email != "" {
+		return email
+	}
+	return phone
 }
 
 // SearchPeople finds accounts by email or name. An empty query lists the super users.
@@ -272,7 +276,7 @@ func (s *Service) emailNewSuperUser(ctx context.Context, p gen.GetPlatformPerson
 	if s.mailer == nil {
 		return
 	}
-	name := PersonName(p.DisplayName, p.Email)
+	name := PersonName(p.DisplayName, p.Email, p.Phone)
 	htmlBody, text := email.Render(email.Message{
 		Brand:     email.DefaultBrand,
 		Preheader: "You can now manage the platform and the security program.",
@@ -637,7 +641,7 @@ func (s *Service) Overview(ctx context.Context) ([]Item, error) {
 		return nil, err
 	}
 	for _, p := range supers {
-		in.SuperUsers = append(in.SuperUsers, Person{ID: p.ID, Name: PersonName(p.DisplayName, p.Email)})
+		in.SuperUsers = append(in.SuperUsers, Person{ID: p.ID, Name: PersonName(p.DisplayName, p.Email, p.Phone)})
 	}
 	providers, err := q.ListComplianceProviders(ctx)
 	if err != nil {
@@ -661,7 +665,7 @@ func (s *Service) Overview(ctx context.Context) ([]Item, error) {
 		return nil, err
 	}
 	for _, t := range trainings {
-		tr := Training{PersonID: t.IdentityID, Name: PersonName(&t.DisplayName, t.Email)}
+		tr := Training{PersonID: t.IdentityID, Name: PersonName(&t.DisplayName, t.Email, "")}
 		if t.ConfirmedAt.Valid {
 			y, m, d := t.ConfirmedAt.Time.In(newYork).Date()
 			on := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)

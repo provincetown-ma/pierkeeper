@@ -197,7 +197,7 @@ func (q *Queries) GetChargeKind(ctx context.Context, id uuid.UUID) (GetChargeKin
 
 const getMemberAccount = `-- name: GetMemberAccount :one
 SELECT u.id, COALESCE(i.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
+       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1
 `
@@ -750,7 +750,7 @@ func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, be
 
 const lockMemberAccount = `-- name: LockMemberAccount :one
 SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
+       COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1
 FOR UPDATE OF u

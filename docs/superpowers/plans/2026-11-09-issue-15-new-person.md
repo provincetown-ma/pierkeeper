@@ -110,6 +110,8 @@ Each task ends with `scripts/check.sh` green. Commit messages end with `Refs #15
 
 ### Task 1. Schema: optional email, phone column, and the query sweep
 
+**Built on 2026-11-09.**
+
 One task, because the schema change makes sqlc types nullable and the build breaks until the sweep is done.
 
 **Tests first** (`backend/internal/db/migrate_identity_phone_test.go`, real PostGIS, pattern of `migrate_profile_test.go`):
@@ -138,6 +140,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 
 ### Task 2. Phone normalization (Go and web)
 
+**Built on 2026-11-09.**
+
 **Tests first.** `backend/internal/phone/phone_test.go` table: `508-555-0142`, `(508) 555 0142`, `1 508 555 0142`, `+1 508 555 0142` -> `+15085550142`; `+44 20 7946 0958` -> `+442079460958`; `555-0142` (7 digits), `123-456-7890` (area code starts with 1), empty -> `ErrInvalid` with the message "Enter a 10-digit phone number, for example 508-555-0142." `Format("+15085550142")` -> `(508) 555-0142`; non-US numbers return as stored. Same table in `web/src/lib/phone.test.ts`.
 
 **Implementation.** `phone.Normalize(s string) (string, error)`: strip spaces, dots, dashes, parentheses; 10 digits (NANP: first digit of area code and exchange 2-9) or 11 digits starting with 1 -> `+1…`; a leading `+` then 8 to 15 digits -> keep. `web/src/lib/phone.ts` has `normalizePhone` (same rules; the server still decides, convention 6) and `formatPhone`.
@@ -145,6 +149,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 **Commit.** `feat(people): normalize phone numbers to E.164` ... `Refs #15`.
 
 ### Task 3. Create a person: service and API
+
+**Built on 2026-11-09.**
 
 **Tests first** (`backend/internal/auth/person_test.go`, real DB, plus `backend/internal/api/people_e2e_test.go`):
 1. Phone only: creates the identity (`email NULL`, `phone '+15085550142'`, no password), the town record (role `user`, `users.email NULL`), sets `account_allowed=true, account_limit_cents=50000`, writes one `admin_audit_log` row `member.created` and one `member.account` row, and one Logbook row (`member.created`, summary "<admin> added <name> as a customer", link `/admin/users/<id>`). Response: `email: ""`, `phone: "+15085550142"`, `role: user`.
@@ -174,6 +180,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 
 ### Task 4. People page: the "New person" form
 
+**Built on 2026-11-09.**
+
 **Tests first** (`web/src/pages/AdminUsers.test.tsx` or `web/src/people/NewPersonForm.test.tsx`; Vitest + RTL + MSW; page integration style):
 - Renders "New person" with fields Name, Phone, Email, a checkbox "May buy on account", and, only when checked, "Account limit (dollars, optional)".
 - Submit with only a name: inline error "Enter a phone number or an email address." on the phone field (no network call). Bad phone: inline error from the server `field: phone` through `useFormErrors`.
@@ -197,6 +205,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 
 ### Task 5. Find and sell to a phone-only person
 
+**Built on 2026-11-09.**
+
 **Tests first.**
 - `CustomerPicker.test.tsx`: typing `5085550142`, `508-555-0142` or `(508) 555` finds the person by phone (digits-only compare); typing a name still works; the result row shows `personLabel` and the phone. A typed phone with no match offers "+ New customer: 508-555-0142" and calls `onNew({phone})`; a typed email calls `onNew({email})`.
 - `SellPage.test.tsx`: pick a phone-only customer with `accountAllowed`; the settlement defaults to "Put on account"; "Pay on phone" is disabled with the text "This customer has no email."; POST `/admin/sales` succeeds and the result page names the customer by name (not a blank email).
@@ -209,6 +219,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 **Commit.** `feat(sales): find a customer by phone and sell to a person with no email` ... `Refs #15`.
 
 ### Task 6. Phone and email on the person page; add an email later
+
+**Built on 2026-11-09.**
 
 **Tests first.**
 - Go (`person_test.go`, `people_e2e_test.go`): `PUT /admin/users/{id}/contact` (`setPersonContact`, request `{email?, phone?}`):
@@ -227,6 +239,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 
 ### Task 7. One phone value: merge the profile field into the account
 
+**Built on 2026-11-09 (migration 0113, `profile.SyncPhone`).**
+
 **Tests first.**
 - `migrate_identity_phone_from_profile_test.go` (0113): identities with `profile_values.phone` of `508-555-0142`, `(508) 555 0142`, `+44 20 7946 0958`, `call after 5`, `''`: afterward the first three have `identities.phone` in E.164 and no `phone` key in `profile_values`; the last two are untouched (`profile_values.phone` stays); an identity that already has a `phone` keeps it. Down: copies `identities.phone` back into `profile_values.phone` as stored (not clearing the column) and is idempotent.
 - `profile/service_db_test.go`: `GetProfile` returns `identities.phone` as `phone` (falls back to the legacy text); `SaveProfile` with `phone:"508 555 0142"` writes E.164 to the column and not to `profile_values`; an invalid phone -> `ErrBadRequest` listing "Phone"; a blank phone does not erase an existing one (merge-not-blanks stays).
@@ -241,6 +255,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 
 ### Task 8. Issue a permit in person: create the customer with the new form
 
+**Built on 2026-11-09. No `IssueResult.message` was added: the page knows the customer has no email.**
+
 **Tests first** (`IssuePermitPage.test.tsx`, `applications/issue_test.go`, `api` e2e):
 - "+ New customer" (from a typed email OR a typed phone, or no text) shows the embedded `NewPersonForm` (name, phone, email; the account switch is hidden here via a prop). Saving calls `POST /admin/people`, then the page chooses that person (`ChosenCustomer`) and the old email/name/phone inputs are gone. No nested form.
 - Issue to a phone-only customer by `customerUserId`: payment `paid` and `waive` work; `invoice` works and no email is sent; the result page says "No email was sent. The customer has no email address." and does not say "We created their account and emailed them"; `newCustomer` is false (the person already existed).
@@ -254,6 +270,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 **Commit.** `feat(issue): create a customer by phone or email while issuing a permit` ... `Refs #15`.
 
 ### Task 9. Hardening and docs sweep
+
+**Built on 2026-11-09. Also fixed the slow `AdminInventoryImport.test.tsx`.**
 
 - Run the full `grep` list above one more time; add a Go test per mail sender that a person with no email never errors (`applications`, `vessels/chat`, `messaging`, `finance/stripe` receipts).
 - Console and compliance people pages: show phone for a person without email (test in `compliance` and `platform` handler tests).
@@ -324,3 +342,17 @@ phone in this town, and the form offers "Add anyway"); the set-password email is
 when an email is typed; the form may say that an email already has an account; the 0112 down
 migration refuses once phone-only people exist; Task 7 may ship after the other tasks; Task 9
 tests that Stripe gets no `receipt_email` for a person with no email. Arel can change any of them.
+
+## Added on 2026-11-09 (not in the first plan)
+
+- **Contact lock.** A town admin changes the contact details of a person only when the account has
+  no record in any other town and no password yet (migration 0114, `identity_in_other_towns`;
+  `AdminUser.contactLockedReason`). The profile form and Issue a permit follow the same rule for
+  the phone. Arel may change this rule.
+
+## What is left
+
+- Run `scripts/check.sh`, push, and verify each acceptance criterion on staging.
+- Open decisions: a super user cannot be a phone-only account today (nothing refuses it);
+  `feed.Actor` still takes name and email only, because an actor signs in with an email.
+- Out of scope, as planned: text messages and text sign-in (#284), dropping `users.email`.

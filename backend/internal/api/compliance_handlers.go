@@ -65,7 +65,7 @@ func pgDayStr(valid bool, t time.Time) *string {
 }
 
 func personOut(p gen.GetPlatformPersonRow) PlatformPerson {
-	return PlatformPerson{Id: p.ID, Email: p.Email, Name: compliance.PersonName(p.DisplayName, p.Email),
+	return PlatformPerson{Id: p.ID, Email: p.Email, Phone: strPtrIfSet(p.Phone), Name: compliance.PersonName(p.DisplayName, p.Email, p.Phone),
 		Status: PlatformPersonStatus(p.Status), SuperUser: p.IsPlatformAdmin, CreatedAt: p.CreatedAt.Time}
 }
 
@@ -167,7 +167,7 @@ func programOut(v compliance.ProgramView) ComplianceProgram {
 		out.BackupId = &id
 	}
 	for _, u := range v.SuperUsers {
-		ref := PersonRef{Id: u.ID, Email: u.Email, Name: compliance.PersonName(u.DisplayName, u.Email)}
+		ref := PersonRef{Id: u.ID, Email: u.Email, Name: compliance.PersonName(u.DisplayName, u.Email, u.Phone)}
 		out.SuperUsers = append(out.SuperUsers, ref)
 		if p.AdoptedByIdentityID.Valid && uuid.UUID(p.AdoptedByIdentityID.Bytes) == u.ID {
 			adopter := ref
