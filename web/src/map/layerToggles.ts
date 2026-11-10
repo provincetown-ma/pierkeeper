@@ -192,19 +192,23 @@ export function newToggleGroups(data: MapData, shown: ReadonlySet<string>): Togg
 // LayerToggles is the handle addLayerToggles returns: refresh(data) adds the rows of groups
 // and inventory trees whose data arrived after the map loaded.
 // `admin` updates who is viewing (the sign-in check can end after the map loads).
-export type LayerToggles = { refresh: (data: MapData, admin?: boolean) => void };
+// `dispose` takes the panel off the map (the current town changed: its rows act on another town).
+export type LayerToggles = { refresh: (data: MapData, admin?: boolean) => void; dispose: () => void };
 
 export function addLayerToggles(
   map: maplibregl.Map,
-  opts: { data: MapData; brand?: string; admin?: boolean; startOpen?: boolean; onDepthToggle?: (visible: boolean) => void } = { data: {} as MapData },
+  opts: { data: MapData; brand?: string; admin?: boolean; startOpen?: boolean; onDepthToggle?: (visible: boolean) => void; prefix?: string } = { data: {} as MapData },
 ): LayerToggles {
+  // The panel acts on the layers of one harbor: the plain names on an editor map, the current
+  // town's prefix on the one map.
+  const prefix = opts.prefix ?? OWN_PREFIX;
   const groups = presentToggleGroups(opts.data);
   // The "show expired & derelict" toggle is data-driven: only when the read actually contains a
   // hidden-status mooring (effectively admin-only — the public read excludes those statuses).
   const showExpiredToggle = hasHiddenStatusMoorings(opts.data);
   const brand = opts.brand ?? "#0f172a";
   // Hidden statuses are hidden by default even for admins; the toggle reveals them.
-  if (showExpiredToggle) applyMooringStatusFilter(map, false);
+  if (showExpiredToggle) applyMooringStatusFilter(map, false, prefix);
 
   const root = document.createElement("div");
   root.className = "maplibregl-ctrl";
@@ -330,7 +334,7 @@ export function addLayerToggles(
     const applyVisibility = (vis: boolean) => {
       const v = vis ? "visible" : "none";
       for (const name of g.layers) {
-        const id = layerId(OWN_PREFIX, name);
+        const id = layerId(prefix, name);
         if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", v);
       }
       if (g.key === "depth") opts.onDepthToggle?.(vis);
@@ -351,13 +355,13 @@ export function addLayerToggles(
     makeRow(t.key, t.label, INVENTORY_SWATCH, visible, (on) => {
       if (on) hiddenRoots.delete(t.rootId);
       else hiddenRoots.add(t.rootId);
-      applyInventoryFilters(map, [...hiddenRoots]);
+      applyInventoryFilters(map, [...hiddenRoots], prefix);
     });
   };
   const addTreeRows = (data: MapData) => {
     for (const t of inventoryTreeRows(data)) if (!shown.has(t.key)) addTreeRow(t);
     // Apply after every data change: harborLayers re-applies its own filters when the data changes.
-    if (hasTrees) applyInventoryFilters(map, [...hiddenRoots]);
+    if (hasTrees) applyInventoryFilters(map, [...hiddenRoots], prefix);
   };
 
   for (const g of groups) addRow(g);
@@ -384,7 +388,7 @@ export function addLayerToggles(
     cb.style.cursor = "pointer";
     cb.style.margin = "0";
     cb.style.accentColor = brand;
-    cb.onchange = () => applyMooringStatusFilter(map, cb.checked);
+    cb.onchange = () => applyMooringStatusFilter(map, cb.checked, prefix);
 
     const text = document.createElement("span");
     text.textContent = "Show expired & derelict";
@@ -398,13 +402,18 @@ export function addLayerToggles(
 
   // The control goes on the map only once it has a row (a map with nothing to toggle shows no panel).
   let mounted = false;
+  const control = { onAdd: () => root, onRemove: () => root.remove() };
   const mount = () => {
     if (mounted || (shown.size === 0 && !showExpiredToggle)) return;
     mounted = true;
-    map.addControl({ onAdd: () => root, onRemove: () => root.remove() }, "top-right");
+    map.addControl(control, "top-right");
   };
   mount();
   return {
+    dispose() {
+      if (mounted) map.removeControl(control);
+      mounted = false;
+    },
     refresh(data: MapData, nowAdmin?: boolean) {
       if (nowAdmin !== undefined) admin = nowAdmin;
       for (const g of newToggleGroups(data, shown)) addRow(g);

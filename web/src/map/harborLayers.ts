@@ -99,16 +99,61 @@ export function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) 
   else map.addSource(id, { type: "geojson", data: geojson as GeoJSON.GeoJSON });
 }
 
+// The opacity properties of every harbor layer, with the value at full strength. A faded harbor
+// (the other towns on a town's own map) draws each at base times its strength. One table serves
+// the first draw (applyData) and the later change of strength (setHarborStrength), so the two
+// never differ. A property with base 1 is left unset at full strength: its default is 1.
+const OPACITY: Record<HarborLayerName, Record<string, number>> = {
+  "approved-fill": { "fill-opacity": 0.18 },
+  "harbor-line": { "line-opacity": 1 },
+  "restricted-fill": { "fill-opacity": FEATURE_STYLES.restricted.fillOpacity },
+  "restricted-line": { "line-opacity": 1 },
+  "mooring-field-fill": { "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity },
+  "mooring-field-line": { "line-opacity": 1 },
+  "moorings-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
+  "moorings-label": { "text-opacity": 1 },
+  "mooring-circles-fill": { "fill-opacity": 0.08 },
+  "mooring-circles-line": { "line-opacity": 0.25 },
+  "eelgrass-line": { "line-opacity": 1 },
+  "mooring-blocks-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
+  "inventory-groups-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
+  "inventory-groups-label": { "text-opacity": 1 },
+  "inventory-units-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
+  "inventory-units-label": { "text-opacity": 1 },
+  "depth-raster": { "raster-opacity": 0.6 },
+  "sonar-raster": { "raster-opacity": 0.85 },
+};
+
+// setHarborStrength changes the opacity of every layer of one harbor (the prefix) that is on the
+// map, with setPaintProperty. MapLibre then fades the change over the transition time of the
+// style (TOWN_FADE_MS in basemap.ts). No layer is removed or added. 1 is the full strength of the
+// current town; OTHER_TOWN_FADE is the strength of another town on a town's map.
+export function setHarborStrength(map: maplibregl.Map, prefix: string, strength: number): void {
+  for (const [name, props] of Object.entries(OPACITY) as [HarborLayerName, Record<string, number>][]) {
+    const id = layerId(prefix, name);
+    if (!map.getLayer(id)) continue;
+    for (const [prop, base] of Object.entries(props)) map.setPaintProperty(id, prop as "fill-opacity", base * strength);
+  }
+}
+
 // renderHarborLayers draws/updates the read-only harbor layers on a map. `rasters: false` skips
 // the depth and sonar rasters: a map without the layer panel (the thumb) must not color the water
 // with no legend and no switch. `prefix` (default "") goes in front of every source and layer id
-// (layerId). A prefixed harbor is another town on the root map: it never draws the rasters (their
-// tiles come from the current town's API) and it ignores the saved layer choices of this town.
-// `faded: true` draws every fill, line, circle and label at OTHER_TOWN_FADE times its opacity (the
-// other towns on a town's own map). It only applies to a layer when the layer is added.
-export function renderHarborLayers(map: maplibregl.Map, data: MapData, brand: string, opts: { rasters?: boolean; prefix?: string; faded?: boolean } = {}) {
+// (layerId). A prefixed harbor is a town on the one map. It draws no rasters (their tiles come
+// from the current town's API) and ignores the saved layer choices of this town, unless
+// `current: true` says it is the current town. `strength` (default 1) scales the opacity of every
+// fill, line, circle and label when the layer is added; `faded: true` means OTHER_TOWN_FADE.
+// Later changes of strength go through setHarborStrength.
+export function renderHarborLayers(
+  map: maplibregl.Map,
+  data: MapData,
+  brand: string,
+  opts: { rasters?: boolean; prefix?: string; faded?: boolean; strength?: number; current?: boolean } = {},
+) {
   const prefix = opts.prefix ?? OWN_PREFIX;
-  applyData(map, data, brand, prefix ? false : (opts.rasters ?? true), prefix, !!opts.faded);
+  const own = !prefix || !!opts.current;
+  const strength = opts.strength ?? (opts.faded ? OTHER_TOWN_FADE : 1);
+  applyData(map, data, brand, own ? (opts.rasters ?? true) : false, prefix, strength, own);
 }
 
 // removeHarborLayers removes the layers of one prefix, then its sources. Safe to call when some
@@ -128,8 +173,8 @@ export function removeHarborLayers(map: maplibregl.Map, prefix: string): void {
 // tenant has a survey. Inserted BELOW the lowest vector overlay (via beforeId) so the
 // harbor/restricted/mooring markers stay on top; opacity ~0.6 lets the basemap show
 // through. Added once (guarded). No survey → no layer.
-function addDepthRaster(map: maplibregl.Map, data: MapData) {
-  const id = (n: HarborLayerName | HarborSourceName) => layerId(OWN_PREFIX, n);
+function addDepthRaster(map: maplibregl.Map, data: MapData, prefix: string, strength: number) {
+  const id = (n: HarborLayerName | HarborSourceName) => layerId(prefix, n);
   if (!data.settings.hasDepthSurvey) return;
   if (!map.getSource(id("depth-tiles")))
     map.addSource(id("depth-tiles"), {
@@ -140,7 +185,7 @@ function addDepthRaster(map: maplibregl.Map, data: MapData) {
   if (!map.getLayer(id("depth-raster"))) {
     // Sit beneath the lowest existing vector overlay so markers/lines render on top.
     const below = (["approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"] as const).map(id).find((x) => map.getLayer(x));
-    map.addLayer({ id: id("depth-raster"), type: "raster", source: id("depth-tiles"), paint: { "raster-opacity": 0.6 } }, below);
+    map.addLayer({ id: id("depth-raster"), type: "raster", source: id("depth-tiles"), paint: { "raster-opacity": OPACITY["depth-raster"]["raster-opacity"] * strength } }, below);
   }
 }
 
@@ -148,8 +193,8 @@ function addDepthRaster(map: maplibregl.Map, data: MapData) {
 // the tenant has a sonar survey. Inserted at the VERY BOTTOM — below depth-raster (so depth's
 // translucent colors read over the imagery when both are on) and below every vector overlay.
 // Added once (guarded). No survey → no layer.
-function addSonarRaster(map: maplibregl.Map, data: MapData) {
-  const id = (n: HarborLayerName | HarborSourceName) => layerId(OWN_PREFIX, n);
+function addSonarRaster(map: maplibregl.Map, data: MapData, prefix: string, strength: number) {
+  const id = (n: HarborLayerName | HarborSourceName) => layerId(prefix, n);
   if (!data.settings.hasSonarSurvey) return;
   if (!map.getSource(id("sonar-tiles")))
     map.addSource(id("sonar-tiles"), {
@@ -160,23 +205,22 @@ function addSonarRaster(map: maplibregl.Map, data: MapData) {
   if (!map.getLayer(id("sonar-raster"))) {
     // Below depth-raster if present, else below the lowest vector overlay.
     const below = (["depth-raster", "approved-fill", "harbor-line", "restricted-fill", "mooring-field-fill", "eelgrass-line", "mooring-blocks-pt", "moorings-pt"] as const).map(id).find((x) => map.getLayer(x));
-    map.addLayer({ id: id("sonar-raster"), type: "raster", source: id("sonar-tiles"), paint: { "raster-opacity": 0.85 } }, below);
+    map.addLayer({ id: id("sonar-raster"), type: "raster", source: id("sonar-tiles"), paint: { "raster-opacity": OPACITY["sonar-raster"]["raster-opacity"] * strength } }, below);
   }
 }
 
-function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean, prefix: string, faded: boolean) {
+function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean, prefix: string, strength: number, own: boolean) {
+  const faded = strength !== 1;
   // f scales an opacity of a faded harbor. x gives the opacity paint properties of a layer that
   // has none of its own (an unfaded layer keeps the default, so its paint does not change).
-  const f = (v: number) => (faded ? v * OTHER_TOWN_FADE : v);
-  const x = (...keys: string[]) => (faded ? Object.fromEntries(keys.map((k) => [k, OTHER_TOWN_FADE])) : {});
+  const f = (v: number) => v * strength;
+  const x = (...keys: string[]) => (faded ? Object.fromEntries(keys.map((k) => [k, strength])) : {});
   // Every source and layer id goes through layerId, so two towns can share one map.
   const id = (n: HarborLayerName | HarborSourceName) => layerId(prefix, n);
-  // add adds one layer. A layer of another town (a prefix) goes below the same layer of the own
-  // town when the own town is on the map, so the own harbor stays on top, type by type. Else it
-  // keeps the order inside its own town (`before`, e.g. the swing circles under the moorings).
+  // add adds one layer on top of the map, or below `before` (e.g. the swing circles under the
+  // moorings of the same town). Towns draw in the order they arrive; harbors do not overlap.
   const add = (layer: Parameters<maplibregl.Map["addLayer"]>[0], before?: string) => {
-    const own = prefix ? layerId(OWN_PREFIX, layer.id.slice(prefix.length) as HarborLayerName) : undefined;
-    map.addLayer(layer, own && map.getLayer(own) ? own : before);
+    map.addLayer(layer, before);
   };
   // Approved waters fill (brand, translucent)
   if (data.approvedWaters) {
@@ -377,13 +421,13 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   // The filters: the trees the person turned off, and the group markers' zoom rule. The saved
   // choices belong to the current town, so another town (a prefix) keeps every tree on.
   if (data.inventoryGroups || data.inventoryUnits) {
-    const hidden = prefix ? [] : hiddenInventoryRoots(data.inventoryTrees, loadLayerPrefs());
+    const hidden = !own ? [] : hiddenInventoryRoots(data.inventoryTrees, loadLayerPrefs());
     applyInventoryFilters(map, hidden, prefix);
   }
   // Raster backdrops (below the vector overlays). Added last so their beforeId targets (the
   // lowest overlay) already exist; guarded so each is added once. Depth first, then sonar
   // (which sits below depth-raster) so depth's translucent colors read over the sonar imagery.
   if (!rasters) return;
-  addDepthRaster(map, data);
-  addSonarRaster(map, data);
+  addDepthRaster(map, data, prefix, strength);
+  addSonarRaster(map, data, prefix, strength);
 }

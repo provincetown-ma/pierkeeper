@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore, type ReactNode } from "react";
 import { BrowserRouter } from "react-router";
 import { FlashProvider } from "../flash/FlashProvider";
+import { FrameMapProvider } from "../map/MapFrame";
 import { ContextSlugCtx, currentSlug, registerShell, subscribeContext, syncContextFromLocation } from "./context";
 
 // ContextShell holds the context above the router (spec 2026-11-06, section 2). FlashProvider is
 // above the router, so a flash set before a switch survives it. Each context has its own router,
 // keyed by the town: a switch remounts the router, the theme and AuthProvider, which reads
-// /auth/me for the new town. The CSRF token is one per session, so it stays.
+// /auth/me for the new town. The CSRF token is one per session, so it stays. The one map
+// (map/MapFrame.tsx) is above the router too, so it stays and keeps its view.
 export function ContextShell({ children }: { children: ReactNode }) {
   const slug = useSyncExternalStore(subscribeContext, currentSlug, currentSlug);
   // A layout effect runs before any passive effect of a child (LeaveFor), so a redirect on the
@@ -23,9 +25,12 @@ export function ContextShell({ children }: { children: ReactNode }) {
   return (
     <FlashProvider>
       <ContextSlugCtx value={slug}>
-        <BrowserRouter key={slug ?? "root"} basename={slug ? `/${slug}` : "/"}>
-          {children}
-        </BrowserRouter>
+        {/* The one map lives here, above the router: a switch of town does not remount it. */}
+        <FrameMapProvider>
+          <BrowserRouter key={slug ?? "root"} basename={slug ? `/${slug}` : "/"}>
+            {children}
+          </BrowserRouter>
+        </FrameMapProvider>
       </ContextSlugCtx>
     </FlashProvider>
   );

@@ -1,7 +1,8 @@
-import { layerId, type HarborLayerName } from "./layerIds";
+import type { HarborLayerName } from "./layerIds";
+import { TOWN_FILL_LAYER } from "./useTownLayers";
 
-// regionClick names the layers of another town on the root map, and the page that a click on
-// them opens. HarborMap draws each town of its `others` prop with the prefix townPrefix(slug).
+// regionClick names the layers of the towns on the one map, and reads which town a click hit
+// (whichTown). The one map draws each town with the prefix townPrefix(slug).
 
 // townPrefix is the prefix of another town's sources and layers on the root map (see layerId).
 export function townPrefix(slug: string): string {
@@ -15,28 +16,31 @@ export function prefixSlug(id: string): string | null {
   return m ? m[1] : null;
 }
 
-// The layers of another town that answer a click, in click order.
+// The layers of another town that answer a click (they name the town that was hit).
 export const REGION_CLICK_NAMES = ["inventory-units-pt", "inventory-groups-pt", "moorings-pt", "approved-fill"] as const satisfies readonly HarborLayerName[];
 
 type Hit = { layer: { id: string }; properties?: Record<string, unknown> | null };
 
-// regionDestination names the page that a click on another town opens: an inventory dot opens
-// its tree's page (What's available when the tree has no slug), a mooring opens the town home on
-// that mooring, approved water opens the town home at that point (its apply action takes it from
-// there). Any other hit gives null: the click goes on to the town step. Pure, so tested.
-export function regionDestination(hits: Hit[], at: { lng: number; lat: number }): { slug: string; path: string } | null {
-  for (const name of REGION_CLICK_NAMES) {
-    const h = hits.find((x) => {
-      const s = prefixSlug(x.layer.id);
-      return s !== null && x.layer.id === layerId(townPrefix(s), name);
-    });
-    if (!h) continue;
-    const slug = prefixSlug(h.layer.id)!;
-    const p = h.properties ?? {};
-    if (name === "moorings-pt") return { slug, path: `/?mooring=${encodeURIComponent(String(p.id ?? ""))}` };
-    if (name === "approved-fill") return { slug, path: `/?lng=${at.lng.toFixed(6)}&lat=${at.lat.toFixed(6)}` };
-    const tree = typeof p.treeSlug === "string" ? p.treeSlug : "";
-    return { slug, path: tree ? `/inventory/${encodeURIComponent(tree)}` : "/available" };
-  }
-  return null;
+// whichTown reads what a click on the one map hit, for the gentle click: a click anywhere inside
+// the boundary of another linked town opens that town, whatever is under the point (a mooring,
+// an inventory dot, the water, the land). `current` is the slug of the town of the page, or
+// null at the root.
+//   inCurrent  the point is inside the boundary of the current town: the current town owns it.
+//   switchTo   the linked town to open: the town whose boundary holds the point, else the town
+//              of any of its harbor layers that was hit. Null inside the current town.
+//   switchName the name of that town, when the towns layer gave it ("" otherwise).
+//   card       the properties of a town that does not use HarborMaster (its card shows).
+// A hit on the towns layer carries the slug of a linked town; a town without a slug is not linked.
+// Pure, so tested.
+export function whichTown(hits: Hit[], current: string | null): { inCurrent: boolean; switchTo: string | null; switchName: string; card: Record<string, unknown> | null } {
+  const fills = hits.filter((h) => h.layer.id === TOWN_FILL_LAYER);
+  const slugOf = (h: Hit) => (typeof h.properties?.slug === "string" && h.properties.slug ? h.properties.slug : "");
+  const inCurrent = current !== null && fills.some((h) => slugOf(h) === current);
+  if (inCurrent) return { inCurrent, switchTo: null, switchName: "", card: null };
+  const filled = fills.find((h) => slugOf(h) !== "");
+  if (filled) return { inCurrent, switchTo: slugOf(filled), switchName: String(filled.properties?.name ?? ""), card: null };
+  const drawn = hits.map((h) => prefixSlug(h.layer.id)).find((s) => s !== null && s !== current);
+  if (drawn) return { inCurrent, switchTo: drawn, switchName: "", card: null };
+  const card = fills.find((h) => slugOf(h) === "");
+  return { inCurrent, switchTo: null, switchName: "", card: card ? (card.properties ?? {}) : null };
 }

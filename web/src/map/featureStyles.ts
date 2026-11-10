@@ -44,6 +44,10 @@ export const TOWN_STYLES = {
 // harbor reads clearly brighter. 0.5 keeps the other harbor easy to read. The current town's
 // outline is stronger than the outlines of the other towns, and no town fill tints the water.
 export const OTHER_TOWN_FADE = 0.5;
+// The time, in milliseconds, that a town takes to fade or brighten when the current town changes.
+// It is the paint transition of the map style (basemap.ts), so MapLibre animates each
+// setPaintProperty of an opacity.
+export const TOWN_FADE_MS = 300;
 export const TOWN_CURRENT_LINE_WIDTH = 3;
 export const TOWN_OTHER_LINE_WIDTH = 1.5;
 

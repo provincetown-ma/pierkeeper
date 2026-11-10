@@ -1,9 +1,12 @@
 import type { Map, RasterSourceSpecification, StyleSpecification } from "maplibre-gl";
+import { TOWN_FADE_MS } from "./featureStyles";
 
 // OpenStreetMap raster basemap. Fine for dev/low volume; production should swap a
 // keyed vector/nautical provider (config-driven tile URL).
 export const osmStyle: StyleSpecification = {
   version: 8,
+  // A change of a paint property (the opacity of a town) animates over this time.
+  transition: { duration: TOWN_FADE_MS, delay: 0 },
   // Font glyphs for text labels (mooring markers), SELF-HOSTED from web/public/fonts (Noto
   // Sans Regular, OFL — see fonts/ATTRIBUTION.md). Same-origin so it works in dev (Vite serves
   // public/) and prod (the Go webui handler serves the embedded files); no external CDN

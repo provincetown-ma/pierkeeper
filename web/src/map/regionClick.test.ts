@@ -1,11 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { townPrefix, prefixSlug, regionDestination, REGION_CLICK_NAMES } from "./regionClick";
+import { townPrefix, prefixSlug, whichTown, REGION_CLICK_NAMES } from "./regionClick";
 import { layerId } from "./harborLayers";
 
-// regionDestination: a click on another town's harbor on the root map names the page to open in
-// that town. Pure, so tested here; HarborMap.test.tsx checks the wiring.
+// whichTown: a click on the one map names the town that was hit. Pure, so tested here;
+// HarborMap.test.tsx checks the wiring.
 
-const at = { lng: -70.66, lat: 42.61 };
 const hit = (slug: string, name: (typeof REGION_CLICK_NAMES)[number] | "harbor-line", properties: Record<string, unknown> = {}) => ({
   layer: { id: layerId(townPrefix(slug), name) },
   properties,
@@ -26,44 +25,33 @@ describe("townPrefix and prefixSlug", () => {
   });
 });
 
-describe("regionDestination", () => {
-  it("opens the tree's page for a unit dot or a group marker", () => {
-    expect(regionDestination([hit("glou", "inventory-units-pt", { id: "u1", treeSlug: "kayak-racks" })], at)).toEqual({ slug: "glou", path: "/inventory/kayak-racks" });
-    expect(regionDestination([hit("glou", "inventory-groups-pt", { id: "g1", treeSlug: "kayak-racks" })], at)).toEqual({ slug: "glou", path: "/inventory/kayak-racks" });
+const fill = (slug?: string) => ({ layer: { id: "towns-fill" }, properties: slug ? { slug, name: slug } : { name: "Wellfleet" } });
+
+describe("whichTown", () => {
+  it("opens the linked town whose boundary holds the click, whatever else is under it", () => {
+    expect(whichTown([fill("truro")], "provincetown")).toEqual({ inCurrent: false, switchTo: "truro", switchName: "truro", card: null });
+    // A mooring, an inventory dot and approved water of Truro under the click change nothing.
+    for (const name of REGION_CLICK_NAMES) {
+      expect(whichTown([hit("truro", name, { id: "x" }), fill("truro")], "provincetown").switchTo).toBe("truro");
+    }
   });
 
-  it("opens What's available for a group with no tree slug", () => {
-    expect(regionDestination([hit("glou", "inventory-groups-pt", { id: "g1", treeSlug: "" })], at)).toEqual({ slug: "glou", path: "/available" });
+  it("opens the town of a harbor layer when no boundary is in the hits", () => {
+    expect(whichTown([hit("truro", "moorings-pt", { id: "m" })], "provincetown").switchTo).toBe("truro");
+    expect(whichTown([hit("provincetown", "moorings-pt")], "provincetown").switchTo).toBeNull();
   });
 
-  it("opens the town home on a mooring", () => {
-    expect(regionDestination([hit("glou", "moorings-pt", { id: "m-7" })], at)).toEqual({ slug: "glou", path: "/?mooring=m-7" });
+  it("leaves the click to the current town inside its boundary", () => {
+    expect(whichTown([fill("provincetown"), fill("truro")], "provincetown")).toEqual({ inCurrent: true, switchTo: null, switchName: "", card: null });
+    expect(whichTown([fill("provincetown"), hit("truro", "moorings-pt")], "provincetown").switchTo).toBeNull();
   });
 
-  it("opens the town home at the point for approved water, with six decimals", () => {
-    expect(regionDestination([hit("glou", "approved-fill")], { lng: -70.123456789, lat: 42.1 })).toEqual({
-      slug: "glou",
-      path: "/?lng=-70.123457&lat=42.100000",
-    });
+  it("opens the town on the root map, where there is no current town", () => {
+    expect(whichTown([fill("truro")], null).switchTo).toBe("truro");
   });
 
-  it("gives null for only a town fill, a layer of the own town, or a layer that does not answer", () => {
-    expect(regionDestination([{ layer: { id: "towns-fill" }, properties: { slug: "glou" } }], at)).toBeNull();
-    expect(regionDestination([{ layer: { id: layerId("", "moorings-pt") }, properties: { id: "m-1" } }], at)).toBeNull();
-    expect(regionDestination([hit("glou", "harbor-line")], at)).toBeNull();
-    expect(regionDestination([], at)).toBeNull();
-  });
-
-  it("takes a unit dot before a mooring, and a mooring before approved water", () => {
-    const water = hit("glou", "approved-fill");
-    const mooring = hit("glou", "moorings-pt", { id: "m-7" });
-    const unit = hit("glou", "inventory-units-pt", { id: "u1", treeSlug: "kayak-racks" });
-    expect(regionDestination([water, mooring, unit], at)).toEqual({ slug: "glou", path: "/inventory/kayak-racks" });
-    expect(regionDestination([water, mooring], at)).toEqual({ slug: "glou", path: "/?mooring=m-7" });
-  });
-
-  it("encodes the mooring id and the tree slug", () => {
-    expect(regionDestination([hit("glou", "moorings-pt", { id: "a b&c" })], at)).toEqual({ slug: "glou", path: "/?mooring=a%20b%26c" });
-    expect(regionDestination([hit("glou", "inventory-units-pt", { treeSlug: "a/b" })], at)).toEqual({ slug: "glou", path: "/inventory/a%2Fb" });
+  it("gives the card of a town that does not use HarborMaster", () => {
+    expect(whichTown([fill()], "provincetown")).toEqual({ inCurrent: false, switchTo: null, switchName: "", card: { name: "Wellfleet" } });
+    expect(whichTown([], "provincetown")).toEqual({ inCurrent: false, switchTo: null, switchName: "", card: null });
   });
 });

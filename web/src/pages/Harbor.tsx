@@ -6,13 +6,10 @@ import { useAuth } from "../auth/AuthProvider";
 import { isTownAdmin } from "../auth/permissions";
 import { useFlash } from "../flash/FlashProvider";
 import { useMapData } from "../map/useMapData";
-import { HarborMap, type MapPick } from "../map/HarborMap";
+import type { MapPick } from "../map/HarborMap";
+import { useFrameMap } from "../map/useFrameMap";
 import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { api } from "../auth/csrf";
-import { useTowns } from "../map/useTowns";
-import { useRegionTowns } from "../map/useRegionTowns";
-import { contextHref, switchContext, useContextSlug } from "../tenant/context";
-import type { Bbox } from "../lib/geoBounds";
 import type { AvailableInventory } from "@harbor/core";
 import { usePermitChoice } from "../permitform/usePermitChoice";
 import { ApplyQuickForm } from "../permitform/ApplyQuickForm";
@@ -26,6 +23,10 @@ import { unitTitle } from "../inventory/tree";
 // inventory (a kayak rack, a dinghy dock), a click on a group marker opens the form at that group,
 // and a click on an open unit dot opens it with that unit chosen. The map is
 // public (visitors land here). All navigation lives in the top bar.
+//
+// The map is the ONE map (map/MapFrame.tsx): this page creates none. It hands its options to the
+// frame (useFrameMap) and renders the slot where the map goes. The frame draws this town bright
+// and the other towns faded, and a click anywhere in another town opens that town.
 export default function Harbor() {
   usePageTitle("Harbor map");
   const tenant = useTenant();
@@ -65,12 +66,6 @@ export default function Harbor() {
   }, []);
   const mapData = useMemo(() => (data ? withInventory(data, inventory) : data), [data, inventory]);
   const admin = isTownAdmin(me);
-  // The other towns: every linked town in view draws its harbor, faded, from zoom 11 (the same
-  // hook and limits as the root map). A click on one opens that town without a page load.
-  const slug = useContextSlug();
-  const { towns } = useTowns();
-  const [view, setView] = useState<{ zoom: number; bounds: Bbox } | null>(null);
-  const others = useRegionTowns({ towns, view, identity: me?.id ?? "anon", exclude: slug });
   // The side box can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
   // A map click on inventory that several permit types sell: the box first asks which permit.
@@ -126,33 +121,28 @@ export default function Harbor() {
     void c.placeNew(p.lng, p.lat);
   }
 
+  // The options of the one map. The apply form places a mooring only while a mooring permit is chosen.
+  const slot = useFrameMap({
+    identity: loading ? undefined : (me?.id ?? "anon"),
+    brand,
+    data: mapData,
+    focus: focus ?? mooringAt,
+    openMooring: mooringAt ? mooringId : null,
+    admin,
+    onPick: placing ? onPick : undefined,
+    pin:
+      placing && c.mooringMode === "new" && c.newPoint
+        ? { lng: c.newPoint.lng, lat: c.newPoint.lat, radiusM: c.radiusM, valid: c.placement?.valid ?? null }
+        : null,
+    onPinMove: (lng, lat) => void c.placeNew(lng, lat),
+    // While a mooring is being placed, a click places it: the inventory layers do not answer.
+    onInventoryGroupClick: placing ? undefined : (nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId }),
+    onInventoryUnitClick: placing ? undefined : onInventoryUnitClick,
+  });
+
   return (
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
-      {mapData ? (
-        <HarborMap
-          size="full"
-          focus={focus ?? mooringAt}
-          openMooring={mooringAt ? mooringId : null}
-          data={mapData}
-          brand={brand}
-          admin={admin}
-          towns={towns}
-          currentTown={slug}
-          others={others}
-          onViewChange={(v) => setView({ zoom: v.zoom, bounds: v.bounds })}
-          onTownClick={({ slug: to, path }) => switchContext(contextHref(to, path))}
-          onPick={placing ? onPick : undefined}
-          pin={
-            placing && c.mooringMode === "new" && c.newPoint
-              ? { lng: c.newPoint.lng, lat: c.newPoint.lat, radiusM: c.radiusM, valid: c.placement?.valid ?? null }
-              : null
-          }
-          onPinMove={(lng, lat) => void c.placeNew(lng, lat)}
-          // While a mooring is being placed, a click places it: the inventory layers do not answer.
-          onInventoryGroupClick={placing ? undefined : (nodeId, typeIds) => pickInventory(typeIds, { levelId: nodeId })}
-          onInventoryUnitClick={placing ? undefined : onInventoryUnitClick}
-        />
-      ) : null}
+      <div ref={slot} style={{ position: "absolute", inset: 0 }} />
 
       {/* The apply box (minimizable). It scrolls on its own, so a long form never hides the map.
           On a phone it leaves 4.5rem on the right for the map controls (zoom, base map, layers). */}

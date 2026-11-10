@@ -165,8 +165,8 @@ describe("cross-context moves without a document load", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  // The root map at zoom 12 on Provincetown draws its harbor (useRegionTowns). A click on one of
-  // its features opens the town at that page, without a document load.
+  // The root map at zoom 12 on Provincetown draws its harbor (useRegionTowns). A click anywhere
+  // in a linked town is the gentle click: it opens that town on the same map, and nothing else.
   const harbor = {
     settings: { defaultZoom: 12, defaultReservedRadiusM: 15, ownershipVisibility: "occupancy_only", centerLng: -70.2, centerLat: 42.05 },
     harbors: { type: "FeatureCollection", features: [] },
@@ -187,25 +187,38 @@ describe("cross-context moves without a document load", () => {
     return { ...moves, map };
   }
 
-  it("opens another town on the mooring that was clicked on the root map", async () => {
+  it("opens the town on the same map when a mooring is clicked on the root map, and moves nothing else", async () => {
     const { assign, replace, map } = await zoomInOnProvincetown();
+    const view = { center: map.getCenter(), zoom: map.getZoom() };
+    const fitted = map.fitted; // the root map framed the active towns once, when it was made
     map.queryRenderedFeatures = (() => [{ layer: { id: "t:provincetown:moorings-pt" }, properties: { id: "m-7" } }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.19, lat: 42.05 } }));
     await inTown();
-    expect(window.location.pathname + window.location.search).toBe("/provincetown/?mooring=m-7");
-    // The town home opens the card of that mooring.
-    await waitFor(() => expect(mapMock.popups.some((p) => p.html.includes("A-7"))).toBe(true));
+    // The address is the town home: no ?mooring, no card, no move of the camera, the same map.
+    expect(window.location.pathname + window.location.search).toBe("/provincetown/");
+    expect(mapMock.maps).toHaveLength(1);
+    expect(map.removed).toBe(false);
+    expect(map.getCenter()).toEqual(view.center);
+    expect(map.getZoom()).toBe(view.zoom);
+    expect(map.fitted).toBe(fitted);
+    expect(mapMock.popups).toHaveLength(0);
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+    // A second click on the mooring, now in the current town, opens its card.
+    await waitFor(() => expect(map.getLayer("t:provincetown:moorings-pt")).toBeTruthy());
+    map.queryRenderedFeatures = (() => [{ layer: { id: "t:provincetown:moorings-pt" }, properties: { id: "m-7", label: "A-7", status: "available" } }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.19, lat: 42.05 } }));
+    expect(mapMock.popups.some((p) => p.html.includes("A-7"))).toBe(true);
   });
 
-  it("opens the page of the tree of an inventory dot that was clicked on the root map", async () => {
-    server.use(http.get(`${TOWN}/inventory/by-slug/kayak-racks`, () => new HttpResponse(null, { status: 404 })));
+  it("opens the town, not the page of the tree, when an inventory dot is clicked on the root map", async () => {
     const { assign, replace, map } = await zoomInOnProvincetown();
     map.queryRenderedFeatures = (() => [{ layer: { id: "t:provincetown:inventory-groups-pt" }, properties: { id: "g1", treeSlug: "kayak-racks" } }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.19, lat: 42.05 } }));
-    await waitFor(() => expect(window.location.pathname).toBe("/provincetown/inventory/kayak-racks"));
+    await inTown();
+    expect(window.location.pathname).toBe("/provincetown/");
     expect(currentSlug()).toBe("provincetown");
+    expect(mapMock.maps).toHaveLength(1);
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
   });

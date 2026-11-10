@@ -11,7 +11,7 @@ import { mapMock } from "../test/maplibreMock";
 import { renderWithProviders, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { stubLocation } from "../test/stubLocation";
-import { ContextSlugCtx, switchContext } from "../tenant/context";
+import { switchContext } from "../tenant/context";
 import { resetRegionCache } from "../map/useRegionTowns";
 import { OTHER_TOWN_FADE } from "../map/featureStyles";
 
@@ -36,12 +36,7 @@ const harborOf = (id: string) => ({
 });
 
 function mount(opts: { route?: string } = {}) {
-  return renderWithProviders(
-    <ContextSlugCtx.Provider value="provincetown">
-      <Harbor />
-    </ContextSlugCtx.Provider>,
-    opts,
-  );
+  return renderWithProviders(<Harbor />, { ...opts, town: "provincetown" });
 }
 
 beforeEach(() => {
@@ -58,42 +53,71 @@ beforeEach(() => {
 });
 
 describe("a town's home map shows the other towns", () => {
+  const drawn = () => waitFor(() => expect(mapMock.maps.at(-1)?.getLayer("t:truro:moorings-pt")).toBeTruthy());
+  const clickAt = (hits: unknown[]) => {
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => hits) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.1, lat: 42.05 } }));
+  };
+
   it("draws Truro's harbor faded, the own harbor bright, and never the own town as another town", async () => {
     mount();
-    await waitFor(() => expect(mapMock.maps.at(-1)?.getLayer("t:truro:moorings-pt")).toBeTruthy());
+    await drawn();
+    await waitFor(() => expect(mapMock.last().getLayer("t:provincetown:moorings-pt")).toBeTruthy());
     const map = mapMock.last();
     const paint = (id: string) => map.getLayer(id)!.paint as Record<string, unknown>;
     expect(paint("t:truro:moorings-pt")["circle-opacity"]).toBe(OTHER_TOWN_FADE);
     expect(paint("t:truro:moorings-label")["text-opacity"]).toBe(OTHER_TOWN_FADE);
-    expect(paint("moorings-pt")["circle-opacity"]).toBeUndefined();
-    expect([...map.layers.keys()].some((id) => id.startsWith("t:provincetown:"))).toBe(false);
+    expect(paint("t:provincetown:moorings-pt")["circle-opacity"]).toBeUndefined();
+    // The own town is drawn once, from the page, not read again as another town.
+    expect(mapMock.maps).toHaveLength(1);
     // The towns layer has the outlines, with no tint over the water.
     expect(map.getLayer("towns-fill")!.paint).toMatchObject({ "fill-opacity": 0.01 });
   });
 
-  it("opens Truro at its mooring through switchContext, with no document load", async () => {
+  it("opens Truro on a click on its mooring through switchContext, and does nothing else", async () => {
     const { assign, replace } = stubLocation();
     mount();
-    await waitFor(() => expect(mapMock.maps.at(-1)?.getLayer("t:truro:moorings-pt")).toBeTruthy());
+    await drawn();
     const map = mapMock.last();
-    map.queryRenderedFeatures = (() => [{ layer: { id: "t:truro:moorings-pt" }, properties: { id: "t-1" } }]) as never;
-    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.1, lat: 42.05 } }));
-    expect(switchContext).toHaveBeenCalledWith("/truro/?mooring=t-1");
+    const center = map.getCenter();
+    const zoom = map.getZoom();
+    clickAt([{ layer: { id: "t:truro:moorings-pt" }, properties: { id: "t-1" } }]);
+    expect(switchContext).toHaveBeenCalledTimes(1);
+    expect(switchContext).toHaveBeenCalledWith("/truro/");
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
+    // No card, and the camera stays.
+    expect(mapMock.popups).toHaveLength(0);
+    expect(map.fitted).toBeNull();
+    expect(map.getCenter()).toEqual(center);
+    expect(map.getZoom()).toBe(zoom);
   });
 
-  it("opens the home of Truro on a click in its area, and nothing on the own town", async () => {
+  it("opens Truro on a click anywhere in its boundary, and nothing inside the own town", async () => {
     mount();
-    await waitFor(() => expect(mapMock.maps.at(-1)?.getLayer("t:truro:moorings-pt")).toBeTruthy());
-    const map = mapMock.last();
-    const on = (slug: string) => {
-      map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: { slug, name: slug } }]) as never;
-      act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
-    };
+    await drawn();
+    const on = (slug: string) => clickAt([{ layer: { id: "towns-fill" }, properties: { slug, name: slug } }]);
     on("provincetown");
     expect(switchContext).not.toHaveBeenCalled();
     on("truro");
     expect(switchContext).toHaveBeenCalledWith("/truro/");
+  });
+
+  it("opens Truro on a click on its inventory dot or water, with no card", async () => {
+    mount();
+    await drawn();
+    clickAt([{ layer: { id: "t:truro:inventory-groups-pt" }, properties: { id: "g1", treeSlug: "racks" } }]);
+    clickAt([{ layer: { id: "t:truro:approved-fill" }, properties: {} }]);
+    expect(vi.mocked(switchContext).mock.calls).toEqual([["/truro/"], ["/truro/"]]);
+    expect(mapMock.popups).toHaveLength(0);
+  });
+
+  it("still opens the card of a mooring of the own town", async () => {
+    mount();
+    await waitFor(() => expect(mapMock.maps.at(-1)?.getLayer("t:provincetown:moorings-pt")).toBeTruthy());
+    clickAt([{ layer: { id: "t:provincetown:moorings-pt" }, properties: { id: "p-1", status: "available", label: "p-1" } }]);
+    expect(mapMock.popups).toHaveLength(1);
+    expect(switchContext).not.toHaveBeenCalled();
   });
 });

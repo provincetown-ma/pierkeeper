@@ -7,6 +7,9 @@ import { describe, it, expect } from "vitest";
 //     never add a source, a layer, a marker or a control themselves;
 //   - terra-draw is imported outside map/useMapEditor.ts (ONE drawing controller);
 //   - useBaseMap is used outside map/HarborMap.tsx (ONE component draws every map).
+// And the guard for the ONE persistent map (docs/architecture/maps.md, "One map"): only
+// map/MapFrame.tsx creates the big map and the towns on it; the pages that show it
+// (pages/Harbor.tsx, pages/Region.tsx) render no HarborMap and hand their options to the frame.
 const sources = import.meta.glob("/src/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 // Files not moved yet. Every step of the plan removed its files; it stays empty.
@@ -49,14 +52,38 @@ describe("one harbor map", () => {
     expect(bad.map(([p]) => p)).toEqual([]);
   });
 
-  // Only a town's home map (and the root map) shows the other towns. The editors, the pickers,
-  // the thumbs and the apply maps never pass these props.
-  it("passes the props of the other towns only from the home map and the root map", () => {
+  // Only the frame draws the towns on the one map. The editors, the pickers, the thumbs and the
+  // apply maps never pass this prop.
+  it("passes oneMap only from the frame", () => {
     const users = appFiles()
-      .filter(([p, t]) => !p.startsWith("map/HarborMap") && /\b(currentTown|others)=\{/.test(t))
+      .filter(([p, t]) => !p.startsWith("map/HarborMap") && /\boneMap=\{/.test(t))
       .map(([p]) => p)
       .sort();
-    expect(users).toEqual(["pages/Harbor.tsx", "pages/Region.tsx"]);
+    expect(users).toEqual(["map/MapFrame.tsx"]);
+  });
+
+  it("renders the big map (size \"full\" with oneMap) only in the frame", () => {
+    const users = appFiles()
+      .filter(([p, t]) => /<HarborMap\b/.test(t) && !p.startsWith("map/HarborMap") && /\bsize=["']full["']/.test(t.slice(t.search(/<HarborMap\b/))) && /\boneMap=/.test(t))
+      .map(([p]) => p);
+    expect(users).toEqual(["map/MapFrame.tsx"]);
+  });
+
+  it("makes the town home and the root map hand their options to the frame", () => {
+    const files = new Map(appFiles());
+    for (const page of ["pages/Harbor.tsx", "pages/Region.tsx"]) {
+      const text = files.get(page) ?? "";
+      expect(text, page).not.toMatch(/<HarborMap\b/);
+      expect(text, page).not.toMatch(/import\s+\{[^}]*\bHarborMap\b[^}]*\}\s+from/);
+      expect(text, page).toMatch(/\buseFrameMap\(/);
+      expect(text, page).not.toMatch(/\b(currentTown|others)=\{/);
+    }
+  });
+
+  it("mounts the frame above the router, in the context shell", () => {
+    const shell = new Map(appFiles()).get("tenant/ContextShell.tsx") ?? "";
+    expect(shell.indexOf("<FrameMapProvider>")).toBeGreaterThan(-1);
+    expect(shell.indexOf("<FrameMapProvider>")).toBeLessThan(shell.indexOf("<BrowserRouter"));
   });
 
   it("lists only files that still need moving", () => {

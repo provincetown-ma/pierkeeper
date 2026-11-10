@@ -68,19 +68,32 @@ export class FakeMap {
   removeSource(id: string) {
     this.sources.delete(id);
   }
+  // The ids of every layer ever added and removed, in order (a test proves a layer was never
+  // removed and added again).
+  addedLayers: string[] = [];
+  removedLayers: string[] = [];
   addLayer(layer: Record<string, unknown>) {
+    this.addedLayers.push(String(layer.id));
     this.layers.set(String(layer.id), layer);
   }
   getLayer(id: string) {
     return this.layers.get(id);
   }
   removeLayer(id: string) {
+    this.removedLayers.push(id);
     this.layers.delete(id);
   }
   setLayoutProperty(id: string, key: string, value: unknown) {
     this.layout.set(id, { ...(this.layout.get(id) ?? {}), [key]: value });
   }
-  setPaintProperty() {}
+  // Every setPaintProperty call, in order. The layer's recorded paint takes the value.
+  paintSets: { id: string; prop: string; value: unknown }[] = [];
+  setPaintProperty(id: string, prop: string, value: unknown) {
+    this.paintSets.push({ id, prop, value });
+    const layer = this.layers.get(id);
+    if (layer) layer.paint = { ...((layer.paint as Record<string, unknown> | undefined) ?? {}), [prop]: value };
+  }
+
   setFilter(id: string, filter: unknown) {
     this.filters.set(id, filter);
   }

@@ -5,6 +5,8 @@ import { MemoryRouter, Routes, Route } from "react-router";
 import { FlashProvider } from "../flash/FlashProvider";
 import { TenantThemeProvider } from "../tenant/TenantThemeProvider";
 import { AuthProvider } from "../auth/AuthProvider";
+import { FrameMapProvider } from "../map/MapFrame";
+import { ContextSlugCtx } from "../tenant/context";
 
 export { screen, waitFor, within } from "@testing-library/react";
 
@@ -24,11 +26,14 @@ type Options = {
    * (e.g. list → detail) in a single render.
    */
   routes?: { path: string; element: ReactNode }[];
+  /** The town of the context (ContextSlugCtx), for the one map. Default: the store's town. */
+  town?: string | null;
 };
 
 /**
  * Render a UI element inside the app's real providers. Production's order is
- *   FlashProvider → BrowserRouter (keyed by the town) → TenantThemeProvider → AuthProvider
+ *   FlashProvider → FrameMapProvider (the one map) → BrowserRouter (keyed by the town) →
+ *   TenantThemeProvider → AuthProvider
  * (tenant/ContextShell.tsx, then App.tsx). Here the MemoryRouter is inside the two
  * providers. They use no router hooks, so the order is the same for these tests.
  *
@@ -61,17 +66,20 @@ export function renderWithProviders(ui: ReactElement, opts: Options = {}) {
   const [pathname, query] = route.split("?");
   const entry = opts.state === undefined ? route : { pathname, search: query ? `?${query}` : "", state: opts.state };
 
-  const node = (
+  const inner = (
     <FlashProvider>
-      <TenantThemeProvider slug={opts.apex ? null : undefined}>
-        <AuthProvider>
-          <MemoryRouter initialEntries={[entry]}>
-            {routed}
-          </MemoryRouter>
-        </AuthProvider>
-      </TenantThemeProvider>
+      <FrameMapProvider>
+        <TenantThemeProvider slug={opts.apex ? null : undefined}>
+          <AuthProvider>
+            <MemoryRouter initialEntries={[entry]}>
+              {routed}
+            </MemoryRouter>
+          </AuthProvider>
+        </TenantThemeProvider>
+      </FrameMapProvider>
     </FlashProvider>
   );
+  const node = opts.town === undefined ? inner : <ContextSlugCtx value={opts.town}>{inner}</ContextSlugCtx>;
 
   return { ...render(node), user: userEvent.setup() };
 }

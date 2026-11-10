@@ -5,6 +5,7 @@ import { OTHER_TOWN_FADE } from "./featureStyles";
 import {
   renderHarborLayers,
   removeHarborLayers,
+  setHarborStrength,
   layerId,
   HARBOR_LAYER_NAMES,
   HARBOR_SOURCE_NAMES,
@@ -136,12 +137,16 @@ describe("harbor layer ids", () => {
     return calls;
   };
 
-  it("puts each layer of another town below the same layer of the own town", () => {
+  it("puts the swing circles of each town below the moorings of the same town", () => {
     const m = new FakeMap({});
-    renderHarborLayers(asMap(m), harbor("m1"), "#000");
     const before = recordBefore(m);
-    renderHarborLayers(asMap(m), harbor("glou-1"), "#000", { prefix: "t:glou:", rasters: false });
-    for (const n of HARBOR_LAYER_NAMES) expect([n, before.get(layerId("t:glou:", n))]).toEqual([n, layerId("", n)]);
+    renderHarborLayers(asMap(m), harbor("m1"), "#000", { prefix: "t:a:" });
+    renderHarborLayers(asMap(m), harbor("m2"), "#000", { prefix: "t:b:" });
+    for (const p of ["t:a:", "t:b:"]) {
+      expect(before.get(layerId(p, "mooring-circles-fill"))).toBe(layerId(p, "moorings-pt"));
+      expect(before.get(layerId(p, "mooring-circles-line"))).toBe(layerId(p, "moorings-pt"));
+      expect(before.get(layerId(p, "approved-fill"))).toBeUndefined();
+    }
   });
 
   it("without the own town, keeps the order inside the other town (its swing circles under its moorings)", () => {
@@ -270,5 +275,47 @@ describe("a faded harbor", () => {
     expect(paintOf(m, "moorings-pt")["circle-opacity"]).toBeUndefined();
     expect(paintOf(m, "harbor-line")["line-opacity"]).toBeUndefined();
     expect(paintOf(m, "moorings-label")["text-opacity"]).toBeUndefined();
+  });
+});
+
+// setHarborStrength: the fade of the one map. A town switch changes opacity only.
+describe("setHarborStrength", () => {
+  const paintOf = (m: FakeMap, id: string) => (m.layers.get(id)?.paint ?? {}) as Record<string, unknown>;
+
+  it("scales every opacity of the layers on the map with setPaintProperty, and removes nothing", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000", { prefix: "t:glou:" });
+    const added = [...m.addedLayers];
+    setHarborStrength(asMap(m), "t:glou:", OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:approved-fill")["fill-opacity"]).toBeCloseTo(0.18 * OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:moorings-pt")["circle-opacity"]).toBe(OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:moorings-pt")["circle-stroke-opacity"]).toBe(OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:moorings-label")["text-opacity"]).toBe(OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:mooring-circles-line")["line-opacity"]).toBeCloseTo(0.25 * OTHER_TOWN_FADE);
+    setHarborStrength(asMap(m), "t:glou:", 1);
+    expect(paintOf(m, "t:glou:approved-fill")["fill-opacity"]).toBeCloseTo(0.18);
+    expect(paintOf(m, "t:glou:moorings-pt")["circle-opacity"]).toBe(1);
+    expect(m.addedLayers).toEqual(added);
+    expect(m.removedLayers).toEqual([]);
+  });
+
+  it("changes only the harbor of the prefix, and skips layers that are not on the map", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000", { prefix: "t:a:" });
+    renderHarborLayers(asMap(m), harbor("m2"), "#000", { prefix: "t:b:" });
+    m.paintSets.length = 0;
+    setHarborStrength(asMap(m), "t:a:", 0.3);
+    expect(m.paintSets.length).toBeGreaterThan(0);
+    expect(m.paintSets.every((x) => x.id.startsWith("t:a:"))).toBe(true);
+    expect(m.paintSets.some((x) => x.id.endsWith("depth-raster"))).toBe(false);
+  });
+
+  it("draws the rasters of a current prefixed town, under its prefix", () => {
+    const m = new FakeMap({});
+    const withSurvey = { ...harbor("m1"), settings: { ...harbor("m1").settings, hasDepthSurvey: true } };
+    renderHarborLayers(asMap(m), withSurvey, "#000", { prefix: "t:a:", current: true });
+    renderHarborLayers(asMap(m), withSurvey, "#000", { prefix: "t:b:" });
+    expect(m.getLayer("t:a:depth-raster")).toBeTruthy();
+    expect(m.getLayer("t:b:depth-raster")).toBeUndefined();
   });
 });
