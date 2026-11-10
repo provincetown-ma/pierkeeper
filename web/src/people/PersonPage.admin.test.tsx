@@ -159,6 +159,18 @@ describe("PersonPage — admin view", () => {
     await waitFor(() => expect(saved).toMatchObject({ values: { phone: "555-9999", full_name: "Cap Ahab" } }));
   });
 
+  it("shows the profile phone as the phone of the account, the same way in the summary and the form", async () => {
+    mountHandlers();
+    server.use(
+      http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () =>
+        HttpResponse.json({ ...aProfile, values: { ...aProfile.values, phone: "+15085550142" } })),
+    );
+    // The profile card shows the number the way the Contact card does.
+    expect((await screen.findAllByText("(508) 555-0142")).length).toBeGreaterThan(0);
+    await userEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
+    expect(await screen.findByLabelText("Phone")).toHaveValue("(508) 555-0142");
+  });
+
   it("shows this customer's permits, applications and invoices, with admin links and actions", async () => {
     let asked = { apps: "", permits: "", invoices: "" };
     server.use(

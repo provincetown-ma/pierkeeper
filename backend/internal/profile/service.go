@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"sort"
 	"strings"
@@ -242,12 +243,20 @@ func (s *Service) SaveProfile(ctx context.Context, tid, identityID uuid.UUID, in
 		if e := fields.ValidateFieldValues(toFieldDefs(schema), merged); e != nil {
 			return ErrBadRequest
 		}
-
-		raw, e := json.Marshal(merged)
+		var stored map[string]any
+		merged, stored, e = SyncPhone(ctx, q, identityID, merged, incoming)
+		if errors.Is(e, ErrPhone) {
+			return fmt.Errorf("%w: %v", ErrBadRequest, e)
+		}
 		if e != nil {
 			return e
 		}
-		if len(merged) == 0 {
+
+		raw, e := json.Marshal(stored)
+		if e != nil {
+			return e
+		}
+		if len(stored) == 0 {
 			raw = []byte("{}")
 		}
 		if e := q.UpdateIdentityProfileValues(ctx, gen.UpdateIdentityProfileValuesParams{

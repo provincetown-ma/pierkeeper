@@ -147,7 +147,7 @@ func TestApplicantProfileE2E(t *testing.T) {
 	// PUT complete → 200; values stored + display_name synced from full_name.
 	full := obj("street", "1 Main St", "city", "Provincetown", "state", "MA", "zip", "02657")
 	if r := boater.put("/api/v1/me/profile", obj("values", obj(
-		"full_name", "Cap Ahab", "mailing_address", full, "phone", "555-1212",
+		"full_name", "Cap Ahab", "mailing_address", full, "phone", "508-555-1212",
 	))); r.StatusCode != 200 {
 		t.Fatalf("save complete profile expected 200, got %d", r.StatusCode)
 	}
@@ -167,11 +167,11 @@ func TestApplicantProfileE2E(t *testing.T) {
 	}
 
 	// merge-not-blank: a partial save of just phone must NOT blank full_name/address.
-	if r := boater.put("/api/v1/me/profile", obj("values", obj("phone", "555-9999"))); r.StatusCode != 200 {
+	if r := boater.put("/api/v1/me/profile", obj("values", obj("phone", "617-555-9999"))); r.StatusCode != 200 {
 		t.Fatalf("partial save expected 200, got %d", r.StatusCode)
 	}
 	decode(t, boater.get("/api/v1/me/profile"), &mp)
-	if mp.Values["full_name"] != "Cap Ahab" || mp.Values["phone"] != "555-9999" {
+	if mp.Values["full_name"] != "Cap Ahab" || mp.Values["phone"] != "+16175559999" {
 		t.Fatalf("merge-not-blank failed: %+v", mp.Values)
 	}
 
@@ -187,11 +187,11 @@ func TestApplicantProfileE2E(t *testing.T) {
 		t.Fatalf("non-admin admin-profile write expected 403, got %d", r.StatusCode)
 	}
 	// admin → 204
-	if r := admin.put("/api/v1/admin/users/"+boaterID+"/profile", obj("values", obj("phone", "555-0000"))); r.StatusCode != 204 {
+	if r := admin.put("/api/v1/admin/users/"+boaterID+"/profile", obj("values", obj("phone", "508-555-0000"))); r.StatusCode != 204 {
 		t.Fatalf("admin profile write expected 204, got %d", r.StatusCode)
 	}
 	decode(t, boater.get("/api/v1/me/profile"), &mp)
-	if mp.Values["phone"] != "555-0000" {
+	if mp.Values["phone"] != "+15085550000" {
 		t.Fatalf("admin write not reflected: %+v", mp.Values)
 	}
 
@@ -218,7 +218,7 @@ func TestApplicantProfileE2E(t *testing.T) {
 	if adminView.Values["full_name"] != "Cap Ahab" {
 		t.Fatalf("admin profile read: full_name not surfaced: %+v", adminView.Values)
 	}
-	if adminView.Values["phone"] != "555-0000" {
+	if adminView.Values["phone"] != "+15085550000" {
 		t.Fatalf("admin profile read: phone not surfaced: %+v", adminView.Values)
 	}
 	if ma, ok := adminView.Values["mailing_address"].(map[string]any); !ok || ma["city"] != "Provincetown" {

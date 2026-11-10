@@ -55,7 +55,7 @@ func TestApplyProfileEnforcementE2E(t *testing.T) {
 		"profile", obj(
 			"full_name", "Queequeg Harpooner",
 			"mailing_address", obj("street", "5 Wharf St", "city", "Provincetown", "state", "MA", "zip", "02657"),
-			"phone", "555-7777",
+			"phone", "508-555-0177",
 		),
 		"applicant", obj("email", "queequeg@x.test"),
 	)), &res)
@@ -64,21 +64,39 @@ func TestApplyProfileEnforcementE2E(t *testing.T) {
 	}
 	// display_name + profile are GLOBAL (identity-owned); read them off the identity linked to
 	// the minted membership.
-	var displayName, profileJSON string
+	var displayName, profileJSON, accountPhone string
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT i.display_name, i.profile_values::text FROM identities i
+		`SELECT i.display_name, i.profile_values::text, COALESCE(i.phone, '') FROM identities i
 		   JOIN users u ON u.identity_id = i.id
 		  WHERE u.tenant_id=$1 AND u.email='queequeg@x.test'`,
-		e.tenantID).Scan(&displayName, &profileJSON); err != nil {
+		e.tenantID).Scan(&displayName, &profileJSON, &accountPhone); err != nil {
 		t.Fatalf("read minted identity: %v", err)
+	}
+	// The profile phone is the phone of the account: one value, in E.164, not in profile_values.
+	if accountPhone != "+15085550177" || strings.Contains(profileJSON, "555-0177") {
+		t.Fatalf("phone must live in identities.phone only: %q %s", accountPhone, profileJSON)
 	}
 	if displayName != "Queequeg Harpooner" {
 		t.Fatalf("anonymous display_name should come from full_name, got %q", displayName)
 	}
-	for _, want := range []string{"Queequeg Harpooner", "Wharf St", "555-7777"} {
+	for _, want := range []string{"Queequeg Harpooner", "Wharf St"} {
 		if !strings.Contains(profileJSON, want) {
 			t.Fatalf("stored profile_values missing %q: %s", want, profileJSON)
 		}
+	}
+
+	// --- a phone that is not a phone number -> 400 ---
+	if r := anon.post("/api/v1/applications", obj(
+		"kind", "point", "point", point(-70.178, 42.046),
+		"vessel", obj("name", "Sea Breeze", "type", "sailboat", "loaFt", 28.0),
+		"profile", obj(
+			"full_name", "Bad Phone",
+			"mailing_address", obj("street", "5 Wharf St", "city", "Provincetown", "state", "MA", "zip", "02657"),
+			"phone", "555-7777",
+		),
+		"applicant", obj("email", "badphone@x.test"),
+	)); r.StatusCode != 400 {
+		t.Fatalf("apply with a bad phone expected 400, got %d", r.StatusCode)
 	}
 
 	// --- mooring apply with a COMPLETE profile but MISSING the vessel intake -> 400 (vessel
@@ -109,19 +127,19 @@ func TestApplyProfileEnforcementE2E(t *testing.T) {
 		// be rejected too_close_to_mooring. Place this one well clear of it.
 		"kind", "point", "point", point(-70.184, 42.054),
 		"vessel", obj("name", "Pequod", "type", "powerboat", "loaFt", 30.0),
-		"profile", obj("phone", "555-2222"),
+		"profile", obj("phone", "508-555-2222"),
 	)), &lres)
 	if lres.Status != "submitted" {
 		t.Fatalf("logged-in apply: %+v", lres)
 	}
 	var loggedProfile string
 	if err := e.superPool.QueryRow(ctx,
-		`SELECT i.profile_values::text FROM identities i JOIN users u ON u.identity_id = i.id
+		`SELECT i.profile_values::text || COALESCE(i.phone, '') FROM identities i JOIN users u ON u.identity_id = i.id
 		  WHERE u.tenant_id=$1 AND u.email='loggedin@x.test'`,
 		e.tenantID).Scan(&loggedProfile); err != nil {
 		t.Fatalf("read logged-in global profile: %v", err)
 	}
-	for _, want := range []string{"Test Applicant", "555-2222", "Main St"} {
+	for _, want := range []string{"Test Applicant", "+15085552222", "Main St"} {
 		if !strings.Contains(loggedProfile, want) {
 			t.Fatalf("logged-in partial apply blanked something; profile=%s (missing %q)", loggedProfile, want)
 		}

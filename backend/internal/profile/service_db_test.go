@@ -2,6 +2,8 @@ package profile_test
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -134,4 +136,104 @@ func conditionalCount(ctx context.Context, t *testing.T, pool *pgxpool.Pool, use
 		t.Fatalf("count conditional: %v", err)
 	}
 	return n
+}
+
+// TestProfilePhoneIsTheAccountPhone proves the profile field "phone" and identities.phone are one
+// value (issue #15): GetProfile returns the column, SaveProfile normalizes and writes the column
+// and keeps the number out of profile_values, a bad number is refused, a blank number does not
+// erase the phone, and a legacy text value still shows until it is replaced.
+func TestProfilePhoneIsTheAccountPhone(t *testing.T) {
+	ctx := context.Background()
+	superDSN := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(superDSN); err != nil {
+		t.Fatalf("migrations: %v", err)
+	}
+	superPool, err := pgxpool.New(ctx, superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer superPool.Close()
+	var tid, identityID uuid.UUID
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO tenants (slug,name) VALUES ('profile-phone','Profile Phone') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatal(err)
+	}
+	if err := superPool.QueryRow(ctx,
+		`INSERT INTO identities (email,status,profile_values) VALUES ('ph@p.test','active','{"phone":"call after 5"}') RETURNING id`).Scan(&identityID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := superPool.Exec(ctx,
+		`INSERT INTO users (tenant_id,identity_id,email,role,status) VALUES ($1,$2,'ph@p.test','user','active')`, tid, identityID); err != nil {
+		t.Fatal(err)
+	}
+	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer appPool.Close()
+	svc := profile.NewService(db.NewStore(appPool))
+	if err := svc.SeedDefaults(ctx, tid); err != nil {
+		t.Fatal(err)
+	}
+	addr := map[string]any{"street": "1 Main St", "city": "Provincetown", "state": "MA", "zip": "02657"}
+	base := func(phone string) map[string]any {
+		return map[string]any{"full_name": "Cap Ahab", "mailing_address": addr, "phone": phone}
+	}
+	column := func() (phone *string, stored *string) {
+		t.Helper()
+		if err := superPool.QueryRow(ctx, `SELECT phone, profile_values->>'phone' FROM identities WHERE id=$1`, identityID).Scan(&phone, &stored); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+
+	// A legacy text value shows until it is replaced.
+	got, err := svc.GetProfile(ctx, identityID)
+	if err != nil || got["phone"] != "call after 5" {
+		t.Fatalf("legacy value: %v %v", got["phone"], err)
+	}
+
+	// A bad number is refused and names the field.
+	_, err = svc.SaveProfile(ctx, tid, identityID, base("555-0142"))
+	if !errors.Is(err, profile.ErrBadRequest) || !strings.Contains(err.Error(), "Phone") {
+		t.Fatalf("want ErrBadRequest naming Phone, got %v", err)
+	}
+	if p, _ := column(); p != nil {
+		t.Fatalf("a refused save must not write the column: %v", *p)
+	}
+
+	// A good number goes to the column, not to profile_values.
+	merged, err := svc.SaveProfile(ctx, tid, identityID, base("508 555 0142"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged["phone"] != "+15085550142" {
+		t.Fatalf("merged phone: %v", merged["phone"])
+	}
+	if p, s := column(); p == nil || *p != "+15085550142" || s != nil {
+		t.Fatalf("column %v, stored key %v", p, s)
+	}
+	got, err = svc.GetProfile(ctx, identityID)
+	if err != nil || got["phone"] != "+15085550142" {
+		t.Fatalf("GetProfile: %v %v", got["phone"], err)
+	}
+	_, vals, err := svc.GetProfileForUser(ctx, tid, identityID)
+	if err != nil || vals["phone"] != "+15085550142" {
+		t.Fatalf("GetProfileForUser: %v %v", vals["phone"], err)
+	}
+
+	// A blank phone does not erase the phone.
+	if _, err := svc.SaveProfile(ctx, tid, identityID, base("")); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := column(); p == nil || *p != "+15085550142" {
+		t.Fatalf("a blank phone must not erase: %v", p)
+	}
+	// A new number replaces it.
+	if _, err := svc.SaveProfile(ctx, tid, identityID, base("(617) 555-0100")); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := column(); p == nil || *p != "+16175550100" {
+		t.Fatalf("replace: %v", p)
+	}
 }

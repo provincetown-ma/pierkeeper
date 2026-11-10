@@ -10,7 +10,7 @@ export function ProfileSummary({ fields, values }: { fields: Field[]; values: Re
   return (
     <dl className="space-y-2 text-sm">
       {fields.map((f) => (
-        <DetailRow key={f.key} label={f.label} value={formatProfileValue(f.type, values[f.key])} />
+        <DetailRow key={f.key} label={f.label} value={formatProfileValue(f.type, values[f.key], f.key)} />
       ))}
     </dl>
   );

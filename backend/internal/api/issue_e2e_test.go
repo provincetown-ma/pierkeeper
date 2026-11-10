@@ -92,7 +92,7 @@ func TestIssuePermitE2E(t *testing.T) {
 	}
 
 	// --- a walk-in: new customer, paid by check at the counter ---
-	walkIn := issue(obj("email", "walkin@x.test", "name", "Wanda Walker", "phone", "555-0199",
+	walkIn := issue(obj("email", "walkin@x.test", "name", "Wanda Walker", "phone", "508-555-0199",
 		"permitTypeId", pt.ID, "permitNumber", "IP-1", "hmFieldValues", obj(sticker, "blue"),
 		"payment", "paid", "method", "check", "reference", "#1001"))
 	if !walkIn.NewCustomer || walkIn.PermitNumber != "IP-1" || walkIn.FeeCents != 4000 || walkIn.Payment != "paid" || walkIn.InvoiceId == nil {
@@ -285,4 +285,73 @@ func TestIssueNewMooringE2E(t *testing.T) {
 	if !found {
 		t.Fatalf("the new mooring, assigned and named by its permit number, is on the map: %+v", m.Moorings.Features)
 	}
+}
+
+// TestIssuePermitPhoneOnlyCustomerE2E: a person with a phone and no email gets a permit in person.
+// The permit issues with payment paid, with an invoice and with no charge. No email goes out,
+// the person already existed, and the legacy new-customer path with a bad phone is refused.
+func TestIssuePermitPhoneOnlyCustomerE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	admin := e.client(t, "ptown")
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+	var pt struct {
+		ID string `json:"id"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Kayak rack", "priceCents", 4000, "glCodeId", glCodeID(t, admin, "7300-KAYAK-PO"), "active", true,
+		"billingPeriod", "annual", "spatialMode", "none",
+	)), &pt)
+	var made struct {
+		Person struct {
+			Id string `json:"id"`
+		} `json:"person"`
+	}
+	decode(t, admin.post("/api/v1/admin/people", obj("displayName", "Pat Phone", "phone", "508-555-0142")), &made)
+	pat := made.Person.Id
+	sent := func() int {
+		e.mail.mu.Lock()
+		defer e.mail.mu.Unlock()
+		return len(e.mail.sent)
+	}
+	before := sent()
+
+	type result struct {
+		CustomerUserId string  `json:"customerUserId"`
+		NewCustomer    bool    `json:"newCustomer"`
+		InvoiceId      *string `json:"invoiceId"`
+		Payment        string  `json:"payment"`
+		PermitNumber   string  `json:"permitNumber"`
+	}
+	for i, body := range []map[string]any{
+		{"payment": "paid", "method": "cash"},
+		{"payment": "invoice"},
+		{"payment": "waive"},
+	} {
+		body["customerUserId"], body["permitTypeId"] = pat, pt.ID
+		body["permitNumber"] = []string{"PO-1", "PO-2", "PO-3"}[i]
+		r := admin.post("/api/v1/admin/permits/issue", body)
+		if r.StatusCode != 200 {
+			t.Fatalf("issue %v: %d", body["payment"], r.StatusCode)
+		}
+		var out result
+		decode(t, r, &out)
+		want := map[string]string{"paid": "paid", "invoice": "invoice", "waive": "waived"}[body["payment"].(string)]
+		if out.NewCustomer || out.CustomerUserId != pat || out.Payment != want {
+			t.Fatalf("issue %v: %+v", body["payment"], out)
+		}
+	}
+	if after := sent(); after != before {
+		t.Fatalf("a person with no email gets no email: %d sent", after-before)
+	}
+
+	// The old path: a new customer typed by email with a phone that is not a phone is refused.
+	r := admin.post("/api/v1/admin/permits/issue", obj("email", "badphone@x.test", "name", "B", "phone", "555-0199",
+		"permitTypeId", pt.ID, "permitNumber", "PO-4", "payment", "waive"))
+	if r.StatusCode != 400 {
+		t.Fatalf("bad phone: want 400, got %d", r.StatusCode)
+	}
+	r.Body.Close()
 }

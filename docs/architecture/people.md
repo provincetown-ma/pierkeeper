@@ -60,7 +60,14 @@ below). Web (Phases 3/4) built.
   `permits.conditional boolean NOT NULL DEFAULT false`. 0038 **backfills the 4 default built-in
   profile fields** for every existing tenant (idempotent per-tenant `DO` block, mirrors 0033):
   `full_name` (text, required), `mailing_address` (address, required), `phone` (text, optional),
-  `seasonal_address` (address, optional). Added to `sqlc.yaml`'s schema list. Down:
+  `seasonal_address` (address, optional). **The profile `phone` is the phone of the account**
+  (migration 0113, issue #15): one value in `identities.phone`, in E.164. `GetProfile` and
+  `GetIdentityProfileValues` return the column as `phone`. `SaveProfile` and the apply `Submit`
+  call `profile.SyncPhone`: a typed phone must normalize (else 400, "Phone: Enter a 10-digit
+  phone number ..."), goes to the column, and stays out of `profile_values`. A blank phone never
+  erases the number. A legacy text value that is not a phone ("call after 5") stays in
+  `profile_values` and shows until a valid number replaces it. The web shows the number as
+  `(508) 555-0142` in the profile card and form. Added to `sqlc.yaml`'s schema list. Down:
   `DELETE FROM profile_fields` + drop the two columns + drop the table.
 - **Service** (`internal/profile`): `Service{store}` + `NewService(store)`; a `ProfileField` DTO
   + the built-in catalog (`catalog.go`). All methods in `WithTenantTx` (RLS):

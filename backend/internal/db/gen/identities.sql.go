@@ -248,9 +248,13 @@ func (q *Queries) GetIdentityPhoto(ctx context.Context, id uuid.UUID) (GetIdenti
 }
 
 const getIdentityProfileValues = `-- name: GetIdentityProfileValues :one
-SELECT profile_values FROM identities WHERE id = $1
+SELECT (CASE WHEN phone IS NULL THEN profile_values
+             ELSE profile_values || jsonb_build_object('phone', phone) END)::jsonb AS profile_values
+FROM identities WHERE id = $1
 `
 
+// The profile key "phone" is the account's phone: identities.phone wins over a legacy text value
+// left in profile_values.
 func (q *Queries) GetIdentityProfileValues(ctx context.Context, id uuid.UUID) ([]byte, error) {
 	row := q.db.QueryRow(ctx, getIdentityProfileValues, id)
 	var profile_values []byte

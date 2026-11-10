@@ -59,7 +59,7 @@ WITH matched AS (
     SELECT u.id FROM users u WHERE u.id = ANY(sqlc.arg(user_ids)::uuid[])
 )
 SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, COALESCE(i.display_name, '')::text AS name,
-       COALESCE(i.profile_values->>'phone', '')::text AS phone
+       COALESCE(i.phone, i.profile_values->>'phone', '')::text AS phone
 FROM users u
 JOIN identities i ON i.id = u.identity_id
 WHERE u.id IN (SELECT id FROM matched) AND u.status = 'active' AND i.status = 'active'

@@ -542,6 +542,9 @@ the `AdminUser`.
   the phone of a person with no email answers 400 on `phone`. Setting the same value writes
   nothing. `identities.phone` belongs to the account, so the change shows in every town of the
   account. `users.email` is a dead copy and is not updated.
+- **One phone value.** The applicant profile field `phone` reads and writes this same column
+  (migration 0113; `docs/architecture/people.md`). The profile form, the Contact card, the
+  People list, the customer search and the broadcast texts show and edit one number.
 - **Audit and Logbook.** Each change writes a `member.contact` audit row (`field` is `email` or
   `phone`) and a Logbook row ("X added an email for Y", "X changed the phone of Y").
 - The person page (`web/src/people/PersonContactSection.tsx`) shows the phone, edits it in

@@ -6,6 +6,7 @@ import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
 import { ContactDetails } from "../people/ContactDetails";
 import { formatAddress } from "../people/display";
+import { formatPhone } from "../lib/phone";
 
 type Profile = components["schemas"]["MyProfile"];
 type AdminVessel = components["schemas"]["AdminVessel"];
@@ -29,7 +30,7 @@ export function useVesselOwnerContact(memberId?: string | null) {
   const current = result?.memberId === memberId ? result : null;
   const profile = current?.profile;
   const phone = profile?.fields.some((f) => f.key === "phone" && f.type === "text") && typeof profile.values.phone === "string"
-    ? profile.values.phone.trim() : undefined;
+    ? formatPhone(profile.values.phone.trim()) : undefined;
   const addresses = profile?.fields.filter((f) => f.type === "address" && formatAddress(profile.values[f.key]) !== "—")
     .map((f) => ({ key: f.key, label: f.label, value: profile.values[f.key] })) ?? [];
   return { phone, addresses, loading: !!memberId && !current, error: !!current?.error, retry };

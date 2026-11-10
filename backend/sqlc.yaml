@@ -113,6 +113,7 @@ sql:
       - "migrations/0110_identity_memberships_activity.up.sql"
       - "migrations/0111_identity_memberships_purchases.up.sql"
       - "migrations/0112_identity_phone_optional_email.up.sql"
+      - "migrations/0113_identity_phone_from_profile.up.sql"
     queries: "queries"
     gen:
       go:

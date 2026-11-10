@@ -1,5 +1,6 @@
 import { requiredAtSubmit } from "./fieldRequirement";
 import type { components } from "@harbor/core";
+import { formatPhone } from "./phone";
 import type { AddressValue } from "../ui/DynamicField";
 
 type ProfileField = components["schemas"]["ProfileField"];
@@ -45,7 +46,8 @@ export function coerceProfileValues(
   for (const f of fields) {
     const v = raw[f.key];
     if (v == null) continue;
-    out[f.key] = f.type === "address" || f.type === "boolean" ? v : String(v);
+    // The profile phone is the phone of the account, stored as E.164; the form shows (508) 555-0142.
+    out[f.key] = f.type === "address" || f.type === "boolean" ? v : f.key === "phone" ? formatPhone(String(v)) : String(v);
   }
   return out;
 }

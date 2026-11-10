@@ -30,8 +30,9 @@ export function formatAddress(v: unknown): string {
 }
 
 /** A profile value of the given field type as display text. */
-export function formatProfileValue(type: string, v: unknown): string {
+export function formatProfileValue(type: string, v: unknown, key?: string): string {
   if (type === "address") return formatAddress(v);
+  if (key === "phone" && typeof v === "string") return formatPhone(v) || "—";
   return formatValue(v);
 }
 

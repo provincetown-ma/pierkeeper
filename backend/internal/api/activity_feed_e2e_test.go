@@ -498,7 +498,7 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("delete document: %d", r.StatusCode)
 	}
 	has("document.removed", "major", "resident", "Jane Doe removed the document registration.pdf")
-	if r := res.put("/api/v1/me/profile", obj("values", obj("phone", "555-0100"))); r.StatusCode != 200 {
+	if r := res.put("/api/v1/me/profile", obj("values", obj("phone", "508-555-0100"))); r.StatusCode != 200 {
 		t.Fatalf("profile: %d", r.StatusCode)
 	}
 	check("profile", newest("person.profile_updated"), "major", "resident", "Jane Doe", jane, "Jane Doe", "/admin/users/"+jane,

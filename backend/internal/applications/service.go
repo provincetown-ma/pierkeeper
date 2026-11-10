@@ -293,11 +293,19 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 			return e
 		}
 		mergedProfile := mergeProfileNotBlank(curProfile, in.Profile)
-		rawProfile, e := json.Marshal(mergedProfile)
+		// The profile "phone" is the phone of the account: it goes to identities.phone.
+		mergedProfile, storedProfile, e := profile.SyncPhone(ctx, q, identityID, mergedProfile, in.Profile)
+		if errors.Is(e, profile.ErrPhone) {
+			return fmt.Errorf("%w: %v", ErrBadRequest, e)
+		}
 		if e != nil {
 			return e
 		}
-		if len(mergedProfile) == 0 {
+		rawProfile, e := json.Marshal(storedProfile)
+		if e != nil {
+			return e
+		}
+		if len(storedProfile) == 0 {
 			rawProfile = []byte("{}")
 		}
 		if e := q.UpdateIdentityProfileValues(ctx, gen.UpdateIdentityProfileValuesParams{
