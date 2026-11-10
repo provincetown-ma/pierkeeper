@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -388,6 +389,11 @@ func (s *Service) sendMessage(ctx context.Context, tenantID uuid.UUID, to, subje
 // sendMessageInline is sendMessage with inline images: the bytes go as CID attachments
 // (auth.Email.Inline) and m.Images refers to them by ContentID.
 func (s *Service) sendMessageInline(ctx context.Context, tenantID uuid.UUID, to, subject string, m email.Message, meta emailMeta, track bool, inline []auth.InlineImage) (string, error) {
+	if strings.TrimSpace(to) == "" {
+		// A person may have only a phone number. Nothing is sent and nothing is recorded.
+		slog.Info("email skipped: person has no email", "kind", meta.Kind)
+		return "", auth.ErrNoRecipient
+	}
 	htmlBody, textBody := email.Render(m)
 	id, err := s.mailer.Send(ctx, auth.Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody, Track: track, Inline: inline})
 	s.recordSentEmail(ctx, tenantID, id, to, subject, meta)

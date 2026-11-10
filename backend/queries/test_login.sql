@@ -1,7 +1,7 @@
 -- Only call after the deployment and reviewer gates pass.
 -- Tenant rows remain inside WithTenantTx and forced RLS.
 -- name: ListTestLoginTenantUsers :many
-SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name,
+SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
        u.role, i.is_platform_admin
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.tenant_id = $1 AND u.status = 'active' AND i.status = 'active'
@@ -11,7 +11,7 @@ ORDER BY lower(COALESCE(i.display_name, '')), i.email, i.id;
 
 -- The apex has no tenant directory. Only platform admins appear there.
 -- name: ListTestLoginPlatformUsers :many
-SELECT id, email, COALESCE(display_name, '')::text AS display_name
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(display_name, '')::text AS display_name
 FROM identities
 WHERE is_platform_admin AND status = 'active'
   AND (login_locked_until IS NULL OR login_locked_until <= now())
@@ -23,7 +23,7 @@ ORDER BY lower(COALESCE(display_name, '')), email, id;
 -- (it returns active records). The users check inside the tenant transaction also excludes a
 -- deactivated record in this town.
 -- name: ListTestLoginSignedUpOnlyInTenant :many
-SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name
+SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
 FROM identities i
 WHERE i.status = 'active' AND NOT i.is_platform_admin
   AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
@@ -33,7 +33,7 @@ WHERE i.status = 'active' AND NOT i.is_platform_admin
 ORDER BY lower(COALESCE(i.display_name, '')), i.email, i.id;
 
 -- name: ListTestLoginSignedUpOnlyAtRoot :many
-SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name
+SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
 FROM identities i
 WHERE i.status = 'active' AND NOT i.is_platform_admin
   AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())

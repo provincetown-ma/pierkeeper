@@ -196,8 +196,8 @@ func (q *Queries) GetChargeKind(ctx context.Context, id uuid.UUID) (GetChargeKin
 }
 
 const getMemberAccount = `-- name: GetMemberAccount :one
-SELECT u.id, i.email, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS name
+SELECT u.id, COALESCE(i.email, '')::text AS email, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1
 `
@@ -225,7 +225,7 @@ func (q *Queries) GetMemberAccount(ctx context.Context, id uuid.UUID) (GetMember
 
 const getOnlineSaleForPayment = `-- name: GetOnlineSaleForPayment :one
 SELECT s.id AS sale_id, s.holder_user_id, s.total_cents, i.id AS invoice_id, i.invoice_number, i.issued_at,
-       hi.email AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
+       COALESCE(hi.email, '')::text AS holder_email, p.method, p.status AS payment_status, p.card_brand, p.card_last4
 FROM payments p
 JOIN sales s ON s.invoice_id = p.checkout_invoice_id AND s.settlement = 'online'
 JOIN invoices i ON i.id = s.invoice_id
@@ -749,8 +749,8 @@ func (q *Queries) ListUnbilledAccountLinesThroughForRead(ctx context.Context, be
 }
 
 const lockMemberAccount = `-- name: LockMemberAccount :one
-SELECT u.id, i.email, u.role, u.status, u.account_allowed, u.account_limit_cents,
-       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS name
+SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.account_allowed, u.account_limit_cents,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1
 FOR UPDATE OF u

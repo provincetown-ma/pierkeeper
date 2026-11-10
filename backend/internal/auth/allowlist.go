@@ -72,6 +72,9 @@ func (m *AllowlistMailer) Allowed(to string) bool {
 }
 
 func (m *AllowlistMailer) Send(ctx context.Context, msg Email) (string, error) {
+	if err := checkRecipient(msg.To); err != nil {
+		return "", err
+	}
 	if !m.Allowed(msg.To) {
 		log.Print("[email] blocked by allowlist; message content omitted")
 		return "", nil

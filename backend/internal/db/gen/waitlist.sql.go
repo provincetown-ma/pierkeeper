@@ -15,7 +15,7 @@ import (
 const listWaitlistForType = `-- name: ListWaitlistForType :many
 SELECT a.id, a.status, a.waitlisted_at,
        rank() OVER (PARTITION BY a.permit_type_id ORDER BY a.waitlisted_at) AS position,
-       i.email, i.display_name
+       COALESCE(i.email, '')::text AS email, i.display_name
 FROM permit_applications a
   JOIN users u ON u.id = a.user_id
   JOIN identities i ON i.id = u.identity_id

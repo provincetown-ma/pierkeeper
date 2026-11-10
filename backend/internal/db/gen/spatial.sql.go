@@ -939,7 +939,7 @@ func (q *Queries) ListSurveyFeaturesByKind(ctx context.Context, kind string) ([]
 }
 
 const listTenantUsersForPicker = `-- name: ListTenantUsersForPicker :many
-SELECT u.id, i.email, i.display_name FROM users u
+SELECT u.id, COALESCE(i.email, '')::text AS email, i.display_name FROM users u
   JOIN identities i ON i.id = u.identity_id
 WHERE u.status = 'active' ORDER BY i.email
 `

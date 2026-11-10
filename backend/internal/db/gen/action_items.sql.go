@@ -103,7 +103,7 @@ func (q *Queries) ListRenewalsDueForHolder(ctx context.Context, arg ListRenewals
 const listUnreadThreadsForAdmin = `-- name: ListUnreadThreadsForAdmin :many
 SELECT a.id AS application_id, a.application_number, a.created_at AS applied_at, pt.name AS permit_type_name,
        COALESCE(pm.permit_number, '')::text AS permit_number,
-       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS applicant_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS applicant_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM permit_applications a
 JOIN permit_types pt ON pt.id = a.permit_type_id
@@ -215,7 +215,7 @@ func (q *Queries) ListUnreadThreadsForApplicant(ctx context.Context, userID uuid
 
 const listUnreadVesselThreadsForAdmin = `-- name: ListUnreadVesselThreadsForAdmin :many
 SELECT th.vessel_id, v.name AS vessel_name,
-       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS owner_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS owner_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM vessel_threads th
 JOIN vessels v ON v.id = th.vessel_id

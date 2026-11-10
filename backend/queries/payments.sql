@@ -360,7 +360,7 @@ SELECT COUNT(*) FROM payments;
 -- then flips the payment to succeeded. If that lands first, this returns no row and the
 -- sender says nothing, so a boater never reads "Refund issued" for money that did not come back.
 SELECT p.id, p.amount_cents, p.method, p.holder_user_id,
-       hi.email AS holder_email
+       COALESCE(hi.email, '')::text AS holder_email
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
 JOIN identities hi ON hi.id = u.identity_id

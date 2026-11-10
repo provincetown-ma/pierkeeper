@@ -6,7 +6,7 @@ VALUES ($1, $2, $3, $4, $5);
 
 -- name: GetPurchaseToken :one
 -- A live token with the holder's email (the checkout needs it for the Stripe session).
-SELECT t.invoice_id, t.holder_user_id, hi.email AS holder_email
+SELECT t.invoice_id, t.holder_user_id, COALESCE(hi.email, '')::text AS holder_email
 FROM purchase_tokens t JOIN users u ON u.id = t.holder_user_id
 JOIN identities hi ON hi.id = u.identity_id
 WHERE t.token_hash = $1 AND t.expires_at > now();

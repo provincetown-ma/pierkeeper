@@ -12,7 +12,7 @@ import (
 )
 
 const listTestLoginPlatformUsers = `-- name: ListTestLoginPlatformUsers :many
-SELECT id, email, COALESCE(display_name, '')::text AS display_name
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(display_name, '')::text AS display_name
 FROM identities
 WHERE is_platform_admin AND status = 'active'
   AND (login_locked_until IS NULL OR login_locked_until <= now())
@@ -48,7 +48,7 @@ func (q *Queries) ListTestLoginPlatformUsers(ctx context.Context) ([]ListTestLog
 }
 
 const listTestLoginSignedUpOnlyAtRoot = `-- name: ListTestLoginSignedUpOnlyAtRoot :many
-SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name
+SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
 FROM identities i
 WHERE i.status = 'active' AND NOT i.is_platform_admin
   AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
@@ -84,7 +84,7 @@ func (q *Queries) ListTestLoginSignedUpOnlyAtRoot(ctx context.Context) ([]ListTe
 }
 
 const listTestLoginSignedUpOnlyInTenant = `-- name: ListTestLoginSignedUpOnlyInTenant :many
-SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name
+SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name
 FROM identities i
 WHERE i.status = 'active' AND NOT i.is_platform_admin
   AND (i.login_locked_until IS NULL OR i.login_locked_until <= now())
@@ -125,7 +125,7 @@ func (q *Queries) ListTestLoginSignedUpOnlyInTenant(ctx context.Context) ([]List
 }
 
 const listTestLoginTenantUsers = `-- name: ListTestLoginTenantUsers :many
-SELECT i.id, i.email, COALESCE(i.display_name, '')::text AS display_name,
+SELECT i.id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
        u.role, i.is_platform_admin
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.tenant_id = $1 AND u.status = 'active' AND i.status = 'active'

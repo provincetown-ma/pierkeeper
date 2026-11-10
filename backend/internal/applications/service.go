@@ -255,7 +255,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				identityID = i.ID
 			} else if errors.Is(e, pgx.ErrNoRows) {
 				ci, ce := q.CreateIdentity(ctx, gen.CreateIdentityParams{
-					Email: lowEmail, PasswordHash: nil, DisplayName: ptrOrNil(seamlessName),
+					Email: &lowEmail, PasswordHash: nil, DisplayName: ptrOrNil(seamlessName),
 				})
 				if ce != nil {
 					return ce
@@ -268,7 +268,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				userID = m.ID
 			} else if errors.Is(e, pgx.ErrNoRows) {
 				cm, ce := q.CreateMembership(ctx, gen.CreateMembershipParams{
-					TenantID: tenantID, IdentityID: identityID, Email: lowEmail, Role: "user",
+					TenantID: tenantID, IdentityID: identityID, Email: &lowEmail, Role: "user",
 				})
 				if ce != nil {
 					return ce

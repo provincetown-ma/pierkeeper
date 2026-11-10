@@ -499,7 +499,7 @@ func (q *Queries) GetPaymentForRefund(ctx context.Context, id uuid.UUID) (GetPay
 
 const getPaymentForRefundEmail = `-- name: GetPaymentForRefundEmail :one
 SELECT p.id, p.amount_cents, p.method, p.holder_user_id,
-       hi.email AS holder_email
+       COALESCE(hi.email, '')::text AS holder_email
 FROM payments p
 JOIN users u ON u.id = p.holder_user_id
 JOIN identities hi ON hi.id = u.identity_id

@@ -369,7 +369,7 @@ type HarborSetting struct {
 
 type Identity struct {
 	ID                   uuid.UUID          `json:"id"`
-	Email                string             `json:"email"`
+	Email                *string            `json:"email"`
 	PasswordHash         *string            `json:"password_hash"`
 	EmailVerifiedAt      pgtype.Timestamptz `json:"email_verified_at"`
 	DisplayName          *string            `json:"display_name"`
@@ -385,6 +385,7 @@ type Identity struct {
 	FailedLoginAttempts  int32              `json:"failed_login_attempts"`
 	LoginWindowStartedAt pgtype.Timestamptz `json:"login_window_started_at"`
 	LoginLockedUntil     pgtype.Timestamptz `json:"login_locked_until"`
+	Phone                *string            `json:"phone"`
 }
 
 type IdentityAuthToken struct {
@@ -845,7 +846,7 @@ type TownsImport struct {
 type User struct {
 	ID                uuid.UUID          `json:"id"`
 	TenantID          uuid.UUID          `json:"tenant_id"`
-	Email             string             `json:"email"`
+	Email             *string            `json:"email"`
 	Role              string             `json:"role"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
 	Status            string             `json:"status"`

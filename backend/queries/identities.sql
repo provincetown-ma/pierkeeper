@@ -4,13 +4,13 @@
 -- (claim/reset/verify) here are also non-RLS — a claim link covers every municipality at once.
 
 -- name: GetIdentityByEmail :one
-SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin
-FROM identities WHERE email = $1;
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin
+FROM identities WHERE email = sqlc.arg('email')::text;
 
 -- name: GetIdentityForLogin :one
 -- Lock the credential and its limit for the entire authentication transaction.
 SELECT id, password_hash, status, failed_login_attempts, login_window_started_at, login_locked_until
-FROM identities WHERE email = $1 FOR UPDATE;
+FROM identities WHERE email = sqlc.arg('email')::text FOR UPDATE;
 
 -- name: SetIdentityLoginAttempts :exec
 UPDATE identities
@@ -18,13 +18,15 @@ SET failed_login_attempts = $2, login_window_started_at = $3, login_locked_until
 WHERE id = $1;
 
 -- name: GetIdentityByID :one
-SELECT id, email, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin, photo_updated_at, admin_navigation_order
 FROM identities WHERE id = $1;
 
 -- name: CreateIdentity :one
-INSERT INTO identities (email, password_hash, display_name)
-VALUES ($1, $2, $3)
-RETURNING id, email, password_hash, email_verified_at, display_name, status, is_platform_admin;
+-- email and phone are both optional, but one is required (identities_contact_check). Store NULL,
+-- never an empty string. The caller passes a normalized E.164 phone.
+INSERT INTO identities (email, phone, password_hash, display_name)
+VALUES (sqlc.narg('email'), sqlc.narg('phone'), sqlc.arg('password_hash'), sqlc.arg('display_name'))
+RETURNING id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, password_hash, email_verified_at, display_name, status, is_platform_admin;
 
 -- name: SetIdentityPassword :exec
 UPDATE identities SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now())
@@ -33,6 +35,19 @@ WHERE id = $1;
 
 -- name: SetIdentityVerified :exec
 UPDATE identities SET email_verified_at = now() WHERE id = $1;
+
+-- name: SetIdentityPhone :exec
+UPDATE identities SET phone = $2 WHERE id = $1;
+
+-- name: SetIdentityEmail :execrows
+-- Adds an email to an account that has none. Never changes an existing email.
+UPDATE identities SET email = $2, email_verified_at = NULL WHERE id = $1 AND email IS NULL;
+
+-- name: GetIdentityByPhoneInTown :many
+-- Records in the current town with this phone. Run inside WithTenantTx: RLS limits it to the town.
+SELECT u.id, COALESCE(i.display_name, '')::text AS name, u.identity_id
+FROM users u JOIN identities i ON i.id = u.identity_id
+WHERE i.phone = $1;
 
 -- name: SetIdentityDisplayName :exec
 UPDATE identities SET display_name = $2 WHERE id = $1;
@@ -51,7 +66,7 @@ UPDATE identities SET profile_values = $2 WHERE id = $1;
 -- name: GetMembership :one
 -- The membership (if any) for an identity at a tenant. Filters on tenant_id too so it is
 -- correct whether or not it runs inside WithTenantTx.
-SELECT u.id, u.tenant_id, u.identity_id, i.email, u.role, u.status, u.permissions
+SELECT u.id, u.tenant_id, u.identity_id, COALESCE(i.email, '')::text AS email, u.role, u.status, u.permissions
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.identity_id = $1 AND u.tenant_id = $2;
 

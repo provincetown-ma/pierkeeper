@@ -571,7 +571,7 @@ table harbors rls=true forced=true
 table identities column admin_navigation_order text[] not null default '{}'::text[]
 table identities column created_at timestamp with time zone not null default now()
 table identities column display_name text
-table identities column email text not null
+table identities column email text
 table identities column email_verified_at timestamp with time zone
 table identities column failed_login_attempts integer not null default 0
 table identities column id uuid not null default gen_random_uuid()
@@ -579,6 +579,7 @@ table identities column is_platform_admin boolean not null default false
 table identities column login_locked_until timestamp with time zone
 table identities column login_window_started_at timestamp with time zone
 table identities column password_hash text
+table identities column phone text
 table identities column photo_content_type text not null default ''::text
 table identities column photo_key text not null default ''::text
 table identities column photo_thumb_key text not null default ''::text
@@ -586,10 +587,13 @@ table identities column photo_updated_at timestamp with time zone
 table identities column profile_values jsonb not null default '{}'::jsonb
 table identities column status text not null default 'active'::text
 table identities constraint admin_navigation_order_length CHECK (cardinality(admin_navigation_order) <= 4096)
+table identities constraint identities_contact_check CHECK (email IS NOT NULL OR phone IS NOT NULL)
 table identities constraint identities_email_key UNIQUE (email)
 table identities constraint identities_failed_login_attempts_check CHECK (failed_login_attempts >= 0 AND failed_login_attempts <= 5)
+table identities constraint identities_phone_check CHECK (phone IS NULL OR phone ~ '^\+[1-9][0-9]{7,14}$'::text)
 table identities constraint identities_pkey PRIMARY KEY (id)
 table identities constraint identities_status_check CHECK (status = ANY (ARRAY['active'::text, 'deactivated'::text]))
+table identities index idx_identities_phone CREATE INDEX idx_identities_phone ON public.identities USING btree (phone) WHERE (phone IS NOT NULL)
 table identities rls=false forced=false
 table identity_auth_tokens column consumed_at timestamp with time zone
 table identity_auth_tokens column created_at timestamp with time zone not null default now()
@@ -1231,7 +1235,7 @@ table towns_import rls=false forced=false
 table users column account_allowed boolean not null default false
 table users column account_limit_cents integer
 table users column created_at timestamp with time zone not null default now()
-table users column email text not null
+table users column email text
 table users column id uuid not null default gen_random_uuid()
 table users column identity_id uuid not null
 table users column permissions text[] not null default '{}'::text[]

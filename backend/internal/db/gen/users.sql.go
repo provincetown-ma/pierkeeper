@@ -15,12 +15,12 @@ import (
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (tenant_id, email, role)
 VALUES ($1, $2, $3)
-RETURNING id, tenant_id, email, role, created_at
+RETURNING id, tenant_id, COALESCE(email, '')::text AS email, role, created_at
 `
 
 type CreateUserParams struct {
 	TenantID uuid.UUID `json:"tenant_id"`
-	Email    string    `json:"email"`
+	Email    *string   `json:"email"`
 	Role     string    `json:"role"`
 }
 
@@ -46,7 +46,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (CreateU
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, tenant_id, email, role, created_at
+SELECT id, tenant_id, COALESCE(email, '')::text AS email, role, created_at
 FROM users
 ORDER BY created_at
 `

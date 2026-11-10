@@ -26,7 +26,7 @@ GROUP BY a.id, a.application_number, a.created_at, pt.name, pm.permit_number;
 -- Records with an applicant message newer than this admin's last read.
 SELECT a.id AS application_id, a.application_number, a.created_at AS applied_at, pt.name AS permit_type_name,
        COALESCE(pm.permit_number, '')::text AS permit_number,
-       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS applicant_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS applicant_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM permit_applications a
 JOIN permit_types pt ON pt.id = a.permit_type_id
@@ -84,7 +84,7 @@ WHERE th.owner_user_id = sqlc.arg(user_id) AND v.removed_at IS NULL;
 -- name: ListUnreadVesselThreadsForAdmin :many
 -- Vessel threads with an owner message newer than this admin's last read.
 SELECT th.vessel_id, v.name AS vessel_name,
-       COALESCE(NULLIF(i.display_name, ''), i.email)::text AS owner_name,
+       COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS owner_name,
        max(m.created_at)::timestamptz AS latest_at, count(*)::int AS unread
 FROM vessel_threads th
 JOIN vessels v ON v.id = th.vessel_id

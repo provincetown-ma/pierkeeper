@@ -4,16 +4,16 @@
 
 -- name: GetUserByID :one
 -- A membership + the identity-owned display_name/email_verified.
-SELECT u.id, u.tenant_id, u.identity_id, i.email, u.role, u.status,
+SELECT u.id, u.tenant_id, u.identity_id, COALESCE(i.email, '')::text AS email, u.role, u.status,
        i.email_verified_at, i.display_name, i.photo_updated_at
 FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.id = $1;
 
 -- name: CreateMembership :one
 -- The unified-identity membership insert: links a global identity to a tenant. email is
--- denormalized from the identity. Runs inside WithTenantTx (users is RLS-forced).
+-- denormalized from the identity; NULL for a person with no email. Runs inside WithTenantTx (users is RLS-forced).
 INSERT INTO users (tenant_id, identity_id, email, role, status)
 VALUES ($1, $2, $3, $4, 'active')
-RETURNING id, tenant_id, identity_id, email, role, status;
+RETURNING id, tenant_id, identity_id, COALESCE(email, '')::text AS email, role, status;
 
 -- name: PromoteToAdmin :one
 -- Makes an existing record an active admin (a grant to a person who already has a record).
@@ -29,7 +29,7 @@ UPDATE users SET status = 'deactivated' WHERE id = $1 AND status <> 'deactivated
 UPDATE users SET status = 'active' WHERE id = $1 AND status <> 'active';
 
 -- name: ListTenantAdmins :many
-SELECT u.id, i.email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at
+SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, i.email_verified_at, i.display_name, u.created_at
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.role = 'admin' ORDER BY u.created_at;
 
@@ -37,7 +37,8 @@ WHERE u.role = 'admin' ORDER BY u.created_at;
 -- All tenant users (RLS-scoped), optionally filtered by role, with a global vessel count.
 -- role: 'all' (no filter), 'admin', or 'user'. display_name/email_verified come from the
 -- identity; the vessel count is the person's identity's (global) vessels.
-SELECT u.id, i.email, u.role, u.status, i.email_verified_at, i.display_name, i.photo_updated_at, u.created_at,
+SELECT u.id, COALESCE(i.email, '')::text AS email, u.role, u.status, i.email_verified_at, i.display_name, i.photo_updated_at, u.created_at,
+       COALESCE(i.phone, '')::text AS phone,
        COALESCE(vc.cnt, 0)::int AS vessel_count
 FROM users u
 JOIN identities i ON i.id = u.identity_id

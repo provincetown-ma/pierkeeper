@@ -430,7 +430,7 @@ func ensureIdentityID(ctx context.Context, q *gen.Queries, email, displayName st
 		return uuid.Nil, false, e
 	}
 	c, e := q.CreateIdentity(ctx, gen.CreateIdentityParams{
-		Email: email, PasswordHash: passwordHash, DisplayName: ptrOrNil(displayName),
+		Email: ptrOrNil(email), PasswordHash: passwordHash, DisplayName: ptrOrNil(displayName),
 	})
 	if e != nil {
 		return uuid.Nil, false, e
@@ -473,7 +473,7 @@ func (s *Service) CreateTenantAdmin(ctx context.Context, actor *Identity, tenant
 			}
 		case errors.Is(e, pgx.ErrNoRows):
 			m, e = q.CreateMembership(ctx, gen.CreateMembershipParams{
-				TenantID: tenantID, IdentityID: identityID, Email: email, Role: RoleAdmin,
+				TenantID: tenantID, IdentityID: identityID, Email: ptrOrNil(email), Role: RoleAdmin,
 			})
 			if e != nil {
 				return e
@@ -668,7 +668,7 @@ func setRecordBlocked(ctx context.Context, q *gen.Queries, actor *Identity, iden
 		if e != nil {
 			return e
 		}
-		cm, e := q.CreateMembership(ctx, gen.CreateMembershipParams{TenantID: tid, IdentityID: identityID, Email: ident.Email, Role: RoleUser})
+		cm, e := q.CreateMembership(ctx, gen.CreateMembershipParams{TenantID: tid, IdentityID: identityID, Email: ptrOrNil(ident.Email), Role: RoleUser})
 		if e != nil {
 			return e
 		}

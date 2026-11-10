@@ -204,7 +204,7 @@ func (q *Queries) FeedInvoice(ctx context.Context, id uuid.UUID) (FeedInvoiceRow
 }
 
 const feedMemberName = `-- name: FeedMemberName :one
-SELECT COALESCE(NULLIF(i.display_name, ''), i.email)::text AS name
+SELECT COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1
 `

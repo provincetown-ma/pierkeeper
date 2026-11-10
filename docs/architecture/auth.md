@@ -15,6 +15,18 @@ logs in once. A person is signed in or out. A person does not belong to a town.
   UNIQUE — the one credential key), `password_hash` (nullable ⇒ unclaimed), `email_verified_at`,
   `display_name`, `status`, **`is_platform_admin`** (folds the former super-admin realm), and
   global `profile_values jsonb`.
+  **Email is optional (migration 0112).** An account may have a phone number and no email.
+  `email` is nullable and stays UNIQUE (Postgres allows many NULLs). The app stores NULL, never
+  an empty string. `phone` holds an E.164 number (`identities_phone_check`). A phone is **not**
+  unique, because a household can share one phone. The CHECK `identities_contact_check` says
+  every identity has an email or a phone. A person with no email cannot sign in, and the server
+  sends no email to that person: every mailer refuses an empty recipient with
+  `auth.ErrNoRecipient`, and the caller logs and skips. `users.email` is also nullable.
+  **The COALESCE rule:** a query that returns `identities.email` for output writes
+  `COALESCE(i.email, '')::text AS email`, so the Go type stays `string` and "empty means none".
+  A column reached by `LEFT JOIN` stays a pointer. The guard test
+  `db/identities_email_guard_test.go` refuses any other bare select. Down migration 0112 refuses
+  while an identity without an email exists.
 - **`users` is the internal per-town person record** (`identity_id` FK + a copy of `email`,
   migration 0046): roles `admin` and `user`. The first action of a person in a town creates the
   record (see below). A person can have a record in many towns (one `users` row each), all

@@ -98,7 +98,7 @@ func (q *Queries) GetComplianceProgram(ctx context.Context) (ComplianceProgram, 
 }
 
 const getPlatformPerson = `-- name: GetPlatformPerson :one
-SELECT id, email, display_name, status, is_platform_admin, created_at
+SELECT id, COALESCE(email, '')::text AS email, display_name, status, is_platform_admin, created_at
 FROM identities WHERE id = $1
 `
 
@@ -500,7 +500,7 @@ func (q *Queries) LastComplianceDrill(ctx context.Context) (pgtype.Date, error) 
 }
 
 const latestComplianceTraining = `-- name: LatestComplianceTraining :many
-SELECT i.id AS identity_id, i.email, COALESCE(i.display_name, '')::text AS display_name,
+SELECT i.id AS identity_id, COALESCE(i.email, '')::text AS email, COALESCE(i.display_name, '')::text AS display_name,
        t.confirmed_at, COALESCE(t.briefing_version, '')::text AS briefing_version
 FROM identities i
 LEFT JOIN LATERAL (
@@ -547,7 +547,7 @@ func (q *Queries) LatestComplianceTraining(ctx context.Context) ([]LatestComplia
 }
 
 const listActiveSuperUsers = `-- name: ListActiveSuperUsers :many
-SELECT id, email, display_name FROM identities
+SELECT id, COALESCE(email, '')::text AS email, display_name FROM identities
 WHERE is_platform_admin AND status = 'active' ORDER BY email
 `
 
@@ -1223,7 +1223,7 @@ func (q *Queries) ReviewMonitoringFinding(ctx context.Context, arg ReviewMonitor
 const searchPlatformPeople = `-- name: SearchPlatformPeople :many
 
 
-SELECT id, email, display_name, status, is_platform_admin, created_at
+SELECT id, COALESCE(email, '')::text AS email, display_name, status, is_platform_admin, created_at
 FROM identities
 WHERE ($1::text = '' AND is_platform_admin)
    OR ($1::text <> '' AND (email ILIKE $1 OR display_name ILIKE $1))

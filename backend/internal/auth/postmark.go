@@ -21,6 +21,9 @@ type PostmarkMailer struct {
 }
 
 func (m *PostmarkMailer) Send(ctx context.Context, msg Email) (string, error) {
+	if err := checkRecipient(msg.To); err != nil {
+		return "", err
+	}
 	endpoint := m.Endpoint
 	if endpoint == "" {
 		endpoint = postmarkEndpoint

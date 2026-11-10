@@ -14,7 +14,7 @@ RETURNING id;
 
 -- name: FeedMemberName :one
 -- A member's name now: the identity's display name, else the email.
-SELECT COALESCE(NULLIF(i.display_name, ''), i.email)::text AS name
+SELECT COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1;
 

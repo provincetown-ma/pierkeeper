@@ -1,6 +1,22 @@
 package auth
 
-import "context"
+import (
+	"context"
+	"errors"
+	"strings"
+)
+
+// ErrNoRecipient is returned when a message has no address. A person may have only a phone
+// number. The caller logs "skipped: person has no email" and goes on; it never fails the action.
+var ErrNoRecipient = errors.New("email: no recipient address")
+
+// checkRecipient returns ErrNoRecipient for an empty or blank address.
+func checkRecipient(to string) error {
+	if strings.TrimSpace(to) == "" {
+		return ErrNoRecipient
+	}
+	return nil
+}
 
 type Email struct {
 	To       string

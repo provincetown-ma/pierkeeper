@@ -216,7 +216,7 @@ WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(point)), 4326) AS geom)
 SELECT d.depth_m AS depth_m FROM sv LEFT JOIN d ON true LIMIT 1;
 
 -- name: ListTenantUsersForPicker :many
-SELECT u.id, i.email, i.display_name FROM users u
+SELECT u.id, COALESCE(i.email, '')::text AS email, i.display_name FROM users u
   JOIN identities i ON i.id = u.identity_id
 WHERE u.status = 'active' ORDER BY i.email;
 

@@ -367,7 +367,7 @@ SELECT a.id, a.user_id, a.kind, a.status, a.mooring_id, a.mooring_field_id, a.no
        COALESCE(ST_AsGeoJSON(a.proposed_point)::text, '')::text AS proposed_point_json,
        a.proposed_permit_number,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft, a.vessel_draft_ft,
-       i.email AS applicant_email, i.display_name AS applicant_name,
+       COALESCE(i.email, '')::text AS applicant_email, i.display_name AS applicant_name,
        u.status AS applicant_account_status, i.email_verified_at AS applicant_email_verified_at,
        u.created_at AS applicant_created_at
 FROM permit_applications a
@@ -697,7 +697,7 @@ SELECT a.id, a.kind, a.status, a.note, a.created_at, a.application_number,
        COALESCE(ST_AsGeoJSON(a.requested_point)::text, '')::text AS point_json, a.mooring_id,
        a.applicant_phone, a.vessel_name, a.vessel_type, a.vessel_loa_ft,
        a.field_values, pt.name AS permit_type_name,
-       i.email AS applicant_email, i.display_name AS applicant_name,
+       COALESCE(i.email, '')::text AS applicant_email, i.display_name AS applicant_name,
        -- '' when there is no permit: sqlc infers these LATERAL columns as NOT NULL, and a
        -- NULL would fail to scan. permit_status '' is the "no permit yet" signal.
        COALESCE(pm.permit_number, '')::text AS permit_number,

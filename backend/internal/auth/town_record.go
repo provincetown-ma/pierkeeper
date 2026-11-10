@@ -31,7 +31,7 @@ func EnsureTownRecordTx(ctx context.Context, q *gen.Queries, tid, identityID uui
 		return uuid.Nil, false, err
 	}
 	cm, err := q.CreateMembership(ctx, gen.CreateMembershipParams{
-		TenantID: tid, IdentityID: identityID, Email: ident.Email, Role: RoleUser,
+		TenantID: tid, IdentityID: identityID, Email: ptrOrNil(ident.Email), Role: RoleUser,
 	})
 	if err != nil {
 		return uuid.Nil, false, err

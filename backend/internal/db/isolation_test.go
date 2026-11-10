@@ -78,7 +78,7 @@ func TestCrossTenantIsolation(t *testing.T) {
 	err = store.WithTenantTx(ctx, tenantA, func(q *gen.Queries) error {
 		_, e := q.CreateUser(ctx, gen.CreateUserParams{
 			TenantID: tenantB, // forging another tenant's id
-			Email:    "intruder@evil.test",
+			Email:    func() *string { e := "intruder@evil.test"; return &e }(),
 			Role:     "user",
 		})
 		return e

@@ -112,6 +112,7 @@ sql:
       - "migrations/0109_towns_website_grant.up.sql"
       - "migrations/0110_identity_memberships_activity.up.sql"
       - "migrations/0111_identity_memberships_purchases.up.sql"
+      - "migrations/0112_identity_phone_optional_email.up.sql"
     queries: "queries"
     gen:
       go:
