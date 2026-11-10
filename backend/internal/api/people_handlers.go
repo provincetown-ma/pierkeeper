@@ -40,11 +40,15 @@ func (s *Server) CreatePerson(ctx context.Context, req CreatePersonRequestObject
 	}
 	res, err := s.auth.CreatePerson(ctx, id, tid, baseFrom(ctx), in, setAccount)
 	if pe, ok := errors.AsType[*auth.PersonError](err); ok {
-		body := ErrorResponse{Message: pe.Message, Field: fieldPtr(pe.Field)}
 		if pe.Status == 409 {
+			body := CreatePersonConflict{Message: pe.Message, Field: fieldPtr(pe.Field)}
+			if pe.ExistingID != uuid.Nil {
+				id := pe.ExistingID
+				body.ExistingPersonId = &id
+			}
 			return CreatePerson409JSONResponse(body), nil
 		}
-		return CreatePerson400JSONResponse(body), nil
+		return CreatePerson400JSONResponse(ErrorResponse{Message: pe.Message, Field: fieldPtr(pe.Field)}), nil
 	}
 	if _, body, ok := salesRefusal(err); ok {
 		return CreatePerson400JSONResponse(body), nil

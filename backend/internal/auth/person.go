@@ -19,6 +19,8 @@ type PersonError struct {
 	Status  int
 	Field   string
 	Message string
+	// ExistingID is the record in this town that already has the email (409 on "email").
+	ExistingID uuid.UUID
 }
 
 func (e *PersonError) Error() string { return e.Message }
@@ -43,7 +45,7 @@ type PersonResult struct {
 	Role            string
 	Status          string
 	EmailVerified   bool
-	ExistingAccount bool // the email already had an account (made elsewhere or earlier)
+	ExistingAccount bool // the email already had an account in another town; the record here is new
 	Created         bool // this call made the record in this town
 }
 
@@ -128,6 +130,11 @@ func (s *Service) CreatePerson(ctx context.Context, actor *Identity, tid uuid.UU
 				}
 			}
 		}
+		if !created && found {
+			// The email already has a record in this town. The form's account settings do not
+			// apply to it, so say so and change nothing.
+			return existingCustomerError(ctx, q, identityID, tid, recordID)
+		}
 		if created {
 			if setAccount != nil {
 				if e := setAccount(ctx, q, recordID); e != nil {
@@ -194,4 +201,22 @@ func findOrCreateContactIdentity(ctx context.Context, q *gen.Queries, email, e16
 		return uuid.Nil, false, err
 	}
 	return c.ID, false, nil
+}
+
+// existingCustomerError is the 409 for an email that already has a record in this town. It names
+// the person (the name, else the email) and carries the id of the record.
+func existingCustomerError(ctx context.Context, q *gen.Queries, identityID, tid, recordID uuid.UUID) error {
+	ident, err := q.GetIdentityByID(ctx, identityID)
+	if err != nil {
+		return err
+	}
+	who := deref(ident.DisplayName)
+	if who == "" {
+		who = ident.Email
+	}
+	msg := who + " is already a customer here. Open their page to change the account."
+	if m, e := q.GetMembership(ctx, gen.GetMembershipParams{IdentityID: identityID, TenantID: tid}); e == nil && m.Role != RoleUser {
+		msg = who + " is already a person here. Open their page to change the account."
+	}
+	return &PersonError{Status: 409, Field: "email", Message: msg, ExistingID: recordID}
 }

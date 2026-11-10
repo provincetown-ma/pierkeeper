@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
@@ -44,6 +45,7 @@ export default function NewPersonForm({
   const [limit, setLimit] = useState("");
   const [sendLink, setSendLink] = useState(true);
   const [duplicatePhone, setDuplicatePhone] = useState(false);
+  const [existingId, setExistingId] = useState<string | null>(null); // a customer here has this email
   const [busy, setBusy] = useState(false);
 
   const focus = (field: string) => {
@@ -56,6 +58,7 @@ export default function NewPersonForm({
     e?.preventDefault();
     fe.clearAll();
     setDuplicatePhone(false);
+    setExistingId(null);
     const errs: Record<string, string> = {};
     if (!name.trim()) errs.displayName = "Enter the name of the person.";
     if (!phone.trim() && !email.trim()) errs.phone = "Enter a phone number or an email address.";
@@ -91,6 +94,8 @@ export default function NewPersonForm({
           if (field && FIELD_IDS[field] && message) {
             fe.setFieldError(field, message);
             if (status === 409 && field === "phone") setDuplicatePhone(true);
+            const existing = (body as { existingPersonId?: unknown } | undefined)?.existingPersonId;
+            if (status === 409 && field === "email" && typeof existing === "string") setExistingId(existing);
             focus(field);
             return true; // an inline error reads clearer than a flash
           }
@@ -140,9 +145,14 @@ export default function NewPersonForm({
         inputMode="email"
         autoComplete="off"
         value={email}
-        onChange={(e) => { fe.clearField("email"); setEmail(e.target.value); }}
+        onChange={(e) => { fe.clearField("email"); setExistingId(null); setEmail(e.target.value); }}
         error={fe.errors.email}
       />
+      {existingId && (
+        <p className="-mt-2 mb-4 text-sm">
+          <Link to={`/admin/users/${existingId}`} className="font-medium underline">Open the page of this person</Link>
+        </p>
+      )}
       {email.trim() && (
         <label className="mb-4 flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={sendLink} onChange={(e) => setSendLink(e.target.checked)} />

@@ -282,7 +282,7 @@ paths:
     post:
       operationId: createPerson
       summary: Add a person to the town with a phone number or an email
-      description: A town admin adds a person with a name and a phone number, an email, or both. The call creates the account when the email is new, creates the record of the person in this town, sets the account settings, and writes the audit row and the Logbook row, all in one transaction. The person has no password and cannot sign in until an email is added and claimed. No text message is sent. An email that already has an account is reused; its stored name and phone are never changed, and no data of another town comes back. Another record in this town with the same phone answers 409 on the field phone, unless allowDuplicatePhone is true.
+      description: A town admin adds a person with a name and a phone number, an email, or both. The call creates the account when the email is new, creates the record of the person in this town, sets the account settings, and writes the audit row and the Logbook row, all in one transaction. The person has no password and cannot sign in until an email is added and claimed. No text message is sent. An email that already has an account in another town is reused; its stored name and phone are never changed, and no data of another town comes back. An email that already has a record in this town answers 409 on the field email with the name of the person and existingPersonId, and changes nothing, not even the account settings. Another record in this town with the same phone answers 409 on the field phone, unless allowDuplicatePhone is true.
       requestBody:
         required: true
         content:
@@ -293,7 +293,7 @@ paths:
         "400": { description: a field is missing or not valid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "409": { description: another person in this town has this phone, or the person is blocked in this town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: the email already belongs to a customer in this town (existingPersonId names the record and nothing changes), another person in this town has this phone, or the person is blocked in this town, content: { application/json: { schema: { $ref: "#/components/schemas/CreatePersonConflict" } } } }
   /admin/users/{id}:
     get:
       operationId: getAdminUser
@@ -3363,12 +3363,20 @@ components:
         accountLimitCents: { type: integer, nullable: true, description: "Account limit in cents; null = no limit. Used only when accountAllowed is true." }
         sendSetPasswordLink: { type: boolean, description: "Email a set-password link when an email is given. Default false." }
         allowDuplicatePhone: { type: boolean, description: "Add the person although another record in this town has the same phone." }
+    CreatePersonConflict:
+      type: object
+      description: A 409 from createPerson. It is an ErrorResponse that may carry the id of the record that already exists.
+      required: [message]
+      properties:
+        message: { type: string, description: "human-readable, safe to show the user" }
+        field: { type: string, description: "the input that caused it" }
+        existingPersonId: { type: string, format: uuid, description: "the record in this town that already has this email; the person page is /admin/users/{id}" }
     CreatePersonResult:
       type: object
       required: [person, existingAccount]
       properties:
         person: { $ref: "#/components/schemas/AdminUser" }
-        existingAccount: { type: boolean, description: "The email already had an account, here or in another town." }
+        existingAccount: { type: boolean, description: "The email already had an account in another town. The record in this town is new." }
     CreateAdminRequest:
       type: object
       required: [email]

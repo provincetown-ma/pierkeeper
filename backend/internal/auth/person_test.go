@@ -188,23 +188,25 @@ func TestCreatePersonExistingEmailReusesTheAccount(t *testing.T) {
 	if n := countRecords(t, f, other, f.tenantA); n != 1 {
 		t.Fatalf("record here: %d", n)
 	}
-	// A second create returns the same record and writes no second audit row.
-	again, err := f.svc.CreatePerson(ctx, actor, f.tenantA, "b", auth.PersonInput{DisplayName: "Typed Name", Email: "shared@x.test"}, nil)
-	if err != nil {
-		t.Fatal(err)
+	// A second create for the same email says the person is already a customer here. It changes
+	// nothing, and it carries the id of the record so the form can link to the person page.
+	_, err = f.svc.CreatePerson(ctx, actor, f.tenantA, "b", auth.PersonInput{DisplayName: "Typed Name", Email: "shared@x.test"},
+		accountOf(actor, f.tenantA, true, nil))
+	pe := personErr(t, err, 409, "email")
+	if pe.ExistingID != res.ID {
+		t.Fatalf("want the id of the existing record %s, got %s", res.ID, pe.ExistingID)
 	}
-	if again.ID != res.ID || !again.ExistingAccount {
-		t.Fatalf("second create: %+v vs %+v", again, res)
+	if want := "Stored Name is already a customer here. Open their page to change the account."; pe.Message != want {
+		t.Fatalf("message %q, want %q", pe.Message, want)
 	}
 	if n := count(t, f, `SELECT count(*)::text FROM admin_audit_log WHERE action='member.created' AND target_user_id=$1`, res.ID); n != "1" {
 		t.Fatalf("member.created audit rows: %s", n)
 	}
+	if n := count(t, f, `SELECT count(*)::text FROM users WHERE id=$1 AND account_allowed`, res.ID); n != "0" {
+		t.Fatal("the account settings of the form must not apply to an existing customer")
+	}
 	if n := count(t, f, `SELECT count(*)::text FROM identities WHERE email='shared@x.test'`); n != "1" {
 		t.Fatalf("identities: %s", n)
-	}
-	// Here the record exists, so the stored name now comes back.
-	if again.DisplayName != "Stored Name" {
-		t.Fatalf("a record that exists in this town returns the stored name, got %q", again.DisplayName)
 	}
 }
 

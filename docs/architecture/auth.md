@@ -503,10 +503,14 @@ anonymous caller gets 401. A super user with no admin grant in the town gets 403
   No text message is sent (issue #284). With an email and `sendSetPasswordLink`, the server
   emails a set-password link after the commit, only for a new record and an account with no
   password.
-- **An email that already has an account is reused.** The stored name and phone never change,
-  and a phone is set only when the account has none. `existingAccount` is true. For a record
-  that is new in this town, the response echoes what the admin typed. No data of another town
-  comes back.
+- **An email that already has an account in another town is reused.** The stored name and
+  phone never change, and a phone is set only when the account has none. `existingAccount` is
+  true. The record in this town is new, so the response echoes what the admin typed. No data of
+  another town comes back.
+- **An email that already has a record in this town answers 409** on the field `email`: "<name>
+  is already a customer here. Open their page to change the account." The body (`CreatePersonConflict`)
+  carries `existingPersonId`. Nothing changes, not even the account settings of the form. The form
+  shows the message and a link to the person page.
 - **A phone is not unique.** Another record in this town with the same phone answers 409 on
   the field `phone` and names that person. `allowDuplicatePhone` adds the person anyway. The
   check reads the current town only (RLS).

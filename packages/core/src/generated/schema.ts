@@ -385,7 +385,7 @@ export interface paths {
         put?: never;
         /**
          * Add a person to the town with a phone number or an email
-         * @description A town admin adds a person with a name and a phone number, an email, or both. The call creates the account when the email is new, creates the record of the person in this town, sets the account settings, and writes the audit row and the Logbook row, all in one transaction. The person has no password and cannot sign in until an email is added and claimed. No text message is sent. An email that already has an account is reused; its stored name and phone are never changed, and no data of another town comes back. Another record in this town with the same phone answers 409 on the field phone, unless allowDuplicatePhone is true.
+         * @description A town admin adds a person with a name and a phone number, an email, or both. The call creates the account when the email is new, creates the record of the person in this town, sets the account settings, and writes the audit row and the Logbook row, all in one transaction. The person has no password and cannot sign in until an email is added and claimed. No text message is sent. An email that already has an account in another town is reused; its stored name and phone are never changed, and no data of another town comes back. An email that already has a record in this town answers 409 on the field email with the name of the person and existingPersonId, and changes nothing, not even the account settings. Another record in this town with the same phone answers 409 on the field phone, unless allowDuplicatePhone is true.
          */
         post: operations["createPerson"];
         delete?: never;
@@ -3885,9 +3885,21 @@ export interface components {
             /** @description Add the person although another record in this town has the same phone. */
             allowDuplicatePhone?: boolean;
         };
+        /** @description A 409 from createPerson. It is an ErrorResponse that may carry the id of the record that already exists. */
+        CreatePersonConflict: {
+            /** @description human-readable, safe to show the user */
+            message: string;
+            /** @description the input that caused it */
+            field?: string;
+            /**
+             * Format: uuid
+             * @description the record in this town that already has this email; the person page is /admin/users/{id}
+             */
+            existingPersonId?: string;
+        };
         CreatePersonResult: {
             person: components["schemas"]["AdminUser"];
-            /** @description The email already had an account, here or in another town. */
+            /** @description The email already had an account in another town. The record in this town is new. */
             existingAccount: boolean;
         };
         CreateAdminRequest: {
@@ -7772,13 +7784,13 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description another person in this town has this phone */
+            /** @description the email already belongs to a customer in this town (existingPersonId names the record and nothing changes) */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
+                    "application/json": components["schemas"]["CreatePersonConflict"];
                 };
             };
         };

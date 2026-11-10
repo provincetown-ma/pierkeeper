@@ -3844,6 +3844,18 @@ type CreateMunicipalityRequest struct {
 	Slug string `json:"slug"`
 }
 
+// CreatePersonConflict A 409 from createPerson. It is an ErrorResponse that may carry the id of the record that already exists.
+type CreatePersonConflict struct {
+	// ExistingPersonId the record in this town that already has this email; the person page is /admin/users/{id}
+	ExistingPersonId *openapi_types.UUID `json:"existingPersonId,omitempty"`
+
+	// Field the input that caused it
+	Field *string `json:"field,omitempty"`
+
+	// Message human-readable, safe to show the user
+	Message string `json:"message"`
+}
+
 // CreatePersonRequest A phone number or an email is required.
 type CreatePersonRequest struct {
 	// AccountAllowed May buy on account. Default false.
@@ -3866,7 +3878,7 @@ type CreatePersonRequest struct {
 
 // CreatePersonResult defines model for CreatePersonResult.
 type CreatePersonResult struct {
-	// ExistingAccount The email already had an account, here or in another town.
+	// ExistingAccount The email already had an account in another town. The record in this town is new.
 	ExistingAccount bool      `json:"existingAccount"`
 	Person          AdminUser `json:"person"`
 }
@@ -21224,7 +21236,7 @@ func (response CreatePerson403Response) VisitCreatePersonResponse(w http.Respons
 	return nil
 }
 
-type CreatePerson409JSONResponse ErrorResponse
+type CreatePerson409JSONResponse CreatePersonConflict
 
 func (response CreatePerson409JSONResponse) VisitCreatePersonResponse(w http.ResponseWriter) error {
 

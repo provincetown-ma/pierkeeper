@@ -58,8 +58,9 @@ func TestCreatePersonE2E(t *testing.T) {
 		ExistingAccount bool `json:"existingAccount"`
 	}
 	type errBody struct {
-		Message string `json:"message"`
-		Field   string `json:"field"`
+		Message          string `json:"message"`
+		Field            string `json:"field"`
+		ExistingPersonId string `json:"existingPersonId"`
 	}
 
 	// Phone only, on account with a $500 limit.
@@ -107,6 +108,20 @@ func TestCreatePersonE2E(t *testing.T) {
 	r.Body.Close()
 	if mails := e.mailer.to("new.person@x.test"); len(mails)-before != 1 || !strings.Contains(mails[len(mails)-1].TextBody, "token=") {
 		t.Fatalf("want one set-password email, got %d", len(mails)-before)
+	}
+
+	// The same email again: 409 names the customer and carries the id of the record.
+	r = admin.post("/api/v1/admin/people", obj("displayName", "Email Person", "email", "new.person@x.test", "accountAllowed", true))
+	if r.StatusCode != 409 {
+		t.Fatalf("existing customer: want 409, got %d", r.StatusCode)
+	}
+	var dup errBody
+	decode(t, r, &dup)
+	if dup.Field != "email" || dup.ExistingPersonId == "" || !strings.Contains(dup.Message, "Email Person is already a customer here.") {
+		t.Fatalf("existing customer body: %+v", dup)
+	}
+	if n(`SELECT count(*) FROM users WHERE id=$1 AND account_allowed`, dup.ExistingPersonId) != 0 {
+		t.Fatal("a refused create changed the account")
 	}
 
 	// Refusals say what was wrong.
