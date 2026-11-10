@@ -14,6 +14,8 @@ import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { BlockPersonDialog } from "../people/BlockPersonDialog";
+import NewPersonForm from "../people/NewPersonForm";
+import { personLabel, personSubline } from "../people/display";
 
 type AdminUser = components["schemas"]["AdminUser"];
 type RoleInfo = components["schemas"]["RoleInfo"];
@@ -42,6 +44,8 @@ export default function AdminUsers() {
   const [role, setRole] = useState<RoleFilter>("all");
   // The role catalog (GET /admin/roles): the dropdown's options and the labels in each row.
   const [roles, setRoles] = useState<RoleInfo[]>([]);
+  // The New person form starts open on a wide screen and folds after a save (convention 18).
+  const [adding, setAdding] = useState(() => window.matchMedia?.("(min-width: 640px)").matches ?? true);
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/users", {
@@ -66,8 +70,15 @@ export default function AdminUsers() {
   async function changeRole(u: AdminUser, next: string) {
     await apiCall(
       () => api.PUT("/admin/users/{id}/role", { params: { path: { id: u.id } }, body: { role: next } }),
-      { flash, success: `${u.email} is now ${roleLabel(next)}.`, onSuccess: () => void load() },
+      { flash, success: `${u.email || personLabel(u)} is now ${roleLabel(next)}.`, onSuccess: () => void load() },
     );
+  }
+
+  // A saved person shows first in the list. A role filter that hides the new person reloads.
+  function personAdded(person: AdminUser) {
+    setAdding(false);
+    if (role === "admin") return void load();
+    setAdmins((list) => [person, ...list.filter((u) => u.id !== person.id)]);
   }
 
   async function create(e: FormEvent) {
@@ -153,6 +164,20 @@ export default function AdminUsers() {
         </div>
       )}
 
+      {!isPlatform && (
+        <section className="mb-6">
+          {adding ? (
+            <>
+              <h2 className="mb-2 text-base font-semibold text-slate-800">New person</h2>
+              <NewPersonForm onCreated={personAdded} onCancel={() => setAdding(false)} />
+            </>
+          ) : (
+            <Button onClick={() => setAdding(true)}>New person</Button>
+          )}
+        </section>
+      )}
+
+      <h2 className="mb-2 text-base font-semibold text-slate-800">Add an admin</h2>
       <form onSubmit={create} className="mb-6 flex gap-2 items-end">
         <div className="flex-1">
           <TextField
@@ -193,7 +218,7 @@ export default function AdminUsers() {
               <div className="flex items-center gap-3">
                 {roles.length > 0 && (
                   <select
-                    aria-label={`Role for ${a.email}`}
+                    aria-label={`Role for ${a.email || personLabel(a)}`}
                     value={a.role}
                     disabled={a.id === me?.id}
                     title={a.id === me?.id ? "You cannot change your own role." : undefined}
@@ -208,24 +233,24 @@ export default function AdminUsers() {
                   </select>
                 )}
                 {a.status === "active" && (
-                  <button onClick={() => setBlocking({ id: a.id, name: a.displayName || a.email })} className="text-sm text-red-600 hover:underline">Block in my towns</button>
+                  <button onClick={() => setBlocking({ id: a.id, name: personLabel(a) })} className="text-sm text-red-600 hover:underline">Block in my towns</button>
                 )}
               </div>
             }
           >
             {/* Admins look people up by name: the name leads, the email is the quieter second line. */}
             <div className="flex items-center gap-3">
-              <PersonAvatar name={a.displayName || a.email} photoUrl={personPhotoUrl("admin", a.id, a.photoUpdatedAt)} brand={brand} size="md" />
+              <PersonAvatar name={personLabel(a)} photoUrl={personPhotoUrl("admin", a.id, a.photoUpdatedAt)} brand={brand} size="md" />
               <div className="min-w-0">
-                <div className="truncate font-medium text-slate-800">{a.displayName || a.email}</div>
-                {a.displayName && <div className="truncate text-sm text-slate-500">{a.email}</div>}
+                <div className="truncate font-medium text-slate-800">{personLabel(a)}</div>
+                {personSubline(a) && <div className="truncate text-sm text-slate-500">{personSubline(a)}</div>}
                 <div className="text-xs text-slate-400">
                   {roleLabel(a.role)}
                   {" · "}
                   {(a.vesselCount ?? 0)} vessel{(a.vesselCount ?? 0) === 1 ? "" : "s"}
                   {" · "}
                   {a.status}
-                  {a.emailVerified ? " · verified" : " · unverified"}
+                  {!a.email ? " · no sign-in yet" : a.emailVerified ? " · verified" : " · unverified"}
                 </div>
               </div>
             </div>

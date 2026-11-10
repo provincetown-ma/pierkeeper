@@ -39,3 +39,18 @@ export function formatProfileValue(type: string, v: unknown): string {
 export function isPast(date: string | null | undefined): boolean {
   return !!date && date < new Date().toISOString().slice(0, 10);
 }
+
+import { formatPhone } from "../lib/phone";
+
+type PersonContact = { displayName?: string | null; email?: string | null; phone?: string | null };
+
+/** The name a list shows for a person: name, then email, then phone. A person may have no email. */
+export function personLabel(p: PersonContact): string {
+  return p.displayName || p.email || formatPhone(p.phone) || "Unnamed";
+}
+
+/** The quieter second line: the contact details that the label does not already show. */
+export function personSubline(p: PersonContact): string {
+  const label = personLabel(p);
+  return [p.email, formatPhone(p.phone)].filter((c): c is string => !!c && c !== label).join(" · ");
+}

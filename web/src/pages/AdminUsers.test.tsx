@@ -296,3 +296,158 @@ describe("AdminUsers", () => {
     expect(screen.getByRole("img", { name: "No photo of boater@provincetown.example" })).toBeInTheDocument();
   });
 });
+
+// Issue #15: a town admin adds a person with a phone number, an email, or both.
+describe("AdminUsers: New person", () => {
+  const phoneOnly = {
+    id: "p1",
+    email: "",
+    phone: "+15085550142",
+    role: "user",
+    status: "active",
+    displayName: "Test Fisherman 15",
+    emailVerified: false,
+    vesselCount: 0,
+  };
+  const field = (label: RegExp | string) => screen.getByLabelText(label);
+
+  it("shows the form with Name, Phone, Email and May buy on account", async () => {
+    server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([aBoater])));
+    renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    await screen.findByText("boater@provincetown.example");
+    expect(screen.getByRole("heading", { name: "New person" })).toBeInTheDocument();
+    for (const l of ["Name", "Phone", "Email"]) expect(field(l)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "May buy on account" })).not.toBeChecked();
+    expect(screen.queryByLabelText(/Account limit/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /set a password/i })).not.toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("refuses a name with no phone and no email, with no network call", async () => {
+    let posted = 0;
+    server.use(
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/people", () => { posted++; return HttpResponse.json({}); }),
+    );
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    await user.type(await screen.findByLabelText("Name"), "Test Fisherman 15");
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    expect(await screen.findByText("Enter a phone number or an email address.")).toBeInTheDocument();
+    expect(posted).toBe(0);
+  });
+
+  it("shows the server's phone error inline", async () => {
+    server.use(
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/people", () =>
+        HttpResponse.json({ message: "Enter a 10-digit phone number, for example 508-555-0142.", field: "phone" }, { status: 400 })),
+    );
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    await user.type(await screen.findByLabelText("Name"), "Test Fisherman 15");
+    await user.type(field("Phone"), "555-0142");
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    expect(await screen.findByText("Enter a 10-digit phone number, for example 508-555-0142.")).toBeInTheDocument();
+  });
+
+  it("adds a phone-only person on account, collapses the form and shows the person first", async () => {
+    let body: unknown = null;
+    let people: unknown[] = [aBoater];
+    server.use(
+      http.get("*/api/v1/admin/users", () => HttpResponse.json(people)),
+      http.post("*/api/v1/admin/people", async ({ request }) => {
+        body = await request.json();
+        people = [aBoater, phoneOnly];
+        return HttpResponse.json({ person: phoneOnly, existingAccount: false });
+      }),
+    );
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    await user.type(await screen.findByLabelText("Name"), "Test Fisherman 15");
+    await user.type(field("Phone"), "508-555-0142");
+    await user.click(screen.getByRole("checkbox", { name: "May buy on account" }));
+    await user.type(field(/Account limit/), "500");
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+
+    expect(await screen.findByText("Added Test Fisherman 15.")).toBeInTheDocument();
+    expect(body).toEqual({ displayName: "Test Fisherman 15", phone: "508-555-0142", accountAllowed: true, accountLimitCents: 50000 });
+    // The form folds into a button; the new person is first, with the phone and "no sign-in yet".
+    expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New person" })).toBeInTheDocument();
+    const rows = screen.getAllByRole("link");
+    expect(rows[0]).toHaveTextContent("Test Fisherman 15");
+    expect(rows[0]).toHaveTextContent("(508) 555-0142");
+    expect(rows[0]).toHaveTextContent("no sign-in yet");
+  });
+
+  it("offers a set-password link only when an email is typed, on by default", async () => {
+    let body: Record<string, unknown> = {};
+    server.use(
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/people", async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ person: { ...phoneOnly, displayName: "Email Person", email: "new@x.test" }, existingAccount: false });
+      }),
+    );
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    await user.type(await screen.findByLabelText("Name"), "Email Person");
+    await user.type(field("Email"), "new@x.test");
+    const box = screen.getByRole("checkbox", { name: "Send a link to set a password" });
+    expect(box).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    await screen.findByText("Added Email Person.");
+    expect(body).toEqual({ displayName: "Email Person", email: "new@x.test", sendSetPasswordLink: true });
+  });
+
+  it("names the person with the same phone and adds anyway on request", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([phoneOnly])),
+      http.post("*/api/v1/admin/people", async ({ request }) => {
+        const b = (await request.json()) as Record<string, unknown>;
+        bodies.push(b);
+        if (!b.allowDuplicatePhone) {
+          return HttpResponse.json({
+            message: "A person in this town already has this phone number: Test Fisherman 15. Open that person, or add this one anyway.",
+            field: "phone",
+          }, { status: 409 });
+        }
+        return HttpResponse.json({ person: { ...phoneOnly, id: "p2", displayName: "Test Fisherman 15 Wife" }, existingAccount: false });
+      }),
+    );
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    await user.type(await screen.findByLabelText("Name"), "Test Fisherman 15 Wife");
+    await user.type(field("Phone"), "508-555-0142");
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    expect(await screen.findByText(/already has this phone number: Test Fisherman 15\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add anyway" }));
+    expect(await screen.findByText("Added Test Fisherman 15 Wife.")).toBeInTheDocument();
+    expect(bodies[1]).toMatchObject({ allowDuplicatePhone: true });
+  });
+
+  it("says when the email already has an account", async () => {
+    server.use(
+      http.get("*/api/v1/admin/users", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/people", () => HttpResponse.json({ person: { ...phoneOnly, email: "old@x.test" }, existingAccount: true })),
+    );
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    await user.type(await screen.findByLabelText("Name"), "Old Account");
+    await user.type(field("Email"), "old@x.test");
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    expect(await screen.findByText("This email already has an account. We added it to your town.")).toBeInTheDocument();
+  });
+
+  it("is hidden at the root, where the platform adds admins", async () => {
+    server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([])));
+    renderWithProviders(<AdminUsers />, { apex: true, route: "/admin/users", path: "/admin/users" });
+    await screen.findByLabelText(/Municipality/i);
+    expect(screen.queryByRole("heading", { name: "New person" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add person" })).not.toBeInTheDocument();
+  });
+
+  it("labels a person with no name and no email by the phone", async () => {
+    server.use(http.get("*/api/v1/admin/users", () =>
+      HttpResponse.json([{ ...phoneOnly, displayName: null }])));
+    renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    expect(await screen.findByRole("link", { name: /\(508\) 555-0142/ })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: /Role for \(508\) 555-0142/ })).toBeInTheDocument();
+  });
+});

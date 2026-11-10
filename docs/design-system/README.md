@@ -182,6 +182,22 @@ In the Management Panel, insurance controls refer to the selected customer. No p
 Save returns to the list and shows the new vessel. Loading and missing-setup states remain inline, with retry after a load failure.
 The form and customer card fit a phone without horizontal scrolling. No new tokens or shared control styles are added.
 
+### New person
+
+The People page (`/admin/users`) has a **New person** form above the list: `people/NewPersonForm.tsx`.
+It uses `TextField`, `Button` and `FormShell`, and adds no new tokens or styles. The fields are
+**Name**, **Phone**, **Email** and a **May buy on account** checkbox. **Account limit (dollars,
+optional)** shows only when the box is on. **Send a link to set a password** shows only when an
+email is typed, and it is on by default. A person needs a phone or an email.
+The server decides what is valid. A field error sits under its field. A phone that another
+person in the town already has shows the message and an **Add anyway** button.
+The form is open on a wide screen. After a save it folds into a **New person** button, the new
+person shows first in the list, and a flash says "Added <name>." The form takes `embedded`
+(a div, saved from its button) so another form can hold it. On a phone it starts folded.
+A person with no email shows the phone as the second line and **no sign-in yet** in the status
+line, in place of "verified" and "unverified". A phone reads `(508) 555-0142` (`formatPhone`).
+`personLabel` names a person by name, then email, then phone. Never show a blank label.
+
 ## Images
 
 The images are in `web/public/`. This folder does not copy them.

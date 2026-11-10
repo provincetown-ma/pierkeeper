@@ -13,7 +13,9 @@ to the identity and follow the person into every town.
 
 Staff can also create a record with no application: a town admin adds a person with a phone
 number or an email (`POST /admin/people`, `docs/architecture/auth.md`, "Creating a person").
-That person has no sign-in until an email is added.
+That person has no sign-in until an email is added. The People page shows the phone when the
+person has no email (`personLabel`, `web/src/people/display.ts`) and the form is
+`web/src/people/NewPersonForm.tsx`.
 
 ## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 
