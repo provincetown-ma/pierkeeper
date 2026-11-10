@@ -44,7 +44,8 @@ and MSW, with the MapLibre fake `web/src/test/maplibreMock.ts`. Gate: `scripts/c
   town home keeps its own `HarborMap`. After a switch, the town map is created again at the
   focus point. The spec's "the map flies there" becomes "the town map opens there". The frame
   is a large change to `Harbor.tsx` and to the visibility of the pages. Keep it for its own
-  task after this work (open decision D1).
+  task after this work (open decision D1). **Built on 2026-11-10** (D1 decided: build it): see
+  `docs/architecture/maps.md`, "One map".
 - **`/about` and the region map for a signed-out visitor.** The spec puts them in phase (b) with
   the frame. The user said to keep `Landing` at `/` for a signed-out visitor for now, and no part
   needs the move. Signed out at `/` still shows `Landing`. Part 3 therefore shows the other

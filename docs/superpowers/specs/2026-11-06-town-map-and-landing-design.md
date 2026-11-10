@@ -107,8 +107,13 @@ field for the town's website (stored on `towns.website`). Both audited.
 
 ## 2. The map frame and the context above the router
 
-Built on 2026-11-06 (issue #263) without `MapFrame` (deferred): `tenant/ContextShell.tsx` and
-`switchContext`.
+Built on 2026-11-06 (issue #263): `tenant/ContextShell.tsx` and `switchContext`. Built on
+2026-11-10 (issue #263, decision D1): `MapFrame`, `useFrameMap` and `FrameMapProvider`
+(`web/src/map/MapFrame.tsx`, `useFrameMap.ts`, `frameStore.ts`). Two details differ from the text
+below. The frame moves its map into the slot of the page (`FrameStore`), and into a hidden park on
+other pages, instead of a layer behind the routes with `pointer-events: none`; so the page panels
+sit over the map as before and the map gets its clicks. The page that shows the map renders an empty
+slot. See `docs/architecture/maps.md`, "One map".
 
 Piece 1 mounted one `BrowserRouter` with `basename=/<slug>` per page load. Now:
 
@@ -186,8 +191,13 @@ is dropped.
 
 **Clicks** (the click order gains a town step; a hit's layer prefix names its town). Built on
 2026-11-06 (issue #263): `map/regionClick.ts` (`regionDestination`), the `other-town` step of
-`clickTarget`, and `?mooring=` on the town home. The map does not fly: the town map opens at
-that place (no `MapFrame`).
+`clickTarget`, and `?mooring=` on the town home. Changed on 2026-11-10 (issue #263, the product
+owner's words: "it is all one map"): the click is gentle. A click anywhere inside the boundary of
+another linked town, whatever is under it, does `switchContext(T, "/")` and nothing else: no
+`?mooring`, no tree page, no `?lng`, no card, no move of the camera. The old town fades and the new
+town brightens (`setHarborStrength`, 300 ms). `regionDestination` is removed; `whichTown` replaces
+it. The list below is the old behavior, kept for the record; `?mooring=<id>` and `?lng=&lat=`
+still work as links and focus the map once.
 - a mooring of town T → `switchContext(T, "/?mooring=<id>")` (the town home opens that mooring's
   pop-up; the town home learns this parameter);
 - an inventory dot of town T → `switchContext(T, "/inventory/<treeSlug>")`;

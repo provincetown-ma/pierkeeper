@@ -95,12 +95,17 @@ need; do not share the UI layer.
   Code reads it at call time with `currentSlug()` and `currentBasePath()`. The shared `api`
   client picks the client of the current context at each call (`auth/csrf.ts`, `clientFor`).
   Two guard tests in `web/src/lib/appBase.test.ts` keep it so. `main.tsx` renders
-  `tenant/ContextShell.tsx`: `FlashProvider`, then a `BrowserRouter` keyed by the town, then
-  `App` (`TenantThemeProvider` → `AuthProvider` → the routes). `switchContext(href, opts)`
+  `tenant/ContextShell.tsx`: `FlashProvider`, then `FrameMapProvider` (the one map), then a
+  `BrowserRouter` keyed by the town, then `App` (`TenantThemeProvider` → `AuthProvider` → the
+  routes). `switchContext(href, opts)`
   pushes the address and sends `popstate`; `contextHref(slug, path)` builds the address. A
   change of town is a client move, not a document load: the router, the theme and
   `AuthProvider` remount (it reads `/auth/me` for the new town and ends the old town's Stripe
-  Connect sessions). The flash and the CSRF token stay. Back and Forward across towns use the
+  Connect sessions). The flash, the CSRF token and the one map stay. The one map
+  (`web/src/map/MapFrame.tsx`) is above the router, so a town switch keeps its map, its view and
+  its layers: the old town fades, the new town brightens. `pages/Harbor.tsx` and
+  `pages/Region.tsx` create no map; they hand their options to the frame with `useFrameMap`
+  (`docs/architecture/maps.md`, "One map"). Back and Forward across towns use the
   same `popstate` path. With no shell mounted, `switchContext` loads the document.
   Every move to another context uses it: the root map's town click, `goNext` after sign-in,
   `LeaveFor` (it replaces the history entry) and `tenant/ContextLink.tsx`, the anchor for a

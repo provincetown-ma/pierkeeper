@@ -21,7 +21,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   this mooring once, after the harbor is drawn), `admin`, `places` / `selectedId` /
   `onSelect` (choose an existing place), `onPick` (place something new; crosshair cursor),
   `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `towns` /
-  `onTownClick` / `others` / `currentTown` (the root map and a town's home map, below), `onViewChange`
+  `onTownClick` / `oneMap` (the frame's map only: "One map", below), `onViewChange`
   (`{ lng, lat, zoom, bounds }`, where `bounds` is `[west, south, east, north]`), `fit` (a box
   to frame once, below), `onReady`, `children` (overlays), `label`.
 - **`fit`:** the map frames the box once, when it first arrives, with `FIT_PADDING` (48 px on
@@ -37,9 +37,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **One click order** (`clickTarget.ts`, pure, tested): an inventory unit dot, then a group marker
   (not while placing), then a place's area, then placing (`onPick`: a mooring, else the point; a
   survey block only shows its card), then the pop-up (a mooring, then a block; none on a drawing
-  page), then another town's harbor on the root map (`others`), then a town of the region
-  (`towns`), then the depth at that point (the touch way to read depth). A place's dot is a
-  button.
+  page), then another linked town (the gentle click: `whichTown` in `map/regionClick.ts`), then a
+  town of the region that does not use HarborMaster (its card), then the depth at that point (the
+  touch way to read depth). A place's dot is a button.
 - **Every map shows the attribution** (compact on `panel` and `thumb`); the OpenStreetMap license
   requires it.
 - **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
@@ -73,36 +73,24 @@ turns features on with props and never adds a source, a layer, a marker or a con
   builds every harbor source and layer id. The name is typed (`HARBOR_SOURCE_NAMES`,
   `HARBOR_LAYER_NAMES`, and the raster names `depth-tiles`, `sonar-tiles`, `depth-raster`,
   `sonar-raster`), so a misspelled name does not compile. Prefix `""` (`OWN_PREFIX`) is the
-  town's own harbor, and its ids are the plain names. Prefix `t:<slug>:` is another town on the
-  root map: vector layers only (no rasters), and it ignores the saved layer choices of the
-  current town. `removeHarborLayers` removes the layers, then the sources, of one prefix.
+  harbor of an editor map, and its ids are the plain names. Prefix `t:<slug>:` is one town on the
+  one map. A town that is not the current town has vector layers only (no rasters) and ignores the
+  saved layer choices; `renderHarborLayers(…, { prefix, current: true })` gives the current town
+  its rasters and its saved choices. `removeHarborLayers` removes the layers, then the sources, of
+  one prefix. `setHarborStrength(map, prefix, s)` sets the opacity of every layer of one harbor
+  with `setPaintProperty`: one table (`OPACITY`) holds each layer's opacity at full strength, and
+  both the first draw and the later change read it.
   `applyInventoryFilters` and `applyMooringStatusFilter` take the prefix too (default `""`).
-  The layer panel works on prefix `""` only. The click order and the pointer also ask the
-  click layers of each town in `others` (`REGION_CLICK_NAMES` in `map/regionClick.ts`).
-  **The other towns on a town's home map (`pages/Harbor.tsx`):** the home map of a town also
-  shows the harbors of the other linked towns. `Harbor` reads `GET /towns` (`useTowns`), keeps
-  the view (`onViewChange`) and calls `useRegionTowns` with `exclude` = the town of the page, so
-  the own town is never in `others`. The limits are the limits of the root map: zoom 11 or more,
-  a town whose box meets the view, six towns at most, one `/map` and one `/inventory/available`
-  read for each town and identity. `currentTown` tells `HarborMap` that it is a town's own map:
-  it draws `others` with `renderHarborLayers(..., { faded: true })` (every fill, line, circle and
-  label at `OTHER_TOWN_FADE` = 0.5 times its opacity, set when the layer is added), it reports
-  its first view (a town's map has not moved yet), `useTownLayers` draws no tint (fill 1%, for
-  clicks only), the outline of the current town is 3 px and opaque, the outline of another town
-  is 1.5 px at 50%, and a click or hover on the own town's area does nothing. A click on another
-  town's mooring, inventory dot or approved water, or on its area, moves with `switchContext`
-  (no page load) to `/<slug>/?mooring=<id>`, the tree page, or `/<slug>/`. After the move the
-  new page draws its own harbor bright and reads the old town as another town (faded). The map
-  of the new town starts on its own start view, or on the mooring. Editors, pickers, thumbs and
-  apply maps never pass `others` or `currentTown` (a guard in `map/oneMap.test.ts`).
-  **The layer order of another town:** each of its layers goes below the same layer of the own
-  town when the own town is on the map (`beforeId` = the own id), so the own harbor stays on
-  top, type by type. Without the own town, a prefixed town keeps its own order (its swing
-  circles below its moorings), and each new town draws over the towns before it. The lists in
-  `layerToggles.ts` and `INVENTORY_CLICK_LAYERS` hold names, not ids. A guard test in
+  The layer panel works on one prefix: `""` on an editor map, the current town's prefix on the
+  one map (`useLayerPanel` `prefix`). The click order asks the click layers of every other
+  town on the map (`REGION_CLICK_NAMES` in `map/regionClick.ts`). Towns draw in the order they
+  arrive, each above the towns before it; a town's swing circles stay below its moorings. The
+  lists in `layerToggles.ts` and `INVENTORY_CLICK_LAYERS` hold names, not ids. A guard test in
   `harborLayers.test.ts` fails when an app file gives a harbor name to MapLibre as a plain
   string. **`useLayerPanel`** — mounts `addLayerToggles` with
-  `startOpen`, refreshes it on new data or a new viewer, reports Depth on/off for the legend.
+  `startOpen` and the `prefix`, refreshes it on new data or a new viewer, reports Depth on/off
+  for the legend. It takes the panel off the map when the prefix changes or the data goes away
+  (a town switch).
   **`useMapPin`** — the ONE pin (`MapPin {lng, lat, radiusM?, valid?, draggable?}`, source
   `pin-circle`): green / red / brand (`recolorMarker` repaints the marker in place: MapLibre 5
   carries the color on a `<g fill>`, so the old `path[fill]` recolor never changed the pin);
@@ -578,13 +566,13 @@ turns features on with props and never adds a source, a layer, a marker or a con
   its own process when it links a town, sets a website, or changes the name or color of a
   municipality. Another replica shows the change within one minute, a browser within five.
 - **The map of the towns at the root** (issue #263). A signed-in person at `/` sees
-  `web/src/pages/Region.tsx`: a full `HarborMap` with `layers="none"`, a start view on New
-  England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once.
+  `web/src/pages/Region.tsx`: the one map (`useFrameMap`, `layers: "none"`), a start view on New
+  England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once by the frame (`useFrameTowns`).
   When the request fails, the panel shows an inline message. The panel links to `/towns`.
   `Region` also reads `GET /auth/memberships` once. Then it frames the union of the boundaries
   of the towns where the person has `hasActivity` (a permit or an application of any status):
-  `activityBounds` in `web/src/lib/geoBounds.ts`, passed as the `HarborMap` `fit` (max zoom 12,
-  once, not after a drag). With no activity, or when no active municipality has a town on the
+  `activityBounds` in `web/src/lib/geoBounds.ts`, passed as the `fit` option (max zoom 12,
+  once, not after a drag, and only when the root page made the map). With no activity, or when no active municipality has a town on the
   map, the map stays on New England.
 - **The towns layer.** `HarborMap` takes `towns` (a FeatureCollection) and `onTownClick`.
   `map/useTownLayers.ts` draws source `towns` with `towns-fill` and `towns-line`. A linked town
@@ -593,31 +581,77 @@ turns features on with props and never adds a source, a layer, a marker or a con
   approved waters (a zoom `interpolate` with a `case` in each stop). Every other town
   has a thin slate line and a fill at 0.01, so that it still takes clicks. The look is
   `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town.
-- **The click on a town.** `clickTarget` gives a town the click last, before the depth, and
-  never while placing or on a drawing page. A linked town calls
-  `onTownClick({ slug, name, path: "/" })`;
-  `Region` then moves to `/<slug>/` with `switchContext` (no page load). Another town opens a card
-  (`townPopupHTML`): the name and state, "This town does not use HarborMaster yet.", and
-  "Visit the town's website" (a new tab, http or https only) when the town has a website. All
-  values are escaped.
-- **Other towns on the root map.** `HarborMap` `others` (`{ slug, brand, data }[]`) draws each
-  town with the prefix `t:<slug>:` (`townPrefix` in `map/regionClick.ts`): vector layers only,
-  the public mooring filter (expired and derelict hidden), no layer panel rows. A town that
-  leaves the list loses its layers and sources (`removeHarborLayers`). The others draw after the
-  towns layer in the same commit, so they sit over it. `regionDestination` (pure, tested) routes
-  a click, in this order: an inventory dot → `/<slug>/inventory/<treeSlug>` (`/<slug>/available`
-  when the tree has no slug), a mooring → `/<slug>/?mooring=<id>`, approved water →
-  `/<slug>/?lng=…&lat=…` (six decimals). The rest of a linked town → `/<slug>/` (the town step).
-  `HarborMap` calls `onTownClick({ slug, name: "", path })`. The pointer shows over those layers
-  through the one pointer handler of `useTownLayers` (`pointerAt`).
+- **The click on a town.** `clickTarget` gives a linked town ("The gentle click", below) the click
+  after the pop-ups, and a town without HarborMaster after that, and never while placing or on a
+  drawing page. A town without HarborMaster opens a card (`townPopupHTML`): the name and state,
+  "This town does not use HarborMaster yet.", and "Visit the town's website" (a new tab, http or
+  https only) when the town has a website. All values are escaped.
+- **One map** (issue #263; spec `docs/superpowers/specs/2026-11-06-town-map-and-landing-design.md`,
+  sections 2 and 3). The town home and the root map are ONE MapLibre map for the whole visit.
+  Different people look after different parts of it (each town belongs to its municipality), but
+  it is one map.
+  - **The frame.** `FrameMapProvider` (`map/MapFrame.tsx`) sits in `tenant/ContextShell.tsx`,
+    above the router, so a town switch does not remount it. It renders the one `HarborMap` (the
+    only one that gets the `oneMap` prop) into a portal, created when the first page shows the
+    map. `pages/Harbor.tsx` and `pages/Region.tsx` create no map. Each calls
+    `useFrameMap(options)` (`map/useFrameMap.ts`), which gives the frame the page's options
+    (`FrameMapOptions` in `map/frameStore.ts`: the current town's `data`, `brand`, `focus`,
+    `openMooring`, `admin`, `onPick`, `pin`, the inventory clicks; and at the root `start`, `fit`
+    and `layers: "none"`) and returns a ref for an empty slot. The page renders the slot where the
+    map goes, with its panels after it, so the panels sit over the map as before.
+  - **Shown and hidden.** `FrameStore` owns one host `<div>` and moves it: into the slot of the
+    page that shows the map, else into the park, a hidden box (`visibility: hidden`, the size of
+    the window, `data-testid="map-frame-park"`). On every other page the map stays mounted, parked
+    and hidden. When it shows again `HarborMap` calls `map.resize()` (the `oneMap.visible` flag).
+    Until a page has shown the map once, the frame creates no map and reads no towns.
+  - **The view never jumps.** The start view applies only when the frame creates the map. A town
+    switch, or a return to the home from another page, keeps the center, zoom, bearing and pitch.
+    Only a new deliberate focus moves the map, once: a link with `?mooring=<id>` or
+    `?lng=…&lat=…` followed inside the app (the focus the map was made with is the baseline). The
+    root map's `fit` (the active towns) applies once and only when the root page made the map
+    (`createdAtRoot` in `MapFrame`); it never applies after the person moved the map.
+  - **Each town has an owner and a prefix.** Every linked town draws with `t:<slug>:`
+    (`useOneMapLayers`), the current town (the URL's town) too. The own town is not unprefixed
+    here: a town switch would then have to remove and add its layers. The current town draws at
+    full strength. Every other town draws at `OTHER_TOWN_FADE` (0.5). At the root every town draws
+    at full strength. The current town's harbor comes from the page (`data`, read as the viewer,
+    with the inventory). The other towns come from `useRegionTowns` in the frame
+    (`exclude` = the current town; zoom 11 or more, a box that meets the view, six at most, one
+    `/map` and one `/inventory/available` read for each town and identity). A page-read harbor
+    replaces the public one in place (the sources update).
+  - **The switch is a fade.** When the current town changes, `useOneMapLayers` calls
+    `setHarborStrength` for the two towns: the old town goes to 0.5 and the new town to 1.
+    MapLibre animates it over the paint transition of the style (`TOWN_FADE_MS` = 300 in
+    `featureStyles.ts`, set as `transition` in `osmStyle`). No layer is removed or added for it.
+    A town stays on the map until another town needs its place (`MAX_DRAWN_TOWNS` = 7), so neither
+    town disappears while the data of the new town loads. The new current town gets its rasters
+    when its page data arrives. `useTownLayers` sets the towns outline for the new current town
+    with `setPaintProperty`; the outline is a data-driven value, so it changes at once and does not
+    fade.
+  - **The panel and the click order act on the current town.** `useLayerPanel` takes the panel off
+    the map when the current town changes and mounts it again when the new town's data arrives.
+    The pop-ups, the inventory clicks and placing look only at the current town's layers.
+  - **The gentle click** (`whichTown` in `map/regionClick.ts`, pure, tested). A click anywhere
+    inside another linked town's boundary (the `towns-fill` layer), or on any of that town's harbor
+    layers, calls `onTownClick({ slug, name, path: "/" })`, and the frame answers with
+    `switchContext("/<slug>/")`. Nothing else happens: no card, no `?mooring`, no move of the
+    camera. A mooring, an inventory dot, water or land makes no difference. A click inside the
+    current town's boundary works as before. A current-town feature (a mooring, an inventory dot)
+    wins over the boundary of another town, so an overlap never takes a click from the current
+    town. At the root, a click on a linked town switches to it on the same map; the person clicks a
+    mooring a second time to open its card. Placing a mooring turns the gentle click off.
+  - **Editors, pickers, thumbs and apply maps** keep their own `HarborMap` and never pass `oneMap`.
+    Guards in `map/oneMap.test.ts`: only `MapFrame.tsx` passes `oneMap` and renders the big map;
+    `Harbor.tsx` and `Region.tsx` render no `HarborMap`; the frame is above the router.
 - **Loading other towns.** `map/useRegionTowns.ts`: at zoom 11 or more, each linked town whose
   boundary box meets the view loads `/<slug>/api/v1/map` and `/<slug>/api/v1/inventory/available`
   (`clientFor(slug)`), merged with `withInventory`. The cache holds each read for the page
   session, by identity and town, so a new identity reads again. At most six towns are drawn; the
   least recently seen is dropped. Below zoom 11 the list does not change. The list keeps its
   identity while its content is the same, so `HarborMap` does not draw every town again on a
-  pan. `Region` passes the view from `onViewChange`, the identity from `me.id`, and the list as
-  `others`; a town click goes to `switchContext(contextHref(slug, path))`.
+  pan. The frame (`MapFrame`) calls it, with the view from `onViewChange` and the identity that
+  the page gives (`me.id`, kept while the sign-in check runs); the list goes to the one map as
+  `oneMap.harbors`.
 - **A town that fails to load.** A failed `/map` read (an error status or no network) is kept
   as `null` and is not asked again until the page loads again. That town draws no harbor. The
   other towns, the towns layer and the click on the town (to `/<slug>/`) work as before. The
