@@ -67,7 +67,7 @@ ln -sf "$PWD/harbor" /opt/homebrew/bin/harbor   # macOS/Homebrew
 make db-up
 export DATABASE_URL='postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable'
 make migrate
-make seed        # seeds the towns provincetown and gloucester
+make seed        # seeds the towns provincetown, gloucester, truro and wellfleet
 
 # 2. Backend API (connects as the non-superuser app role)
 export APP_DATABASE_URL='postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable'
@@ -80,10 +80,12 @@ pnpm install
 make dev-web      # http://localhost:5173
 ```
 
-Then open the two demo tenants — same code, different data and branding:
+Then open the four demo tenants — same code, different data and branding:
 
 - http://localhost:5173/provincetown (blue)
 - http://localhost:5173/gloucester (green)
+- http://localhost:5173/truro (amber)
+- http://localhost:5173/wellfleet (violet)
 
 Each town is a path under the one host. The root, `http://localhost:5173`, has sign-in, the
 municipality chooser and the platform console. The Vite proxy forwards `/api` and
@@ -155,7 +157,7 @@ public, so a visitor sees the harbor before they sign up.
 The harbormaster defines the harbor at `/admin/harbor` ("Harbor Settings", admin
 only): draw the harbor boundaries, the restricted areas, the mooring fields and the
 moorings on the map or by lat/long. A change shows on the public map on reload. The
-seeded demo towns (Provincetown, Gloucester) come with real-ish geometry.
+seeded demo towns (Provincetown, Gloucester, Truro, Wellfleet) come with real-ish geometry.
 
 ## Applying for a mooring
 

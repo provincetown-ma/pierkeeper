@@ -41,7 +41,7 @@ harbor start        # Ctrl-C stops API + web; DB stays up. (or: ./harbor start)
 | `harbor logs`   | Tail API + web logs |
 | `harbor status` | Show what's running |
 
-Demo tenants: http://localhost:5173/provincetown (blue) · http://localhost:5173/gloucester (green).
+Demo tenants: http://localhost:5173/provincetown (blue) · http://localhost:5173/gloucester (green) · http://localhost:5173/truro (amber) · http://localhost:5173/wellfleet (violet).
 The root, `http://localhost:5173`, has sign-in, the chooser and the platform console.
 `harbor start` sets `PLATFORM_HOST=localhost:5173` and `ALLOWED_ORIGINS=http://localhost:5173`.
 The demo seed (`backend/seed/seed.sql`) names the towns `provincetown` and `gloucester`.
@@ -51,7 +51,7 @@ Manual equivalents (also available as `make` targets):
 ```bash
 make db-up                       # docker compose postgis on localhost:5544
 DATABASE_URL=postgres://postgres:postgres@localhost:5544/harbor?sslmode=disable make migrate
-DATABASE_URL=... make seed       # two demo tenants
+DATABASE_URL=... make seed       # four demo tenants
 
 # Backend (connects as the non-superuser app role)
 APP_DATABASE_URL=postgres://harbor_app:harbor_app_dev_pw@localhost:5544/harbor?sslmode=disable \

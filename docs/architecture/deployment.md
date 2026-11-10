@@ -358,13 +358,27 @@ the PR environment that name is the PR's own database.
 
 - **A preview gets demo data, never another environment's data.** `/migrate` runs the
   migrations of the PR branch, rotates the `harbor_app` password, imports the towns, then calls
-  `previewdb.Seed`. The seed links the two demo municipalities to their towns. On a database with no municipality, Seed loads the demo seed
+  `previewdb.Seed`. The seed links the four demo municipalities to their towns. On a database with no municipality, Seed loads the demo seed
   (`backend/seed/seed.sql`, embedded as `seed.DemoSQL`; the same file `make seed` and
-  `harbor start` use) in ONE transaction: the Provincetown (`provincetown`) and Gloucester demo
+  `harbor start` use) in ONE transaction: the Provincetown (`provincetown`), Gloucester
+  (`gloucester`), Truro (`truro`) and Wellfleet (`wellfleet`) demo
   municipalities with their mooring permit type, vessel types, profile fields and harbor
   geometry. A failed seed commits nothing and stops the deploy; the next deploy tries again.
-  A database that already has a municipality is not seeded again, so a reviewer's changes
-  stay. It replaced a design that copied staging's database through its public TCP proxy;
+  Truro (Pamet Harbor, 5 moorings in one line, map zoom 16) and Wellfleet (9 moorings in 3
+  rows, map zoom 15) are neighbors of Provincetown, so a reviewer can compare adjacent towns
+  on the map.
+- **A preview that already has municipalities gets only the missing demo municipalities.**
+  On such a database, Seed runs the same file in one transaction with the setting
+  `seed.new_only = 'on'`. Each statement of `seed.sql` reads the municipalities from the
+  temporary table `seed_tenants`. With that setting, the table holds only the demo
+  municipalities that the run adds. Thus a preview from an older seed gets a demo
+  municipality that a later seed added (for example Truro and Wellfleet), with its full data.
+  Seed writes nothing to a municipality that was there before, so a reviewer's changes
+  stay and a row that a reviewer removed stays removed. When no demo municipality is missing,
+  the run changes nothing. **A new statement in `seed.sql` must read from `seed_tenants`, not
+  from `tenants`**; `TestSeedAddsAMissingDemoTown` fails when one does not. Without the
+  setting (`make seed`, `harbor start`, an empty preview database), `seed_tenants` holds every
+  municipality, and each statement adds only what is missing. It replaced a design that copied staging's database through its public TCP proxy;
   that proxy was removed on 2026-10-25, and a preview cannot reach staging over the private
   network. **Keep `seed.sql` working against the latest migrations:** every preview
   depends on it.
@@ -394,9 +408,10 @@ the PR environment that name is the PR's own database.
   `ALLOWED_ORIGINS` names staging, which does not matter because the web app calls the API
   on its own host, same origin.
 - **Tests:** `previewdb/previewdb_test.go` (the guards, the banner, the admin list, the platform host),
-  `previewdb/seed_integration_test.go` (the demo data, the
-  reviewer, RLS for `harbor_app`, a second Seed is a no-op, a failed seed leaves no
-  municipality).
+  `previewdb/seed_integration_test.go` (the demo data of each of the four municipalities, the
+  town links against the embedded towns file, Truro and Wellfleet inside their town
+  boundaries, the reviewer, RLS for `harbor_app`, a second Seed is a no-op, Seed adds a
+  missing demo municipality and changes no other, a failed seed leaves no municipality).
 
 ### Enable test sign-in on a reviewed nonproduction branch
 

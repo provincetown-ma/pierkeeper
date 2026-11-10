@@ -93,6 +93,8 @@ cmd_start() {
   ok "Harbor Master is up"
   c "1;37" "   Provincetown : http://localhost:${WEB_PORT}/provincetown"
   c "1;37" "   Gloucester   : http://localhost:${WEB_PORT}/gloucester"
+  c "1;37" "   Truro        : http://localhost:${WEB_PORT}/truro"
+  c "1;37" "   Wellfleet    : http://localhost:${WEB_PORT}/wellfleet"
   c "0;90" "   API          : http://localhost:${API_PORT}/api/v1/health"
   c "0;90" "   logs: harbor logs   ·   stop: Ctrl-C (or: harbor stop)"
   echo

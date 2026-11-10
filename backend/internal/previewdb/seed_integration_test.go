@@ -45,9 +45,10 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 	defer conn.Close(ctx)
 
 	var slugs string
-	if err := conn.QueryRow(ctx, `SELECT string_agg(slug, ',' ORDER BY slug) FROM tenants`).Scan(&slugs); err != nil || slugs != "gloucester,provincetown" {
+	if err := conn.QueryRow(ctx, `SELECT string_agg(slug, ',' ORDER BY slug) FROM tenants`).Scan(&slugs); err != nil || slugs != "gloucester,provincetown,truro,wellfleet" {
 		t.Fatalf("tenants = %q, %v", slugs, err)
 	}
+	checkDemoHarbors(ctx, t, conn)
 
 	// The reviewer is a platform admin with no password.
 	var admin bool
@@ -148,7 +149,8 @@ func TestSeedRefusesBadState(t *testing.T) {
 
 // TestSeedLinksTheDemoTowns: /migrate imports the towns before the seed, and the seed links
 // each demo municipality to its town when that town is in the database. The three-town
-// fixture has Provincetown and not Gloucester, so Gloucester stays unlinked.
+// fixture has Provincetown, Truro and Wellfleet and not Gloucester, so Gloucester stays
+// unlinked.
 func TestSeedLinksTheDemoTowns(t *testing.T) {
 	ctx := context.Background()
 	target := testutil.RequirePostgis(t)
@@ -170,7 +172,245 @@ func TestSeedLinksTheDemoTowns(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT string_agg(slug || '=' || COALESCE(town_geoid, ''), ',' ORDER BY slug) FROM tenants`).Scan(&links); err != nil {
 		t.Fatal(err)
 	}
-	if links != "gloucester=,provincetown=2500155500" {
-		t.Fatalf("links %q, want gloucester unlinked and provincetown=2500155500", links)
+	const want = "gloucester=,provincetown=2500155500,truro=2500170605,wellfleet=2500174385"
+	if links != want {
+		t.Fatalf("links %q, want %q (gloucester unlinked)", links, want)
+	}
+}
+
+// demoHarbor is what seed.sql gives one demo municipality.
+type demoHarbor struct {
+	slug, color      string
+	lng, lat, zoom   float64
+	harbor           string // the name of the approved waters
+	restricted       string // the name of the restricted area
+	field            string // the name of the mooring field
+	mooringsByStatus string // "status=count" pairs in alphabetical order
+}
+
+var demoHarbors = []demoHarbor{
+	{"provincetown", "#0ea5e9", -70.182, 42.049, 14, "Main Harbor", "Navigation channel", "Seasonal transient zone",
+		"assigned=1,available=2"},
+	{"gloucester", "#16a34a", -70.667, 42.607, 14, "Main Harbor", "Ferry approach", "Inner harbor transient",
+		"assigned=1,available=1"},
+	{"truro", "#d97706", -70.0732, 41.9916, 16, "Pamet Harbor", "Boat ramp approach", "Pamet basin moorings",
+		"assigned=2,available=1,derelict=1,expired=1"},
+	{"wellfleet", "#7c3aed", -70.0370, 41.9274, 15, "Wellfleet Harbor", "Town pier channel", "Mayo Beach mooring field",
+		"assigned=4,available=3,expired_reserved=1,inactive=1"},
+}
+
+// checkDemoHarbors checks each demo municipality: its color, its harbor settings, one
+// approved water, one restricted area, one mooring field and its moorings by status. Each
+// mooring is in the approved water and not in the restricted area, and the mooring field is
+// in the approved water. Each municipality also has the mooring permit type, the 7 vessel
+// types and the 4 profile fields.
+func checkDemoHarbors(ctx context.Context, t *testing.T, conn *pgx.Conn) {
+	t.Helper()
+	colors := map[string]bool{}
+	for _, want := range demoHarbors {
+		var id uuid.UUID
+		var color string
+		if err := conn.QueryRow(ctx, `SELECT id, primary_color FROM tenants WHERE slug = $1`, want.slug).Scan(&id, &color); err != nil {
+			t.Fatalf("%s: %v", want.slug, err)
+		}
+		if color != want.color || colors[color] {
+			t.Errorf("%s: color %q, want %q and no other town with it", want.slug, color, want.color)
+		}
+		colors[color] = true
+
+		var lng, lat, zoom float64
+		if err := conn.QueryRow(ctx,
+			`SELECT center_lng, center_lat, default_zoom FROM harbor_settings WHERE tenant_id = $1`, id).Scan(&lng, &lat, &zoom); err != nil {
+			t.Fatalf("%s: harbor settings: %v", want.slug, err)
+		}
+		if lng != want.lng || lat != want.lat || zoom != want.zoom {
+			t.Errorf("%s: center %v, %v zoom %v; want %v, %v zoom %v", want.slug, lng, lat, zoom, want.lng, want.lat, want.zoom)
+		}
+
+		var harbor, restricted, field, statuses string
+		var permitTypes, vesselTypes, profileFields, outside, inRestricted int
+		var fieldInHarbor, centerInHarbor bool
+		if err := conn.QueryRow(ctx, `
+			SELECT (SELECT string_agg(name, '|') FROM harbors WHERE tenant_id = $1),
+			       (SELECT string_agg(name, '|') FROM restricted_areas WHERE tenant_id = $1),
+			       (SELECT string_agg(name, '|') FROM mooring_fields WHERE tenant_id = $1),
+			       (SELECT string_agg(status || '=' || n, ',' ORDER BY status)
+			          FROM (SELECT status, count(*) AS n FROM moorings WHERE tenant_id = $1 GROUP BY status) s),
+			       (SELECT count(*) FROM permit_types WHERE tenant_id = $1 AND spatial_mode = 'mooring'),
+			       (SELECT count(*) FROM vessel_types WHERE tenant_id = $1),
+			       (SELECT count(*) FROM profile_fields WHERE tenant_id = $1),
+			       (SELECT count(*) FROM moorings m WHERE m.tenant_id = $1 AND NOT EXISTS
+			          (SELECT 1 FROM harbors h WHERE h.tenant_id = $1 AND ST_Within(m.geom, h.geom))),
+			       (SELECT count(*) FROM moorings m JOIN restricted_areas r ON r.tenant_id = m.tenant_id
+			         WHERE m.tenant_id = $1 AND ST_Intersects(m.geom, r.geom)),
+			       (SELECT bool_and(EXISTS (SELECT 1 FROM harbors h WHERE h.tenant_id = $1 AND ST_Within(f.geom, h.geom)))
+			          FROM mooring_fields f WHERE f.tenant_id = $1),
+			       (SELECT bool_and(ST_Within(ST_SetSRID(ST_MakePoint($2, $3), 4326), h.geom)) FROM harbors h WHERE h.tenant_id = $1)`,
+			id, want.lng, want.lat).Scan(&harbor, &restricted, &field, &statuses, &permitTypes, &vesselTypes, &profileFields,
+			&outside, &inRestricted, &fieldInHarbor, &centerInHarbor); err != nil {
+			t.Fatalf("%s: harbor data: %v", want.slug, err)
+		}
+		if harbor != want.harbor || restricted != want.restricted || field != want.field {
+			t.Errorf("%s: harbor %q, restricted area %q, mooring field %q; want %q, %q, %q",
+				want.slug, harbor, restricted, field, want.harbor, want.restricted, want.field)
+		}
+		if statuses != want.mooringsByStatus {
+			t.Errorf("%s: moorings %q, want %q", want.slug, statuses, want.mooringsByStatus)
+		}
+		if permitTypes != 1 || vesselTypes != 7 || profileFields != 4 {
+			t.Errorf("%s: %d mooring permit type(s), %d vessel type(s), %d profile field(s); want 1, 7, 4",
+				want.slug, permitTypes, vesselTypes, profileFields)
+		}
+		if outside != 0 || inRestricted != 0 || !fieldInHarbor || !centerInHarbor {
+			t.Errorf("%s: %d mooring(s) outside the approved water, %d in the restricted area, field in the water %v, center in the water %v",
+				want.slug, outside, inRestricted, fieldInHarbor, centerInHarbor)
+		}
+	}
+}
+
+// TestSeedDemoTownsMatchTheTownsFile: with the embedded towns file (the one /migrate
+// imports), the seed links all four demo municipalities, each to the town of its name. All
+// the harbor geometry of Truro and of Wellfleet is inside the boundary of that town.
+func TestSeedDemoTownsMatchTheTownsFile(t *testing.T) {
+	ctx := context.Background()
+	target := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(target); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := towns.Sync(ctx, pool, towns.Data, towns.FileName); err != nil {
+		t.Fatalf("import the towns: %v", err)
+	}
+	if _, err := previewdb.Seed(ctx, previewdb.Config{TargetURL: target, EnvironmentName: "harbor-master-pr-7"}); err != nil {
+		t.Fatalf("Seed: %v", err)
+	}
+	var links string
+	if err := pool.QueryRow(ctx, `
+		SELECT string_agg(t.slug || '=' || w.name || ' ' || w.state, ',' ORDER BY t.slug)
+		FROM tenants t JOIN towns w ON w.geoid = t.town_geoid`).Scan(&links); err != nil {
+		t.Fatal(err)
+	}
+	const want = "gloucester=Gloucester MA,provincetown=Provincetown MA,truro=Truro MA,wellfleet=Wellfleet MA"
+	if links != want {
+		t.Fatalf("links %q, want %q", links, want)
+	}
+	var outside int
+	if err := pool.QueryRow(ctx, `
+		WITH g AS (
+			SELECT tenant_id, geom FROM harbors
+			UNION ALL SELECT tenant_id, geom FROM restricted_areas
+			UNION ALL SELECT tenant_id, geom FROM mooring_fields
+			UNION ALL SELECT tenant_id, geom FROM moorings
+		)
+		SELECT count(*) FROM g
+		JOIN tenants t ON t.id = g.tenant_id AND t.slug IN ('truro', 'wellfleet')
+		JOIN towns w ON w.geoid = t.town_geoid
+		WHERE NOT ST_Within(g.geom, w.geom)`).Scan(&outside); err != nil {
+		t.Fatal(err)
+	}
+	if outside != 0 {
+		t.Fatalf("%d geometry row(s) of Truro or Wellfleet are outside the town boundary", outside)
+	}
+}
+
+// TestSeedAddsAMissingDemoTown: a preview database from an older seed has Provincetown
+// only, a reviewer changed its data, and a reviewer made one more municipality in the
+// console. The next Seed adds the demo municipalities that are missing, with their harbor
+// data. It writes nothing to the two municipalities that were there. A further Seed adds
+// nothing.
+func TestSeedAddsAMissingDemoTown(t *testing.T) {
+	ctx := context.Background()
+	target := testutil.RequirePostgis(t)
+	if err := db.RunMigrations(target); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	pool, err := pgxpool.New(ctx, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := towns.Sync(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz"); err != nil {
+		t.Fatalf("import the towns: %v", err)
+	}
+	// The old preview: Provincetown with one mooring and nothing else (the reviewer removed
+	// the rest and the town link), and "rockport" from the console with no data.
+	cfg := previewdb.Config{TargetURL: target, EnvironmentName: "harbor-master-pr-7"}
+	old := cfg
+	old.SeedSQL = `
+		INSERT INTO tenants (slug, name, primary_color) VALUES
+			('provincetown', 'Changed by a reviewer', '#000000'), ('rockport', 'Rockport', '#111111');
+		INSERT INTO moorings (tenant_id, geom, status, label)
+		SELECT id, ST_GeomFromText('POINT(-70.18 42.05)', 4326), 'inactive', 'OLD-1' FROM tenants WHERE slug = 'provincetown';`
+	if r, err := previewdb.Seed(ctx, old); err != nil || !r.Seeded {
+		t.Fatalf("old Seed = %+v, %v", r, err)
+	}
+	// Every row count of the two old municipalities, to compare after the next Seed.
+	const snapshot = `
+		SELECT string_agg(row, ';' ORDER BY row) FROM (
+			SELECT t.slug || ' ' || t.name || ' ' || t.primary_color || ' town=' || COALESCE(t.town_geoid, '') ||
+			       ' settings=' || (SELECT count(*) FROM harbor_settings x WHERE x.tenant_id = t.id) ||
+			       ' harbors=' || (SELECT count(*) FROM harbors x WHERE x.tenant_id = t.id) ||
+			       ' restricted=' || (SELECT count(*) FROM restricted_areas x WHERE x.tenant_id = t.id) ||
+			       ' fields=' || (SELECT count(*) FROM mooring_fields x WHERE x.tenant_id = t.id) ||
+			       ' moorings=' || (SELECT COALESCE(string_agg(x.label || ':' || x.status, ',' ORDER BY x.label), '') FROM moorings x WHERE x.tenant_id = t.id) ||
+			       ' gl=' || (SELECT count(*) FROM gl_codes x WHERE x.tenant_id = t.id) ||
+			       ' permit_types=' || (SELECT count(*) FROM permit_types x WHERE x.tenant_id = t.id) ||
+			       ' vessel_types=' || (SELECT count(*) FROM vessel_types x WHERE x.tenant_id = t.id) ||
+			       ' profile_fields=' || (SELECT count(*) FROM profile_fields x WHERE x.tenant_id = t.id) AS row
+			FROM tenants t WHERE t.slug IN ('provincetown', 'rockport')) s`
+	var before, after string
+	if err := pool.QueryRow(ctx, snapshot).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(before, "moorings=OLD-1:inactive gl=0 permit_types=0 vessel_types=0 profile_fields=0") {
+		t.Fatalf("the old preview is not as expected: %s", before)
+	}
+
+	r, err := previewdb.Seed(ctx, cfg)
+	if err != nil {
+		t.Fatalf("Seed: %v", err)
+	}
+	if !r.Seeded || strings.Join(r.Added, ",") != "gloucester,truro,wellfleet" || !strings.Contains(r.Reason, "truro") {
+		t.Fatalf("Seed = %+v, want gloucester, truro and wellfleet added", r)
+	}
+	if err := pool.QueryRow(ctx, snapshot).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before {
+		t.Fatalf("Seed changed a municipality that was there before:\n before %s\n after  %s", before, after)
+	}
+	// The added municipalities are complete and linked to their towns (the fixture has no
+	// Gloucester).
+	var added string
+	if err := pool.QueryRow(ctx, `
+		SELECT string_agg(t.slug || '=' || COALESCE(t.town_geoid, '') || ' moorings=' ||
+		       (SELECT count(*) FROM moorings m WHERE m.tenant_id = t.id) || ' harbors=' ||
+		       (SELECT count(*) FROM harbors h WHERE h.tenant_id = t.id) || ' vessel_types=' ||
+		       (SELECT count(*) FROM vessel_types v WHERE v.tenant_id = t.id), ',' ORDER BY t.slug)
+		FROM tenants t WHERE t.slug IN ('gloucester', 'truro', 'wellfleet')`).Scan(&added); err != nil {
+		t.Fatal(err)
+	}
+	const want = "gloucester= moorings=2 harbors=1 vessel_types=7," +
+		"truro=2500170605 moorings=5 harbors=1 vessel_types=7," +
+		"wellfleet=2500174385 moorings=9 harbors=1 vessel_types=7"
+	if added != want {
+		t.Fatalf("added municipalities:\n got  %s\n want %s", added, want)
+	}
+
+	// The next deploy: a reviewer removed a Truro mooring. Seed adds nothing.
+	if _, err := pool.Exec(ctx, `DELETE FROM moorings WHERE label = 'TR-5'`); err != nil {
+		t.Fatal(err)
+	}
+	r, err = previewdb.Seed(ctx, cfg)
+	if err != nil || r.Seeded || len(r.Added) != 0 || !strings.Contains(r.Reason, "already") {
+		t.Fatalf("third Seed = %+v, %v; want a no-op", r, err)
+	}
+	var truro int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM moorings m JOIN tenants t ON t.id = m.tenant_id WHERE t.slug = 'truro'`).Scan(&truro); err != nil || truro != 4 {
+		t.Fatalf("truro moorings after the third Seed = %d, %v; want 4", truro, err)
 	}
 }

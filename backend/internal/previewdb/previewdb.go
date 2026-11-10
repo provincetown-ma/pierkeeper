@@ -5,12 +5,15 @@
 // and it inherits staging's variables. The deploy runs /migrate before /server. After the
 // migrations, /migrate calls Seed: in a PR environment it loads the demo seed (seed.sql,
 // the same data as local development) into the empty database and adds the reviewers'
-// accounts. The preview serves its demo towns at /provincetown and /gloucester on its own
-// host. That host is its platform host.
+// accounts. The preview serves its demo towns at /provincetown, /gloucester, /truro and
+// /wellfleet on its own host. That host is its platform host.
 //
 // A preview never reads or writes another environment's database. Seed does nothing
-// outside a PR environment, it refuses a target that is not a Railway private host or the
-// local machine, and it loads the demo data only into a database with no municipality.
+// outside a PR environment, and it refuses a target that is not a Railway private host or
+// the local machine. It loads the full demo data only into a database with no
+// municipality. On a database that has municipalities, it adds only a demo municipality
+// that is missing (one that a later version of seed.sql added) and it does not write to a
+// municipality that was there before.
 package previewdb
 
 import (
@@ -58,10 +61,14 @@ func ConfigFromEnv() Config {
 	}
 }
 
-// Result says whether Seed loaded the demo data, and why or why not.
+// Result says whether Seed loaded demo data, and why or why not.
 type Result struct {
+	// Seeded is true when Seed loaded the full demo data or added a demo municipality.
 	Seeded bool
 	Reason string
+	// Added holds the slugs of the demo municipalities that Seed added to a database that
+	// already had municipalities. It is empty after a full load.
+	Added []string
 }
 
 // IsPreview reports whether a Railway environment name is a PR environment. Railway names
@@ -139,7 +146,7 @@ func Seed(ctx context.Context, cfg Config) (Result, error) {
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM tenants`).Scan(&tenants); err != nil {
 		return Result{}, fmt.Errorf("count tenants (run the migrations first): %w", err)
 	}
-	r := Result{Reason: "the database already has municipalities; the demo data was loaded before"}
+	var r Result
 	if tenants == 0 {
 		// One transaction: a failed seed leaves the database empty, and the next deploy
 		// tries again. With no arguments, pgx sends the file as one simple query, so the
@@ -153,6 +160,14 @@ func Seed(ctx context.Context, cfg Config) (Result, error) {
 		r = Result{Seeded: true, Reason: "loaded the demo data"}
 		log.Printf("preview seed: loaded the demo data (environment %s)", cfg.EnvironmentName)
 	} else {
+		added, err := addMissing(ctx, conn, sql)
+		if err != nil {
+			return Result{}, err
+		}
+		r = Result{Reason: "the database already has municipalities; the demo data was loaded before"}
+		if len(added) > 0 {
+			r = Result{Seeded: true, Added: added, Reason: "added the missing demo municipalities: " + strings.Join(added, ", ")}
+		}
 		log.Printf("preview seed: %s", r.Reason)
 	}
 
@@ -162,6 +177,34 @@ func Seed(ctx context.Context, cfg Config) (Result, error) {
 		return Result{}, err
 	}
 	return r, nil
+}
+
+// addMissing runs the seed on a database that already has municipalities. It sets
+// seed.new_only for the transaction, so seed.sql writes only to the demo municipalities
+// that this run adds. A municipality that was there before keeps every row as it is, and a
+// row that a reviewer removed stays removed. It returns the slugs that the run added.
+// One transaction: a failed run adds nothing, and the next deploy tries again.
+func addMissing(ctx context.Context, conn *pgx.Conn, sql string) ([]string, error) {
+	var added []string
+	err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		var before []string
+		if err := tx.QueryRow(ctx, `SELECT array_agg(slug) FROM tenants`).Scan(&before); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `SET LOCAL seed.new_only = 'on'`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx,
+			`SELECT COALESCE(array_agg(slug ORDER BY slug), '{}') FROM tenants WHERE NOT (slug = ANY($1))`,
+			before).Scan(&added)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("add the missing demo municipalities: %w", err)
+	}
+	return added, nil
 }
 
 // ensureAdmins gives each reviewer a platform admin identity with no password. An
