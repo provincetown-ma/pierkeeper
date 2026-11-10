@@ -195,7 +195,7 @@ describe("admin area", () => {
     expect(await within(menu).findByText("Helm Station")).toBeInTheDocument();
     expect(within(menu).getByText("Engine Room")).toBeInTheDocument();
     expect(within(menu).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
-    expect(within(menu).getByRole("link", { name: "Configure Permits" })).toHaveAttribute("href", "/admin/permit-types");
+    expect(within(menu).getByRole("link", { name: "Permits" })).toHaveAttribute("href", "/admin/permit-types");
     expect(within(menu).getByRole("link", { name: "Harbor settings" })).toHaveAttribute("href", "/admin/harbor");
     // Issuing a permit in person is a top-level action: first in the menu, and in the bar.
     expect(within(menu).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/admin/issue");
@@ -290,6 +290,11 @@ describe("navLinks", () => {
     expect(isActive(permits, "/admin/permit-types")).toBe(false);
     expect(isActive(permits, "/admin/applications/abc")).toBe(true);
     expect(isActive({ to: "/", label: "Map" }, "/apply")).toBe(false);
+    // The one Permits entry is also current on the Locations pages, but not on the records.
+    const types = { to: "/admin/permit-types", label: "Permits", activeFor: ["/admin/inventory"] };
+    expect(isActive(types, "/admin/inventory")).toBe(true);
+    expect(isActive(types, "/admin/inventory/kayak-racks")).toBe(true);
+    expect(isActive(types, "/admin/inventory-records/abc")).toBe(false);
   });
 });
 
@@ -329,7 +334,7 @@ describe("personal admin menu", () => {
     setup.focus(); await first.user.keyboard("{Home}");
     expect(setup).toHaveFocus();
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
-    expect(within(within(menu).getByRole("region", { name: "Engine Room" })).getByRole("button", { name: "Move Manage Inventory" })).toBeInTheDocument();
+    expect(within(within(menu).getByRole("region", { name: "Engine Room" })).getByRole("button", { name: "Move Manage Products" })).toBeInTheDocument();
     await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0][0]).toBe("section:setup");
@@ -346,20 +351,20 @@ describe("personal admin menu", () => {
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    within(menu).getByRole("button", { name: "Move Manage Inventory" }).focus();
+    within(menu).getByRole("button", { name: "Move Manage Products" }).focus();
     await first.user.keyboard("{Home}");
     const work = within(menu).getByRole("region", { name: "Helm Station" });
-    expect(within(work).getByRole("button", { name: "Move Manage Inventory" })).toHaveFocus();
+    expect(within(work).getByRole("button", { name: "Move Manage Products" })).toHaveFocus();
     expect(within(menu).getByRole("heading", { name: "Engine Room" })).toBeInTheDocument();
     await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
-    expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", "/admin/inventory"]);
-    expect(within(work).getByRole("link", { name: "Manage Inventory" })).toHaveAccessibleDescription("Engine Room section");
+    expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", "/admin/products"]);
+    expect(within(work).getByRole("link", { name: "Manage Products" })).toHaveAccessibleDescription("Engine Room section");
     expect(within(menu).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
     first.unmount(); app("/admin/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(restored).findByRole("link", { name: "Manage Inventory" });
-    expect(within(within(restored).getByRole("region", { name: "Helm Station" })).getAllByRole("link")[0]).toHaveTextContent("Manage Inventory");
+    await within(restored).findByRole("link", { name: "Manage Products" });
+    expect(within(within(restored).getByRole("region", { name: "Helm Station" })).getAllByRole("link")[0]).toHaveTextContent("Manage Products");
   });
 
   it("keeps an empty section as a drop target and permits reordering it", async () => {
@@ -390,17 +395,17 @@ describe("personal admin menu", () => {
   });
 
   it("reads legacy orders while retaining link order within each section", async () => {
-    preferences(["/admin/inventory", "/admin/activity"]);
+    preferences(["/admin/products", "/admin/activity"]);
     app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Manage Inventory" });
+    await within(menu).findByRole("link", { name: "Manage Products" });
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
-    expect(within(within(menu).getByRole("region", { name: "Engine Room" })).getAllByRole("link")[0]).toHaveTextContent("Manage Inventory");
+    expect(within(within(menu).getByRole("region", { name: "Engine Room" })).getAllByRole("link")[0]).toHaveTextContent("Manage Products");
     expect(within(within(menu).getByRole("region", { name: "Helm Station" })).getAllByRole("link")[0]).toHaveTextContent("Logbook");
   });
 
   it("preserves hidden links and sections without granting navigation access", async () => {
-    const prefs = preferences(["section:platform", "/admin/municipalities", "section:work", "/admin/sell", "section:setup", "/admin/inventory"]);
+    const prefs = preferences(["section:platform", "/admin/municipalities", "section:work", "/admin/sell", "section:setup", "/admin/products"]);
     const { user } = app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
@@ -418,10 +423,10 @@ describe("personal admin menu", () => {
   });
 
   it("cancels unsaved layout edits and restores default sections only after saving", async () => {
-    const prefs = preferences(["section:setup", "/admin/inventory", "section:work", "section:platform"]);
+    const prefs = preferences(["section:setup", "/admin/products", "section:work", "section:platform"]);
     const { user } = app("/admin/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    await within(menu).findByRole("link", { name: "Manage Inventory" });
+    await within(menu).findByRole("link", { name: "Manage Products" });
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
     within(menu).getByRole("button", { name: "Move Engine Room section" }).focus();
     await user.keyboard("{End}");

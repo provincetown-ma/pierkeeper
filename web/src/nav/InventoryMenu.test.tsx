@@ -52,7 +52,7 @@ describe("municipality inventory navigation", () => {
     const labels = (name: string) => within(within(menu).getByRole("region", { name })).getAllByRole("link").map((link) => link.querySelector("span")?.textContent);
     expect(labels("Helm Station")).toEqual(["Logbook", "Issue a permit", "Sell a Product", "Review Applications", "Send Messages"]);
     expect(labels("Manifest")).toEqual(["Kayak racks", "Accounting", "People", "Vessels"]);
-    expect(labels("Engine Room")).toEqual(["Harbor settings", "Finances", "Configure Permits", "Manage Products", "Manage Inventory", "Set up Vessels", "Edit Applications"]);
+    expect(labels("Engine Room")).toEqual(["Harbor settings", "Finances", "Permits", "Manage Products", "Set up Vessels", "Edit Applications"]);
     expect(ADMIN_GROUPS[1].links.map((link) => link.label)).toEqual(["Accounting", "People", "Vessels"]);
   });
 
@@ -113,12 +113,12 @@ describe("municipality inventory navigation", () => {
     expect(within(returned).queryByRole("link", { name: "Marina slips" })).toBeNull();
   });
 
-  it("keeps Manage Inventory available and prevents saving while the tree list is unavailable", async () => {
+  it("keeps Permits available and prevents saving while the tree list is unavailable", async () => {
     fixture(); let fail = true;
     server.use(http.get("*/api/v1/admin/inventory", () => fail ? new HttpResponse(null, { status: 500 }) : HttpResponse.json([])));
     mount(); const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(await within(menu).findByRole("alert")).toHaveTextContent("Could not refresh inventory links");
-    expect(within(menu).getByRole("link", { name: "Manage Inventory" })).toHaveAttribute("href", "/admin/inventory");
+    expect(await within(menu).findByRole("alert")).toHaveTextContent("Could not refresh the location links");
+    expect(within(menu).getByRole("link", { name: "Permits" })).toHaveAttribute("href", "/admin/permit-types");
     expect(within(menu).getByRole("button", { name: "Arrange menu" })).toBeDisabled();
     fail = false; act(() => window.dispatchEvent(new Event("focus"))); await menuReady();
     expect(within(menu).queryByRole("alert")).toBeNull();

@@ -158,7 +158,7 @@ export function InventoryNodePanel({
 
       <div className="flex flex-wrap gap-2 text-xs">
         <span className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-slate-600">
-          {!isUnit ? "Group" : node.unlimited || node.capacity > 1 ? "Shared place" : "Place"}
+          {!isUnit ? "Location" : node.unlimited || node.capacity > 1 ? "Shared location" : "Spot"}
         </span>
         {retired && (
           <span className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-slate-500">
@@ -242,7 +242,7 @@ export function InventoryNodePanel({
           <fieldset className="space-y-2">
             <legend className="font-medium text-slate-700">Traits</legend>
             {defs.length === 0 ? (
-              <p className="text-xs text-slate-500">This tree has no traits yet. Add them on the Traits tab.</p>
+              <p className="text-xs text-slate-500">This location has no traits yet. Add them on the Traits tab.</p>
             ) : (
               defs.map((d) => (
                 <DynamicField
@@ -276,10 +276,10 @@ export function InventoryNodePanel({
 // "No location yet". Coordinates read latitude, then longitude.
 function GpsLine({ node, nodes }: { node: InventoryNode; nodes: InventoryNode[] }) {
   const { text, note } = gpsText(node, nodes);
-  const missing = text === "No location yet";
+  const missing = text === "No map point yet";
   return (
     <p className="text-sm">
-      <span className="text-slate-500">GPS: </span>
+      <span className="text-slate-500">Map point: </span>
       <span className={missing ? "text-amber-700" : "font-medium text-slate-800"}>{text}</span>
       {note && <span className="text-slate-500"> ({note})</span>}
     </p>

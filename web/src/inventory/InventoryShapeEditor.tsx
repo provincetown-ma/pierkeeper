@@ -146,15 +146,15 @@ export function InventoryShapeEditor({
       <p className={drawing ? "rounded-sm border border-sky-200 bg-sky-50 p-2 text-xs font-medium text-sky-900" : "text-xs text-slate-500"} role={drawing ? "status" : undefined}>
         {drawing
           ? drawing === "point"
-            ? "Click the map where this place is. The point saves at once."
+            ? "Click the map where it is. The point saves at once."
             : "Click the map to add each corner. Click the first corner again to finish. The area saves at once."
           : editor.target
             ? "Drag the shape, then save it."
             : current
               ? ""
               : isUnit
-                ? "Place a point so the place shows on the map."
-                : "Place a point, or draw an area, so the place shows on the map."}
+                ? "Place a point so it shows on the map."
+                : "Place a point, or draw an area, so it shows on the map."}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" variant="secondary" aria-pressed={drawing === "point"} onClick={() => draw("point")}>

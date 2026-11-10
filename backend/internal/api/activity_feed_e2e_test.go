@@ -814,7 +814,7 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/inventory", obj("name", "Town Beach")); r.StatusCode != 200 {
 		t.Fatalf("inventory: %d", r.StatusCode)
 	}
-	has("setup.inventory", "major", "staff", "Boss Admin created the inventory Town Beach")
+	has("setup.inventory", "major", "staff", "Boss Admin created the location Town Beach")
 	if r := admin.post("/api/v1/admin/vessel-types", obj("name", "Workboat", "active", true,
 		"insuranceShow", "always", "insuranceRequired", "optional", "fields", []any{})); r.StatusCode != 200 {
 		t.Fatalf("vessel type: %d", r.StatusCode)

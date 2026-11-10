@@ -266,6 +266,7 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   selector. The `area` map uses `map/PermitMapEditor.tsx` (one marker or zone over the harbor,
   drawn with the shared `useMapEditor` and `keepOnlyLatest`; it reads the shared
   `useMapData()`; its spots mode is gone). An `inventory` type shows **"Places from inventory"**: the
+  **Since November 10, 2026 the page is titled "Permits", a saved permit has the tabs Settings and Locations, and the option reads "Locations and spots"** (see "One concept for the admin" in `inventory.md`).
   **Sells from** checkbox tree (`inventory/InventoryTreePicker.tsx`; a node under a checked node
   shows checked + locked). Unchecking a saved node that holds permits warns that those permits
   stay valid and new sales stop; a saved id whose node no longer exists is listed with

@@ -7514,6 +7514,9 @@ type ServerInterface interface {
 	// LinkInventoryPermitType Make a permit type sell this node and everything under it, from the place panel (admin)
 	// (POST /admin/inventory/nodes/{id}/permit-types)
 	LinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
+	// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
+	UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, permitTypeId openapi_types.UUID)
 	// GetInventoryTree One inventory tree with every node, its traits, holders and linked permit types (admin)
 	// (GET /admin/inventory/{rootId})
 	GetInventoryTree(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID)
@@ -8534,6 +8537,12 @@ func (_ Unimplemented) DuplicateInventoryNode(w http.ResponseWriter, r *http.Req
 // LinkInventoryPermitType Make a permit type sell this node and everything under it, from the place panel (admin)
 // (POST /admin/inventory/nodes/{id}/permit-types)
 func (_ Unimplemented) LinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
+// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
+func (_ Unimplemented) UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, permitTypeId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11501,6 +11510,41 @@ func (siw *ServerInterfaceWrapper) LinkInventoryPermitType(w http.ResponseWriter
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.LinkInventoryPermitType(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnlinkInventoryPermitType operation middleware
+func (siw *ServerInterfaceWrapper) UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "permitTypeId" -------------
+	var permitTypeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "permitTypeId", chi.URLParam(r, "permitTypeId"), &permitTypeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "permitTypeId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnlinkInventoryPermitType(w, r, id, permitTypeId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16665,6 +16709,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/inventory/nodes/{id}/permit-types", wrapper.LinkInventoryPermitType)
 	})
 	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/inventory/nodes/{id}/permit-types/{permitTypeId}", wrapper.UnlinkInventoryPermitType)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/inventory/nodes/{id}", wrapper.DeleteInventoryNode)
 	})
 	r.Group(func(r chi.Router) {
@@ -20449,6 +20496,53 @@ type LinkInventoryPermitType404Response struct {
 }
 
 func (response LinkInventoryPermitType404Response) VisitLinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UnlinkInventoryPermitTypeRequestObject struct {
+	Id           openapi_types.UUID `json:"id"`
+	PermitTypeId openapi_types.UUID `json:"permitTypeId"`
+}
+
+type UnlinkInventoryPermitTypeResponseObject interface {
+	VisitUnlinkInventoryPermitTypeResponse(w http.ResponseWriter) error
+}
+
+type UnlinkInventoryPermitType200JSONResponse InventoryTree
+
+func (response UnlinkInventoryPermitType200JSONResponse) VisitUnlinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkInventoryPermitType401Response struct {
+}
+
+func (response UnlinkInventoryPermitType401Response) VisitUnlinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UnlinkInventoryPermitType403Response struct {
+}
+
+func (response UnlinkInventoryPermitType403Response) VisitUnlinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UnlinkInventoryPermitType404Response struct {
+}
+
+func (response UnlinkInventoryPermitType404Response) VisitUnlinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
 }
@@ -28949,6 +29043,9 @@ type StrictServerInterface interface {
 	// LinkInventoryPermitType Make a permit type sell this node and everything under it, from the place panel (admin)
 	// (POST /admin/inventory/nodes/{id}/permit-types)
 	LinkInventoryPermitType(ctx context.Context, request LinkInventoryPermitTypeRequestObject) (LinkInventoryPermitTypeResponseObject, error)
+	// UnlinkInventoryPermitType Make a permit type stop selling this node (admin)
+	// (DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId})
+	UnlinkInventoryPermitType(ctx context.Context, request UnlinkInventoryPermitTypeRequestObject) (UnlinkInventoryPermitTypeResponseObject, error)
 	// GetInventoryTree One inventory tree with every node, its traits, holders and linked permit types (admin)
 	// (GET /admin/inventory/{rootId})
 	GetInventoryTree(ctx context.Context, request GetInventoryTreeRequestObject) (GetInventoryTreeResponseObject, error)
@@ -31741,6 +31838,33 @@ func (sh *strictHandler) LinkInventoryPermitType(w http.ResponseWriter, r *http.
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(LinkInventoryPermitTypeResponseObject); ok {
 		if err := validResponse.VisitLinkInventoryPermitTypeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnlinkInventoryPermitType operation middleware
+func (sh *strictHandler) UnlinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, permitTypeId openapi_types.UUID) {
+	var request UnlinkInventoryPermitTypeRequestObject
+
+	request.Id = id
+	request.PermitTypeId = permitTypeId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UnlinkInventoryPermitType(ctx, request.(UnlinkInventoryPermitTypeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlinkInventoryPermitType")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnlinkInventoryPermitTypeResponseObject); ok {
+		if err := validResponse.VisitUnlinkInventoryPermitTypeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

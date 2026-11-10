@@ -17,6 +17,14 @@ INSERT INTO permit_type_inventory (tenant_id, permit_type_id, node_id) VALUES ($
 INSERT INTO permit_type_inventory (tenant_id, permit_type_id, node_id) VALUES ($1, $2, $3)
 ON CONFLICT (permit_type_id, node_id) DO NOTHING;
 
+-- name: UnlinkPermitTypeFromNode :execrows
+DELETE FROM permit_type_inventory WHERE permit_type_id = $1 AND node_id = $2;
+
+-- name: SetPermitTypeSellsNoPlaces :exec
+-- The last link went: the permit type sells no place, and has no limit until the admin sets one.
+UPDATE permit_types SET spatial_mode = 'none', capacity_mode = 'unlimited', capacity = 0
+WHERE id = $1 AND spatial_mode = 'inventory';
+
 -- name: GetPermitTypeForLink :one
 -- What the place panel needs to link a permit type to a place.
 SELECT id, name, spatial_mode FROM permit_types WHERE id = $1 FOR UPDATE;

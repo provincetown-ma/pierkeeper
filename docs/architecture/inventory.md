@@ -60,6 +60,39 @@ inventory; they keep their own model (see "Geospatial / maps").
   `inventory/tree_test.go` (`TestRollUpSharedPlaces`), `pages/AdminInventory.test.tsx` ("the
   quantity of a place"), `inventory/tree.test.ts`, `inventory/admin.test.ts`,
   `inventory/mapLayer.test.ts`.
+- **One concept for the admin: permits, locations and spots (issues #276 and #279, decided
+  November 10, 2026).** The code, the API and the URLs keep `inventory`, `node`, `group`, `unit`
+  and `/admin/inventory`. **The admin screens and the server messages say "location"** (a group
+  at any depth, and a shared unit: a rack, a dock, a beach area), **"spot"** (a unit that holds
+  one permit) and **"map point"** (the GPS position). They do not say inventory, place or unit.
+  The public pages still say "places"; that wording is not changed yet.
+  - **Menu.** One entry, **Permits** (`/admin/permit-types`, `activeFor: ["/admin/inventory"]`).
+    "Manage Inventory" is gone. `isActive` matches an `activeFor` entry with no trailing "/" by
+    whole segments, so the entry is not current on `/admin/inventory-records/…`. A saved
+    personal menu that names `/admin/inventory` drops that entry.
+  - **Two list tabs** (`inventory/PermitsTabs.tsx`): Permits (`/admin/permit-types`) and
+    Locations (`/admin/inventory`). The tabs navigate; each page shows its own tab as selected.
+  - **A saved permit has two tabs** (`?tab=locations`): **Settings** (the form) and
+    **Locations** (`inventory/PermitLocations.tsx`). The Locations tab shows each top-level
+    location the permit sells with the FULL editor, `InventoryTreeEditor`
+    (`inventory/InventoryTreeEditor.tsx`: the tree list and the node panel, also used by
+    `/admin/inventory/:slug`), so the admin sets up a permit and what it sells on one page.
+    With no location it says that a permit for an action (driving on the beach) needs none.
+    **"Add locations"** makes a top-level location named after the permit (`POST
+    /admin/inventory`) and links it; **"Use locations that exist"** links one that another
+    permit may sell too. **"Stop selling X"** asks once more, then removes the links with
+    `DELETE /admin/inventory/nodes/{id}/permit-types/{permitTypeId}` (`Service.UnlinkPermitType`,
+    audit and feed `inventory.node.unlink`; the permits sold there stand; when the last link
+    goes the type becomes `spatial_mode='none'`, `capacity_mode='unlimited'`; a link that is not
+    there → 404). A mooring permit and a permit with a drawn area add no location. After a
+    change the page reads the permit again and takes only `spatialMode`, `capacityMode`,
+    `capacity` and the node ids, so unsaved edits in Settings stay. A new permit has no tabs:
+    "Save the permit first."
+  - **A location inside a location** has the same "What is it?" choice as one under the top
+    level (numbered spots, or one shared location). "Add group" is now "Add location".
+  Tests: `pages/AdminInventory.test.tsx` ("PermitLocations", "a location inside a location"),
+  `pages/AdminPermitTypes.test.tsx` (the tabs), `nav/AppLayout.test.tsx` (`isActive`),
+  `api/inventory_link_e2e_test.go` (unlink).
 - **Sold by: link or create a permit in the place panel (issue #275).** `InventorySoldBy`
   (`inventory/InventorySoldBy.tsx`, in `InventoryNodePanel`) lists the permits that sell the
   node (its own links and the links of the groups above it) and has two actions, so the admin
@@ -350,7 +383,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   filter). **While a mooring is being placed, the inventory layers do not answer** (no click,
   no pointer cursor), and `choose` to another type clears the mooring state. Test:
   `pages/Harbor.inventory.test.tsx` (HarborMap stubbed). **Admin:**
-  `/admin/inventory` (`AdminInventory.tsx`, page title "Inventory", Manage Inventory in Engine Room) lists the trees;
+  `/admin/inventory` (`AdminInventory.tsx`, page title "Locations", the Locations tab of the Permits page) lists the trees;
   `/admin/inventory/:slug` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
   a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,
   Duplicate, Move to…, Retire/Restore, Delete), the detail panel (`InventoryNodePanel`: name,

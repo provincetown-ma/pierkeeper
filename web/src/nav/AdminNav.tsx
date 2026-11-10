@@ -115,7 +115,7 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
       {/* Only once the signed-in person is known: the links depend on their permissions, and
           the key remounts the menu for another person. Rendering it before /auth/me answered
           meant the key changed from empty to the id, and an arrangement in progress was lost. */}
-      {loadError && <p role="alert" className="mb-2 text-xs text-red-700">Could not refresh inventory links. Open Manage Inventory or reload to try again.</p>}
+      {loadError && <p role="alert" className="mb-2 text-xs text-red-700">Could not refresh the location links. Open Permits or reload to try again.</p>}
       {me && <div className="min-h-0 flex-1"><AdminMenu key={`${me.id}:${tenant?.slug ?? "platform"}`} groups={groups} openCount={openCount} inboxCount={inboxCount}
         municipality={loaded ? tenant?.slug : undefined} loading={isTenantAdmin && (!loaded || loadError)} /></div>}
     </aside>

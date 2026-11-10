@@ -105,13 +105,13 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 	rootName := strings.TrimSpace(in.RootName)
 	switch {
 	case in.RootID != nil && rootName != "":
-		return ImportResult{}, invalid("rootId", "Choose an existing inventory or name a new one, not both.")
+		return ImportResult{}, invalid("rootId", "Choose a location that exists or name a new one, not both.")
 	case in.RootID == nil && rootName == "":
-		return ImportResult{}, invalid("rootId", "Choose an inventory or name a new one.")
+		return ImportResult{}, invalid("rootId", "Choose a location or name a new one.")
 	case len(in.Units) == 0:
-		return ImportResult{}, invalid("units", "The file has no units to import.")
+		return ImportResult{}, invalid("units", "The file has no spots to import.")
 	case len(in.Units) > MaxImportUnits:
-		return ImportResult{}, invalid("units", fmt.Sprintf("Import at most %d units at a time. This file has %d.", MaxImportUnits, len(in.Units)))
+		return ImportResult{}, invalid("units", fmt.Sprintf("Import at most %d spots at a time. This file has %d.", MaxImportUnits, len(in.Units)))
 	}
 	if rootName != "" {
 		var err error
@@ -124,7 +124,7 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 		return ImportResult{}, err
 	}
 	if rootSlugIn != "" && in.RootID != nil {
-		return ImportResult{}, invalid("rootSlug", "Give a link only for a new inventory.")
+		return ImportResult{}, invalid("rootSlug", "Give a link only for a new location.")
 	}
 	if _, err := cleanTraitDefs(in.TraitDefs, false); err != nil {
 		return ImportResult{}, err
@@ -406,7 +406,7 @@ func pointGeoJSON(p []float64) (string, error) {
 func importRoot(ctx context.Context, q *gen.Queries, tid uuid.UUID, rootID *uuid.UUID, name, slugIn string) (uuid.UUID, string, string, error) {
 	if rootID != nil {
 		if err := lockRoots(ctx, q, *rootID); errors.Is(err, ErrNotFound) {
-			return uuid.Nil, "", "", invalid("rootId", "That inventory does not exist.")
+			return uuid.Nil, "", "", invalid("rootId", "That location does not exist.")
 		} else if err != nil {
 			return uuid.Nil, "", "", err
 		}

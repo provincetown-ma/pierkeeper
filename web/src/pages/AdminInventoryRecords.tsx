@@ -13,7 +13,7 @@ import { formatDay } from "../lib/format";
 export default function AdminInventoryRecords() {
   const { rootId = "" } = useParams();
   const [tree, setTree] = useState<InventoryTree | null>(null);
-  usePageTitle(tree?.root.name ?? "Inventory records");
+  usePageTitle(tree?.root.name ?? "Location records");
   const [state, setState] = useState<"loading" | "ok" | "missing" | "error">("loading");
   const [query, setQuery] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -29,14 +29,14 @@ export default function AdminInventoryRecords() {
   }, [rootId, attempt]);
   const units = tree?.nodes.filter((node) => node.rootId === tree.root.id && node.kind === "unit") ?? [];
   const visible = units.filter((node) => `${pathLabel(tree!.nodes, node.id)} ${node.name} ${node.holder?.name ?? ""} ${node.holder?.permitNumber ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
-  return <PageShell title={tree?.root.name ?? "Inventory records"} maxWidth="max-w-5xl"
-    subtitle={tree ? "All items in this inventory tree, including items inside groups." : undefined}>
+  return <PageShell title={tree?.root.name ?? "Location records"} maxWidth="max-w-5xl"
+    subtitle={tree ? "All spots of this location, including the spots of the locations inside it." : undefined}>
     {state === "loading" && <p className="text-sm text-slate-500">Loading…</p>}
-    {state === "missing" && <p>This inventory tree is not available in this municipality.</p>}
-    {state === "error" && <p role="alert">Could not load inventory records. <button className="underline" onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
+    {state === "missing" && <p>This location is not available in this municipality.</p>}
+    {state === "error" && <p role="alert">Could not load the records. <button className="underline" onClick={() => setAttempt((value) => value + 1)}>Try again</button></p>}
     {tree && <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">{units.length} {units.length === 1 ? "item" : "items"}{!tree.root.active && " · Retired inventory"}</p>
+        <p className="text-sm text-slate-600">{units.length} {units.length === 1 ? "item" : "items"}{!tree.root.active && " · Retired location"}</p>
         <Link className="text-sm underline" to={`/admin/inventory/${tree.root.slug || tree.root.id}`}>Manage this inventory</Link>
       </div>
       <label className="mb-4 block text-sm">Search items

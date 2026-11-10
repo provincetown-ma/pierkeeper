@@ -28,7 +28,7 @@ function firstRows(nodes: InventoryNode[]): { rows: UnitRow[]; names: boolean } 
 }
 
 // placesWord is "1 place" or "N places".
-const placesWord = (n: number) => `${n} place${n === 1 ? "" : "s"}`;
+const placesWord = (n: number) => `${n} spot${n === 1 ? "" : "s"}`;
 
 // InventoryNodeActions is the action panel of one tree row. From the "⋯" menu it offers the
 // rarer actions: Add group · Duplicate · Move to… · Retire/Restore · Delete (and Add places on
@@ -120,7 +120,7 @@ export function InventoryNodeActions({
   function restore() {
     const blocker = topRetiredAncestor(nodes, id);
     if (blocker) {
-      flash.error(`Restore ${blocker.name} first; this place stays retired while its parent is retired.`);
+      flash.error(`Restore ${blocker.name} first; it stays retired while its parent is retired.`);
       return;
     }
     void patchActive(true);
@@ -139,7 +139,7 @@ export function InventoryNodeActions({
   const patchShares = (sharesLocation: boolean) =>
     run(
       () => api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id } }, body: { sharesLocation } }),
-      sharesLocation ? `The places in ${node.name} now use its GPS.` : `${node.name} no longer shares its GPS.`,
+      sharesLocation ? `The spots in ${node.name} now use its map point.` : `${node.name} no longer shares its map point.`,
       () => {
         onClose();
         onChanged();
@@ -170,8 +170,8 @@ export function InventoryNodeActions({
       // the menu offers the other one.
       options.push(
         isRoot
-          ? { label: "Add places", description: "Add numbered places (slots, spaces) straight under it.", tone: "neutral", onSelect: () => choose("addUnits") }
-          : { label: "Add group", description: "Add a group (a rack, a row) under it.", tone: "neutral", onSelect: () => choose("addGroup") },
+          ? { label: "Add spots", description: "Add numbered spots (slots, spaces) straight under it.", tone: "neutral", onSelect: () => choose("addUnits") }
+          : { label: "Add location", description: "Add a location (a rack, a row, a shared area) under it.", tone: "neutral", onSelect: () => choose("addGroup") },
       );
     }
     if (!isRoot) {
@@ -183,8 +183,8 @@ export function InventoryNodeActions({
     if (canShareLocation(node)) {
       options.push(
         node.sharesLocation
-          ? { label: "Stop sharing GPS", description: "The places inside keep no location of their own again.", tone: "neutral", onSelect: () => void patchShares(false) }
-          : { label: "Spots inherit this location's GPS", description: "Every place inside uses this location's point. Clears their \u201cGPS missing\u201d.", tone: "neutral", onSelect: () => void patchShares(true) },
+          ? { label: "Stop sharing the map point", description: "The spots inside have no map point of their own again.", tone: "neutral", onSelect: () => void patchShares(false) }
+          : { label: "Spots use this location's map point", description: "Every spot inside uses this location's point. Clears their \u201cGPS missing\u201d.", tone: "neutral", onSelect: () => void patchShares(true) },
       );
     }
     options.push(
@@ -216,9 +216,9 @@ export function InventoryNodeActions({
     return (
       <ActionMenu
         label={`Retire ${node.name}`}
-        question={held.length === 1 && node.kind === "unit" ? `${node.name} has a permit holder. Retire it?` : `${held.length} places under ${node.name} have permit holders. Retire it?`}
+        question={held.length === 1 && node.kind === "unit" ? `${node.name} has a permit holder. Retire it?` : `${held.length} spots under ${node.name} have permit holders. Retire it?`}
         lines={lines}
-        note="The permits stay valid until they end. Nobody can choose the place while it is retired."
+        note="The permits stay valid until they end. Nobody can choose it while it is retired."
         options={[{ label: "Retire it", description: "Stop selling it now.", tone: "danger", onSelect: () => void patchActive(false) }]}
         dismissLabel="Keep it"
         onDismiss={onClose}
@@ -256,8 +256,8 @@ export function InventoryNodeActions({
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (step === "addGroup") {
-      if (!name.trim()) return flash.error(isRoot ? "Give the location a name." : "Give the group a name.");
-      if (isRoot && locationKind === "shared") {
+      if (!name.trim()) return flash.error("Give the location a name.");
+      if (locationKind === "shared") {
         // One shared place: a unit straight under the root, with its own quantity.
         fe.clearAll();
         const cap = capacityBody(sharedCapacity);
@@ -274,7 +274,7 @@ export function InventoryNodeActions({
       }
       await run(
         () => api.POST("/admin/inventory/nodes", { body: { parentId: id, kind: "group", name: name.trim() } }),
-        isRoot ? "Location added." : "Group added.",
+        "Location added.",
         (n) => {
           onClose();
           onChanged(n?.id);
@@ -289,7 +289,7 @@ export function InventoryNodeActions({
         const s = Number(r.start);
         const c = Number(r.count);
         if (names && (r.start.trim() === "" || !Number.isInteger(s) || s < 0)) errs[`start-${i}`] = "Start at 0 or more.";
-        if (r.count.trim() === "" || !Number.isInteger(c) || c < 1 || c > MAX_UNITS) errs[`count-${i}`] = "Add between 1 and 500 places at a time.";
+        if (r.count.trim() === "" || !Number.isInteger(c) || c < 1 || c > MAX_UNITS) errs[`count-${i}`] = "Add between 1 and 500 spots at a time.";
         if (r.codeStart.trim() !== "" && !/^\d+$/.test(r.codeStart.trim())) errs[`codeStart-${i}`] = "Use digits only, like 097.";
         else if (r.codeStart.trim() === "" && (!names || r.prefix.trim() === "")) errs[`codeStart-${i}`] = "Give a code start or a name.";
         const traits = Object.fromEntries(Object.entries(r.traits).filter(([, v]) => v !== ""));
@@ -308,7 +308,7 @@ export function InventoryNodeActions({
         errs[`codeStart-${i}`] ??= `These codes overlap the codes of row ${earlier + 1}.`;
       });
       const total = body.reduce((t, r) => t + (Number.isInteger(r.count) ? r.count : 0), 0);
-      if (Object.keys(errs).length === 0 && total > MAX_UNITS) errs[`count-${rows.length - 1}`] = `Add at most 500 places at a time. These rows add ${total}.`;
+      if (Object.keys(errs).length === 0 && total > MAX_UNITS) errs[`count-${rows.length - 1}`] = `Add at most 500 spots at a time. These rows add ${total}.`;
       if (Object.keys(errs).length > 0) {
         fe.setErrors(errs);
         return;
@@ -345,8 +345,8 @@ export function InventoryNodeActions({
   }
 
   const titles: Record<string, string> = {
-    addGroup: isRoot ? `Add a location under ${node.name}` : `Add a group under ${node.name}`,
-    addUnits: `Add places to ${node.name}`,
+    addGroup: `Add a location under ${node.name}`,
+    addUnits: `Add spots to ${node.name}`,
     duplicate: `Duplicate ${node.name}`,
     move: `Move ${node.name}`,
   };
@@ -357,7 +357,7 @@ export function InventoryNodeActions({
   if (step === "addGroup" || step === "duplicate") {
     const nameField = (
       <label className="block">
-        <span className="block text-slate-600 mb-1">{step === "duplicate" ? "Name of the copy" : isRoot ? "Location name" : "Group name"}</span>
+        <span className="block text-slate-600 mb-1">{step === "duplicate" ? "Name of the copy" : "Location name"}</span>
         <input autoFocus className={plain} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
     );
@@ -373,13 +373,13 @@ export function InventoryNodeActions({
       </label>
     );
     fields =
-      step === "addGroup" && isRoot ? (
+      step === "addGroup" ? (
         <div className="space-y-2">
           {nameField}
           <fieldset className="space-y-1.5">
             <legend className="text-slate-600 mb-1">What is it?</legend>
-            {choice("group", "It has numbered places", "A rack, a dock, a parking lot. Each place holds its own permit. You add the places next.")}
-            {choice("shared", "It is one shared place", "A beach, a field. Many permits for the same spot, and no place is better than another.")}
+            {choice("group", "It has numbered spots", "A rack, a dock, a parking lot. Each spot holds its own permit. You add the spots next.")}
+            {choice("shared", "It is one shared location", "A beach, a field. Many permits for the same area, and no spot is better than another.")}
           </fieldset>
           {locationKind === "shared" && (
             <CapacityField id="inv-location-capacity" value={sharedCapacity} onChange={(v) => { fe.clearField("capacity"); setSharedCapacity(v); }} error={fe.errors.capacity} label="Permits it holds" />
@@ -599,17 +599,17 @@ export function InventoryNodeActions({
             {names ? "▾" : "▸"} Give them names too (optional)
           </button>
         </div>
-        {!names && <p className="text-xs text-slate-500">Each place is named by its code.</p>}
-        <CapacityField id="inv-each-capacity" value={eachCapacity} onChange={(v) => { fe.clearField("capacity"); setEachCapacity(v); }} error={fe.errors.capacity} label="Each place holds" plural />
+        {!names && <p className="text-xs text-slate-500">Each spot is named by its code.</p>}
+        <CapacityField id="inv-each-capacity" value={eachCapacity} onChange={(v) => { fe.clearField("capacity"); setEachCapacity(v); }} error={fe.errors.capacity} label="Each spot holds" plural />
       </div>
     );
   } else if (step === "move") {
     const targets = moveTargets(nodes, node);
     fields = (
       <label className="block">
-        <span className="block text-slate-600 mb-1">New parent group</span>
+        <span className="block text-slate-600 mb-1">New parent location</span>
         <select autoFocus className={plain} value={parentId} onChange={(e) => setParentId(e.target.value)}>
-          <option value="">Choose a group…</option>
+          <option value="">Choose a location…</option>
           {targets.map((t) => (
             <option key={t.id} value={t.id}>
               {pathLabel(nodes, t.id)}

@@ -164,8 +164,8 @@ describe("inventory GPS inheritance", () => {
   it("gpsText reads lat, lng and names an inherited source", () => {
     expect(gpsText(g.find((n) => n.id === "wash")!, g)).toEqual({ text: "42.0500, -70.1800", note: undefined });
     expect(gpsText(g.find((n) => n.id === "k1")!, g)).toEqual({ text: "42.0500, -70.1800", note: "inherited from Washington Ave" });
-    expect(gpsText(g.find((n) => n.id === "k50")!, g)).toEqual({ text: "No location yet" });
-    expect(gpsText(g.find((n) => n.id === "grp")!, g)).toEqual({ text: "42.0000, -70.1000", note: "from the places within" });
+    expect(gpsText(g.find((n) => n.id === "k50")!, g)).toEqual({ text: "No map point yet" });
+    expect(gpsText(g.find((n) => n.id === "grp")!, g)).toEqual({ text: "42.0000, -70.1000", note: "from the spots within" });
   });
 });
 
@@ -179,7 +179,7 @@ describe("roomText", () => {
     expect(roomText(node({ id: "a", status: "open", unlimited: true, capacity: 0, heldCount: 1 }))).toBe("No limit · 1 permit");
     expect(roomText(node({ id: "g", kind: "group", openCount: 3, totalCount: 5 }))).toBe("3 of 5 open");
     expect(roomText(node({ id: "g", kind: "group", unlimited: true, heldCount: 12 }))).toBe("No limit · 12 permits");
-    expect(roomText(node({ id: "g", kind: "group", unlimited: true, openCount: 3, totalCount: 5 }))).toBe("3 of 5 open, and a place with no limit");
+    expect(roomText(node({ id: "g", kind: "group", unlimited: true, openCount: 3, totalCount: 5 }))).toBe("3 of 5 open, and a location with no limit");
   });
 
   it("heldUnder counts a shared place that holds permits, with no holder line", () => {

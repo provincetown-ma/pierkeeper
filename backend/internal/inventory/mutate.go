@@ -56,13 +56,13 @@ func placeCapacity(kind string, capacity *int, unlimited *bool, def *int32) (*in
 		return def, nil
 	}
 	if kind != KindUnit {
-		return nil, invalid("capacity", "Only a place holds permits. A group has no quantity.")
+		return nil, invalid("capacity", "Only a spot or a shared location holds permits. A location with spots has no quantity of its own.")
 	}
 	if unlimited != nil && *unlimited {
 		return nil, nil
 	}
 	if capacity == nil {
-		return nil, invalid("capacity", "Give the number of permits this place holds.")
+		return nil, invalid("capacity", "Give the number of permits it holds.")
 	}
 	if *capacity < 1 || *capacity > MaxCapacity {
 		return nil, invalid("capacity", fmt.Sprintf("Use a number from 1 to %d, or no limit.", MaxCapacity))
@@ -174,21 +174,21 @@ func (s *Service) CreateRoot(ctx context.Context, tid uuid.UUID, actor Actor, na
 // CreateNode adds one group or unit under a parent group, last among its siblings.
 func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in NodeInput) (Node, error) {
 	if in.Kind != KindGroup && in.Kind != KindUnit {
-		return Node{}, invalid("kind", "Choose a group or a unit.")
+		return Node{}, invalid("kind", "Choose a location or a spot.")
 	}
 	name, err := cleanName("name", in.Name)
 	if err != nil {
 		return Node{}, err
 	}
 	if in.Kind == KindGroup && len(in.Traits) > 0 {
-		return Node{}, invalid("traits", "Only units carry traits.")
+		return Node{}, invalid("traits", "Only spots carry traits.")
 	}
 	code, err := cleanCode(in.Code)
 	if err != nil {
 		return Node{}, err
 	}
 	if in.Kind == KindGroup && code != "" {
-		return Node{}, invalid("code", "Only units carry a code.")
+		return Node{}, invalid("code", "Only spots carry a code.")
 	}
 	capacity, err := placeCapacity(in.Kind, in.Capacity, in.Unlimited, one())
 	if err != nil {
@@ -270,7 +270,7 @@ func planBulk(rows []BulkRow) ([]bulkPlan, error) {
 		r.Prefix = strings.TrimSpace(r.Prefix)
 		switch {
 		case r.Count < 1 || r.Count > MaxBulkUnits:
-			return nil, invalid("count", fmt.Sprintf("%sAdd between 1 and %d units at a time.", where, MaxBulkUnits))
+			return nil, invalid("count", fmt.Sprintf("%sAdd between 1 and %d spots at a time.", where, MaxBulkUnits))
 		case r.Start < 0:
 			return nil, invalid("start", where+"Start at 0 or more.")
 		case utf8.RuneCountInString(r.Prefix) > MaxPrefixLen:
@@ -280,7 +280,7 @@ func planBulk(rows []BulkRow) ([]bulkPlan, error) {
 		}
 		total += r.Count
 		if total > MaxBulkUnits {
-			return nil, invalid("count", fmt.Sprintf("Add at most %d units at a time (all rows together).", MaxBulkUnits))
+			return nil, invalid("count", fmt.Sprintf("Add at most %d spots at a time (all rows together).", MaxBulkUnits))
 		}
 		codes, err := codeSequence(r.CodeStart, r.Count)
 		if err != nil {
@@ -292,7 +292,7 @@ func planBulk(rows []BulkRow) ([]bulkPlan, error) {
 		for _, c := range codes {
 			if seen[c] {
 				return nil, &FieldError{Field: "code", Err: ErrCodeTaken,
-					Message: fmt.Sprintf("Code %s is given to two units in this request.", c)}
+					Message: fmt.Sprintf("Code %s is given to two spots in this request.", c)}
 			}
 			seen[c] = true
 		}
@@ -427,7 +427,7 @@ func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nod
 				return err
 			}
 		} else if slugIn != "" {
-			return invalid("slug", "Only a top-level place has a link.")
+			return invalid("slug", "Only a top-level location has a link.")
 		}
 		newIDs := make(map[uuid.UUID]uuid.UUID, len(sub))
 		for _, n := range sub {
@@ -539,13 +539,13 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 		// A move: checked first, because the traits below are checked against the new root.
 		if np != nil {
 			if !cur.ParentID.Valid {
-				return invalid("parentId", "A top-level place cannot move. Move the places inside it instead.")
+				return invalid("parentId", "A top-level location cannot move. Move the locations and spots inside it instead.")
 			}
 			if np.Kind != KindGroup {
-				return invalid("parentId", "Units cannot contain other places.")
+				return invalid("parentId", "A spot cannot contain other spots or locations.")
 			}
 			if slices.Contains(np.Path, cur.ID) {
-				return invalid("parentId", "A place cannot move inside itself.")
+				return invalid("parentId", "A location cannot move inside itself.")
 			}
 			if np.RootID != cur.RootID {
 				if err := checkSubtreeTraits(ctx, q, cur.ID, np.RootID, in.Traits); err != nil {
@@ -579,7 +579,7 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 		var traits []byte
 		if in.Traits != nil {
 			if cur.Kind != KindUnit && len(*in.Traits) > 0 {
-				return invalid("traits", "Only units carry traits.")
+				return invalid("traits", "Only spots carry traits.")
 			}
 			if traits, err = checkTraits(ctx, q, rootID, *in.Traits); err != nil {
 				return err
@@ -587,7 +587,7 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 		}
 		if in.Code != nil && *in.Code != "" {
 			if cur.Kind != KindUnit {
-				return invalid("code", "Only units carry a code.")
+				return invalid("code", "Only spots carry a code.")
 			}
 			if err := checkCodesFree(ctx, q, id, *in.Code); err != nil {
 				return err
@@ -595,7 +595,7 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 		}
 		if in.Slug != nil {
 			if cur.ParentID.Valid {
-				return invalid("slug", "Only a top-level place has a link.")
+				return invalid("slug", "Only a top-level location has a link.")
 			}
 			if err := checkSlugFree(ctx, q, "slug", id, *in.Slug); err != nil {
 				return err
@@ -614,7 +614,7 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 		// group that has its own shape can share it; turning sharing off is always allowed.
 		if in.SharesLocation != nil && *in.SharesLocation {
 			if cur.Kind != KindGroup {
-				return invalid("sharesLocation", "Only a location can share its GPS with the places inside it.")
+				return invalid("sharesLocation", "Only a location can share its map point with the spots inside it.")
 			}
 			if cur.GeomJson == "" {
 				return invalid("sharesLocation", "Give this location a point on the map first, then share it.")
@@ -635,7 +635,7 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 				}
 				if held > int64(*capacity) {
 					return &FieldError{Field: "capacity", Err: ErrInUse,
-						Message: fmt.Sprintf("This place holds %d active permits now. Use %d or more, or end a permit first.", held, held)}
+						Message: fmt.Sprintf("It holds %d active permits now. Use %d or more, or end a permit first.", held, held)}
 				}
 			}
 		}
@@ -697,7 +697,7 @@ func (s *Service) LinkPermitType(ctx context.Context, tid uuid.UUID, actor Actor
 				return err
 			}
 		case "mooring":
-			return invalid("permitTypeId", "The mooring permit sells moorings. It cannot sell this place.")
+			return invalid("permitTypeId", "The mooring permit sells moorings. It cannot sell this location.")
 		default:
 			return invalid("permitTypeId", fmt.Sprintf("%s has its own area on the map. Change it in the permit settings first.", pt.Name))
 		}
@@ -707,6 +707,52 @@ func (s *Service) LinkPermitType(ctx context.Context, tid uuid.UUID, actor Actor
 		if err := audit(ctx, q, tid, actor, "inventory.node.link", map[string]any{
 			"id": nodeID, "rootId": node.RootID, "name": node.Name, "permitTypeId": typeID, "permitTypeName": pt.Name,
 			"startedSellingPlaces": pt.SpatialMode == "none",
+		}); err != nil {
+			return err
+		}
+		out, err = treeTx(ctx, q, node.RootID, true)
+		return err
+	})
+	return out, err
+}
+
+// UnlinkPermitType makes a permit type stop selling a node. The permits it sold there stand.
+// When it was the type's last node, the type sells no place any more: it becomes a permit
+// with no location and no limit on its quantity, until the admin sets one. A link that does
+// not exist is ErrNotFound.
+func (s *Service) UnlinkPermitType(ctx context.Context, tid uuid.UUID, actor Actor, nodeID, typeID uuid.UUID) (Tree, error) {
+	var out Tree
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		node, err := getNode(ctx, q, nodeID)
+		if err != nil {
+			return err
+		}
+		pt, err := q.GetPermitTypeForLink(ctx, typeID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		n, err := q.UnlinkPermitTypeFromNode(ctx, gen.UnlinkPermitTypeFromNodeParams{PermitTypeID: typeID, NodeID: nodeID})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		left, err := q.PermitTypeHasInventoryLinks(ctx, typeID)
+		if err != nil {
+			return err
+		}
+		if !left {
+			if err := q.SetPermitTypeSellsNoPlaces(ctx, typeID); err != nil {
+				return err
+			}
+		}
+		if err := audit(ctx, q, tid, actor, "inventory.node.unlink", map[string]any{
+			"id": nodeID, "rootId": node.RootID, "name": node.Name, "permitTypeId": typeID, "permitTypeName": pt.Name,
+			"stoppedSellingPlaces": !left,
 		}); err != nil {
 			return err
 		}
@@ -775,7 +821,7 @@ func (s *Service) SaveTraitDefs(ctx context.Context, tid uuid.UUID, actor Actor,
 			}
 			if inUse {
 				return &FieldError{Field: "traitDefs", Err: ErrTraitInUse,
-					Message: fmt.Sprintf("Units still use the trait %q. Clear it from them first.", o.Label)}
+					Message: fmt.Sprintf("Spots still use the trait %q. Clear it from them first.", o.Label)}
 			}
 		}
 		next := make([]TraitDef, 0, len(defs))
@@ -911,13 +957,13 @@ func lockNode(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInvento
 func lockParent(ctx context.Context, q *gen.Queries, id uuid.UUID) (gen.GetInventoryNodeRow, error) {
 	p, err := lockNode(ctx, q, id)
 	if errors.Is(err, ErrNotFound) {
-		return p, invalid("parentId", "The parent place does not exist.")
+		return p, invalid("parentId", "The parent location does not exist.")
 	}
 	if err != nil {
 		return p, err
 	}
 	if p.Kind != KindGroup {
-		return p, invalid("parentId", "Units cannot contain other places.")
+		return p, invalid("parentId", "A spot cannot contain other spots or locations.")
 	}
 	return p, nil
 }
@@ -936,7 +982,7 @@ func lockForUpdate(ctx context.Context, q *gen.Queries, id uuid.UUID, newParent 
 		}
 		np, err := getNode(ctx, q, *newParent)
 		if errors.Is(err, ErrNotFound) {
-			return cur, nil, invalid("parentId", "The new parent place does not exist.")
+			return cur, nil, invalid("parentId", "The new parent location does not exist.")
 		}
 		if err != nil {
 			return cur, nil, err
@@ -950,7 +996,7 @@ func lockForUpdate(ctx context.Context, q *gen.Queries, id uuid.UUID, newParent 
 		}
 		np2, err := getNode(ctx, q, *newParent)
 		if errors.Is(err, ErrNotFound) {
-			return cur2, nil, invalid("parentId", "The new parent place does not exist.")
+			return cur2, nil, invalid("parentId", "The new parent location does not exist.")
 		}
 		if err != nil {
 			return cur2, nil, err
@@ -1132,7 +1178,7 @@ func checkSubtreeTraits(ctx context.Context, q *gen.Queries, nodeID, rootID uuid
 			values = *override
 		}
 		if msg := traitMismatch(n.Name, defs, values); msg != "" {
-			return invalid("parentId", msg+" The traits must fit the new place first.")
+			return invalid("parentId", msg+" The traits must fit the new location first.")
 		}
 	}
 	return nil
@@ -1318,23 +1364,25 @@ func inventorySentence(action string, d map[string]any) string {
 	}
 	switch action {
 	case "inventory.root.create":
-		return "created the inventory" + name
+		return "created the location" + name
 	case "inventory.node.create":
-		return "added" + feed.Or(name, " a place") + " to the inventory"
+		return "added" + feed.Or(name, " a location or a spot")
 	case "inventory.node.bulk":
-		return "added places to the inventory"
+		return "added spots to a location"
 	case "inventory.node.duplicate":
-		return "copied" + feed.Or(name, " a place") + " in the inventory"
+		return "copied" + feed.Or(name, " a location")
 	case "inventory.node.update":
-		return "changed" + feed.Or(name, " a place") + " in the inventory"
+		return "changed" + feed.Or(name, " a location or a spot")
 	case "inventory.node.link":
-		return "started to sell" + feed.Or(name, " a place") + feed.Or(" with the permit "+str("permitTypeName"), "")
+		return "started to sell" + feed.Or(name, " a location") + feed.Or(" with the permit "+str("permitTypeName"), "")
+	case "inventory.node.unlink":
+		return "stopped selling" + feed.Or(name, " a location") + feed.Or(" with the permit "+str("permitTypeName"), "")
 	case "inventory.node.delete":
-		return "deleted" + feed.Or(name, " a place") + " from the inventory"
+		return "deleted" + feed.Or(name, " a location or a spot")
 	case "inventory.traits.save":
-		return "changed the traits of an inventory"
+		return "changed the traits of a location"
 	case "inventory.import":
-		return "imported places into the inventory" + feed.Or(" "+str("rootName"), "")
+		return "imported spots into the location" + feed.Or(" "+str("rootName"), "")
 	}
 	return strings.ReplaceAll(action, ".", " ")
 }

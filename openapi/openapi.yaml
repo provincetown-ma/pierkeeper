@@ -3087,6 +3087,19 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/inventory/nodes/{id}/permit-types/{permitTypeId}:
+    delete:
+      operationId: unlinkInventoryPermitType
+      summary: Make a permit type stop selling this node (admin)
+      description: The permits it sold there stand. When it was the type's last node, the type sells no place any more (spatialMode none, capacityMode unlimited).
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: permitTypeId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: the tree of the node, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryTree" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: "no such node, permit type or link" }
   /admin/inventory/nodes/{id}:
     patch:
       operationId: updateInventoryNode

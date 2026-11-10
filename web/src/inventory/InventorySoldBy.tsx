@@ -97,7 +97,7 @@ export function InventorySoldBy({
     setBusy(true);
     await apiCall(() => api.POST("/admin/inventory/nodes/{id}/permit-types", { params: { path: { id: node.id } }, body: { permitTypeId: typeId } }), {
       flash,
-      success: "Permit linked. It sells this place now.",
+      success: "Permit linked.",
       onSuccess: () => {
         setMode("idle");
         setTypeId("");
@@ -128,7 +128,7 @@ export function InventorySoldBy({
         }),
       {
         flash,
-        success: "Permit created. It sells this place now.",
+        success: "Permit created and linked.",
         onSuccess: () => {
           setMode("idle");
           setTypes(null);
@@ -151,7 +151,7 @@ export function InventorySoldBy({
     <section aria-label="Sold by" className="space-y-2 text-sm">
       <div className="font-medium text-slate-700">Sold by</div>
       {linked.length === 0 ? (
-        <p className="text-xs text-slate-500">No permit sells this place yet. Link a permit or create one here.</p>
+        <p className="text-xs text-slate-500">No permit sells this yet. Link a permit or create one here.</p>
       ) : (
         <ul className="list-disc pl-5 text-slate-600">
           {linked.map((l) => (
@@ -198,7 +198,7 @@ export function InventorySoldBy({
             <FieldError msg={fe.errors.permitTypeId} />
           </label>
           <p className="text-xs text-slate-500">
-            The permit sells {node.kind === "group" ? `${node.name} and every place in it` : node.name}. Its quantity comes from the places.
+            The permit sells {node.kind === "group" ? `${node.name} and every spot in it` : node.name}. Its quantity comes from the locations.
           </p>
           <div className="flex gap-2">
             <Button type="button" size="sm" disabled={busy} onClick={() => void link()}>
@@ -259,7 +259,7 @@ export function InventorySoldBy({
             <FieldError msg={fe.errors.glCode} />
           </div>
           <p className="text-xs text-slate-500">
-            The permit is active and sells {node.kind === "group" ? `${node.name} and every place in it` : node.name}. Its quantity comes from the places. Change
+            The permit is active and sells {node.kind === "group" ? `${node.name} and every spot in it` : node.name}. Its quantity comes from the locations. Change
             the billing period, the questions and the waitlist in{" "}
             <Link to="/admin/permit-types" className="underline" style={{ color: brand }}>
               the permit settings

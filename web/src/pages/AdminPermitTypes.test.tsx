@@ -103,7 +103,7 @@ describe("AdminPermitTypes", () => {
     await user.click(await screen.findByText("Kayak rack"));
 
     // The editor opens: the form's Name field is populated with the type's name.
-    await screen.findByRole("heading", { name: /edit permit type/i });
+    await screen.findByRole("heading", { name: /^edit permit$/i });
     expect((document.getElementById("pt-name") as HTMLInputElement).value).toBe("Kayak rack");
   });
 
@@ -115,7 +115,7 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
     );
     renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    expect(await screen.findByText(/sells from 1 place group$/)).toBeInTheDocument();
+    expect(await screen.findByText(/sells 1 location$/)).toBeInTheDocument();
   });
 
   it("sells a new type from a checked inventory node", async () => {
@@ -131,20 +131,20 @@ describe("AdminPermitTypes", () => {
       ...inventoryHandlers,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
-    await user.click(screen.getByRole("radio", { name: "Places from inventory" }));
+    await user.click(screen.getByRole("radio", { name: "Locations and spots" }));
 
     // The tree loads. The builder asks for no quantity: each place says how many permits it holds.
     await user.click(await screen.findByRole("checkbox", { name: "Town Beach" }));
-    expect(screen.getByText(/The places set the quantity/)).toBeInTheDocument();
+    expect(screen.getByText(/The locations set the quantity/)).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Fixed number" })).not.toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Unlimited" })).not.toBeInTheDocument();
     // A node under a checked node is sold already: it shows checked and locked.
     expect(screen.getByRole("checkbox", { name: "Rack 1" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Rack 1" })).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
     expect(posted?.spatialMode).toBe("inventory");
     expect(posted?.capacityMode).toBe("inventory");
@@ -164,11 +164,11 @@ describe("AdminPermitTypes", () => {
       ...inventoryHandlers,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
-    await user.click(screen.getByRole("radio", { name: "Places from inventory" }));
+    await user.click(screen.getByRole("radio", { name: "Locations and spots" }));
     await screen.findByRole("checkbox", { name: "Town Beach" });
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(await screen.findByText("Choose at least one place from the inventory.")).toBeInTheDocument();
     expect(document.getElementById("pt-inventoryNodeIds")).toHaveClass("border-red-400");
@@ -195,7 +195,7 @@ describe("AdminPermitTypes", () => {
     expect(screen.queryByText(/stay valid|stays valid/)).toBeNull();
 
     await user.click(r1);
-    expect(screen.getByText("1 place under Rack 1 is held by an active permit. It stays valid; this permit type stops selling the rest.")).toBeInTheDocument();
+    expect(screen.getByText("1 spot under Rack 1 is held by an active permit. It stays valid; this permit stops selling the rest.")).toBeInTheDocument();
 
     // Checking the whole beach sells Rack 1 again, so the warning goes.
     await user.click(screen.getByRole("checkbox", { name: "Town Beach" }));
@@ -222,10 +222,10 @@ describe("AdminPermitTypes", () => {
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
     await user.click(await screen.findByText("Kayak rack"));
-    expect(await screen.findByText("A place that no longer exists")).toBeInTheDocument();
+    expect(await screen.findByText("A location that no longer exists")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Remove" }));
-    expect(screen.queryByText("A place that no longer exists")).toBeNull();
+    expect(screen.queryByText("A location that no longer exists")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /save changes/i }));
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
@@ -233,7 +233,7 @@ describe("AdminPermitTypes", () => {
   });
 
   it("keeps a New form that was opened before the list arrived", async () => {
-    // The list answers only after "New permit type" is clicked. Its arrival re-runs the
+    // The list answers only after "New permit" is clicked. Its arrival re-runs the
     // URL effect, which once closed the new form.
     let answer!: () => void;
     let served = false;
@@ -248,12 +248,12 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
-    expect(await screen.findByRole("heading", { name: "New permit type" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
+    expect(await screen.findByRole("heading", { name: "New permit" })).toBeInTheDocument();
     answer();
     await waitFor(() => expect(served).toBe(true));
     await new Promise((r) => setTimeout(r, 50)); // let the list render and its effects run
-    expect(screen.getByRole("heading", { name: "New permit type" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "New permit" })).toBeInTheDocument();
   });
 
   it("returns to the list and flashes success when a permit type saves", async () => {
@@ -273,9 +273,9 @@ describe("AdminPermitTypes", () => {
       routes: detailRoutes,
     });
 
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     // Success flash.
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
@@ -283,9 +283,9 @@ describe("AdminPermitTypes", () => {
     // The body carried the registry id the combobox's Create row minted.
     expect(postedGL).toBe("gl-new");
 
-    // Editor closed, list view shown: the "New permit type" button reappears and
+    // Editor closed, list view shown: the "New permit" button reappears and
     // the form (the Name input) is gone.
-    expect(await screen.findByRole("button", { name: /new permit type/i })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /^new permit$/i })).toBeInTheDocument();
     expect(document.getElementById("pt-name")).toBeNull();
   });
 
@@ -305,14 +305,14 @@ describe("AdminPermitTypes", () => {
     await screen.findByText("Kayak rack");
 
     // Open the builder.
-    await user.click(screen.getByRole("button", { name: /new permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^new permit$/i }));
 
     // Valid required fields, but a syntactically invalid slug → a custom (not
     // native-required) validation failure the handler owns.
     await fillRequired(user);
     await user.type(document.getElementById("pt-slug") as HTMLInputElement, "Bad Slug!");
 
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(
       await screen.findByText("Use lowercase letters, numbers, and hyphens."),
@@ -349,7 +349,7 @@ describe("AdminPermitTypes", () => {
 
     // Open the builder: the spatial section is locked (no none/area radios), with a note.
     await user.click(screen.getByText("Mooring permit"));
-    await screen.findByRole("heading", { name: /edit permit type/i });
+    await screen.findByRole("heading", { name: /^edit permit$/i });
     expect(
       screen.getByText(/Built-in mooring permit — moorings are placed on the harbor map/i),
     ).toBeInTheDocument();
@@ -377,7 +377,7 @@ describe("AdminPermitTypes", () => {
       routes: detailRoutes,
     });
 
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
 
     // Add a custom field and flag it HM-assigned.
@@ -390,7 +390,7 @@ describe("AdminPermitTypes", () => {
       screen.getByText(/the harbormaster fills this when granting/i),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
     expect(posted).not.toBeNull();
@@ -412,9 +412,9 @@ describe("AdminPermitTypes", () => {
       routes: detailRoutes,
     });
 
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(
       await screen.findByText("That link is already taken — pick another."),
@@ -443,7 +443,7 @@ describe("AdminPermitTypes", () => {
       routes: detailRoutes,
     });
 
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
 
     // Set Expires → "Every N…", then 5 years (→ 60 months).
@@ -459,7 +459,7 @@ describe("AdminPermitTypes", () => {
     await user.clear(grace);
     await user.type(grace, "45");
 
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
     expect(posted).not.toBeNull();
@@ -487,7 +487,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
 
     // Per-foot is unavailable until the type collects a boat — there'd be nothing to measure.
@@ -503,7 +503,7 @@ describe("AdminPermitTypes", () => {
     await user.clear(minimum);
     await user.type(minimum, "200");
 
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
     expect(posted).not.toBeNull();
@@ -519,7 +519,7 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
 
     const vessel = document.getElementById("pt-requiresVessel") as HTMLInputElement;
     await user.click(vessel);
@@ -545,9 +545,9 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     // The named field carries the reason inline, where the admin can act on it.
     expect(await screen.findByText("A fixed capacity must be at least 1.")).toBeInTheDocument();
@@ -563,9 +563,9 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(await screen.findByText(/GL code isn't in this municipality's registry/i)).toBeInTheDocument();
     expect(screen.queryByText(/something went wrong/i)).toBeNull();
@@ -588,10 +588,10 @@ describe("AdminPermitTypes", () => {
       routes: detailRoutes,
     });
 
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
     await user.selectOptions(screen.getByLabelText(/^Expires$/i), "calendar_year_end");
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
     expect(posted!.expirationMode).toBe("calendar_year_end");
@@ -610,7 +610,7 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
 
     const active = await screen.findByRole("checkbox", { name: "Active" });
     expect(active).toBeDisabled();
@@ -623,7 +623,7 @@ describe("AdminPermitTypes", () => {
     expect(screen.getByRole("checkbox", { name: "Active" })).toBeChecked();
     expect(screen.queryByText("Choose a GL code first.")).toBeNull();
 
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
     expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
     expect(posted?.active).toBe(true);
   });
@@ -641,7 +641,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types/kayak-rack", routes: detailRoutes });
-    await screen.findByRole("heading", { name: /edit permit type/i });
+    await screen.findByRole("heading", { name: /^edit permit$/i });
 
     const active = screen.getByRole("checkbox", { name: "Active" });
     expect(active).toBeChecked();
@@ -665,9 +665,9 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
 
     expect(await screen.findByText("Choose a GL code before making this permit type active.")).toBeInTheDocument();
     expect(document.getElementById("pt-glCode")).toHaveFocus();
@@ -708,7 +708,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await user.type(document.getElementById("pt-glCode") as HTMLInputElement, "1000-OLD");
     await user.click(await screen.findByRole("button", { name: /create "1000-OLD"/i }));
     expect(screen.getByRole("checkbox", { name: "Active" })).toBeChecked();
@@ -728,7 +728,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
     );
     const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
-    await user.click(await screen.findByRole("button", { name: /new permit type/i }));
+    await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await user.type(document.getElementById("pt-name") as HTMLInputElement, "Shed");
     await user.type(document.getElementById("pt-glCode") as HTMLInputElement, "UNASSIGNED");
     await user.click(await screen.findByRole("button", { name: /UNASSIGNED/ }));
@@ -737,8 +737,69 @@ describe("AdminPermitTypes", () => {
     expect(screen.getByRole("checkbox", { name: "Active" })).not.toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Active" })).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: /create permit type/i }));
+    await user.click(screen.getByRole("button", { name: /^create permit$/i }));
     expect(await screen.findByText("Saved as inactive: choose a GL code to put it on sale.")).toBeInTheDocument();
     expect(posted?.active).toBe(false);
+  });
+
+  it("a saved permit has a Settings tab and a Locations tab; a new permit has none", async () => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
+      http.get("*/api/v1/admin/inventory", () => HttpResponse.json([])),
+      mapHandler,
+      ...glHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types/kayak-rack", routes: detailRoutes });
+    await screen.findByRole("heading", { name: /^edit permit$/i });
+    expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("tab", { name: "Locations" }));
+    // The locations take the place of the settings form. No location exists yet.
+    expect(await screen.findByText("This permit has no locations.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /^edit permit$/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add locations" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(await screen.findByRole("heading", { name: /^edit permit$/i })).toBeInTheDocument();
+  });
+
+  it("the list has the Permits and Locations tabs; a new permit says to save before it gets locations", async () => {
+    server.use(http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])), mapHandler, ...glHandlers);
+    const { user } = renderWithProviders(<></>, {
+      route: "/admin/permit-types",
+      routes: [...detailRoutes, { path: "/admin/inventory", element: <p>The locations list</p> }],
+    });
+    expect(await screen.findByRole("tab", { name: "Permits" })).toHaveAttribute("aria-selected", "true");
+    await user.click(screen.getByRole("button", { name: /^new permit$/i }));
+    expect(screen.getByText("Save the permit first. Then add its locations on the Locations tab.")).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Settings" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await user.click(await screen.findByRole("tab", { name: "Locations" }));
+    expect(await screen.findByText("The locations list")).toBeInTheDocument();
+  });
+
+  it("a change on the Locations tab reads the permit again: the tab counts its locations", async () => {
+    let linked = false;
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () =>
+        HttpResponse.json([linked ? { ...aPermitType, spatialMode: "inventory", capacityMode: "inventory", inventoryNodeIds: ["beach"] } : aPermitType]),
+      ),
+      // No location is listed, so the tab shows no editor (and no map) in this test.
+      http.get("*/api/v1/admin/inventory", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/inventory", () =>
+        HttpResponse.json({ id: "beach", name: "Kayak rack", slug: "kayak-rack", active: true, openCount: 0, totalCount: 0, unlimited: false, heldCount: 0 }),
+      ),
+      http.post("*/api/v1/admin/inventory/nodes/beach/permit-types", () => {
+        linked = true;
+        return HttpResponse.json(beachTree);
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types/kayak-rack?tab=locations", routes: detailRoutes });
+    await user.click(await screen.findByRole("button", { name: "Add locations" }));
+    await waitFor(() => expect(screen.getByRole("tab", { name: /Locations/ })).toHaveTextContent("1"));
+    // Settings now reads "Locations and spots", with no quantity of its own.
+    await user.click(screen.getByRole("tab", { name: "Settings" }));
+    expect(await screen.findByRole("radio", { name: "Locations and spots" })).toBeChecked();
+    expect(screen.getByText(/The locations set the quantity/)).toBeInTheDocument();
   });
 });

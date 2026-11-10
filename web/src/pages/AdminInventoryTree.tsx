@@ -6,8 +6,8 @@ import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { PageShell } from "../ui/PageShell";
 import { Tabs } from "../ui/Tabs";
-import { InventoryTreeList } from "../inventory/InventoryTreeList";
-import { InventoryNodePanel } from "../inventory/InventoryNodePanel";
+import { roomText } from "../inventory/tree";
+import { InventoryTreeEditor } from "../inventory/InventoryTreeEditor";
 import { InventoryTraitsEditor } from "../inventory/InventoryTraitsEditor";
 
 type Tab = "places" | "traits";
@@ -20,7 +20,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // Traits tab edits the tree's trait schema. The selected node and the tab live in the URL.
 // The URL names the tree by its slug (/admin/inventory/kayak-racks); an id still works.
 export default function AdminInventoryTree() {
-  usePageTitle("Inventory");
+  usePageTitle("Locations");
   const brand = useBrand();
   const nav = useNavigate();
   const location = useLocation();
@@ -28,9 +28,6 @@ export default function AdminInventoryTree() {
   const [params, setParams] = useSearchParams();
   const [tree, setTree] = useState<InventoryTree | null>(null);
   const [notFound, setNotFound] = useState(false);
-  // The last click on a "GPS missing" flag: the node, and a count that makes each click new.
-  // The panel starts placing a point only when that node is the selected one.
-  const [place, setPlace] = useState({ id: "", n: 0 });
 
   const tab: Tab = params.get("tab") === "traits" ? "traits" : "places";
   const selectedParam = params.get("node");
@@ -99,57 +96,44 @@ export default function AdminInventoryTree() {
 
   if (notFound) {
     return (
-      <PageShell title="Inventory" backLink={{ to: "/admin/inventory", label: "Inventory" }}>
+      <PageShell title="Locations" backLink={{ to: "/admin/inventory", label: "Locations" }}>
         <p className="text-sm text-slate-500">
-          We could not find this inventory. <Link to="/admin/inventory" className="underline">See all inventory</Link>.
+          We could not find this location. <Link to="/admin/inventory" className="underline">See all locations</Link>.
         </p>
       </PageShell>
     );
   }
   if (!tree) {
     return (
-      <PageShell title="Inventory" backLink={{ to: "/admin/inventory", label: "Inventory" }}>
+      <PageShell title="Locations" backLink={{ to: "/admin/inventory", label: "Locations" }}>
         <p className="text-sm text-slate-400">Loading…</p>
       </PageShell>
     );
   }
 
-  const selected = tree.nodes.find((n) => n.id === selectedParam) ?? tree.root;
-
   return (
-    <PageShell title={tree.root.name} backLink={{ to: "/admin/inventory", label: "Inventory" }} maxWidth="max-w-6xl">
-      <p className="mb-4 text-sm text-slate-500">
-        {tree.root.openCount} of {tree.root.totalCount} places open
-      </p>
+    <PageShell title={tree.root.name} backLink={{ to: "/admin/inventory", label: "Locations" }} maxWidth="max-w-6xl">
+      <p className="mb-4 text-sm text-slate-500">{roomText(tree.root)}</p>
       <Tabs
-        label="Inventory sections"
+        label="Location sections"
         brand={brand}
         value={tab}
         onChange={(k) => setParam("tab", k === "places" ? null : k)}
         tabs={[
-          { key: "places", label: "Places" },
+          { key: "places", label: "Spots" },
           { key: "traits", label: "Traits", count: tree.traitDefs.length },
         ]}
       />
       <div className="mt-4">
         {tab === "places" ? (
-          <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <InventoryTreeList
-              nodes={tree.nodes}
-              rootId={tree.root.id}
-              traitDefs={tree.traitDefs}
-              selectedId={selected.id}
-              brand={brand}
-              onSelect={(id) => setParam("node", id)}
-              onPlace={(id) => {
-                setParam("node", id);
-                setPlace((p) => ({ id, n: p.n + 1 }));
-              }}
-              onChanged={reload}
-              onDeleted={onDeleted}
-            />
-            <InventoryNodePanel node={selected} tree={tree} brand={brand} onSelect={(id) => setParam("node", id)} onChanged={() => void load()} placeToken={place.id === selected.id ? place.n : 0} />
-          </div>
+          <InventoryTreeEditor
+            tree={tree}
+            selectedId={selectedParam}
+            brand={brand}
+            onSelect={(id) => setParam("node", id)}
+            onReload={reload}
+            onDeleted={onDeleted}
+          />
         ) : (
           <InventoryTraitsEditor tree={tree} brand={brand} onSaved={setTree} />
         )}

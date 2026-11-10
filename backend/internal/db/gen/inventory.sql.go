@@ -1021,6 +1021,17 @@ func (q *Queries) SavepointGeomCheck(ctx context.Context) error {
 	return err
 }
 
+const setPermitTypeSellsNoPlaces = `-- name: SetPermitTypeSellsNoPlaces :exec
+UPDATE permit_types SET spatial_mode = 'none', capacity_mode = 'unlimited', capacity = 0
+WHERE id = $1 AND spatial_mode = 'inventory'
+`
+
+// The last link went: the permit type sells no place, and has no limit until the admin sets one.
+func (q *Queries) SetPermitTypeSellsNoPlaces(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, setPermitTypeSellsNoPlaces, id)
+	return err
+}
+
 const setPermitTypeSellsPlaces = `-- name: SetPermitTypeSellsPlaces :exec
 UPDATE permit_types SET spatial_mode = 'inventory', capacity_mode = 'inventory', capacity = 0, area_geom = NULL
 WHERE id = $1
@@ -1083,6 +1094,23 @@ func (q *Queries) UnitSoldByType(ctx context.Context, arg UnitSoldByTypeParams) 
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const unlinkPermitTypeFromNode = `-- name: UnlinkPermitTypeFromNode :execrows
+DELETE FROM permit_type_inventory WHERE permit_type_id = $1 AND node_id = $2
+`
+
+type UnlinkPermitTypeFromNodeParams struct {
+	PermitTypeID uuid.UUID `json:"permit_type_id"`
+	NodeID       uuid.UUID `json:"node_id"`
+}
+
+func (q *Queries) UnlinkPermitTypeFromNode(ctx context.Context, arg UnlinkPermitTypeFromNodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unlinkPermitTypeFromNode, arg.PermitTypeID, arg.NodeID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateInventoryNode = `-- name: UpdateInventoryNode :exec

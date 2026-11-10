@@ -54,7 +54,7 @@ export function InventoryTreeList({
         ? null
         : isRoot
           ? { step: "addGroup", text: "+ Add location", label: `Add location to ${n.name}` }
-          : { step: "addUnits", text: "+ Add places", label: `Add places to ${n.name}` };
+          : { step: "addUnits", text: "+ Add spots", label: `Add spots to ${n.name}` };
     const panelOpen = panel?.id === n.id;
     const retired = !n.active || retiredByAncestor(nodes, n.id);
     const selected = n.id === selectedId;
@@ -98,7 +98,7 @@ export function InventoryTreeList({
             <button
               type="button"
               aria-label={`GPS missing for ${n.name}. Click, then click the map to place it.`}
-              title="No GPS location. Click, then click the map to place it."
+              title="No map point. Click, then click the map to place it."
               onClick={() => onPlace(n.id)}
               className="shrink-0 whitespace-nowrap rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200"
             >
@@ -144,7 +144,7 @@ export function InventoryTreeList({
         )}
         {add && n.children.length === 0 && !panelOpen && (
           <p className="py-0.5 text-xs text-slate-500" style={{ paddingLeft: `${(depth + 1) * 1.25 + 1.5}rem` }}>
-            {isRoot ? "No locations yet" : "No places yet"} ·{" "}
+            {isRoot ? "No locations yet" : "No spots yet"} ·{" "}
             <button type="button" onClick={() => open(n.id, add.step)} className="font-medium text-slate-700 underline hover:text-slate-900">
               {add.text}
             </button>

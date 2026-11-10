@@ -12,12 +12,13 @@ import { Button } from "../ui/Button";
 import { RowLink } from "../ui/RowLink";
 import { slugify } from "../lib/slugify";
 import { roomText } from "../inventory/tree";
+import { PermitsTabs } from "../inventory/PermitsTabs";
 
 // AdminInventory lists the municipality's inventory trees (a beach, a dock, a rack area). A
 // row opens the tree builder. "New inventory" asks for a name and a link (the URL slug, filled
 // from the name until the admin edits it), creates the root, and opens it.
 export default function AdminInventory() {
-  usePageTitle("Inventory");
+  usePageTitle("Locations");
   const brand = useBrand();
   const flash = useFlash();
   const nav = useNavigate();
@@ -48,14 +49,14 @@ export default function AdminInventory() {
     e.preventDefault();
     fe.clearAll();
     if (!name.trim()) {
-      fe.setFieldError("name", "Give the inventory a name.");
+      fe.setFieldError("name", "Give the location a name.");
       return;
     }
     setBusy(true);
     const s = slug.trim().toLowerCase();
     await apiCall(() => api.POST("/admin/inventory", { body: s ? { name: name.trim(), slug: s } : { name: name.trim() } }), {
       flash,
-      success: "Inventory created.",
+      success: "Location created.",
       onSuccess: (root) => {
         if (root) nav(`/admin/inventory/${root.slug || root.id}`);
       },
@@ -72,13 +73,14 @@ export default function AdminInventory() {
 
   return (
     <PageShell
-      title="Inventory"
-      subtitle="The places you sell permits for: beaches, racks, docks and their slots. Build each one as a tree, then link it to a permit type."
+      title="Locations"
+      subtitle="The locations your permits sell: beaches, racks, docks and their spots. A location is also on the Locations tab of each permit that sells it."
       maxWidth="max-w-3xl"
     >
+      <PermitsTabs value="locations" brand={brand} />
       <div className="mb-4">
         {creating ? (
-          <form onSubmit={create} className="rounded-xl border bg-white p-4 space-y-2" aria-label="New inventory">
+          <form onSubmit={create} className="rounded-xl border bg-white p-4 space-y-2" aria-label="New location">
             <label className="block text-sm">
               <span className="block text-slate-600 mb-1">Name</span>
               <input
@@ -125,21 +127,21 @@ export default function AdminInventory() {
         ) : (
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => setCreating(true)}>
-              New inventory
+              New location
             </Button>
             <Link to="/admin/inventory/import" className="rounded-lg border px-4 py-2 text-slate-600 hover:bg-slate-50">
-              Import places
+              Import spots
             </Link>
           </div>
         )}
       </div>
 
       {loadError ? (
-        <p className="text-sm text-slate-500">Couldn't load the inventory. Please try again.</p>
+        <p className="text-sm text-slate-500">Couldn't load the locations. Please try again.</p>
       ) : roots == null ? (
         <p className="text-sm text-slate-400">Loading…</p>
       ) : roots.length === 0 ? (
-        <p className="text-sm text-slate-500">No inventory yet. Start one with "New inventory".</p>
+        <p className="text-sm text-slate-500">No locations yet. Start one with "New location".</p>
       ) : (
         <ul className="divide-y rounded-xl border bg-white">
           {roots.map((r) => (

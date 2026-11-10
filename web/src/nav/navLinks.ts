@@ -60,9 +60,10 @@ export const ADMIN_GROUPS: AdminNavGroup[] = [
     links: [
       { to: "/admin/harbor", label: "Harbor settings" },
       { to: "/admin/finances", label: "Finances" },
-      { to: "/admin/permit-types", label: "Configure Permits" },
+      // One entry for permits and the locations they sell (issue #279). The Locations tab of
+      // the Permits page lives at /admin/inventory, so those pages mark this entry too.
+      { to: "/admin/permit-types", label: "Permits", activeFor: ["/admin/inventory"] },
       { to: "/admin/products", label: "Manage Products" },
-      { to: "/admin/inventory", label: "Manage Inventory" },
       { to: "/admin/vessel-types", label: "Set up Vessels" },
       { to: "/admin/profile-fields", label: "Edit Applications" },
     ],
@@ -111,5 +112,7 @@ export function isActive(item: NavItem, pathname: string): boolean {
   const path = item.to.split("?")[0];
   if (path === "/") return pathname === "/";
   if (pathname === path || pathname.startsWith(path + "/")) return true;
-  return (item.activeFor ?? []).some((p) => pathname.startsWith(p));
+  // An entry that ends in "/" is a prefix. Any other entry matches whole segments, so
+  // /admin/inventory is not active on /admin/inventory-records.
+  return (item.activeFor ?? []).some((p) => (p.endsWith("/") ? pathname.startsWith(p) : pathname === p || pathname.startsWith(p + "/")));
 }

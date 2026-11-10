@@ -9,7 +9,7 @@ export function CapacityField({
   value,
   onChange,
   error,
-  label = "Permits this place holds",
+  label = "Permits it holds",
   plural = false,
 }: {
   id: string;
@@ -50,7 +50,7 @@ export function CapacityField({
         )}
       </div>
       {value.mode === "unlimited" && (
-        <p className="mt-1 text-xs text-slate-500">The town can sell any number of permits for {plural ? "each place" : "this place"}.</p>
+        <p className="mt-1 text-xs text-slate-500">The town can sell any number of permits for {plural ? "each spot" : "it"}.</p>
       )}
       <FieldError msg={error} />
     </div>

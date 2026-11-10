@@ -3605,6 +3605,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/inventory/nodes/{id}/permit-types/{permitTypeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Make a permit type stop selling this node (admin)
+         * @description The permits it sold there stand. When it was the type's last node, the type sells no place any more (spatialMode none, capacityMode unlimited).
+         */
+        delete: operations["unlinkInventoryPermitType"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/inventory/nodes/{id}": {
         parameters: {
             query?: never;
@@ -18158,6 +18178,50 @@ export interface operations {
                 content?: never;
             };
             /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    unlinkInventoryPermitType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                permitTypeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the tree of the node */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryTree"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such node, permit type or link */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -65,7 +65,7 @@ describe("AdminInventoryImport (the import wizard)", () => {
     );
     const { user } = renderWizard();
     const picker = await screen.findByLabelText("CSV file");
-    await waitFor(() => expect(document.title).toMatch(/^Import places/));
+    await waitFor(() => expect(document.title).toMatch(/^Import spots/));
 
     const file = new File([placesCsv], "places.csv", { type: "text/csv" });
     await user.upload(picker, file);
@@ -86,7 +86,7 @@ describe("AdminInventoryImport (the import wizard)", () => {
     expect(within(cols).getByLabelText("Code column")).toHaveDisplayValue("Property (col 1)");
     expect(within(cols).getByLabelText("Group")).toHaveDisplayValue("Column: Location");
     expect(within(cols).getByLabelText("GPS column")).toHaveDisplayValue("GPS");
-    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Kayak racks");
+    await fill(user, within(cols).getByLabelText("Name of the new location"), "Kayak racks");
     await user.click(within(cols).getByRole("button", { name: "+ Add trait" }));
     await fill(user, within(cols).getByLabelText("Trait name"), "Level");
     await fill(user, within(cols).getByLabelText("Choices (separate them with commas)"), "Top, Middle Upper, Middle Lower, Middle, Bottom");
@@ -98,12 +98,12 @@ describe("AdminInventoryImport (the import wizard)", () => {
     expect(within(groups).getByText("Harbor Rd: 6 units")).toBeInTheDocument();
     expect(within(groups).getByText("Bay St.: 6 units")).toBeInTheDocument();
     expect(within(groups).getByText("Bay - St: 2 units")).toBeInTheDocument();
-    expect(within(within(preview).getByRole("list", { name: "Sample units" })).getByText("001 · Harbor Rd · Top")).toBeInTheDocument();
+    expect(within(within(preview).getByRole("list", { name: "Sample spots" })).getByText("001 · Harbor Rd · Top")).toBeInTheDocument();
     // The values found for each trait, with counts.
     expect(within(preview).getByText("Level:").parentElement).toHaveTextContent(
       "Level: Top 3 · Middle Upper 3 · Middle Lower 2 · Middle 2 · Bottom 3",
     );
-    expect(within(preview).getByRole("region", { name: "Possible typos" })).toHaveTextContent("Check the group name: Bay - St (2 places)");
+    expect(within(preview).getByRole("region", { name: "Possible typos" })).toHaveTextContent("Check the group name: Bay - St (2 spots)");
     // Line numbers are the sheet's lines; the blank ",,,," line 9 still counts.
     const skipped = within(preview).getByRole("region", { name: "Rows left out" });
     expect(skipped).toHaveTextContent('Line 19: "Test" is a test row');
@@ -153,12 +153,12 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const csv = "Space,Location\nA 1,North\nB 2,South\n";
     await user.upload(await screen.findByLabelText("CSV file"), new File([csv], "docks.csv", { type: "text/csv" }));
     const cols = await screen.findByRole("region", { name: "Columns" });
-    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Town Docks");
-    const link = within(cols).getByLabelText("Link of the new inventory");
+    await fill(user, within(cols).getByLabelText("Name of the new location"), "Town Docks");
+    const link = within(cols).getByLabelText("Link of the new location");
     expect(link).toHaveValue("town-docks");
     await user.clear(link);
     await fill(user, link, "docks");
-    await fill(user, within(cols).getByLabelText("Name of the new inventory"), " 2");
+    await fill(user, within(cols).getByLabelText("Name of the new location"), " 2");
     expect(link).toHaveValue("docks");
     await user.click(within(screen.getByRole("region", { name: "Preview" })).getByRole("button", { name: "Import 2 units" }));
     expect(await within(cols).findByText("docks is already used by Docks.")).toBeInTheDocument();
@@ -170,7 +170,7 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const csv = "Space,Location\nA 1,North\nA 1,North\nB 2,South\n";
     await user.upload(await screen.findByLabelText("CSV file"), new File([csv], "dups.csv", { type: "text/csv" }));
     const cols = await screen.findByRole("region", { name: "Columns" });
-    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Dock");
+    await fill(user, within(cols).getByLabelText("Name of the new location"), "Dock");
     const preview = screen.getByRole("region", { name: "Preview" });
     expect(within(preview).getByRole("region", { name: "Duplicate codes in the file" })).toHaveTextContent("Code A 1 is on more than one row.");
     expect(within(preview).getByRole("button", { name: "Import 3 units" })).toBeDisabled();
@@ -181,14 +181,14 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const { user } = renderWizard();
     await user.upload(await screen.findByLabelText("CSV file"), new File([placesCsv], "places.csv", { type: "text/csv" }));
     const cols = await screen.findByRole("region", { name: "Columns" });
-    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Kayak racks");
+    await fill(user, within(cols).getByLabelText("Name of the new location"), "Kayak racks");
     await user.click(within(cols).getByRole("button", { name: "+ Add trait" }));
     await user.click(within(cols).getByRole("button", { name: "+ Add trait" }));
     const items = within(within(cols).getByRole("list", { name: "Trait mapping" })).getAllByRole("listitem");
     await fill(user, within(items[0]).getByLabelText("Trait name"), "Level");
     await user.selectOptions(within(items[0]).getByLabelText("Take the value"), "column");
     await user.selectOptions(within(items[0]).getByLabelText("In column"), "Owner");
-    expect(within(items[0]).getByText("This column may hold personal details. Only map place information.")).toBeInTheDocument();
+    expect(within(items[0]).getByText("This column may hold personal details. Only map spot information.")).toBeInTheDocument();
     await fill(user, within(items[1]).getByLabelText("Trait name"), "level");
     expect(within(items[1]).getByText("Another trait has the same name. Give each trait its own name.")).toBeInTheDocument();
     const preview = screen.getByRole("region", { name: "Preview" });
@@ -200,7 +200,7 @@ describe("AdminInventoryImport (the import wizard)", () => {
     const lines = ["Space,Location", ...Array.from({ length: 60 }, (_, i) => `Test,Row ${i}`), "A 1,North"];
     await user.upload(await screen.findByLabelText("CSV file"), new File([lines.join("\n")], "many.csv", { type: "text/csv" }));
     const cols = await screen.findByRole("region", { name: "Columns" });
-    await fill(user, within(cols).getByLabelText("Name of the new inventory"), "Dock");
+    await fill(user, within(cols).getByLabelText("Name of the new location"), "Dock");
     const skipped = within(screen.getByRole("region", { name: "Preview" })).getByRole("region", { name: "Rows left out" });
     expect(within(skipped).getAllByRole("listitem")).toHaveLength(51);
     expect(skipped).toHaveTextContent("and 10 more");

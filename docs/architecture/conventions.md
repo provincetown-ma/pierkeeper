@@ -197,8 +197,8 @@
     a phone) grouped **Helm Station** (Logbook first, Issue a permit, Sell a Product [requires `sales.record`],
     Review Applications [the combined queue/waitlist/permit destination], Send Messages [every admin reads conversations;
     sending to groups requires `messages.send`]), **Manifest** (one named record index per inventory tree,
-    Accounting, People, Vessels), and **Engine Room** (Harbor settings, Finances, Configure Permits,
-    Manage Products, Manage Inventory, Set up Vessels, Edit Applications), plus **Platform**
+    Accounting, People, Vessels), and **Engine Room** (Harbor settings, Finances, Permits,
+    Manage Products, Set up Vessels, Edit Applications), plus **Platform**
     (Municipalities) for a platform super-admin at the root. The Management Panel chip and side menu identify the admin area.
     `OceanBar` shares decorative waves between both bars, with styles in `AdminNav.css`.
     The resident bar uses a sea-green gradient. The Management Panel keeps its ocean blue gradient.
@@ -250,7 +250,7 @@
     Removed current trees disappear and are pruned on the next layout save. New trees appear in Manifest by default.
     `AdminSidebar` refreshes roots on route changes, window focus and successful inventory mutations through the shared API client.
     Failed root reads retain known links, explain the failure, and disable arrangement until a successful refresh.
-    Manage Inventory remains in Engine Room, including when no trees exist. Existing permission filters and notification badges apply.
+    The one Permits entry in Engine Room opens the permits and, on its Locations tab, every location (issue #279); it is there also when no location exists. Existing permission filters and notification badges apply.
     Changes write an audit entry and `person.navigation_updated` feed activity in the current municipality.
     Apex changes write the platform audit log. The API requires an admin session and CSRF.
     **One page per kind of record, with a `mode`.** The permit record is ONE page,

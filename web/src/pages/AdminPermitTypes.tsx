@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components, InventoryRoot, InventoryTree } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
@@ -20,6 +20,9 @@ import { useListDetail } from "../lib/useListDetail";
 import { PermitMapEditor } from "../map/PermitMapEditor";
 import { useMapData } from "../map/useMapData";
 import { InventoryTreePicker } from "../inventory/InventoryTreePicker";
+import { PermitLocations } from "../inventory/PermitLocations";
+import { PermitsTabs } from "../inventory/PermitsTabs";
+import { Tabs } from "../ui/Tabs";
 import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
 
@@ -96,7 +99,7 @@ const REQUIREMENT_OPTIONS: [Requirement, string][] = [["optional","Optional"],["
 const SPATIAL_OPTIONS: [SpatialMode, string][] = [
   ["none", "Anywhere in town"],
   ["area", "One designated area"],
-  ["inventory", "Places from inventory"],
+  ["inventory", "Locations and spots"],
 ];
 const waitlistLabel = (m: WaitlistMode) =>
   m === "always" ? "waitlist: always" : m === "when_full" ? "waitlist: when full" : "no waitlist";
@@ -152,7 +155,8 @@ export default function AdminPermitTypes() {
   const [treesFailed, setTreesFailed] = useState(false);
   const flash = useFlash();
   const fe = useFormErrors();
-  usePageTitle(draft?.name || "Permit types");
+  const [searchParams, setSearchParams] = useSearchParams();
+  usePageTitle(draft?.name || "Permits");
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/permit-types");
@@ -244,6 +248,35 @@ export default function AdminPermitTypes() {
   }, [routeSlug, listLoaded, list]);
 
   const up = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+
+  // The section of a saved permit: its settings, or the locations it sells. It is in the URL.
+  const tab: "settings" | "locations" = searchParams.get("tab") === "locations" ? "locations" : "settings";
+  const setTab = (k: "settings" | "locations") =>
+    setSearchParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (k === "locations") next.set("tab", "locations");
+        else next.delete("tab");
+        return next;
+      },
+      { replace: true },
+    );
+
+  // The Locations tab changed what the permit sells on the server. Read the permit again and
+  // take only those fields, so the edits in Settings that are not saved yet stay.
+  async function locationsChanged(id: string) {
+    const { data } = await api.GET("/admin/permit-types");
+    if (!data) return;
+    setList(data);
+    setTrees(null);
+    const p = data.find((x) => x.id === id);
+    if (p) {
+      up({
+        spatialMode: p.spatialMode, capacityMode: p.capacityMode, capacity: (p.capacity > 0 ? p.capacity : 1).toString(),
+        inventoryNodeIds: p.inventoryNodeIds ?? [], savedInventoryNodeIds: p.inventoryNodeIds ?? [],
+      });
+    }
+  }
 
   // Editing the name auto-fills the slug for a NEW, untouched draft; an existing
   // type's slug is stable (slugTouched starts true via toDraft).
@@ -469,14 +502,15 @@ export default function AdminPermitTypes() {
 
   return (
     <PageShell
-      title="Permit types"
-      subtitle="Define what your municipality issues and charges for — moorings, kayak racks, dock slips, fees — with pricing, frequency, custom fields, and an optional place on the map or in the inventory."
-      maxWidth="max-w-3xl"
+      title="Permits"
+      subtitle="Define what your municipality issues and charges for — moorings, kayak racks, dock slips, fees — with pricing, frequency, custom fields, and the locations it sells."
+      maxWidth={draft?.id && tab === "locations" ? "max-w-6xl" : "max-w-3xl"}
     >
         {!draft && (
           <>
+            <PermitsTabs value="permits" brand={brand} />
             <Button onClick={() => setDraft(blankDraft())} className="mb-4">
-              New permit type
+              New permit
             </Button>
             <ul className="divide-y rounded-xl border bg-white">
               {list.map((p) => (
@@ -504,7 +538,7 @@ export default function AdminPermitTypes() {
                     <div className="text-xs text-slate-400">
                       GL {p.glCode} · {p.fields.length} field{p.fields.length === 1 ? "" : "s"}
                       {p.spatialMode === "inventory"
-                        ? ` · sells from ${p.inventoryNodeIds.length} place group${p.inventoryNodeIds.length === 1 ? "" : "s"}`
+                        ? ` · sells ${p.inventoryNodeIds.length} location${p.inventoryNodeIds.length === 1 ? "" : "s"}`
                         : p.spatialMode === "area" ? " · mapped area" : ""}
                     </div>
                     <div className="mt-1 text-xs text-slate-500">
@@ -517,19 +551,40 @@ export default function AdminPermitTypes() {
                   </div>
                 </RowLink>
               ))}
-              {list.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No permit types yet. Create one above.</li>}
+              {list.length === 0 && <li className="px-4 py-3 text-slate-400 text-sm">No permits yet. Create one above.</li>}
             </ul>
           </>
         )}
 
         {draft && (
+          <div className="text-sm mb-3">
+            <Link to="/admin/permit-types" className="hover:underline" style={{ color: brand }}>Permits</Link>
+            <span className="text-slate-400"> / </span>
+            <span className="text-slate-500">{draft.name || "New permit"}</span>
+          </div>
+        )}
+        {draft?.id && (
+          <div className="mb-4">
+            <Tabs
+              label="Permit sections"
+              brand={brand}
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { key: "settings", label: "Settings" },
+                { key: "locations", label: "Locations", count: draft.spatialMode === "inventory" ? draft.savedInventoryNodeIds.length : undefined },
+              ]}
+            />
+          </div>
+        )}
+        {draft?.id && tab === "locations" && (
+          <PermitLocations permit={{ id: draft.id, name: draft.name, spatialMode: draft.spatialMode }} brand={brand} onChanged={() => void locationsChanged(draft.id as string)} />
+        )}
+
+        {draft && !(draft.id && tab === "locations") && (
           <form onSubmit={save} className="rounded-xl border bg-white p-5 space-y-5">
-            <div className="text-sm mb-3">
-              <Link to="/admin/permit-types" className="hover:underline" style={{ color: brand }}>Permit types</Link>
-              <span className="text-slate-400"> / </span>
-              <span className="text-slate-500">{draft.name || "New permit type"}</span>
-            </div>
-            <h2 className="font-semibold text-slate-700">{draft.id ? "Edit permit type" : "New permit type"}</h2>
+            <h2 className="font-semibold text-slate-700">{draft.id ? "Edit permit" : "New permit"}</h2>
+            {!draft.id && <p className="text-sm text-slate-500">Save the permit first. Then add its locations on the Locations tab.</p>}
 
             {/* identity + money */}
             <div className="grid grid-cols-2 gap-4">
@@ -734,7 +789,7 @@ export default function AdminPermitTypes() {
               <span className="block text-sm text-slate-600 mb-1">Capacity</span>
               {draft.spatialMode === "inventory" ? (
                 <p className="text-sm text-slate-600 mb-2" data-testid="capacity-from-places">
-                  The places set the quantity. Each place says how many permits it holds: 1, a number, or no limit.
+                  The locations set the quantity. Each spot or shared location says how many permits it holds: 1, a number, or no limit.
                 </p>
               ) : (
                 <div className="flex flex-col gap-1.5 text-sm mb-2">
@@ -868,7 +923,7 @@ export default function AdminPermitTypes() {
 
             {/* spatial */}
             <div className="border-t pt-4">
-              <span className="font-medium text-slate-700 block mb-2">Location on the map</span>
+              <span className="font-medium text-slate-700 block mb-2">Where it applies</span>
               {draft.spatialMode === "mooring" ? (
                 <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-600">
                   Built-in mooring permit — moorings are placed on the harbor map (Manage harbor → moorings).
@@ -911,9 +966,9 @@ export default function AdminPermitTypes() {
                     <FieldError msg={fe.errors.inventoryNodeIds} />
                   </>
                 ) : treesFailed ? (
-                  <p className="text-sm text-red-600">Couldn't load the inventory. Reload the page to try again.</p>
+                  <p className="text-sm text-red-600">Couldn't load the locations. Reload the page to try again.</p>
                 ) : (
-                  <p className="text-sm text-slate-500">Loading the inventory…</p>
+                  <p className="text-sm text-slate-500">Loading the locations…</p>
                 )
               )}
               {draft.spatialMode === "area" && (
@@ -930,8 +985,19 @@ export default function AdminPermitTypes() {
             </div>
 
             <div className="flex gap-2 pt-2 border-t">
-              <Button type="submit">{draft.id ? "Save changes" : "Create permit type"}</Button>
-              <Button type="button" variant="secondary" onClick={() => nav("/admin/permit-types")}>Cancel</Button>
+              <Button type="submit">{draft.id ? "Save changes" : "Create permit"}</Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  // A new permit opened from the list is on the list URL already, so the URL
+                  // does not change: close the form here.
+                  if (!routeSlug) setDraft(null);
+                  nav("/admin/permit-types");
+                }}
+              >
+                Cancel
+              </Button>
             </div>
           </form>
         )}

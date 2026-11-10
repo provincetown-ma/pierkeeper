@@ -71,7 +71,7 @@ export function roomText(n: Pick<InventoryNode, "kind" | "status" | "capacity" |
   }
   if (!n.unlimited) return `${n.openCount} of ${n.totalCount} open`;
   if (n.totalCount === 0) return `No limit · ${permitsWord(n.heldCount)}`;
-  return `${n.openCount} of ${n.totalCount} open, and a place with no limit`;
+  return `${n.openCount} of ${n.totalCount} open, and a location with no limit`;
 }
 
 export type TraitFilter = Record<string, string | number | boolean>;
@@ -216,7 +216,7 @@ export function gpsText(node: InventoryNode, nodes: InventoryNode[]): { text: st
     return { text: fmt(eff.point), note: isAreaGeom(node.geom) ? "area center" : undefined };
   }
   if (node.markerPoint && node.markerPoint.length >= 2) {
-    return { text: fmt([node.markerPoint[0], node.markerPoint[1]]), note: "from the places within" };
+    return { text: fmt([node.markerPoint[0], node.markerPoint[1]]), note: "from the spots within" };
   }
-  return { text: "No location yet" };
+  return { text: "No map point yet" };
 }

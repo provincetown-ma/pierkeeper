@@ -19,7 +19,7 @@ import (
 // With no municipality (the apex), every admin inventory handler answers 404, like the
 // depth-survey, sonar and broadcast reads.
 
-const msgInventoryInUse = "This place has permits or applications, or a permit type sells from it. Retire it instead."
+const msgInventoryInUse = "It has permits or applications, or a permit sells it. Retire it instead."
 
 // msgNoBody answers a request without a JSON body (the generated wrapper normally refuses it first).
 var msgNoBody = ErrorResponse{Message: "Send the details as JSON."}
@@ -384,6 +384,21 @@ func (s *Server) LinkInventoryPermitType(ctx context.Context, req LinkInventoryP
 		return nil, err
 	}
 	return LinkInventoryPermitType200JSONResponse(inventoryTreeToAPI(t)), nil
+}
+
+func (s *Server) UnlinkInventoryPermitType(ctx context.Context, req UnlinkInventoryPermitTypeRequestObject) (UnlinkInventoryPermitTypeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return UnlinkInventoryPermitType404Response{}, nil
+	}
+	t, err := s.inventory.UnlinkPermitType(ctx, tid, inventoryActor(ctx), req.Id, req.PermitTypeId)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return UnlinkInventoryPermitType404Response{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return UnlinkInventoryPermitType200JSONResponse(inventoryTreeToAPI(t)), nil
 }
 
 func (s *Server) DeleteInventoryNode(ctx context.Context, req DeleteInventoryNodeRequestObject) (DeleteInventoryNodeResponseObject, error) {

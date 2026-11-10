@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 import AdminInventory from "./AdminInventory";
+import { PermitLocations } from "../inventory/PermitLocations";
 import AdminInventoryTree from "./AdminInventoryTree";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
@@ -142,14 +143,14 @@ async function openActions(user: ReturnType<typeof renderTree>["user"], name: st
   return screen.getByRole("group", { name: `Actions for ${name}` });
 }
 
-// openAddPlaces clicks the row's visible "+ Add places" button and returns the form.
+// openAddPlaces clicks the row's visible "+ Add spots" button and returns the form.
 async function openAddPlaces(user: ReturnType<typeof renderTree>["user"], name: string) {
-  await user.click(await screen.findByRole("button", { name: `Add places to ${name}` }));
-  return screen.getByRole("form", { name: `Add places to ${name}` });
+  await user.click(await screen.findByRole("button", { name: `Add spots to ${name}` }));
+  return screen.getByRole("form", { name: `Add spots to ${name}` });
 }
 
 describe("AdminInventory (the list)", () => {
-  it("lists the trees with their open counts; New inventory creates one and opens it", async () => {
+  it("lists the trees with their open counts; New location creates one and opens it", async () => {
     let posted: unknown = null;
     server.use(
       http.get("*/api/v1/admin/inventory", () =>
@@ -170,9 +171,9 @@ describe("AdminInventory (the list)", () => {
 
     expect(await screen.findByRole("link", { name: /Town Beach/ })).toHaveAttribute("href", "/admin/inventory/town-beach");
     expect(screen.getByText("3 of 24 open")).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toMatch(/^Inventory/));
+    await waitFor(() => expect(document.title).toMatch(/^Locations/));
 
-    await user.click(screen.getByRole("button", { name: "New inventory" }));
+    await user.click(screen.getByRole("button", { name: "New location" }));
     await user.type(screen.getByLabelText("Name"), "Dinghy dock");
     // The link fills itself from the name.
     expect(screen.getByLabelText("Link")).toHaveValue("dinghy-dock");
@@ -191,12 +192,12 @@ describe("AdminInventory (the list)", () => {
       }),
     );
     const { user } = renderWithProviders(<AdminInventory />, { path: "/admin/inventory", route: "/admin/inventory" });
-    await user.click(await screen.findByRole("button", { name: "New inventory" }));
+    await user.click(await screen.findByRole("button", { name: "New location" }));
     await user.type(screen.getByLabelText("Link"), "beach");
     await user.type(screen.getByLabelText("Name"), "North Beach");
     expect(screen.getByLabelText("Link")).toHaveValue("beach");
     await user.click(screen.getByRole("button", { name: "Create" }));
-    const form = screen.getByRole("form", { name: "New inventory" });
+    const form = screen.getByRole("form", { name: "New location" });
     expect(await within(form).findByText("beach is already used by Town Beach.")).toBeInTheDocument();
     expect(posted).toEqual({ name: "North Beach", slug: "beach" });
   });
@@ -225,7 +226,7 @@ describe("AdminInventoryTree (slug URLs)", () => {
 
   it("says so when no tree has the slug", async () => {
     renderTree("/admin/inventory/nowhere");
-    expect(await screen.findByText(/We could not find this inventory/)).toBeInTheDocument();
+    expect(await screen.findByText(/We could not find this location/)).toBeInTheDocument();
   });
 
   it("saves the root's link, shows the public page, and moves to the new URL; a taken link shows under the field", async () => {
@@ -288,7 +289,7 @@ describe("AdminInventoryTree (the builder)", () => {
     const tree = await screen.findByRole("list", { name: "Inventory tree" });
     expect(within(tree).getByText("Slot 1")).toBeInTheDocument();
     expect(within(tree).getByText("Taken · Jane Doe")).toBeInTheDocument();
-    await waitFor(() => expect(document.title).toMatch(/^Inventory/));
+    await waitFor(() => expect(document.title).toMatch(/^Locations/));
 
     const form = await openAddPlaces(user, "Rack 1");
     const prefix = within(form).getByLabelText("Name prefix");
@@ -302,7 +303,7 @@ describe("AdminInventoryTree (the builder)", () => {
     expect(within(form).getByRole("button", { name: /Give them names too/ })).toHaveAttribute("aria-expanded", "true");
     expect(within(form).getByText("Makes Slot 1 to Slot 12")).toBeInTheDocument();
     const reads = treeReads;
-    await user.click(within(form).getByRole("button", { name: "Add 12 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 12 spots" }));
 
     await waitFor(() => expect(body).toEqual({ parentId: RACK1, rows: [{ prefix: "Slot ", start: 1, count: 12 }] }));
     await waitFor(() => expect(treeReads).toBeGreaterThan(reads));
@@ -403,9 +404,9 @@ describe("AdminInventoryTree (the builder)", () => {
     const menu = await openActions(user, "Rack 1");
     await user.click(within(menu).getByRole("button", { name: /Move to/ }));
     const form = screen.getByRole("form", { name: "Move Rack 1" });
-    const select = within(form).getByLabelText("New parent group");
+    const select = within(form).getByLabelText("New parent location");
     const options = within(select).getAllByRole("option").map((o) => o.textContent);
-    expect(options).toEqual(["Choose a group…", "Town Beach › Rack 2"]);
+    expect(options).toEqual(["Choose a location…", "Town Beach › Rack 2"]);
     await user.selectOptions(select, RACK2);
     await user.click(within(form).getByRole("button", { name: "Move" }));
     await waitFor(() => expect(body).toEqual({ parentId: RACK2 }));
@@ -430,7 +431,7 @@ describe("AdminInventoryTree (the builder)", () => {
     const shape = await screen.findByRole("region", { name: "Map shape" });
     // The point is in drawing with no other click.
     await waitFor(() => expect(editor.startDraw).toHaveBeenCalledWith("inv-point"));
-    expect(within(shape).getByRole("status")).toHaveTextContent("Click the map where this place is.");
+    expect(within(shape).getByRole("status")).toHaveTextContent("Click the map where it is.");
     expect(within(shape).getByRole("button", { name: "Place a point" })).toHaveAttribute("aria-pressed", "true");
     // The click on the map (the drawing controller's onCreate) saves at once, on the flagged node.
     const point = { type: "Point", coordinates: [-70.18, 42.05] };
@@ -480,7 +481,7 @@ describe("AdminInventoryTree (the builder)", () => {
     );
     const { user } = renderTree();
     const menu = await openActions(user, "Rack 1");
-    await user.click(within(menu).getByRole("button", { name: /Spots inherit this location/ }));
+    await user.click(within(menu).getByRole("button", { name: /Spots use this location/ }));
     await waitFor(() => expect(body).toEqual({ sharesLocation: true }));
   });
 
@@ -610,7 +611,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const { user } = renderTree();
     const menu = await openActions(user, "Slot 1");
     await user.click(within(menu).getByRole("button", { name: /Restore/ }));
-    expect(await screen.findByText("Restore Rack 1 first; this place stays retired while its parent is retired.")).toBeInTheDocument();
+    expect(await screen.findByText("Restore Rack 1 first; it stays retired while its parent is retired.")).toBeInTheDocument();
     expect(patched).toBe(false);
   });
 
@@ -641,9 +642,9 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     await user.type(within(form).getByLabelText("Start number"), "-1");
     await user.clear(within(form).getByLabelText("How many"));
     await user.type(within(form).getByLabelText("How many"), "501");
-    await user.click(within(form).getByRole("button", { name: "Add 501 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 501 spots" }));
     expect(within(form).getByText("Start at 0 or more.")).toBeInTheDocument();
-    expect(within(form).getByText("Add between 1 and 500 places at a time.")).toBeInTheDocument();
+    expect(within(form).getByText("Add between 1 and 500 spots at a time.")).toBeInTheDocument();
     expect(posted).toBe(false);
   });
 
@@ -706,7 +707,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     await user.clear(within(row2).getByLabelText("How many"));
     await user.type(within(row2).getByLabelText("How many"), "2");
     await user.selectOptions(within(row2).getByLabelText("Level"), "Ground");
-    await user.click(within(form).getByRole("button", { name: "Add 6 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 6 spots" }));
 
     await waitFor(() =>
       expect(body).toEqual({
@@ -747,7 +748,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     await user.clear(within(row2).getByLabelText("How many"));
     await user.type(within(row2).getByLabelText("How many"), "2");
     expect(within(row2).getByText("Makes 0300 · 0301 — named Low 5 to Low 6")).toBeInTheDocument();
-    await user.click(within(form).getByRole("button", { name: "Add 5 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 5 spots" }));
     await waitFor(() =>
       expect(body).toEqual({
         parentId: RACK1,
@@ -766,11 +767,11 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
     await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
     expect(within(within(form).getByRole("group", { name: "Row 3" })).getByLabelText("Codes from")).toHaveValue("0260");
-    expect(within(form).getByRole("button", { name: "Add 30 places" })).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Add 30 spots" })).toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Remove row 2" }));
     expect(within(form).queryByRole("group", { name: "Row 3" })).not.toBeInTheDocument();
     expect(within(within(form).getByRole("group", { name: "Row 2" })).getByLabelText("Codes from")).toHaveValue("0250");
-    expect(within(form).getByRole("button", { name: "Add 20 places" })).toBeInTheDocument();
+    expect(within(form).getByRole("button", { name: "Add 20 spots" })).toBeInTheDocument();
   });
 
   it("asks for a code start or a name before it sends a row with neither", async () => {
@@ -785,12 +786,12 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const { user } = renderTree();
     const form = await openAddPlaces(user, "Rack 1");
     await user.clear(within(form).getByLabelText("Codes from"));
-    await user.click(within(form).getByRole("button", { name: "Add 10 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 10 spots" }));
     expect(within(form).getByText("Give a code start or a name.")).toBeInTheDocument();
     expect(posted).toBe(false);
   });
 
-  it("shows + Add places on a group, + Add location on the root, an empty group line, and a named ⋯ button", async () => {
+  it("shows + Add spots on a group, + Add location on the root, an empty group line, and a named ⋯ button", async () => {
     let body: unknown = null;
     server.use(
       http.post("*/api/v1/admin/inventory/nodes", async ({ request }) => {
@@ -800,21 +801,21 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     );
     const { user } = renderTree();
     const tree = await screen.findByRole("list", { name: "Inventory tree" });
-    expect(within(tree).getByRole("button", { name: "Add places to Rack 1" })).toHaveTextContent("+ Add places");
-    expect(within(tree).queryByRole("button", { name: "Add places to Town Beach" })).not.toBeInTheDocument();
+    expect(within(tree).getByRole("button", { name: "Add spots to Rack 1" })).toHaveTextContent("+ Add spots");
+    expect(within(tree).queryByRole("button", { name: "Add spots to Town Beach" })).not.toBeInTheDocument();
     const more = within(tree).getByRole("button", { name: "More actions for Rack 1" });
     expect(more).toHaveAttribute("title", "More actions for Rack 1");
     expect(within(tree).getByRole("button", { name: "More actions for Slot 1" })).toBeInTheDocument();
 
     // Rack 2 has nothing under it.
-    const empty = within(tree).getByText(/No places yet/);
-    await user.click(within(empty).getByRole("button", { name: "+ Add places" }));
-    expect(screen.getByRole("form", { name: "Add places to Rack 2" })).toBeInTheDocument();
+    const empty = within(tree).getByText(/No spots yet/);
+    await user.click(within(empty).getByRole("button", { name: "+ Add spots" }));
+    expect(screen.getByRole("form", { name: "Add spots to Rack 2" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
 
     // The ⋯ menu of a group keeps Add group, not Add places.
     const menu = await openActions(user, "Rack 1");
-    expect(within(menu).getByRole("button", { name: /Add group/ })).toBeInTheDocument();
+    expect(within(menu).getByRole("button", { name: /Add location/ })).toBeInTheDocument();
     expect(within(menu).queryByRole("button", { name: /Add places/ })).not.toBeInTheDocument();
     await user.click(within(menu).getByRole("button", { name: "Close" }));
 
@@ -835,7 +836,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const { user } = renderTree();
     const form = await openAddPlaces(user, "Rack 1");
     await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
-    await user.click(within(form).getByRole("button", { name: "Add 20 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 20 spots" }));
     const row2 = within(form).getByRole("group", { name: "Row 2" });
     expect(await within(row2).findByText("Code 0244 is already used by Slot 9.")).toBeInTheDocument();
   });
@@ -885,7 +886,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     await user.click(within(form).getByRole("button", { name: "+ Add a row" }));
     // Row 1 makes 0240–0249, row 2 makes 0250–0259.
     expect(within(within(form).getByRole("group", { name: "Row 2" })).getByLabelText("Codes from")).toHaveValue("0250");
-    await user.click(within(form).getByRole("button", { name: "Add 20 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 20 spots" }));
     const row2 = within(form).getByRole("group", { name: "Row 2" });
     expect(await within(row2).findByText("Code 0252 is already used by Rack 9 › 0252.")).toBeInTheDocument();
     expect(within(within(form).getByRole("group", { name: "Row 1" })).queryByText(/already used/)).not.toBeInTheDocument();
@@ -906,7 +907,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const row2 = within(form).getByRole("group", { name: "Row 2" });
     await user.clear(within(row2).getByLabelText("Codes from"));
     await user.type(within(row2).getByLabelText("Codes from"), "0245");
-    await user.click(within(form).getByRole("button", { name: "Add 20 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 20 spots" }));
     expect(within(row2).getByText("These codes overlap the codes of row 1.")).toBeInTheDocument();
     expect(posted).toBe(false);
   });
@@ -928,13 +929,13 @@ describe("AdminInventoryTree (the quantity of a place)", () => {
     await user.click(await screen.findByRole("button", { name: "Add location to Town Beach" }));
     const form = screen.getByRole("form", { name: "Add a location under Town Beach" });
     // Numbered places is the first choice, and it asks for no quantity.
-    expect(within(form).getByRole("radio", { name: /It has numbered places/ })).toBeChecked();
+    expect(within(form).getByRole("radio", { name: /It has numbered spots/ })).toBeChecked();
     expect(within(form).queryByLabelText("Permits it holds")).not.toBeInTheDocument();
 
     await user.type(within(form).getByLabelText("Location name"), "West beach");
-    await user.click(within(form).getByRole("radio", { name: /It is one shared place/ }));
+    await user.click(within(form).getByRole("radio", { name: /It is one shared location/ }));
     expect(within(form).getByLabelText("Permits it holds")).toHaveValue("unlimited");
-    expect(within(form).getByText("The town can sell any number of permits for this place.")).toBeInTheDocument();
+    expect(within(form).getByText("The town can sell any number of permits for it.")).toBeInTheDocument();
     await user.click(within(form).getByRole("button", { name: "Add" }));
     await waitFor(() => expect(body).toEqual({ parentId: ROOT, kind: "unit", name: "West beach", unlimited: true }));
     expect(await screen.findByText("Location added. It is open for permits.")).toBeInTheDocument();
@@ -952,7 +953,7 @@ describe("AdminInventoryTree (the quantity of a place)", () => {
     await user.click(await screen.findByRole("button", { name: "Add location to Town Beach" }));
     const form = screen.getByRole("form", { name: "Add a location under Town Beach" });
     await user.type(within(form).getByLabelText("Location name"), "Dinghy dock");
-    await user.click(within(form).getByRole("radio", { name: /It is one shared place/ }));
+    await user.click(within(form).getByRole("radio", { name: /It is one shared location/ }));
     await user.selectOptions(within(form).getByLabelText("Permits it holds"), "number");
     await user.click(within(form).getByRole("button", { name: "Add" }));
     expect(await within(form).findByText("Enter a number of 1 or more, or choose No limit.")).toBeInTheDocument();
@@ -972,16 +973,16 @@ describe("AdminInventoryTree (the quantity of a place)", () => {
     );
     const { user } = renderTree();
     let form = await openAddPlaces(user, "Rack 2");
-    expect(within(form).getByLabelText("Each place holds")).toHaveValue("one");
-    await user.click(within(form).getByRole("button", { name: "Add 10 places" }));
+    expect(within(form).getByLabelText("Each spot holds")).toHaveValue("one");
+    await user.click(within(form).getByRole("button", { name: "Add 10 spots" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     expect(bodies[0].rows[0]).not.toHaveProperty("capacity");
     expect(bodies[0].rows[0]).not.toHaveProperty("unlimited");
 
     form = await openAddPlaces(user, "Rack 2");
-    await user.selectOptions(within(form).getByLabelText("Each place holds"), "number");
+    await user.selectOptions(within(form).getByLabelText("Each spot holds"), "number");
     await user.type(within(form).getByLabelText("Number of permits"), "4");
-    await user.click(within(form).getByRole("button", { name: "Add 10 places" }));
+    await user.click(within(form).getByRole("button", { name: "Add 10 spots" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[1].rows[0]).toMatchObject({ count: 10, capacity: 4, unlimited: false });
   });
@@ -1006,12 +1007,12 @@ describe("AdminInventoryTree (the quantity of a place)", () => {
     const list = await screen.findByRole("list", { name: "Inventory tree" });
     expect(within(list).getByText("No limit · 7 permits")).toBeInTheDocument();
     expect(within(list).getByText("9 of 12 open")).toBeInTheDocument();
-    // The root: its limited places, and a place with no limit under it.
-    expect(within(list).getByText("1 of 2 open, and a place with no limit")).toBeInTheDocument();
+    // The root: its limited places, and a location with no limit under it.
+    expect(within(list).getByText("1 of 2 open, and a location with no limit")).toBeInTheDocument();
 
     const details = screen.getByRole("form", { name: "Details" });
-    expect(screen.getByText("Shared place")).toBeInTheDocument();
-    const holds = within(details).getByLabelText("Permits this place holds");
+    expect(screen.getByText("Shared location")).toBeInTheDocument();
+    const holds = within(details).getByLabelText("Permits it holds");
     expect(holds).toHaveValue("unlimited");
     expect(within(details).getByRole("button", { name: /Save/ })).toBeDisabled();
     await user.selectOptions(holds, "number");
@@ -1025,8 +1026,8 @@ describe("AdminInventoryTree (the quantity of a place)", () => {
   it("a place that holds one permit keeps its words: Place, Open or Taken", async () => {
     renderTree(`/admin/inventory/${ROOT}?node=${SLOT1}`);
     const details = await screen.findByRole("form", { name: "Details" });
-    expect(within(details).getByLabelText("Permits this place holds")).toHaveValue("one");
-    expect(screen.getByText("Place")).toBeInTheDocument();
+    expect(within(details).getByLabelText("Permits it holds")).toHaveValue("one");
+    expect(screen.getByText("Spot")).toBeInTheDocument();
     const list = screen.getByRole("list", { name: "Inventory tree" });
     expect(within(list).getByText("Open")).toBeInTheDocument();
     expect(within(list).getByText("Taken · Jane Doe")).toBeInTheDocument();
@@ -1094,7 +1095,7 @@ describe("AdminInventoryTree (Sold by: link or create a permit in the place pane
     );
     const { user } = renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
     const sold = await screen.findByRole("region", { name: "Sold by" });
-    expect(within(sold).getByText("No permit sells this place yet. Link a permit or create one here.")).toBeInTheDocument();
+    expect(within(sold).getByText("No permit sells this yet. Link a permit or create one here.")).toBeInTheDocument();
     await user.click(within(sold).getByRole("button", { name: "Link a permit" }));
     const box = within(sold).getByRole("group", { name: "Link a permit" });
     await user.selectOptions(await within(box).findByLabelText("Permit"), TYPES[1].id);
@@ -1123,7 +1124,7 @@ describe("AdminInventoryTree (Sold by: link or create a permit in the place pane
     const name = within(box).getByLabelText("Permit name");
     expect(name).toHaveValue("Rack 2");
     expect(within(box).queryByText(/Capacity|How many/)).not.toBeInTheDocument();
-    expect(within(box).getByText(/Its quantity comes from the places/)).toBeInTheDocument();
+    expect(within(box).getByText(/Its quantity comes from the locations/)).toBeInTheDocument();
 
     // Nothing filled: each missing value has its message, and nothing is sent.
     await user.clear(name);
@@ -1147,5 +1148,185 @@ describe("AdminInventoryTree (Sold by: link or create a permit in the place pane
     expect(within(sold).queryByRole("group", { name: "Create a permit" })).not.toBeInTheDocument();
     // No form inside a form (convention #19).
     expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+});
+
+describe("PermitLocations (the Locations tab of a permit)", () => {
+  const PERMIT = { id: "00000000-0000-0000-0000-0000000000d2", name: "Beach storage", spatialMode: "none" };
+  const roots = [
+    { id: ROOT, name: "Town Beach", slug: "town-beach", active: true, openCount: 1, totalCount: 2, unlimited: false, heldCount: 1 },
+  ];
+  // mount serves the list of locations and renders the tab. `linked` says if the permit sells Town Beach.
+  function mount(permit = PERMIT, state = { linked: false }, onChanged = () => {}) {
+    server.use(
+      http.get("*/api/v1/admin/inventory", () => HttpResponse.json(roots)),
+      http.get("*/api/v1/admin/inventory/:rootId", () =>
+        HttpResponse.json({ ...makeTree(), linkedTypes: state.linked ? [{ nodeId: ROOT, permitTypeId: PERMIT.id, permitTypeName: PERMIT.name }] : [] }),
+      ),
+    );
+    return renderWithProviders(<PermitLocations permit={permit} brand="#0f172a" onChanged={onChanged} />, { route: "/admin/permit-types/beach-storage?tab=locations" });
+  }
+
+  it("says a permit for an action needs no location, and adds the first one in one click", async () => {
+    const state = { linked: false };
+    const posts: unknown[] = [];
+    let changed = 0;
+    server.use(
+      http.post("*/api/v1/admin/inventory", async ({ request }) => {
+        posts.push(await request.json());
+        return HttpResponse.json({ id: ROOT, name: "Beach storage", slug: "beach-storage", active: true, openCount: 0, totalCount: 0, unlimited: false, heldCount: 0 });
+      }),
+      http.post("*/api/v1/admin/inventory/nodes/:id/permit-types", async ({ request, params }) => {
+        posts.push({ node: params.id, ...((await request.json()) as object) });
+        state.linked = true;
+        return HttpResponse.json(makeTree());
+      }),
+    );
+    const { user } = mount(PERMIT, state, () => changed++);
+    expect(await screen.findByText("This permit has no locations.")).toBeInTheDocument();
+    expect(screen.getByText(/A permit for an action, such as driving on the beach, needs none/)).toBeInTheDocument();
+    // No editor of a location that the permit does not sell.
+    expect(screen.queryByRole("list", { name: "Inventory tree" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add locations" }));
+    // A top-level location named after the permit, then the link.
+    await waitFor(() => expect(posts).toEqual([{ name: "Beach storage" }, { node: ROOT, permitTypeId: PERMIT.id }]));
+    // The full editor is on the tab: the tree with its row actions, and the panel.
+    const section = await screen.findByRole("region", { name: "Town Beach" });
+    expect(within(section).getByRole("list", { name: "Inventory tree" })).toBeInTheDocument();
+    expect(within(section).getByRole("button", { name: "Add location to Town Beach" })).toBeInTheDocument();
+    expect(within(section).getByRole("form", { name: "Details" })).toBeInTheDocument();
+    expect(screen.queryByText("This permit has no locations.")).not.toBeInTheDocument();
+    expect(changed).toBe(1);
+  });
+
+  it("uses a location that exists, and stops selling it after one more question", async () => {
+    const state = { linked: false };
+    const calls: string[] = [];
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/:id/permit-types", ({ params }) => {
+        calls.push(`link ${String(params.id)}`);
+        state.linked = true;
+        return HttpResponse.json(makeTree());
+      }),
+      http.delete("*/api/v1/admin/inventory/nodes/:id/permit-types/:typeId", ({ params }) => {
+        calls.push(`unlink ${String(params.id)} ${String(params.typeId)}`);
+        state.linked = false;
+        return HttpResponse.json(makeTree());
+      }),
+    );
+    const { user } = mount(PERMIT, state);
+    const select = await screen.findByLabelText("Use locations that exist");
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
+    await user.selectOptions(select, ROOT);
+    await user.click(screen.getByRole("button", { name: "Add" }));
+    const section = await screen.findByRole("region", { name: "Town Beach" });
+    expect(calls).toEqual([`link ${ROOT}`]);
+
+    await user.click(within(section).getByRole("button", { name: "Stop selling Town Beach" }));
+    // One more question first; "Keep" changes nothing.
+    expect(within(section).getByText("The permits sold here stand.")).toBeInTheDocument();
+    await user.click(within(section).getByRole("button", { name: "Keep" }));
+    expect(calls).toHaveLength(1);
+    await user.click(within(section).getByRole("button", { name: "Stop selling Town Beach" }));
+    await user.click(within(section).getByRole("button", { name: "Stop selling" }));
+    await waitFor(() => expect(calls).toEqual([`link ${ROOT}`, `unlink ${ROOT} ${PERMIT.id}`]));
+    expect(await screen.findByText("This permit has no locations.")).toBeInTheDocument();
+    expect(screen.getByText("Beach storage no longer sells Town Beach.")).toBeInTheDocument();
+  });
+
+  it("a mooring permit and a permit with a drawn area do not add locations", async () => {
+    const first = mount({ ...PERMIT, spatialMode: "mooring" });
+    expect(await screen.findByText("The mooring permit sells moorings. Place them on the harbor map.")).toBeInTheDocument();
+    first.unmount();
+    mount({ ...PERMIT, spatialMode: "area" });
+    expect(await screen.findByText(/This permit has a drawn area/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add locations" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Use locations that exist")).not.toBeInTheDocument();
+  });
+
+  it("shows the server's reason when a location cannot be added, and says so when the stop fails", async () => {
+    const state = { linked: false };
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/:id/permit-types", () =>
+        HttpResponse.json({ message: "Beach storage has its own area on the map. Change it in the permit settings first.", field: "permitTypeId" }, { status: 400 }),
+      ),
+      http.delete("*/api/v1/admin/inventory/nodes/:id/permit-types/:typeId", () => new HttpResponse(null, { status: 500 })),
+    );
+    const first = mount(PERMIT, state);
+    await first.user.selectOptions(await screen.findByLabelText("Use locations that exist"), ROOT);
+    await first.user.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByText(/has its own area on the map/)).toBeInTheDocument();
+    first.unmount();
+
+    state.linked = true;
+    const { user } = mount(PERMIT, state);
+    const section = await screen.findByRole("region", { name: "Town Beach" });
+    await user.click(within(section).getByRole("button", { name: "Stop selling Town Beach" }));
+    await user.click(within(section).getByRole("button", { name: "Stop selling" }));
+    expect(await screen.findByText("Couldn't stop selling the location.")).toBeInTheDocument();
+  });
+
+  it("names the part a permit sells when it does not sell the whole location, and keeps the editor's selection", async () => {
+    let reads = 0;
+    server.use(
+      http.get("*/api/v1/admin/inventory", () => HttpResponse.json(roots)),
+      http.get("*/api/v1/admin/inventory/:rootId", () => {
+        reads++;
+        return HttpResponse.json({ ...makeTree(), linkedTypes: [{ nodeId: RACK1, permitTypeId: PERMIT.id, permitTypeName: PERMIT.name }] });
+      }),
+      http.post("*/api/v1/admin/inventory/nodes", () => HttpResponse.json(node({ id: SLOT2, parentId: RACK2, kind: "group", name: "Row A" }))),
+      http.delete("*/api/v1/admin/inventory/nodes/:id", () => new HttpResponse(null, { status: 204 })),
+    );
+    const { user } = renderWithProviders(<PermitLocations permit={PERMIT} brand="#0f172a" onChanged={() => {}} />, { route: "/admin/permit-types/beach-storage?tab=locations" });
+    const section = await screen.findByRole("region", { name: "Town Beach" });
+    expect(within(section).getByText("This permit sells only: Rack 1")).toBeInTheDocument();
+
+    // A row click selects the node in this editor: the panel shows it.
+    const list = within(section).getByRole("list", { name: "Inventory tree" });
+    await user.click(within(list).getByText("Rack 2"));
+    expect(within(section).getByRole("heading", { name: "Rack 2" })).toBeInTheDocument();
+
+    // An action in the tree reads the locations again.
+    const before = reads;
+    const menu = await openActions(user, "Rack 2");
+    await user.click(within(menu).getByRole("button", { name: /Add location/ }));
+    const form = screen.getByRole("form", { name: "Add a location under Rack 2" });
+    await user.type(within(form).getByLabelText("Location name"), "Row A");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+
+    // A delete selects the parent and reads again.
+    const afterAdd = reads;
+    const menu2 = await openActions(user, "Rack 2");
+    await user.click(within(menu2).getByRole("button", { name: /Delete/ }));
+    await user.click(await screen.findByRole("button", { name: /^Delete/ }));
+    await waitFor(() => expect(reads).toBeGreaterThan(afterAdd));
+  });
+
+  it("says so when the locations do not load", async () => {
+    server.use(http.get("*/api/v1/admin/inventory", () => new HttpResponse(null, { status: 500 })));
+    renderWithProviders(<PermitLocations permit={PERMIT} brand="#0f172a" onChanged={() => {}} />, { route: "/admin/permit-types/beach-storage" });
+    expect(await screen.findByText("Couldn't load the locations. Reload the page to try again.")).toBeInTheDocument();
+  });
+});
+
+describe("a location inside a location", () => {
+  it("can be one shared location too: the same choice as under the top level", async () => {
+    let body: unknown = null;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(node({ id: SLOT2, parentId: RACK2, kind: "unit", name: "Overflow", status: "open", capacity: 0, unlimited: true }));
+      }),
+    );
+    const { user } = renderTree();
+    const menu = await openActions(user, "Rack 2");
+    await user.click(within(menu).getByRole("button", { name: /Add location/ }));
+    const form = screen.getByRole("form", { name: "Add a location under Rack 2" });
+    await user.type(within(form).getByLabelText("Location name"), "Overflow");
+    await user.click(within(form).getByRole("radio", { name: /It is one shared location/ }));
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(body).toEqual({ parentId: RACK2, kind: "unit", name: "Overflow", unlimited: true }));
   });
 });

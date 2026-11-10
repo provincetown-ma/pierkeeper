@@ -34,7 +34,7 @@ type TraitRow = { label: string; fieldType: ImportFieldType; kind: "column" | "c
 const input = "w-full rounded-sm border border-slate-300 px-2 py-1";
 const SAMPLE = 5;
 const MAX_LINES = 50; // the most lines shown in one problems list
-const PERSONAL = "This column may hold personal details. Only map place information.";
+const PERSONAL = "This column may hold personal details. Only map spot information.";
 
 // readText reads a file as text. jsdom and older browsers may lack File.text().
 function readText(file: File): Promise<string> {
@@ -63,7 +63,7 @@ function Step({ n, title, children }: { n: number; title: string; children: Reac
 // rows, maps the columns, checks the preview and imports. All parsing happens in the browser,
 // and the request carries only the place columns (code, group, traits, GPS).
 export default function AdminInventoryImport() {
-  usePageTitle("Import places");
+  usePageTitle("Import spots");
   const brand = useBrand();
   const flash = useFlash();
 
@@ -203,7 +203,7 @@ export default function AdminInventoryImport() {
     setRowErrors([]);
     await apiCall(() => api.POST("/admin/inventory/import", { body: built.request }), {
       flash,
-      success: "Places imported.",
+      success: "Spots imported.",
       onSuccess: (r) => {
         if (!r) return;
         setResult(r);
@@ -253,9 +253,9 @@ export default function AdminInventoryImport() {
   if (result) {
     const root = resultSlug || result.rootId;
     return (
-      <PageShell title="Import places" backLink={{ to: "/admin/inventory", label: "Inventory" }} maxWidth="max-w-3xl">
+      <PageShell title="Import spots" backLink={{ to: "/admin/inventory", label: "Locations" }} maxWidth="max-w-3xl">
         <section aria-label="Import result" role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 space-y-2 text-sm">
-          <p className="font-medium text-green-900">The places are imported.</p>
+          <p className="font-medium text-green-900">The spots are imported.</p>
           <ul className="list-disc pl-5 text-green-900">
             <li>{result.created} new units</li>
             <li>{result.updated} units updated</li>
@@ -275,9 +275,9 @@ export default function AdminInventoryImport() {
 
   return (
     <PageShell
-      title="Import places"
-      subtitle="Load your places from a spreadsheet. Save it as CSV first. Only the place columns are sent: code, group, traits and GPS. Names, emails and other personal columns stay on your computer."
-      backLink={{ to: "/admin/inventory", label: "Inventory" }}
+      title="Import spots"
+      subtitle="Load your spots from a spreadsheet. Save it as CSV first. Only the spot columns are sent: code, group, traits and GPS. Names, emails and other personal columns stay on your computer."
+      backLink={{ to: "/admin/inventory", label: "Locations" }}
       maxWidth="max-w-3xl"
     >
       <div className="space-y-4">
@@ -351,9 +351,9 @@ export default function AdminInventoryImport() {
           <Step n={3} title="Columns">
             <div className="grid gap-2 sm:grid-cols-2">
               <label className="block">
-                <span className="block text-slate-600 mb-1">Inventory</span>
+                <span className="block text-slate-600 mb-1">Location</span>
                 <select className={input} value={rootId} onChange={(e) => setRootId(e.target.value)}>
-                  <option value="">A new inventory</option>
+                  <option value="">A new location</option>
                   {roots.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
@@ -363,7 +363,7 @@ export default function AdminInventoryImport() {
               </label>
               {!rootId && (
                 <label className="block">
-                  <span className="block text-slate-600 mb-1">Name of the new inventory</span>
+                  <span className="block text-slate-600 mb-1">Name of the new location</span>
                   <input
                     className={input}
                     placeholder="Kayak racks"
@@ -378,7 +378,7 @@ export default function AdminInventoryImport() {
               {!rootId && (
                 <div>
                   <label className="block">
-                    <span className="block text-slate-600 mb-1">Link of the new inventory</span>
+                    <span className="block text-slate-600 mb-1">Link of the new location</span>
                     <input
                       className={slugError ? "w-full rounded-sm border border-red-500 px-2 py-1" : input}
                       placeholder="kayak-racks"
@@ -409,7 +409,7 @@ export default function AdminInventoryImport() {
                     setGroup(v === "none" ? { kind: "none" } : v === "fromCode" ? { kind: "fromCode" } : { kind: "column", col: Number(v) });
                   }}
                 >
-                  <option value="none">No groups (units go straight under the inventory)</option>
+                  <option value="none">No groups (spots go straight under the location)</option>
                   <option value="fromCode">The code without its number ("N. Floating 3" gives "N. Floating")</option>
                   {labels.map((l, i) => (
                     <option key={i} value={i}>
@@ -425,7 +425,7 @@ export default function AdminInventoryImport() {
 
             <div className="space-y-2">
               <div className="font-medium text-slate-700">Traits</div>
-              {traits.length === 0 && <p className="text-xs text-slate-500">No traits. Add one to sort the units, for example a level on a rack.</p>}
+              {traits.length === 0 && <p className="text-xs text-slate-500">No traits. Add one to sort the spots, for example a level on a rack.</p>}
               <ul aria-label="Trait mapping" className="space-y-2">
                 {traits.map((t, i) => (
                   <li key={i} className="grid gap-2 rounded-sm border border-slate-200 p-2 sm:grid-cols-2">
@@ -491,7 +491,7 @@ export default function AdminInventoryImport() {
         {all && (
           <Step n={4} title="Preview">
             {!built || !preview ? (
-              <p className="text-slate-500">Choose an inventory, or name a new one, to see the preview.</p>
+              <p className="text-slate-500">Choose a location, or name a new one, to see the preview.</p>
             ) : (
               <>
                 <p className="text-slate-700">
@@ -515,8 +515,8 @@ export default function AdminInventoryImport() {
                 ))}
                 {built.request.units.length > 0 && (
                   <div>
-                    <div className="font-medium text-slate-700">First units</div>
-                    <ul aria-label="Sample units" className="text-slate-600">
+                    <div className="font-medium text-slate-700">First spots</div>
+                    <ul aria-label="Sample spots" className="text-slate-600">
                       {built.request.units.slice(0, SAMPLE).map((u, i) => (
                         <li key={i}>
                           {[u.code, u.group ?? "(no group)", ...Object.values(u.traits ?? {}).map(String), u.point ? "GPS" : ""].filter(Boolean).join(" · ")}
@@ -578,7 +578,7 @@ function Problems({
 }) {
   const parts: { title: string; lines: string[]; tone: "red" | "amber" }[] = [
     { title: "Duplicate codes in the file", lines: duplicates.map((c) => `Code ${c} is on more than one row.`), tone: "red" },
-    { title: "Possible typos", lines: small.map((g) => `Check the group name: ${g.name} (${g.count} ${g.count === 1 ? "place" : "places"})`), tone: "amber" },
+    { title: "Possible typos", lines: small.map((g) => `Check the group name: ${g.name} (${g.count} ${g.count === 1 ? "spot" : "spots"})`), tone: "amber" },
     { title: "Rows left out", lines: skipped, tone: "amber" },
     { title: "No trait found", lines: unmatched, tone: "amber" },
     { title: "GPS not read", lines: badGps, tone: "amber" },

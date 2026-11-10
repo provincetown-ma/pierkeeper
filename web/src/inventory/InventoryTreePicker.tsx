@@ -118,7 +118,7 @@ export function InventoryTreePicker({
         <ul className="mt-2 space-y-1">
           {missing.map((m) => (
             <li key={m} className="flex items-center gap-2 text-sm text-amber-700">
-              <span>A place that no longer exists</span>
+              <span>A location that no longer exists</span>
               <button
                 type="button"
                 onClick={() => onChange(selected.filter((s) => s !== m))}
@@ -133,8 +133,8 @@ export function InventoryTreePicker({
       {stopped.map(({ node, held }) => (
         <p key={node.id} role="status" className="mt-2 text-xs text-amber-700">
           {held === 1
-            ? `1 place under ${node.name} is held by an active permit. It stays valid; this permit type stops selling the rest.`
-            : `${held} places under ${node.name} are held by active permits. They stay valid; this permit type stops selling the rest.`}
+            ? `1 spot under ${node.name} is held by an active permit. It stays valid; this permit stops selling the rest.`
+            : `${held} spots under ${node.name} are held by active permits. They stay valid; this permit stops selling the rest.`}
         </p>
       ))}
     </div>

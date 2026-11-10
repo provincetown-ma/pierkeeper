@@ -46,7 +46,7 @@ describe("inventory record directory", () => {
     const menu = screen.getByRole("complementary", { name: "Admin pages" });
     expect(await within(menu).findByRole("link", { name: "Town Beach" })).toHaveAttribute("aria-current", "page");
     expect(within(menu).getByRole("link", { name: "Dock" })).not.toHaveAttribute("aria-current");
-    expect(within(menu).getByRole("link", { name: "Manage Inventory" })).not.toHaveAttribute("aria-current");
+    expect(within(menu).getByRole("link", { name: "Permits" })).not.toHaveAttribute("aria-current");
     await user.type(screen.getByRole("searchbox", { name: "Search items" }), "Jane");
     expect(screen.queryByRole("link", { name: "A-01" })).toBeNull();
     expect(screen.getByRole("link", { name: "Jane Smith · K-007" })).toHaveAttribute("href", "/admin/permits/permit1");
@@ -60,13 +60,13 @@ describe("inventory record directory", () => {
   it("shows an empty directory with a link to management", async () => {
     server.use(http.get("*/api/v1/admin/inventory/:rootId", () => HttpResponse.json({ ...tree, root: { ...root, active: false }, nodes: [root] })));
     render(); expect(await screen.findByText("No items in this tree yet.")).toBeInTheDocument();
-    expect(screen.getByText("0 items · Retired inventory")).toBeInTheDocument();
+    expect(screen.getByText("0 items · Retired location")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Manage this inventory" })).toHaveAttribute("href", "/admin/inventory/town-beach");
   });
 
   it("handles unavailable trees without showing another municipality's records", async () => {
     server.use(http.get("*/api/v1/admin/inventory/:rootId", () => new HttpResponse(null, { status: 404 })));
-    render(); expect(await screen.findByText("This inventory tree is not available in this municipality.")).toBeInTheDocument();
+    render(); expect(await screen.findByText("This location is not available in this municipality.")).toBeInTheDocument();
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
 

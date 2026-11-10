@@ -102,4 +102,39 @@ func TestInventoryLinkPermitTypeE2E(t *testing.T) {
 	if r := admin.post("/api/v1/admin/inventory/nodes/00000000-0000-0000-0000-00000000dead/permit-types", obj("permitTypeId", plain)); r.StatusCode != 404 {
 		t.Fatalf("unknown node: %d, want 404", r.StatusCode)
 	}
+
+	// Unlink: the place link goes and the type still sells places through the root. The last
+	// link goes: the type sells no place and has no limit. A link that is not there is 404.
+	readMode := func() (string, string) {
+		t.Helper()
+		var m, c string
+		if err := e.superPool.QueryRow(ctx, `SELECT spatial_mode, capacity_mode FROM permit_types WHERE id = $1`, plain).Scan(&m, &c); err != nil {
+			t.Fatalf("read type: %v", err)
+		}
+		return m, c
+	}
+	decode(t, admin.del("/api/v1/admin/inventory/nodes/"+units[0].String()+"/permit-types/"+plain), &got)
+	if m, _ := readMode(); len(got.LinkedTypes) != 1 || m != "inventory" {
+		t.Fatalf("after the first unlink: %+v, mode %s", got.LinkedTypes, m)
+	}
+	if r := admin.del("/api/v1/admin/inventory/nodes/" + units[0].String() + "/permit-types/" + plain); r.StatusCode != 404 {
+		t.Fatalf("unlink a link that is not there: %d, want 404", r.StatusCode)
+	}
+	// An unknown node or an unknown permit type is 404 too.
+	for _, path := range []string{
+		"/api/v1/admin/inventory/nodes/00000000-0000-0000-0000-00000000dead/permit-types/" + plain,
+		link + "/00000000-0000-0000-0000-00000000dead",
+	} {
+		if r := admin.del(path); r.StatusCode != 404 {
+			t.Fatalf("unlink %s: %d, want 404", path, r.StatusCode)
+		}
+	}
+	decode(t, admin.del(link+"/"+plain), &got)
+	if m, c := readMode(); len(got.LinkedTypes) != 0 || m != "none" || c != "unlimited" {
+		t.Fatalf("after the last unlink: %+v, %s/%s, want none/unlimited", got.LinkedTypes, m, c)
+	}
+	var unlinks int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE tenant_id = $1 AND action = 'inventory.node.unlink'`, e.tenantID).Scan(&unlinks); err != nil || unlinks != 2 {
+		t.Fatalf("unlink audit rows = %d (%v), want 2", unlinks, err)
+	}
 }
