@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HarborMap } from "./HarborMap";
 import { FrameStore, type FrameMapOptions } from "./frameStore";
@@ -7,6 +7,7 @@ import { useRegionTowns } from "./useRegionTowns";
 import type { FrameHarbor } from "./useOneMapLayers";
 import type { Bbox } from "../lib/geoBounds";
 import { contextHref, switchContext, useContextSlug } from "../tenant/context";
+import { preloadTown, townIsCached } from "../tenant/townCache";
 
 // The frame of the ONE map (docs/architecture/maps.md, "One map"). FrameMapProvider sits in
 // tenant/ContextShell.tsx above the router, so a town switch (which mounts the pages again) does
@@ -50,21 +51,23 @@ export function FrameMapProvider({ children }: { children: ReactNode }) {
         {/* The park: the hidden home of the map on a page that does not show it. It keeps the
             size of the window, so the map keeps its size. */}
         <div
-          ref={(el) => store.setPark(el)}
+          ref={store.setPark}
           aria-hidden="true"
           data-testid="map-frame-park"
           style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1 }}
         />
-        {snap.everShown ? createPortal(<MapFrame options={snap.options} attached={snap.attached} towns={towns} onStyleReady={() => store.setMapReady()} />, store.host) : null}
+        {snap.everShown ? createPortal(<MapFrame options={snap.options} town={snap.town} attached={snap.attached} towns={towns} onStyleReady={() => store.setMapReady()} />, store.host) : null}
       </FrameTownsCtx>
     </FrameStoreCtx>
   );
 }
 
 // MapFrame renders the one HarborMap. It lives as long as the provider.
-function MapFrame({ options, attached, towns, onStyleReady }: { options: FrameMapOptions | null; attached: boolean; towns: GeoJSON.FeatureCollection | null; onStyleReady: () => void }) {
+function MapFrame({ options, town, attached, towns, onStyleReady }: { options: FrameMapOptions | null; town: string | null; attached: boolean; towns: GeoJSON.FeatureCollection | null; onStyleReady: () => void }) {
   const slug = useContextSlug();
-  const o = options ?? IDLE;
+  // After a town switch this renders once with the new town and the options of the old page
+  // (the old page clears them when it unmounts). They are not the new town's: use none.
+  const o = options && town === slug ? options : IDLE;
   // The last identity: a hidden map keeps the harbors it has read.
   const identityRef = useRef("anon");
   if (options?.identity) identityRef.current = options.identity;
@@ -85,6 +88,35 @@ function MapFrame({ options, attached, towns, onStyleReady }: { options: FrameMa
   // view never jumps after that, whatever page comes next.
   const createdAtRoot = useRef<boolean | null>(null);
   if (createdAtRoot.current === null) createdAtRoot.current = !!options?.start;
+
+  // How the person came to the current town: by a click on the map (the map does not move), or
+  // another way, such as the list of municipalities or a link (the map shows the town).
+  const clicked = useRef<string | null>(null);
+  const arrival = useRef<{ slug: string | null; byClick: boolean }>({ slug, byClick: false });
+  if (arrival.current.slug !== slug) {
+    arrival.current = { slug, byClick: clicked.current === slug };
+    clicked.current = null;
+  }
+
+  // The gentle click. The town and the viewer in it are read before the address changes
+  // (tenant/townCache.ts), so the new page draws in its first frame and the page does not flash.
+  const switching = useRef(false);
+  const onTownClick = useCallback(({ slug: to, path }: { slug: string; path: string }) => {
+    if (switching.current) return;
+    const go = () => {
+      switching.current = false;
+      clicked.current = to;
+      switchContext(contextHref(to, path));
+    };
+    if (townIsCached(to)) return go();
+    switching.current = true;
+    void preloadTown(to).then(go);
+  }, []);
+
+  const oneMap = useMemo(
+    () => ({ current: slug, harbors, visible: attached && !!options, byClick: arrival.current.byClick }),
+    [slug, harbors, attached, options],
+  );
 
   return (
     <HarborMap
@@ -107,8 +139,8 @@ function MapFrame({ options, attached, towns, onStyleReady }: { options: FrameMa
       onInventoryGroupClick={o.onInventoryGroupClick}
       onInventoryUnitClick={o.onInventoryUnitClick}
       towns={towns}
-      oneMap={{ current: slug, harbors, visible: attached && !!options }}
-      onTownClick={({ slug: to, path }) => switchContext(contextHref(to, path))}
+      oneMap={oneMap}
+      onTownClick={onTownClick}
       onViewChange={(v) => setView({ zoom: v.zoom, bounds: v.bounds })}
     />
   );

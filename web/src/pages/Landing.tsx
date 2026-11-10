@@ -101,7 +101,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
   return (
     <div className="landing" data-explore={explore ? "true" : undefined} data-motion={prefersReducedMotion() ? "reduced" : undefined}>
       {showMap && (
-        <div className="landing-map" data-ready={mapReady ? "true" : undefined} aria-hidden={explore ? undefined : true}>
+        <div className="landing-map" data-ready={mapReady ? "true" : undefined} aria-hidden={explore ? undefined : true} inert={!explore}>
           <div ref={slot} className="landing-map-slot" />
         </div>
       )}

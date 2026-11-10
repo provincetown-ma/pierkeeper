@@ -3,7 +3,8 @@ import type * as maplibregl from "maplibre-gl";
 import { prefersReducedMotion } from "../lib/reducedMotion";
 
 // The slow drift of the map behind the landing page (FrameMapOptions `drift`). The camera moves
-// along the coast of New England, from one waypoint to the next, and back, at a constant speed.
+// along the coast of New England, from one waypoint to the next, and back, at a constant speed
+// over the screen.
 // It never changes the zoom. It stops with prefers-reduced-motion, while the tab is hidden, and
 // when `enabled` turns false (the map stays where it is: `map.stop()` keeps the camera).
 export const DRIFT_COAST: [number, number][] = [
@@ -14,14 +15,18 @@ export const DRIFT_COAST: [number, number][] = [
   [-70.3, 43.6], // Casco Bay
   [-68.9, 44.3], // Penobscot Bay
 ];
-// Degrees per second. The first leg of the coast takes about a minute and a half.
+// Degrees per second at DRIFT_ZOOM. The first leg of the coast takes about a minute and a half.
+// At another zoom the speed changes with the scale of the map, so the map moves over the screen
+// at the same slow pace (a visitor can come back from /explore at any zoom).
 export const DRIFT_SPEED = 0.02;
+export const DRIFT_ZOOM = 6;
 const MIN_MS = 20_000;
-const MAX_MS = 240_000;
+// The camera is at a waypoint when it is this close, in degrees.
+const AT_WAYPOINT = 1e-6;
 
-export function driftDuration(from: { lng: number; lat: number }, to: [number, number]): number {
-  const ms = (Math.hypot(to[0] - from.lng, to[1] - from.lat) / DRIFT_SPEED) * 1000;
-  return Math.min(MAX_MS, Math.max(MIN_MS, ms));
+export function driftDuration(from: { lng: number; lat: number }, to: [number, number], zoom: number = DRIFT_ZOOM): number {
+  const speed = DRIFT_SPEED * 2 ** (DRIFT_ZOOM - zoom);
+  return Math.max(MIN_MS, (Math.hypot(to[0] - from.lng, to[1] - from.lat) / speed) * 1000);
 }
 
 function nearest(c: { lng: number; lat: number }): number {
@@ -45,15 +50,28 @@ export function useMapDrift({ mapRef, ready, enabled }: { mapRef: RefObject<mapl
     let paused = document.hidden;
     let index = nearest(map.getCenter());
     let step = 1;
+    let starting = false; // easeTo is running: it stops the last move, which fires moveend
 
+    // Move to the waypoint `index`. The next waypoint is chosen only when the camera is at this
+    // one, so a moveend that is not the end of a leg (a resize of the window, a move by code)
+    // continues the same leg and skips no waypoint.
     const leg = () => {
-      if (off || paused) return;
+      if (off || paused || starting) return;
+      const c = map.getCenter();
+      const at = DRIFT_COAST[index];
+      if (Math.hypot(at[0] - c.lng, at[1] - c.lat) < AT_WAYPOINT) {
+        if (index + step < 0 || index + step >= DRIFT_COAST.length) step = -step;
+        index += step;
+      }
       const target = DRIFT_COAST[index];
-      map.easeTo({ center: target, duration: driftDuration(map.getCenter(), target), easing: (t: number) => t, essential: false });
-      if (index + step < 0 || index + step >= DRIFT_COAST.length) step = -step;
-      index += step;
+      starting = true;
+      try {
+        map.easeTo({ center: target, duration: driftDuration(c, target, map.getZoom()), easing: (t: number) => t, essential: false });
+      } finally {
+        starting = false;
+      }
     };
-    // A leg ended (a stop also fires moveend: `paused` and `off` say to ignore it).
+    // A move ended (a stop also fires moveend: `paused` and `off` say to ignore it).
     const onEnd = () => leg();
     const onVisibility = () => {
       paused = document.hidden;

@@ -90,7 +90,7 @@ describe("Region (the map of the towns at the root)", () => {
     const map = mapMock.last();
     map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
-    expect(assign).toHaveBeenCalledWith("/provincetown/");
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/"));
   });
 
   it("says so inline when the towns cannot be loaded", async () => {

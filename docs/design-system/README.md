@@ -127,15 +127,18 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
 
 - Product screenshots (`Imagery` group) show the real pages with fictional data. The map screenshot shows Gloucester's inner harbor on an OpenStreetMap basemap: keep the OSM attribution when you show it.
 - Every map shows its basemap attribution.
-- Every map has a labeled native **Base map** selector in the upper right, including embedded and locator maps.
+- Every map has a **Base map** control in the upper right, including embedded and locator maps.
+  It is one icon button (a folded map, 18 px, slate-700) in a standard map control group, the
+  same size as a zoom button, on every screen size. A click opens a menu to the left of the
+  button, so the controls under it do not move. The menu is a solid white card like the
+  **Map layers** panel: 12 px corners and the same shadow, 12 px text, one row for each base map
+  (28 px high, 8 px corners, slate-100 on hover). The chosen row is slate-900, weight 600, with a
+  check mark in the brand color. A choice, Escape, a second click or a click outside closes the
+  menu. The arrow keys move in the menu.
   Choices are Streets (OpenStreetMap), Satellite (Esri), MassGIS 2025, MassGIS 2023 and US NAIP.
-  The selector is a card that matches the **Map layers** panel under it: solid white, 12 px corners,
-  the same shadow, and the same small uppercase slate-400 heading ("BASE MAP"). The select inside is a
-  light field (slate-50, a 1 px slate-200 border, 8 px corners, a slate chevron). It supports keyboard
-  input. The browser saves the choice for the next map. Both cards are 216 px wide.
-  On a phone (under 768 px) the Base map card folds into an icon button, like the Map layers panel,
-  and a choice folds it again. The map's control corner sits at z-index 11, just above the side box
-  and the legends (z-10), so an open card is never behind the side box. On a phone the side box
+  The browser saves the choice for the next map.
+  The map's control corner sits at z-index 11, just above the side box
+  and the legends (z-10), so an open menu or panel is never behind the side box. On a phone the side box
   leaves 4.5 rem on the right for the control column.
   Switching bases preserves the view, harbor overlays and drawing state. Streets remains underneath imagery outside its coverage.
 - The depth legend's scale shows only the three band ticks (1, 5 and 25 ft). The deepest surveyed

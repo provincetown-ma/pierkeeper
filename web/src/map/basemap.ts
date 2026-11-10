@@ -29,9 +29,12 @@ export const osmStyle: StyleSpecification = {
 const MASSGIS_TILES = "https://tiles.arcgis.com/tiles/hGdibHYSPO59RG1h/arcgis/rest/services";
 const MASSGIS_CREDIT = 'Imagery: <a href="https://www.mass.gov/orgs/massgis-bureau-of-geographic-information" target="_blank" rel="noopener">MassGIS (Bureau of Geographic Information), Commonwealth of Massachusetts EOTSS</a>';
 const BASEMAP_PREF = "harbor-basemap";
-// A folded map: the icon of the base map button on a phone.
+// A folded map: the icon of the base map button.
 const BASEMAP_ICON =
-  '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>';
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>';
+// The mark of the chosen base map in the menu.
+const CHECK_ICON =
+  '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="5 12 10 17 19 7"/></svg>';
 
 // Keep OSM underneath the imagery for locations outside its coverage and for wide views.
 // Source zoom limits let MapLibre enlarge existing tiles when the user zooms in further.
@@ -76,24 +79,42 @@ export function addBaseMapSelector(map: Map) {
     map.addLayer({ id, type: "raster", source: id, layout: { visibility: "none" } });
   }
 
+  // The control is one icon button, the size of a zoom button. A click opens a small menu to the
+  // left of it, so the controls under it do not move. A choice, Escape or a click outside closes it.
   const root = document.createElement("div");
-  root.className = "maplibregl-ctrl";
-  const wrap = document.createElement("div");
-  wrap.className = "map-basemap-control";
-  const label = document.createElement("label");
-  const caption = document.createElement("span");
-  caption.textContent = "Base map";
-  const select = document.createElement("select");
-  select.setAttribute("aria-label", "Base map");
-  for (const { id, label: text } of [{ id: "osm", label: "Streets · OpenStreetMap" }, ...imagery]) {
-    const option = document.createElement("option");
-    option.value = id;
-    option.textContent = text;
-    select.appendChild(option);
-  }
+  root.className = "maplibregl-ctrl map-basemap";
+  const group = document.createElement("div");
+  group.className = "maplibregl-ctrl-group";
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "map-basemap-toggle";
+  toggle.title = "Base map";
+  toggle.setAttribute("aria-label", "Choose a base map");
+  toggle.setAttribute("aria-haspopup", "menu");
+  toggle.innerHTML = BASEMAP_ICON;
+  group.appendChild(toggle);
+
+  const menu = document.createElement("div");
+  menu.className = "map-basemap-menu";
+  menu.setAttribute("role", "menu");
+  menu.setAttribute("aria-label", "Base map");
+  const items = [{ id: "osm", label: "Streets · OpenStreetMap" }, ...imagery].map(({ id, label }) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.setAttribute("role", "menuitemradio");
+    item.dataset.basemap = id;
+    const text = document.createElement("span");
+    text.textContent = label;
+    const check = document.createElement("span");
+    check.className = "map-basemap-check";
+    check.innerHTML = CHECK_ICON;
+    item.append(text, check);
+    menu.appendChild(item);
+    return item;
+  });
 
   function choose(id: string) {
-    select.value = id;
+    for (const item of items) item.setAttribute("aria-checked", String(item.dataset.basemap === id));
     for (const layer of imagery) {
       map.setLayoutProperty(layer.id, "visibility", layer.id === id ? "visible" : "none");
     }
@@ -101,37 +122,53 @@ export function addBaseMapSelector(map: Map) {
   let saved: string | null = null;
   try { saved = localStorage.getItem(BASEMAP_PREF); } catch { /* Storage can be disabled. */ }
   choose(imagery.some(({ id }) => id === saved) ? saved! : "osm");
-  // On a phone the card folds into an icon button, like the Map layers panel: open, the card
-  // covered the map. A choice folds it again.
-  const folds = typeof window !== "undefined" && window.innerWidth < 768;
-  const toggleGroup = document.createElement("div");
-  toggleGroup.className = "maplibregl-ctrl-group";
-  const toggle = document.createElement("button");
-  toggle.type = "button";
-  toggle.className = "map-basemap-toggle";
-  toggle.title = "Base map";
-  toggle.setAttribute("aria-label", "Choose a base map");
-  toggle.innerHTML = BASEMAP_ICON;
-  toggleGroup.appendChild(toggle);
+
+  let isOpen = false;
   const setOpen = (open: boolean) => {
-    wrap.style.display = open ? "" : "none";
-    toggleGroup.style.display = open ? "none" : "";
+    isOpen = open;
+    menu.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
   };
+  setOpen(false);
   toggle.onclick = () => {
-    setOpen(true);
-    select.focus();
+    setOpen(!isOpen);
+    if (isOpen) (items.find((i) => i.getAttribute("aria-checked") === "true") ?? items[0]).focus();
   };
-  if (folds) setOpen(false);
-  else toggleGroup.style.display = "none";
-
-  select.onchange = () => {
-    choose(select.value);
-    try { localStorage.setItem(BASEMAP_PREF, select.value); } catch { /* The choice still works without storage. */ }
-    if (folds) setOpen(false);
+  for (const item of items) {
+    item.onclick = () => {
+      const id = item.dataset.basemap!;
+      choose(id);
+      try { localStorage.setItem(BASEMAP_PREF, id); } catch { /* The choice still works without storage. */ }
+      setOpen(false);
+      toggle.focus();
+    };
+  }
+  // The keyboard: the arrows move in the menu, Escape closes it.
+  menu.onkeydown = (ev) => {
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (ev.key === "Escape") {
+      setOpen(false);
+      toggle.focus();
+    } else if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+      ev.preventDefault();
+      items[(at + (ev.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus();
+    }
   };
-  label.append(caption, select);
-  wrap.appendChild(label);
-  root.append(toggleGroup, wrap);
-  map.addControl({ onAdd: () => root, onRemove: () => root.remove() }, "top-right");
+  const onOutside = (ev: Event) => {
+    if (isOpen && !root.contains(ev.target as Node)) setOpen(false);
+  };
+  root.append(group, menu);
+  map.addControl(
+    {
+      onAdd: () => {
+        document.addEventListener("pointerdown", onOutside);
+        return root;
+      },
+      onRemove: () => {
+        document.removeEventListener("pointerdown", onOutside);
+        root.remove();
+      },
+    },
+    "top-right",
+  );
 }

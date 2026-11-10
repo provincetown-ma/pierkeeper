@@ -128,7 +128,7 @@ describe("the one map across a town switch", () => {
     // One map, never rebuilt; no layer left, none added again; the camera did not move.
     expect(mapMock.maps).toHaveLength(1);
     expect(map.removed).toBe(false);
-    expect(map.removedLayers).toEqual([]);
+    expect(map.removedLayers.filter((id) => !/raster/.test(id))).toEqual([]);
     expect(map.addedLayers.filter((id) => !/raster/.test(id) && !added.includes(id))).toEqual([]);
     expect(map.getLayer("t:provincetown:moorings-pt")).toBeTruthy();
     expect(map.getLayer("t:truro:moorings-pt")).toBeTruthy();
@@ -136,6 +136,23 @@ describe("the one map across a town switch", () => {
     expect(map.getCenter()).toEqual(view.center);
     expect(map.getZoom()).toBe(view.zoom);
     expect(window.location.pathname).toBe("/truro/");
+  });
+
+  it("never draws the old town's data as the new town after a switch", async () => {
+    const map = await inProvincetown();
+    // Every data set that Truro's mooring source gets from now on.
+    const src = map.getSource("t:truro:moorings") as unknown as { data: unknown; setData: (d: unknown) => void };
+    const sets: unknown[] = [];
+    const real = src.setData;
+    src.setData = (d: unknown) => {
+      sets.push(d);
+      real(d);
+    };
+    act(() => switchContext("/truro/"));
+    await waitFor(() => expect(map.paintSets.some((x) => x.id === "t:truro:moorings-pt" && x.value === 1)).toBe(true));
+    const ids = sets.flatMap((d) => (d as GeoJSON.FeatureCollection).features.map((f) => f.properties?.id));
+    expect(ids).not.toContain("p-1");
+    expect((src.data as GeoJSON.FeatureCollection).features[0].properties?.id).toBe("t-1");
   });
 
   it("never removes either town while the new town's page loads", async () => {

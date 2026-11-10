@@ -44,8 +44,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   requires it.
 - **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
   **`useBaseMap`** — the ONLY `new maplibregl.Map`; it creates the map once (the first time its
-  start view is known), adds the navigation control (interactive maps only), the base map selector
-  and the attribution, and removes the map on unmount; only `HarborMap` uses it. `ready` turns
+  start view is known), adds the navigation control (interactive maps only), the base map control
+  (`map/basemap.ts`: one icon button that opens a menu of the base maps) and the attribution, and removes the map on unmount; only `HarborMap` uses it. `ready` turns
   true on `style.load`, NOT `load`: `load` waits for every first basemap tile, and one stalled
   tile (OpenStreetMap throttling) kept the harbor from ever drawing. It also calls `map.resize()`
   then: MapLibre skips its first resize check, so a container with no size at creation (the
@@ -75,7 +75,8 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `sonar-raster`), so a misspelled name does not compile. Prefix `""` (`OWN_PREFIX`) is the
   harbor of an editor map, and its ids are the plain names. Prefix `t:<slug>:` is one town on the
   one map. A town that is not the current town has vector layers only (no rasters) and ignores the
-  saved layer choices; `renderHarborLayers(…, { prefix, current: true })` gives the current town
+  saved layer choices. When a town stops being current, `demoteHarbor` removes its rasters, shows
+  every layer that its layer panel hid and clears its inventory filters; `renderHarborLayers(…, { prefix, current: true })` gives the current town
   its rasters and its saved choices. `removeHarborLayers` removes the layers, then the sources, of
   one prefix. `setHarborStrength(map, prefix, s)` sets the opacity of every layer of one harbor
   with `setPaintProperty`: one table (`OPACITY`) holds each layer's opacity at full strength, and
@@ -598,7 +599,12 @@ turns features on with props and never adds a source, a layer, a marker or a con
     (`FrameMapOptions` in `map/frameStore.ts`: the current town's `data`, `brand`, `focus`,
     `openMooring`, `admin`, `onPick`, `pin`, the inventory clicks; and at the root `start`, `fit`
     and `layers: "none"`) and returns a ref for an empty slot. The page renders the slot where the
-    map goes, with its panels after it, so the panels sit over the map as before.
+    map goes, with its panels after it, so the panels sit over the map as before. The options go
+    to the store after every render of the page, with the town of the page. The store tells the
+    frame only when an option changed (`sameOptions`; the callbacks have a stable identity), so a
+    key in a form does not render the map again. After a town switch the frame renders once
+    with the new town and the options of the old page: it uses none of them (`town === slug` in
+    `MapFrame`), so the old town's data is never drawn as the new town.
   - **Shown and hidden.** `FrameStore` owns one host `<div>` and moves it: into the slot of the
     page that shows the map, else into the park, a hidden box (`visibility: hidden`, the size of
     the window, `data-testid="map-frame-park"`). On every other page the map stays mounted, parked
@@ -610,6 +616,16 @@ turns features on with props and never adds a source, a layer, a marker or a con
     `?lng=…&lat=…` followed inside the app (the focus the map was made with is the baseline). The
     root map's `fit` (the active towns) applies once and only when the root page made the map
     (`createdAtRoot` in `MapFrame`); it never applies after the person moved the map.
+    One more case moves the map, once for each arrival: a town that the person opened without a
+    click on the map (the list of municipalities, a link, Back) is shown at its start view when
+    its boundary is out of view or the zoom is under 11 (`oneMap.byClick` is false). A click on
+    the map never moves it.
+  - **A town switch does not flash.** The router, `TenantThemeProvider` and `AuthProvider` mount
+    again on a switch. `tenant/townCache.ts` keeps the last `GET /tenant` and `GET /auth/me`
+    of each town for the page session. Both providers start from these copies and then read
+    again, so the first frame has the page. Before a click on the map changes the address,
+    `MapFrame` reads both (`preloadTown`, at most 2 seconds). Another identity (sign-in,
+    sign-out) drops every copy of the viewer. The server still decides every permission.
   - **Each town has an owner and a prefix.** Every linked town draws with `t:<slug>:`
     (`useOneMapLayers`), the current town (the URL's town) too. The own town is not unprefixed
     here: a town switch would then have to remove and add its layers. The current town draws at
@@ -648,9 +664,12 @@ turns features on with props and never adds a source, a layer, a marker or a con
     `interactive: true` and `drift: false`. The frame passes them to `HarborMap` as `locked` and
     `drift`. `locked` turns off every input handler (`map/mapInput.ts`), the click order, the map
     controls (CSS on `data-map-locked`) and the pointer events of the map region, so the page
-    scrolls over it; the attribution stays. `drift` is `map/useMapDrift.ts`: a linear `easeTo`
-    from waypoint to waypoint along the coast (`DRIFT_COAST`) at 0.02 degrees a second, and back.
-    It never changes the zoom. It does not run with `prefers-reduced-motion`, stops with
+    scrolls over it; the attribution stays. Landing also sets `inert` on the map box, so the
+    keyboard does not stop on the map. `drift` is `map/useMapDrift.ts`: a linear `easeTo`
+    from waypoint to waypoint along the coast (`DRIFT_COAST`), and back. The speed is 0.02 degrees
+    a second at zoom 6 and changes with the scale of the map, so the pace over the screen is the
+    same at the zoom the visitor left at `/explore`. A `moveend` that is not the end of a leg (a
+    resize) continues the same leg. It never changes the zoom. It does not run with `prefers-reduced-motion`, stops with
     `map.stop()` while the tab is hidden (and when `drift` turns off, so the map stays where it
     is), and resumes from the nearest waypoint. The map is not made at the first render:
     Landing shows the slot after `requestIdleCallback` (a 200 ms timer without it), or at once at

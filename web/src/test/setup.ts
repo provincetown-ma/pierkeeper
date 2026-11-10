@@ -4,6 +4,7 @@ import { server } from "./server";
 import { testState } from "./testState";
 import { restoreLocation } from "./stubLocation";
 import { syncContextFromLocation } from "../tenant/context";
+import { resetTownCache } from "../tenant/townCache";
 
 // ── findBy* budget ─────────────────────────────────────────────────────────
 // Testing Library waits 1000ms by default. These are integration tests: each one mounts a
@@ -100,6 +101,7 @@ afterEach(() => {
   testState.running = false;
   server.resetHandlers();
   cleanup();
+  resetTownCache();
   // After the unmount, so a page never sees the real location while a stub is expected.
   restoreLocation();
   if (window.location.pathname !== START_PATH) window.history.replaceState(null, "", START_PATH);

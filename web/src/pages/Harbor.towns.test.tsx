@@ -11,6 +11,7 @@ import { mapMock } from "../test/maplibreMock";
 import { renderWithProviders, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { stubLocation } from "../test/stubLocation";
+import { townIsCached } from "../tenant/townCache";
 import { switchContext } from "../tenant/context";
 import { resetRegionCache } from "../map/useRegionTowns";
 import { OTHER_TOWN_FADE } from "../map/featureStyles";
@@ -48,6 +49,8 @@ beforeEach(() => {
     http.get("*/api/v1/map", () => HttpResponse.json(harborOf("p-1"))),
     http.get("*/truro/api/v1/map", () => HttpResponse.json(harborOf("t-1"))),
     http.get("*/truro/api/v1/inventory/available", () => HttpResponse.json([])),
+    http.get("*/truro/api/v1/tenant", () => HttpResponse.json({ id: "t-truro", slug: "truro", name: "Truro", theme: { primaryColor: "#b91c1c" } })),
+    http.get("*/truro/api/v1/auth/me", () => new HttpResponse(null, { status: 401 })),
     http.get("*/provincetown/api/v1/map", () => HttpResponse.json(harborOf("p-1"))),
   );
 });
@@ -83,8 +86,14 @@ describe("a town's home map shows the other towns", () => {
     const center = map.getCenter();
     const zoom = map.getZoom();
     clickAt([{ layer: { id: "t:truro:moorings-pt" }, properties: { id: "t-1" } }]);
-    expect(switchContext).toHaveBeenCalledTimes(1);
+    // The frame first reads Truro and the viewer in it, then changes the address.
+    expect(switchContext).not.toHaveBeenCalled();
+    await waitFor(() => expect(switchContext).toHaveBeenCalledTimes(1));
     expect(switchContext).toHaveBeenCalledWith("/truro/");
+    expect(townIsCached("truro")).toBe(true);
+    // The next click on Truro needs no read.
+    clickAt([{ layer: { id: "t:truro:moorings-pt" }, properties: { id: "t-1" } }]);
+    expect(switchContext).toHaveBeenCalledTimes(2);
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     // No card, and the camera stays.
@@ -101,14 +110,18 @@ describe("a town's home map shows the other towns", () => {
     on("provincetown");
     expect(switchContext).not.toHaveBeenCalled();
     on("truro");
-    expect(switchContext).toHaveBeenCalledWith("/truro/");
+    await waitFor(() => expect(switchContext).toHaveBeenCalledWith("/truro/"));
   });
 
   it("opens Truro on a click on its inventory dot or water, with no card", async () => {
     mount();
     await drawn();
     clickAt([{ layer: { id: "t:truro:inventory-groups-pt" }, properties: { id: "g1", treeSlug: "racks" } }]);
+    // A second click while the first one reads the town does nothing.
+    clickAt([{ layer: { id: "t:truro:inventory-groups-pt" }, properties: { id: "g1", treeSlug: "racks" } }]);
+    await waitFor(() => expect(switchContext).toHaveBeenCalledTimes(1));
     clickAt([{ layer: { id: "t:truro:approved-fill" }, properties: {} }]);
+    await waitFor(() => expect(switchContext).toHaveBeenCalledTimes(2));
     expect(vi.mocked(switchContext).mock.calls).toEqual([["/truro/"], ["/truro/"]]);
     expect(mapMock.popups).toHaveLength(0);
   });

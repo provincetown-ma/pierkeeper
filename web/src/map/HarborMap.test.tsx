@@ -35,8 +35,16 @@ function withSurvey(extra?: Partial<MapData["settings"]>): MapData {
 }
 const noSurvey: MapData = { settings: baseSettings, restrictedAreas: emptyFC, moorings: emptyFC, mooringFields: emptyFC };
 
-const baseMapSelect = () => within(controlEls().find((el) => el.querySelector('select[aria-label="Base map"]'))!)
-  .getByRole("combobox", { name: "Base map" });
+// The base map control: one icon button and its menu (map/basemap.ts).
+const baseMapControl = () => controlEls().find((el) => el.querySelector('[role="menu"][aria-label="Base map"]'))!;
+const baseMapButton = () => within(baseMapControl()).getByRole("button", { name: "Choose a base map" });
+const baseMapMenu = () => baseMapControl().querySelector<HTMLElement>('[role="menu"]')!;
+const baseMapItems = () => [...baseMapMenu().querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+const chosenBaseMap = () => baseMapItems().find((i) => i.getAttribute("aria-checked") === "true")?.dataset.basemap;
+const chooseBaseMap = (id: string) => {
+  fireEvent.click(baseMapButton());
+  fireEvent.click(baseMapItems().find((i) => i.dataset.basemap === id)!);
+};
 
 // The layer panel saves each choice per browser; start every test from nothing saved.
 beforeEach(() => {
@@ -54,13 +62,13 @@ describe("HarborMap base maps", () => {
   it("offers all five base maps on full, panel, thumb and location-only maps", () => {
     for (const size of ["full", "panel", "thumb"] as const) {
       const { unmount } = render(<HarborMap size={size} data={noSurvey} brand="#0f172a" />);
-      expect(within(baseMapSelect()).getAllByRole("option").map((option) => option.textContent)).toEqual([
+      expect(baseMapItems().map((item) => item.textContent)).toEqual([
         "Streets · OpenStreetMap", "Satellite · Esri", "MassGIS 2025", "MassGIS 2023", "US NAIP",
       ]);
       unmount();
     }
     render(<HarborMap size="panel" layers="none" brand="#0f172a" start={{ center: [-70, 42], zoom: 10 }} />);
-    expect(within(baseMapSelect()).getByRole("option", { name: "US NAIP" })).toBeTruthy();
+    expect(baseMapItems().map((item) => item.textContent)).toContain("US NAIP");
   });
 
   it("loads the depth tiles from the town's API", () => {
@@ -78,7 +86,7 @@ describe("HarborMap base maps", () => {
     const moorings = map.getLayer(layerId("", "moorings-pt"));
     const depth = map.getLayer(layerId("", "depth-raster"));
     for (const selected of ["massgis-2025", "massgis-2023", "us-naip", "satellite", "osm"]) {
-      fireEvent.change(baseMapSelect(), { target: { value: selected } });
+      chooseBaseMap(selected);
       for (const id of ["massgis-2025", "massgis-2023", "us-naip", "satellite"]) {
         expect(map.layout.get(id)?.visibility).toBe(selected === id ? "visible" : "none");
       }
@@ -95,38 +103,50 @@ describe("HarborMap base maps", () => {
 
   it("restores the selected base map when another map mounts", () => {
     const { unmount } = render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
-    fireEvent.change(baseMapSelect(), { target: { value: "massgis-2025" } });
+    chooseBaseMap("massgis-2025");
     unmount();
     render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
-    expect(baseMapSelect()).toHaveValue("massgis-2025");
+    expect(chosenBaseMap()).toBe("massgis-2025");
     expect(mapMock.last().layout.get("massgis-2025")?.visibility).toBe("visible");
   });
 
-  it("folds the base map card into a button on a phone, and folds it again after a choice", () => {
-    const width = window.innerWidth;
-    window.innerWidth = 390;
-    try {
-      render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
-      const control = controlEls().find((el) => el.querySelector('select[aria-label="Base map"]'))!;
-      const card = control.querySelector<HTMLElement>(".map-basemap-control")!;
-      const open = within(control).getByRole("button", { name: "Choose a base map" });
-      expect(card.style.display).toBe("none");
-      fireEvent.click(open);
-      expect(card.style.display).toBe("");
-      expect(open).toHaveAttribute("aria-expanded", "true");
-      fireEvent.change(baseMapSelect(), { target: { value: "satellite" } });
-      expect(mapMock.last().layout.get("satellite")?.visibility).toBe("visible");
-      expect(card.style.display).toBe("none");
-      expect(open).toHaveAttribute("aria-expanded", "false");
-    } finally {
-      window.innerWidth = width;
-    }
+  it("shows the base maps as one icon button with a menu, on every screen size", () => {
+    render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
+    const open = baseMapButton();
+    // Folded: only the button shows, and there is no card and no select.
+    expect(baseMapMenu().hidden).toBe(true);
+    expect(open).toHaveAttribute("aria-expanded", "false");
+    expect(baseMapControl().querySelector("select")).toBeNull();
+    fireEvent.click(open);
+    expect(baseMapMenu().hidden).toBe(false);
+    expect(open).toHaveAttribute("aria-expanded", "true");
+    expect(chosenBaseMap()).toBe("osm");
+    // A choice changes the base map and closes the menu.
+    fireEvent.click(baseMapItems().find((i) => i.dataset.basemap === "satellite")!);
+    expect(mapMock.last().layout.get("satellite")?.visibility).toBe("visible");
+    expect(chosenBaseMap()).toBe("satellite");
+    expect(baseMapMenu().hidden).toBe(true);
+    expect(open).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("closes the base map menu with Escape, a second click and a click outside", () => {
+    render(<HarborMap size="full" data={noSurvey} brand="#0f172a" />);
+    fireEvent.click(baseMapButton());
+    fireEvent.keyDown(baseMapMenu(), { key: "Escape" });
+    expect(baseMapMenu().hidden).toBe(true);
+    fireEvent.click(baseMapButton());
+    fireEvent.click(baseMapButton());
+    expect(baseMapMenu().hidden).toBe(true);
+    fireEvent.click(baseMapButton());
+    fireEvent.pointerDown(document.body);
+    expect(baseMapMenu().hidden).toBe(true);
+    expect(mapMock.last().layout.get("satellite")?.visibility).toBe("none");
   });
 
   it("uses Streets when the saved base map is unknown", () => {
     localStorage.setItem("harbor-basemap", "retired-provider");
     render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
-    expect(baseMapSelect()).toHaveValue("osm");
+    expect(chosenBaseMap()).toBe("osm");
   });
 
   it("can select imagery when browser storage is unavailable", () => {
@@ -134,8 +154,8 @@ describe("HarborMap base maps", () => {
     const write = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("Storage disabled"); });
     try {
       render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
-      fireEvent.change(baseMapSelect(), { target: { value: "us-naip" } });
-      expect(baseMapSelect()).toHaveValue("us-naip");
+      chooseBaseMap("us-naip");
+      expect(chosenBaseMap()).toBe("us-naip");
       expect(mapMock.last().layout.get("us-naip")?.visibility).toBe("visible");
     } finally {
       read.mockRestore();
@@ -145,6 +165,16 @@ describe("HarborMap base maps", () => {
 });
 
 describe("HarborMap depth legend + layer panel (full)", () => {
+  it("keeps the layer panel and its state while the data is read again", () => {
+    const { rerender } = render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    const panel = layerPanel();
+    expect(panel).toBeTruthy();
+    rerender(<HarborMap size="full" data={null} brand="#0f172a" />);
+    expect(layerPanel()).toBe(panel);
+    rerender(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    expect(layerPanel()).toBe(panel);
+  });
+
   it("renders the depth legend (band ticks + intertidal swatch) when a survey exists and Depth is on", async () => {
     render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
     // The legend is identified by its intertidal swatch label (the "Depth at low tide" phrase is
@@ -470,7 +500,7 @@ describe("HarborMap oneMap (the towns on the one map)", () => {
     expect(paint(mapMock.last(), "t:ptown:moorings-pt")["circle-opacity"]).toBeUndefined();
   });
 
-  it("changes the current town with setPaintProperty: no layer is removed or added", () => {
+  it("changes the current town with setPaintProperty: no vector layer is removed or added", () => {
     const ptown = { slug: "ptown", brand: "#0369a1", data: glou };
     const both = [...harbors, ptown];
     const { rerender } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} oneMap={one("ptown", both)} />);
@@ -486,7 +516,85 @@ describe("HarborMap oneMap (the towns on the one map)", () => {
     expect(last("t:ptown:approved-fill", "fill-opacity")).toBeCloseTo(0.18 * OTHER_TOWN_FADE);
     // No vector layer is added again or removed. The new current town gets its rasters.
     expect(map.addedLayers.filter((id) => !/raster/.test(id))).toEqual(added.filter((id) => !/raster/.test(id)));
-    expect(map.removedLayers).toEqual([]);
+    // The town that was current loses its rasters: no switch and no legend act on them now.
+    expect(map.removedLayers).toEqual(["t:ptown:depth-raster", "t:ptown:sonar-raster"]);
+    expect(map.getSource("t:ptown:depth-tiles")).toBeUndefined();
+    expect(map.getLayer("t:glou:depth-raster")).toBeTruthy();
+  });
+
+  it("reads the current town at the time of the pointer move, after a town switch", () => {
+    const linked: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [{ type: "Feature", geometry: { type: "Point", coordinates: [0, 0] }, properties: { slug: "glou" } }] };
+    const ptown = { slug: "ptown", brand: "#0369a1", data: glou };
+    const both = [...harbors, ptown];
+    // The map is made at the root: the pointer handler is made then, with no current town.
+    const { rerender } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={linked} onTownClick={() => {}} oneMap={one(null, both)} />);
+    const map = mapMock.last();
+    rerender(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={linked} onTownClick={() => {}} oneMap={one("glou", both)} />);
+    // The pointer is over a mooring of each town. Only the layers asked for answer.
+    map.queryRenderedFeatures = ((_p: unknown, o: { layers: string[] }) =>
+      ["t:glou:moorings-pt", "t:ptown:moorings-pt"].filter((id) => o.layers.includes(id)).map((id) => ({ layer: { id } }))) as never;
+    const asked: string[][] = [];
+    const real = map.queryRenderedFeatures;
+    map.queryRenderedFeatures = ((p: unknown, o: { layers: string[] }) => {
+      asked.push(o.layers);
+      return (real as never as (p: unknown, o: { layers: string[] }) => unknown[])(p, o);
+    }) as never;
+    for (const h of map.handlers.filter((x) => x.event === "mousemove" && x.layer === "towns-fill")) {
+      act(() => h.fn({ point: { x: 1, y: 1 }, features: [{ properties: { slug: "glou" } }] }));
+    }
+    // The layers of the current town (glou) never count as another town; ptown's do.
+    expect(asked.at(-1)!.some((id) => id.startsWith("t:glou:"))).toBe(false);
+    expect(asked.at(-1)!.some((id) => id.startsWith("t:ptown:"))).toBe(true);
+  });
+
+  it("shows a town opened from a link at its start view, and does not move after a click on the map", () => {
+    const far = { center: [-60, 30] as [number, number], zoom: 6 };
+    const data = { ...glou, settings: { ...glou.settings, centerLng: -70.66, centerLat: 42.61 } };
+    for (const byClick of [false, true]) {
+      mapMock.reset();
+      const { rerender, unmount } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={far} oneMap={one(null, [])} />);
+      const map = mapMock.last();
+      // The town arrives first, its data later.
+      rerender(<HarborMap size="full" brand="#0f172a" start={far} oneMap={{ ...one("glou", []), byClick }} />);
+      expect(map.getCenter()).toEqual({ lng: -60, lat: 30 });
+      rerender(<HarborMap size="full" data={data} brand="#0f172a" start={far} oneMap={{ ...one("glou", [{ slug: "glou", brand: "#b91c1c", data }]), byClick }} />);
+      if (byClick) {
+        expect(map.getCenter()).toEqual({ lng: -60, lat: 30 });
+        expect(map.getZoom()).toBe(6);
+      } else {
+        expect(map.getCenter()).toEqual({ lng: -70.66, lat: 42.61 });
+        expect(map.getZoom()).toBe(12);
+      }
+      // Later data never moves the map again.
+      act(() => map.jumpTo({ center: [-50, 20], zoom: 5 }));
+      const again = { ...data };
+      rerender(<HarborMap size="full" data={again} brand="#0f172a" start={far} oneMap={{ ...one("glou", [{ slug: "glou", brand: "#b91c1c", data: again }]), byClick }} />);
+      expect(map.getCenter()).toEqual({ lng: -50, lat: 20 });
+      unmount();
+    }
+  });
+
+  it("does not move for a town opened from a link when the town is in view at a harbor zoom", () => {
+    const data = { ...glou, settings: { ...glou.settings, centerLng: -70.66, centerLat: 42.61 } };
+    const near = { center: [-70.65, 42.6] as [number, number], zoom: 13 };
+    const { rerender } = render(<HarborMap size="full" layers="none" brand="#0f172a" start={near} oneMap={one(null, [])} />);
+    const map = mapMock.last();
+    rerender(<HarborMap size="full" data={data} brand="#0f172a" start={near} oneMap={one("glou", [{ slug: "glou", brand: "#b91c1c", data }])} />);
+    expect(map.getCenter()).toEqual({ lng: -70.65, lat: 42.6 });
+    expect(map.getZoom()).toBe(13);
+  });
+
+  it("ends the layer choices of a town that stops being current, at the root too", () => {
+    const ptown = { slug: "ptown", brand: "#0369a1", data: glou };
+    const { rerender } = render(<HarborMap size="full" data={glou} brand="#0f172a" oneMap={one("ptown", [ptown])} />);
+    const map = mapMock.last();
+    // The person hid the moorings of the current town in the layer panel.
+    map.setLayoutProperty("t:ptown:moorings-pt", "visibility", "none");
+    // The root: no current town, and the old town is not in the list any more.
+    rerender(<HarborMap size="full" layers="none" brand="#0f172a" start={start} oneMap={one(null, [])} />);
+    expect(map.layout.get("t:ptown:moorings-pt")?.visibility).toBe("visible");
+    expect(map.getLayer("t:ptown:depth-raster")).toBeUndefined();
+    expect(map.getLayer("t:ptown:moorings-pt")).toBeTruthy();
   });
 
   it("keeps a town on the map when it leaves the list, until the cap needs its place", () => {

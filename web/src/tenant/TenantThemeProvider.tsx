@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import type { Tenant } from "@harbor/core";
 import { clientFor } from "../auth/csrf";
 import { useContextSlug } from "./context";
 import { NoSuchMunicipality } from "./NoSuchMunicipality";
+import { cachedTenant, rememberTenant } from "./townCache";
 
 const TenantCtx = createContext<Tenant | null>(null);
 
@@ -14,11 +15,19 @@ export function useTenant() {
 // no town and no request. An unknown slug (the server answers 404) shows one page: there is
 // no such municipality. `slug` defaults to the page's town; the test harness passes null for
 // the root context (renderWithProviders { apex: true }).
+// A town read before in this page session (tenant/townCache.ts) draws at once, with no empty
+// frame, and is then read again.
 export function TenantThemeProvider({ children, slug: slugProp }: { children: ReactNode; slug?: string | null }) {
   const contextSlug = useContextSlug();
   const slug = slugProp === undefined ? contextSlug : slugProp;
-  const [tenant, setTenant] = useState<Tenant | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "missing">(slug ? "loading" : "ready");
+  const [tenant, setTenant] = useState<Tenant | null>(() => cachedTenant(slug));
+  const [state, setState] = useState<"loading" | "ready" | "missing">(slug && !cachedTenant(slug) ? "loading" : "ready");
+
+  // The brand of a town known already, before the first paint.
+  useLayoutEffect(() => {
+    const known = cachedTenant(slug);
+    if (known) document.documentElement.style.setProperty("--brand", known.theme.primaryColor);
+  }, [slug]);
 
   useEffect(() => {
     if (!slug) {
@@ -28,6 +37,7 @@ export function TenantThemeProvider({ children, slug: slugProp }: { children: Re
     // The client of this town (auth/csrf.ts): "/<slug>/api/v1".
     clientFor(slug).GET("/tenant").then(({ data, response }) => {
       if (data) {
+        rememberTenant(slug, data);
         setTenant(data);
         document.documentElement.style.setProperty("--brand", data.theme.primaryColor);
         setState("ready");

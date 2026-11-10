@@ -12,6 +12,7 @@ import { currentSlug, syncContextFromLocation } from "../tenant/context";
 import { mapMock } from "../test/maplibreMock";
 import { server, defaultMe, defaultTenant } from "../test/server";
 import { resetRegionCache } from "../map/useRegionTowns";
+import { DRIFT_COAST, driftDuration } from "../map/useMapDrift";
 
 // The landing page over the one map, and the way to /explore (issue #263). Runs in the "root"
 // Vitest project. The whole app renders in the real ContextShell, as in main.tsx.
@@ -220,6 +221,44 @@ describe("the landing page over the one map", () => {
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
     expect(mapMock.maps).toHaveLength(1);
+  });
+
+  it("continues the same leg after a move that is not the end of a leg, and skips no waypoint", async () => {
+    start("/");
+    const map = await theMap();
+    await waitFor(() => expect(map.eases).toHaveLength(1));
+    const first = map.eases[0].center!;
+    // A resize of the window (a phone hides its address bar) fires moveend in the middle of a leg.
+    act(() => map.fire("moveend", {}));
+    act(() => map.fire("moveend", {}));
+    expect(map.eases).toHaveLength(3);
+    expect(map.eases[1].center).toEqual(first);
+    expect(map.eases[2].center).toEqual(first);
+    // The camera reached the waypoint: the next leg goes to the next waypoint of the coast.
+    act(() => {
+      map.jumpTo({ center: first });
+      map.fire("moveend", {});
+    });
+    const next = map.eases[3].center!;
+    expect(next).not.toEqual(first);
+    expect(Math.abs(DRIFT_COAST.findIndex((w) => w === next) - DRIFT_COAST.findIndex((w) => w === first))).toBe(1);
+    // The map keeps the visitor's zoom after /explore: the pace over the screen stays slow.
+    act(() => {
+      map.jumpTo({ center: [-70.2, 42.05], zoom: 14 });
+      map.fire("moveend", {});
+    });
+    const from = { lng: -70.2, lat: 42.05 };
+    expect(map.eases[4].duration).toBe(driftDuration(from, map.eases[4].center!, 14));
+    expect(driftDuration(from, map.eases[4].center!, 14)).toBeCloseTo(256 * driftDuration(from, map.eases[4].center!, 6), 0);
+  });
+
+  it("keeps the map behind the landing page out of the keyboard order", async () => {
+    const { user } = start("/");
+    await theMap();
+    const mapBox = document.querySelector(".landing-map")!;
+    expect(mapBox).toHaveAttribute("inert");
+    await user.click(screen.getByRole("link", { name: /Explore the harbors/ }));
+    await waitFor(() => expect(mapBox).not.toHaveAttribute("inert"));
   });
 
   it("does not drift with reduced motion, and the slide has no transition", async () => {

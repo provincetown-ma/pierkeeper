@@ -10,6 +10,8 @@ import {
 import type { components } from "@harbor/core";
 import type { StripeConnectInstance } from "@stripe/connect-js/pure";
 import { api, apiFor, onUnauthorized, resetCsrf } from "./csrf";
+import { useContextSlug } from "../tenant/context";
+import { cachedViewer, rememberViewer } from "../tenant/townCache";
 
 export type Me = Omit<components["schemas"]["Me"], "features"> & {
   features?: components["schemas"]["MeFeatures"];
@@ -52,13 +54,19 @@ export function useAuth() {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [me, setMe] = useState<Me | null>(null);
-  const [loading, setLoading] = useState(true);
+  // The viewer last read in this town (tenant/townCache.ts) draws the first frame after a change
+  // of town; /auth/me is then read again.
+  const slug = useContextSlug();
+  const [me, setMe] = useState<Me | null>(() => cachedViewer(slug) ?? null);
+  const [loading, setLoading] = useState(() => cachedViewer(slug) === undefined);
+  useEffect(() => {
+    if (!loading) rememberViewer(slug, me);
+  }, [slug, me, loading]);
   // Closing onboarding must preserve Stripe authentication. Keep instances until
   // the app session in this town ends, so sign-out also clears components that already
   // unmounted.
   const connectInstances = useRef(new Set<StripeConnectInstance>());
-  const identityId = useRef<string | null>(null);
+  const identityId = useRef<string | null>(me?.id ?? null);
   const retainConnectInstance = useCallback((instance: StripeConnectInstance) => {
     connectInstances.current.add(instance);
   }, []);

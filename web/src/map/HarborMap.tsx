@@ -5,6 +5,7 @@ import { startView, FOCUS_ZOOM, type StartView } from "./startView";
 import { renderHarborLayers, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
 import { townPrefix, whichTown, REGION_CLICK_NAMES } from "./regionClick";
 import { useOneMapLayers, type FrameHarbor } from "./useOneMapLayers";
+import { REGION_MIN_ZOOM } from "./useRegionTowns";
 import { useLayerPanel } from "./useLayerPanel";
 import { useMapPin, type MapPin } from "./useMapPin";
 import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlaces";
@@ -17,7 +18,7 @@ import { DepthReadout, DepthLegend } from "./DepthOverlays";
 import { depthUnitOf } from "../lib/depthUnits";
 import { parseTypeIds } from "../inventory/mapLayer";
 import type { MapData } from "./useMapData";
-import type { Bbox } from "../lib/geoBounds";
+import { bboxOf, bboxIntersects, type Bbox } from "../lib/geoBounds";
 
 export type { MapPin } from "./useMapPin";
 export type { Place } from "./usePlaces";
@@ -77,8 +78,11 @@ export type HarborMapProps = {
   // layer panel, the pop-ups and the placing act on it. `harbors` are the towns to draw (the
   // current town's page data is also `data`). `visible` is false while a page that has no big
   // map is open: the map stays, hidden, and resizes when it shows again. The map reports its
-  // first view (onViewChange) so the frame can read the other towns in it.
-  oneMap?: { current: string | null; harbors: FrameHarbor[]; visible: boolean };
+  // first view (onViewChange) so the frame can read the other towns in it. `byClick` says that
+  // the person came to the current town by a click on the map: then the map does not move. A
+  // town opened another way (the list of municipalities, a link) is shown at its start view when
+  // it is out of view or too far to see its harbor.
+  oneMap?: { current: string | null; harbors: FrameHarbor[]; visible: boolean; byClick?: boolean };
   // A click anywhere in another linked town (the gentle click), or on a linked town: open it.
   // `path` is always "/"; the map does not move.
   onTownClick?: (t: { slug: string; name: string; path: string }) => void;
@@ -187,8 +191,9 @@ export function HarborMap(props: HarborMapProps) {
   const { depthM, probe } = useDepthProbe({ mapRef, ready, enabled: hasDepth });
 
   // The layers of the other towns on the map that answer a click (they name the town that was hit).
+  // The current town is read at call time: the pointer handler of useTownLayers is made once.
   const otherClickLayers = (map: maplibregl.Map) =>
-    presentLayers(map, drawnSlugs().filter((s) => s !== oneMap?.current).flatMap((s) => REGION_CLICK_NAMES.map((n) => layerId(townPrefix(s), n))));
+    presentLayers(map, drawnSlugs().filter((s) => s !== propsRef.current.oneMap?.current).flatMap((s) => REGION_CLICK_NAMES.map((n) => layerId(townPrefix(s), n))));
 
   useTownLayers({
     mapRef,
@@ -251,6 +256,30 @@ export function HarborMap(props: HarborMapProps) {
     // The key stands for the focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mapRef, ready, oneMap === undefined, focusKey]);
+
+  // A town that the person opened without a click on the map (the list of municipalities, a
+  // link, Back): when its data arrives, show its start view, unless the town is in view already
+  // at a zoom that shows its harbor. Once for each arrival. A gentle click never moves the map.
+  const arrivedRef = useRef<string | null>(null);
+  const current = oneMap?.current ?? null;
+  const byClick = oneMap?.byClick === true;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!current) arrivedRef.current = null;
+    if (!current || !map || !ready || !harbor || !data || arrivedRef.current === current) return;
+    arrivedRef.current = current;
+    if (byClick || focus) return;
+    const s = startView(data.settings, null);
+    const b = map.getBounds();
+    const view: Bbox = [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+    const town = propsRef.current.towns?.features.find((f) => f.properties?.slug === current);
+    const box = town ? bboxOf(town.geometry) : null;
+    const inView = box ? bboxIntersects(box, view) : s.center[0] >= view[0] && s.center[0] <= view[2] && s.center[1] >= view[1] && s.center[1] <= view[3];
+    if (inView && map.getZoom() >= REGION_MIN_ZOOM) return;
+    map.jumpTo({ center: s.center, zoom: s.zoom });
+    // `focus` is read when the town arrives; a later focus moves the map in the effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapRef, ready, harbor, data, current, byClick]);
 
   // The ONE click order (map/clickTarget.ts), and the pointer over a clickable inventory feature.
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import type * as maplibregl from "maplibre-gl";
-import { removeHarborLayers, renderHarborLayers, setHarborStrength } from "./harborLayers";
+import { demoteHarbor, removeHarborLayers, renderHarborLayers, setHarborStrength } from "./harborLayers";
 import { applyMooringStatusFilter } from "./layerToggles";
 import { OTHER_TOWN_FADE } from "./featureStyles";
 import { townPrefix } from "./regionClick";
@@ -21,11 +21,13 @@ type Drawn = { data: MapData; brand: string; strength: number; current: boolean;
 // every other town draws at OTHER_TOWN_FADE. At the root there is no current town and every town
 // draws at full strength.
 //
-// A town switch only changes strengths, with setHarborStrength: no layer is removed or added, so
+// A town switch only changes strengths, with setHarborStrength: no vector layer is removed or added, so
 // MapLibre fades the old town and brightens the new one over the transition time of the style.
 // A town stays on the map until another town needs its place (MAX_DRAWN_TOWNS), so neither town
 // disappears while the data of the new current town loads. The current town's own data (the
-// page) replaces the public data of the region hook in place (the source updates).
+// page) replaces the public data of the region hook in place (the source updates). Only the
+// current town has the depth and sonar rasters: they leave when the town stops being current
+// (demoteHarbor).
 //
 // Returns a function that lists the slugs on the map, for the click order.
 export function useOneMapLayers(opts: {
@@ -49,6 +51,14 @@ export function useOneMapLayers(opts: {
       drawnOn.current = map;
     }
     const strengthOf = (slug: string) => (current === null || slug === current ? 1 : OTHER_TOWN_FADE);
+    // A town that was current and is not any more: its rasters leave the map, and the choices of
+    // its layer panel end (it may not be in `harbors` now, so this reads what is drawn).
+    for (const [slug, d] of drawn.current) {
+      if (!d.current || slug === current) continue;
+      demoteHarbor(map, townPrefix(slug));
+      applyMooringStatusFilter(map, false, townPrefix(slug));
+      d.current = false;
+    }
     for (const h of harbors) {
       const prefix = townPrefix(h.slug);
       const isCurrent = h.slug === current;

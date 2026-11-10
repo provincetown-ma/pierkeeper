@@ -101,7 +101,9 @@ need; do not share the UI layer.
   pushes the address and sends `popstate`; `contextHref(slug, path)` builds the address. A
   change of town is a client move, not a document load: the router, the theme and
   `AuthProvider` remount (it reads `/auth/me` for the new town and ends the old town's Stripe
-  Connect sessions). The flash, the CSRF token and the one map stay. The one map
+  Connect sessions). Both providers start from the last answers of the town
+  (`tenant/townCache.ts`) and then read again, so the page does not flash. The flash, the CSRF
+  token and the one map stay. The one map
   (`web/src/map/MapFrame.tsx`) is above the router, so a town switch keeps its map, its view and
   its layers: the old town fades, the new town brightens.   `pages/Region.tsx` create no map; they hand their options to the frame with `useFrameMap`
   (`docs/architecture/maps.md`, "One map"). Back and Forward across towns use the

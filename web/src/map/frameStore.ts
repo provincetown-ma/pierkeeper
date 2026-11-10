@@ -37,6 +37,9 @@ export type FrameMapOptions = {
 export type FrameSnapshot = {
   // The options of the page that shows the big map now, or null.
   options: FrameMapOptions | null;
+  // The town of that page (null at the root). After a town switch the frame renders once with
+  // the new town and the options of the old page: it must not draw them as the new town's.
+  town: string | null;
   // A page holds the map slot: the map shows.
   attached: boolean;
   // A page showed the map at least once: the frame creates the map, and keeps it.
@@ -56,7 +59,7 @@ export class FrameStore {
   private park: HTMLElement | null = null;
   private slot: HTMLElement | null = null;
   private token: symbol | null = null;
-  private snap: FrameSnapshot = { options: null, attached: false, everShown: false, mapReady: false };
+  private snap: FrameSnapshot = { options: null, town: null, attached: false, everShown: false, mapReady: false };
   private listeners = new Set<() => void>();
 
   constructor() {
@@ -73,10 +76,10 @@ export class FrameStore {
   };
   getSnapshot = () => this.snap;
 
-  setPark(el: HTMLElement | null) {
+  setPark = (el: HTMLElement | null) => {
     this.park = el;
     this.place();
-  }
+  };
   attach(slot: HTMLElement) {
     this.slot = slot;
     this.place();
@@ -91,14 +94,17 @@ export class FrameStore {
   setMapReady() {
     if (!this.snap.mapReady) this.update({ mapReady: true });
   }
-  setOptions(token: symbol, options: FrameMapOptions) {
+  // A page calls this after every render. Options equal to the last ones change nothing, so
+  // a render of the page (a key in a form) does not render the map again.
+  setOptions(token: symbol, options: FrameMapOptions, town: string | null) {
     this.token = token;
-    this.update({ options });
+    if (this.snap.options && this.snap.town === town && sameOptions(this.snap.options, options)) return;
+    this.update({ options, town });
   }
   clearOptions(token: symbol) {
     if (this.token !== token) return;
     this.token = null;
-    this.update({ options: null });
+    this.update({ options: null, town: null });
   }
 
   private place() {
@@ -111,4 +117,28 @@ export class FrameStore {
     this.snap = next;
     for (const fn of this.listeners) fn();
   }
+}
+
+// sameOptions compares two sets of options: each value by identity, and the small value objects
+// (the pin, the focus, the start view) by their fields. useFrameMap gives the callbacks a stable
+// identity.
+export function sameOptions(a: FrameMapOptions, b: FrameMapOptions): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]) as Set<keyof FrameMapOptions>;
+  for (const k of keys) {
+    const x = a[k];
+    const y = b[k];
+    if (Object.is(x, y)) continue;
+    if ((k === "pin" || k === "focus" || k === "start") && x && y && sameFields(x as object, y as object)) continue;
+    return false;
+  }
+  return true;
+}
+
+function sameFields(x: object, y: object): boolean {
+  const xs = Object.entries(x);
+  if (xs.length !== Object.keys(y).length) return false;
+  return xs.every(([k, v]) => {
+    const w = (y as Record<string, unknown>)[k];
+    return Object.is(v, w) || (Array.isArray(v) && Array.isArray(w) && v.length === w.length && v.every((e, i) => Object.is(e, w[i])));
+  });
 }

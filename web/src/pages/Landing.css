@@ -926,8 +926,7 @@
   z-index: 1;
   transition:
     transform var(--slide-ms) cubic-bezier(0.4, 0, 0.2, 1),
-    opacity var(--slide-ms) ease,
-    visibility 0s linear var(--slide-ms);
+    opacity var(--slide-ms) ease;
 }
 .landing-solid {
   background: var(--paper);
@@ -984,11 +983,17 @@
   overflow: hidden;
   background: transparent;
 }
+/* The content hides only after the slide away. On the way back it shows at once, so the slide
+   back is seen: the delay of `visibility` is on this state only. */
 .landing[data-explore="true"] .landing-content {
   transform: translateX(-8%);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
+  transition:
+    transform var(--slide-ms) cubic-bezier(0.4, 0, 0.2, 1),
+    opacity var(--slide-ms) ease,
+    visibility 0s linear var(--slide-ms);
 }
 .explore-panel {
   position: fixed;

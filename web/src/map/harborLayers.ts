@@ -169,6 +169,27 @@ export function removeHarborLayers(map: maplibregl.Map, prefix: string): void {
   }
 }
 
+// demoteHarbor makes a harbor that was the current town of the one map a plain other town again:
+// it removes the depth and sonar rasters (another town has vector layers only: no switch and no
+// legend act on them), shows every layer that the layer panel hid, and clears the inventory
+// filters. The mooring filter is the caller's (applyMooringStatusFilter). The vector layers
+// stay, so the town can fade.
+export function demoteHarbor(map: maplibregl.Map, prefix: string): void {
+  for (const n of HARBOR_RASTER_LAYER_NAMES) {
+    const id = layerId(prefix, n);
+    if (map.getLayer(id)) map.removeLayer(id);
+  }
+  for (const n of HARBOR_RASTER_SOURCE_NAMES) {
+    const id = layerId(prefix, n);
+    if (map.getSource(id)) map.removeSource(id);
+  }
+  for (const n of HARBOR_LAYER_NAMES) {
+    const id = layerId(prefix, n);
+    if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", "visible");
+  }
+  applyInventoryFilters(map, [], prefix);
+}
+
 // addDepthRaster adds the server-rendered color-by-depth raster tile layer when the
 // tenant has a survey. Inserted BELOW the lowest vector overlay (via beforeId) so the
 // harbor/restricted/mooring markers stay on top; opacity ~0.6 lets the basemap show
