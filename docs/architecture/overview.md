@@ -103,8 +103,7 @@ need; do not share the UI layer.
   `AuthProvider` remount (it reads `/auth/me` for the new town and ends the old town's Stripe
   Connect sessions). The flash, the CSRF token and the one map stay. The one map
   (`web/src/map/MapFrame.tsx`) is above the router, so a town switch keeps its map, its view and
-  its layers: the old town fades, the new town brightens. `pages/Harbor.tsx` and
-  `pages/Region.tsx` create no map; they hand their options to the frame with `useFrameMap`
+  its layers: the old town fades, the new town brightens.   `pages/Region.tsx` create no map; they hand their options to the frame with `useFrameMap`
   (`docs/architecture/maps.md`, "One map"). Back and Forward across towns use the
   same `popstate` path. With no shell mounted, `switchContext` loads the document.
   Every move to another context uses it: the root map's town click, `goNext` after sign-in,

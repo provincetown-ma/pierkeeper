@@ -640,9 +640,31 @@ turns features on with props and never adds a source, a layer, a marker or a con
     wins over the boundary of another town, so an overlap never takes a click from the current
     town. At the root, a click on a linked town switches to it on the same map; the person clicks a
     mooring a second time to open its card. Placing a mooring turns the gentle click off.
+  - **The landing page over the one map, and `/explore`.** A visitor who is not signed in sees
+    `pages/Landing.tsx` at `/` over the one map. `/explore` is the same component with `explore`
+    (`Root` in `App.tsx` serves both paths, so the page and the map stay mounted on the
+    navigation; a signed-in person gets `Region` at both; in a town `/explore` goes to the town
+    home). Landing hands the frame `interactive: false` and `drift: true`; at `/explore` it hands
+    `interactive: true` and `drift: false`. The frame passes them to `HarborMap` as `locked` and
+    `drift`. `locked` turns off every input handler (`map/mapInput.ts`), the click order, the map
+    controls (CSS on `data-map-locked`) and the pointer events of the map region, so the page
+    scrolls over it; the attribution stays. `drift` is `map/useMapDrift.ts`: a linear `easeTo`
+    from waypoint to waypoint along the coast (`DRIFT_COAST`) at 0.02 degrees a second, and back.
+    It never changes the zoom. It does not run with `prefers-reduced-motion`, stops with
+    `map.stop()` while the tab is hidden (and when `drift` turns off, so the map stays where it
+    is), and resumes from the nearest waypoint. The map is not made at the first render:
+    Landing shows the slot after `requestIdleCallback` (a 200 ms timer without it), or at once at
+    `/explore`. The frame makes the map when the slot attaches. A browser without WebGL makes `new maplibregl.Map` throw; `useBaseMap` catches it, logs it and leaves the map empty, so the landing text still works. `useFrameReady()` turns true when
+    the style is loaded, and the map layer fades in then (`landing-map-fade-ms`); until then the
+    hero shows `marketing-paper`. The slide of the content is a CSS transition on `.landing-content`
+    (`landing-slide-ms`). The page sets `data-motion="reduced"` for reduced motion, and the CSS
+    turns the slide and the fade off. The first click on the call to action moves the focus to the
+    heading of the map panel; a deep link leaves the focus alone. `explore` is a reserved first
+    segment (`tenancy/reserved.go`, `tenant/reserved.ts`) and has a `routeTable` entry. Tests:
+    `pages/Landing.map.test.tsx`.
   - **Editors, pickers, thumbs and apply maps** keep their own `HarborMap` and never pass `oneMap`.
     Guards in `map/oneMap.test.ts`: only `MapFrame.tsx` passes `oneMap` and renders the big map;
-    `Harbor.tsx` and `Region.tsx` render no `HarborMap`; the frame is above the router.
+    `Harbor.tsx`, `Region.tsx` and `Landing.tsx` render no `HarborMap`; the frame is above the router.
 - **Loading other towns.** `map/useRegionTowns.ts`: at zoom 11 or more, each linked town whose
   boundary box meets the view loads `/<slug>/api/v1/map` and `/<slug>/api/v1/inventory/available`
   (`clientFor(slug)`), merged with `withInventory`. The cache holds each read for the page

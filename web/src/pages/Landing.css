@@ -3,7 +3,11 @@
   --muted: #5e6e69;
   --paper: #f7f8f2;
   --accent: #b84f1e; /* 4.7:1 on --paper, so it reads at any size */
-  background: var(--paper);
+  --veil: rgba(247, 248, 242, 0.9); /* marketing-veil: the frosted panel over the map */
+  --slide-ms: 500ms; /* landing-slide-ms: the content leaves, the map becomes the page */
+  --map-fade-ms: 700ms; /* landing-map-fade-ms: the map fades in when it is ready */
+  background: var(--paper); /* the solid color until the map is ready */
+  position: relative;
   color: var(--ink);
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -899,4 +903,186 @@
   .screenshot-attribution {
     padding: 0 14px 12px;
   }
+}
+
+/* The landing page over the one map (map/MapFrame.tsx). The map is fixed behind the page, and the
+   hero is transparent over it. Every section after the hero is solid and covers the map. */
+.landing-map {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity var(--map-fade-ms) ease;
+}
+.landing-map[data-ready="true"] {
+  opacity: 1;
+}
+.landing-map-slot {
+  position: absolute;
+  inset: 0;
+}
+.landing-content {
+  position: relative;
+  z-index: 1;
+  transition:
+    transform var(--slide-ms) cubic-bezier(0.4, 0, 0.2, 1),
+    opacity var(--slide-ms) ease,
+    visibility 0s linear var(--slide-ms);
+}
+.landing-solid {
+  background: var(--paper);
+  position: relative;
+}
+.landing-preview {
+  padding-bottom: 8px;
+}
+.landing-preview .product-preview {
+  margin-top: 0;
+}
+.landing-hero {
+  min-height: max(520px, calc(88svh - 104px));
+}
+.hero-copy {
+  background: var(--veil);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  border-radius: 14px;
+  padding: 34px 38px;
+  box-shadow: 0 18px 50px -28px #17353270;
+}
+.landing-nav .landing-nav-section,
+.landing-nav nav > a:not(.landing-button) {
+  text-shadow: 0 0 10px var(--paper);
+}
+.hero-map-credit {
+  position: absolute;
+  left: 48px;
+  bottom: 14px;
+  margin: 0;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--veil);
+  font-size: 11px;
+  color: var(--muted);
+}
+.hero-map-credit a {
+  text-decoration: underline;
+}
+.landing-button-map {
+  gap: 22px;
+}
+.landing-button-map span {
+  font-size: 18px;
+}
+.landing-text-link {
+  gap: 10px;
+}
+
+/* /explore: the content slides away and fades, and the map is the page. */
+.landing[data-explore="true"] {
+  height: 100svh;
+  overflow: hidden;
+  background: transparent;
+}
+.landing[data-explore="true"] .landing-content {
+  transform: translateX(-8%);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.explore-panel {
+  position: fixed;
+  top: 16px;
+  left: 16px;
+  z-index: 10;
+  width: 20rem;
+  max-width: calc(100vw - 4.5rem);
+  padding: 16px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);
+  animation: explore-panel-in 350ms ease both;
+  animation-delay: calc(var(--slide-ms) - 150ms);
+}
+.explore-panel h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #0f172a;
+}
+.explore-panel h1:focus-visible {
+  outline: 3px solid #bf531f;
+  outline-offset: 4px;
+}
+.explore-panel p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: #334155;
+}
+.explore-panel .explore-panel-error {
+  color: #b91c1c;
+}
+.explore-panel-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.explore-panel-links a {
+  color: #0369a1;
+}
+.explore-panel-links a:hover {
+  text-decoration: underline;
+}
+@keyframes explore-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 1000px) {
+  .hero-map-credit {
+    left: 30px;
+  }
+}
+@media (max-width: 700px) {
+  .hero-copy {
+    margin: 0 -10px;
+    padding: 22px 14px;
+  }
+  .hero-copy h1 {
+    font-size: clamp(38px, 12.5vw, 55px);
+    overflow-wrap: break-word;
+  }
+  .hero-map-credit {
+    left: 22px;
+  }
+  .landing-hero {
+    min-height: 0;
+    padding-bottom: 64px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-content,
+  .landing-map {
+    transition: none !important;
+  }
+  .explore-panel {
+    animation: none;
+  }
+}
+/* The same rule from the page's own check (data-motion), for a browser that reports the setting
+   only to scripts. */
+.landing[data-motion="reduced"] :is(.landing-content, .landing-map) {
+  transition: none !important;
+}
+.landing[data-motion="reduced"] .explore-panel {
+  animation: none;
 }

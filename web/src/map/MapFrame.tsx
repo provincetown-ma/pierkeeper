@@ -26,6 +26,17 @@ export function useFrameTowns() {
 // The options of a page that holds no slot (the map is parked): no callbacks, no harbor of its own.
 const IDLE: FrameMapOptions = { brand: "#0f172a", layers: "none" };
 
+// useFrameReady tells if the one map drew its style. A page fades the map in with it.
+export function useFrameReady(): boolean {
+  const store = useContext(FrameStoreCtx);
+  return useSyncExternalStore(
+    store ? store.subscribe : noSubscribe,
+    () => store?.getSnapshot().mapReady ?? false,
+    () => false,
+  );
+}
+const noSubscribe = () => () => {};
+
 export function FrameMapProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => new FrameStore());
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
@@ -44,14 +55,14 @@ export function FrameMapProvider({ children }: { children: ReactNode }) {
           data-testid="map-frame-park"
           style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1 }}
         />
-        {snap.everShown ? createPortal(<MapFrame options={snap.options} attached={snap.attached} towns={towns} />, store.host) : null}
+        {snap.everShown ? createPortal(<MapFrame options={snap.options} attached={snap.attached} towns={towns} onStyleReady={() => store.setMapReady()} />, store.host) : null}
       </FrameTownsCtx>
     </FrameStoreCtx>
   );
 }
 
 // MapFrame renders the one HarborMap. It lives as long as the provider.
-function MapFrame({ options, attached, towns }: { options: FrameMapOptions | null; attached: boolean; towns: GeoJSON.FeatureCollection | null }) {
+function MapFrame({ options, attached, towns, onStyleReady }: { options: FrameMapOptions | null; attached: boolean; towns: GeoJSON.FeatureCollection | null; onStyleReady: () => void }) {
   const slug = useContextSlug();
   const o = options ?? IDLE;
   // The last identity: a hidden map keeps the harbors it has read.
@@ -87,6 +98,9 @@ function MapFrame({ options, attached, towns }: { options: FrameMapOptions | nul
       admin={o.admin}
       fit={createdAtRoot.current ? o.fit : null}
       label={o.label}
+      locked={o.interactive === false}
+      drift={o.drift}
+      onStyleReady={onStyleReady}
       onPick={o.onPick}
       pin={o.pin}
       onPinMove={o.onPinMove}

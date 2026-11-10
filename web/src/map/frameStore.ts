@@ -23,6 +23,10 @@ export type FrameMapOptions = {
   // Frame these bounds once, only when the root map created the map (HarborMap `fit`).
   fit?: Bbox | null;
   label?: string;
+  // false: the map shows but nobody can use it (HarborMap `locked`). Default true.
+  interactive?: boolean;
+  // The camera drifts slowly along the coast (HarborMap `drift`).
+  drift?: boolean;
   onPick?: (p: MapPick) => void;
   pin?: MapPin | null;
   onPinMove?: (lng: number, lat: number) => void;
@@ -37,6 +41,8 @@ export type FrameSnapshot = {
   attached: boolean;
   // A page showed the map at least once: the frame creates the map, and keeps it.
   everShown: boolean;
+  // The map drew its style at least once: a page fades the map in.
+  mapReady: boolean;
 };
 
 // FrameStore connects the pages with the one map. The map lives in `host`, a div that the
@@ -50,7 +56,7 @@ export class FrameStore {
   private park: HTMLElement | null = null;
   private slot: HTMLElement | null = null;
   private token: symbol | null = null;
-  private snap: FrameSnapshot = { options: null, attached: false, everShown: false };
+  private snap: FrameSnapshot = { options: null, attached: false, everShown: false, mapReady: false };
   private listeners = new Set<() => void>();
 
   constructor() {
@@ -81,6 +87,9 @@ export class FrameStore {
     this.slot = null;
     this.place();
     this.update({ attached: false });
+  }
+  setMapReady() {
+    if (!this.snap.mapReady) this.update({ mapReady: true });
   }
   setOptions(token: symbol, options: FrameMapOptions) {
     this.token = token;

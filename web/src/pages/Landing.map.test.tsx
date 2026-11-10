@@ -1,0 +1,304 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+
+// MapLibre cannot run in jsdom (convention #17): the shared fake records what the map drew.
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+
+import App from "../App";
+import { ContextShell } from "../tenant/ContextShell";
+import { currentSlug, syncContextFromLocation } from "../tenant/context";
+import { mapMock } from "../test/maplibreMock";
+import { server, defaultMe, defaultTenant } from "../test/server";
+import { resetRegionCache } from "../map/useRegionTowns";
+
+// The landing page over the one map, and the way to /explore (issue #263). Runs in the "root"
+// Vitest project. The whole app renders in the real ContextShell, as in main.tsx.
+const ORIGIN = window.location.origin;
+const ROOT = `${ORIGIN}/api/v1`;
+const TOWN = `${ORIGIN}/provincetown/api/v1`;
+
+const towns = {
+  type: "FeatureCollection",
+  features: [
+    { type: "Feature", id: "2500155500", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", municipality: "Provincetown Harbor", color: "#0369a1" } },
+  ],
+};
+
+// jsdom's location.assign and location.replace cannot be spied on: this proxy records them.
+let realLocation: Location | null = null;
+function spyLocation() {
+  const real = window.location;
+  realLocation = real;
+  const assign = vi.fn();
+  const replace = vi.fn();
+  const proxy = new Proxy(real, {
+    get(target, prop) {
+      if (prop === "assign") return assign;
+      if (prop === "replace") return replace;
+      const v = Reflect.get(target, prop, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+  Object.defineProperty(window, "location", { value: proxy, writable: true, configurable: true });
+  return { assign, replace };
+}
+
+function start(url: string) {
+  window.history.replaceState(null, "", url);
+  syncContextFromLocation();
+  const spies = spyLocation();
+  render(
+    <ContextShell>
+      <App />
+    </ContextShell>,
+  );
+  return { ...spies, user: userEvent.setup() };
+}
+
+let signedIn = false;
+let reduced = false;
+
+beforeEach(() => {
+  signedIn = false;
+  reduced = false;
+  resetRegionCache();
+  mapMock.reset();
+  localStorage.clear();
+  // jsdom has no matchMedia: the drift reads it.
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    writable: true,
+    value: (q: string) => ({ matches: reduced && q.includes("reduce"), media: q, addEventListener() {}, removeEventListener() {} }),
+  });
+  server.use(
+    http.get(`${ROOT}/auth/me`, () => (signedIn ? HttpResponse.json({ ...defaultMe, role: "" }) : new HttpResponse(null, { status: 401 }))),
+    http.get(`${ROOT}/auth/memberships`, () => HttpResponse.json({ identity: { displayName: "Sam", email: "sam@x.test" }, isPlatformAdmin: false, municipalities: [] })),
+    http.get(`${ROOT}/auth/known-municipalities`, () => HttpResponse.json([])),
+    http.get(`${ROOT}/towns`, () => HttpResponse.json(towns)),
+    http.get(`${TOWN}/tenant`, () => HttpResponse.json(defaultTenant)),
+    http.get(`${TOWN}/auth/me`, () => new HttpResponse(null, { status: 401 })),
+    http.get(`${TOWN}/auth/csrf`, () => HttpResponse.json({ token: "test-csrf" })),
+    http.get(`${TOWN}/map`, () => new HttpResponse(null, { status: 404 })),
+    http.get(`${TOWN}/inventory/available`, () => HttpResponse.json([])),
+  );
+});
+
+afterEach(() => {
+  if (realLocation) {
+    Object.defineProperty(window, "location", { value: realLocation, writable: true, configurable: true });
+    realLocation = null;
+  }
+  delete (window as { matchMedia?: unknown }).matchMedia;
+  delete (window as { requestIdleCallback?: unknown }).requestIdleCallback;
+  delete (window as { cancelIdleCallback?: unknown }).cancelIdleCallback;
+});
+
+// theMap waits until the frame made the one map, and returns it.
+async function theMap() {
+  await waitFor(() => expect(mapMock.maps).toHaveLength(1));
+  return mapMock.last();
+}
+
+describe("the landing page over the one map", () => {
+  it("renders the text first, then the map, which is locked, drifts and fades in", async () => {
+    // The browser's idle time is ours to give: the map waits for it.
+    let idle: (() => void) | null = null;
+    const w = window as unknown as Record<string, unknown>;
+    w.requestIdleCallback = (fn: () => void) => {
+      idle = fn;
+      return 1;
+    };
+    w.cancelIdleCallback = () => {};
+    start("/");
+    expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("A clearer view.");
+    expect(document.querySelector(".landing")).not.toHaveAttribute("data-motion");
+    // The text never waits for the map: no map exists until the browser is idle.
+    await waitFor(() => expect(idle).not.toBeNull());
+    expect(mapMock.maps).toHaveLength(0);
+    act(() => idle!());
+    const map = await theMap();
+    await waitFor(() => expect(map.interactive).toBe(false));
+    expect(map.options.center).toEqual([-70.9, 42.6]);
+    expect(document.querySelector(".landing-map")).toHaveAttribute("aria-hidden", "true");
+    await waitFor(() => expect(document.querySelector(".landing-map")).toHaveAttribute("data-ready", "true"));
+    // The drift: a slow, linear move that does not respect an input event.
+    expect(map.eases).toHaveLength(1);
+    expect(map.eases[0].easing?.(0.3)).toBe(0.3);
+    expect(map.eases[0].duration).toBeGreaterThanOrEqual(20_000);
+    // The next leg starts when the first one ends.
+    act(() => map.fire("moveend", {}));
+    expect(map.eases).toHaveLength(2);
+    // Scrolling and clicks reach the page: the map region lets no pointer through.
+    expect(document.querySelector('[data-map-locked="true"]')).toHaveStyle({ pointerEvents: "none" });
+  });
+
+  it("a click on a locked map does nothing", async () => {
+    const { assign, replace } = start("/");
+    const map = await theMap();
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(towns));
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    expect(window.location.pathname).toBe("/");
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("offers the map in the navigation and in the hero", async () => {
+    start("/");
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("link", { name: "Map" })).toHaveAttribute("href", "/explore");
+    expect(screen.getByRole("link", { name: /Explore the harbors/ })).toHaveAttribute("href", "/explore");
+  });
+
+  it("goes to /explore on the same map, at the same view, and Back returns", async () => {
+    const { assign, replace, user } = start("/");
+    const map = await theMap();
+    await waitFor(() => expect(map.eases).toHaveLength(1));
+    // The visitor sees the camera somewhere on the coast.
+    act(() => map.jumpTo({ center: [-71.1, 42.2], zoom: 6 }));
+    const slot = document.querySelector(".landing-map-slot");
+    const content = document.querySelector(".landing-content");
+    const host = map.getContainer();
+
+    await user.click(screen.getByRole("link", { name: /Explore the harbors/ }));
+
+    // One client navigation, one map, the same view.
+    expect(window.location.pathname).toBe("/explore");
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(mapMock.maps).toHaveLength(1);
+    expect(map.removed).toBe(false);
+    expect(map.getCenter()).toEqual({ lng: -71.1, lat: 42.2 });
+    expect(map.getZoom()).toBe(6);
+    expect(document.querySelector(".landing-map-slot")).toBe(slot);
+    expect(document.querySelector(".landing-content")).toBe(content);
+    expect(map.getContainer()).toBe(host);
+    // The map is the page now: usable, and the drift stopped where it was.
+    await waitFor(() => expect(map.interactive).toBe(true));
+    expect(map.stops).toBeGreaterThanOrEqual(1);
+    const easesAtStop = map.eases.length;
+    act(() => map.fire("moveend", {}));
+    expect(map.eases).toHaveLength(easesAtStop);
+    expect(document.querySelector(".landing")).toHaveAttribute("data-explore", "true");
+    expect(content).toHaveAttribute("inert");
+    expect(document.querySelector(".landing-map")).not.toHaveAttribute("aria-hidden");
+    expect(document.querySelector('[data-map-locked="true"]')).toBeNull();
+    // The panel says what to do, links back and to sign-in, and has the focus.
+    const heading = screen.getByRole("heading", { level: 1, name: "Explore the harbors" });
+    expect(heading).toHaveFocus();
+    expect(screen.getByText("Zoom in on a colored town to see its harbor. Click a town to open it.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "About HarborMaster" })).toHaveAttribute("href", "/");
+    expect(within(screen.getByRole("complementary")).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
+    await waitFor(() => expect(document.title).toMatch(/^Map of the harbors/));
+
+    // Back: the content returns, the map is locked again, from where the visitor left it.
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    await waitFor(() => expect(map.interactive).toBe(false));
+    expect(document.querySelector(".landing")).not.toHaveAttribute("data-explore");
+    expect(content).not.toHaveAttribute("inert");
+    expect(screen.queryByRole("heading", { name: "Explore the harbors" })).toBeNull();
+    expect(mapMock.maps).toHaveLength(1);
+    expect(map.getCenter()).toEqual({ lng: -71.1, lat: 42.2 });
+    // The drift resumes.
+    await waitFor(() => expect(map.eases.length).toBeGreaterThan(easesAtStop));
+    expect(document.querySelector(".landing-map-slot")).toBe(slot);
+  });
+
+  it("opens a town from the interactive map on the same map", async () => {
+    const { assign, replace, user } = start("/");
+    const map = await theMap();
+    await user.click(screen.getByRole("link", { name: /Explore the harbors/ }));
+    await waitFor(() => expect(map.interactive).toBe(true));
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(towns));
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    await waitFor(() => expect(currentSlug()).toBe("provincetown"));
+    expect(window.location.pathname).toBe("/provincetown/");
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(mapMock.maps).toHaveLength(1);
+  });
+
+  it("does not drift with reduced motion, and the slide has no transition", async () => {
+    reduced = true;
+    start("/");
+    const map = await theMap();
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(towns));
+    expect(map.eases).toHaveLength(0);
+    // The slide and the fade turn off in the same case (Landing.css reads data-motion).
+    expect(document.querySelector(".landing")).toHaveAttribute("data-motion", "reduced");
+  });
+
+  it("stops the drift while the tab is hidden and resumes when it shows", async () => {
+    start("/");
+    const map = await theMap();
+    await waitFor(() => expect(map.eases).toHaveLength(1));
+    const hidden = (v: boolean) => {
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => v });
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+    };
+    try {
+      const stops = map.stops;
+      hidden(true);
+      expect(map.stops).toBe(stops + 1);
+      act(() => map.fire("moveend", {})); // the stop's own moveend
+      expect(map.eases).toHaveLength(1);
+      hidden(false);
+      expect(map.eases).toHaveLength(2);
+    } finally {
+      delete (document as { hidden?: boolean }).hidden;
+    }
+  });
+
+  it("keeps the landing text when the browser has no WebGL", async () => {
+    mapMock.failCreate = true;
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      start("/");
+      expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent("A clearer view.");
+      await waitFor(() => expect(error).toHaveBeenCalledWith("The map could not start:", expect.any(Error)));
+      expect(mapMock.maps).toHaveLength(0);
+      expect(screen.getByRole("link", { name: /Explore the harbors/ })).toBeInTheDocument();
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it("shows the map at once for a link to /explore", async () => {
+    start("/explore");
+    expect(await screen.findByRole("heading", { level: 1, name: "Explore the harbors" })).toBeInTheDocument();
+    const map = mapMock.last();
+    expect(map.interactive).toBe(true);
+    expect(map.eases).toHaveLength(0);
+    expect(document.querySelector(".landing")).toHaveAttribute("data-explore", "true");
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(towns));
+  });
+
+  it("says so inline when the towns cannot be loaded", async () => {
+    server.use(http.get(`${ROOT}/towns`, () => new HttpResponse(null, { status: 500 })));
+    start("/explore");
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load the towns.");
+  });
+
+  it("leaves the root of a signed-in person as it is", async () => {
+    signedIn = true;
+    start("/");
+    expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Explore the harbors/ })).toBeNull();
+    const map = await theMap();
+    expect(map.interactive).toBe(true);
+    expect(map.eases).toHaveLength(0);
+  });
+
+  it("shows a signed-in person the same map at /explore", async () => {
+    signedIn = true;
+    start("/explore");
+    expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
+    expect((await theMap()).interactive).toBe(true);
+  });
+});

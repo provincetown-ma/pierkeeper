@@ -98,3 +98,10 @@
 .maplibregl-ctrl-top-right {
   z-index: 11;
 }
+
+/* The one map behind the landing page (HarborMap `locked`): nobody can use it, so its controls
+   (zoom buttons, base map selector, layer panel) do not show. The attribution stays: the
+   OpenStreetMap license requires it. */
+[data-map-locked="true"] :is(.maplibregl-ctrl-top-left, .maplibregl-ctrl-top-right, .maplibregl-ctrl-bottom-left) {
+  display: none;
+}

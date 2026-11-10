@@ -72,7 +72,7 @@ import MyPayments from "./payments/MyPayments";
 // The root path depends on the context:
 //   - in a town ("/<slug>/") it always shows the town's harbor map;
 //   - at the root it shows the marketing Landing when signed out, and the map of the towns
-//     (Region) when signed in. It never redirects anyone: the landing by role applies only at
+//     (Region) when signed in; /explore is the map for everyone. It never redirects anyone: the landing by role applies only at
 //     sign-in (auth/landing.ts, Login). The list of municipalities is at /towns.
 // RedirectPermit forwards the legacy /account/permits/:id URL to the canonical /permits/:key.
 function RedirectPermit() {
@@ -86,13 +86,17 @@ function ToRootAuth({ page }: { page: string }) {
   return <LeaveFor href={rootAuthHref(page, search, currentBasePath())} />;
 }
 
-function Root() {
+// /explore (`explore`) is the map for everyone. A visitor sees the landing page's map, the content
+// slid away; a signed-in person sees the same map as at "/". The same Root serves both paths, so
+// a visitor's click on "Explore the harbors" keeps the page, and the map slides into view. In a
+// town /explore goes to the town's home.
+function Root({ explore = false }: { explore?: boolean }) {
   const tenant = useTenant();
   const { me, loading } = useAuth();
-  if (tenant) return <Harbor />;
+  if (tenant) return explore ? <Navigate to="/" replace /> : <Harbor />;
   if (loading) return null; // avoid flashing Landing before auth resolves
   if (me) return <Region />;
-  return <Landing />;
+  return <Landing explore={explore} />;
 }
 
 export default function App() {
@@ -105,6 +109,7 @@ export default function App() {
           {/* Every page is framed by the navigation of its area (nav/AppLayout). */}
           <Route element={<AppLayout />}>
           <Route path="/" element={<Root />} />
+          <Route path="/explore" element={<Root explore />} />
           <Route path="/towns" element={<TownsPage />} />
           <Route path="/waitlists" element={<PublicWaitlist />} />
           <Route path="/available" element={<Available />} />

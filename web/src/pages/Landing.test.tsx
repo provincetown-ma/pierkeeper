@@ -1,4 +1,8 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+
+// The landing page asks for the one map after the first paint; MapLibre cannot run in jsdom.
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+
 import Landing from "./Landing";
 import { renderWithProviders, screen } from "../test/renderWithProviders";
 

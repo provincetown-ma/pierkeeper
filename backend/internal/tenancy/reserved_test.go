@@ -9,7 +9,7 @@ import (
 )
 
 func TestIsReserved(t *testing.T) {
-	for _, s := range []string{"api", "login", "admin", "assets", "og-image.png", "www"} {
+	for _, s := range []string{"api", "login", "admin", "assets", "og-image.png", "www", "explore"} {
 		if !IsReserved(s) {
 			t.Fatalf("%q must be reserved", s)
 		}

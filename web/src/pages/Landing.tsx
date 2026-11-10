@@ -1,8 +1,27 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { useNavArea } from "../nav/AppLayout";
+import { useFrameMap } from "../map/useFrameMap";
+import { useFrameReady, useFrameTowns } from "../map/MapFrame";
+import type { StartView } from "../map/startView";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 import "./Landing.css";
+
+// Where the map behind the landing page starts: New England, with the coast in view. It applies
+// only when the landing page makes the map (the frame creates it once).
+const LANDING_START: StartView = { center: [-70.9, 42.6], zoom: 6 };
+
+// whenIdle runs fn after the first paint, when the browser has nothing else to do. The landing
+// text never waits for the map: the page asks for the map from here.
+function whenIdle(fn: () => void): () => void {
+  if (typeof window.requestIdleCallback === "function") {
+    const id = window.requestIdleCallback(fn, { timeout: 1500 });
+    return () => window.cancelIdleCallback?.(id);
+  }
+  const id = window.setTimeout(fn, 200);
+  return () => window.clearTimeout(id);
+}
 
 const DEMO_MAILTO =
   "mailto:inquiry@harbormaster.boats?subject=HarborMaster%20demo&body=Municipality%3A%0AHarbor%3A%0AWhat%20would%20you%20like%20to%20improve%3F%0A";
@@ -44,12 +63,66 @@ function DemoLink({ light = false }: { light?: boolean }) {
   );
 }
 
-export default function Landing() {
-  usePageTitle("Municipal harbor & mooring management");
+// Landing is the page of a visitor who is not signed in. It shows at "/" over the one map of the
+// towns (map/MapFrame.tsx), and at "/explore" (`explore`) the content slides away and the same
+// map is the page. One component serves both paths, so the navigation between them keeps the
+// page and the map, and the slide is a CSS transition.
+export default function Landing({ explore = false }: { explore?: boolean }) {
+  usePageTitle(explore ? "Map of the harbors" : "Municipal harbor & mooring management");
   // The marketing page has its own header.
   useNavArea("none");
+
+  // The map is made after the first paint (or at once for a link to /explore).
+  const [idle, setIdle] = useState(false);
+  useEffect(() => whenIdle(() => setIdle(true)), []);
+  const showMap = explore || idle;
+  const mapReady = useFrameReady();
+  const { failed } = useFrameTowns();
+  const slot = useFrameMap({
+    identity: "anon",
+    brand: "#0f172a",
+    layers: "none",
+    start: LANDING_START,
+    label: "Map of the harbors of New England",
+    interactive: explore,
+    drift: !explore,
+  });
+
+  // After a click on the call to action, focus goes to the heading of the map panel. A link
+  // straight to /explore leaves the focus alone.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    const wasFirst = first.current;
+    first.current = false;
+    if (explore && !wasFirst) heading.current?.focus({ preventScroll: true });
+  }, [explore]);
+
   return (
-    <div className="landing">
+    <div className="landing" data-explore={explore ? "true" : undefined} data-motion={prefersReducedMotion() ? "reduced" : undefined}>
+      {showMap && (
+        <div className="landing-map" data-ready={mapReady ? "true" : undefined} aria-hidden={explore ? undefined : true}>
+          <div ref={slot} className="landing-map-slot" />
+        </div>
+      )}
+      {explore && (
+        <aside className="explore-panel" aria-label="About this map">
+          <h1 ref={heading} tabIndex={-1}>
+            Explore the harbors
+          </h1>
+          <p>Zoom in on a colored town to see its harbor. Click a town to open it.</p>
+          {failed && (
+            <p role="alert" className="explore-panel-error">
+              Could not load the towns. Reload the page to try again.
+            </p>
+          )}
+          <div className="explore-panel-links">
+            <Link to="/">About HarborMaster</Link>
+            <Link to="/login">Sign in</Link>
+          </div>
+        </aside>
+      )}
+      <div className="landing-content" inert={explore}>
       <a className="landing-skip" href="#main">
         Skip to content
       </a>
@@ -64,6 +137,7 @@ export default function Landing() {
           <a className="landing-nav-section" href="#municipalities">
             For municipalities
           </a>
+          <Link to="/explore">Map</Link>
           <Link to="/login">Sign in</Link>
           <DemoLink />
         </nav>
@@ -84,9 +158,11 @@ export default function Landing() {
               way to use it.
             </p>
             <div className="hero-actions">
-              <DemoLink />
-              <a className="landing-text-link" href="#product">
-                Explore the platform <span aria-hidden="true">↓</span>
+              <Link className="landing-button landing-button-map" to="/explore">
+                Explore the harbors <span aria-hidden="true">→</span>
+              </Link>
+              <a className="landing-text-link" href={DEMO_MAILTO}>
+                Request a demo <Arrow />
               </a>
             </div>
             <p className="hero-note">
@@ -97,6 +173,13 @@ export default function Landing() {
             <span>OFFICE ↔ WATERFRONT</span>
             <span>ONE SHARED VIEW</span>
           </div>
+          <p className="hero-map-credit">
+            Map data ©{" "}
+            <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>
+          </p>
+        </section>
+        <div className="landing-solid">
+        <section className="landing-container landing-preview">
           <ProductPreview />
         </section>
         <section
@@ -308,15 +391,19 @@ export default function Landing() {
             <div className="cta-rings" aria-hidden="true" />
           </div>
         </section>
+        </div>
       </main>
-      <footer className="landing-container landing-footer">
-        <Brand />
-        <p>Built for the people who manage the waterfront.</p>
-        <Link to="/login">
-          Sign in <Arrow />
-        </Link>
-        <small>© {new Date().getFullYear()} HarborMaster</small>
+      <footer className="landing-solid landing-footer-wrap">
+        <div className="landing-container landing-footer">
+          <Brand />
+          <p>Built for the people who manage the waterfront.</p>
+          <Link to="/login">
+            Sign in <Arrow />
+          </Link>
+          <small>© {new Date().getFullYear()} HarborMaster</small>
+        </div>
       </footer>
+      </div>
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { describe, it, expect } from "vitest";
 //   - useBaseMap is used outside map/HarborMap.tsx (ONE component draws every map).
 // And the guard for the ONE persistent map (docs/architecture/maps.md, "One map"): only
 // map/MapFrame.tsx creates the big map and the towns on it; the pages that show it
-// (pages/Harbor.tsx, pages/Region.tsx) render no HarborMap and hand their options to the frame.
+// (pages/Harbor.tsx, pages/Region.tsx, pages/Landing.tsx) render no HarborMap and hand their options to the frame.
 const sources = import.meta.glob("/src/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 
 // Files not moved yet. Every step of the plan removed its files; it stays empty.
@@ -71,7 +71,7 @@ describe("one harbor map", () => {
 
   it("makes the town home and the root map hand their options to the frame", () => {
     const files = new Map(appFiles());
-    for (const page of ["pages/Harbor.tsx", "pages/Region.tsx"]) {
+    for (const page of ["pages/Harbor.tsx", "pages/Region.tsx", "pages/Landing.tsx"]) {
       const text = files.get(page) ?? "";
       expect(text, page).not.toMatch(/<HarborMap\b/);
       expect(text, page).not.toMatch(/import\s+\{[^}]*\bHarborMap\b[^}]*\}\s+from/);

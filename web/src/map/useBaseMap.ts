@@ -40,14 +40,23 @@ export function useBaseMap(opts: {
   useEffect(() => {
     const s = startRef.current;
     if (!containerRef.current || mapRef.current || !s) return;
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: osmStyle,
-      center: s.center,
-      zoom: s.zoom,
-      interactive,
-      attributionControl: false,
-    });
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: containerRef.current,
+        style: osmStyle,
+        center: s.center,
+        zoom: s.zoom,
+        interactive,
+        attributionControl: false,
+      });
+    } catch (err) {
+      // No WebGL (a phone with the setting off, a blocked GPU): MapLibre throws here. Without
+      // this the error ends the whole page, and the landing page is a visitor's first page.
+      // The map stays empty and ready stays false; the page text works without it.
+      console.error("The map could not start:", err);
+      return;
+    }
     if (interactive) map.addControl(new maplibregl.NavigationControl({}), "top-right");
     map.addControl(new maplibregl.AttributionControl({ compact }), "bottom-right");
     map.once("style.load", () => {

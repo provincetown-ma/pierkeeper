@@ -130,6 +130,7 @@ func TestRouteMetaMatcher(t *testing.T) {
 		{"/admin/activity", "Logbook", true},
 		{"/admin/products", "Products", true},
 		{"/towns", "Choose municipality", true},
+		{"/explore", "Map of the harbors", true},
 		{"/", "", false},     // root excluded
 		{"/nope", "", false}, // unknown
 	}

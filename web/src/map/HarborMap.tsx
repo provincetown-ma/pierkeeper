@@ -11,6 +11,8 @@ import { usePlaces, isSelectable, PLACE_AREA_LAYER, type Place } from "./usePlac
 import { useDepthProbe } from "./useDepthProbe";
 import { useTownLayers, TOWN_FILL_LAYER } from "./useTownLayers";
 import { clickTarget } from "./clickTarget";
+import { setMapInput } from "./mapInput";
+import { useMapDrift } from "./useMapDrift";
 import { DepthReadout, DepthLegend } from "./DepthOverlays";
 import { depthUnitOf } from "../lib/depthUnits";
 import { parseTypeIds } from "../inventory/mapLayer";
@@ -92,6 +94,14 @@ export type HarborMapProps = {
   children?: ReactNode;
   // A name for the map region (screen readers).
   label?: string;
+  // The map shows but nobody can use it: no pan, zoom, rotate, keyboard or click, no controls, and
+  // the page scrolls over it (the landing page covers the one map). The view stays as it is.
+  locked?: boolean;
+  // The camera drifts slowly along the coast (map/useMapDrift.ts). It stops with
+  // prefers-reduced-motion and while the tab is hidden.
+  drift?: boolean;
+  // Called once the map is ready to draw (the style is loaded).
+  onStyleReady?: () => void;
 };
 
 // HarborMap draws EVERY map in the app (docs/superpowers/specs/2026-10-23-one-harbor-map-design.md).
@@ -128,6 +138,16 @@ export function HarborMap(props: HarborMapProps) {
   curPrefixRef.current = curPrefix;
 
   const { mapRef, ready } = useBaseMap({ containerRef, start, interactive, compact: size !== "full" });
+
+  const locked = props.locked === true;
+  useEffect(() => {
+    const map = mapRef.current;
+    if (map && ready) setMapInput(map, !locked);
+  }, [mapRef, ready, locked]);
+  useMapDrift({ mapRef, ready, enabled: props.drift === true });
+  useEffect(() => {
+    if (ready) propsRef.current.onStyleReady?.();
+  }, [ready]);
 
   // The harbor, drawn again when the data changes. (The one map draws every town in useOneMapLayers.)
   useEffect(() => {
@@ -238,6 +258,7 @@ export function HarborMap(props: HarborMapProps) {
     if (!map || !ready || !interactive) return;
     const onClick = (ev: maplibregl.MapMouseEvent) => {
       const p = propsRef.current;
+      if (p.locked) return;
       const own = ownOf(curPrefixRef.current);
       const ids = [
         ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("mooring-blocks-pt"), TOWN_FILL_LAYER]),
@@ -389,7 +410,12 @@ export function HarborMap(props: HarborMapProps) {
   const label = props.label ?? (props.onPick ? "Map: click where the new one goes" : props.onSelect ? "Map: click a place to choose it" : "Harbor map");
   if (size === "full") {
     return (
-      <div role="region" aria-label={label} style={{ position: "absolute", inset: 0 }}>
+      <div
+        role="region"
+        aria-label={label}
+        data-map-locked={locked ? "true" : undefined}
+        style={{ position: "absolute", inset: 0, pointerEvents: locked ? "none" : undefined }}
+      >
         {overlays}
       </div>
     );

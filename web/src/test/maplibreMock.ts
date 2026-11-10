@@ -10,6 +10,20 @@
 
 type Handler = (...args: unknown[]) => void;
 
+// A fake of one MapLibre input handler (dragPan, scrollZoom, ...).
+export class FakeHandler {
+  enabled = true;
+  enable() {
+    this.enabled = true;
+  }
+  disable() {
+    this.enabled = false;
+  }
+  isEnabled() {
+    return this.enabled;
+  }
+}
+
 export class FakeMap {
   options: Record<string, unknown>;
   controls: { control: unknown; position?: string; element: HTMLElement | null }[] = [];
@@ -19,11 +33,36 @@ export class FakeMap {
   filters = new Map<string, unknown>();
   handlers: { event: string; layer?: string; fn: Handler }[] = [];
   removed = false;
+  // The input handlers of the map. `interactive` is true when all of them are on.
+  dragPan = new FakeHandler();
+  scrollZoom = new FakeHandler();
+  boxZoom = new FakeHandler();
+  dragRotate = new FakeHandler();
+  keyboard = new FakeHandler();
+  doubleClickZoom = new FakeHandler();
+  touchZoomRotate = new FakeHandler();
+  touchPitch = new FakeHandler();
+  get interactive() {
+    return [this.dragPan, this.scrollZoom, this.boxZoom, this.dragRotate, this.keyboard, this.doubleClickZoom, this.touchZoomRotate, this.touchPitch].every((h) => h.enabled);
+  }
+  // Every easeTo call, in order (the drift), and the number of stop() calls. easeTo does not
+  // move the fake camera: a test moves it with jumpTo.
+  eases: { center?: [number, number]; duration?: number; easing?: (t: number) => number; essential?: boolean }[] = [];
+  stops = 0;
+  easeTo(o: { center?: [number, number]; duration?: number; easing?: (t: number) => number; essential?: boolean }) {
+    this.eases.push(o);
+    return this;
+  }
+  stop() {
+    this.stops++;
+    return this;
+  }
   private canvas = { style: {} as Record<string, string> };
   private center = { lng: 0, lat: 0 };
   private zoom = 0;
 
   constructor(options: Record<string, unknown>) {
+    if (mapMock.failCreate) throw new Error("WebGL2 is required to display this map.");
     this.options = options;
     const c = options.center as [number, number] | undefined;
     if (c) this.center = { lng: c[0], lat: c[1] };
@@ -215,10 +254,13 @@ export class FakeAttributionControl {
 export const mapMock = {
   // The worker URL given to setWorkerUrl (useBaseMap sets it once, when the module loads).
   workerUrl: "",
+  // true: `new Map` throws, like a browser without WebGL.
+  failCreate: false,
   maps: [] as FakeMap[],
   markers: [] as FakeMarker[],
   popups: [] as FakePopup[],
   reset() {
+    mapMock.failCreate = false;
     mapMock.maps.length = 0;
     mapMock.markers.length = 0;
     mapMock.popups.length = 0;

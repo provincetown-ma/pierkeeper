@@ -9,5 +9,5 @@ export const RESERVED = new Set<string>([
   "www", "staging", "app", "harbor", "harbormaster", "harbors", "towns", "chart", "about",
   "help", "docs", "static", "new", "t", "product", "people", "insurance", "vessels",
   "messages", "payments", "accounting", "issue", "sell", "activity", "setup",
-  "inventory-records",
+  "inventory-records", "explore",
 ]);

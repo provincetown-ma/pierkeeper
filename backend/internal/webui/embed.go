@@ -99,6 +99,7 @@ type route struct {
 // their list title. The root "/" is intentionally absent (keeps the marketing title).
 var routeTable = []route{
 	{[]string{"towns"}, "Choose municipality", "Choose a municipality on HarborMaster."},
+	{[]string{"explore"}, "Map of the harbors", "Explore the harbors of New England on one map."},
 	{[]string{"available"}, "What's available", "See which places are open in {M} and apply for one."},
 	{[]string{"waitlists"}, "Public waitlists", "Published waitlist information for {M}."},
 	{[]string{"inventory", ":slug"}, "Places", "See which places are open in {M} and apply for one."},
