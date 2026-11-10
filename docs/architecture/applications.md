@@ -871,8 +871,20 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
   the fee from the ONE pricing rule (`billing.PermitFeeCents`, per-foot uses the boat length) and
   the next number after the type's newest (`NextPermitNumber`: trailing digits + 1, width kept —
   "K-009" → "K-010"; only a suggestion, the unique index is the guard).
+- **A new customer uses the shared "New person" form** (`web/src/people/NewPersonForm.tsx`,
+  `embedded`, without "May buy on account"), prefilled with the phone or the email typed in the
+  search (`CustomerSearch` `onNew({email?, phone?})`). It calls `POST /admin/people`, the page
+  chooses the new person, and the permit issues with `customerUserId`. The page no longer sends
+  `email`, `name` or `phone`. The `IssueRequest` fields stay in the contract for the old path; a
+  `phone` there must be a real phone number (400 otherwise, because the profile phone is the
+  account phone).
+- **A customer with no email** (a phone-only person) gets no email at all: the person has no
+  password, so the welcome, granted and invoice emails are skipped (`sendWelcome` returns on an
+  empty address; the mailer refuses an empty recipient). The payment works: "paid", "waive" or
+  "invoice" (the invoice is created, not emailed). The result panel says "No email was sent. The
+  customer has no email address." and hides "Resend the invoice email".
 - **Web (`IssuePermitPage`)**, built for few keystrokes: the customer search is autofocused; Enter
-  picks the only match, or starts a new customer from a typed email ("+ New customer: …"); the
+  picks the only match, or starts a new customer from a typed email or phone ("+ New customer: …"); the
   type is one click (a radio row); the fee and the next permit number fill themselves in; a
   customer's saved boat is pre-selected; payment defaults to **Paid now · Cash**, and the button
   says what happens ("Issue permit · collect $40.00"). The result panel links to the permit, the

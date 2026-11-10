@@ -24,14 +24,20 @@ const FIELD_IDS: Record<string, string> = {
  * Add a person to the town with a phone number, an email, or both (POST /admin/people). The
  * person has no password and cannot sign in until an email is added. `embedded` renders a div
  * and saves from the button, for use inside another form (convention 19). `onCreated` gets the
- * new person and whether the email already had an account.
+ * new person and whether the email already had an account. `seed` prefills the phone or the email
+ * the admin already typed. `hideAccount` hides "May buy on account" (the counter form does not
+ * need it).
  */
 export default function NewPersonForm({
   embedded,
+  seed,
+  hideAccount,
   onCreated,
   onCancel,
 }: {
   embedded?: boolean;
+  seed?: { email?: string; phone?: string };
+  hideAccount?: boolean;
   onCreated: (person: AdminUser, existingAccount: boolean) => void;
   onCancel?: () => void;
 }) {
@@ -39,8 +45,8 @@ export default function NewPersonForm({
   const brand = useBrand();
   const fe = useFormErrors();
   const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState(seed?.phone ?? "");
+  const [email, setEmail] = useState(seed?.email ?? "");
   const [onAccount, setOnAccount] = useState(false);
   const [limit, setLimit] = useState("");
   const [sendLink, setSendLink] = useState(true);
@@ -159,11 +165,13 @@ export default function NewPersonForm({
           Send a link to set a password
         </label>
       )}
-      <label className="mb-4 flex items-center gap-2 text-sm text-slate-700">
-        <input type="checkbox" checked={onAccount} onChange={(e) => setOnAccount(e.target.checked)} />
-        May buy on account
-      </label>
-      {onAccount && (
+      {!hideAccount && (
+        <label className="mb-4 flex items-center gap-2 text-sm text-slate-700">
+          <input type="checkbox" checked={onAccount} onChange={(e) => setOnAccount(e.target.checked)} />
+          May buy on account
+        </label>
+      )}
+      {onAccount && !hideAccount && (
         <TextField
           label="Account limit (dollars, optional)"
           id="np-limit"

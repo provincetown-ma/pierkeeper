@@ -15,6 +15,8 @@ import { Link } from "react-router";
 import { usePermitChoice } from "../permitform/usePermitChoice";
 import { PermitChoice } from "../permitform/PermitChoice";
 import { ChosenCustomer, CustomerSearch } from "../people/CustomerPicker";
+import NewPersonForm from "../people/NewPersonForm";
+import { personLabel } from "../people/display";
 import { InvoiceWatch } from "../invoice/InvoiceWatch";
 
 type AdminUser = components["schemas"]["AdminUser"];
@@ -41,10 +43,8 @@ export default function IssuePermitPage() {
   // 1. Customer: an existing one, or a new one.
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [customer, setCustomer] = useState<AdminUser | null>(null);
-  const [isNew, setIsNew] = useState(false);
-  const [email, setEmail] = useState("");
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
+  // "+ New customer": the shared New person form, started from what was typed in the search.
+  const [newSeed, setNewSeed] = useState<{ email?: string; phone?: string } | null>(null);
 
   // 2. Permit: the shared choice, plus the permit number.
   const c = usePermitChoice({ mode: "admin", customerId: customer?.id, presetMooringId: params.get("mooring"), presetVesselId: presetVessel });
@@ -76,7 +76,7 @@ export default function IssuePermitPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [c.unitId]);
-  const [result, setResult] = useState<{ res: IssueResult; who: string; type: string } | null>(null);
+  const [result, setResult] = useState<{ res: IssueResult; who: string; noEmail: boolean; type: string } | null>(null);
   const [quoteNonce, setQuoteNonce] = useState(0);
 
   useEffect(() => {
@@ -109,25 +109,17 @@ export default function IssuePermitPage() {
     });
   }, [typeId, loaFt, quoteNonce]);
 
-  function startNew(prefill: string) {
+  function startNew(seed: { email?: string; phone?: string }) {
     setCustomer(null);
-    setIsNew(true);
-    if (prefill) setEmail(prefill);
+    setNewSeed(seed);
   }
 
   function reset(keepCustomer: boolean) {
     // "Another permit for …" keeps the customer, even one created a moment ago.
-    if (keepCustomer && result && !customer) {
-      setCustomer({ id: result.res.customerUserId, email: email.trim(), displayName: name.trim() || null, role: "user", status: "active", emailVerified: false } as AdminUser);
-      setIsNew(false);
-    }
     setResult(null);
     if (!keepCustomer) {
       setCustomer(null);
-      setIsNew(false);
-      setEmail("");
-      setName("");
-      setPhone("");
+      setNewSeed(null);
     }
     c.resetPlace();
     setReference("");
@@ -138,7 +130,7 @@ export default function IssuePermitPage() {
 
   async function submit(e: FormEvent) {
     e.preventDefault();
-    if (busy || presetCustomerError || c.missing() || !permitNumber.trim() || !(customer || (isNew && email.trim()))) return;
+    if (busy || presetCustomerError || c.missing() || !permitNumber.trim() || !customer) return;
     setErrorField(null);
     setErrorMessage(null);
     const sel = c.selection();
@@ -149,12 +141,7 @@ export default function IssuePermitPage() {
       fieldValues: sel.fieldValues,
       hmFieldValues: sel.hmFieldValues,
     };
-    if (customer) body.customerUserId = customer.id;
-    else {
-      body.email = email.trim();
-      if (name.trim()) body.name = name.trim();
-      if (phone.trim()) body.phone = phone.trim();
-    }
+    body.customerUserId = customer.id;
     if (sel.inventoryUnitId) body.inventoryUnitId = sel.inventoryUnitId;
     if (sel.mooringId) body.mooringId = sel.mooringId;
     if (sel.point) body.point = sel.point;
@@ -180,14 +167,13 @@ export default function IssuePermitPage() {
       if (serverField(error) === "inventoryUnitId") void c.reloadTypes();
       return;
     }
-    const who = customer ? customer.displayName || customer.email : name.trim() || email.trim();
-    setResult({ res: data, who, type: c.type?.name ?? "Permit" });
+    setResult({ res: data, who: personLabel(customer), noEmail: !customer.email, type: c.type?.name ?? "Permit" });
     if (data.payment === "failed") flash.error(data.message ?? "The payment was not recorded.");
   }
 
   if (result) return <IssueDone result={result} brand={brand} onAnother={reset} returnTo={returnTo} />;
 
-  const needCustomer = !customer && !(isNew && email.trim());
+  const needCustomer = !customer;
   const choiceMissing = c.missing();
   const canIssue = !needCustomer && !choiceMissing && !presetCustomerError && !!permitNumber.trim() && !busy;
   const errBorder = (f: string) => (errorField === f ? "border-red-500 ring-1 ring-red-300" : "border-slate-300");
@@ -202,26 +188,18 @@ export default function IssuePermitPage() {
         <FormStep n={1} title="Customer">
           {customer ? (
             <ChosenCustomer customer={customer} onChange={() => chooseCustomer(null)} />
-          ) : isNew ? (
-            <div className="grid gap-3 sm:grid-cols-3">
-              <label className="text-sm sm:col-span-3">
-                <span className="mb-1 block text-slate-600">Email (their sign-in, and where the permit is sent)</span>
-                <input autoFocus type="email" className={`${input} ${errBorder("email")}`} value={email} onChange={(e) => setEmail(e.target.value)} aria-label="Email" />
-              </label>
-              <label className="text-sm sm:col-span-2">
-                <span className="mb-1 block text-slate-600">Full name</span>
-                <input className={`${input} border-slate-300`} value={name} onChange={(e) => setName(e.target.value)} aria-label="Full name" />
-              </label>
-              <label className="text-sm">
-                <span className="mb-1 block text-slate-600">Phone</span>
-                <input className={`${input} border-slate-300`} value={phone} onChange={(e) => setPhone(e.target.value)} aria-label="Phone" />
-              </label>
-              <button type="button" className="text-left text-sm underline text-slate-500 sm:col-span-3" onClick={() => setIsNew(false)}>
-                Find an existing customer instead
-              </button>
+          ) : newSeed ? (
+            <div className="space-y-2">
+              <NewPersonForm
+                embedded
+                hideAccount
+                seed={newSeed}
+                onCreated={(person) => { setNewSeed(null); chooseCustomer(person); }}
+                onCancel={() => setNewSeed(null)}
+              />
             </div>
           ) : (
-            <CustomerSearch users={users} brand={brand} onPick={chooseCustomer} onNew={(seed) => { setPresetVessel(null); setPresetCustomerError(false); startNew(seed.email ?? ""); }} />
+            <CustomerSearch users={users} brand={brand} onPick={chooseCustomer} onNew={(seed) => { setPresetVessel(null); setPresetCustomerError(false); startNew(seed); }} />
           )}
         </FormStep>
 
@@ -286,7 +264,10 @@ export default function IssuePermitPage() {
                   </label>
                 </div>
               )}
-              {payment === "invoice" && (
+              {payment === "invoice" && customer && !customer.email && (
+                <p className="text-xs text-amber-700">This customer has no email address. The invoice is created, but nothing is emailed.</p>
+              )}
+              {payment === "invoice" && (!customer || customer.email) && (
                 <p className="text-xs text-slate-500">
                   We email the invoice. The customer can pay it on their phone right here, or later, whole or in part. You'll see it arrive.
                 </p>
@@ -314,11 +295,13 @@ export default function IssuePermitPage() {
 }
 
 // IssueDone is the result: what was issued, how the fee was settled, and the next steps.
-function IssueDone({ result, brand, onAnother, returnTo }: { result: { res: IssueResult; who: string; type: string }; brand: string; onAnother: (keepCustomer: boolean) => void; returnTo?: string }) {
-  const { res, who, type } = result;
+function IssueDone({ result, brand, onAnother, returnTo }: { result: { res: IssueResult; who: string; noEmail: boolean; type: string }; brand: string; onAnother: (keepCustomer: boolean) => void; returnTo?: string }) {
+  const { res, who, noEmail, type } = result;
   const settled: Record<string, string> = {
     paid: `Paid ${money(res.feeCents)}.`,
-    invoice: res.newCustomer
+    invoice: noEmail
+      ? `Invoice for ${money(res.feeCents)} created. Take the payment from the invoice.`
+      : res.newCustomer
       ? `Welcome email sent with a link to set a password and pay ${money(res.feeCents)}.`
       : `Invoice for ${money(res.feeCents)} emailed to the customer.`,
     waived: "Fee waived. Nothing is owed.",
@@ -333,11 +316,12 @@ function IssueDone({ result, brand, onAnother, returnTo }: { result: { res: Issu
         </p>
         <ul className="mt-2 space-y-1 text-sm text-emerald-900">
           <li className={res.payment === "failed" ? "font-medium text-red-700" : ""}>{settled[res.payment] ?? ""}</li>
-          {res.newCustomer && res.payment !== "invoice" && <li>We created their account and emailed them a link to set a password.</li>}
+          {noEmail && <li>No email was sent. The customer has no email address.</li>}
+          {!noEmail && res.newCustomer && res.payment !== "invoice" && <li>We created their account and emailed them a link to set a password.</li>}
           {res.conditional && <li>Their profile is incomplete, so the permit is conditional until they finish it.</li>}
-          {!res.newCustomer && <li>The permit was emailed to them.</li>}
+          {!noEmail && !res.newCustomer && <li>The permit was emailed to them.</li>}
         </ul>
-        {res.payment === "invoice" && res.invoiceId && <InvoiceWatch invoiceId={res.invoiceId} canResend={!res.newCustomer} />}
+        {res.payment === "invoice" && res.invoiceId && <InvoiceWatch invoiceId={res.invoiceId} canResend={!res.newCustomer && !noEmail} />}
         <div className="mt-4 flex flex-wrap gap-2">
           {returnTo && <Link className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700" to={returnTo}>Back to vessel</Link>}
           <Link to={`/admin/permits/${res.permitNumber || res.applicationId}`} className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: brand }}>

@@ -57,6 +57,13 @@ function mount(route = "/admin/issue", issued?: (body: Record<string, unknown>) 
       const t = new URL(request.url).searchParams.get("permitTypeId");
       return HttpResponse.json({ feeCents: 4000, suggestedPermitNumber: t === "t-kayak" ? "K-2" : "M-10" });
     }),
+    http.post("*/api/v1/admin/people", async ({ request }) => {
+      const b = (await request.json()) as Record<string, string>;
+      return HttpResponse.json({
+        person: { id: "u-new", email: b.email ?? "", phone: b.phone ? `+1${b.phone.replace(/\D/g, "")}` : null, displayName: b.displayName, role: "user", status: "active", emailVerified: false },
+        existingAccount: false,
+      });
+    }),
     http.post("*/api/v1/admin/permits/issue", async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>;
       issued?.(body);
@@ -108,8 +115,15 @@ describe("IssuePermitPage", () => {
     // No match for a typed email: the list offers a new customer with it.
     await user.type(await screen.findByLabelText("Search customers"), "wanda@x.test");
     await user.click(screen.getByRole("button", { name: "+ New customer: wanda@x.test" }));
+    // The shared New person form opens inside this form, with the typed email filled in.
     expect(screen.getByLabelText("Email")).toHaveValue("wanda@x.test");
-    await user.type(screen.getByLabelText("Full name"), "Wanda Walker");
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+    expect(screen.queryByLabelText("May buy on account")).toBeNull();
+    await user.type(screen.getByLabelText("Name"), "Wanda Walker");
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    // The new person is the chosen customer; the old inputs are gone.
+    expect(await screen.findByText("Wanda Walker")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Email")).toBeNull();
 
     // One click picks the type; the fee and the next number arrive on their own.
     await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
@@ -121,16 +135,43 @@ describe("IssuePermitPage", () => {
     await user.click(screen.getByRole("button", { name: "Issue permit · collect $40.00" }));
     await waitFor(() =>
       expect(body).toMatchObject({
-        email: "wanda@x.test", name: "Wanda Walker", permitTypeId: "t-kayak", permitNumber: "K-2",
+        customerUserId: "u-new", permitTypeId: "t-kayak", permitNumber: "K-2",
         payment: "paid", method: "cash", hmFieldValues: { "f-color": "blue" },
       }),
     );
     const done = await screen.findByRole("status", { name: "Permit issued" });
     expect(done).toHaveTextContent("Kayak rack #K-2 issued to Wanda Walker.");
     expect(done).toHaveTextContent("Paid $40.00.");
-    expect(done).toHaveTextContent("We created their account");
+    expect(done).toHaveTextContent("The permit was emailed to them.");
     expect(within(done).getByRole("link", { name: "Open the permit" })).toHaveAttribute("href", "/admin/permits/K-2");
     expect(within(done).getByRole("link", { name: "Open the customer" })).toHaveAttribute("href", "/admin/users/u-new");
+  });
+
+  it("issues to a person with only a phone: no email goes out and the result says so", async () => {
+    let body: Record<string, unknown> = {};
+    const { user } = mount("/admin/issue", (b) => (body = b));
+    await user.type(await screen.findByLabelText("Search customers"), "508-555-0142");
+    await user.click(screen.getByRole("button", { name: "+ New customer: 508-555-0142" }));
+    expect(screen.getByLabelText("Phone")).toHaveValue("508-555-0142");
+    await user.type(screen.getByLabelText("Name"), "Pat Phone");
+    await user.click(screen.getByRole("button", { name: "Add person" }));
+    expect(await screen.findByText("Pat Phone")).toBeInTheDocument();
+    expect(screen.getByText("(508) 555-0142")).toBeInTheDocument();
+
+    await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
+    await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("K-2"));
+    await user.click(await screen.findByRole("radio", { name: "Pay online now" }));
+    expect(screen.getByText("This customer has no email address. The invoice is created, but nothing is emailed.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Issue permit" }));
+    await waitFor(() => expect(body).toMatchObject({ customerUserId: "u-new", payment: "invoice" }));
+    expect(body.email).toBeUndefined();
+
+    const done = await screen.findByRole("status", { name: "Permit issued" });
+    expect(done).toHaveTextContent("issued to Pat Phone.");
+    expect(done).toHaveTextContent("No email was sent. The customer has no email address.");
+    expect(done).not.toHaveTextContent("emailed");
+    expect(done).not.toHaveTextContent("We created their account");
+    expect(screen.queryByRole("button", { name: "Resend the invoice email" })).toBeNull();
   });
 
   it("from a customer's page: their boat and an available mooring, paid online while the harbormaster watches", async () => {
