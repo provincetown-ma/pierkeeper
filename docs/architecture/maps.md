@@ -428,7 +428,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `harbor.mapLayerVisibility` once. The basemap choice stays one key for all towns): the control restores saved visibility at mount (applying it to the
   layers + seeding the depth legend via `onDepthToggle`, so a persisted "depth off" survives a
   refresh) and re-saves on every toggle. `HarborMap` mounts it through `useLayerPanel`. The
-  **depth legend** (a `DepthLegend` React element, bottom-right) shows the warm→blue ramp
+  **depth legend** (a `DepthLegend` React element, bottom-right; **on a small map, `size` `panel`, it is the short key at the bottom left: "Depth (ft)", the scale and its three ticks only, and the depth readout uses small text**, because the full key covered the map and its controls) shows the warm→blue ramp
   (the 6 `DEPTH_RAMP` palette-B stops / `depthRampGradient` in `featureStyles.ts`, matching the Go
   compositor's `depthPalette`) with **band ticks** at the 10% / 95% spectrum boundaries labeled by
   the fixed mooring-band depths (`DEPTH_BAND_M` 1 / 5 / 25, in the municipality's display unit), a "most detail in the 5–25 ft mooring band" caption, a "Deepest surveyed: N" line from

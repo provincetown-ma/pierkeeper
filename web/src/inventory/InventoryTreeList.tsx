@@ -5,7 +5,8 @@ import { retiredByAncestor } from "./admin";
 import { InventoryNodeActions, type ActionStep } from "./InventoryNodeActions";
 
 // InventoryTreeList is the left half of the inventory builder: the whole tree, expandable,
-// retired nodes included. A row click selects the node. A group row shows "+ Add places"
+// retired nodes included. A row click selects the node. The "GPS missing" flag selects the
+// node and starts placing its point. A group row shows "+ Add places"
 // (the root shows "+ Add location"), and an empty group says so with the same action. The
 // "⋯" button opens the rarer actions.
 export function InventoryTreeList({
@@ -15,6 +16,7 @@ export function InventoryTreeList({
   selectedId,
   brand,
   onSelect,
+  onPlace,
   onChanged,
   onDeleted,
 }: {
@@ -24,6 +26,8 @@ export function InventoryTreeList({
   selectedId: string;
   brand: string;
   onSelect: (id: string) => void;
+  // The "GPS missing" flag: select the node and start placing its point on the map.
+  onPlace: (id: string) => void;
   onChanged: (selectId?: string) => void;
   onDeleted: (node: InventoryNode) => void;
 }) {
@@ -96,9 +100,9 @@ export function InventoryTreeList({
           {gpsMissing(n, nodes) && (
             <button
               type="button"
-              aria-label={`GPS missing for ${n.name}. Select it to place it on the map.`}
-              title="No GPS location. Select it to place it on the map."
-              onClick={() => onSelect(n.id)}
+              aria-label={`GPS missing for ${n.name}. Click, then click the map to place it.`}
+              title="No GPS location. Click, then click the map to place it."
+              onClick={() => onPlace(n.id)}
               className="shrink-0 whitespace-nowrap rounded-sm bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-200"
             >
               ⚑ GPS missing

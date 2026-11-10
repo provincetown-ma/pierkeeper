@@ -23,10 +23,13 @@ export function InventoryNodePanel({
   brand,
   onSelect,
   onChanged,
+  placeToken,
 }: {
   node: InventoryNode;
   tree: InventoryTree;
   brand: string;
+  // Each new value starts the placing of a point on the map (the "GPS missing" flag).
+  placeToken?: number;
   onSelect: (id: string) => void;
   onChanged: () => void;
 }) {
@@ -241,7 +244,7 @@ export function InventoryNodePanel({
 
       <GpsLine node={node} nodes={tree.nodes} />
 
-      <InventoryShapeEditor node={node} brand={brand} onChanged={onChanged} />
+      <InventoryShapeEditor node={node} brand={brand} onChanged={onChanged} placeToken={placeToken} />
 
       <section aria-label="Sold by" className="text-sm">
         <div className="font-medium text-slate-700">Sold by</div>

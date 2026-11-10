@@ -22,17 +22,19 @@ const editor = vi.hoisted(() => ({
   target: null as { kind: string; id: string } | null,
   dragged: null as unknown,
   startEdit: undefined as unknown as import("vitest").Mock,
+  startDraw: undefined as unknown as import("vitest").Mock,
 }));
 vi.mock("../map/useMapEditor", async () => {
   const { vi: v } = await import("vitest");
   editor.startEdit = v.fn();
+  editor.startDraw = v.fn();
   const stable = {
     get target() {
       return editor.target;
     },
     coordText: "",
     setCoordText: () => {},
-    startDraw: () => {},
+    startDraw: (...args: unknown[]) => editor.startDraw(...args),
     startEdit: (...args: unknown[]) => editor.startEdit(...args),
     exitEdit: () => {},
     saveDragged: async () => true,
@@ -411,6 +413,38 @@ describe("AdminInventoryTree (the builder)", () => {
     expect(await screen.findByRole("button", { name: /GPS missing for Slot 1/ })).toBeInTheDocument();
   });
 
+  it("the GPS-missing flag selects the place and starts a point; one click on the map saves it", async () => {
+    let body: unknown = null;
+    server.use(
+      http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request, params }) => {
+        body = { id: params.id, ...((await request.json()) as object) };
+        return HttpResponse.json(node({ id: RACK2, parentId: ROOT, kind: "group", name: "Rack 2" }));
+      }),
+    );
+    const { user } = renderTree();
+    editor.startDraw.mockClear();
+    await user.click(await screen.findByRole("button", { name: /GPS missing for Rack 2/ }));
+    const shape = await screen.findByRole("region", { name: "Map shape" });
+    // The point is in drawing with no other click.
+    await waitFor(() => expect(editor.startDraw).toHaveBeenCalledWith("inv-point"));
+    expect(within(shape).getByRole("status")).toHaveTextContent("Click the map where this place is.");
+    expect(within(shape).getByRole("button", { name: "Place a point" })).toHaveAttribute("aria-pressed", "true");
+    // The click on the map (the drawing controller's onCreate) saves at once, on the flagged node.
+    const point = { type: "Point", coordinates: [-70.18, 42.05] };
+    await editor.features["inv-point"].onCreate(point);
+    await waitFor(() => expect(body).toEqual({ id: RACK2, geom: point }));
+    await waitFor(() => expect(within(shape).queryByRole("status")).not.toBeInTheDocument());
+  });
+
+  it("a location offers a point and an area, each with its own button", async () => {
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
+    const shape = await screen.findByRole("region", { name: "Map shape" });
+    editor.startDraw.mockClear();
+    await user.click(within(shape).getByRole("button", { name: "Draw an area" }));
+    expect(editor.startDraw).toHaveBeenCalledWith("inv-area");
+    expect(within(shape).getByRole("status")).toHaveTextContent("Click the first corner again to finish.");
+  });
+
   it("clears the GPS-missing flag on a spot once its location shares a point", async () => {
     server.use(
       http.get("*/api/v1/admin/inventory/:rootId", () => {
@@ -516,12 +550,12 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     const { user } = renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
     const shape = await screen.findByRole("region", { name: "Map shape" });
     await user.click(within(shape).getByRole("button", { name: "Draw a new area" }));
-    expect(within(shape).getByText(/add corners/)).toBeInTheDocument();
+    expect(within(shape).getByText(/add each corner/)).toBeInTheDocument();
 
     await user.click(within(screen.getByRole("list", { name: "Inventory tree" })).getByText("Rack 1"));
-    await waitFor(() => expect(within(shape).getByRole("button", { name: "Draw a point" })).toBeInTheDocument());
-    expect(within(shape).queryByText(/add corners/)).not.toBeInTheDocument();
-    expect(within(shape).getByLabelText("Shape")).toHaveValue("point");
+    await waitFor(() => expect(within(shape).getByRole("button", { name: "Place a point" })).toBeInTheDocument());
+    expect(within(shape).queryByText(/add each corner/)).not.toBeInTheDocument();
+    expect(within(shape).getByRole("button", { name: "Draw an area" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("does not drag-edit an area with several parts; it offers to draw a new one or remove it", async () => {
@@ -556,9 +590,9 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     serveTree({ 3: { geom: SQUARE } });
     renderTree(`/admin/inventory/${ROOT}?node=${SLOT1}`);
     const shape = await screen.findByRole("region", { name: "Map shape" });
-    expect(within(shape).queryByLabelText("Shape")).not.toBeInTheDocument();
+    expect(within(shape).queryByRole("button", { name: /area/ })).not.toBeInTheDocument();
     expect(within(shape).getByText("An area")).toBeInTheDocument();
-    expect(within(shape).getByRole("button", { name: "Draw a new point" })).toBeInTheDocument();
+    expect(within(shape).getByRole("button", { name: "Place a new point" })).toBeInTheDocument();
   });
 
   it("asks to restore the retired parent first, and sends nothing", async () => {

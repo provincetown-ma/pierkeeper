@@ -17,29 +17,38 @@ const KIND: Record<Shape, string> = { point: "inv-point", area: "inv-area" };
 // InventoryShapeEditor places one inventory node on the map: a point for a unit, a point or an
 // area for a group. It uses the shared Terra Draw controller (useMapEditor) with the node as
 // its one feature. A drawn shape saves at once; a dragged shape saves with "Save shape".
+// One button starts each shape: "Place a point", and for a group "Draw an area". A change of
+// `placeToken` (the "GPS missing" flag in the tree) starts a point at once, so one click on the
+// map finishes the work.
 // A unit draws only points (a unit that already has an area may still drag it). An area with
 // several parts is not loaded for dragging, because a save would keep only one part.
 // The MapLibre drawing is the jsdom carve-out (convention #17); tests mock the editor.
-export function InventoryShapeEditor({ node, brand, onChanged }: { node: InventoryNode; brand: string; onChanged: () => void }) {
+export function InventoryShapeEditor({
+  node,
+  brand,
+  onChanged,
+  placeToken = 0,
+}: {
+  node: InventoryNode;
+  brand: string;
+  onChanged: () => void;
+  // Each new value starts the placing of a point on this node.
+  placeToken?: number;
+}) {
   const flash = useFlash();
   const { data: mapData } = useMapData();
   const { mapRef, ready, onReady } = useEditorMap();
   const current = shapeOf(node.geom);
   const multi = multiPart(node.geom);
   const isUnit = node.kind === "unit";
-  const [shape, setShape] = useState<Shape>(current ?? "point");
-  const [drawing, setDrawing] = useState(false);
+  // The shape in drawing, or null when no drawing is in progress.
+  const [drawing, setDrawing] = useState<Shape | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
 
-  // A different node starts fresh: its own shape kind, and no drawing in progress.
+  // A different node starts fresh: no drawing in progress.
   useEffect(() => {
-    setShape(shapeOf(node.geom) ?? "point");
-    setDrawing(false);
-    // Only a change of node resets; node.geom is read for the new node.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setDrawing(null);
   }, [node.id]);
-
-  // A unit draws points only. The shape to draw for a group follows the toggle.
-  const drawShape: Shape = isUnit ? "point" : shape;
 
   const nodeId = node.id;
   const saveGeom = useCallback(
@@ -49,7 +58,7 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
         success: "Shape saved.",
         onSuccess: onChanged,
       });
-      setDrawing(false);
+      setDrawing(null);
     },
     [nodeId, flash, onChanged],
   );
@@ -84,10 +93,24 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, node.id, geomKey, startEdit, exitEdit]);
 
-  function draw() {
-    editor.startDraw(KIND[drawShape]);
-    setDrawing(true);
-  }
+  const { startDraw } = editor;
+  const draw = useCallback(
+    (s: Shape) => {
+      startDraw(KIND[s]);
+      setDrawing(s);
+    },
+    [startDraw],
+  );
+
+  // The "GPS missing" flag asked to place this node: start a point as soon as the map is ready.
+  // The effect that loads the node's shape runs first, so the drawing is not cleared.
+  const placed = useRef(0);
+  useEffect(() => {
+    if (!ready || placeToken === 0 || placed.current === placeToken) return;
+    placed.current = placeToken;
+    draw("point");
+    sectionRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [ready, placeToken, node.id, draw]);
 
   // saveShape saves the dragged shape, then loads it again so it stays on the map (the
   // reload does not restart editing when the geometry did not change).
@@ -106,21 +129,13 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
     });
   }
 
-  const drawLabel = drawShape === "point" ? (current ? "Draw a new point" : "Draw a point") : current ? "Draw a new area" : "Draw an area";
+  const pointLabel = current ? "Place a new point" : "Place a point";
+  const areaLabel = current ? "Draw a new area" : "Draw an area";
   return (
-    <section aria-label="Map shape" className="space-y-2">
+    <section ref={sectionRef} aria-label="Map shape" className="space-y-2">
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="font-medium text-slate-700">Map shape</span>
         <span className="text-slate-500">{current === "point" ? "A point" : current === "area" ? "An area" : "No shape yet"}</span>
-        {!isUnit && (
-          <label className="ml-auto flex items-center gap-1 text-xs text-slate-600">
-            Shape
-            <select aria-label="Shape" className="rounded-sm border border-slate-300 px-1 py-0.5" value={shape} onChange={(e) => setShape(e.target.value as Shape)}>
-              <option value="point">Point</option>
-              <option value="area">Area</option>
-            </select>
-          </label>
-        )}
       </div>
       <HarborMap size="panel" height={256} data={mapData} brand={brand} admin label="Map shape editor" onReady={onReady} />
       {multi && !drawing && (
@@ -128,21 +143,28 @@ export function InventoryShapeEditor({ node, brand, onChanged }: { node: Invento
           This area has several parts; draw a new area to replace it.
         </p>
       )}
-      <p className="text-xs text-slate-500">
+      <p className={drawing ? "rounded-sm border border-sky-200 bg-sky-50 p-2 text-xs font-medium text-sky-900" : "text-xs text-slate-500"} role={drawing ? "status" : undefined}>
         {drawing
-          ? drawShape === "point"
-            ? "Click the map to place the point."
-            : "Click the map to add corners. Click the first corner to finish."
+          ? drawing === "point"
+            ? "Click the map where this place is. The point saves at once."
+            : "Click the map to add each corner. Click the first corner again to finish. The area saves at once."
           : editor.target
             ? "Drag the shape, then save it."
             : current
               ? ""
-              : "Draw a shape so the place shows on the map."}
+              : isUnit
+                ? "Place a point so the place shows on the map."
+                : "Place a point, or draw an area, so the place shows on the map."}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" size="sm" variant="secondary" onClick={draw}>
-          {drawLabel}
+        <Button type="button" size="sm" variant="secondary" aria-pressed={drawing === "point"} onClick={() => draw("point")}>
+          {pointLabel}
         </Button>
+        {!isUnit && (
+          <Button type="button" size="sm" variant="secondary" aria-pressed={drawing === "area"} onClick={() => draw("area")}>
+            {areaLabel}
+          </Button>
+        )}
         {editor.target && !drawing && (
           <Button type="button" size="sm" onClick={() => void saveShape()}>
             Save shape

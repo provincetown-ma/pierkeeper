@@ -190,6 +190,18 @@ describe("HarborMap depth legend + layer panel (full)", () => {
     expect(screen.queryByText("40")).not.toBeInTheDocument();
   });
 
+  it("a small map shows a short depth key: the scale and its ticks only", async () => {
+    render(<HarborMap size="panel" data={withSurvey()} brand="#0f172a" />);
+    const key = await screen.findByLabelText("Depth at low tide (ft)");
+    expect(key).toHaveTextContent("Depth (ft)");
+    expect(within(key).getByText("5")).toBeInTheDocument();
+    expect(within(key).getByText("25")).toBeInTheDocument();
+    // The long lines of the full key covered a small map and its controls.
+    expect(screen.queryByText(/Intertidal — dries at low tide/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Deepest surveyed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/mooring band/)).not.toBeInTheDocument();
+  });
+
   it("renders the legend ticks in meters when the municipality unit is metric", async () => {
     render(<HarborMap size="full" data={withSurvey({ depthUnit: "m" })} brand="#0f172a" />);
     await waitFor(() => expect(screen.getByText("Depth at low tide (m)")).toBeInTheDocument());
@@ -229,7 +241,7 @@ describe("HarborMap sizes", () => {
     render(<HarborMap size="panel" data={withSurvey()} brand="#0f172a" />);
     expect(layerPanel()).toBeTruthy();
     expect(panelCard().style.display).toBe("none"); // folded to the icon button
-    await waitFor(() => expect(screen.getByText(/Intertidal — dries at low tide/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByLabelText("Depth at low tide (ft)")).toBeInTheDocument()); // the short key
     expect(screen.getByText(/Tap the water to read depth/)).toBeInTheDocument();
     expect(mapMock.last().getLayer(layerId("", "depth-raster"))).toBeTruthy();
     expect(mapMock.last().controlsOf(FakeNavigationControl)).toHaveLength(1);

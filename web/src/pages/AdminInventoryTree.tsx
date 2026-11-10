@@ -28,6 +28,9 @@ export default function AdminInventoryTree() {
   const [params, setParams] = useSearchParams();
   const [tree, setTree] = useState<InventoryTree | null>(null);
   const [notFound, setNotFound] = useState(false);
+  // The last click on a "GPS missing" flag: the node, and a count that makes each click new.
+  // The panel starts placing a point only when that node is the selected one.
+  const [place, setPlace] = useState({ id: "", n: 0 });
 
   const tab: Tab = params.get("tab") === "traits" ? "traits" : "places";
   const selectedParam = params.get("node");
@@ -138,10 +141,14 @@ export default function AdminInventoryTree() {
               selectedId={selected.id}
               brand={brand}
               onSelect={(id) => setParam("node", id)}
+              onPlace={(id) => {
+                setParam("node", id);
+                setPlace((p) => ({ id, n: p.n + 1 }));
+              }}
               onChanged={reload}
               onDeleted={onDeleted}
             />
-            <InventoryNodePanel node={selected} tree={tree} brand={brand} onSelect={(id) => setParam("node", id)} onChanged={() => void load()} />
+            <InventoryNodePanel node={selected} tree={tree} brand={brand} onSelect={(id) => setParam("node", id)} onChanged={() => void load()} placeToken={place.id === selected.id ? place.n : 0} />
           </div>
         ) : (
           <InventoryTraitsEditor tree={tree} brand={brand} onSaved={setTree} />

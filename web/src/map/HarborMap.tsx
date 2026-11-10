@@ -431,8 +431,8 @@ export function HarborMap(props: HarborMapProps) {
   const overlays = (
     <>
       <div ref={containerRef} style={{ position: "absolute", inset: 0 }} />
-      {hasDepth && <DepthReadout depthM={depthM} unit={unit} />}
-      {hasDepth && depthOn && <DepthLegend range={data?.settings.depthRange ?? null} unit={unit} />}
+      {hasDepth && <DepthReadout depthM={depthM} unit={unit} compact={size !== "full"} />}
+      {hasDepth && depthOn && <DepthLegend range={data?.settings.depthRange ?? null} unit={unit} compact={size !== "full"} />}
       {children}
     </>
   );

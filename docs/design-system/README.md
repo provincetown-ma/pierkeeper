@@ -144,6 +144,8 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
 - The depth legend's scale shows only the three band ticks (1, 5 and 25 ft). The deepest surveyed
   depth is its own line ("Deepest surveyed: 57 ft"), never a fourth label on the scale, where it collides
   with the 25 tick.
+- On a small map (a panel in a page) the depth legend is a short key at the bottom left: "Depth (ft)",
+  the scale and its three ticks. The full key covers a small map and its controls.
 
 ### Admin menu and inventory records
 

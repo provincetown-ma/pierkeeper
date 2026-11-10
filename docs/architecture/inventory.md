@@ -309,7 +309,13 @@ inventory; they keep their own model (see "Geospatial / maps").
   `effectiveGps`/`gpsMissing`/`canShareLocation`/`gpsText` helpers (`inventory/tree.ts`); a small
   amber **"GPS missing"** button on a tree row with no effective GPS (a **unit** nags when it has
   no effective point; a **group** nags only when it has no own point, inherits none, **and** no
-  place beneath it is placed — so a dock whose slips are all placed never nags); the kebab
+  place beneath it is placed — so a dock whose slips are all placed never nags). **A click on
+  "GPS missing" selects the node and starts a point at once** (`onPlace` → `placeToken` on
+  `InventoryShapeEditor`): the next click on the map saves the point. No other step. The shape
+  editor has one button for each shape, with no Point/Area select: **"Place a point"**, and for
+  a group **"Draw an area"** ("Place a new point" / "Draw a new area" when a shape exists). A
+  blue status line says what to click while a drawing is in progress. A drawn shape saves at
+  once; only a dragged shape needs "Save shape". Also: the kebab
   **"Spots inherit this location's GPS"** / **"Stop sharing GPS"** on a group that has its own
   point (`InventoryNodeActions`); and the effective coordinates near the map in the detail pane
   (`InventoryNodePanel` → `GpsLine`, e.g. `42.0506, -70.1831 (inherited from Washington Ave)`).

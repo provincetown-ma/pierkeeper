@@ -7,7 +7,8 @@ import { metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
 // DepthReadout shows the surveyed depth under the pointer (top-center, clear of the left action
 // overlay + the two bottom legends). undefined depthM = not probed yet; null = off-coverage.
 // Exported for unit testing (pure presentational; the mousemove/drag wiring is the jsdom carve-out).
-export function DepthReadout({ depthM, unit }: { depthM: number | null | undefined; unit: DepthUnit }) {
+// `compact` is for a small map (a panel in a page): smaller text at the top edge.
+export function DepthReadout({ depthM, unit, compact = false }: { depthM: number | null | undefined; unit: DepthUnit; compact?: boolean }) {
   const body =
     depthM === undefined ? (
       <span className="text-slate-400">Tap the water to read depth</span>
@@ -16,6 +17,14 @@ export function DepthReadout({ depthM, unit }: { depthM: number | null | undefin
     ) : (
       <span className="font-semibold text-slate-800">{formatDepth(depthM, unit)}</span>
     );
+  if (compact) {
+    return (
+      <div className="absolute top-2 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-white/90 shadow-sm px-2 py-1 text-xs text-slate-600 pointer-events-none whitespace-nowrap">
+        <span className="text-slate-500 mr-1.5">Depth at low tide:</span>
+        {body}
+      </div>
+    );
+  }
   // Bottom-center on mobile (clear of the top-left municipality chooser), top-center on desktop.
   return (
     <div className="absolute bottom-6 md:bottom-auto md:top-4 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-white/90 shadow-sm px-4 py-2 text-sm text-slate-600 pointer-events-none whitespace-nowrap">
@@ -31,8 +40,29 @@ export function DepthReadout({ depthM, unit }: { depthM: number | null | undefin
 // crosshatch swatch matches the drying-area fill baked into tiles. Rendered only when a survey
 // exists AND Depth is on. Bottom-right so it doesn't collide with the harbor legend; higher on a
 // phone, where the depth readout sits at the bottom center and covered it.
-export function DepthLegend({ range, unit }: { range: { minM: number; maxM: number } | null; unit: DepthUnit }) {
+// `compact` is for a small map (a panel in a page), where the full key covered the map and its
+// controls: only the title and the scale with its three ticks, at the bottom left.
+export function DepthLegend({ range, unit, compact = false }: { range: { minM: number; maxM: number } | null; unit: DepthUnit; compact?: boolean }) {
   const tick = (m: number) => `${Math.round(metersToUnit(m, unit))}`;
+  if (compact) {
+    return (
+      <div
+        aria-label={`Depth at low tide (${unit})`}
+        className="absolute bottom-2 left-2 z-10 rounded-lg bg-white/90 shadow-sm px-2 py-1.5 text-[10px] text-slate-600 pointer-events-none"
+      >
+        <div className="font-medium text-slate-700 mb-1">Depth ({unit})</div>
+        <div className="relative h-1.5 w-24 rounded-sm" style={{ background: depthRampGradient() }}>
+          <span className="absolute top-0 h-full border-l border-slate-600/70" style={{ left: "10%" }} />
+          <span className="absolute top-0 h-full border-l border-slate-600/70" style={{ left: "95%" }} />
+        </div>
+        <div className="relative h-3 w-24 mt-0.5 tabular-nums text-slate-500">
+          <span className="absolute left-0">{tick(DEPTH_BAND_M.floor)}</span>
+          <span className="absolute -translate-x-1/2" style={{ left: "10%" }}>{tick(DEPTH_BAND_M.mooringLo)}</span>
+          <span className="absolute -translate-x-1/2" style={{ left: "95%" }}>{tick(DEPTH_BAND_M.mooringHi)}</span>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="absolute bottom-20 md:bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
       <div className="font-medium text-slate-700 mb-1.5">Depth at low tide ({unit})</div>
