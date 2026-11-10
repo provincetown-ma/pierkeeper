@@ -42,7 +42,7 @@ func TestCatalog(t *testing.T) {
 	}
 	for _, a := range []string{"sale.void_line", "product.create", "product.update", "product.delete",
 		"inventory.root.create", "inventory.import", "gl_code.delete", "member.role",
-		"member.permissions", "member.account"} {
+		"member.permissions", "member.account", "member.created"} {
 		k, ok := feed.AuditKind(a)
 		if !ok {
 			t.Errorf("audit action %s has no kind", a)
@@ -259,5 +259,18 @@ func TestRecord(t *testing.T) {
 	})
 	if err != nil || summary != "Moved \uFFFD the pin" || actor != "Sys\uFFFD" {
 		t.Fatalf("cleaned row: %q %q (%v)", summary, actor, err)
+	}
+}
+
+func TestPersonName(t *testing.T) {
+	for _, tt := range []struct{ n, e, p, want string }{
+		{"Ann", "a@x.test", "+15085550142", "Ann"},
+		{" ", "a@x.test", "+15085550142", "a@x.test"},
+		{"", "", "+15085550142", "+15085550142"},
+		{"", "", "", ""},
+	} {
+		if got := feed.PersonName(tt.n, tt.e, tt.p); got != tt.want {
+			t.Errorf("PersonName(%q,%q,%q) = %q, want %q", tt.n, tt.e, tt.p, got, tt.want)
+		}
 	}
 }

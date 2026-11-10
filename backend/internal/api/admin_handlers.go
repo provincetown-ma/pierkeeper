@@ -66,7 +66,7 @@ func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (L
 	for _, r := range rows {
 		cnt := int(r.VesselCount)
 		out = append(out, AdminUser{
-			Id: r.ID, Email: r.Email, Role: r.Role, Status: r.Status,
+			Id: r.ID, Email: r.Email, Phone: strPtrIfSet(r.Phone), Role: r.Role, Status: r.Status,
 			DisplayName: r.DisplayName, EmailVerified: r.EmailVerifiedAt.Valid,
 			VesselCount: &cnt, PhotoUpdatedAt: tsPtr(r.PhotoUpdatedAt),
 		})

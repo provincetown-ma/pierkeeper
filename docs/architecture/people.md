@@ -11,6 +11,10 @@ list shows town records only, so it does not show that person. The record comes 
 application, purchase or invoice in the town (`auth.EnsureTownRecordTx`). Profile values belong
 to the identity and follow the person into every town.
 
+Staff can also create a record with no application: a town admin adds a person with a phone
+number or an email (`POST /admin/people`, `docs/architecture/auth.md`, "Creating a person").
+That person has no sign-in until an email is added.
+
 ## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 
 A per-tenant HM-configurable **applicant profile-field schema** (mirrors the vessel-type field

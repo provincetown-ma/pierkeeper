@@ -2865,10 +2865,15 @@ type AdminNavigation struct {
 
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
-	DisplayName   *string            `json:"displayName,omitempty"`
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Email empty when the person has no email
 	Email         string             `json:"email"`
 	EmailVerified bool               `json:"emailVerified"`
 	Id            openapi_types.UUID `json:"id"`
+
+	// Phone E.164 (+15085550142); null or empty when the person has no phone
+	Phone *string `json:"phone,omitempty"`
 
 	// PhotoUpdatedAt when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image
 	PhotoUpdatedAt *time.Time `json:"photoUpdatedAt,omitempty"`
@@ -3837,6 +3842,33 @@ type CreateMunicipalityRequest struct {
 
 	// Slug lowercase letters, digits and hyphens; not a reserved word; at most 80 characters (the address of the town, /<slug>); immutable after creation
 	Slug string `json:"slug"`
+}
+
+// CreatePersonRequest A phone number or an email is required.
+type CreatePersonRequest struct {
+	// AccountAllowed May buy on account. Default false.
+	AccountAllowed *bool `json:"accountAllowed,omitempty"`
+
+	// AccountLimitCents Account limit in cents; null = no limit. Used only when accountAllowed is true.
+	AccountLimitCents *int `json:"accountLimitCents,omitempty"`
+
+	// AllowDuplicatePhone Add the person although another record in this town has the same phone.
+	AllowDuplicatePhone *bool   `json:"allowDuplicatePhone,omitempty"`
+	DisplayName         string  `json:"displayName"`
+	Email               *string `json:"email,omitempty"`
+
+	// Phone As typed, for example 508-555-0142. The server stores E.164.
+	Phone *string `json:"phone,omitempty"`
+
+	// SendSetPasswordLink Email a set-password link when an email is given. Default false.
+	SendSetPasswordLink *bool `json:"sendSetPasswordLink,omitempty"`
+}
+
+// CreatePersonResult defines model for CreatePersonResult.
+type CreatePersonResult struct {
+	// ExistingAccount The email already had an account, here or in another town.
+	ExistingAccount bool      `json:"existingAccount"`
+	Person          AdminUser `json:"person"`
 }
 
 // CsrfToken defines model for CsrfToken.
@@ -7000,6 +7032,9 @@ type SaveAdminNavigationJSONRequestBody = AdminNavigation
 // RefundPaymentJSONRequestBody defines body for RefundPayment for application/json ContentType.
 type RefundPaymentJSONRequestBody = RefundRequest
 
+// CreatePersonJSONRequestBody defines body for CreatePerson for application/json ContentType.
+type CreatePersonJSONRequestBody = CreatePersonRequest
+
 // CreatePermitTypeJSONRequestBody defines body for CreatePermitType for application/json ContentType.
 type CreatePermitTypeJSONRequestBody = PermitTypeInput
 
@@ -7467,6 +7502,9 @@ type ServerInterface interface {
 	// RefundPayment Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// CreatePerson Add a person to the town with a phone number or an email
+	// (POST /admin/people)
+	CreatePerson(w http.ResponseWriter, r *http.Request)
 	// ListPermitTypes List the municipality's permit types (admin)
 	// (GET /admin/permit-types)
 	ListPermitTypes(w http.ResponseWriter, r *http.Request)
@@ -8536,6 +8574,12 @@ func (_ Unimplemented) SaveAdminNavigation(w http.ResponseWriter, r *http.Reques
 // RefundPayment Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 // (POST /admin/payments/{id}/refund)
 func (_ Unimplemented) RefundPayment(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreatePerson Add a person to the town with a phone number or an email
+// (POST /admin/people)
+func (_ Unimplemented) CreatePerson(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11821,6 +11865,20 @@ func (siw *ServerInterfaceWrapper) RefundPayment(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RefundPayment(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePerson operation middleware
+func (siw *ServerInterfaceWrapper) CreatePerson(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePerson(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15767,6 +15825,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users", wrapper.CreateAdmin)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/people", wrapper.CreatePerson)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}", wrapper.GetAdminUser)
@@ -21109,6 +21170,72 @@ type RefundPayment503Response struct {
 func (response RefundPayment503Response) VisitRefundPaymentResponse(w http.ResponseWriter) error {
 	w.WriteHeader(503)
 	return nil
+}
+
+type CreatePersonRequestObject struct {
+	Body *CreatePersonJSONRequestBody
+}
+
+type CreatePersonResponseObject interface {
+	VisitCreatePersonResponse(w http.ResponseWriter) error
+}
+
+type CreatePerson200JSONResponse CreatePersonResult
+
+func (response CreatePerson200JSONResponse) VisitCreatePersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePerson400JSONResponse ErrorResponse
+
+func (response CreatePerson400JSONResponse) VisitCreatePersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePerson401Response struct {
+}
+
+func (response CreatePerson401Response) VisitCreatePersonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreatePerson403Response struct {
+}
+
+func (response CreatePerson403Response) VisitCreatePersonResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreatePerson409JSONResponse ErrorResponse
+
+func (response CreatePerson409JSONResponse) VisitCreatePersonResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListPermitTypesRequestObject struct {
@@ -28584,6 +28711,9 @@ type StrictServerInterface interface {
 	// RefundPayment Fully refund a payment — card reverses at Stripe, offline is record-keeping (admin)
 	// (POST /admin/payments/{id}/refund)
 	RefundPayment(ctx context.Context, request RefundPaymentRequestObject) (RefundPaymentResponseObject, error)
+	// CreatePerson Add a person to the town with a phone number or an email
+	// (POST /admin/people)
+	CreatePerson(ctx context.Context, request CreatePersonRequestObject) (CreatePersonResponseObject, error)
 	// ListPermitTypes List the municipality's permit types (admin)
 	// (GET /admin/permit-types)
 	ListPermitTypes(ctx context.Context, request ListPermitTypesRequestObject) (ListPermitTypesResponseObject, error)
@@ -31941,6 +32071,37 @@ func (sh *strictHandler) RefundPayment(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RefundPaymentResponseObject); ok {
 		if err := validResponse.VisitRefundPaymentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePerson operation middleware
+func (sh *strictHandler) CreatePerson(w http.ResponseWriter, r *http.Request) {
+	var request CreatePersonRequestObject
+
+	var body CreatePersonJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreatePerson(ctx, request.(CreatePersonRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePerson")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePersonResponseObject); ok {
+		if err := validResponse.VisitCreatePersonResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

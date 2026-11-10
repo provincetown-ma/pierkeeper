@@ -107,35 +107,53 @@ func (s *Service) MyAccount(ctx context.Context, tid, holder uuid.UUID) (Account
 // SetAccount allows or stops buying on account and sets the limit (nil = no limit). A lower
 // limit does not touch purchases already made; it only refuses the next sale over it.
 func (s *Service) SetAccount(ctx context.Context, tid, member uuid.UUID, actor Actor, allowed bool, limitCents *int) (Account, error) {
-	if limitCents != nil && *limitCents < 0 {
-		return Account{}, badRequest("limitCents", "The limit cannot be negative.")
-	}
-	if limitCents != nil && *limitCents > 100_000_000 {
-		return Account{}, badRequest("limitCents", "The limit is too high. Use $1,000,000.00 or less.")
+	if err := checkLimit(limitCents); err != nil {
+		return Account{}, err
 	}
 	var out Account
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
-		m, e := q.LockMemberAccount(ctx, member)
-		if errors.Is(e, pgx.ErrNoRows) {
-			return notFound("This customer does not exist. Reload the page.")
-		}
-		if e != nil {
+		if e := SetAccountTx(ctx, q, tid, member, actor, allowed, limitCents); e != nil {
 			return e
 		}
-		if e := q.SetMemberAccount(ctx, gen.SetMemberAccountParams{ID: member, Allowed: allowed, LimitCents: int32Ptr(limitCents)}); e != nil {
-			return e
-		}
-		if e := audit(ctx, q, tid, actor, "member.account", &member, map[string]any{
-			"from": map[string]any{"allowed": m.AccountAllowed, "limitCents": intPtr(m.AccountLimitCents)},
-			"to":   map[string]any{"allowed": allowed, "limitCents": limitCents},
-		}); e != nil {
-			return e
-		}
+		var e error
 		out, e = loadAccount(ctx, q, member)
 		out.Allowed, out.LimitCents = allowed, limitCents
 		return e
 	})
 	return out, err
+}
+
+func checkLimit(limitCents *int) error {
+	if limitCents != nil && *limitCents < 0 {
+		return badRequest("limitCents", "The limit cannot be negative.")
+	}
+	if limitCents != nil && *limitCents > 100_000_000 {
+		return badRequest("limitCents", "The limit is too high. Use $1,000,000.00 or less.")
+	}
+	return nil
+}
+
+// SetAccountTx is SetAccount inside the caller's tenant transaction: it validates the limit,
+// locks and updates the customer's account settings, and writes the audit row (member.account)
+// and its Logbook row. A person created in the same transaction uses it too.
+func SetAccountTx(ctx context.Context, q *gen.Queries, tid, member uuid.UUID, actor Actor, allowed bool, limitCents *int) error {
+	if err := checkLimit(limitCents); err != nil {
+		return err
+	}
+	m, e := q.LockMemberAccount(ctx, member)
+	if errors.Is(e, pgx.ErrNoRows) {
+		return notFound("This customer does not exist. Reload the page.")
+	}
+	if e != nil {
+		return e
+	}
+	if e := q.SetMemberAccount(ctx, gen.SetMemberAccountParams{ID: member, Allowed: allowed, LimitCents: int32Ptr(limitCents)}); e != nil {
+		return e
+	}
+	return audit(ctx, q, tid, actor, "member.account", &member, map[string]any{
+		"from": map[string]any{"allowed": m.AccountAllowed, "limitCents": intPtr(m.AccountLimitCents)},
+		"to":   map[string]any{"allowed": allowed, "limitCents": limitCents},
+	})
 }
 
 // BillResult says what a billing run did (or, for a dry run, would do).

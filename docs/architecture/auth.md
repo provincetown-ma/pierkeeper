@@ -488,3 +488,33 @@ A block follows who blocks. A person is signed in or out. There is no town membe
   becomes `deactivated`. `resolveIdentity` returns nothing for it, so open sessions end at once.
   Sign-in answers 401 and sign-up with the email answers 409. A super user cannot block himself.
   The change goes to `platform_audit_log`. The console says "Block from HarborMaster" and "Unblock".
+
+## Creating a person (issue #15)
+
+A town admin adds a person with a name and a phone number, an email, or both:
+`POST /admin/people` (`createPerson`, behind `auth.RequireAdmin`). A customer gets 403 and an
+anonymous caller gets 401. A super user with no admin grant in the town gets 403.
+
+- **One transaction** (`Service.CreatePerson`, `auth/person.go`): find the account by email or
+  create it, create the town record (`EnsureTownRecordTx`), run the account hook for a new
+  record, write the `member.created` audit row and its Logbook row ("X added Y as a customer").
+  Any failure rolls all of it back. A feed failure never fails the action.
+- **No password, no sign-in.** The person cannot sign in until an email is added and claimed.
+  No text message is sent (issue #284). With an email and `sendSetPasswordLink`, the server
+  emails a set-password link after the commit, only for a new record and an account with no
+  password.
+- **An email that already has an account is reused.** The stored name and phone never change,
+  and a phone is set only when the account has none. `existingAccount` is true. For a record
+  that is new in this town, the response echoes what the admin typed. No data of another town
+  comes back.
+- **A phone is not unique.** Another record in this town with the same phone answers 409 on
+  the field `phone` and names that person. `allowDuplicatePhone` adds the person anyway. The
+  check reads the current town only (RLS).
+- **A blocked record** answers 409 "This person is blocked in this town. Unblock them first."
+- **Account settings** come from `sales.SetAccountTx`, the same code as
+  `PUT /admin/users/{id}/account`, inside the same transaction. It also writes `member.account`.
+  A request that is not "may buy on account" writes none. A record that already exists keeps
+  its account settings.
+- **Account emails** (`RequestSetPassword`, `ResendVerification`, `ClaimLink`) answer as usual
+  and send nothing for a blank email or a person with no email.
+

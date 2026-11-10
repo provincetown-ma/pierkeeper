@@ -278,6 +278,22 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "409": { description: the person is already an admin of the town }
+  /admin/people:
+    post:
+      operationId: createPerson
+      summary: Add a person to the town with a phone number or an email
+      description: A town admin adds a person with a name and a phone number, an email, or both. The call creates the account when the email is new, creates the record of the person in this town, sets the account settings, and writes the audit row and the Logbook row, all in one transaction. The person has no password and cannot sign in until an email is added and claimed. No text message is sent. An email that already has an account is reused; its stored name and phone are never changed, and no data of another town comes back. Another record in this town with the same phone answers 409 on the field phone, unless allowDuplicatePhone is true.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreatePersonRequest" }
+      responses:
+        "200": { description: the person, content: { application/json: { schema: { $ref: "#/components/schemas/CreatePersonResult" } } } }
+        "400": { description: a field is missing or not valid, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "409": { description: another person in this town has this phone, or the person is blocked in this town, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/users/{id}:
     get:
       operationId: getAdminUser
@@ -3327,13 +3343,32 @@ components:
       required: [id, email, role, status, emailVerified]
       properties:
         id: { type: string, format: uuid }
-        email: { type: string }
+        email: { type: string, description: "empty when the person has no email" }
+        phone: { type: string, nullable: true, description: "E.164 (+15085550142); null or empty when the person has no phone" }
         role: { type: string }
         status: { type: string }
         displayName: { type: string, nullable: true }
         emailVerified: { type: boolean }
         vesselCount: { type: integer, description: "number of vessels this user owns (admin directory)" }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image" }
+    CreatePersonRequest:
+      type: object
+      required: [displayName]
+      description: A phone number or an email is required.
+      properties:
+        displayName: { type: string }
+        phone: { type: string, description: "As typed, for example 508-555-0142. The server stores E.164." }
+        email: { type: string }
+        accountAllowed: { type: boolean, description: "May buy on account. Default false." }
+        accountLimitCents: { type: integer, nullable: true, description: "Account limit in cents; null = no limit. Used only when accountAllowed is true." }
+        sendSetPasswordLink: { type: boolean, description: "Email a set-password link when an email is given. Default false." }
+        allowDuplicatePhone: { type: boolean, description: "Add the person although another record in this town has the same phone." }
+    CreatePersonResult:
+      type: object
+      required: [person, existingAccount]
+      properties:
+        person: { $ref: "#/components/schemas/AdminUser" }
+        existingAccount: { type: boolean, description: "The email already had an account, here or in another town." }
     CreateAdminRequest:
       type: object
       required: [email]

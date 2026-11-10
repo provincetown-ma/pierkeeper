@@ -170,7 +170,7 @@ func AuditKind(action string) (kind string, ok bool) {
 		return "", false
 	case "sale.void_line":
 		return "sale.line_voided", true
-	case "member.role", "member.permissions", "member.account", "member.deactivated", "member.reactivated":
+	case "member.created", "member.role", "member.permissions", "member.account", "member.deactivated", "member.reactivated":
 		return action, true
 	case "gl_code.delete":
 		return "setup.gl_code", true

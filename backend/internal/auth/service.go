@@ -235,14 +235,17 @@ func (s *Service) GetOrCreateMembershipCreated(ctx context.Context, tenantID uui
 // identity exists; no token for a deactivated identity. tenantID is the town of the request,
 // for the email brand. It is nil at the root.
 func (s *Service) RequestSetPassword(ctx context.Context, tenantID *uuid.UUID, base, email string) error {
+	if strings.TrimSpace(email) == "" {
+		return nil // a person with no email has no address to send to: the usual answer
+	}
 	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // no-op, no enumeration
 	} else if err != nil {
 		return err
 	}
-	if i.Status != "active" {
-		return nil // never issue a token for a deactivated identity
+	if i.Status != "active" || i.Email == "" {
+		return nil // never issue a token for a deactivated identity or one with no email
 	}
 	raw, err := s.issueIdentityToken(ctx, s.store.Queries(), i.ID, kindSetPassword)
 	if err != nil {
@@ -257,13 +260,16 @@ func (s *Service) RequestSetPassword(ctx context.Context, tenantID *uuid.UUID, b
 // link also carries the email (so the set-password page can sign the person in at once) and the
 // page to open next (their invoice or permit). Empty for an unknown or deactivated identity.
 func (s *Service) ClaimLink(ctx context.Context, base, email, next string) (string, error) {
+	if strings.TrimSpace(email) == "" {
+		return "", nil // a person with no email has no link
+	}
 	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	} else if err != nil {
 		return "", err
 	}
-	if i.Status != "active" {
+	if i.Status != "active" || i.Email == "" {
 		return "", nil
 	}
 	raw, err := s.issueIdentityToken(ctx, s.store.Queries(), i.ID, kindSetPassword)
@@ -285,13 +291,16 @@ func (s *Service) ClaimLink(ctx context.Context, base, email, next string) (stri
 // ResendVerification re-issues an identity-wide verification email (enumeration-safe).
 // tenantID is the town of the request, for the email brand. It is nil at the root.
 func (s *Service) ResendVerification(ctx context.Context, tenantID *uuid.UUID, base, email string) error {
+	if strings.TrimSpace(email) == "" {
+		return nil
+	}
 	i, err := s.store.Queries().GetIdentityByEmail(ctx, strings.ToLower(email))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	} else if err != nil {
 		return err
 	}
-	if i.Status != "active" || i.EmailVerifiedAt.Valid {
+	if i.Status != "active" || i.EmailVerifiedAt.Valid || i.Email == "" {
 		return nil
 	}
 	raw, err := s.issueIdentityToken(ctx, s.store.Queries(), i.ID, kindVerify)

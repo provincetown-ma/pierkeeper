@@ -13,8 +13,8 @@ VALUES (sqlc.arg(tenant_id), COALESCE(sqlc.narg(occurred_at)::timestamptz, now()
 RETURNING id;
 
 -- name: FeedMemberName :one
--- A member's name now: the identity's display name, else the email.
-SELECT COALESCE(NULLIF(i.display_name, ''), i.email, '')::text AS name
+-- A member's name now: the identity's display name, else the email, else the phone.
+SELECT COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS name
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.id = $1;
 

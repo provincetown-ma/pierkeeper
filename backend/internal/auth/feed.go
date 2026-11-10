@@ -85,6 +85,8 @@ func auditMember(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *Iden
 // auditSentence is the sentence of an audited member change. Pure.
 func auditSentence(action, actor, member string, d map[string]any) string {
 	switch action {
+	case "member.created":
+		return actor + " added " + member + " as a customer"
 	case "member.deactivated":
 		return actor + " blocked " + member
 	case "member.reactivated":

@@ -374,6 +374,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a person to the town with a phone number or an email
+         * @description A town admin adds a person with a name and a phone number, an email, or both. The call creates the account when the email is new, creates the record of the person in this town, sets the account settings, and writes the audit row and the Logbook row, all in one transaction. The person has no password and cannot sign in until an email is added and claimed. No text message is sent. An email that already has an account is reused; its stored name and phone are never changed, and no data of another town comes back. Another record in this town with the same phone answers 409 on the field phone, unless allowDuplicatePhone is true.
+         */
+        post: operations["createPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}": {
         parameters: {
             query?: never;
@@ -3834,7 +3854,10 @@ export interface components {
         AdminUser: {
             /** Format: uuid */
             id: string;
+            /** @description empty when the person has no email */
             email: string;
+            /** @description E.164 (+15085550142); null or empty when the person has no phone */
+            phone?: string | null;
             role: string;
             status: string;
             displayName?: string | null;
@@ -3846,6 +3869,26 @@ export interface components {
              * @description when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image
              */
             photoUpdatedAt?: string | null;
+        };
+        /** @description A phone number or an email is required. */
+        CreatePersonRequest: {
+            displayName: string;
+            /** @description As typed, for example 508-555-0142. The server stores E.164. */
+            phone?: string;
+            email?: string;
+            /** @description May buy on account. Default false. */
+            accountAllowed?: boolean;
+            /** @description Account limit in cents; null = no limit. Used only when accountAllowed is true. */
+            accountLimitCents?: number | null;
+            /** @description Email a set-password link when an email is given. Default false. */
+            sendSetPasswordLink?: boolean;
+            /** @description Add the person although another record in this town has the same phone. */
+            allowDuplicatePhone?: boolean;
+        };
+        CreatePersonResult: {
+            person: components["schemas"]["AdminUser"];
+            /** @description The email already had an account, here or in another town. */
+            existingAccount: boolean;
         };
         CreateAdminRequest: {
             /** Format: email */
@@ -7681,6 +7724,62 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    createPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePersonRequest"];
+            };
+        };
+        responses: {
+            /** @description the person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatePersonResult"];
+                };
+            };
+            /** @description a field is missing or not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description another person in this town has this phone */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

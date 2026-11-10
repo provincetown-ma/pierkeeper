@@ -173,6 +173,10 @@ reader, no stock count and no sales tax.
     `pages/MyApplications.test.tsx`; `internal/webui` routeTable has `/admin/sell` +
     `/admin/products`.
 
+`SetAccountTx` (`sales/accounts.go`) holds the account-settings write (validate the limit, lock,
+update, audit `member.account`) so that `SetAccount` and `auth.CreatePerson` share it inside
+their own transactions.
+
 ## Products sold online (built; migration 0088, `internal/sales/shop.go`, `web/src/permitform/`)
 
 A product the harbormaster marks **Sell online** shows under "What and where" beside the permits,

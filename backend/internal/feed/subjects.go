@@ -275,3 +275,14 @@ func RecordConditionalCleared(ctx context.Context, q *gen.Queries, tid uuid.UUID
 	}
 	return nil
 }
+
+// PersonName is the first non-empty of the display name, the email and the phone. A person
+// can have no email, so a label never reads the email alone. Pure.
+func PersonName(displayName, email, phone string) string {
+	for _, s := range []string{displayName, email, phone} {
+		if strings.TrimSpace(s) != "" {
+			return s
+		}
+	}
+	return ""
+}
