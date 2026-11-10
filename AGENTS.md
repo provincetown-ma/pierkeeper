@@ -91,33 +91,31 @@ environment at `staging.harbormaster.boats` (`docs/architecture/deployment.md`).
 
 ## How work moves
 
-Work goes from an idea to production in seven steps, across the six columns of the board.
+Work goes from an idea to production in six steps, across the six columns of the board.
 Each developer uses the AI they like, so a step names a role, never a tool. One rule:
 **the session that builds a change does not verify it.** The detail and the prompts for each
 step: `docs/process/lifecycle.md`.
 
-1. **Idea** (anyone): an issue that says what the person using it needs. Column: **backlog**.
-2. **Context** (a person, or an agent for a design): the goal, the users, and for a page the
-   design in `docs/designs/<feature>/` with a picture of each screen in `screens/`.
-   Column: **refinement**.
-3. **Plan** (an agent): open every picture in the design's `screens/` folder. Check the issue
-   against the code on `staging`. Write "What exists today", "Plan" (the development tasks)
-   and "Read first". The issue stays in **refinement**.
-4. **Acceptance criteria** (an agent): numbered checks, "Out of scope" and the test data
-   (`docs/process/issues.md`). Column: **ready**.
-5. **Build** (an agent): only from **ready**. Write a test for each criterion that a test can
-   check. Column: **in progress**, then **in review** when it deploys to staging.
-6. **Verify** (an agent that did not build it): each criterion on staging, then one comment
-   on the issue (`docs/process/verifying.md`). The issue gets `verified`, or goes back to
-   **in progress**.
-7. **Release** (Pete approves, Arel promotes). Column: **done**.
+1. **Idea** (anyone): a short issue, a feature or a bug report ("Issues and the project
+   board" below). Column: **backlog**.
+2. **Context** (a person, or an agent for a design): what is missing to make the issue clear,
+   and for a page the design in `docs/designs/<feature>/` with a picture of each screen in
+   `screens/`. Column: **refinement**.
+3. **Refine** (an agent): check the issue against the code on `staging`. Write it in the
+   short form. Break a large issue into smaller issues. Column: **ready**.
+4. **Build** (an agent): only from **ready**. Make the plan in the session, not in the issue.
+   Write tests for what the issue describes. Column: **in progress**, then **in review** when
+   it deploys to staging.
+5. **Verify** (an agent that did not build it): check on staging that the build does what the
+   issue says, then one comment on the issue (`docs/process/verifying.md`). The issue gets
+   `verified`, or goes back to **in progress**.
+6. **Release** (Pete approves, Arel promotes). Column: **done**.
 
-Each agent edits only its own sections of the issue body. Until an issue is in **done**,
-its acceptance criteria are the specification. After that, the code is.
+Until an issue is in **done**, the issue is the specification. After that, the code is.
 
 ### Work a column
 
-A prompt can name a column instead of one issue, for example "Plan the issues in refinement"
+A prompt can name a column instead of one issue, for example "Refine the issues in refinement"
 or "Verify the issues in in review". List that column with the command in
 `docs/process/lifecycle.md`, "Work a column". Take the issues top first: `P1`, `P2`, `P3`,
 then no priority label, and the lowest issue number inside one priority. Do your own step for
@@ -125,8 +123,8 @@ each issue, then move it. Who works each column:
 
 - **backlog:** a person adds the context and moves the issue to **refinement**. An agent takes
   no issue from here, unless a person asks it to triage.
-- **refinement:** an agent plans each issue that has no plan, writes the acceptance criteria
-  of each issue that has a plan, and moves it to **ready**.
+- **refinement:** an agent checks each issue against the code, writes it in the short form,
+  breaks a large issue into smaller issues, and moves each to **ready**.
 - **ready:** an agent takes the top issue when **in progress** has fewer than 3.
 - **in progress:** the session that started the issue finishes it and moves it to
   **in review**. First fix each issue that a verification sent back.
@@ -225,12 +223,20 @@ The full text: `docs/process/issues.md`.
 
 - The backlog is **GitHub Issues** (`arelplane/harbormaster`) on the board **"HMDB Kanban"**
   (https://github.com/orgs/arelplane/projects/3). Write issues in plain words.
+- **A feature issue holds only two things:** what the feature does, and how it does it.
+- **A bug report holds only three things:** what happened, what should have happened, and
+  the steps to recreate it.
+- **Nothing else goes in an issue:** no plan, no list of files, no code, no acceptance
+  criteria, no background. Keep each comment to a few lines.
+- **One issue is one block of work.** Break a large idea into smaller issues before the work
+  starts.
+- **Move the issue on the board when its work moves:** to **in progress** at the start, to
+  **in review** on staging, to **done** on production.
 - **Columns** (the board's `Status` field): **backlog** (an idea that needs a person to add
-  context) → **refinement** (enough context for an agent to check it against the code and plan
-  the work) → **ready** (planned, with acceptance criteria) → **in progress**
+  context) → **refinement** (enough context for an agent to check it against the code and
+  break it up) → **ready** (clear, short and one block of work) → **in progress**
   (in work) → **in review** (deployed to staging) → **done** (deployed to production).
-- An issue moves to **ready** only with a plan and acceptance criteria. **Build only from
-  ready.** Keep at most 3 issues in **in progress** (the board's limit).
+- **Build only from ready.** Keep at most 3 issues in **in progress** (the board's limit).
 - **in review** = deployed to staging, not to production. The issue stays open.
   **done** = deployed to production. Only then close the issue.
 - **Labels:** exactly one priority label (`P1` needed to launch, `P2` soon after launch, `P3`
@@ -335,9 +341,9 @@ last column.
 | File | What it holds | Former `AGENTS.md` section |
 |---|---|---|
 | `docs/process/lifecycle.md` | How work moves, step by step, who works each column, and the prompts for one issue or one column | (new) |
-| `docs/process/issues.md` | The parts of an issue, acceptance criteria, the board in full | Issues and the project board |
+| `docs/process/issues.md` | What an issue holds (a feature, a bug report), how to break up a large idea, the board in full | Issues and the project board |
 | `docs/process/design-handoff.md` | The design folder: `README.md`, `screens/`, `canvas/` | (new) |
-| `docs/process/verifying.md` | Checking a build on staging against its acceptance criteria | (new) |
+| `docs/process/verifying.md` | Checking a build on staging against its issue | (new) |
 | `docs/process/git-and-release.md` | Branches, promotion, hotfix, rollback, CI, every automated check, the board after a push | Git and release workflow; Automated checks on every change; CI is the gate |
 | `docs/architecture/overview.md` | The full source tree and the tenancy mechanics | Architecture; Multi-tenancy mechanics (the spine) |
 | `docs/architecture/conventions.md` | Each convention in full, with its reasons | Non-negotiable conventions |
