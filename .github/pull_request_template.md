@@ -19,7 +19,7 @@ Fixes #
 
 - [ ] New or changed behavior has tests (backend: `go test ./...`; web: `pnpm --filter web test`)
 - [ ] I checked it on the staging or the PR review environment (link below)
-- [ ] The issue has acceptance criteria. A session that did not build this verifies them on the review environment before the merge, or on staging after it (`docs/process/verifying.md`). Link the verification comment when there is one:
+- [ ] A session that did not build this verifies it against the issue on the review environment before the merge, or on staging after it (`docs/process/verifying.md`). Link the verification comment when there is one:
 
 Review environment:
 

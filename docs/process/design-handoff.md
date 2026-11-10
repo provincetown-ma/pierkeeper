@@ -3,7 +3,7 @@
 A design starts as a Claude Design canvas on claude.ai. The canvas is the working copy:
 edit and comment there. The canvas is private, and most agents cannot open it. So each
 design that an issue builds also has a copy in this repository, in `docs/designs/<feature>/`.
-That copy is the build copy. The issue names it at one commit.
+That copy is the build copy. The issue names its folder.
 
 Commit a design to `staging` like any other change. A change that touches only `docs/`
 runs only the secrets scan in CI, and it does not deploy.
@@ -88,9 +88,8 @@ Then these sections:
 - When an artboard is removed from the canvas, remove its files from `canvas/` and
   `screens/`.
 - Update **Date** and the sections that changed. Add a line under **Changes**.
-- When an issue in **ready** or **in progress** builds this design, the agent that owns the
-  criteria updates the commit and the criteria in that issue, and says what changed in a
-  comment.
+- When an issue in **ready** or **in progress** builds this design, say what changed in one
+  comment on that issue. Update the issue when the change makes its text incorrect.
 
 ## After the build
 

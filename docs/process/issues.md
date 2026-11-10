@@ -1,78 +1,86 @@
-# Issues and acceptance criteria
+# Issues
 
 How work moves from an idea to production is in [lifecycle.md](lifecycle.md). This file
-says how to write an issue, how to write its acceptance criteria, and how the board works.
+says how to write an issue and how the board works.
 
-## The parts of an issue
+## What an issue holds
 
-An issue that builds a design uses the template "Build from a design"
-(`.github/ISSUE_TEMPLATE/build-from-design.md`):
-`gh issue create --template "Build from a design"`.
+An issue holds only what a person needs to understand the request. An issue is a feature or
+a bug report. Write it in plain words (`AGENTS.md`, "How to write").
 
-| Section | Who writes it | What it says |
-|---|---|---|
-| What changes for the person using it | The person who files it | One to three sentences in plain words. |
-| Design | The person or agent that adds the context | The design folder and one commit: `docs/designs/<feature>/` at `<sha>`. The pictures in `screens/` that this issue builds. |
-| What exists today | The agent that plans (step 3) | What the code on `staging` already does. Name the pages and the files. This is the triage in "The board" below. |
-| Plan | The agent that plans (step 3) | The files to change and the steps. |
-| Read first | The agent that plans (step 3) | The conventions and the `docs/architecture/` files for this area. |
-| Acceptance criteria | The agent that writes the criteria (step 4) | Numbered checks (below). |
-| Out of scope | The agent that writes the criteria (step 4) | What this issue does not build. Include "Not designed yet" from the design README. |
-| Test data on staging | The agent that writes the criteria (step 4) | The records and the accounts that the checks need. Never real personal data. |
+### A feature
 
-- Put every section in the issue body, not in a comment. The agent that builds reads the
-  body.
-- Edit only your own sections. Read the body first
-  (`gh issue view <n> --json body --jq .body > body.md`), change your sections, then write
-  it back (`gh issue edit <n> --body-file body.md`).
-- The agent that writes the criteria also checks the scope. Compare the issue with the
-  pictures in `screens/` and with "Not designed yet". Say in a comment what the plan leaves
-  out or adds.
+Template "Feature" (`.github/ISSUE_TEMPLATE/feature.md`):
+`gh issue create --template "Feature"`.
 
-## Acceptance criteria
+| Section | What it says |
+|---|---|
+| What it does | What the feature does for the person who uses it. |
+| How it does it | How the feature works for that person: the page, the steps, the rules and the result. When a design exists, name its folder: `docs/designs/<feature>/`. |
 
-Each criterion is one check that a person or an agent can do on staging. The answer is
-pass or fail.
+### A bug report
 
-A criterion names:
+Template "Bug report" (`.github/ISSUE_TEMPLATE/bug-report.md`):
+`gh issue create --template "Bug report"`.
 
-- the page, by its path (for example `/admin/vessels/<id>`);
-- the width (1440 px or 390 px), when the look matters;
-- the data or the state (for example "a vessel with no photo");
-- the result that you can see;
-- the design picture that it matches, when there is one.
+| Section | What it says |
+|---|---|
+| What happened | What the person saw. Give the page and the exact words of an error. |
+| What should have happened | The correct result. |
+| Steps to recreate | Numbered steps that make the bug occur again. Name the page and the kind of account. |
 
-A good criterion: "At 390 px on `/admin/vessels/<id>`, the facts come first and the Logbook
-is below them. Matches `screens/main-phone.png`."
+### What does not go in an issue
 
-A criterion that cannot be checked: "The page looks like the design." "The page is
-responsive."
+- No plan, no list of files, no code and no notes on the architecture. The agent that
+  builds reads the code and makes its plan in its own session.
+- No "What exists today", no acceptance criteria, no "Out of scope" and no test data.
+- No history of the request and no text copied from `docs/`.
+- No section that the template does not have.
+- Never put real personal data in an issue.
 
-- Write a criterion for each state that the design shows: empty, error, long text, no
-  permission. When the design does not show a state, put it in "Out of scope", or ask Pete.
-- Number the criteria. Do not renumber them after the build starts. Add a new criterion at
-  the end. The verification comment uses the numbers.
-- The builder writes a test for each criterion that a test can check (convention #17). The
-  verification on staging checks the rest: the look, the widths and the words.
+Give the issue a short title that names the feature or the bug.
 
-## Small changes
+A comment follows the same rule. Write a comment only for a fact that the reader needs: the
+commit that deployed, the result of a verification, or a question for a person. Keep it to
+a few lines.
 
-A bug fix or a change to words has no design. The person or agent that files it writes the
-plan and the acceptance criteria in the same form, and can move it to **ready**.
+### One issue is one block of work
+
+- An issue is small enough that one session builds it and pushes it in one block of work.
+- Break a large idea into smaller issues before the work starts. Each smaller issue
+  describes one thing that a person can use by itself, and it can deploy by itself.
+- Rewrite the large issue as the first part. File one new issue for each other part.
+- When one issue must come before a different issue, say so in one line: "After #12".
+
+### Old issues
+
+Issues filed before November 10, 2026 can have a long form with a plan and acceptance
+criteria. An agent that refines such an issue rewrites its body in the short form. GitHub
+keeps the old text in the edit history of the issue.
+
+## Move the issue as the work moves
+
+- Move the issue to **in progress** when you start it.
+- Move it to **in review** when the push deploys to staging. Add one comment that names the
+  commit.
+- Move it to **done** when the work deploys to production.
+
+The detail is in "The board" below. The command is in [lifecycle.md](lifecycle.md),
+"The commands".
 
 ## The `verified` label
 
-The verifying agent adds `verified` when every criterion passes on staging
-([verifying.md](verifying.md)).
+A session that did not build the change checks on staging that the build does what the
+issue says ([verifying.md](verifying.md)). It adds `verified` when every check passes.
 A promotion lists each issue that it moves to **done**. Each issue has `verified`, or the
 promotion says why not.
 
 ## The board
 
 The text below moved from `AGENTS.md` on October 26, 2026. It has these changes: the column
-names that the board uses since October 26, 2026; an issue moves to **ready** only with a
-plan and acceptance criteria; issues in **ready** keep their priority label; and work starts
-from the top of **ready**.
+names that the board uses since October 26, 2026; issues in **ready** keep their priority
+label; and work starts from the top of **ready**. Since November 10, 2026 an issue has the
+short form in "What an issue holds" above, with no plan and no acceptance criteria.
 
 ### Issues and the project board
 
@@ -83,17 +91,18 @@ issues in plain words (Simplified Technical English, below).
 
 - **Columns** are the board's `Status` field:
   - **backlog**: an idea that needs a person to add context.
-  - **refinement**: enough context that an agent can review it against the code and write the
-    development tasks ("What exists today", "Plan").
-  - **ready**: development tasks with acceptance criteria. Build only from here.
+  - **refinement**: enough context that an agent can check it against the code, write it in
+    the short form and break it into smaller issues.
+  - **ready**: a clear issue in the short form, small enough for one block of work. Build
+    only from here.
   - **in progress**: work in progress. The board allows at most 3.
   - **in review**: deployed to staging.
   - **done**: deployed to production.
   Who works each column, and how to work through all the issues in one column:
   [lifecycle.md](lifecycle.md), "Work a column".
   (There is no review column; staging is where work is reviewed.) An issue moves to
-  **ready** only when it has a plan and acceptance criteria (see "Acceptance criteria"
-  above). Put each new issue on the board and set its status. The board adds a new issue by
+  **ready** only when it has the short form and is one block of work (see "What an issue
+  holds" above). Put each new issue on the board and set its status. The board adds a new issue by
   itself, and it closes an issue that moves to **done** (and moves a closed issue to
   **done**).
 - **The column says where the work is deployed. All contributors follow this rule:**
@@ -119,11 +128,11 @@ issues in plain words (Simplified Technical English, below).
   finds the top with the command in [lifecycle.md](lifecycle.md), "Work a column".
 - **Triage as you go.** When you create or pick up an issue, check the request against the
   code on `staging` before you file or start it. Then:
-  - Already built → say in the issue what does it (the page or the feature name). If it
+  - Already built → say in a comment what does it (the page or the feature name). If it
     is on production, close it (**done**). If it is only on staging, keep it open in
     **in review**.
-  - Partly built → keep it open, add the `partly built` label, and say what exists and
-    what is left.
+  - Partly built → keep it open, add the `partly built` label, and rewrite the issue so that
+    it describes only what is left.
   - Not built → **backlog** (or **refinement** when it has enough context), with a priority label, an area label, and any useful fact (for
     example a privacy concern).
   Merge duplicates into one issue and quote every original wording in it.
