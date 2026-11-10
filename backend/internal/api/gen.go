@@ -3269,6 +3269,9 @@ type BillAccountsResult struct {
 	// Invoices invoices created (or that a dry run would create)
 	Invoices int `json:"invoices"`
 
+	// NotEmailed invoices of a customer with no email address; they are created and not emailed
+	NotEmailed int `json:"notEmailed"`
+
 	// ThroughDate the day the run billed through
 	ThroughDate openapi_types.Date `json:"throughDate"`
 
@@ -5964,7 +5967,9 @@ type SendOpenInvoicesRequest struct {
 
 // SendOpenInvoicesResult defines model for SendOpenInvoicesResult.
 type SendOpenInvoicesResult struct {
-	Sent int `json:"sent"`
+	// NotEmailed open invoices of a person with no email address; nothing was sent for them
+	NotEmailed int `json:"notEmailed"`
+	Sent       int `json:"sent"`
 
 	// Skipped emailed within the skip window
 	Skipped int `json:"skipped"`

@@ -70,9 +70,16 @@ reader, no stock count and no sales tax.
      at all. `method` is required (400 field `method`). `payment` is `recorded`.
   5. **pay_on_phone:** the invoice stays open. AFTER the commit the handler emails it
      (`applications.Service.SendInvoice` with the note — `sales` does not import
-     `applications`). A failed email still answers 200, with `message`.
+     `applications`). A failed email still answers 200, with `message`. **A customer with no
+     email address** (a person added with a phone only) cannot take this settlement: 400 field
+     `settlement`, "This customer has no email address, so the invoice cannot be sent. Put it on
+     account or take payment now." The Sell page disables the choice with "This customer has no
+     email."
   6. Write the `sales` row and `admin_audit_log` `sale.record` (target = the customer).
   A pending online checkout of the customer (the `charges_no_active_checkout` trigger) → 409.
+- **Find a customer.** The customer search (`web/src/people/CustomerPicker.tsx`) matches the name,
+  the email, and the digits of the phone (3 digits or more). A typed phone or email with no match
+  offers "+ New customer". A person with no email shows the phone as the label.
 - **Void an account line:** the existing `POST /admin/charges/{id}/void`. For a product
   line the handler calls `sales.Service.VoidLine` first, which voids it with
   **`billing.VoidChargeTx`** (the tx form of `billing.Void`) and audits `sale.void_line` from
@@ -100,7 +107,7 @@ reader, no stock count and no sales tax.
   purchase already made. Audit `member.account` (from/to).
 - **Bill the accounts** (admin) — **`POST /admin/sales/bill-accounts?dryRun=`
   `{throughDate?, note?}`** → `BillAccountsResult {invoices, customers, totalCents,
-  invoiceIds, dryRun}`. ONE tx: every unbilled owed `on_account` product line with
+  invoiceIds, dryRun, notEmailed}`. ONE tx: every unbilled owed `on_account` product line with
   `created_at <` the start of the next day, locked `FOR UPDATE` (a second run at the same
   time waits, then finds the lines on an invoice), grouped by customer → ONE invoice per
   customer (`CreateInvoiceTx`, memo "Account purchases through Oct 8, 2026").
@@ -108,7 +115,9 @@ reader, no stock count and no sales tax.
   `GET /admin/accounting/earned`; unknown → 400 field `tz`); default day = today in that
   zone. The result echoes `throughDate` and `timeZone`. After the commit the handler emails
   each invoice with the note **in a goroutine** (`context.WithoutCancel`; best-effort,
-  failures logged), so the request returns at once. Audit `sale.bill_accounts`. A run that
+  failures logged), so the request returns at once. The invoice of a customer with no email
+  address is made and not emailed; `notEmailed` counts those invoices (`BillResult.ToEmail`
+  lists the others). Audit `sale.bill_accounts`. A run that
   finds nothing returns zeros and writes nothing (no audit row). `dryRun=true` counts with a
   read that takes NO lock (`ListUnbilledAccountLinesThroughForRead`), writes nothing and
   sends nothing.

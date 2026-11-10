@@ -51,7 +51,13 @@ export function BillAccountsPanel({ onBilled, onClose }: { onBilled: () => void;
       flash.error(serverMessage(error) ?? "Couldn't bill the accounts.");
       return;
     }
-    flash.success(`Created ${data.invoices} ${data.invoices === 1 ? "invoice" : "invoices"} for ${money(data.totalCents)}. The emails are on their way.`);
+    const skipped = data.notEmailed ?? 0;
+    flash.success(
+      `Created ${data.invoices} ${data.invoices === 1 ? "invoice" : "invoices"} for ${money(data.totalCents)}. ` +
+        (skipped > 0
+          ? `${skipped} ${skipped === 1 ? "invoice was" : "invoices were"} not emailed because the customer has no email address.`
+          : "The emails are on their way."),
+    );
     setPreview(null);
     onBilled();
     onClose();

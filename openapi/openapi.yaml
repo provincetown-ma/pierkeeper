@@ -2076,7 +2076,7 @@ paths:
         "401": { description: unauth }
         "403": { description: forbidden }
         "404": { description: unknown invoice }
-        "409": { description: the invoice is void, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: the invoice is void, or its holder has no email address, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/invoices/send-open:
     post:
       operationId: sendOpenInvoices
@@ -3169,7 +3169,8 @@ paths:
       description: >
         Bills every unbilled account purchase made before the end of throughDate, a calendar
         day in the time zone tz (default UTC; default day today in that zone). Each invoice is
-        emailed with the note in the background after the response. A second run finds nothing
+        emailed with the note in the background after the response, except the invoice of a customer
+        with no email address (the result counts them in notEmailed). A second run finds nothing
         new. With dryRun=true nothing is written and nothing is sent: the result says how many
         invoices a run would create.
       parameters:
@@ -4107,7 +4108,7 @@ components:
         note: { type: string, description: added above each invoice email }
     BillAccountsResult:
       type: object
-      required: [invoices, customers, totalCents, invoiceIds, dryRun, throughDate, timeZone]
+      required: [invoices, customers, totalCents, invoiceIds, dryRun, throughDate, timeZone, notEmailed]
       properties:
         throughDate: { type: string, format: date, description: the day the run billed through }
         timeZone: { type: string, description: "the time zone of that day (IANA name)" }
@@ -4115,6 +4116,7 @@ components:
         customers: { type: integer }
         totalCents: { type: integer }
         invoiceIds: { type: array, items: { type: string, format: uuid }, description: empty on a dry run }
+        notEmailed: { type: integer, description: "invoices of a customer with no email address; they are created and not emailed" }
         dryRun: { type: boolean }
     MyAccountLine:
       type: object
@@ -5240,10 +5242,11 @@ components:
         skipSentWithinDays: { type: integer, minimum: 0, default: 7, description: "skip an invoice emailed within this many days; 0 = send every one" }
     SendOpenInvoicesResult:
       type: object
-      required: [sent, skipped]
+      required: [sent, skipped, notEmailed]
       properties:
         sent: { type: integer }
         skipped: { type: integer, description: "emailed within the skip window" }
+        notEmailed: { type: integer, description: "open invoices of a person with no email address; nothing was sent for them" }
     InvoicePayment:
       type: object
       required: [id, amountCents, method, status, reference, refundStatus, refundedAmountCents, charges]

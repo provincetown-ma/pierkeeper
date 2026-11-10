@@ -221,7 +221,7 @@ export default function IssuePermitPage() {
               </button>
             </div>
           ) : (
-            <CustomerSearch users={users} brand={brand} onPick={chooseCustomer} onNew={(value) => { setPresetVessel(null); setPresetCustomerError(false); startNew(value); }} />
+            <CustomerSearch users={users} brand={brand} onPick={chooseCustomer} onNew={(seed) => { setPresetVessel(null); setPresetCustomerError(false); startNew(seed.email ?? ""); }} />
           )}
         </FormStep>
 

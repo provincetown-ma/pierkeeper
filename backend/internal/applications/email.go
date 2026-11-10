@@ -133,6 +133,10 @@ func (s *Service) SendInvoiceEmail(ctx context.Context, tenantID, invoiceID uuid
 	return s.SendInvoice(ctx, tenantID, invoiceID, base, "")
 }
 
+// ErrNoRecipient: the holder has no email address (a person with a phone only). The invoice
+// stays open and staff see it; nothing is sent.
+var ErrNoRecipient = errors.New("the holder of this invoice has no email address")
+
 // ErrInvoiceVoid: a void invoice is not sent; nothing is due on it.
 var ErrInvoiceVoid = errors.New("this invoice is void, so there is nothing to send")
 
@@ -153,6 +157,9 @@ func (s *Service) SendInvoice(ctx context.Context, tenantID, invoiceID uuid.UUID
 	}
 	if inv.Status == "void" {
 		return ErrInvoiceVoid
+	}
+	if inv.HolderEmail == "" {
+		return ErrNoRecipient // a person with a phone and no email: the invoice stays open, nothing is sent
 	}
 	brand := s.brandForTenant(ctx, tenantID)
 	lines := make([]invoiceEmailLine, 0, len(inv.Charges))

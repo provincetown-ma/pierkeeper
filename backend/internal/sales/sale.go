@@ -169,6 +169,9 @@ func recordSaleTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, in saleTx,
 		return badRequest("customerUserId", fmt.Sprintf("%s's account is deactivated. Reactivate it first.", cust.Name))
 	}
 	res.CustomerName = cust.Name
+	if in.settlement == SettlePayOnPhone && cust.Email == "" {
+		return badRequest("settlement", "This customer has no email address, so the invoice cannot be sent. Put it on account or take payment now.")
+	}
 
 	type priced struct {
 		line   SaleLine

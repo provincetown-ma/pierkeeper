@@ -52,4 +52,21 @@ describe("Bill account purchases (Payments tab)", () => {
     expect(await screen.findByText("Nothing to bill up to Oct 8, 2026.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Create and email/ })).toBeNull();
   });
+
+  it("says how many invoices were not emailed because the customer has no email", async () => {
+    server.use(
+      http.get("*/api/v1/admin/invoices", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json([])),
+      http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json([])),
+      http.post("*/api/v1/admin/sales/bill-accounts", ({ request }) => {
+        const dry = new URL(request.url).searchParams.get("dryRun") === "true";
+        return HttpResponse.json({ invoices: 2, customers: 2, totalCents: 1500, invoiceIds: dry ? [] : ["a", "b"], notEmailed: 1, dryRun: dry, throughDate: "2026-10-08", timeZone: "UTC" });
+      }),
+    );
+    const { user } = renderWithProviders(<InvoicesView brand="#123" />);
+    await user.click(await screen.findByRole("button", { name: "Bill account purchases" }));
+    await user.click(screen.getByRole("button", { name: "Check what will be billed" }));
+    await user.click(await screen.findByRole("button", { name: "Create and email 2 invoices" }));
+    expect(await screen.findByText("Created 2 invoices for $15.00. 1 invoice was not emailed because the customer has no email address.")).toBeInTheDocument();
+  });
 });

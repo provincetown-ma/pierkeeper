@@ -3690,7 +3690,7 @@ export interface paths {
         put?: never;
         /**
          * Bill every customer's unbilled account purchases, one invoice per customer (admin)
-         * @description Bills every unbilled account purchase made before the end of throughDate, a calendar day in the time zone tz (default UTC; default day today in that zone). Each invoice is emailed with the note in the background after the response. A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result says how many invoices a run would create.
+         * @description Bills every unbilled account purchase made before the end of throughDate, a calendar day in the time zone tz (default UTC; default day today in that zone). Each invoice is emailed with the note in the background after the response, except the invoice of a customer with no email address (the result counts them in notEmailed). A second run finds nothing new. With dryRun=true nothing is written and nothing is sent: the result says how many invoices a run would create.
          */
         post: operations["billAccounts"];
         delete?: never;
@@ -4897,6 +4897,8 @@ export interface components {
             totalCents: number;
             /** @description empty on a dry run */
             invoiceIds: string[];
+            /** @description invoices of a customer with no email address; they are created and not emailed */
+            notEmailed: number;
             dryRun: boolean;
         };
         MyAccountLine: {
@@ -6362,6 +6364,8 @@ export interface components {
             sent: number;
             /** @description emailed within the skip window */
             skipped: number;
+            /** @description open invoices of a person with no email address; nothing was sent for them */
+            notEmailed: number;
         };
         InvoicePayment: {
             /** Format: uuid */

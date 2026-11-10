@@ -867,7 +867,11 @@ takes a `*billing.Service` in `NewService`.
   the first line's permit, else its application, which `/permits/{id}` also resolves) — "View your
   permit and pay", because the permit page shows the permit and takes its fee in its Cost section.
   Only a manual invoice with no permit opens `/invoices/{id}` ("View invoice"). A void invoice is
-  refused (`ErrInvoiceVoid` → 409). **A holder with no password**
+  refused (`ErrInvoiceVoid` → 409). **A holder with no email address** (a person added with a
+  phone only) gets nothing: `SendInvoice` returns `ErrNoRecipient`. The invoice stays open and
+  staff see it. "Resend" answers 409 "This person has no email address, so the invoice cannot be
+  sent."; "Send to every open invoice" and "Bill the accounts" count these invoices in
+  `notEmailed`. **A holder with no password**
   (`memberUnclaimed`) gets "Set your password and pay" — a claim link that signs them in and
   opens the invoice — and that email is NOT tracked (single-use token), but it is recorded.
   The in-person welcome email is recorded too (kind `welcome`, with the permit and the

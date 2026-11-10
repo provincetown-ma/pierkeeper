@@ -162,6 +162,10 @@ type BillResult struct {
 	Invoices   int
 	Customers  int
 	TotalCents int
+	// ToEmail lists the invoices whose holder has an email. The caller sends only these.
+	ToEmail []uuid.UUID
+	// NotEmailed counts the invoices of a customer with no email address.
+	NotEmailed int
 }
 
 // BillAccounts creates ONE invoice per customer for every unbilled account purchase made
@@ -175,7 +179,7 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 	}
 	day := time.Date(throughDay.Year(), throughDay.Month(), throughDay.Day(), 0, 0, 0, 0, loc)
 	before := day.AddDate(0, 0, 1)
-	res := BillResult{InvoiceIDs: []uuid.UUID{}}
+	res := BillResult{InvoiceIDs: []uuid.UUID{}, ToEmail: []uuid.UUID{}}
 	if dryRun {
 		err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 			rows, e := q.ListUnbilledAccountLinesThroughForRead(ctx, pgTime(before))
@@ -217,6 +221,15 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 				return e
 			}
 			res.InvoiceIDs = append(res.InvoiceIDs, id)
+			m, e := q.GetMemberAccount(ctx, holder)
+			if e != nil {
+				return e
+			}
+			if m.Email == "" {
+				res.NotEmailed++
+			} else {
+				res.ToEmail = append(res.ToEmail, id)
+			}
 		}
 		if e := recordAccountsBilled(ctx, q, tid, actor, res, day.Format("Jan 2, 2006")); e != nil {
 			return e

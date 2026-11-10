@@ -200,9 +200,9 @@ func (s *Server) CreateInvoice(ctx context.Context, req CreateInvoiceRequestObje
 	if req.Body.SendEmail == nil || *req.Body.SendEmail {
 		if s.apps.SendInvoice(ctx, tid, inv.ID, baseFrom(ctx), strOrEmpty(req.Body.Note)) == nil {
 			s.apps.RecordInvoiceEmailed(ctx, tid, inv.ID, id.MembershipID, strOrEmpty(req.Body.Note))
+			now := time.Now()
+			out.LastEmailedAt = &now
 		}
-		now := time.Now()
-		out.LastEmailedAt = &now
 	}
 	return CreateInvoice200JSONResponse(out), nil
 }
@@ -237,6 +237,8 @@ func (s *Server) ResendInvoice(ctx context.Context, req ResendInvoiceRequestObje
 		return ResendInvoice404Response{}, nil
 	case errors.Is(err, applications.ErrInvoiceVoid):
 		return ResendInvoice409JSONResponse(ErrorResponse{Message: "This invoice is void, so there is nothing to send.", Field: fieldPtr("")}), nil
+	case errors.Is(err, applications.ErrNoRecipient):
+		return ResendInvoice409JSONResponse(ErrorResponse{Message: "This person has no email address, so the invoice cannot be sent.", Field: fieldPtr("")}), nil
 	case err != nil:
 		return nil, err
 	}
@@ -271,7 +273,7 @@ func (s *Server) SendOpenInvoices(ctx context.Context, req SendOpenInvoicesReque
 	if err != nil {
 		return nil, err
 	}
-	return SendOpenInvoices200JSONResponse{Sent: res.Sent, Skipped: res.Skipped}, nil
+	return SendOpenInvoices200JSONResponse{Sent: res.Sent, Skipped: res.Skipped, NotEmailed: res.NotEmailed}, nil
 }
 
 // invoiceEmailsToAPI maps the emails that delivered an invoice.

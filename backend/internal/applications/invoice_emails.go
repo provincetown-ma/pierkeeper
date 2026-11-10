@@ -2,6 +2,7 @@ package applications
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -72,6 +73,8 @@ func (s *Service) LastInvoiceEmails(ctx context.Context, tenantID uuid.UUID) (ma
 type SendOpenInvoicesResult struct {
 	Sent    int
 	Skipped int // emailed within the skip window
+	// NotEmailed counts the open invoices of a person with no email address.
+	NotEmailed int
 }
 
 // SendOpenInvoices emails every open invoice that still has money due, with the same optional
@@ -98,7 +101,10 @@ func (s *Service) SendOpenInvoices(ctx context.Context, tenantID, by uuid.UUID, 
 			res.Skipped++
 			continue
 		}
-		if err := s.SendInvoice(ctx, tenantID, inv.ID, base, note); err != nil {
+		if err := s.SendInvoice(ctx, tenantID, inv.ID, base, note); errors.Is(err, ErrNoRecipient) {
+			res.NotEmailed++
+			continue
+		} else if err != nil {
 			return res, err
 		}
 		s.RecordInvoiceEmailed(ctx, tenantID, inv.ID, by, note)

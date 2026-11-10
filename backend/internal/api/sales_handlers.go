@@ -246,9 +246,10 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 	ids = append(ids, res.InvoiceIDs...)
 	// Email the invoices after the commit, in the background, so the request returns at once.
 	// Best-effort: a failure is logged, and the Payments tab can send an invoice again.
-	if len(res.InvoiceIDs) > 0 {
+	// A customer with no email address gets no email; the result counts them (NotEmailed).
+	if len(res.ToEmail) > 0 {
 		bg, base := context.WithoutCancel(ctx), baseFrom(ctx)
-		invoices := append([]uuid.UUID(nil), res.InvoiceIDs...)
+		invoices := append([]uuid.UUID(nil), res.ToEmail...)
 		go func() {
 			for _, id := range invoices {
 				if e := s.apps.SendInvoice(bg, tid, id, base, note); e != nil {
@@ -259,7 +260,7 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 	}
 	day := time.Date(through.Year(), through.Month(), through.Day(), 0, 0, 0, 0, time.UTC)
 	return BillAccounts200JSONResponse(BillAccountsResult{
-		Invoices: res.Invoices, Customers: res.Customers, TotalCents: res.TotalCents, InvoiceIds: ids, DryRun: dry,
+		Invoices: res.Invoices, Customers: res.Customers, TotalCents: res.TotalCents, InvoiceIds: ids, DryRun: dry, NotEmailed: res.NotEmailed,
 		ThroughDate: openapi_types.Date{Time: day}, TimeZone: loc.String(),
 	}), nil
 }

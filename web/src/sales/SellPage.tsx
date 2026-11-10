@@ -12,6 +12,7 @@ import { Button } from "../ui/Button";
 import { FormStep } from "../ui/FormStep";
 import { Segmented } from "../ui/Segmented";
 import { ChosenCustomer, CustomerSearch } from "../people/CustomerPicker";
+import { personLabel } from "../people/display";
 import { InvoiceWatch } from "../invoice/InvoiceWatch";
 import { accountLine } from "./accountText";
 import { ProductQuantityList, clampQuantity, typedQuantity } from "./ProductQuantityList";
@@ -67,11 +68,16 @@ export default function SellPage() {
     void api.GET("/admin/users/{id}/account", { params: { path: { id: customerId } } }).then(({ data }) => setAccount(data ?? null));
   }, [customerId]);
 
-  // Put on account is the default for a customer who may buy on account; else paid now.
+  // Put on account is the default for a customer who may buy on account; else paid now. A
+  // customer with no email cannot pay from an emailed invoice, so that choice is dropped.
+  const hasEmail = !!customer?.email;
   useEffect(() => {
     if (!account) return;
-    setSettlement((s) => (s === "account" && !account.allowed ? "paid" : s ?? (account.allowed ? "account" : "paid")));
-  }, [account]);
+    setSettlement((s) => {
+      if (s === "pay_on_phone" && !hasEmail) s = null;
+      return s === "account" && !account.allowed ? "paid" : s ?? (account.allowed ? "account" : "paid");
+    });
+  }, [account, hasEmail]);
 
   const lines = (products ?? []).filter((p) => (qty[p.id] ?? 0) > 0);
   const totalCents = lines.reduce((n, p) => n + p.priceCents * (qty[p.id] ?? 0), 0);
@@ -132,7 +138,8 @@ export default function SellPage() {
       : !settlement
         ? "Choose how it is paid."
         : null;
-  const who = customer ? customer.displayName || customer.email : "";
+  const who = customer ? personLabel(customer) : "";
+  const noEmail = !!customer && !customer.email;
   const buttonLabel = busy
     ? "Recording…"
     : settlement === "account"
@@ -188,7 +195,14 @@ export default function SellPage() {
                   disabled={!account || !account.allowed}
                 />
                 <SettleOption value="paid" current={settlement} onChange={setSettlement} label="Paid now" hint="Cash or check, taken at the counter." />
-                <SettleOption value="pay_on_phone" current={settlement} onChange={setSettlement} label="Pay on your phone" hint="We email the invoice; they pay it online here." />
+                <SettleOption
+                  value="pay_on_phone"
+                  current={settlement}
+                  onChange={setSettlement}
+                  label="Pay on your phone"
+                  hint={noEmail ? "This customer has no email." : "We email the invoice; they pay it online here."}
+                  disabled={noEmail}
+                />
               </div>
               {settlement === "paid" && (
                 <div className="flex flex-wrap items-end gap-3">
