@@ -47,6 +47,7 @@ func TestSetPersonContactE2E(t *testing.T) {
 		Email         string  `json:"email"`
 		Phone         *string `json:"phone"`
 		EmailVerified bool    `json:"emailVerified"`
+		Lock          string  `json:"contactLockedReason"`
 	}
 	type errBody struct {
 		Message string `json:"message"`
@@ -134,16 +135,6 @@ func TestSetPersonContactE2E(t *testing.T) {
 		!strings.Contains(summary, "added an email for Pat Phone") {
 		t.Fatalf("Logbook row %q (%v)", summary, err)
 	}
-	// The person sets a password with the link and signs in.
-	pc := e.client(t, "ptown")
-	pc.ensureCSRF()
-	if c := status(t, pc.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", "patpassword123"))); c != 204 {
-		t.Fatalf("set password: %d", c)
-	}
-	if c := status(t, pc.post("/api/v1/auth/login", obj("email", "pat@x.test", "password", "patpassword123"))); c != 200 {
-		t.Fatalf("sign in: %d", c)
-	}
-
 	// The email cannot be changed here, not even to the same value.
 	for _, v := range []string{"pat@x.test", "other.new@x.test"} {
 		r = admin.put(url, obj("email", v))
@@ -169,6 +160,90 @@ func TestSetPersonContactE2E(t *testing.T) {
 	}
 	if n(`SELECT count(*) FROM admin_audit_log WHERE action='member.contact' AND target_user_id=$1`, pat) != 3 {
 		t.Fatal("want three member.contact audit rows (email, phone, phone)")
+	}
+
+	// The person sets a password with the link and signs in.
+	pc := e.client(t, "ptown")
+	pc.ensureCSRF()
+	if c := status(t, pc.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", "patpassword123"))); c != 204 {
+		t.Fatalf("set password: %d", c)
+	}
+	if c := status(t, pc.post("/api/v1/auth/login", obj("email", "pat@x.test", "password", "patpassword123"))); c != 200 {
+		t.Fatalf("sign in: %d", c)
+	}
+
+	// The person has a password now: only they can change their contact details. Nothing changes.
+	for _, tt := range []struct {
+		name  string
+		body  map[string]any
+		field string
+	}{
+		{"edit the phone", obj("phone", "(617) 555-0111"), "phone"},
+		{"clear the phone", obj("phone", ""), "phone"},
+		{"add an email", obj("email", "again@x.test"), "email"},
+	} {
+		r := admin.put(url, tt.body)
+		if r.StatusCode != 409 {
+			t.Fatalf("%s with a password: want 409, got %d", tt.name, r.StatusCode)
+		}
+		var b errBody
+		decode(t, r, &b)
+		if b.Field != tt.field || b.Message != "This person has already set a password, so only they can change their contact details." {
+			t.Fatalf("%s: %+v", tt.name, b)
+		}
+	}
+	if n(`SELECT count(*) FROM admin_audit_log WHERE action='member.contact' AND target_user_id=$1`, pat) != 3 {
+		t.Fatal("a locked request wrote an audit row")
+	}
+	// The profile form cannot change the phone either, but it can save other values.
+	if c := status(t, admin.put("/api/v1/admin/users/"+pat+"/profile", obj("values", obj("phone", "617-555-0111")))); c != 409 {
+		t.Fatalf("profile phone with a password: want 409, got %d", c)
+	}
+	var one user
+	decode(t, admin.get("/api/v1/admin/users/"+pat), &one)
+	if one.Lock != "This person has already set a password, so only they can change their contact details." {
+		t.Fatalf("GET must say why: %q", one.Lock)
+	}
+
+	// A person with no password but a record in another town is locked too. A super user does
+	// not bypass it.
+	var madeB made2
+	decode(t, admin.post("/api/v1/admin/people", obj("displayName", "Two Towns", "phone", "508-555-0166")), &madeB)
+	two := madeB.Person.Id
+	var otherTown string
+	if err := pool.QueryRow(ctx, `INSERT INTO tenants (slug,name) VALUES ('elsewhere','Elsewhere') RETURNING id`).Scan(&otherTown); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO users (tenant_id,identity_id,email,role)
+		SELECT $1, identity_id, NULL, 'user' FROM users WHERE id=$2`, otherTown, two); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email='admin@ptown.test'`); err != nil {
+		t.Fatal(err)
+	}
+	const otherMsg = "This person also uses HarborMaster in other towns, so only they can change their contact details."
+	for _, body := range []map[string]any{obj("phone", "617-555-0112"), obj("phone", ""), obj("email", "two@x.test")} {
+		r := admin.put("/api/v1/admin/users/"+two+"/contact", body)
+		if r.StatusCode != 409 {
+			t.Fatalf("other town %v: want 409, got %d", body, r.StatusCode)
+		}
+		var b errBody
+		decode(t, r, &b)
+		if b.Message != otherMsg {
+			t.Fatalf("other town body: %+v", b)
+		}
+	}
+	if c := status(t, admin.put("/api/v1/admin/users/"+two+"/profile", obj("values", obj("phone", "617-555-0112")))); c != 409 {
+		t.Fatalf("profile phone, other town: want 409, got %d", c)
+	}
+	// The same number is not a change, so the profile form still saves.
+	if c := status(t, admin.put("/api/v1/admin/users/"+two+"/profile", obj("values", obj("full_name", "Two Towns", "phone", "508-555-0166")))); c == 409 {
+		t.Fatal("saving the same phone must not be refused")
+	}
+	var twoView user
+	decode(t, admin.get("/api/v1/admin/users/"+two), &twoView)
+	if twoView.Lock != otherMsg || twoView.Phone == nil || *twoView.Phone != "+15085550166" {
+		t.Fatalf("two towns view: %+v", twoView)
 	}
 
 	// A customer is refused; an id from no record in this town is 404.

@@ -3,8 +3,10 @@ package api
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/phone"
 	"github.com/arelenglish/harbor_master/backend/internal/profile"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
@@ -211,6 +213,23 @@ func (s *Server) SaveAdminUserProfile(ctx context.Context, req SaveAdminUserProf
 	identityID, ok := s.resolveMemberIdentity(ctx, id.TenantID, req.Id)
 	if !ok {
 		return SaveAdminUserProfile400Response{}, nil // unknown target user
+	}
+	// The profile phone is the phone of the account. A town admin may change it only where the
+	// contact details are open to the town (the same rule as PUT /admin/users/{id}/contact).
+	if in, ok := req.Body.Values[profile.PhoneKey].(string); ok && strings.TrimSpace(in) != "" {
+		row, err := s.auth.GetAdminUser(ctx, id.TenantID, req.Id)
+		if err != nil {
+			return nil, err
+		}
+		if e164, err := phone.Normalize(in); err == nil && e164 != row.Phone {
+			reason, err := s.auth.ContactLockReason(ctx, id.TenantID, req.Id)
+			if err != nil {
+				return nil, err
+			}
+			if reason != "" {
+				return SaveAdminUserProfile409JSONResponse(ErrorResponse{Message: reason, Field: fieldPtr(profile.PhoneKey)}), nil
+			}
+		}
 	}
 	_, err := s.profile.SaveProfile(ctx, id.TenantID, identityID, req.Body.Values)
 	switch {

@@ -545,6 +545,19 @@ the `AdminUser`.
 - **One phone value.** The applicant profile field `phone` reads and writes this same column
   (migration 0113; `docs/architecture/people.md`). The profile form, the Contact card, the
   People list, the customer search and the broadcast texts show and edit one number.
+- **Who may change it.** A town admin adds an email, or edits or clears the phone, only when the
+  account has **no record in any other town and no password yet**. Otherwise the answer is 409
+  with a sentence that says why: "This person also uses HarborMaster in other towns, so only they
+  can change their contact details." or "This person has already set a password, so only they can
+  change their contact details." Nobody bypasses it, a super user included. The check
+  (`contactLockReason`) runs first in `SetPersonContact`. `users` is FORCE RLS, so the other-town
+  check calls the SECURITY DEFINER function `identity_in_other_towns(identity, town)` (migration
+  0114; any status counts, a deactivated record too). It returns only yes or no. The same rule
+  guards the profile form: `PUT /admin/users/{id}/profile` answers 409 when the values change the
+  phone of a locked account, and a harbormaster who issues a permit never changes the phone an
+  account already has. `AdminUser.contactLockedReason` carries the sentence on the single read
+  (`GET /admin/users/{id}`) and on `setPersonContact`; the Contact card then hides "Add email"
+  and "Edit phone" and shows the sentence.
 - **Audit and Logbook.** Each change writes a `member.contact` audit row (`field` is `email` or
   `phone`) and a Logbook row ("X added an email for Y", "X changed the phone of Y").
 - The person page (`web/src/people/PersonContactSection.tsx`) shows the phone, edits it in

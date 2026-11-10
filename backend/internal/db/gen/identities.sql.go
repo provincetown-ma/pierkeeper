@@ -305,6 +305,24 @@ func (q *Queries) GetMembership(ctx context.Context, arg GetMembershipParams) (G
 	return i, err
 }
 
+const identityInOtherTowns = `-- name: IdentityInOtherTowns :one
+SELECT identity_in_other_towns($1::uuid, $2::uuid)::boolean AS in_other_towns
+`
+
+type IdentityInOtherTownsParams struct {
+	IdentityID uuid.UUID `json:"identity_id"`
+	TenantID   uuid.UUID `json:"tenant_id"`
+}
+
+// True when the identity has a record in a town other than the current one. users is FORCE RLS,
+// so the answer comes from a SECURITY DEFINER function (migration 0114).
+func (q *Queries) IdentityInOtherTowns(ctx context.Context, arg IdentityInOtherTownsParams) (bool, error) {
+	row := q.db.QueryRow(ctx, identityInOtherTowns, arg.IdentityID, arg.TenantID)
+	var in_other_towns bool
+	err := row.Scan(&in_other_towns)
+	return in_other_towns, err
+}
+
 const insertIdentityAuthToken = `-- name: InsertIdentityAuthToken :exec
 INSERT INTO identity_auth_tokens (identity_id, kind, token_hash, expires_at)
 VALUES ($1, $2, $3, $4)

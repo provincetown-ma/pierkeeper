@@ -264,11 +264,11 @@ describe("PersonPage — admin view, phone and email", () => {
 
     function mountPhoneOnly(handlers: Parameters<typeof server.use> = []) {
       server.use(
+        ...handlers, // first, so a test can replace one of the default answers
         http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(phoneOnly)),
         http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([])),
         http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
         http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
-        ...handlers,
       );
       renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${USER_ID}`, path: "/admin/users/:id" });
     }
@@ -281,6 +281,17 @@ describe("PersonPage — admin view, phone and email", () => {
       expect(within(contact).getByText("No email. This person cannot sign in.")).toBeInTheDocument();
       expect(screen.getByText("No sign-in yet")).toBeInTheDocument();
       expect(document.querySelectorAll("form form")).toHaveLength(0);
+    });
+
+    it("hides Add email and Edit phone and says why when only the person can change the contact details", async () => {
+      const reason = "This person also uses HarborMaster in other towns, so only they can change their contact details.";
+      mountPhoneOnly([http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json({ ...phoneOnly, contactLockedReason: reason }))]);
+      const contact = await screen.findByRole("region", { name: "Contact" });
+      expect(await within(contact).findByText(reason)).toBeInTheDocument();
+      expect(within(contact).queryByRole("button", { name: "Edit phone" })).toBeNull();
+      expect(within(contact).queryByRole("button", { name: "Add email" })).toBeNull();
+      expect(within(contact).queryByLabelText("Email")).toBeNull();
+      expect(within(contact).getByRole("link", { name: "(508) 555-0142" })).toBeInTheDocument();
     });
 
     it("adds an email, flashes, and shows it in place with the sign-in badge gone", async () => {

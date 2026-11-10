@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -292,9 +293,15 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if e != nil {
 			return e
 		}
-		mergedProfile := mergeProfileNotBlank(curProfile, in.Profile)
+		incomingProfile := in.Profile
+		if v, _ := curProfile[profile.PhoneKey].(string); in.IssuedBy != nil && strings.TrimSpace(v) != "" {
+			// A harbormaster who issues a permit never changes the phone the account already has.
+			incomingProfile = maps.Clone(in.Profile)
+			delete(incomingProfile, profile.PhoneKey)
+		}
+		mergedProfile := mergeProfileNotBlank(curProfile, incomingProfile)
 		// The profile "phone" is the phone of the account: it goes to identities.phone.
-		mergedProfile, storedProfile, e := profile.SyncPhone(ctx, q, identityID, mergedProfile, in.Profile)
+		mergedProfile, storedProfile, e := profile.SyncPhone(ctx, q, identityID, mergedProfile, incomingProfile)
 		if errors.Is(e, profile.ErrPhone) {
 			return fmt.Errorf("%w: %v", ErrBadRequest, e)
 		}

@@ -312,7 +312,7 @@ paths:
     put:
       operationId: setPersonContact
       summary: Add an email to a person who has none, or change the phone (admin)
-      description: A town admin adds an email to a person who has no email, or sets, changes or removes the phone. The email is set only while the account has none. The server sends one set-password email to it. An email that belongs to another account answers 409 and changes nothing. A person with an email answers 400 on the field email, even for the same value. Removing the phone of a person with no email answers 400. Each change writes an audit row and a Logbook row. Send at least one of email and phone.
+      description: A town admin adds an email to a person who has no email, or sets, changes or removes the phone. The email is set only while the account has none. The server sends one set-password email to it. An email that belongs to another account answers 409 and changes nothing. A person with an email answers 400 on the field email, even for the same value. Removing the phone of a person with no email answers 400. Each change writes an audit row and a Logbook row. Send at least one of email and phone. A town admin changes the contact details only when the account has no record in any other town and no password yet; otherwise the answer is 409 and the sentence says why. Super users do not bypass it.
       parameters:
         - in: path
           name: id
@@ -329,7 +329,7 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: no such person in this town }
-        "409": { description: the email belongs to another account, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: "the email belongs to another account, or only the person can change the contact details (the account is used in other towns, or has a password)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/users/{id}/deactivate:
     post:
       operationId: deactivateAdmin
@@ -584,6 +584,7 @@ paths:
         "400": { description: invalid }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+        "409": { description: "The values change the phone of an account that only the person can change (the account is used in other towns, or has a password).", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /admin/platform/people:
     get:
@@ -3374,6 +3375,7 @@ components:
         emailVerified: { type: boolean }
         vesselCount: { type: integer, description: "number of vessels this user owns (admin directory)" }
         photoUpdatedAt: { type: string, format: date-time, nullable: true, description: "when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image" }
+        contactLockedReason: { type: string, description: "Set on the single read GET /admin/users/{id} and on setPersonContact. When not empty, a town admin cannot add an email or change the phone, and this sentence says why. Empty or absent means the admin can." }
     CreatePersonRequest:
       type: object
       required: [displayName]

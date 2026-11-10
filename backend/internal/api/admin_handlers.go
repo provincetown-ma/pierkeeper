@@ -125,10 +125,14 @@ func (s *Server) GetAdminUser(ctx context.Context, req GetAdminUserRequestObject
 	if err != nil {
 		return nil, err
 	}
+	locked, err := s.auth.ContactLockReason(ctx, id.TenantID, req.Id)
+	if err != nil {
+		return nil, err
+	}
 	return GetAdminUser200JSONResponse(AdminUser{
 		Id: row.ID, Email: row.Email, Phone: strPtrIfSet(row.Phone), Role: row.Role, Status: row.Status,
 		DisplayName: row.DisplayName, EmailVerified: row.EmailVerifiedAt.Valid,
-		PhotoUpdatedAt: tsPtr(row.PhotoUpdatedAt),
+		PhotoUpdatedAt: tsPtr(row.PhotoUpdatedAt), ContactLockedReason: strPtrIfSet(locked),
 	}), nil
 }
 

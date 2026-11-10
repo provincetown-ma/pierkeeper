@@ -2865,7 +2865,9 @@ type AdminNavigation struct {
 
 // AdminUser defines model for AdminUser.
 type AdminUser struct {
-	DisplayName *string `json:"displayName,omitempty"`
+	// ContactLockedReason Set on the single read GET /admin/users/{id} and on setPersonContact. When not empty, a town admin cannot add an email or change the phone, and this sentence says why. Empty or absent means the admin can.
+	ContactLockedReason *string `json:"contactLockedReason,omitempty"`
+	DisplayName         *string `json:"displayName,omitempty"`
 
 	// Email empty when the person has no email
 	Email         string             `json:"email"`
@@ -24108,6 +24110,20 @@ type SaveAdminUserProfile403Response struct {
 func (response SaveAdminUserProfile403Response) VisitSaveAdminUserProfileResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
+}
+
+type SaveAdminUserProfile409JSONResponse ErrorResponse
+
+func (response SaveAdminUserProfile409JSONResponse) VisitSaveAdminUserProfileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ReactivateAdminRequestObject struct {

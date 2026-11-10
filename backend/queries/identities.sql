@@ -103,3 +103,8 @@ WHERE id = $1;
 -- name: SetIdentityAdminNavigation :execrows
 UPDATE identities SET admin_navigation_order = $2
 WHERE id = $1 AND admin_navigation_order IS DISTINCT FROM $2;
+
+-- name: IdentityInOtherTowns :one
+-- True when the identity has a record in a town other than the current one. users is FORCE RLS,
+-- so the answer comes from a SECURITY DEFINER function (migration 0114).
+SELECT identity_in_other_towns(sqlc.arg(identity_id)::uuid, sqlc.arg(tenant_id)::uuid)::boolean AS in_other_towns;

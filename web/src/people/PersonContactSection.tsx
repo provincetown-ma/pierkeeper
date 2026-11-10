@@ -17,7 +17,9 @@ type AdminUser = components["schemas"]["AdminUser"];
 /**
  * The contact details of a person, for a town admin: the email (or a form to add one when the
  * person has none) and the phone, edited in place. The server changes the email only while the
- * person has none. `onChange` gets the updated person.
+ * person has none. `onChange` gets the updated person. When the server says the contact details
+ * are locked (the account has a password, or records in other towns), the page shows that
+ * sentence and offers no edit: only the person can change them.
  */
 export function PersonContactSection({ user, onChange }: { user: AdminUser; onChange: (u: AdminUser) => void }) {
   const flash = useFlash();
@@ -26,6 +28,7 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
   const [phone, setPhone] = useState("");
   const [busy, setBusy] = useState(false);
   const current = formatPhone(user.phone);
+  const locked = user.contactLockedReason || "";
   // Edited = the text differs from what is stored. A typed number compares by its text.
   const dirty = phone.trim() !== current;
 
@@ -72,7 +75,7 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
               value={
                 <span className="inline-flex items-center gap-3">
                   {user.phone ? <a className="underline" href={`tel:${user.phone}`}>{current}</a> : <span className="text-slate-500">None</span>}
-                  {!editing && (
+                  {!editing && !locked && (
                     <button type="button" className="text-slate-500 underline" onClick={edit}>
                       Edit phone
                     </button>
@@ -81,7 +84,8 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
               }
             />
           </dl>
-          {editing && (
+          {locked && <p role="note" className="text-slate-600">{locked}</p>}
+          {editing && !locked && (
             <form onSubmit={(e) => void savePhone(e)}>
               <TextField
                 label="Phone"
@@ -103,8 +107,8 @@ export function PersonContactSection({ user, onChange }: { user: AdminUser; onCh
           )}
           {!user.email && (
             <div className="border-t pt-3">
-              <p className="mb-3 text-slate-700">No email. This person cannot sign in.</p>
-              <AddEmailForm userId={user.id} embedded onAdded={onChange} />
+              <p className={locked ? "text-slate-700" : "mb-3 text-slate-700"}>No email. This person cannot sign in.</p>
+              {!locked && <AddEmailForm userId={user.id} embedded onAdded={onChange} />}
             </div>
           )}
         </div>

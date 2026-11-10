@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -345,6 +346,17 @@ func TestIssuePermitPhoneOnlyCustomerE2E(t *testing.T) {
 	}
 	if after := sent(); after != before {
 		t.Fatalf("a person with no email gets no email: %d sent", after-before)
+	}
+
+	// The old path with the email of an account that has a phone: the phone does not change.
+	decode(t, admin.post("/api/v1/admin/people", obj("displayName", "Has Phone", "email", "hasphone@x.test", "phone", "508-555-0188")), &made)
+	if r := admin.post("/api/v1/admin/permits/issue", obj("email", "hasphone@x.test", "phone", "617-555-0100",
+		"permitTypeId", pt.ID, "permitNumber", "PO-5", "payment", "waive")); r.StatusCode != 200 {
+		t.Fatalf("issue by email: %d", r.StatusCode)
+	}
+	var kept string
+	if err := e.superPool.QueryRow(context.Background(), `SELECT phone FROM identities WHERE email='hasphone@x.test'`).Scan(&kept); err != nil || kept != "+15085550188" {
+		t.Fatalf("a harbormaster must not change the phone of an account: %q %v", kept, err)
 	}
 
 	// The old path: a new customer typed by email with a phone that is not a phone is refused.

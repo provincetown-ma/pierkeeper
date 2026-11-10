@@ -22,6 +22,47 @@ type ContactInput struct {
 
 const emailTakenMessage = "That email already belongs to an account. Ask the person to sign in with it. Accounts are not merged."
 
+const (
+	contactLockedOtherTowns = "This person also uses HarborMaster in other towns, so only they can change their contact details."
+	contactLockedPassword   = "This person has already set a password, so only they can change their contact details."
+)
+
+// contactLockReason says why a town admin may not change the contact details of the account, or
+// "" when the admin may. The account is open to a town admin only while it has no record in any
+// other town and no password yet. Nobody bypasses it, a super user included (issue #15).
+func contactLockReason(ctx context.Context, q *gen.Queries, tid, identityID uuid.UUID, passwordHash *string) (string, error) {
+	other, err := q.IdentityInOtherTowns(ctx, gen.IdentityInOtherTownsParams{IdentityID: identityID, TenantID: tid})
+	if err != nil {
+		return "", err
+	}
+	if other {
+		return contactLockedOtherTowns, nil
+	}
+	if passwordHash != nil && *passwordHash != "" {
+		return contactLockedPassword, nil
+	}
+	return "", nil
+}
+
+// ContactLockReason is the reason a town admin cannot change the contact details of this
+// person, or "" when the admin can. The person page uses it to hide "Add email" and "Edit phone".
+func (s *Service) ContactLockReason(ctx context.Context, tid, memberID uuid.UUID) (string, error) {
+	var reason string
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		row, e := q.GetUserByID(ctx, memberID)
+		if e != nil {
+			return e
+		}
+		ident, e := q.GetIdentityByID(ctx, row.IdentityID)
+		if e != nil {
+			return e
+		}
+		reason, e = contactLockReason(ctx, q, tid, row.IdentityID, ident.PasswordHash)
+		return e
+	})
+	return reason, err
+}
+
 // SetPersonContact adds an email to the person, or changes the phone, in ONE tenant
 // transaction. The email is set only while the account has none (SetIdentityEmail): changing
 // an email is out of scope, because it could hand an account to someone else. An email that
@@ -59,6 +100,15 @@ func (s *Service) SetPersonContact(ctx context.Context, actor *Identity, tid uui
 		ident, e := q.GetIdentityByID(ctx, row.IdentityID)
 		if e != nil {
 			return e
+		}
+		if reason, e := contactLockReason(ctx, q, tid, row.IdentityID, ident.PasswordHash); e != nil {
+			return e
+		} else if reason != "" {
+			field := "phone"
+			if in.Email != nil {
+				field = "email"
+			}
+			return &PersonError{Status: 409, Field: field, Message: reason}
 		}
 		hasEmail := ident.Email != ""
 		if in.Email != nil {

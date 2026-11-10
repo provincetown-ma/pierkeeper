@@ -21,6 +21,8 @@ form says so and links to that person's page; it does not change the account.
 A person with no email: the person page (admin) says "No email. This person cannot sign in." and
 shows "Add email". It also shows the phone, formatted, with "Edit phone". Both call
 `PUT /admin/users/{id}/contact` (`docs/architecture/auth.md`, "Phone and email of a person").
+A town admin can change the contact details only of a person who has no record in another town
+and no password yet. For any other person the card hides both actions and shows why.
 
 ## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 

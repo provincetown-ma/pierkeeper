@@ -421,7 +421,7 @@ export interface paths {
         get?: never;
         /**
          * Add an email to a person who has none, or change the phone (admin)
-         * @description A town admin adds an email to a person who has no email, or sets, changes or removes the phone. The email is set only while the account has none. The server sends one set-password email to it. An email that belongs to another account answers 409 and changes nothing. A person with an email answers 400 on the field email, even for the same value. Removing the phone of a person with no email answers 400. Each change writes an audit row and a Logbook row. Send at least one of email and phone.
+         * @description A town admin adds an email to a person who has no email, or sets, changes or removes the phone. The email is set only while the account has none. The server sends one set-password email to it. An email that belongs to another account answers 409 and changes nothing. A person with an email answers 400 on the field email, even for the same value. Removing the phone of a person with no email answers 400. Each change writes an audit row and a Logbook row. Send at least one of email and phone. A town admin changes the contact details only when the account has no record in any other town and no password yet; otherwise the answer is 409 and the sentence says why. Super users do not bypass it.
          */
         put: operations["setPersonContact"];
         post?: never;
@@ -3889,6 +3889,8 @@ export interface components {
              * @description when the person's profile photo was last set; null = none. The image is GET /admin/users/{id}/photo/image
              */
             photoUpdatedAt?: string | null;
+            /** @description Set on the single read GET /admin/users/{id} and on setPersonContact. When not empty, a town admin cannot add an email or change the phone, and this sentence says why. Empty or absent means the admin can. */
+            contactLockedReason?: string;
         };
         /** @description A phone number or an email is required. */
         CreatePersonRequest: {
@@ -7922,7 +7924,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description the email belongs to another account */
+            /** @description the email belongs to another account, or only the person can change the contact details (the account is used in other towns, or has a password) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8679,6 +8681,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The values change the phone of an account that only the person can change (the account is used in other towns, or has a password). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

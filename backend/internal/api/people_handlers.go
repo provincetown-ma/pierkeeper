@@ -95,8 +95,13 @@ func (s *Server) SetPersonContact(ctx context.Context, req SetPersonContactReque
 	if err != nil {
 		return nil, err
 	}
+	locked, err := s.auth.ContactLockReason(ctx, tid, req.Id)
+	if err != nil {
+		return nil, err
+	}
 	return SetPersonContact200JSONResponse(AdminUser{
 		Id: row.ID, Email: row.Email, Phone: strPtrIfSet(row.Phone), Role: row.Role, Status: row.Status,
 		DisplayName: row.DisplayName, EmailVerified: row.EmailVerifiedAt.Valid, PhotoUpdatedAt: tsPtr(row.PhotoUpdatedAt),
+		ContactLockedReason: strPtrIfSet(locked),
 	}), nil
 }
