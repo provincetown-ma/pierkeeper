@@ -75,11 +75,11 @@ func (s *Service) CreatePerson(ctx context.Context, actor *Identity, tid uuid.UU
 	}
 	var addr string
 	if rawEmail != "" {
-		a, err := mail.ParseAddress(rawEmail)
-		if err != nil || a.Address != rawEmail || !strings.Contains(a.Address[strings.LastIndex(a.Address, "@"):], ".") {
-			return PersonResult{}, personBad("email", "Enter a valid email address, for example name@example.com.")
+		a, err := parseEmail(rawEmail)
+		if err != nil {
+			return PersonResult{}, err
 		}
-		addr = strings.ToLower(rawEmail)
+		addr = a
 	}
 
 	var (
@@ -219,4 +219,13 @@ func existingCustomerError(ctx context.Context, q *gen.Queries, identityID, tid,
 		msg = who + " is already a person here. Open their page to change the account."
 	}
 	return &PersonError{Status: 409, Field: "email", Message: msg, ExistingID: recordID}
+}
+
+// parseEmail checks an email a town admin typed and returns it in lower case.
+func parseEmail(raw string) (string, error) {
+	a, err := mail.ParseAddress(raw)
+	if err != nil || a.Address != raw || !strings.Contains(a.Address[strings.LastIndex(a.Address, "@"):], ".") {
+		return "", personBad("email", "Enter a valid email address, for example name@example.com.")
+	}
+	return strings.ToLower(raw), nil
 }

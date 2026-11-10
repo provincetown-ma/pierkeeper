@@ -244,4 +244,94 @@ it("shows actor and subject events in a person logbook and preserves scope while
   expect(reads.every((q) => q.get("person") === USER_ID)).toBe(true);
   expect(counts.length).toBeGreaterThan(0);
   expect(counts.every((q) => q.get("person") === USER_ID && !q.has("categories"))).toBe(true);
+
+});
+
+describe("PersonPage — admin view, phone and email", () => {
+    const phoneOnly = { id: USER_ID, email: "", phone: "+15085550142", role: "user", status: "active", displayName: "Pat Phone", emailVerified: false, vesselCount: 0 };
+
+    function mountPhoneOnly(handlers: Parameters<typeof server.use> = []) {
+      server.use(
+        http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json(phoneOnly)),
+        http.get(`*/api/v1/admin/users/${USER_ID}/vessels`, () => HttpResponse.json([])),
+        http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
+        http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
+        ...handlers,
+      );
+      renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${USER_ID}`, path: "/admin/users/:id" });
+    }
+
+    it("shows the phone as a formatted tel link and says a person with no email cannot sign in", async () => {
+      mountPhoneOnly();
+      const contact = await screen.findByRole("region", { name: "Contact" });
+      const link = within(contact).getByRole("link", { name: "(508) 555-0142" });
+      expect(link.getAttribute("href")).toBe("tel:+15085550142");
+      expect(within(contact).getByText("No email. This person cannot sign in.")).toBeInTheDocument();
+      expect(screen.getByText("No sign-in yet")).toBeInTheDocument();
+      expect(document.querySelectorAll("form form")).toHaveLength(0);
+    });
+
+    it("adds an email, flashes, and shows it in place with the sign-in badge gone", async () => {
+      let sent: Record<string, unknown> | null = null;
+      mountPhoneOnly([
+        http.put(`*/api/v1/admin/users/${USER_ID}/contact`, async ({ request }) => {
+          sent = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ ...phoneOnly, email: "pat@x.test" });
+        }),
+      ]);
+      const contact = await screen.findByRole("region", { name: "Contact" });
+      await userEvent.type(within(contact).getByLabelText("Email"), "pat@x.test");
+      await userEvent.click(within(contact).getByRole("button", { name: "Add email" }));
+      expect(await screen.findByText("Email added. A link to set a password was sent to pat@x.test.")).toBeInTheDocument();
+      expect(sent).toEqual({ email: "pat@x.test" });
+      await waitFor(() => expect(within(contact).getByRole("link", { name: "pat@x.test" })).toBeInTheDocument());
+      expect(within(contact).queryByRole("button", { name: "Add email" })).toBeNull();
+      expect(screen.queryByText("No sign-in yet")).toBeNull();
+    });
+
+    it("shows a refusal on the email field and keeps the form", async () => {
+      mountPhoneOnly([
+        http.put(`*/api/v1/admin/users/${USER_ID}/contact`, () =>
+          HttpResponse.json({ message: "That email already belongs to an account. Ask the person to sign in with it. Accounts are not merged.", field: "email" }, { status: 409 })),
+      ]);
+      const contact = await screen.findByRole("region", { name: "Contact" });
+      await userEvent.type(within(contact).getByLabelText("Email"), "taken@x.test");
+      await userEvent.click(within(contact).getByRole("button", { name: "Add email" }));
+      expect(await within(contact).findByText(/That email already belongs to an account\./)).toBeInTheDocument();
+      expect(within(contact).getByRole("button", { name: "Add email" })).toBeInTheDocument();
+    });
+
+    it("edits the phone in place with a Save button that shows it was saved", async () => {
+      let sent: Record<string, unknown> | null = null;
+      mountPhoneOnly([
+        http.put(`*/api/v1/admin/users/${USER_ID}/contact`, async ({ request }) => {
+          sent = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json({ ...phoneOnly, phone: "+16175550199" });
+        }),
+      ]);
+      const contact = await screen.findByRole("region", { name: "Contact" });
+      await userEvent.click(within(contact).getByRole("button", { name: "Edit phone" }));
+      const save = within(contact).getByRole("button", { name: "Save" });
+      expect(save).toBeDisabled();
+      const box = within(contact).getByLabelText("Phone");
+      await userEvent.clear(box);
+      await userEvent.type(box, "617-555-0199");
+      await userEvent.click(save);
+      await waitFor(() => expect(sent).toEqual({ phone: "617-555-0199" }));
+      expect(await within(contact).findByText("Saved ✓")).toBeInTheDocument();
+      expect(within(contact).getByRole("link", { name: "(617) 555-0199" })).toBeInTheDocument();
+    });
+
+    it("shows the error of a phone the server refuses", async () => {
+      mountPhoneOnly([
+        http.put(`*/api/v1/admin/users/${USER_ID}/contact`, () =>
+          HttpResponse.json({ message: "A person needs a phone number or an email address.", field: "phone" }, { status: 400 })),
+      ]);
+      const contact = await screen.findByRole("region", { name: "Contact" });
+      await userEvent.click(within(contact).getByRole("button", { name: "Edit phone" }));
+      const box = within(contact).getByLabelText("Phone");
+      await userEvent.clear(box);
+      await userEvent.click(within(contact).getByRole("button", { name: "Save" }));
+      expect(await within(contact).findByText("A person needs a phone number or an email address.")).toBeInTheDocument();
+    });
 });

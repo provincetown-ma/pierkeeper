@@ -308,6 +308,28 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/users/{id}/contact:
+    put:
+      operationId: setPersonContact
+      summary: Add an email to a person who has none, or change the phone (admin)
+      description: A town admin adds an email to a person who has no email, or sets, changes or removes the phone. The email is set only while the account has none. The server sends one set-password email to it. An email that belongs to another account answers 409 and changes nothing. A person with an email answers 400 on the field email, even for the same value. Removing the phone of a person with no email answers 400. Each change writes an audit row and a Logbook row. Send at least one of email and phone.
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PersonContactInput" }
+      responses:
+        "200": { description: the person, content: { application/json: { schema: { $ref: "#/components/schemas/AdminUser" } } } }
+        "400": { description: a field is not valid, or the person already has an email, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no such person in this town }
+        "409": { description: the email belongs to another account, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/users/{id}/deactivate:
     post:
       operationId: deactivateAdmin
@@ -3364,6 +3386,11 @@ components:
         accountLimitCents: { type: integer, nullable: true, description: "Account limit in cents; null = no limit. Used only when accountAllowed is true." }
         sendSetPasswordLink: { type: boolean, description: "Email a set-password link when an email is given. Default false." }
         allowDuplicatePhone: { type: boolean, description: "Add the person although another record in this town has the same phone." }
+    PersonContactInput:
+      type: object
+      properties:
+        email: { type: string, description: "Adds this email. Allowed only when the person has no email." }
+        phone: { type: string, description: "As typed, for example 508-555-0142. The server stores E.164. An empty string removes the phone." }
     CreatePersonConflict:
       type: object
       description: A 409 from createPerson. It is an ErrorResponse that may carry the id of the record that already exists.

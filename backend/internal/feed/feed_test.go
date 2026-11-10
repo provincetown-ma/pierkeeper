@@ -42,7 +42,7 @@ func TestCatalog(t *testing.T) {
 	}
 	for _, a := range []string{"sale.void_line", "product.create", "product.update", "product.delete",
 		"inventory.root.create", "inventory.import", "gl_code.delete", "member.role",
-		"member.permissions", "member.account", "member.created"} {
+		"member.permissions", "member.account", "member.created", "member.contact"} {
 		k, ok := feed.AuditKind(a)
 		if !ok {
 			t.Errorf("audit action %s has no kind", a)

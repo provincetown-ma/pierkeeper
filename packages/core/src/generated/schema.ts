@@ -411,6 +411,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/users/{id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add an email to a person who has none, or change the phone (admin)
+         * @description A town admin adds an email to a person who has no email, or sets, changes or removes the phone. The email is set only while the account has none. The server sends one set-password email to it. An email that belongs to another account answers 409 and changes nothing. A person with an email answers 400 on the field email, even for the same value. Removing the phone of a person with no email answers 400. Each change writes an audit row and a Logbook row. Send at least one of email and phone.
+         */
+        put: operations["setPersonContact"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users/{id}/deactivate": {
         parameters: {
             query?: never;
@@ -3884,6 +3904,12 @@ export interface components {
             sendSetPasswordLink?: boolean;
             /** @description Add the person although another record in this town has the same phone. */
             allowDuplicatePhone?: boolean;
+        };
+        PersonContactInput: {
+            /** @description Adds this email. Allowed only when the person has no email. */
+            email?: string;
+            /** @description As typed, for example 508-555-0142. The server stores E.164. An empty string removes the phone. */
+            phone?: string;
         };
         /** @description A 409 from createPerson. It is an ErrorResponse that may carry the id of the record that already exists. */
         CreatePersonConflict: {
@@ -7839,6 +7865,71 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    setPersonContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PersonContactInput"];
+            };
+        };
+        responses: {
+            /** @description the person */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUser"];
+                };
+            };
+            /** @description a field is not valid */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such person in this town */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the email belongs to another account */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

@@ -5,7 +5,7 @@
 -- name: GetUserByID :one
 -- A membership + the identity-owned display_name/email_verified.
 SELECT u.id, u.tenant_id, u.identity_id, COALESCE(i.email, '')::text AS email, u.role, u.status,
-       i.email_verified_at, i.display_name, i.photo_updated_at
+       COALESCE(i.phone, '')::text AS phone, i.email_verified_at, i.display_name, i.photo_updated_at
 FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.id = $1;
 
 -- name: CreateMembership :one

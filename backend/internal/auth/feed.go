@@ -87,6 +87,16 @@ func auditSentence(action, actor, member string, d map[string]any) string {
 	switch action {
 	case "member.created":
 		return actor + " added " + member + " as a customer"
+	case "member.contact":
+		switch asString(d["field"]) {
+		case "email":
+			return actor + " added an email for " + member
+		default:
+			if asString(d["to"]) == "" {
+				return actor + " removed the phone of " + member
+			}
+			return actor + " changed the phone of " + member
+		}
 	case "member.deactivated":
 		return actor + " blocked " + member
 	case "member.reactivated":

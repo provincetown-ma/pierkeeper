@@ -28,6 +28,9 @@ import { Tabs } from "../ui/Tabs";
 import { can, PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "../auth/permissions";
 import { CustomerAccountSection, MyAccountSection } from "../sales/AccountSections";
 import { MemberPermissionsSection } from "./MemberPermissions";
+import { PersonContactSection } from "./PersonContactSection";
+import { personLabel } from "./display";
+import { formatPhone } from "../lib/phone";
 import { BlockPersonDialog } from "./BlockPersonDialog";
 import { invoiceInDates, invoiceInTab, recordInYear, recordTabs, yearRange, type InvoiceTab, type RecordTab } from "../lib/personFilters";
 
@@ -99,8 +102,8 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
       const records = buildRecords(apps.data ?? [], permits.data ?? []).map((r) => ({ record: r, needsAction: r.lane === "action" }));
       setPerson({
         userId: user.id,
-        name: user.displayName || user.email,
-        email: user.email,
+        name: personLabel(user),
+        email: user.email || formatPhone(user.phone),
         admin: user,
         profile: profile.data ?? { fields: [], values: {} },
         vessels: vessels.data ?? [],
@@ -219,7 +222,11 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
             <>
               <Badge tone={a.role === "admin" ? "amber" : "slate"}>{a.role === "admin" ? "Admin" : "Customer"}</Badge>
               <Badge tone={a.status === "active" ? "green" : "red"}>{a.status === "active" ? "Active account" : "Blocked"}</Badge>
-              <Badge tone={a.emailVerified ? "green" : "amber"}>{a.emailVerified ? "Email verified" : "Email not verified"}</Badge>
+              {a.email ? (
+                <Badge tone={a.emailVerified ? "green" : "amber"}>{a.emailVerified ? "Email verified" : "Email not verified"}</Badge>
+              ) : (
+                <Badge tone="amber">No sign-in yet</Badge>
+              )}
             </>
           )
         }
@@ -391,6 +398,14 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
         </div>
 
         <div className="space-y-6">
+          {a && (
+            <PersonContactSection
+              user={a}
+              onChange={(u) =>
+                setPerson((cur) => (cur ? { ...cur, admin: u, name: personLabel(u), email: u.email || formatPhone(u.phone) } : cur))
+              }
+            />
+          )}
           {a?.role === "admin" && <MemberPermissionsSection userId={a.id} />}
           {a ? <CustomerAccountSection userId={a.id} /> : !asAdmin && <MyAccountSection />}
           <PersonSection

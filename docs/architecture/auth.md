@@ -522,3 +522,27 @@ anonymous caller gets 401. A super user with no admin grant in the town gets 403
 - **Account emails** (`RequestSetPassword`, `ResendVerification`, `ClaimLink`) answer as usual
   and send nothing for a blank email or a person with no email.
 
+
+### Phone and email of a person (issue #15)
+
+`PUT /admin/users/{id}/contact` (`setPersonContact`, `Service.SetPersonContact`,
+`auth/person_contact.go`) is admin-only. The body has `email`, `phone`, or both. It answers with
+the `AdminUser`.
+
+- **Add an email.** Only while the account has no email: `SetIdentityEmail` runs
+  `UPDATE ... WHERE email IS NULL`, so it never changes an email. The email is stored in lower
+  case and is not verified. The server sends ONE set-password email to it after the commit.
+  The person sets a password and can then sign in. Changing an existing email is out of scope
+  (it could hand an account to someone else): a person with an email gets 400 on `email`, even
+  for the same value.
+- **An email of another account** answers 409 on `email`, "That email already belongs to an
+  account. Ask the person to sign in with it. Accounts are not merged." Nothing changes and no
+  email goes out. A race on the unique key gives the same answer.
+- **The phone** is normalized to E.164 (`internal/phone`). An empty string removes it. Removing
+  the phone of a person with no email answers 400 on `phone`. Setting the same value writes
+  nothing. `identities.phone` belongs to the account, so the change shows in every town of the
+  account. `users.email` is a dead copy and is not updated.
+- **Audit and Logbook.** Each change writes a `member.contact` audit row (`field` is `email` or
+  `phone`) and a Logbook row ("X added an email for Y", "X changed the phone of Y").
+- The person page (`web/src/people/PersonContactSection.tsx`) shows the phone, edits it in
+  place with `SaveButton`, and shows "Add email" (`AddEmailForm`) for a person with no email.

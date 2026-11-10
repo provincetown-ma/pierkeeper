@@ -5521,6 +5521,15 @@ type PermitViewPaymentState string
 // PermitViewPricingMode how priceCents is interpreted
 type PermitViewPricingMode string
 
+// PersonContactInput defines model for PersonContactInput.
+type PersonContactInput struct {
+	// Email Adds this email. Allowed only when the person has no email.
+	Email *string `json:"email,omitempty"`
+
+	// Phone As typed, for example 508-555-0142. The server stores E.164. An empty string removes the phone.
+	Phone *string `json:"phone,omitempty"`
+}
+
 // PersonRef defines model for PersonRef.
 type PersonRef struct {
 	Email string             `json:"email"`
@@ -7121,6 +7130,9 @@ type CreateAdminJSONRequestBody = CreateAdminRequest
 // SetCustomerAccountJSONRequestBody defines body for SetCustomerAccount for application/json ContentType.
 type SetCustomerAccountJSONRequestBody = CustomerAccountInput
 
+// SetPersonContactJSONRequestBody defines body for SetPersonContact for application/json ContentType.
+type SetPersonContactJSONRequestBody = PersonContactInput
+
 // SetMemberPermissionsJSONRequestBody defines body for SetMemberPermissions for application/json ContentType.
 type SetMemberPermissionsJSONRequestBody SetMemberPermissionsJSONBody
 
@@ -7672,6 +7684,9 @@ type ServerInterface interface {
 	// SetCustomerAccount Allow or stop buying on account, and set the limit (admin)
 	// (PUT /admin/users/{id}/account)
 	SetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SetPersonContact Add an email to a person who has none, or change the phone (admin)
+	// (PUT /admin/users/{id}/contact)
+	SetPersonContact(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// DeactivateAdmin Block a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -8891,6 +8906,12 @@ func (_ Unimplemented) GetCustomerAccount(w http.ResponseWriter, r *http.Request
 // SetCustomerAccount Allow or stop buying on account, and set the limit (admin)
 // (PUT /admin/users/{id}/account)
 func (_ Unimplemented) SetCustomerAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetPersonContact Add an email to a person who has none, or change the phone (admin)
+// (PUT /admin/users/{id}/contact)
+func (_ Unimplemented) SetPersonContact(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13046,6 +13067,32 @@ func (siw *ServerInterfaceWrapper) SetCustomerAccount(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// SetPersonContact operation middleware
+func (siw *ServerInterfaceWrapper) SetPersonContact(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPersonContact(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeactivateAdmin operation middleware
 func (siw *ServerInterfaceWrapper) DeactivateAdmin(w http.ResponseWriter, r *http.Request) {
 
@@ -15848,6 +15895,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users/{id}", wrapper.GetAdminUser)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/users/{id}/contact", wrapper.SetPersonContact)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/users/{id}/deactivate", wrapper.DeactivateAdmin)
@@ -23709,6 +23759,81 @@ func (response SetCustomerAccount404JSONResponse) VisitSetCustomerAccountRespons
 	return err
 }
 
+type SetPersonContactRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetPersonContactJSONRequestBody
+}
+
+type SetPersonContactResponseObject interface {
+	VisitSetPersonContactResponse(w http.ResponseWriter) error
+}
+
+type SetPersonContact200JSONResponse AdminUser
+
+func (response SetPersonContact200JSONResponse) VisitSetPersonContactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPersonContact400JSONResponse ErrorResponse
+
+func (response SetPersonContact400JSONResponse) VisitSetPersonContactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPersonContact401Response struct {
+}
+
+func (response SetPersonContact401Response) VisitSetPersonContactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetPersonContact403Response struct {
+}
+
+func (response SetPersonContact403Response) VisitSetPersonContactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetPersonContact404Response struct {
+}
+
+func (response SetPersonContact404Response) VisitSetPersonContactResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SetPersonContact409JSONResponse ErrorResponse
+
+func (response SetPersonContact409JSONResponse) VisitSetPersonContactResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeactivateAdminRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -28881,6 +29006,9 @@ type StrictServerInterface interface {
 	// SetCustomerAccount Allow or stop buying on account, and set the limit (admin)
 	// (PUT /admin/users/{id}/account)
 	SetCustomerAccount(ctx context.Context, request SetCustomerAccountRequestObject) (SetCustomerAccountResponseObject, error)
+	// SetPersonContact Add an email to a person who has none, or change the phone (admin)
+	// (PUT /admin/users/{id}/contact)
+	SetPersonContact(ctx context.Context, request SetPersonContactRequestObject) (SetPersonContactResponseObject, error)
 	// DeactivateAdmin Block a person in every town where the admin holds an admin grant
 	// (POST /admin/users/{id}/deactivate)
 	DeactivateAdmin(ctx context.Context, request DeactivateAdminRequestObject) (DeactivateAdminResponseObject, error)
@@ -33549,6 +33677,39 @@ func (sh *strictHandler) SetCustomerAccount(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetCustomerAccountResponseObject); ok {
 		if err := validResponse.VisitSetCustomerAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetPersonContact operation middleware
+func (sh *strictHandler) SetPersonContact(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetPersonContactRequestObject
+
+	request.Id = id
+
+	var body SetPersonContactJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPersonContact(ctx, request.(SetPersonContactRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPersonContact")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPersonContactResponseObject); ok {
+		if err := validResponse.VisitSetPersonContactResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

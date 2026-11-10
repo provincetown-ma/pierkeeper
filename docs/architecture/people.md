@@ -18,6 +18,10 @@ person has no email (`personLabel`, `web/src/people/display.ts`) and the form is
 `web/src/people/NewPersonForm.tsx`. When the email already belongs to a customer in this town, the
 form says so and links to that person's page; it does not change the account.
 
+A person with no email: the person page (admin) says "No email. This person cannot sign in." and
+shows "Add email". It also shows the phone, formatted, with "Edit phone". Both call
+`PUT /admin/users/{id}/contact` (`docs/architecture/auth.md`, "Phone and email of a person").
+
 ## Applicant profile (built — `internal/profile` + `internal/applications` + web)
 
 A per-tenant HM-configurable **applicant profile-field schema** (mirrors the vessel-type field

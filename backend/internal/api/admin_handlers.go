@@ -126,7 +126,7 @@ func (s *Server) GetAdminUser(ctx context.Context, req GetAdminUserRequestObject
 		return nil, err
 	}
 	return GetAdminUser200JSONResponse(AdminUser{
-		Id: row.ID, Email: row.Email, Role: row.Role, Status: row.Status,
+		Id: row.ID, Email: row.Email, Phone: strPtrIfSet(row.Phone), Role: row.Role, Status: row.Status,
 		DisplayName: row.DisplayName, EmailVerified: row.EmailVerifiedAt.Valid,
 		PhotoUpdatedAt: tsPtr(row.PhotoUpdatedAt),
 	}), nil

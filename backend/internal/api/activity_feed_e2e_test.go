@@ -774,6 +774,23 @@ func TestActivityFeedE2E(t *testing.T) {
 		t.Fatalf("a reactivate that changes nothing writes no row: %d rows", n)
 	}
 
+	// A person with a phone only: an email added later, and a phone changed, each in the Logbook.
+	var phoneOnly struct {
+		Person struct {
+			Id string `json:"id"`
+		} `json:"person"`
+	}
+	decode(t, admin.post("/api/v1/admin/people", obj("displayName", "Pat Phone", "phone", "508-555-0142")), &phoneOnly)
+	has("member.created", "major", "staff", "Boss Admin added Pat Phone as a customer")
+	if r := admin.put("/api/v1/admin/users/"+phoneOnly.Person.Id+"/contact", obj("email", "pat.phone@x.test")); r.StatusCode != 200 {
+		t.Fatalf("add email: %d", r.StatusCode)
+	}
+	has("member.contact", "major", "staff", "Boss Admin added an email for Pat Phone")
+	if r := admin.put("/api/v1/admin/users/"+phoneOnly.Person.Id+"/contact", obj("phone", "617-555-0199")); r.StatusCode != 200 {
+		t.Fatalf("change phone: %d", r.StatusCode)
+	}
+	has("member.contact", "major", "staff", "Boss Admin changed the phone of Pat Phone")
+
 	// Setup: finance settings, harbor, survey, inventory, vessel type, applicant fields.
 	if r := putJSON(admin, "/api/v1/admin/finance-settings", obj("convenienceFeeMode", "absorb", "convenienceFeePercentBp", 290, "convenienceFeeFixedCents", 30)); r.StatusCode != 200 {
 		t.Fatalf("finance settings: %d", r.StatusCode)

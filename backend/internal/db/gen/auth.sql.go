@@ -71,7 +71,7 @@ func (q *Queries) DeactivateUser(ctx context.Context, id uuid.UUID) (int64, erro
 const getUserByID = `-- name: GetUserByID :one
 
 SELECT u.id, u.tenant_id, u.identity_id, COALESCE(i.email, '')::text AS email, u.role, u.status,
-       i.email_verified_at, i.display_name, i.photo_updated_at
+       COALESCE(i.phone, '')::text AS phone, i.email_verified_at, i.display_name, i.photo_updated_at
 FROM users u JOIN identities i ON i.id = u.identity_id WHERE u.id = $1
 `
 
@@ -82,6 +82,7 @@ type GetUserByIDRow struct {
 	Email           string             `json:"email"`
 	Role            string             `json:"role"`
 	Status          string             `json:"status"`
+	Phone           string             `json:"phone"`
 	EmailVerifiedAt pgtype.Timestamptz `json:"email_verified_at"`
 	DisplayName     *string            `json:"display_name"`
 	PhotoUpdatedAt  pgtype.Timestamptz `json:"photo_updated_at"`
@@ -101,6 +102,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.Email,
 		&i.Role,
 		&i.Status,
+		&i.Phone,
 		&i.EmailVerifiedAt,
 		&i.DisplayName,
 		&i.PhotoUpdatedAt,
