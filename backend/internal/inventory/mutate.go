@@ -41,6 +41,40 @@ type NodeInput struct {
 	Code     string // units only; "" = no code
 	GeomJSON string // "" = no shape
 	Traits   map[string]any
+	// Units only: how many permits the unit holds. Both nil = 1.
+	Capacity  *int
+	Unlimited *bool
+}
+
+// MaxCapacity is the most permits one place holds with a limit. Over it, use no limit.
+const MaxCapacity = 100000
+
+// placeCapacity reads the capacity of a unit from a request: Unlimited true = no limit (nil),
+// else Capacity, else def. A group refuses both fields.
+func placeCapacity(kind string, capacity *int, unlimited *bool, def *int32) (*int32, error) {
+	if capacity == nil && unlimited == nil {
+		return def, nil
+	}
+	if kind != KindUnit {
+		return nil, invalid("capacity", "Only a place holds permits. A group has no quantity.")
+	}
+	if unlimited != nil && *unlimited {
+		return nil, nil
+	}
+	if capacity == nil {
+		return nil, invalid("capacity", "Give the number of permits this place holds.")
+	}
+	if *capacity < 1 || *capacity > MaxCapacity {
+		return nil, invalid("capacity", fmt.Sprintf("Use a number from 1 to %d, or no limit.", MaxCapacity))
+	}
+	c := int32(*capacity)
+	return &c, nil
+}
+
+// one is the capacity of a place that holds one permit, and the stored value of a group.
+func one() *int32 {
+	c := int32(1)
+	return &c
 }
 
 // BulkRow is one row of units to add: Count units named Prefix + number from Start. The
@@ -54,6 +88,9 @@ type BulkRow struct {
 	Count     int
 	CodeStart string
 	Traits    map[string]any
+	// How many permits each unit of the row holds. Both nil = 1.
+	Capacity  *int
+	Unlimited *bool
 }
 
 // BulkInput adds units under a group: the rows in Rows, or, when Rows is empty, the one row
@@ -80,6 +117,9 @@ type UpdateInput struct {
 	Active         *bool
 	SharesLocation *bool // a group shares its own point with the places beneath it
 	ParentID       *uuid.UUID
+	// Units only: how many permits the unit holds. Unlimited true = no limit.
+	Capacity  *int
+	Unlimited *bool
 }
 
 // TraitDefInput is one trait in a root's schema. Its position is its place in the list.
@@ -118,7 +158,7 @@ func (s *Service) CreateRoot(ctx context.Context, tid uuid.UUID, actor Actor, na
 		id := uuid.New()
 		if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 			ID: id, TenantID: tid, RootID: id, Path: []uuid.UUID{id}, Kind: KindGroup,
-			Name: name, Slug: sl, Position: pos + 1, Active: true, Traits: []byte("{}"),
+			Name: name, Slug: sl, Position: pos + 1, Active: true, Traits: []byte("{}"), Capacity: one(),
 		}); err != nil {
 			return mapSlugViolation(err, "slug", sl)
 		}
@@ -150,6 +190,10 @@ func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in
 	if in.Kind == KindGroup && code != "" {
 		return Node{}, invalid("code", "Only units carry a code.")
 	}
+	capacity, err := placeCapacity(in.Kind, in.Capacity, in.Unlimited, one())
+	if err != nil {
+		return Node{}, err
+	}
 	var out Node
 	err = s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		parent, err := lockParent(ctx, q, in.ParentID)
@@ -175,12 +219,13 @@ func (s *Service) CreateNode(ctx context.Context, tid uuid.UUID, actor Actor, in
 		if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 			ID: id, TenantID: tid, ParentID: pgtype.UUID{Bytes: parent.ID, Valid: true}, RootID: parent.RootID,
 			Path: append(slices.Clone(parent.Path), id), Kind: in.Kind, Name: name, Code: code,
-			Position: pos + 1, Active: true, Geom: geom, Traits: traits,
+			Position: pos + 1, Active: true, Geom: geom, Traits: traits, Capacity: capacity,
 		}); err != nil {
 			return mapCodeViolation(err, code)
 		}
 		if err := audit(ctx, q, tid, actor, "inventory.node.create", map[string]any{
 			"id": id, "parentId": in.ParentID, "kind": in.Kind, "name": name, "code": code, "traits": in.Traits, "hasGeom": geom != "",
+			"capacity": capacity, "unlimited": in.Kind == KindUnit && capacity == nil,
 		}); err != nil {
 			return err
 		}
@@ -205,9 +250,10 @@ func bulkName(prefix string, n int) string {
 
 // bulkPlan is one validated bulk row: the names and codes of its units.
 type bulkPlan struct {
-	row   BulkRow
-	names []string
-	codes []string // nil = no codes
+	row      BulkRow
+	names    []string
+	codes    []string // nil = no codes
+	capacity *int32   // nil = no limit
 }
 
 // planBulk checks the rows and computes every name and code. A code used twice in the
@@ -250,7 +296,14 @@ func planBulk(rows []BulkRow) ([]bulkPlan, error) {
 			}
 			seen[c] = true
 		}
-		p := bulkPlan{row: r, codes: codes, names: make([]string, r.Count)}
+		capacity, err := placeCapacity(KindUnit, r.Capacity, r.Unlimited, one())
+		if err != nil {
+			if fe, ok := errors.AsType[*FieldError](err); ok {
+				fe.Message = where + fe.Message
+			}
+			return nil, err
+		}
+		p := bulkPlan{row: r, codes: codes, names: make([]string, r.Count), capacity: capacity}
 		for j := range p.names {
 			if r.Prefix == "" {
 				p.names[j] = codes[j] // no name given: the name is the code
@@ -314,7 +367,7 @@ func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Acto
 				if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 					ID: id, TenantID: tid, ParentID: pgtype.UUID{Bytes: parent.ID, Valid: true}, RootID: parent.RootID,
 					Path: append(slices.Clone(parent.Path), id), Kind: KindUnit, Name: name, Code: code,
-					Position: pos, Active: true, Traits: traitsByRow[i],
+					Position: pos, Active: true, Traits: traitsByRow[i], Capacity: p.capacity,
 				}); err != nil {
 					return mapCodeViolation(err, code)
 				}
@@ -324,7 +377,7 @@ func (s *Service) BulkCreateUnits(ctx context.Context, tid uuid.UUID, actor Acto
 		detail := make([]map[string]any, 0, len(plans))
 		for _, p := range plans {
 			detail = append(detail, map[string]any{"prefix": p.row.Prefix, "start": p.row.Start, "count": p.row.Count,
-				"codeStart": p.row.CodeStart, "traits": p.row.Traits})
+				"codeStart": p.row.CodeStart, "traits": p.row.Traits, "capacity": p.capacity, "unlimited": p.capacity == nil})
 		}
 		if err := audit(ctx, q, tid, actor, "inventory.node.bulk", map[string]any{
 			"parentId": in.ParentID, "rows": detail, "units": len(ids),
@@ -400,7 +453,7 @@ func (s *Service) Duplicate(ctx context.Context, tid uuid.UUID, actor Actor, nod
 			}
 			if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 				ID: newIDs[n.ID], TenantID: tid, ParentID: parent, RootID: rootID, Path: path,
-				Kind: n.Kind, Name: name, Slug: sl, Position: pos, Active: n.Active, Geom: n.GeomJson, Traits: n.Traits,
+				Kind: n.Kind, Name: name, Slug: sl, Position: pos, Active: n.Active, Geom: n.GeomJson, Traits: n.Traits, Capacity: n.Capacity,
 			}); err != nil {
 				return mapSlugViolation(err, "slug", sl)
 			}
@@ -567,12 +620,32 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 				return invalid("sharesLocation", "Give this location a point on the map first, then share it.")
 			}
 		}
+		// The quantity of a place. A new limit below the permits the place holds now refuses:
+		// the town ends or moves a permit first.
+		setCapacity := in.Capacity != nil || in.Unlimited != nil
+		var capacity *int32
+		if setCapacity {
+			if capacity, err = placeCapacity(cur.Kind, in.Capacity, in.Unlimited, nil); err != nil {
+				return err
+			}
+			if capacity != nil {
+				held, err := q.CountActivePermitsOnUnit(ctx, pgtype.UUID{Bytes: id, Valid: true})
+				if err != nil {
+					return err
+				}
+				if held > int64(*capacity) {
+					return &FieldError{Field: "capacity", Err: ErrInUse,
+						Message: fmt.Sprintf("This place holds %d active permits now. Use %d or more, or end a permit first.", held, held)}
+				}
+			}
+		}
 		var pos *int32
 		if in.Position != nil {
 			p := int32(*in.Position)
 			pos = &p
 		}
 		if err := q.UpdateInventoryNode(ctx, gen.UpdateInventoryNodeParams{
+			SetCapacity: setCapacity, Capacity: capacity,
 			ID: id, Name: in.Name, Code: in.Code, Slug: in.Slug, Position: pos, Active: in.Active, SharesLocation: in.SharesLocation, Traits: traits,
 			ClearGeom: in.ClearGeom, Geom: geom,
 		}); err != nil {
@@ -586,6 +659,9 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 		}
 		detail := map[string]any{"id": id, "name": in.Name, "code": in.Code, "slug": in.Slug, "position": in.Position, "active": in.Active,
 			"traits": in.Traits, "parentId": in.ParentID, "clearGeom": in.ClearGeom, "geomChanged": geom != nil, "sharesLocation": in.SharesLocation}
+		if setCapacity {
+			detail["capacity"], detail["unlimited"] = capacity, capacity == nil
+		}
 		if err := audit(ctx, q, tid, actor, "inventory.node.update", detail); err != nil {
 			return err
 		}

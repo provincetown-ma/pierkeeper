@@ -15,12 +15,57 @@ The places a permit can sell: a kayak-rack slot, a dock space, a parking spot. S
 `docs/superpowers/specs/2026-10-01-inventory-design.md` (slice 1 of 4). Moorings are NOT
 inventory; they keep their own model (see "Geospatial / maps").
 
+- **The quantity of a place (issue #276; migration 0115).** `inventory_nodes.capacity integer
+  DEFAULT 1` says how many ACTIVE permits a unit holds: 1 (a kayak rack slot), a number (a
+  dinghy dock for 12 boats), or **NULL = no limit** (a beach where the town sells any number of
+  storage permits for one spot). `CHECK (capacity IS NULL OR capacity >= 1)`. A group does not
+  use it. **The quantity of a permit lives here and nowhere else:** a permit type that sells
+  places always has `capacity_mode='inventory'` and reads `InventoryCapacityForType` (total =
+  the sum of the limited capacities, `unlimited` = some place has no limit, held, open). A type
+  with a no-limit place is never full and has `capacityTotal` null.
+  - **The guard is a trigger, not a unique index.** 0115 drops `permits_active_unit_key` and adds
+    `permits_unit_capacity` (BEFORE INSERT OR UPDATE OF status, inventory_unit_id ON permits →
+    `permits_unit_capacity_check()`). It locks the unit row (`FOR UPDATE`), so two grants for one
+    place run one after the other, counts the active permits, and refuses a permit over the
+    limit with SQLSTATE 23505 and **constraint name `permits_active_unit_key`**. So every
+    grant path keeps its mapping to "That spot was just taken." (`mapCreatePermitErr`, the
+    renewal mapping). The in-transaction check is `UnitIsFull`; `NextAvailableUnit` takes the
+    first unit with room. **Down** refuses while a place holds two active permits.
+  - **API.** `InventoryNode` carries `capacity` (0 on a group and on a no-limit unit),
+    `unlimited` (a no-limit unit, or a group with an active one under it) and `heldCount` (active
+    permits; a group sums its active units). `status: taken` = no room left. `openCount` and
+    `totalCount` now count PERMITS over the units that have a limit (a unit of 1 still counts 1).
+    `InventoryRoot` carries `unlimited` and `heldCount`. `holder` is sent only for a unit that
+    holds one permit; a shared place has many holders, and the permits list names them. Create,
+    each bulk row and PATCH take `capacity` (≥ 1, at most 100000) and `unlimited` (true replaces
+    capacity); neither = 1. On a group → 400 `field: capacity`. A PATCH below the permits the
+    place holds now → **409** `field: capacity` ("This place holds 7 active permits now. …").
+    Duplicate copies the quantity; the spreadsheet import makes places of 1. Audit rows carry
+    `capacity` and `unlimited`.
+  - **A full type names the place.** When a type is full and the request chose a place that has
+    no room, apply and issue answer 409 `field: inventoryUnitId`, not "This permit type is full".
+  - **Web.** `CapacityField` (`inventory/CapacityField.tsx`: "1 permit" / "A number" / "No
+    limit") with `capacityOf`/`capacityBody`/`sameCapacity` in `inventory/admin.ts`. **"+ Add
+    location"** on the root asks "What is it?": *It has numbered places* (a group, as before) or
+    *It is one shared place* (a unit straight under the root with its quantity, "No limit" first;
+    it is open for permits at once). **Add places** has "Each place holds" for all its rows (it
+    sends a quantity only when it is not 1). The place panel has "Permits this place holds",
+    saved with the same `SaveButton`; its chip says Place, Shared place or Group. `roomText`
+    (`inventory/tree.ts`) is the one wording of what a node still sells: "Open"/"Taken", "6 of
+    10 open", "No limit · 7 permits", "1 of 2 open, and a place with no limit". The map marker
+    of a group with a no-limit place reads "West beach · open" and stays green. The permit-type
+    builder shows no Capacity choice for a type that sells places: "The places set the
+    quantity."
+  Tests: `db/migrate_inventory_place_capacity_test.go`, `api/inventory_capacity_e2e_test.go`,
+  `inventory/tree_test.go` (`TestRollUpSharedPlaces`), `pages/AdminInventory.test.tsx` ("the
+  quantity of a place"), `inventory/tree.test.ts`, `inventory/admin.test.ts`,
+  `inventory/mapLayer.test.ts`.
 - **A tree of any depth** (Town Beach → Rack 3 → Bottom row → Slot 7). A node is a **group**
   or a **unit**; only a unit holds a permit, a unit has no children, a root is always a group.
   A permit type links to nodes (`permit_type_inventory`) and **sells every active unit under
   them**. Two types may share units (resident and non-resident parking). **A unit holds at most
-  one active permit, whichever type sold it** — the partial unique index
-  `permits_active_unit_key ON permits(inventory_unit_id) WHERE status='active'` is the backstop.
+  its `capacity` in active permits (1 by default), whichever type sold them** — the trigger
+  `permits_unit_capacity` is the backstop (it replaced the unique index in migration 0115).
 - **Migration 0079** (tenant-scoped, RLS `ENABLE`+`FORCE`, `tenant_isolation` on all three):
   `inventory_nodes` (`parent_id` RESTRICT FK, `root_id`, **`path uuid[]`** = ancestors from the
   root then itself, GIN index; `kind`, `name`, `position`, `active`, `geom geometry(Geometry,4326)`

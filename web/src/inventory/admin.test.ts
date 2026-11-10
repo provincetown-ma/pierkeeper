@@ -16,6 +16,9 @@ const n = (id: string, parentId: string | null, kind: "group" | "unit", o: Parti
   openCount: 0,
   totalCount: 0,
   sharesLocation: false,
+  capacity: 1,
+  unlimited: false,
+  heldCount: 0,
   ...o,
 });
 
@@ -122,5 +125,25 @@ describe("rowForCode / overlappingRows", () => {
     expect(rows.map((r) => r.codeStart)).toEqual(["241", "246", "300", "302"]);
     // A row above with no code leaves the next row as it is.
     expect(chainCodes([{ codeStart: "", count: "5", codeEdited: false }, { codeStart: "9", count: "1", codeEdited: false }])[1].codeStart).toBe("9");
+  });
+});
+
+describe("the quantity of a place", () => {
+  it("reads, sends and compares the quantity", async () => {
+    const { capacityBody, capacityOf, sameCapacity } = await import("./admin");
+    expect(capacityOf({ capacity: 1, unlimited: false })).toEqual({ mode: "one", count: "" });
+    expect(capacityOf({ capacity: 12, unlimited: false })).toEqual({ mode: "number", count: "12" });
+    expect(capacityOf({ capacity: 0, unlimited: true })).toEqual({ mode: "unlimited", count: "" });
+    expect(capacityBody({ mode: "one", count: "9" })).toEqual({ capacity: 1, unlimited: false });
+    expect(capacityBody({ mode: "number", count: "12" })).toEqual({ capacity: 12, unlimited: false });
+    expect(capacityBody({ mode: "unlimited", count: "12" })).toEqual({ unlimited: true });
+    for (const bad of ["", "0", "1.5", "x"]) expect(capacityBody({ mode: "number", count: bad }).error).toMatch(/1 or more/);
+    expect(sameCapacity({ mode: "number", count: "1" }, { mode: "one", count: "" })).toBe(true);
+    expect(sameCapacity({ mode: "number", count: "2" }, { mode: "one", count: "" })).toBe(false);
+  });
+
+  it("heldUnitsUnder lists a shared place that holds permits", () => {
+    const nodes = [n("g", null, "group"), n("s", "g", "unit", { heldCount: 3, unlimited: true }), n("free", "g", "unit")];
+    expect(heldUnitsUnder(nodes, "g").map((x) => x.id)).toEqual(["s"]);
   });
 });

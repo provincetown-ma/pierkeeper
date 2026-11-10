@@ -11,6 +11,7 @@ import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
 import { RowLink } from "../ui/RowLink";
 import { slugify } from "../lib/slugify";
+import { roomText } from "../inventory/tree";
 
 // AdminInventory lists the municipality's inventory trees (a beach, a dock, a rack area). A
 // row opens the tree builder. "New inventory" asks for a name and a link (the URL slug, filled
@@ -147,7 +148,7 @@ export default function AdminInventory() {
                 {r.name}
               </span>
               <span className="ml-2 text-sm text-slate-500">
-                {r.openCount} of {r.totalCount} open
+                {roomText({ ...r, kind: "group", status: null, capacity: 0 })}
               </span>
               {!r.active && <span className="ml-2 rounded-sm bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">Retired</span>}
             </RowLink>

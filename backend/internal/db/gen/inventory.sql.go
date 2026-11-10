@@ -58,32 +58,12 @@ func (q *Queries) CheckGeoJSON(ctx context.Context, geojson string) (CheckGeoJSO
 	return i, err
 }
 
-const countTakenUnitsForType = `-- name: CountTakenUnitsForType :one
-SELECT COUNT(DISTINCT u.id) FROM inventory_nodes u
-JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
-WHERE u.kind = 'unit'
-  AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
-  AND EXISTS (SELECT 1 FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active')
+const countActivePermitsOnUnit = `-- name: CountActivePermitsOnUnit :one
+SELECT count(*) FROM permits WHERE inventory_unit_id = $1 AND status = 'active'
 `
 
-// Active units sold by the type that hold an active permit.
-func (q *Queries) CountTakenUnitsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countTakenUnitsForType, permitTypeID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countUnitsForType = `-- name: CountUnitsForType :one
-SELECT COUNT(DISTINCT u.id) FROM inventory_nodes u
-JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
-WHERE u.kind = 'unit'
-  AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
-`
-
-// Active units sold by the type (a unit under two linked nodes counts once).
-func (q *Queries) CountUnitsForType(ctx context.Context, permitTypeID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countUnitsForType, permitTypeID)
+func (q *Queries) CountActivePermitsOnUnit(ctx context.Context, inventoryUnitID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActivePermitsOnUnit, inventoryUnitID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -149,7 +129,7 @@ func (q *Queries) FirstInventoryCodeTaken(ctx context.Context, arg FirstInventor
 
 const getInventoryNode = `-- name: GetInventoryNode :one
 SELECT id, parent_id, root_id, path, kind, name, code, position, active,
-       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
+       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits, capacity
 FROM inventory_nodes WHERE id = $1
 `
 
@@ -165,6 +145,7 @@ type GetInventoryNodeRow struct {
 	Active   bool        `json:"active"`
 	GeomJson string      `json:"geom_json"`
 	Traits   []byte      `json:"traits"`
+	Capacity *int32      `json:"capacity"`
 }
 
 func (q *Queries) GetInventoryNode(ctx context.Context, id uuid.UUID) (GetInventoryNodeRow, error) {
@@ -182,6 +163,7 @@ func (q *Queries) GetInventoryNode(ctx context.Context, id uuid.UUID) (GetInvent
 		&i.Active,
 		&i.GeomJson,
 		&i.Traits,
+		&i.Capacity,
 	)
 	return i, err
 }
@@ -212,10 +194,10 @@ func (q *Queries) GetInventoryRootBySlug(ctx context.Context, slug string) (GetI
 }
 
 const insertInventoryNode = `-- name: InsertInventoryNode :exec
-INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, slug, position, active, geom, traits)
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, slug, position, active, geom, traits, capacity)
 VALUES ($1, $2, $3, $4, $5::uuid[],
         $6, $7, $8, $9, $10, $11,
-        ST_SetSRID(ST_GeomFromGeoJSON(NULLIF($12::text, '')), 4326), $13)
+        ST_SetSRID(ST_GeomFromGeoJSON(NULLIF($12::text, '')), 4326), $13, $14)
 `
 
 type InsertInventoryNodeParams struct {
@@ -232,8 +214,10 @@ type InsertInventoryNodeParams struct {
 	Active   bool        `json:"active"`
 	Geom     string      `json:"geom"`
 	Traits   []byte      `json:"traits"`
+	Capacity *int32      `json:"capacity"`
 }
 
+// capacity: how many permits a unit holds; NULL = no limit.
 func (q *Queries) InsertInventoryNode(ctx context.Context, arg InsertInventoryNodeParams) error {
 	_, err := q.db.Exec(ctx, insertInventoryNode,
 		arg.ID,
@@ -249,6 +233,7 @@ func (q *Queries) InsertInventoryNode(ctx context.Context, arg InsertInventoryNo
 		arg.Active,
 		arg.Geom,
 		arg.Traits,
+		arg.Capacity,
 	)
 	return err
 }
@@ -334,6 +319,44 @@ type InsertPermitTypeInventoryLinkParams struct {
 func (q *Queries) InsertPermitTypeInventoryLink(ctx context.Context, arg InsertPermitTypeInventoryLinkParams) error {
 	_, err := q.db.Exec(ctx, insertPermitTypeInventoryLink, arg.TenantID, arg.PermitTypeID, arg.NodeID)
 	return err
+}
+
+const inventoryCapacityForType = `-- name: InventoryCapacityForType :one
+SELECT COALESCE(SUM(x.capacity), 0)::bigint AS total,
+       COALESCE(BOOL_OR(x.capacity IS NULL), false)::boolean AS unlimited,
+       COALESCE(SUM(x.held), 0)::bigint AS held,
+       COALESCE(SUM(GREATEST(x.capacity - x.held, 0)), 0)::bigint AS open
+FROM (
+  SELECT u.id, u.capacity,
+         (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') AS held
+  FROM inventory_nodes u
+  WHERE u.kind = 'unit'
+    AND EXISTS (SELECT 1 FROM permit_type_inventory l WHERE u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1)
+    AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
+) x
+`
+
+type InventoryCapacityForTypeRow struct {
+	Total     int64 `json:"total"`
+	Unlimited bool  `json:"unlimited"`
+	Held      int64 `json:"held"`
+	Open      int64 `json:"open"`
+}
+
+// The quantity a type sells through its places, over the active units under its linked nodes
+// (a unit under two linked nodes counts once). total = the sum of the limited capacities;
+// unlimited = some unit has no limit; held = the active permits on those units; open = the
+// room left in the limited units.
+func (q *Queries) InventoryCapacityForType(ctx context.Context, permitTypeID uuid.UUID) (InventoryCapacityForTypeRow, error) {
+	row := q.db.QueryRow(ctx, inventoryCapacityForType, permitTypeID)
+	var i InventoryCapacityForTypeRow
+	err := row.Scan(
+		&i.Total,
+		&i.Unlimited,
+		&i.Held,
+		&i.Open,
+	)
+	return i, err
 }
 
 const inventoryHasRetiredAncestor = `-- name: InventoryHasRetiredAncestor :one
@@ -472,11 +495,14 @@ SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.p
          COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
                   (SELECT ST_Centroid(ST_Collect(d.geom)) FROM inventory_nodes d
                    WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL))), '')::text AS marker_json,
-       n.traits,
+       n.traits, n.capacity,
+       (SELECT count(*) FROM permits h WHERE h.inventory_unit_id = n.id AND h.status = 'active')::int AS held,
        pm.id AS permit_id, COALESCE(pm.permit_number, '')::text AS permit_number,
        pm.period_end, COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS holder_name
 FROM inventory_nodes n
-LEFT JOIN permits pm ON pm.inventory_unit_id = n.id AND pm.status = 'active'
+LEFT JOIN permits pm ON pm.id = (
+  SELECT p.id FROM permits p WHERE p.inventory_unit_id = n.id AND p.status = 'active'
+  ORDER BY p.created_at, p.id LIMIT 1)
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 WHERE $1::uuid IS NULL OR n.root_id = $1::uuid
@@ -498,6 +524,8 @@ type ListInventoryNodesRow struct {
 	GeomJson       string      `json:"geom_json"`
 	MarkerJson     string      `json:"marker_json"`
 	Traits         []byte      `json:"traits"`
+	Capacity       *int32      `json:"capacity"`
+	Held           int32       `json:"held"`
 	PermitID       pgtype.UUID `json:"permit_id"`
 	PermitNumber   string      `json:"permit_number"`
 	PeriodEnd      pgtype.Date `json:"period_end"`
@@ -507,9 +535,10 @@ type ListInventoryNodesRow struct {
 // ---------------------------------------------------------------------------------------
 // The tree itself (internal/inventory). Trees are small (hundreds of units), so the service
 // reads a whole tree in one query and rolls the counts up in Go.
-// Every node of the tenant (or of one root), with the active permit on a unit and its
-// holder. marker_json is where a map draws the node: a point on its own shape, else the
-// centroid of its descendants' shapes, else ”.
+// Every node of the tenant (or of one root), with the count of active permits on a unit
+// (held), and one active permit with its holder (the only one on a unit that holds one
+// permit; the oldest on a shared unit). marker_json is where a map draws the node: a point on
+// its own shape, else the centroid of its descendants' shapes, else ”.
 func (q *Queries) ListInventoryNodes(ctx context.Context, rootID pgtype.UUID) ([]ListInventoryNodesRow, error) {
 	rows, err := q.db.Query(ctx, listInventoryNodes, rootID)
 	if err != nil {
@@ -534,6 +563,8 @@ func (q *Queries) ListInventoryNodes(ctx context.Context, rootID pgtype.UUID) ([
 			&i.GeomJson,
 			&i.MarkerJson,
 			&i.Traits,
+			&i.Capacity,
+			&i.Held,
 			&i.PermitID,
 			&i.PermitNumber,
 			&i.PeriodEnd,
@@ -654,7 +685,7 @@ func (q *Queries) ListInventoryRootIDs(ctx context.Context) ([]uuid.UUID, error)
 
 const listInventorySubtree = `-- name: ListInventorySubtree :many
 SELECT id, parent_id, root_id, path, kind, name, code, position, active,
-       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
+       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits, capacity
 FROM inventory_nodes WHERE path @> ARRAY[$1::uuid]
 ORDER BY array_length(path, 1), position, id
 `
@@ -671,6 +702,7 @@ type ListInventorySubtreeRow struct {
 	Active   bool        `json:"active"`
 	GeomJson string      `json:"geom_json"`
 	Traits   []byte      `json:"traits"`
+	Capacity *int32      `json:"capacity"`
 }
 
 // A node and every node under it, parents before children.
@@ -695,6 +727,7 @@ func (q *Queries) ListInventorySubtree(ctx context.Context, nodeID uuid.UUID) ([
 			&i.Active,
 			&i.GeomJson,
 			&i.Traits,
+			&i.Capacity,
 		); err != nil {
 			return nil, err
 		}
@@ -881,7 +914,8 @@ SELECT u.id FROM inventory_nodes u
 JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
 WHERE u.kind = 'unit'
   AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
-  AND NOT EXISTS (SELECT 1 FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active')
+  AND (u.capacity IS NULL OR
+       (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') < u.capacity)
 ORDER BY ARRAY(SELECT a.position FROM unnest(u.path) WITH ORDINALITY p(id, ord)
                JOIN inventory_nodes a ON a.id = p.id ORDER BY p.ord),
          (SELECT r.name FROM inventory_nodes r WHERE r.id = u.root_id),
@@ -889,8 +923,8 @@ ORDER BY ARRAY(SELECT a.position FROM unnest(u.path) WITH ORDINALITY p(id, ord)
 LIMIT 1
 `
 
-// The first open unit the type sells. Grant uses it for a waitlisted application with no
-// chosen unit. pgx.ErrNoRows = no unit is open. "First" is tree order: compare the
+// The first unit with room that the type sells. Grant uses it for a waitlisted application
+// with no chosen unit. pgx.ErrNoRows = no unit has room. "First" is tree order: compare the
 // positions of the ancestors along the path, root first (so every slot of Rack 1 comes
 // before Rack 2), then the root name, then the creation time.
 func (q *Queries) NextAvailableUnit(ctx context.Context, permitTypeID uuid.UUID) (uuid.UUID, error) {
@@ -968,12 +1002,16 @@ func (q *Queries) ShiftInventorySiblings(ctx context.Context, arg ShiftInventory
 	return err
 }
 
-const unitHasActivePermit = `-- name: UnitHasActivePermit :one
-SELECT EXISTS(SELECT 1 FROM permits WHERE inventory_unit_id = $1 AND status = 'active')::boolean
+const unitIsFull = `-- name: UnitIsFull :one
+SELECT (u.capacity IS NOT NULL AND
+        (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') >= u.capacity)::boolean
+FROM inventory_nodes u WHERE u.id = $1
 `
 
-func (q *Queries) UnitHasActivePermit(ctx context.Context, inventoryUnitID pgtype.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, unitHasActivePermit, inventoryUnitID)
+// True when the unit holds as many active permits as its capacity. A unit with no limit
+// (capacity NULL) is never full. The trigger permits_unit_capacity is the backstop for a race.
+func (q *Queries) UnitIsFull(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, unitIsFull, id)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -1010,10 +1048,11 @@ UPDATE inventory_nodes SET
   active   = COALESCE($5, active),
   shares_location = COALESCE($6, shares_location),
   traits   = COALESCE($7, traits),
-  geom     = CASE WHEN $8::bool THEN NULL
-                  WHEN $9::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON($9::text), 4326)
+  capacity = CASE WHEN $8::bool THEN $9::int ELSE capacity END,
+  geom     = CASE WHEN $10::bool THEN NULL
+                  WHEN $11::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON($11::text), 4326)
                   ELSE geom END
-WHERE id = $10
+WHERE id = $12
 `
 
 type UpdateInventoryNodeParams struct {
@@ -1024,12 +1063,15 @@ type UpdateInventoryNodeParams struct {
 	Active         *bool     `json:"active"`
 	SharesLocation *bool     `json:"shares_location"`
 	Traits         []byte    `json:"traits"`
+	SetCapacity    bool      `json:"set_capacity"`
+	Capacity       *int32    `json:"capacity"`
 	ClearGeom      bool      `json:"clear_geom"`
 	Geom           *string   `json:"geom"`
 	ID             uuid.UUID `json:"id"`
 }
 
 // Partial update: a NULL argument leaves the column as it is. clear_geom removes the shape.
+// set_capacity writes capacity, where NULL means no limit.
 func (q *Queries) UpdateInventoryNode(ctx context.Context, arg UpdateInventoryNodeParams) error {
 	_, err := q.db.Exec(ctx, updateInventoryNode,
 		arg.Name,
@@ -1039,6 +1081,8 @@ func (q *Queries) UpdateInventoryNode(ctx context.Context, arg UpdateInventoryNo
 		arg.Active,
 		arg.SharesLocation,
 		arg.Traits,
+		arg.SetCapacity,
+		arg.Capacity,
 		arg.ClearGeom,
 		arg.Geom,
 		arg.ID,

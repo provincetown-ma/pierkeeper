@@ -74,7 +74,7 @@ function rootSlugs(nodes: InventoryNode[]): Map<string, string> {
 // dots show), `rootId` (its tree, which the layer panel turns on and off) and `treeSlug` (the
 // slug of its tree's root node; the root map opens that tree's page).
 export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  const byNode = new Map<string, { node: InventoryNode; at: [number, number]; counts: { type: string; open: number }[]; typeIds: string[]; pointed: boolean; treeSlug: string }>();
+  const byNode = new Map<string, { node: InventoryNode; at: [number, number]; counts: { type: string; open: number; unlimited: boolean }[]; typeIds: string[]; pointed: boolean; treeSlug: string }>();
   for (const t of list) {
     const pointedIds = pointedNodes(t.nodes);
     const slugs = rootSlugs(t.nodes);
@@ -86,7 +86,8 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
       const at = groupMarkerAt(g, t.nodes);
       if (!at) continue;
       const entry = byNode.get(g.id) ?? { node: g, at, counts: [], typeIds: [], pointed: true, treeSlug: slugs.get(g.rootId) ?? "" };
-      entry.counts.push({ type: t.permitTypeName, open: g.openCount });
+      // A place with no limit under the group always has room: it counts as open, with no number.
+      entry.counts.push({ type: t.permitTypeName, open: g.openCount, unlimited: g.unlimited });
       entry.typeIds.push(t.permitTypeId);
       entry.pointed = entry.pointed && pointedIds.has(g.id);
       byNode.set(g.id, entry);
@@ -94,11 +95,13 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
   }
   const features: GeoJSON.Feature<GeoJSON.Point>[] = [];
   for (const { node, at, counts, typeIds, pointed, treeSlug } of byNode.values()) {
-    const open = counts.reduce((s, c) => s + c.open, 0);
+    // `open` colors the marker (green over 0). A place with no limit keeps it green.
+    const open = counts.reduce((s, c) => s + c.open + (c.unlimited ? 1 : 0), 0);
+    const words = (c: { open: number; unlimited: boolean }) => (c.unlimited ? "open" : `${c.open} open`);
     const label =
       counts.length === 1
-        ? `${node.name} · ${counts[0].open} open`
-        : [node.name, ...counts.map((c) => `${c.type} ${c.open} open`)].join(" · ");
+        ? `${node.name} · ${words(counts[0])}`
+        : [node.name, ...counts.map((c) => `${c.type} ${words(c)}`)].join(" · ");
     features.push({
       type: "Feature",
       geometry: { type: "Point", coordinates: at },

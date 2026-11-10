@@ -80,7 +80,9 @@ func TestPermitTypeBuilderE2E(t *testing.T) {
 	if created.WaitlistFeeCents != 5000 {
 		t.Fatalf("create waitlistFeeCents: want 5000, got %d", created.WaitlistFeeCents)
 	}
-	if created.WaitlistMode != "when_full" || created.CapacityMode != "fixed" || created.Capacity != 10 || !created.WaitlistAutoOffer {
+	// A permit that sells places takes its quantity from them: the fixed 10 of the request is
+	// not kept, so the type and its places never give two quantities.
+	if created.WaitlistMode != "when_full" || created.CapacityMode != "inventory" || created.Capacity != 0 || !created.WaitlistAutoOffer {
 		t.Fatalf("create capacity/waitlist policy not echoed: %+v", created)
 	}
 	if created.ExpirationMode != "interval" || created.ExpirationIntervalMonths != 24 || !created.Renewable || created.RenewalGraceDays != 30 {

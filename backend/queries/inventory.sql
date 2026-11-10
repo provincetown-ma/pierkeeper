@@ -28,34 +28,45 @@ SELECT EXISTS(
     AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
 )::boolean;
 
--- name: UnitHasActivePermit :one
-SELECT EXISTS(SELECT 1 FROM permits WHERE inventory_unit_id = $1 AND status = 'active')::boolean;
+-- name: UnitIsFull :one
+-- True when the unit holds as many active permits as its capacity. A unit with no limit
+-- (capacity NULL) is never full. The trigger permits_unit_capacity is the backstop for a race.
+SELECT (u.capacity IS NOT NULL AND
+        (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') >= u.capacity)::boolean
+FROM inventory_nodes u WHERE u.id = $1;
 
--- name: CountUnitsForType :one
--- Active units sold by the type (a unit under two linked nodes counts once).
-SELECT COUNT(DISTINCT u.id) FROM inventory_nodes u
-JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
-WHERE u.kind = 'unit'
-  AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active);
+-- name: CountActivePermitsOnUnit :one
+SELECT count(*) FROM permits WHERE inventory_unit_id = $1 AND status = 'active';
 
--- name: CountTakenUnitsForType :one
--- Active units sold by the type that hold an active permit.
-SELECT COUNT(DISTINCT u.id) FROM inventory_nodes u
-JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
-WHERE u.kind = 'unit'
-  AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
-  AND EXISTS (SELECT 1 FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active');
+-- name: InventoryCapacityForType :one
+-- The quantity a type sells through its places, over the active units under its linked nodes
+-- (a unit under two linked nodes counts once). total = the sum of the limited capacities;
+-- unlimited = some unit has no limit; held = the active permits on those units; open = the
+-- room left in the limited units.
+SELECT COALESCE(SUM(x.capacity), 0)::bigint AS total,
+       COALESCE(BOOL_OR(x.capacity IS NULL), false)::boolean AS unlimited,
+       COALESCE(SUM(x.held), 0)::bigint AS held,
+       COALESCE(SUM(GREATEST(x.capacity - x.held, 0)), 0)::bigint AS open
+FROM (
+  SELECT u.id, u.capacity,
+         (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') AS held
+  FROM inventory_nodes u
+  WHERE u.kind = 'unit'
+    AND EXISTS (SELECT 1 FROM permit_type_inventory l WHERE u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1)
+    AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
+) x;
 
 -- name: NextAvailableUnit :one
--- The first open unit the type sells. Grant uses it for a waitlisted application with no
--- chosen unit. pgx.ErrNoRows = no unit is open. "First" is tree order: compare the
+-- The first unit with room that the type sells. Grant uses it for a waitlisted application
+-- with no chosen unit. pgx.ErrNoRows = no unit has room. "First" is tree order: compare the
 -- positions of the ancestors along the path, root first (so every slot of Rack 1 comes
 -- before Rack 2), then the root name, then the creation time.
 SELECT u.id FROM inventory_nodes u
 JOIN permit_type_inventory l ON u.path @> ARRAY[l.node_id] AND l.permit_type_id = $1
 WHERE u.kind = 'unit'
   AND NOT EXISTS (SELECT 1 FROM inventory_nodes a WHERE a.id = ANY(u.path) AND NOT a.active)
-  AND NOT EXISTS (SELECT 1 FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active')
+  AND (u.capacity IS NULL OR
+       (SELECT count(*) FROM permits pm WHERE pm.inventory_unit_id = u.id AND pm.status = 'active') < u.capacity)
 ORDER BY ARRAY(SELECT a.position FROM unnest(u.path) WITH ORDINALITY p(id, ord)
                JOIN inventory_nodes a ON a.id = p.id ORDER BY p.ord),
          (SELECT r.name FROM inventory_nodes r WHERE r.id = u.root_id),
@@ -67,20 +78,24 @@ LIMIT 1;
 -- reads a whole tree in one query and rolls the counts up in Go.
 
 -- name: ListInventoryNodes :many
--- Every node of the tenant (or of one root), with the active permit on a unit and its
--- holder. marker_json is where a map draws the node: a point on its own shape, else the
--- centroid of its descendants' shapes, else ''.
+-- Every node of the tenant (or of one root), with the count of active permits on a unit
+-- (held), and one active permit with its holder (the only one on a unit that holds one
+-- permit; the oldest on a shared unit). marker_json is where a map draws the node: a point on
+-- its own shape, else the centroid of its descendants' shapes, else ''.
 SELECT n.id, n.parent_id, n.root_id, n.path, n.kind, n.name, n.code, n.slug, n.position, n.active, n.shares_location,
        COALESCE(ST_AsGeoJSON(n.geom), '')::text AS geom_json,
        COALESCE(ST_AsGeoJSON(
          COALESCE(ST_PointOnSurface(ST_MakeValid(n.geom)),
                   (SELECT ST_Centroid(ST_Collect(d.geom)) FROM inventory_nodes d
                    WHERE d.path @> ARRAY[n.id] AND d.geom IS NOT NULL))), '')::text AS marker_json,
-       n.traits,
+       n.traits, n.capacity,
+       (SELECT count(*) FROM permits h WHERE h.inventory_unit_id = n.id AND h.status = 'active')::int AS held,
        pm.id AS permit_id, COALESCE(pm.permit_number, '')::text AS permit_number,
        pm.period_end, COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS holder_name
 FROM inventory_nodes n
-LEFT JOIN permits pm ON pm.inventory_unit_id = n.id AND pm.status = 'active'
+LEFT JOIN permits pm ON pm.id = (
+  SELECT p.id FROM permits p WHERE p.inventory_unit_id = n.id AND p.status = 'active'
+  ORDER BY p.created_at, p.id LIMIT 1)
 LEFT JOIN users u ON u.id = pm.holder_user_id
 LEFT JOIN identities i ON i.id = u.identity_id
 WHERE sqlc.narg(root_id)::uuid IS NULL OR n.root_id = sqlc.narg(root_id)::uuid
@@ -88,24 +103,26 @@ ORDER BY n.root_id, array_length(n.path, 1), n.position, n.name, n.id;
 
 -- name: GetInventoryNode :one
 SELECT id, parent_id, root_id, path, kind, name, code, position, active,
-       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
+       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits, capacity
 FROM inventory_nodes WHERE id = $1;
 
 -- name: ListInventorySubtree :many
 -- A node and every node under it, parents before children.
 SELECT id, parent_id, root_id, path, kind, name, code, position, active,
-       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits
+       COALESCE(ST_AsGeoJSON(geom), '')::text AS geom_json, traits, capacity
 FROM inventory_nodes WHERE path @> ARRAY[sqlc.arg(node_id)::uuid]
 ORDER BY array_length(path, 1), position, id;
 
 -- name: InsertInventoryNode :exec
-INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, slug, position, active, geom, traits)
+-- capacity: how many permits a unit holds; NULL = no limit.
+INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, slug, position, active, geom, traits, capacity)
 VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.narg(parent_id), sqlc.arg(root_id), sqlc.arg(path)::uuid[],
         sqlc.arg(kind), sqlc.arg(name), sqlc.arg(code), sqlc.arg(slug), sqlc.arg(position), sqlc.arg(active),
-        ST_SetSRID(ST_GeomFromGeoJSON(NULLIF(sqlc.arg(geom)::text, '')), 4326), sqlc.arg(traits));
+        ST_SetSRID(ST_GeomFromGeoJSON(NULLIF(sqlc.arg(geom)::text, '')), 4326), sqlc.arg(traits), sqlc.narg(capacity));
 
 -- name: UpdateInventoryNode :exec
 -- Partial update: a NULL argument leaves the column as it is. clear_geom removes the shape.
+-- set_capacity writes capacity, where NULL means no limit.
 UPDATE inventory_nodes SET
   name     = COALESCE(sqlc.narg(name), name),
   code     = COALESCE(sqlc.narg(code), code),
@@ -114,6 +131,7 @@ UPDATE inventory_nodes SET
   active   = COALESCE(sqlc.narg(active), active),
   shares_location = COALESCE(sqlc.narg(shares_location), shares_location),
   traits   = COALESCE(sqlc.narg(traits), traits),
+  capacity = CASE WHEN sqlc.arg(set_capacity)::bool THEN sqlc.narg(capacity)::int ELSE capacity END,
   geom     = CASE WHEN sqlc.arg(clear_geom)::bool THEN NULL
                   WHEN sqlc.narg(geom)::text IS NOT NULL THEN ST_SetSRID(ST_GeomFromGeoJSON(sqlc.narg(geom)::text), 4326)
                   ELSE geom END

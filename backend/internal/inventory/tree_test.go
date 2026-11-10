@@ -11,6 +11,9 @@ import (
 func build(parent *Node, kind, name string) Node {
 	id := uuid.New()
 	n := Node{ID: id, Kind: kind, Name: name, Active: true}
+	if kind == "unit" {
+		n.Capacity = 1 // a place that holds one permit
+	}
 	if parent == nil {
 		n.RootID = id
 		n.Path = []uuid.UUID{id}
@@ -38,7 +41,7 @@ func TestRollUp(t *testing.T) {
 	empty := build(&root, "group", "Empty")
 	a := build(&rack1, "unit", "Slot 1")
 	b := build(&rack1, "unit", "Slot 2")
-	b.Taken = true
+	b.Taken, b.Held = true, 1
 	c := build(&rack2, "unit", "Slot 1")
 	rack2.Active = false
 	d := build(&root, "unit", "Loose")
@@ -114,4 +117,38 @@ func TestPrune(t *testing.T) {
 	if got := ids(Prune(rack2Retired, []uuid.UUID{rack2.ID}, true)); !slices.Equal(got, []uuid.UUID{root.ID}) {
 		t.Fatalf("retired linked group = %v, want only the root", got)
 	}
+}
+
+// A place holds its own quantity: a shared place with a limit adds its capacity and its free
+// room, and a place with no limit marks itself and every group above it Unlimited.
+func TestRollUpSharedPlaces(t *testing.T) {
+	root := build(nil, "group", "Beach storage")
+	west := build(&root, "unit", "West beach")
+	west.Capacity, west.Unlimited, west.Held = 0, true, 7
+	racks := build(&root, "group", "Racks")
+	shared := build(&racks, "unit", "Dinghy dock")
+	shared.Capacity, shared.Held = 10, 4
+	over := build(&racks, "unit", "Over")
+	over.Capacity, over.Held = 2, 3 // more permits than the limit never gives negative room
+	slot := build(&racks, "unit", "Slot 1")
+	retired := build(&root, "unit", "Old beach")
+	retired.Unlimited, retired.Capacity, retired.Held, retired.Active = true, 0, 5, false
+
+	nodes := []Node{root, west, racks, shared, over, slot, retired}
+	nodes[2].Unlimited, nodes[2].Held = true, 99 // RollUp resets a group's stale values
+	RollUp(nodes)
+	got := byID(nodes)
+	check := func(n Node, open, total, held int, unlimited bool) {
+		t.Helper()
+		g := got[n.ID]
+		if g.OpenCount != open || g.TotalCount != total || g.Held != held || g.Unlimited != unlimited {
+			t.Fatalf("%s: open/total/held/unlimited = %d/%d/%d/%v, want %d/%d/%d/%v",
+				n.Name, g.OpenCount, g.TotalCount, g.Held, g.Unlimited, open, total, held, unlimited)
+		}
+	}
+	check(racks, 7, 13, 7, false)  // 6 of 10, 0 of 2, 1 of 1
+	check(root, 7, 13, 14, true)   // the racks, and West beach with no limit; the retired beach does not count
+	check(west, 0, 0, 7, true)     // no limit: no open or total number
+	check(shared, 6, 10, 4, false) // a unit keeps its own count
+	check(retired, 0, 0, 5, true)  // retired: 0/0, its own values stay
 }

@@ -26,10 +26,13 @@ type Node struct {
 	SharesLocation bool   // a group that shares its own point with every place beneath it
 	GeomJSON       string // "" = no shape
 	Traits         map[string]any
-	Taken          bool    // a unit with an active permit
-	Holder         *Holder // admin reads only
-	OpenCount      int
-	TotalCount     int
+	Capacity       int         // a unit: how many active permits it holds; 0 with Unlimited, and on a group
+	Unlimited      bool        // a unit with no limit; after RollUp also a group with such an active unit under it
+	Held           int         // a unit: its active permits; after RollUp a group: those of its active units
+	Taken          bool        // a unit with no room left
+	Holder         *Holder     // admin reads only: the holder of a unit that holds one permit
+	OpenCount      int         // the room left, in permits, over the units that have a limit
+	TotalCount     int         // the capacity, in permits, over the units that have a limit
 	MarkerPoint    *[2]float64 // [lng, lat] where a map draws the node's marker
 }
 
@@ -53,14 +56,19 @@ func effectivelyActive(byID map[uuid.UUID]*Node, n *Node) bool {
 	return true
 }
 
-// RollUp sets OpenCount/TotalCount on every node. Each active unit under only active
-// ancestors counts 1 toward itself and every ancestor. It is open when it is not taken.
-// A retired node reports 0/0.
+// RollUp sets OpenCount, TotalCount, Held and Unlimited on every node. Each active unit under
+// only active ancestors counts toward itself and every ancestor: a unit with a limit adds its
+// capacity to the total and its free room to the open count; a unit with no limit marks them
+// Unlimited. A unit that holds one permit counts 1, as before. A retired node reports 0/0.
 func RollUp(nodes []Node) {
 	byID := make(map[uuid.UUID]*Node, len(nodes))
 	for i := range nodes {
-		nodes[i].OpenCount, nodes[i].TotalCount = 0, 0
-		byID[nodes[i].ID] = &nodes[i]
+		n := &nodes[i]
+		n.OpenCount, n.TotalCount = 0, 0
+		if !n.IsUnit() {
+			n.Held, n.Unlimited = 0, false
+		}
+		byID[n.ID] = n
 	}
 	for i := range nodes {
 		u := &nodes[i]
@@ -72,10 +80,15 @@ func RollUp(nodes []Node) {
 			if !ok {
 				continue
 			}
-			a.TotalCount++
-			if !u.Taken {
-				a.OpenCount++
+			if a != u {
+				a.Held += u.Held
 			}
+			if u.Unlimited {
+				a.Unlimited = true
+				continue
+			}
+			a.TotalCount += u.Capacity
+			a.OpenCount += max(u.Capacity-u.Held, 0)
 		}
 	}
 }

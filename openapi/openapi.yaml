@@ -4668,7 +4668,7 @@ components:
     InventoryNode:
       type: object
       description: A node of the inventory tree. A group holds other nodes; only a unit holds a permit.
-      required: [id, rootId, kind, name, code, slug, position, active, sharesLocation, traits, openCount, totalCount]
+      required: [id, rootId, kind, name, code, slug, position, active, sharesLocation, traits, openCount, totalCount, capacity, unlimited, heldCount]
       properties:
         id: { type: string, format: uuid }
         parentId: { type: string, format: uuid, nullable: true }
@@ -4683,14 +4683,17 @@ components:
         geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON geometry (a point or a polygon)" }
         markerPoint: { type: array, items: { type: number, format: double }, nullable: true, description: "[lng, lat] where a map draws this node's marker" }
         traits: { type: object, additionalProperties: true }
-        status: { type: string, enum: [open, taken], nullable: true, description: "units only: open = no active permit" }
-        openCount: { type: integer, description: "open units at or under this node" }
-        totalCount: { type: integer, description: "active units at or under this node" }
+        status: { type: string, enum: [open, taken], nullable: true, description: "units only: open = the unit has room for one more permit" }
+        openCount: { type: integer, description: "the room left at or under this node, counted in permits, over the units that have a limit" }
+        totalCount: { type: integer, description: "the permits the active units at or under this node hold in total, over the units that have a limit" }
+        capacity: { type: integer, description: "units only: how many active permits the unit holds (1 for a kayak slot). 0 for a group and for a unit with no limit." }
+        unlimited: { type: boolean, description: "a unit with no limit on its permits (a beach storage area), or a group with such an active unit under it" }
+        heldCount: { type: integer, description: "the active permits on this unit, or on the units at or under this group" }
         holder: { allOf: [{ $ref: "#/components/schemas/InventoryHolder" }], nullable: true }
     InventoryRoot:
       type: object
       description: The top of one inventory tree, with its counts.
-      required: [id, name, slug, active, openCount, totalCount]
+      required: [id, name, slug, active, openCount, totalCount, unlimited, heldCount]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -4698,6 +4701,8 @@ components:
         active: { type: boolean }
         openCount: { type: integer }
         totalCount: { type: integer }
+        unlimited: { type: boolean, description: "an active place of the tree has no limit on its permits" }
+        heldCount: { type: integer, description: "the active permits on the places of the tree" }
     InventoryLinkedType:
       type: object
       description: A permit type that sells from a node (and everything under it).
@@ -4731,6 +4736,8 @@ components:
         kind: { type: string, enum: [group, unit] }
         name: { type: string }
         code: { type: string, description: "units only: the town's code (trimmed, at most 50 characters, unique in the municipality)" }
+        capacity: { type: integer, minimum: 1, description: "units only: how many active permits the unit holds (default 1)" }
+        unlimited: { type: boolean, description: "units only: true = no limit on the permits of the unit. It replaces capacity." }
         geom: { type: object, additionalProperties: true, nullable: true, description: "GeoJSON Point, Polygon or MultiPolygon" }
         traits: { type: object, additionalProperties: true, description: "units only: values keyed by trait key" }
     InventoryBulkRow:
@@ -4742,6 +4749,8 @@ components:
         start: { type: integer, description: "the first number of the names (used only with a prefix; default 0)" }
         count: { type: integer, description: "how many units" }
         codeStart: { type: string, description: "optional: the first code, digits only (\"240\", \"0097\")" }
+        capacity: { type: integer, minimum: 1, description: "units only: how many active permits each unit of the row holds (default 1)" }
+        unlimited: { type: boolean, description: "units only: true = no limit on the permits of each unit of the row. It replaces capacity." }
         traits: { type: object, additionalProperties: true }
     InventoryBulkInput:
       type: object
@@ -4812,6 +4821,8 @@ components:
         traits: { type: object, additionalProperties: true }
         active: { type: boolean, description: "false retires the node (and everything under it)" }
         sharesLocation: { type: boolean, description: "true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing." }
+        capacity: { type: integer, minimum: 1, description: "units only: how many active permits the unit holds. Below the permits it holds now is refused (409)." }
+        unlimited: { type: boolean, description: "units only: true = no limit on the permits of the unit. false with no capacity is refused (400)." }
         parentId: { type: string, format: uuid }
     AvailableInventory:
       type: object
@@ -4898,7 +4909,7 @@ components:
         renewable: { type: boolean, description: "whether a permit of this type can be renewed (the renewal action is a later slice)" }
         renewalGraceDays: { type: integer, description: "days after expiry a holder may still renew before losing the spot (used by later slices; >= 0)" }
         sold: { type: integer, description: "active permits for this type (fixed) / units with an active permit (inventory) / informational active-permit count (unlimited)" }
-        capacityTotal: { type: integer, nullable: true, description: "the effective denominator for 'X of N sold': capacity (fixed), total units (inventory), or null (unlimited)" }
+        capacityTotal: { type: integer, nullable: true, description: "the effective denominator for X of N sold: capacity (fixed), the sum of the capacities of the places (inventory), or null (unlimited, or inventory with a place that has no limit)" }
         waitlistCount: { type: integer, description: "applications for this type currently in line (waitlisted or offered)" }
         fields: { type: array, items: { $ref: "#/components/schemas/PermitField" } }
         inventoryNodeIds: { type: array, items: { type: string, format: uuid }, description: "the inventory nodes this type sells from (spatialMode=inventory)" }

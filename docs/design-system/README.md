@@ -160,6 +160,8 @@ Tree links keep their identity through renames. New trees appear here; removed t
 Manage Inventory stays in Engine Room and opens creation, configuration and import, even with no trees.
 An inventory record index shows all units, including those nested inside groups, in a responsive card list.
 Each row shows its path and an Open, Occupied or Retired word badge. Holder names link to admin permit records.
+A shared place shows what it still sells in place of the badge words: "6 of 10 open" or "No limit · 7 permits".
+The quantity of a place is one small select ("1 permit", "A number", "No limit") with a number field beside it.
 Search matches item names, codes, paths and holders. Item links open the existing editor at the selected item.
 No new visual values are introduced. Cards, input fields, spacing and status colors follow the existing system.
 

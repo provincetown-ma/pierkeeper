@@ -314,7 +314,10 @@ export default function AdminPermitTypes() {
     }
 
     // capacity & waitlist (mirror the server)
-    const capacityMode: CapacityMode = draft.capacityMode === "inventory" && draft.spatialMode !== "inventory" ? "unlimited" : draft.capacityMode;
+    // A permit that sells places takes its quantity from them (each place says how many
+    // permits it holds), so the builder asks for no quantity of its own.
+    const capacityMode: CapacityMode =
+      draft.spatialMode === "inventory" ? "inventory" : draft.capacityMode === "inventory" ? "unlimited" : draft.capacityMode;
     const capacityNum = Math.round(Number(draft.capacity));
     if (capacityMode === "fixed" && (Number.isNaN(capacityNum) || capacityNum < 1)) {
       errs.capacity = "Enter a number of 1 or more.";
@@ -366,7 +369,7 @@ export default function AdminPermitTypes() {
     }
     const waitlistMode: WaitlistMode = draft.waitlistEnabled ? draft.waitlistMode : "none";
     if (waitlistMode === "when_full" && capacityMode === "unlimited") {
-      flash.error("Choose a capacity (fixed number or one per place) to use 'only when full'.");
+      flash.error("Choose a fixed number, or sell places, to use 'only when full'.");
       return;
     }
     const body: PermitTypeInput = {
@@ -729,26 +732,26 @@ export default function AdminPermitTypes() {
               <span className="font-medium text-slate-700 block mb-2">Capacity &amp; waitlist</span>
 
               <span className="block text-sm text-slate-600 mb-1">Capacity</span>
-              <div className="flex flex-col gap-1.5 text-sm mb-2">
-                <label className="flex items-center gap-2">
-                  <input type="radio" name="capacityMode" checked={draft.capacityMode === "unlimited"} onChange={() => up({ capacityMode: "unlimited" })} />
-                  Unlimited
-                </label>
-                <label className="flex items-center gap-2">
-                  <input type="radio" name="capacityMode" checked={draft.capacityMode === "fixed"} onChange={() => up({ capacityMode: "fixed" })} />
-                  Fixed number
-                  {draft.capacityMode === "fixed" && (
-                    <input id="pt-capacity" type="number" min="1" step="1" className={`w-24 rounded-lg border px-2 py-1 ${fieldBorder(fe.errors.capacity)}`} value={draft.capacity} onChange={(e) => { fe.clearField("capacity"); up({ capacity: e.target.value }); }} />
-                  )}
-                </label>
-                <FieldError msg={fe.errors.capacity} />
-                {draft.spatialMode === "inventory" && (
+              {draft.spatialMode === "inventory" ? (
+                <p className="text-sm text-slate-600 mb-2" data-testid="capacity-from-places">
+                  The places set the quantity. Each place says how many permits it holds: 1, a number, or no limit.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-1.5 text-sm mb-2">
                   <label className="flex items-center gap-2">
-                    <input type="radio" name="capacityMode" checked={draft.capacityMode === "inventory"} onChange={() => up({ capacityMode: "inventory" })} />
-                    One per place
+                    <input type="radio" name="capacityMode" checked={draft.capacityMode === "unlimited"} onChange={() => up({ capacityMode: "unlimited" })} />
+                    Unlimited
                   </label>
-                )}
-              </div>
+                  <label className="flex items-center gap-2">
+                    <input type="radio" name="capacityMode" checked={draft.capacityMode === "fixed"} onChange={() => up({ capacityMode: "fixed" })} />
+                    Fixed number
+                    {draft.capacityMode === "fixed" && (
+                      <input id="pt-capacity" type="number" min="1" step="1" className={`w-24 rounded-lg border px-2 py-1 ${fieldBorder(fe.errors.capacity)}`} value={draft.capacity} onChange={(e) => { fe.clearField("capacity"); up({ capacity: e.target.value }); }} />
+                    )}
+                  </label>
+                  <FieldError msg={fe.errors.capacity} />
+                </div>
+              )}
 
               <label className="flex items-center gap-2 text-sm text-slate-600 mb-2">
                 <input type="checkbox" checked={draft.waitlistEnabled} onChange={(e) => up({ waitlistEnabled: e.target.checked })} />
@@ -769,8 +772,8 @@ export default function AdminPermitTypes() {
                         Only when full
                       </label>
                     </div>
-                    {draft.waitlistMode === "when_full" && draft.capacityMode === "unlimited" && (
-                      <span className="block text-xs text-amber-700 mt-1">Choose a capacity (fixed number or one per place) to use "only when full".</span>
+                    {draft.waitlistMode === "when_full" && draft.capacityMode === "unlimited" && draft.spatialMode !== "inventory" && (
+                      <span className="block text-xs text-amber-700 mt-1">Choose a fixed number, or sell places, to use "only when full".</span>
                     )}
                   </div>
 

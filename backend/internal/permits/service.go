@@ -789,17 +789,17 @@ func computeCapacity(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capa
 		avail := max(total-int(sold), 0)
 		return capacitySnapshot{Sold: int(sold), Total: &total, Available: &avail, Full: int(sold) >= total}, nil
 	case capacityInventory:
-		total, e := q.CountUnitsForType(ctx, typeID)
+		// The places set the quantity. Sold = the active permits on them. A place with no limit
+		// makes the type unbounded, like capacityUnlimited.
+		c, e := q.InventoryCapacityForType(ctx, typeID)
 		if e != nil {
 			return capacitySnapshot{}, e
 		}
-		taken, e := q.CountTakenUnitsForType(ctx, typeID)
-		if e != nil {
-			return capacitySnapshot{}, e
+		if c.Unlimited {
+			return capacitySnapshot{Sold: int(c.Held), Total: nil, Available: nil, Full: false}, nil
 		}
-		t := int(total)
-		avail := max(t-int(taken), 0)
-		return capacitySnapshot{Sold: int(taken), Total: &t, Available: &avail, Full: int(taken) >= t}, nil
+		t, avail := int(c.Total), int(c.Open)
+		return capacitySnapshot{Sold: int(c.Held), Total: &t, Available: &avail, Full: avail == 0}, nil
 	default: // unlimited (and any unknown) → never full, unbounded available, informational sold
 		sold, e := q.CountActivePermitsForType(ctx, typeID)
 		if e != nil {

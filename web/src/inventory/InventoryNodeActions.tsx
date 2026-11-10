@@ -7,7 +7,8 @@ import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { formatDay } from "../lib/format";
 import { ActionMenu, type ActionMenuOption } from "../ui/ActionMenu";
 import { Button } from "../ui/Button";
-import { chainCodes, codeAfter, codePreview, heldUnitsUnder, moveTargets, nextCode, overlappingRows, rowForCode, topRetiredAncestor } from "./admin";
+import { capacityBody, chainCodes, codeAfter, codePreview, heldUnitsUnder, moveTargets, nextCode, overlappingRows, rowForCode, topRetiredAncestor, type CapacityValue } from "./admin";
+import { CapacityField } from "./CapacityField";
 import { pathLabel , canShareLocation } from "./tree";
 
 export type ActionStep = "menu" | "addGroup" | "addUnits" | "duplicate" | "move" | "retire" | "delete";
@@ -67,6 +68,12 @@ export function InventoryNodeActions({
   // and each place is named by its code.
   const [names, setNames] = useState(first.names);
   const [parentId, setParentId] = useState("");
+  // A new location under the root is a group of numbered places (a rack), or one shared
+  // place (a beach) that holds many permits itself.
+  const [locationKind, setLocationKind] = useState<"group" | "shared">("group");
+  const [sharedCapacity, setSharedCapacity] = useState<CapacityValue>({ mode: "unlimited", count: "" });
+  // The quantity of each place the "Add places" form makes.
+  const [eachCapacity, setEachCapacity] = useState<CapacityValue>({ mode: "one", count: "" });
 
   const id = node.id;
   // run sends one request. A refusal that names a field of the open form shows under that
@@ -79,6 +86,10 @@ export function InventoryNodeActions({
       onSuccess: after,
       onError: (_status, err) => {
         const f = serverField(err);
+        if (f === "capacity" && (step === "addUnits" || step === "addGroup")) {
+          fe.setFieldError("capacity", (serverMessage(err) ?? "Check this value.").replace(/^Row \d+:\s*/, ""));
+          return true;
+        }
         if (step === "addUnits" && f && ["start", "count", "prefix", "codeStart", "code", "traits"].includes(f)) {
           // A message "Row 2: …" names the row; otherwise it is the first row.
           const msg = serverMessage(err) ?? "Check this value.";
@@ -196,7 +207,11 @@ export function InventoryNodeActions({
 
   if (step === "retire") {
     const lines = held.map(
-      (u) => `${pathLabel(nodes, u.id)}: held by ${u.holder!.name}${u.holder!.periodEnd ? ` until ${formatDay(u.holder!.periodEnd)}` : ""}`,
+      (u) =>
+        u.holder
+          ? `${pathLabel(nodes, u.id)}: held by ${u.holder.name}${u.holder.periodEnd ? ` until ${formatDay(u.holder.periodEnd)}` : ""}`
+          : // A shared place has many holders; the line gives the count.
+            `${pathLabel(nodes, u.id)}: ${u.heldCount} active permit${u.heldCount === 1 ? "" : "s"}`,
     );
     return (
       <ActionMenu
@@ -242,6 +257,21 @@ export function InventoryNodeActions({
     e.preventDefault();
     if (step === "addGroup") {
       if (!name.trim()) return flash.error(isRoot ? "Give the location a name." : "Give the group a name.");
+      if (isRoot && locationKind === "shared") {
+        // One shared place: a unit straight under the root, with its own quantity.
+        fe.clearAll();
+        const cap = capacityBody(sharedCapacity);
+        if (cap.error) return fe.setFieldError("capacity", cap.error);
+        await run(
+          () => api.POST("/admin/inventory/nodes", { body: { parentId: id, kind: "unit", name: name.trim(), capacity: cap.capacity, unlimited: cap.unlimited } }),
+          "Location added. It is open for permits.",
+          (n) => {
+            onClose();
+            onChanged(n?.id);
+          },
+        );
+        return;
+      }
       await run(
         () => api.POST("/admin/inventory/nodes", { body: { parentId: id, kind: "group", name: name.trim() } }),
         isRoot ? "Location added." : "Group added.",
@@ -253,6 +283,8 @@ export function InventoryNodeActions({
     } else if (step === "addUnits") {
       fe.clearAll();
       const errs: Record<string, string> = {};
+      const each = capacityBody(eachCapacity);
+      if (each.error) errs.capacity = each.error;
       const body: InventoryBulkRow[] = rows.map((r, i) => {
         const s = Number(r.start);
         const c = Number(r.count);
@@ -265,6 +297,11 @@ export function InventoryNodeActions({
         const row: InventoryBulkRow = names ? { prefix: r.prefix, start: s, count: c } : { count: c };
         if (r.codeStart.trim() !== "") row.codeStart = r.codeStart.trim();
         if (Object.keys(traits).length > 0) row.traits = traits;
+        // A place that holds one permit is the server's default: send a quantity only for more.
+        if (eachCapacity.mode !== "one" && !each.error) {
+          row.capacity = each.capacity;
+          row.unlimited = each.unlimited;
+        }
         return row;
       });
       overlappingRows(rows.map((r) => ({ codeStart: r.codeStart, count: Number(r.count) }))).forEach((earlier, i) => {
@@ -318,12 +355,39 @@ export function InventoryNodeActions({
   let fields: ReactNode = null;
   let submitLabel = step === "move" ? "Move" : step === "duplicate" ? "Duplicate" : "Add";
   if (step === "addGroup" || step === "duplicate") {
-    fields = (
+    const nameField = (
       <label className="block">
         <span className="block text-slate-600 mb-1">{step === "duplicate" ? "Name of the copy" : isRoot ? "Location name" : "Group name"}</span>
         <input autoFocus className={plain} value={name} onChange={(e) => setName(e.target.value)} />
       </label>
     );
+    // A location under the root: numbered places, or one shared place that is open for
+    // permits as soon as it is added.
+    const choice = (kind: "group" | "shared", title: string, text: string) => (
+      <label className="flex items-start gap-2">
+        <input type="radio" name="locationKind" className="mt-1" checked={locationKind === kind} onChange={() => { fe.clearAll(); setLocationKind(kind); }} />
+        <span>
+          <span className="font-medium text-slate-800">{title}</span>
+          <span className="block text-xs text-slate-500">{text}</span>
+        </span>
+      </label>
+    );
+    fields =
+      step === "addGroup" && isRoot ? (
+        <div className="space-y-2">
+          {nameField}
+          <fieldset className="space-y-1.5">
+            <legend className="text-slate-600 mb-1">What is it?</legend>
+            {choice("group", "It has numbered places", "A rack, a dock, a parking lot. Each place holds its own permit. You add the places next.")}
+            {choice("shared", "It is one shared place", "A beach, a field. Many permits for the same spot, and no place is better than another.")}
+          </fieldset>
+          {locationKind === "shared" && (
+            <CapacityField id="inv-location-capacity" value={sharedCapacity} onChange={(v) => { fe.clearField("capacity"); setSharedCapacity(v); }} error={fe.errors.capacity} label="Permits it holds" />
+          )}
+        </div>
+      ) : (
+        nameField
+      );
   } else if (step === "addUnits") {
     const selects = traitDefs.filter((d) => d.fieldType === "select").sort((a, b) => a.position - b.position);
     // setRow changes one row, then lets the rows below it follow its codes.
@@ -536,6 +600,7 @@ export function InventoryNodeActions({
           </button>
         </div>
         {!names && <p className="text-xs text-slate-500">Each place is named by its code.</p>}
+        <CapacityField id="inv-each-capacity" value={eachCapacity} onChange={(v) => { fe.clearField("capacity"); setEachCapacity(v); }} error={fe.errors.capacity} label="Each place holds" plural />
       </div>
     );
   } else if (step === "move") {

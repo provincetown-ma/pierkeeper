@@ -135,9 +135,11 @@ describe("AdminPermitTypes", () => {
     await fillRequired(user);
     await user.click(screen.getByRole("radio", { name: "Places from inventory" }));
 
-    // The tree loads; the capacity offers "One per place" and starts there.
+    // The tree loads. The builder asks for no quantity: each place says how many permits it holds.
     await user.click(await screen.findByRole("checkbox", { name: "Town Beach" }));
-    expect(screen.getByRole("radio", { name: "One per place" })).toBeChecked();
+    expect(screen.getByText(/The places set the quantity/)).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Fixed number" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Unlimited" })).not.toBeInTheDocument();
     // A node under a checked node is sold already: it shows checked and locked.
     expect(screen.getByRole("checkbox", { name: "Rack 1" })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: "Rack 1" })).toBeDisabled();

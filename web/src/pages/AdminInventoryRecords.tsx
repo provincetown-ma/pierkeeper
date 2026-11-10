@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import type { InventoryTree } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { usePageTitle } from "../usePageTitle";
+import { roomText } from "../inventory/tree";
 import { PageShell } from "../ui/PageShell";
 import { pathLabel, pathTo, unitTitle } from "../inventory/tree";
 import { formatDay } from "../lib/format";
@@ -55,7 +56,7 @@ export default function AdminInventoryRecords() {
                 </p>}
               </div>
               <span className={`rounded-full px-2 py-1 text-xs ${retired ? "bg-slate-100 text-slate-700" : node.status === "taken" ? "bg-amber-100 text-amber-800" : "bg-green-100 text-green-800"}`}>
-                {retired ? "Retired" : node.status === "taken" ? "Occupied" : "Open"}
+                {retired ? "Retired" : node.capacity === 1 && !node.unlimited ? (node.status === "taken" ? "Occupied" : "Open") : roomText(node)}
               </span>
             </li>;
           })}

@@ -49,7 +49,8 @@ func inventoryRefusal(err error) (ErrorResponse, bool) {
 // codeConflict reports whether a refusal is a code that another unit already uses, or a slug
 // that another tree already uses (409).
 func codeConflict(err error) bool {
-	return errors.Is(err, inventory.ErrCodeTaken) || errors.Is(err, inventory.ErrSlugTaken)
+	// ErrInUse on a field: a new quantity below the permits the place holds now.
+	return errors.Is(err, inventory.ErrCodeTaken) || errors.Is(err, inventory.ErrSlugTaken) || errors.Is(err, inventory.ErrInUse)
 }
 
 func strOr(p *string) string {
@@ -73,6 +74,7 @@ func inventoryNodeToAPI(n inventory.Node) InventoryNode {
 		Id: n.ID, ParentId: n.ParentID, RootId: n.RootID, Kind: InventoryNodeKind(n.Kind), Name: n.Name, Code: n.Code, Slug: n.Slug,
 		Position: n.Position, Active: n.Active, SharesLocation: n.SharesLocation, Traits: n.Traits,
 		OpenCount: n.OpenCount, TotalCount: n.TotalCount,
+		Capacity: n.Capacity, Unlimited: n.Unlimited, HeldCount: n.Held,
 	}
 	if out.Traits == nil {
 		out.Traits = map[string]any{}
@@ -126,7 +128,8 @@ func traitDefsToAPI(defs []inventory.TraitDef) []InventoryTraitDef {
 }
 
 func inventoryRootToAPI(n inventory.Node) InventoryRoot {
-	return InventoryRoot{Id: n.ID, Name: n.Name, Slug: n.Slug, Active: n.Active, OpenCount: n.OpenCount, TotalCount: n.TotalCount}
+	return InventoryRoot{Id: n.ID, Name: n.Name, Slug: n.Slug, Active: n.Active, OpenCount: n.OpenCount, TotalCount: n.TotalCount,
+		Unlimited: n.Unlimited, HeldCount: n.Held}
 }
 
 func inventoryTreeToAPI(t inventory.Tree) InventoryTree {
@@ -257,7 +260,7 @@ func (s *Server) CreateInventoryNode(ctx context.Context, req CreateInventoryNod
 		return CreateInventoryNode400JSONResponse(msgNoBody), nil
 	}
 	in := inventory.NodeInput{ParentID: req.Body.ParentId, Kind: string(req.Body.Kind), Name: req.Body.Name,
-		Code: strOr(req.Body.Code), Traits: traitsArg(req.Body.Traits)}
+		Code: strOr(req.Body.Code), Traits: traitsArg(req.Body.Traits), Capacity: req.Body.Capacity, Unlimited: req.Body.Unlimited}
 	if req.Body.Geom != nil {
 		in.GeomJSON = marshalGeom(*req.Body.Geom)
 	}
@@ -291,7 +294,7 @@ func (s *Server) BulkCreateInventoryUnits(ctx context.Context, req BulkCreateInv
 		in.Rows = make([]inventory.BulkRow, 0, len(*b.Rows)) // present but empty is refused
 		for _, r := range *b.Rows {
 			in.Rows = append(in.Rows, inventory.BulkRow{Prefix: strOr(r.Prefix), Start: intOr(r.Start), Count: r.Count,
-				CodeStart: strOr(r.CodeStart), Traits: traitsArg(r.Traits)})
+				CodeStart: strOr(r.CodeStart), Traits: traitsArg(r.Traits), Capacity: r.Capacity, Unlimited: r.Unlimited})
 		}
 	}
 	nodes, err := s.inventory.BulkCreateUnits(ctx, tid, inventoryActor(ctx), in)
@@ -340,7 +343,8 @@ func (s *Server) UpdateInventoryNode(ctx context.Context, req UpdateInventoryNod
 		return UpdateInventoryNode400JSONResponse(msgNoBody), nil
 	}
 	b := req.Body
-	in := inventory.UpdateInput{Name: b.Name, Code: b.Code, Slug: b.Slug, Position: b.Position, Traits: b.Traits, Active: b.Active, SharesLocation: b.SharesLocation, ParentID: b.ParentId}
+	in := inventory.UpdateInput{Name: b.Name, Code: b.Code, Slug: b.Slug, Position: b.Position, Traits: b.Traits, Active: b.Active, SharesLocation: b.SharesLocation, ParentID: b.ParentId,
+		Capacity: b.Capacity, Unlimited: b.Unlimited}
 	if b.ClearGeom != nil {
 		in.ClearGeom = *b.ClearGeom
 	}

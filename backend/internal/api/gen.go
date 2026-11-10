@@ -4379,6 +4379,9 @@ type InventoryBulkInput struct {
 
 // InventoryBulkRow One row of units to add. Names are prefix + number; codes are codeStart + i, keeping the width ("0097" gives "0097", "0098", …). A row with no prefix needs a codeStart, and each unit's name is then its code. A row with neither is refused (400, field prefix).
 type InventoryBulkRow struct {
+	// Capacity units only: how many active permits each unit of the row holds (default 1)
+	Capacity *int `json:"capacity,omitempty"`
+
 	// CodeStart optional: the first code, digits only ("240", "0097")
 	CodeStart *string `json:"codeStart,omitempty"`
 
@@ -4391,6 +4394,9 @@ type InventoryBulkRow struct {
 	// Start the first number of the names (used only with a prefix; default 0)
 	Start  *int                    `json:"start,omitempty"`
 	Traits *map[string]interface{} `json:"traits,omitempty"`
+
+	// Unlimited units only: true = no limit on the permits of each unit of the row. It replaces capacity.
+	Unlimited *bool `json:"unlimited,omitempty"`
 }
 
 // InventoryHolder Who holds the permit on a unit. Admin reads only.
@@ -4471,20 +4477,26 @@ type InventoryLinkedType struct {
 type InventoryNode struct {
 	Active bool `json:"active"`
 
+	// Capacity units only: how many active permits the unit holds (1 for a kayak slot). 0 for a group and for a unit with no limit.
+	Capacity int `json:"capacity"`
+
 	// Code the town's code for a unit (the sticker number, e.g. "097"); '' for a group or a unit with no code. The server always sends it.
 	Code string `json:"code"`
 
 	// Geom GeoJSON geometry (a point or a polygon)
-	Geom   *map[string]interface{} `json:"geom,omitempty"`
-	Holder *InventoryHolder        `json:"holder,omitempty"`
-	Id     openapi_types.UUID      `json:"id"`
-	Kind   InventoryNodeKind       `json:"kind"`
+	Geom *map[string]interface{} `json:"geom,omitempty"`
+
+	// HeldCount the active permits on this unit, or on the units at or under this group
+	HeldCount int                `json:"heldCount"`
+	Holder    *InventoryHolder   `json:"holder,omitempty"`
+	Id        openapi_types.UUID `json:"id"`
+	Kind      InventoryNodeKind  `json:"kind"`
 
 	// MarkerPoint [lng, lat] where a map draws this node's marker
 	MarkerPoint *[]float64 `json:"markerPoint,omitempty"`
 	Name        string     `json:"name"`
 
-	// OpenCount open units at or under this node
+	// OpenCount the room left at or under this node, counted in permits, over the units that have a limit
 	OpenCount int                 `json:"openCount"`
 	ParentId  *openapi_types.UUID `json:"parentId,omitempty"`
 	Position  int                 `json:"position"`
@@ -4496,22 +4508,28 @@ type InventoryNode struct {
 	// Slug a root's URL slug (kayak-racks); '' for a group or a unit. The server always sends it.
 	Slug string `json:"slug"`
 
-	// Status units only: open = no active permit
+	// Status units only: open = the unit has room for one more permit
 	Status *InventoryNodeStatus `json:"status,omitempty"`
 
-	// TotalCount active units at or under this node
+	// TotalCount the permits the active units at or under this node hold in total, over the units that have a limit
 	TotalCount int                    `json:"totalCount"`
 	Traits     map[string]interface{} `json:"traits"`
+
+	// Unlimited a unit with no limit on its permits (a beach storage area), or a group with such an active unit under it
+	Unlimited bool `json:"unlimited"`
 }
 
 // InventoryNodeKind defines model for InventoryNode.Kind.
 type InventoryNodeKind string
 
-// InventoryNodeStatus units only: open = no active permit
+// InventoryNodeStatus units only: open = the unit has room for one more permit
 type InventoryNodeStatus string
 
 // InventoryNodeInput defines model for InventoryNodeInput.
 type InventoryNodeInput struct {
+	// Capacity units only: how many active permits the unit holds (default 1)
+	Capacity *int `json:"capacity,omitempty"`
+
 	// Code units only: the town's code (trimmed, at most 50 characters, unique in the municipality)
 	Code *string `json:"code,omitempty"`
 
@@ -4525,6 +4543,9 @@ type InventoryNodeInput struct {
 
 	// Traits units only: values keyed by trait key
 	Traits *map[string]interface{} `json:"traits,omitempty"`
+
+	// Unlimited units only: true = no limit on the permits of the unit. It replaces capacity.
+	Unlimited *bool `json:"unlimited,omitempty"`
 }
 
 // InventoryNodeInputKind defines model for InventoryNodeInput.Kind.
@@ -4534,6 +4555,9 @@ type InventoryNodeInputKind string
 type InventoryNodeUpdate struct {
 	// Active false retires the node (and everything under it)
 	Active *bool `json:"active,omitempty"`
+
+	// Capacity units only: how many active permits the unit holds. Below the permits it holds now is refused (409).
+	Capacity *int `json:"capacity,omitempty"`
 
 	// ClearGeom true removes the shape
 	ClearGeom *bool `json:"clearGeom,omitempty"`
@@ -4553,11 +4577,17 @@ type InventoryNodeUpdate struct {
 	// Slug roots only: a new URL slug. Renaming a root never changes its slug.
 	Slug   *string                 `json:"slug,omitempty"`
 	Traits *map[string]interface{} `json:"traits,omitempty"`
+
+	// Unlimited units only: true = no limit on the permits of the unit. false with no capacity is refused (400).
+	Unlimited *bool `json:"unlimited,omitempty"`
 }
 
 // InventoryRoot The top of one inventory tree, with its counts.
 type InventoryRoot struct {
-	Active    bool               `json:"active"`
+	Active bool `json:"active"`
+
+	// HeldCount the active permits on the places of the tree
+	HeldCount int                `json:"heldCount"`
 	Id        openapi_types.UUID `json:"id"`
 	Name      string             `json:"name"`
 	OpenCount int                `json:"openCount"`
@@ -4565,6 +4595,9 @@ type InventoryRoot struct {
 	// Slug the tree's URL slug (kayak-racks)
 	Slug       string `json:"slug"`
 	TotalCount int    `json:"totalCount"`
+
+	// Unlimited an active place of the tree has no limit on its permits
+	Unlimited bool `json:"unlimited"`
 }
 
 // InventoryTraitDef One trait (a typed property) that the units under an inventory root carry.
@@ -5276,7 +5309,7 @@ type PermitType struct {
 	// CapacityMode unlimited | fixed (a capacity number) | inventory (one per unit, spatialMode=inventory)
 	CapacityMode PermitTypeCapacityMode `json:"capacityMode"`
 
-	// CapacityTotal the effective denominator for 'X of N sold': capacity (fixed), total units (inventory), or null (unlimited)
+	// CapacityTotal the effective denominator for X of N sold: capacity (fixed), the sum of the capacities of the places (inventory), or null (unlimited, or inventory with a place that has no limit)
 	CapacityTotal *int    `json:"capacityTotal,omitempty"`
 	Description   *string `json:"description,omitempty"`
 

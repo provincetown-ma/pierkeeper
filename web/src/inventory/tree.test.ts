@@ -5,7 +5,7 @@ import { buildTree, canShareLocation, childrenOf, countsUnder, effectiveGps, fil
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
   return {
     parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true,
-    traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, ...p,
+    traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, capacity: 1, unlimited: false, heldCount: 0, ...p,
   };
 }
 
@@ -166,5 +166,24 @@ describe("inventory GPS inheritance", () => {
     expect(gpsText(g.find((n) => n.id === "k1")!, g)).toEqual({ text: "42.0500, -70.1800", note: "inherited from Washington Ave" });
     expect(gpsText(g.find((n) => n.id === "k50")!, g)).toEqual({ text: "No location yet" });
     expect(gpsText(g.find((n) => n.id === "grp")!, g)).toEqual({ text: "42.0000, -70.1000", note: "from the places within" });
+  });
+});
+
+describe("roomText", () => {
+  it("says what a node still sells", async () => {
+    const { roomText } = await import("./tree");
+    expect(roomText(node({ id: "a", status: "open" }))).toBe("Open");
+    expect(roomText(node({ id: "a", status: "taken", heldCount: 1 }))).toBe("Taken");
+    expect(roomText(node({ id: "a", status: "open", capacity: 10, heldCount: 4 }))).toBe("6 of 10 open");
+    expect(roomText(node({ id: "a", status: "taken", capacity: 2, heldCount: 3 }))).toBe("0 of 2 open");
+    expect(roomText(node({ id: "a", status: "open", unlimited: true, capacity: 0, heldCount: 1 }))).toBe("No limit · 1 permit");
+    expect(roomText(node({ id: "g", kind: "group", openCount: 3, totalCount: 5 }))).toBe("3 of 5 open");
+    expect(roomText(node({ id: "g", kind: "group", unlimited: true, heldCount: 12 }))).toBe("No limit · 12 permits");
+    expect(roomText(node({ id: "g", kind: "group", unlimited: true, openCount: 3, totalCount: 5 }))).toBe("3 of 5 open, and a place with no limit");
+  });
+
+  it("heldUnder counts a shared place that holds permits, with no holder line", () => {
+    const nodes = [node({ id: "beach", kind: "group" }), node({ id: "west", parentId: "beach", unlimited: true, heldCount: 4 }), node({ id: "east", parentId: "beach" })];
+    expect(heldUnder(nodes, "beach")).toBe(1);
   });
 });

@@ -363,9 +363,19 @@ func loadNodes(ctx context.Context, q *gen.Queries, rootID *uuid.UUID, withHolde
 		n := Node{
 			ID: r.ID, RootID: r.RootID, ParentID: uuidPtr(r.ParentID), Path: r.Path, Kind: r.Kind,
 			Name: r.Name, Code: r.Code, Slug: r.Slug, Position: int(r.Position), Active: r.Active, SharesLocation: r.SharesLocation, GeomJSON: r.GeomJson,
-			Traits: decodeTraits(r.Traits), Taken: r.PermitID.Valid, MarkerPoint: pointOf(r.MarkerJson),
+			Traits: decodeTraits(r.Traits), MarkerPoint: pointOf(r.MarkerJson),
 		}
-		if withHolder && r.PermitID.Valid {
+		if n.IsUnit() {
+			n.Held = int(r.Held)
+			if r.Capacity == nil {
+				n.Unlimited = true
+			} else {
+				n.Capacity = int(*r.Capacity)
+				n.Taken = n.Held >= n.Capacity
+			}
+		}
+		// A shared place has many holders; the permits list names them, not the tree.
+		if withHolder && r.PermitID.Valid && n.Capacity == 1 {
 			h := &Holder{PermitID: r.PermitID.Bytes, PermitNumber: r.PermitNumber, Name: r.HolderName}
 			if r.PeriodEnd.Valid {
 				d := r.PeriodEnd.Time.Format("2006-01-02")

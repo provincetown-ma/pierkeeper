@@ -249,7 +249,7 @@ func (s *Service) Import(ctx context.Context, tid uuid.UUID, actor Actor, in Imp
 			if err := q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 				ID: id, TenantID: tid, ParentID: pgtype.UUID{Bytes: rootID, Valid: true}, RootID: rootID,
 				Path: []uuid.UUID{rootID, id}, Kind: KindGroup, Name: name, Position: nextPos(rootID),
-				Active: true, Traits: []byte("{}"),
+				Active: true, Traits: []byte("{}"), Capacity: one(),
 			}); err != nil {
 				return uuid.Nil, err
 			}
@@ -427,7 +427,7 @@ func importRoot(ctx context.Context, q *gen.Queries, tid uuid.UUID, rootID *uuid
 	id := uuid.New()
 	err = q.InsertInventoryNode(ctx, gen.InsertInventoryNodeParams{
 		ID: id, TenantID: tid, RootID: id, Path: []uuid.UUID{id}, Kind: KindGroup,
-		Name: name, Slug: sl, Position: pos + 1, Active: true, Traits: []byte("{}"),
+		Name: name, Slug: sl, Position: pos + 1, Active: true, Traits: []byte("{}"), Capacity: one(),
 	})
 	return id, name, sl, mapSlugViolation(err, "rootSlug", sl)
 }

@@ -5529,14 +5529,20 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
-             * @description units only: open = no active permit
+             * @description units only: open = the unit has room for one more permit
              * @enum {string|null}
              */
             status?: "open" | "taken" | null;
-            /** @description open units at or under this node */
+            /** @description the room left at or under this node, counted in permits, over the units that have a limit */
             openCount: number;
-            /** @description active units at or under this node */
+            /** @description the permits the active units at or under this node hold in total, over the units that have a limit */
             totalCount: number;
+            /** @description units only: how many active permits the unit holds (1 for a kayak slot). 0 for a group and for a unit with no limit. */
+            capacity: number;
+            /** @description a unit with no limit on its permits (a beach storage area), or a group with such an active unit under it */
+            unlimited: boolean;
+            /** @description the active permits on this unit, or on the units at or under this group */
+            heldCount: number;
             holder?: components["schemas"]["InventoryHolder"] | null;
         };
         /** @description The top of one inventory tree, with its counts. */
@@ -5549,6 +5555,10 @@ export interface components {
             active: boolean;
             openCount: number;
             totalCount: number;
+            /** @description an active place of the tree has no limit on its permits */
+            unlimited: boolean;
+            /** @description the active permits on the places of the tree */
+            heldCount: number;
         };
         /** @description A permit type that sells from a node (and everything under it). */
         InventoryLinkedType: {
@@ -5585,6 +5595,10 @@ export interface components {
             name: string;
             /** @description units only: the town's code (trimmed, at most 50 characters, unique in the municipality) */
             code?: string;
+            /** @description units only: how many active permits the unit holds (default 1) */
+            capacity?: number;
+            /** @description units only: true = no limit on the permits of the unit. It replaces capacity. */
+            unlimited?: boolean;
             /** @description GeoJSON Point, Polygon or MultiPolygon */
             geom?: {
                 [key: string]: unknown;
@@ -5604,6 +5618,10 @@ export interface components {
             count: number;
             /** @description optional: the first code, digits only ("240", "0097") */
             codeStart?: string;
+            /** @description units only: how many active permits each unit of the row holds (default 1) */
+            capacity?: number;
+            /** @description units only: true = no limit on the permits of each unit of the row. It replaces capacity. */
+            unlimited?: boolean;
             traits?: {
                 [key: string]: unknown;
             };
@@ -5695,6 +5713,10 @@ export interface components {
             active?: boolean;
             /** @description true: this group shares its point with every place beneath it (only on a group that has its own point). false: stop sharing. */
             sharesLocation?: boolean;
+            /** @description units only: how many active permits the unit holds. Below the permits it holds now is refused (409). */
+            capacity?: number;
+            /** @description units only: true = no limit on the permits of the unit. false with no capacity is refused (400). */
+            unlimited?: boolean;
             /** Format: uuid */
             parentId?: string;
         };
@@ -5796,7 +5818,7 @@ export interface components {
             renewalGraceDays: number;
             /** @description active permits for this type (fixed) / units with an active permit (inventory) / informational active-permit count (unlimited) */
             sold: number;
-            /** @description the effective denominator for 'X of N sold': capacity (fixed), total units (inventory), or null (unlimited) */
+            /** @description the effective denominator for X of N sold: capacity (fixed), the sum of the capacities of the places (inventory), or null (unlimited, or inventory with a place that has no limit) */
             capacityTotal?: number | null;
             /** @description applications for this type currently in line (waitlisted or offered) */
             waitlistCount: number;

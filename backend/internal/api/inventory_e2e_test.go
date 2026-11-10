@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
 type invNode struct {
@@ -348,7 +350,8 @@ func TestInventoryE2E(t *testing.T) {
 		}
 		_, err := e.superPool.Exec(ctx, `INSERT INTO permits (tenant_id, permit_type_id, holder_user_id, permit_number, status, inventory_unit_id)
 			VALUES ($1, $2, $3, '', 'active', $4)`, e.tenantID, typeB, holder, rack2Slot1)
-		if err == nil || !strings.Contains(err.Error(), "permits_active_unit_key") {
+		// The trigger permits_unit_capacity refuses it under the name of the old unique index.
+		if !pgerr.IsConstraint(err, "permits_active_unit_key") || !pgerr.IsUniqueViolation(err) {
 			t.Fatalf("second active permit on a unit: %v", err)
 		}
 	}

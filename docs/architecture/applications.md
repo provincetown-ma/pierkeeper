@@ -120,9 +120,11 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   `PermitTypeInput` OpenAPI schemas (output always-present; input optional with server defaults):
   - **`capacity_mode`** (`unlimited|fixed|inventory`) + **`capacity`** (int ≥ 0): how many can be
     sold. `unlimited` → never full; `fixed` → at most `capacity` active permits; `inventory` →
-    one per active unit under the type's linked inventory nodes (requires
-    `spatial_mode='inventory'`; see "Inventory"). **"Sold" = active permits only** (matches
-    `UnitHasActivePermit`).
+    the quantity of the places under the type's linked inventory nodes (requires
+    `spatial_mode='inventory'`; see "Inventory", "The quantity of a place"). **A type with
+    `spatial_mode='inventory'` always has `capacity_mode='inventory'`** (the server sets it on
+    save; migration 0115 set it on the existing types), so a type and its places never give two
+    quantities. **"Sold" = active permits only** (`InventoryCapacityForType`).
   - **`waitlist_mode`** (`none|always|when_full`): the waitlist policy. `none` → no waitlist
     (full ⇒ sold out); `always` → every new application queues; `when_full` → queue only once at
     capacity. (This replaced the old `waitlist_open` boolean: `always` is the old "open"

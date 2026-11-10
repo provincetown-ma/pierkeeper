@@ -25,7 +25,7 @@ vi.mock("../map/HarborMap", () => ({
 }));
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
-  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, ...p };
+  return { parentId: null, rootId: "beach", kind: "unit", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, capacity: 1, unlimited: false, heldCount: 0, ...p };
 }
 const pt = (lng: number) => ({ type: "Point", coordinates: [lng, 42] });
 // Town Beach → Rack 1 (097 taken, 098 open) and Rack 2 (Slot 3 open, no code).

@@ -5,7 +5,7 @@ import type { MapData } from "../map/useMapData";
 import { unitTitle } from "./tree";
 
 function node(p: Partial<InventoryNode> & { id: string }): InventoryNode {
-  return { parentId: null, rootId: "beach", kind: "group", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, ...p };
+  return { parentId: null, rootId: "beach", kind: "group", name: p.id, code: "", slug: "", position: 0, active: true, traits: {}, openCount: 0, totalCount: 0, sharesLocation: false, capacity: 1, unlimited: false, heldCount: 0, ...p };
 }
 function type(name: string, nodes: InventoryNode[]): AvailableInventory {
   return { permitTypeId: name, permitTypeName: name, slug: name.toLowerCase(), traitDefs: [], nodes };
@@ -14,6 +14,18 @@ function type(name: string, nodes: InventoryNode[]): AvailableInventory {
 describe("inventory map layer", () => {
   const pt = (lng: number, lat = 42) => ({ type: "Point", coordinates: [lng, lat] });
   const square = { type: "Polygon", coordinates: [[[-70, 42], [-70.01, 42], [-70.01, 42.01], [-70, 42]]] };
+
+  it("a group with a no-limit place under it reads open, with no number, and stays green", () => {
+    const fc = inventoryGroupFeatures([
+      type("Beach storage", [
+        node({ id: "root", name: "Beach storage" }),
+        // No limited place under it: openCount is 0, but the place with no limit always has room.
+        node({ id: "west", parentId: "root", name: "West beach", geom: pt(-70.2, 42.1), markerPoint: [-70.2, 42.1], openCount: 0, unlimited: true }),
+      ]),
+    ]);
+    expect(fc.features[0].properties).toMatchObject({ id: "west", label: "West beach · open" });
+    expect(fc.features[0].properties?.open).toBeGreaterThan(0);
+  });
 
   it("marks a placed group under a root at its own point, with its name and count", () => {
     // Kayak racks → Washington Ave (placed), Bradford St, Commercial St (not placed).

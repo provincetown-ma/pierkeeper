@@ -31,7 +31,7 @@ export function retiredByAncestor(nodes: InventoryNode[], id: string): boolean {
 // heldUnitsUnder returns the units at or under the node that hold a permit.
 export function heldUnitsUnder(nodes: InventoryNode[], id: string): InventoryNode[] {
   const ids = subtreeIds(nodes, id);
-  return nodes.filter((n) => ids.has(n.id) && n.kind === "unit" && n.holder);
+  return nodes.filter((n) => ids.has(n.id) && n.kind === "unit" && (n.holder || n.heldCount > 0));
 }
 
 // moveTargets returns the groups a node can move under: every active group of the tree except
@@ -198,4 +198,27 @@ export function chainCodes<T extends ChainRow>(rows: T[]): T[] {
     if (next !== "" && next !== out[i].codeStart) out[i] = { ...out[i], codeStart: next };
   }
   return out;
+}
+
+// CapacityValue is the "permits this place holds" field as the person sets it.
+export type CapacityValue = { mode: "one" | "number" | "unlimited"; count: string };
+
+// capacityOf reads the field's value from a place.
+export function capacityOf(n: Pick<InventoryNode, "capacity" | "unlimited">): CapacityValue {
+  if (n.unlimited) return { mode: "unlimited", count: "" };
+  return n.capacity > 1 ? { mode: "number", count: String(n.capacity) } : { mode: "one", count: "" };
+}
+
+// capacityBody is what the API takes for a quantity, or the words of what is wrong with it.
+export function capacityBody(v: CapacityValue): { capacity?: number; unlimited?: boolean; error?: string } {
+  if (v.mode === "unlimited") return { unlimited: true };
+  if (v.mode === "one") return { capacity: 1, unlimited: false };
+  const n = Number(v.count);
+  if (v.count.trim() === "" || !Number.isInteger(n) || n < 1) return { error: "Enter a number of 1 or more, or choose No limit." };
+  return { capacity: n, unlimited: false };
+}
+
+// sameCapacity reports whether two values give the same quantity.
+export function sameCapacity(a: CapacityValue, b: CapacityValue): boolean {
+  return JSON.stringify(capacityBody(a)) === JSON.stringify(capacityBody(b));
 }

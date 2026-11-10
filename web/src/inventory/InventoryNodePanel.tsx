@@ -9,8 +9,9 @@ import { formatDay } from "../lib/format";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { DynamicField } from "../ui/DynamicField";
 import { SaveButton } from "../ui/SaveButton";
-import { retiredByAncestor, traitField, traitsForSave } from "./admin";
-import { gpsText, pathTo, unitTitle } from "./tree";
+import { capacityBody, capacityOf, retiredByAncestor, sameCapacity, traitField, traitsForSave, type CapacityValue } from "./admin";
+import { CapacityField } from "./CapacityField";
+import { gpsText, pathTo, roomText, unitTitle } from "./tree";
 import { InventoryShapeEditor } from "./InventoryShapeEditor";
 
 // InventoryNodePanel is the right half of the inventory builder: the selected node's name,
@@ -43,7 +44,10 @@ export function InventoryNodePanel({
   const savedTraits = JSON.stringify(traitsForSave(defs, node.traits ?? {}, node.traits ?? {}));
   const nodeCode = node.code ?? "";
   const nodeSlug = node.slug ?? "";
-  const [saved, setSaved] = useState({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits });
+  const nodeCapacity = capacityOf(node);
+  const capacityKey = JSON.stringify(nodeCapacity);
+  const [saved, setSaved] = useState({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits, capacity: nodeCapacity });
+  const [capacity, setCapacity] = useState<CapacityValue>(nodeCapacity);
   const [name, setName] = useState(node.name);
   const [code, setCode] = useState(nodeCode);
   const [slug, setSlug] = useState(nodeSlug);
@@ -54,12 +58,13 @@ export function InventoryNodePanel({
   // starts from these values already, and React 19 may run a mount effect after the person
   // has started typing, which put the old value back ("town-beach" + "taken").
   const { clearAll } = fe;
-  const seedKey = JSON.stringify([node.id, node.name, nodeCode, nodeSlug, savedTraits]);
+  const seedKey = JSON.stringify([node.id, node.name, nodeCode, nodeSlug, savedTraits, capacityKey]);
   const seeded = useRef(seedKey);
   useEffect(() => {
     if (seeded.current === seedKey) return;
     seeded.current = seedKey;
-    setSaved({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits });
+    setSaved({ name: node.name, code: nodeCode, slug: nodeSlug, traits: savedTraits, capacity: nodeCapacity });
+    setCapacity(nodeCapacity);
     setName(node.name);
     setCode(nodeCode);
     setSlug(nodeSlug);
@@ -74,6 +79,7 @@ export function InventoryNodePanel({
   const traitsDirty = isUnit && JSON.stringify(traits) !== saved.traits;
   const codeDirty = isUnit && code.trim() !== saved.code;
   const slugDirty = isRoot && slug.trim().toLowerCase() !== saved.slug;
+  const capacityDirty = isUnit && !sameCapacity(capacity, saved.capacity);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -86,7 +92,16 @@ export function InventoryNodePanel({
       fe.setFieldError("slug", "Give it a link, for example kayak-racks.");
       return;
     }
-    const body: { name?: string; code?: string; slug?: string; traits?: Record<string, unknown> } = {};
+    const cap = capacityBody(capacity);
+    if (capacityDirty && cap.error) {
+      fe.setFieldError("capacity", cap.error);
+      return;
+    }
+    const body: { name?: string; code?: string; slug?: string; traits?: Record<string, unknown>; capacity?: number; unlimited?: boolean } = {};
+    if (capacityDirty) {
+      body.capacity = cap.capacity;
+      body.unlimited = cap.unlimited;
+    }
     if (nameDirty) body.name = name.trim();
     // An empty code removes the code.
     if (codeDirty) body.code = code.trim();
@@ -102,12 +117,13 @@ export function InventoryNodePanel({
           code: isUnit ? code.trim() : saved.code,
           slug: isRoot ? slug.trim().toLowerCase() : saved.slug,
           traits: JSON.stringify(traits),
+          capacity: isUnit ? capacity : saved.capacity,
         });
         onChanged();
       },
       onError: (_status, err) => {
         const f = serverField(err);
-        if (f === "name" || f === "traits" || f === "code" || f === "slug") {
+        if (f === "name" || f === "traits" || f === "code" || f === "slug" || f === "capacity") {
           fe.setFieldError(f, serverMessage(err) ?? "Check this value.");
           return true;
         }
@@ -143,19 +159,15 @@ export function InventoryNodePanel({
       </nav>
 
       <div className="flex flex-wrap gap-2 text-xs">
-        <span className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-slate-600">{isUnit ? "Unit" : "Group"}</span>
+        <span className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-slate-600">
+          {!isUnit ? "Group" : node.unlimited || node.capacity > 1 ? "Shared place" : "Place"}
+        </span>
         {retired && (
           <span className="rounded-sm bg-slate-100 px-1.5 py-0.5 text-slate-500">
             {node.active ? "Retired with a group above it" : "Retired"}
           </span>
         )}
-        {isUnit ? (
-          <span className="text-slate-500">{node.status === "taken" ? "Taken" : "Open"}</span>
-        ) : (
-          <span className="text-slate-500">
-            {node.openCount} of {node.totalCount} open
-          </span>
-        )}
+        <span className="text-slate-500">{roomText(node)}</span>
       </div>
 
       {holder && (
@@ -218,6 +230,17 @@ export function InventoryNodePanel({
           </label>
         )}
         {isUnit && (
+          <CapacityField
+            id="inv-node-capacity"
+            value={capacity}
+            error={fe.errors.capacity}
+            onChange={(v) => {
+              fe.clearField("capacity");
+              setCapacity(v);
+            }}
+          />
+        )}
+        {isUnit && (
           <fieldset className="space-y-2">
             <legend className="font-medium text-slate-700">Traits</legend>
             {defs.length === 0 ? (
@@ -239,7 +262,7 @@ export function InventoryNodePanel({
             <FieldError msg={fe.errors.traits} />
           </fieldset>
         )}
-        <SaveButton dirty={nameDirty || codeDirty || slugDirty || traitsDirty} busy={busy} size="sm" />
+        <SaveButton dirty={nameDirty || codeDirty || slugDirty || traitsDirty || capacityDirty} busy={busy} size="sm" />
       </form>
 
       <GpsLine node={node} nodes={tree.nodes} />

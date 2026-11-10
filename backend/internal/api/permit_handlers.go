@@ -121,6 +121,11 @@ func buildPermitInput(b PermitTypeInput) (permits.CreateInput, *inputError) {
 	}
 	autoOffer := b.WaitlistAutoOffer != nil && *b.WaitlistAutoOffer
 
+	// A permit that sells places takes its quantity from them: each place says how many
+	// permits it holds. The type's own quantity is not used, so two quantities never disagree.
+	if string(b.SpatialMode) == permits.SpatialModeInventory {
+		capacityMode, capacity = "inventory", 0
+	}
 	// Cross-field rules: when_full needs a real capacity; inventory needs the inventory mode; fixed
 	// needs a positive capacity.
 	if waitlistMode == "when_full" && capacityMode != "fixed" && capacityMode != "inventory" {

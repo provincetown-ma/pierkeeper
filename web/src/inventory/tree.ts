@@ -52,10 +52,26 @@ export function unitTitle(n: Pick<InventoryNode, "name" | "code">): string {
   return code !== "" ? code : n.name;
 }
 
-// unitOpen is THE rule for "this unit can be chosen": a unit, open (no active permit), and
-// not retired.
+// unitOpen is THE rule for "this unit can be chosen": a unit, open (it has room for one more
+// permit), and not retired.
 export function unitOpen(n: InventoryNode): boolean {
   return n.kind === "unit" && n.status === "open" && n.active;
+}
+
+const permitsWord = (n: number) => `${n} permit${n === 1 ? "" : "s"}`;
+
+// roomText says how much a node still sells, in the words of the admin lists. A place that
+// holds one permit is "Open" or "Taken". A shared place says its room ("4 of 10 open"), or
+// "No limit" with the permits it holds. A group sums its places.
+export function roomText(n: Pick<InventoryNode, "kind" | "status" | "capacity" | "unlimited" | "heldCount" | "openCount" | "totalCount">): string {
+  if (n.kind === "unit") {
+    if (n.unlimited) return `No limit · ${permitsWord(n.heldCount)}`;
+    if (n.capacity > 1) return `${Math.max(n.capacity - n.heldCount, 0)} of ${n.capacity} open`;
+    return n.status === "taken" ? "Taken" : "Open";
+  }
+  if (!n.unlimited) return `${n.openCount} of ${n.totalCount} open`;
+  if (n.totalCount === 0) return `No limit · ${permitsWord(n.heldCount)}`;
+  return `${n.openCount} of ${n.totalCount} open, and a place with no limit`;
 }
 
 export type TraitFilter = Record<string, string | number | boolean>;
@@ -115,12 +131,12 @@ export function filterableTraits(defs: InventoryTraitDef[], rootIds: string[]): 
 }
 
 // heldUnder counts the units at or under a node that a permit holds now (the admin read
-// sends `holder` on a taken unit), whatever permit type holds it. The permit-type builder uses it to warn before a type
+// sends `heldCount`, and `holder` on a taken unit that holds one permit), whatever permit type holds it. The permit-type builder uses it to warn before a type
 // stops selling from a node.
 export function heldUnder(nodes: InventoryNode[], nodeId: string): number {
   let n = 0;
   for (const unit of nodes) {
-    if (unit.kind !== "unit" || !unit.holder) continue;
+    if (unit.kind !== "unit" || !(unit.holder || unit.heldCount > 0)) continue;
     if (pathTo(nodes, unit.id).some((p) => p.id === nodeId)) n++;
   }
   return n;

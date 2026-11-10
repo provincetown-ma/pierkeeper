@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { InventoryNode, InventoryTree } from "@harbor/core";
-import { buildTree, heldUnder, pathTo, type TreeNode } from "./tree";
+import { buildTree, heldUnder, pathTo, roomText, type TreeNode } from "./tree";
 import { fieldBorder } from "../lib/formErrors";
 
 // InventoryTreePicker is the "Sells from" checkbox tree of the permit-type builder. A
@@ -63,7 +63,7 @@ export function InventoryTreePicker({
     const cover = coveredBy(n.id);
     const isOpen = open.has(n.id);
     const detail =
-      n.kind === "group" ? `${n.openCount} of ${n.totalCount} open` : n.holder ? `Taken · ${n.holder.name}` : n.status === "taken" ? "Taken" : "Open";
+      n.kind === "unit" && n.holder ? `Taken · ${n.holder.name}` : roomText(n);
     return (
       <li key={n.id}>
         <div className="flex items-center gap-1 py-0.5" style={{ paddingLeft: `${depth * 1.25}rem` }}>

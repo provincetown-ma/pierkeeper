@@ -82,15 +82,13 @@ func permitTypeFull(ctx context.Context, q *gen.Queries, typeID uuid.UUID, capac
 		}
 		return sold >= int64(capacity), nil
 	case capacityInventory:
-		total, e := q.CountUnitsForType(ctx, typeID)
+		// The quantity comes from the places: full when no place has a limit left to sell. A
+		// place with no limit is never full.
+		c, e := q.InventoryCapacityForType(ctx, typeID)
 		if e != nil {
 			return false, e
 		}
-		taken, e := q.CountTakenUnitsForType(ctx, typeID)
-		if e != nil {
-			return false, e
-		}
-		return taken >= total, nil
+		return !c.Unlimited && c.Open == 0, nil
 	default: // capacityUnlimited (and any unknown) → never full
 		return false, nil
 	}
@@ -390,12 +388,24 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 		if e != nil {
 			return e
 		}
+		// soldOut is the refusal for a full type. When the person chose a place and that place
+		// has no room, the answer names the place ("That spot was just taken"), so the person
+		// knows to choose another, not that the whole permit is closed.
+		soldOut := func() error {
+			if capacityMode == capacityInventory && in.InventoryUnitID != nil {
+				unitFull, e := q.UnitIsFull(ctx, *in.InventoryUnitID)
+				if e == nil && unitFull {
+					return ErrSpotUnavailable
+				}
+			}
+			return ErrSoldOut
+		}
 		var waitlistApp bool
 		switch {
 		case in.IssuedBy != nil:
 			// The harbormaster is issuing it now: no waitlist, but never beyond capacity.
 			if full {
-				return ErrSoldOut
+				return soldOut()
 			}
 		default:
 			switch waitlistMode {
@@ -405,7 +415,7 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				waitlistApp = full
 			default: // waitlistNone (and any unknown) → no waitlist; sold out if full
 				if full {
-					return ErrSoldOut
+					return soldOut()
 				}
 			}
 		}
@@ -593,11 +603,11 @@ func (s *Service) Submit(ctx context.Context, tenantID uuid.UUID, in SubmitInput
 				if !sold {
 					return ErrUnitNotSold
 				}
-				taken, e := q.UnitHasActivePermit(ctx, pgUUID(in.InventoryUnitID))
+				full, e := q.UnitIsFull(ctx, *in.InventoryUnitID)
 				if e != nil {
 					return e
 				}
-				if taken {
+				if full {
 					return ErrSpotUnavailable
 				}
 				params.InventoryUnitID = pgUUID(in.InventoryUnitID)
@@ -1199,13 +1209,13 @@ func (s *Service) transition(ctx context.Context, tenantID, appID uuid.UUID, to 
 					targetUnit = pgUUID(&next)
 				}
 				// Double-grant guard: re-check the resolved unit INSIDE this tx. Two pending
-				// applications for one unit → the first grant wins; the second 409s. The unique
-				// index permits_active_unit_key is the backstop for a race.
-				taken, e := q.UnitHasActivePermit(ctx, targetUnit)
+				// applications for the last room of one unit → the first grant wins; the second
+				// 409s. The trigger permits_unit_capacity is the backstop for a race.
+				full, e := q.UnitIsFull(ctx, uuid.UUID(targetUnit.Bytes))
 				if e != nil {
 					return e
 				}
-				if taken {
+				if full {
 					return ErrSpotUnavailable
 				}
 			case spatialNone, spatialArea:

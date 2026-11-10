@@ -62,6 +62,9 @@ const node = (o: Record<string, unknown>) => ({
   traits: {},
   openCount: 0,
   totalCount: 0,
+  capacity: 1,
+  unlimited: false,
+  heldCount: 0,
   geom: null,
   markerPoint: null,
   status: null,
@@ -906,5 +909,126 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     await user.click(within(form).getByRole("button", { name: "Add 20 places" }));
     expect(within(row2).getByText("These codes overlap the codes of row 1.")).toBeInTheDocument();
     expect(posted).toBe(false);
+  });
+});
+
+describe("AdminInventoryTree (the quantity of a place)", () => {
+  const BEACH = "00000000-0000-0000-0000-0000000000e1";
+  const DOCK = "00000000-0000-0000-0000-0000000000e2";
+
+  it("Add location makes one shared place with no limit, open for permits at once", async () => {
+    let body: unknown = null;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(node({ id: BEACH, parentId: ROOT, kind: "unit", name: "West beach", status: "open", unlimited: true, capacity: 0 }));
+      }),
+    );
+    const { user } = renderTree();
+    await user.click(await screen.findByRole("button", { name: "Add location to Town Beach" }));
+    const form = screen.getByRole("form", { name: "Add a location under Town Beach" });
+    // Numbered places is the first choice, and it asks for no quantity.
+    expect(within(form).getByRole("radio", { name: /It has numbered places/ })).toBeChecked();
+    expect(within(form).queryByLabelText("Permits it holds")).not.toBeInTheDocument();
+
+    await user.type(within(form).getByLabelText("Location name"), "West beach");
+    await user.click(within(form).getByRole("radio", { name: /It is one shared place/ }));
+    expect(within(form).getByLabelText("Permits it holds")).toHaveValue("unlimited");
+    expect(within(form).getByText("The town can sell any number of permits for this place.")).toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(body).toEqual({ parentId: ROOT, kind: "unit", name: "West beach", unlimited: true }));
+    expect(await screen.findByText("Location added. It is open for permits.")).toBeInTheDocument();
+  });
+
+  it("a shared place with a number sends the number, and refuses an empty one", async () => {
+    let body: unknown = null;
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json(node({ id: DOCK, parentId: ROOT, kind: "unit", name: "Dinghy dock", status: "open", capacity: 12 }));
+      }),
+    );
+    const { user } = renderTree();
+    await user.click(await screen.findByRole("button", { name: "Add location to Town Beach" }));
+    const form = screen.getByRole("form", { name: "Add a location under Town Beach" });
+    await user.type(within(form).getByLabelText("Location name"), "Dinghy dock");
+    await user.click(within(form).getByRole("radio", { name: /It is one shared place/ }));
+    await user.selectOptions(within(form).getByLabelText("Permits it holds"), "number");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    expect(await within(form).findByText("Enter a number of 1 or more, or choose No limit.")).toBeInTheDocument();
+    expect(body).toBeNull();
+    await user.type(within(form).getByLabelText("Number of permits"), "12");
+    await user.click(within(form).getByRole("button", { name: "Add" }));
+    await waitFor(() => expect(body).toEqual({ parentId: ROOT, kind: "unit", name: "Dinghy dock", capacity: 12, unlimited: false }));
+  });
+
+  it("Add places sends no quantity for one permit each, and the quantity when each place holds more", async () => {
+    const bodies: { rows: Record<string, unknown>[] }[] = [];
+    server.use(
+      http.post("*/api/v1/admin/inventory/nodes/bulk", async ({ request }) => {
+        bodies.push((await request.json()) as { rows: Record<string, unknown>[] });
+        return HttpResponse.json([]);
+      }),
+    );
+    const { user } = renderTree();
+    let form = await openAddPlaces(user, "Rack 2");
+    expect(within(form).getByLabelText("Each place holds")).toHaveValue("one");
+    await user.click(within(form).getByRole("button", { name: "Add 10 places" }));
+    await waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0].rows[0]).not.toHaveProperty("capacity");
+    expect(bodies[0].rows[0]).not.toHaveProperty("unlimited");
+
+    form = await openAddPlaces(user, "Rack 2");
+    await user.selectOptions(within(form).getByLabelText("Each place holds"), "number");
+    await user.type(within(form).getByLabelText("Number of permits"), "4");
+    await user.click(within(form).getByRole("button", { name: "Add 10 places" }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1].rows[0]).toMatchObject({ count: 10, capacity: 4, unlimited: false });
+  });
+
+  it("the tree and the panel say what a shared place still sells, and the panel changes the quantity", async () => {
+    const tree = makeTree();
+    tree.root = { ...tree.root, unlimited: true, heldCount: 10 } as never;
+    tree.nodes[0] = tree.root;
+    tree.nodes.push(
+      node({ id: BEACH, parentId: ROOT, kind: "unit", name: "West beach", position: 2, status: "open", unlimited: true, capacity: 0, heldCount: 7 }) as never,
+      node({ id: DOCK, parentId: ROOT, kind: "unit", name: "Dinghy dock", position: 3, status: "open", capacity: 12, heldCount: 3 }) as never,
+    );
+    let body: unknown = null;
+    server.use(
+      http.get("*/api/v1/admin/inventory/:rootId", () => HttpResponse.json(tree)),
+      http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ message: "This place holds 7 active permits now. Use 7 or more, or end a permit first.", field: "capacity" }, { status: 409 });
+      }),
+    );
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${BEACH}`);
+    const list = await screen.findByRole("list", { name: "Inventory tree" });
+    expect(within(list).getByText("No limit · 7 permits")).toBeInTheDocument();
+    expect(within(list).getByText("9 of 12 open")).toBeInTheDocument();
+    // The root: its limited places, and a place with no limit under it.
+    expect(within(list).getByText("1 of 2 open, and a place with no limit")).toBeInTheDocument();
+
+    const details = screen.getByRole("form", { name: "Details" });
+    expect(screen.getByText("Shared place")).toBeInTheDocument();
+    const holds = within(details).getByLabelText("Permits this place holds");
+    expect(holds).toHaveValue("unlimited");
+    expect(within(details).getByRole("button", { name: /Save/ })).toBeDisabled();
+    await user.selectOptions(holds, "number");
+    await user.type(within(details).getByLabelText("Number of permits"), "5");
+    await user.click(within(details).getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(body).toEqual({ capacity: 5, unlimited: false }));
+    // The refusal shows at the field: the place holds more permits than the new limit.
+    expect(await within(details).findByText(/This place holds 7 active permits now/)).toBeInTheDocument();
+  });
+
+  it("a place that holds one permit keeps its words: Place, Open or Taken", async () => {
+    renderTree(`/admin/inventory/${ROOT}?node=${SLOT1}`);
+    const details = await screen.findByRole("form", { name: "Details" });
+    expect(within(details).getByLabelText("Permits this place holds")).toHaveValue("one");
+    expect(screen.getByText("Place")).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Inventory tree" });
+    expect(within(list).getByText("Open")).toBeInTheDocument();
+    expect(within(list).getByText("Taken · Jane Doe")).toBeInTheDocument();
   });
 });

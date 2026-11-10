@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { InventoryNode, InventoryTraitDef } from "@harbor/core";
-import { buildTree, gpsMissing, unitTitle, type TreeNode } from "./tree";
+import { buildTree, gpsMissing, roomText, unitTitle, type TreeNode } from "./tree";
 import { retiredByAncestor } from "./admin";
 import { InventoryNodeActions, type ActionStep } from "./InventoryNodeActions";
 
@@ -58,10 +58,7 @@ export function InventoryTreeList({
     const panelOpen = panel?.id === n.id;
     const retired = !n.active || retiredByAncestor(nodes, n.id);
     const selected = n.id === selectedId;
-    let detail: string;
-    if (n.kind === "group") detail = `${n.openCount} of ${n.totalCount} open`;
-    else if (n.holder) detail = `Taken · ${n.holder.name}`;
-    else detail = n.status === "taken" ? "Taken" : "Open";
+    const detail = n.kind === "unit" && n.holder ? `Taken · ${n.holder.name}` : roomText(n);
     return (
       <li key={n.id}>
         <div

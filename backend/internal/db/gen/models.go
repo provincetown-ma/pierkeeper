@@ -462,6 +462,8 @@ type InventoryNode struct {
 	Code           string             `json:"code"`
 	Slug           string             `json:"slug"`
 	SharesLocation bool               `json:"shares_location"`
+	// How many active permits a unit holds. NULL = no limit. Not used on a group.
+	Capacity *int32 `json:"capacity"`
 }
 
 type InventoryTraitDef struct {

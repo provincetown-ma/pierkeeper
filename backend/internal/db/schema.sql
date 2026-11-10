@@ -6,6 +6,7 @@ function email_message_for_provider(text) md5=f022165d37b00097887fab4253c2d17d
 function identity_in_other_towns(uuid,uuid) md5=c208dc7a12433f2c91b40088ec3d98e6
 function identity_memberships(uuid) md5=9dedbd297069fdd3060a96d4129d5a38
 function payments_channel_from_method() md5=f5f453bbf330c8e3cb7cff6d25ea0f49
+function permits_unit_capacity_check() md5=080d2a0e9efa69ff13d79a7ab0a550be
 function reject_charge_change_during_checkout() md5=8bf55df4b78840b62f498d83b19d3629
 grant harbor_app activity_feed DELETE,INSERT,SELECT,UPDATE
 grant harbor_app admin_audit_log DELETE,INSERT,SELECT,UPDATE
@@ -669,6 +670,7 @@ table insurance_policies index idx_insurance_policies_document CREATE INDEX idx_
 table insurance_policies index idx_insurance_policies_identity CREATE INDEX idx_insurance_policies_identity ON public.insurance_policies USING btree (identity_id)
 table insurance_policies rls=false forced=true
 table inventory_nodes column active boolean not null default true
+table inventory_nodes column capacity integer default 1
 table inventory_nodes column code text not null default ''::text
 table inventory_nodes column created_at timestamp with time zone not null default now()
 table inventory_nodes column geom geometry(Geometry,4326)
@@ -683,6 +685,7 @@ table inventory_nodes column shares_location boolean not null default false
 table inventory_nodes column slug text not null default ''::text
 table inventory_nodes column tenant_id uuid not null
 table inventory_nodes column traits jsonb not null default '{}'::jsonb
+table inventory_nodes constraint inventory_nodes_capacity_check CHECK (capacity IS NULL OR capacity >= 1)
 table inventory_nodes constraint inventory_nodes_check CHECK (parent_id IS NOT NULL OR kind = 'group'::text)
 table inventory_nodes constraint inventory_nodes_kind_check CHECK (kind = ANY (ARRAY['group'::text, 'unit'::text]))
 table inventory_nodes constraint inventory_nodes_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES inventory_nodes(id) ON DELETE RESTRICT
@@ -1005,10 +1008,11 @@ table permits constraint permits_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENC
 table permits index idx_permits_holder CREATE INDEX idx_permits_holder ON public.permits USING btree (holder_user_id)
 table permits index idx_permits_tenant CREATE INDEX idx_permits_tenant ON public.permits USING btree (tenant_id)
 table permits index idx_permits_type CREATE INDEX idx_permits_type ON public.permits USING btree (permit_type_id)
-table permits index permits_active_unit_key CREATE UNIQUE INDEX permits_active_unit_key ON public.permits USING btree (inventory_unit_id) WHERE ((status = 'active'::text) AND (inventory_unit_id IS NOT NULL))
+table permits index permits_active_unit_idx CREATE INDEX permits_active_unit_idx ON public.permits USING btree (inventory_unit_id) WHERE ((status = 'active'::text) AND (inventory_unit_id IS NOT NULL))
 table permits index permits_tenant_number_key CREATE UNIQUE INDEX permits_tenant_number_key ON public.permits USING btree (tenant_id, permit_number) WHERE (permit_number <> ''::text)
 table permits policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table permits rls=true forced=true
+table permits trigger permits_unit_capacity CREATE TRIGGER permits_unit_capacity BEFORE INSERT OR UPDATE OF status, inventory_unit_id ON permits FOR EACH ROW EXECUTE FUNCTION permits_unit_capacity_check()
 table platform_audit_log column action text not null
 table platform_audit_log column actor_admin_id uuid
 table platform_audit_log column actor_email text not null
