@@ -6,6 +6,7 @@ import { apiCall } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
 import { requiredAtSubmit } from "../lib/fieldRequirement";
 import { coerceProfileValues, isEmptyProfileValue, serializeProfileValues } from "../lib/profile";
+import { normalizePhone, PHONE_ERROR } from "../lib/phone";
 import { Button } from "../ui/Button";
 import { DynamicField, type FieldKind } from "../ui/DynamicField";
 
@@ -47,10 +48,18 @@ export function ProfileForm({
       if (requiredAtSubmit(f.requirement) && isEmptyProfileValue(f.type, values[f.key])) {
         fe.setFieldError(`field.${f.key}`, "This field is required.");
         if (!firstErr) firstErr = f.key;
+        continue;
+      }
+      // The phone is the phone of the account: the server refuses a value that is not a phone
+      // number, so say why here, under the field.
+      const v = values[f.key];
+      if (f.key === "phone" && typeof v === "string" && v.trim() !== "" && normalizePhone(v) === null) {
+        fe.setFieldError(`field.${f.key}`, PHONE_ERROR);
+        if (!firstErr) firstErr = f.key;
       }
     }
     if (firstErr) {
-      flash.error("Please fill in the required fields.");
+      flash.error("Please check the marked fields.");
       const el = document.getElementById(`${idPrefix}-${firstErr}`);
       el?.scrollIntoView?.({ block: "center" });
       el?.focus();

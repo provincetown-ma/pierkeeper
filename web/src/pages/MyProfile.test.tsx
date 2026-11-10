@@ -63,6 +63,29 @@ describe("MyProfile", () => {
     expect(putBody!.values!.full_name).toBe("Jo Boater");
   });
 
+  it("says under the Phone field that a phone is not a phone number, and saves nothing", async () => {
+    let puts = 0;
+    const withPhone = {
+      ...myProfile,
+      fields: [...myProfile.fields, { key: "phone", label: "Phone", type: "text", requirement: "optional", builtIn: true }],
+    };
+    server.use(
+      loadHandler(withPhone),
+      http.put("*/api/v1/me/profile", () => {
+        puts++;
+        return HttpResponse.json(withPhone);
+      }),
+    );
+    const { user } = renderWithProviders(<MyProfile />, { route: "/account/profile" });
+
+    await waitFor(() => expect(document.getElementById("profile-phone")).not.toBeNull());
+    await user.type(document.getElementById("profile-phone") as HTMLInputElement, "555-1212");
+    await user.click(screen.getByRole("button", { name: /save/i }));
+
+    expect(await screen.findByText("Enter a 10-digit phone number, for example 508-555-0142.")).toBeInTheDocument();
+    expect(puts).toBe(0);
+  });
+
   it("surfaces a 400 missing-required error", async () => {
     const empty = { ...myProfile, values: {} };
     server.use(

@@ -154,9 +154,9 @@ describe("PersonPage — admin view", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Edit profile" }));
     const phone = await screen.findByLabelText("Phone");
     await userEvent.clear(phone);
-    await userEvent.type(phone, "555-9999");
+    await userEvent.type(phone, "508-555-9999");
     await userEvent.click(screen.getByRole("button", { name: "Save profile" }));
-    await waitFor(() => expect(saved).toMatchObject({ values: { phone: "555-9999", full_name: "Cap Ahab" } }));
+    await waitFor(() => expect(saved).toMatchObject({ values: { phone: "508-555-9999", full_name: "Cap Ahab" } }));
   });
 
   it("shows the profile phone as the phone of the account, the same way in the summary and the form", async () => {
