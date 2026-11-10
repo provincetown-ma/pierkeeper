@@ -160,10 +160,12 @@ describe("IssuePermitPage", () => {
 
     await user.click(await screen.findByRole("radio", { name: "Kayak rack" }));
     await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("K-2"));
-    await user.click(await screen.findByRole("radio", { name: "Pay online now" }));
-    expect(screen.getByText("This customer has no email address. The invoice is created, but nothing is emailed.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Issue permit" }));
-    await waitFor(() => expect(body).toMatchObject({ customerUserId: "u-new", payment: "invoice" }));
+    // "Pay online now" emails the invoice: it is not offered to a customer with no email.
+    expect(await screen.findByText('This customer has no email, so "Pay online now" is not offered.')).toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: "Pay online now" })).toBeNull();
+    expect(screen.getByRole("radio", { name: "Paid now" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: /^Issue permit · collect/ }));
+    await waitFor(() => expect(body).toMatchObject({ customerUserId: "u-new", payment: "paid" }));
     expect(body.email).toBeUndefined();
 
     const done = await screen.findByRole("status", { name: "Permit issued" });

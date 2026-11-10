@@ -182,6 +182,11 @@ func (s *Service) SetSuperUser(ctx context.Context, actor Actor, id uuid.UUID, o
 			if person.Status != "active" {
 				return conflict("Reactivate the account before you make it a super user.")
 			}
+			// A super user signs in and gets the platform's security emails, so the account needs
+			// an email. A person with only a phone cannot sign in.
+			if strings.TrimSpace(person.Email) == "" {
+				return conflict("Add an email to this account before you make it a super user.")
+			}
 			granted = true
 		} else {
 			if id == actor.ID {

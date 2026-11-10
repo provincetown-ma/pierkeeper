@@ -301,7 +301,8 @@ One task, because the schema change makes sqlc types nullable and the build brea
 15. Adding an email sends one set-password email to it. After the person sets a password, the person signs in and sees the town account with the Ice purchase.
 16. Adding an email that belongs to another account is refused with "That email already belongs to an account." and nothing changes.
 17. The phone can be edited on the person page and the change shows in the list and in the "Phone" field of the profile form (one value).
-18. In "Issue a permit", "+ New customer" opens the same form; after saving, the permit issues to the new phone-only person with payment "paid" and with "invoice"; no email is sent and the result page says so.
+18. In "Issue a permit", "+ New customer" opens the same form; after saving, the permit issues to the new phone-only person with payment "paid"; "Pay online now" is not offered to a person with no email; no email is sent and the result page says so.
+22. A super user cannot make an account with no email a super user: the console says "Add an email to this account before you make it a super user."
 19. A phone-only person appears (by name, then phone) in the Logbook, the vessel list, messages recipients and invoices with no blank labels or errors.
 20. Layout is correct at 375 px and at desktop width; the form has no nested `<form>`.
 21. Existing sign-in, sign-up, password reset and "Add admin" still work (smoke test).

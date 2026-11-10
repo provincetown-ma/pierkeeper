@@ -880,9 +880,11 @@ the harbor editor (`?mooring=` pre-selects it and the mooring type).
   account phone).
 - **A customer with no email** (a phone-only person) gets no email at all: the person has no
   password, so the welcome, granted and invoice emails are skipped (`sendWelcome` returns on an
-  empty address; the mailer refuses an empty recipient). The payment works: "paid", "waive" or
-  "invoice" (the invoice is created, not emailed). The result panel says "No email was sent. The
-  customer has no email address." and hides "Resend the invoice email".
+  empty address; the mailer refuses an empty recipient). The page offers "Paid now" and
+  "No charge" only: "Pay online now" emails the invoice, so it is not offered (Arel, 2026-11-09),
+  and an earlier choice goes back to "Paid now". The server still accepts "invoice" (the invoice
+  is created, not emailed). The result panel says "No email was sent. The customer has no email
+  address." and hides "Resend the invoice email".
 - **Web (`IssuePermitPage`)**, built for few keystrokes: the customer search is autofocused; Enter
   picks the only match, or starts a new customer from a typed email or phone ("+ New customer: …"); the
   type is one click (a radio row); the fee and the next permit number fill themselves in; a

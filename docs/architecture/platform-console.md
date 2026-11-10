@@ -69,7 +69,8 @@ creation (`internal/platform`).
   or remove the super user role; block or unblock an account from the whole service ("Block from HarborMaster", "Unblock")
   (`internal/compliance`, `SetSuperUser`, `SetStatus`). Rules, checked in one transaction
   that locks the active super users: not your own role or account; not the last active super
-  user; not the program's responsible person or backup; not a deactivated account. A new
+  user; not the program's responsible person or backup; not a deactivated account; not an
+  account with no email (a super user signs in and gets the security emails). A new
   super user gets an email. Every change writes `platform_audit_log`
   (`platform.super_user.grant|revoke`, `platform.account.deactivate|reactivate`).
 - **Compliance (`/admin/compliance/*`, #266).** The company's security program (201 CMR

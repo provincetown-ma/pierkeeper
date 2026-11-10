@@ -62,6 +62,12 @@ export default function IssuePermitPage() {
   // 3. Payment.
   const [feeCents, setFeeCents] = useState<number | null>(null);
   const [payment, setPayment] = useState<Payment>("paid");
+  // "Pay online now" sends the invoice by email. A customer with no email cannot get it, so the
+  // choice is not offered, and a choice made for an earlier customer goes back to "Paid now".
+  const customerHasEmail = !!customer?.email;
+  useEffect(() => {
+    if (customer && !customer.email && payment === "invoice") setPayment("paid");
+  }, [customer, payment]);
   const [method, setMethod] = useState<Method>("cash");
   const [reference, setReference] = useState("");
 
@@ -241,10 +247,13 @@ export default function IssuePermitPage() {
                 brand={brand}
                 options={[
                   { value: "paid", label: "Paid now" },
-                  { value: "invoice", label: "Pay online now" },
+                  ...(customer && !customerHasEmail ? [] : [{ value: "invoice" as const, label: "Pay online now" }]),
                   { value: "waive", label: "No charge" },
                 ]}
               />
+              {customer && !customerHasEmail && (
+                <p className="text-xs text-slate-500">This customer has no email, so "Pay online now" is not offered.</p>
+              )}
               {payment === "paid" && (
                 <div className="flex flex-wrap items-end gap-3">
                   <Segmented
@@ -263,9 +272,6 @@ export default function IssuePermitPage() {
                     <input className="w-40 rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={method === "check" ? "Check #" : "Receipt #"} value={reference} onChange={(e) => setReference(e.target.value)} aria-label="Reference" />
                   </label>
                 </div>
-              )}
-              {payment === "invoice" && customer && !customer.email && (
-                <p className="text-xs text-amber-700">This customer has no email address. The invoice is created, but nothing is emailed.</p>
               )}
               {payment === "invoice" && (!customer || customer.email) && (
                 <p className="text-xs text-slate-500">

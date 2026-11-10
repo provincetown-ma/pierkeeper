@@ -125,6 +125,27 @@ func refused(t *testing.T, err error, status int, inMessage string) {
 	}
 }
 
+// A super user signs in and gets the platform's security emails: an account with only a
+// phone cannot become one.
+func TestSuperUserNeedsAnEmail(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	var phoneOnly uuid.UUID
+	if err := f.super.QueryRow(ctx, `INSERT INTO identities (phone, display_name) VALUES ('+15085550142', 'Sam Fisher') RETURNING id`).Scan(&phoneOnly); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.svc.SetSuperUser(ctx, arel, phoneOnly, true)
+	refused(t, err, 409, "Add an email to this account")
+	var on bool
+	if err := f.super.QueryRow(ctx, `SELECT is_platform_admin FROM identities WHERE id = $1`, phoneOnly).Scan(&on); err != nil || on {
+		t.Fatalf("a phone-only account became a super user: %v %v", on, err)
+	}
+	if mail := f.mail.take(); len(mail) != 0 {
+		t.Fatalf("no email may go out: %+v", mail)
+	}
+}
+
 func TestSuperUserRules(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
