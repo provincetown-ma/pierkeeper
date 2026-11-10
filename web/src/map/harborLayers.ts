@@ -1,6 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
 import { apiUrl } from "../lib/appBase";
-import { FEATURE_STYLES, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
+import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
 import { applyInventoryFilters, hiddenInventoryRoots } from "./layerToggles";
 import { loadLayerPrefs } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
@@ -104,9 +104,11 @@ export function upsertSource(map: maplibregl.Map, id: string, geojson: unknown) 
 // with no legend and no switch. `prefix` (default "") goes in front of every source and layer id
 // (layerId). A prefixed harbor is another town on the root map: it never draws the rasters (their
 // tiles come from the current town's API) and it ignores the saved layer choices of this town.
-export function renderHarborLayers(map: maplibregl.Map, data: MapData, brand: string, opts: { rasters?: boolean; prefix?: string } = {}) {
+// `faded: true` draws every fill, line, circle and label at OTHER_TOWN_FADE times its opacity (the
+// other towns on a town's own map). It only applies to a layer when the layer is added.
+export function renderHarborLayers(map: maplibregl.Map, data: MapData, brand: string, opts: { rasters?: boolean; prefix?: string; faded?: boolean } = {}) {
   const prefix = opts.prefix ?? OWN_PREFIX;
-  applyData(map, data, brand, prefix ? false : (opts.rasters ?? true), prefix);
+  applyData(map, data, brand, prefix ? false : (opts.rasters ?? true), prefix, !!opts.faded);
 }
 
 // removeHarborLayers removes the layers of one prefix, then its sources. Safe to call when some
@@ -162,7 +164,11 @@ function addSonarRaster(map: maplibregl.Map, data: MapData) {
   }
 }
 
-function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean, prefix: string) {
+function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean, prefix: string, faded: boolean) {
+  // f scales an opacity of a faded harbor. x gives the opacity paint properties of a layer that
+  // has none of its own (an unfaded layer keeps the default, so its paint does not change).
+  const f = (v: number) => (faded ? v * OTHER_TOWN_FADE : v);
+  const x = (...keys: string[]) => (faded ? Object.fromEntries(keys.map((k) => [k, OTHER_TOWN_FADE])) : {});
   // Every source and layer id goes through layerId, so two towns can share one map.
   const id = (n: HarborLayerName | HarborSourceName) => layerId(prefix, n);
   // add adds one layer. A layer of another town (a prefix) goes below the same layer of the own
@@ -176,24 +182,24 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   if (data.approvedWaters) {
     upsertSource(map, id("approved"), asFeature(data.approvedWaters));
     if (!map.getLayer(id("approved-fill")))
-      add({ id: id("approved-fill"), type: "fill", source: id("approved"), paint: { "fill-color": brand, "fill-opacity": 0.18 } });
+      add({ id: id("approved-fill"), type: "fill", source: id("approved"), paint: { "fill-color": brand, "fill-opacity": f(0.18) } });
   }
   // Harbor boundaries (named polygons; outline only)
   upsertSource(map, id("harbors"), asFC(data.harbors));
   if (!map.getLayer(id("harbor-line")))
-    add({ id: id("harbor-line"), type: "line", source: id("harbors"), paint: { "line-color": brand, "line-width": 2 } });
+    add({ id: id("harbor-line"), type: "line", source: id("harbors"), paint: { "line-color": brand, "line-width": 2, ...x("line-opacity") } });
   // Restricted areas (red)
   upsertSource(map, id("restricted"), asFC(data.restrictedAreas));
   if (!map.getLayer(id("restricted-fill")))
-    add({ id: id("restricted-fill"), type: "fill", source: id("restricted"), paint: { "fill-color": FEATURE_STYLES.restricted.color, "fill-opacity": FEATURE_STYLES.restricted.fillOpacity } });
+    add({ id: id("restricted-fill"), type: "fill", source: id("restricted"), paint: { "fill-color": FEATURE_STYLES.restricted.color, "fill-opacity": f(FEATURE_STYLES.restricted.fillOpacity) } });
   if (!map.getLayer(id("restricted-line")))
-    add({ id: id("restricted-line"), type: "line", source: id("restricted"), paint: { "line-color": FEATURE_STYLES.restricted.color, "line-width": FEATURE_STYLES.restricted.lineWidth } });
+    add({ id: id("restricted-line"), type: "line", source: id("restricted"), paint: { "line-color": FEATURE_STYLES.restricted.color, "line-width": FEATURE_STYLES.restricted.lineWidth, ...x("line-opacity") } });
   // Mooring fields (dashed green)
   upsertSource(map, id("mooring-field"), asFC(data.mooringFields));
   if (!map.getLayer(id("mooring-field-fill")))
-    add({ id: id("mooring-field-fill"), type: "fill", source: id("mooring-field"), paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": FEATURE_STYLES["mooring-field"].fillOpacity } });
+    add({ id: id("mooring-field-fill"), type: "fill", source: id("mooring-field"), paint: { "fill-color": FEATURE_STYLES["mooring-field"].color, "fill-opacity": f(FEATURE_STYLES["mooring-field"].fillOpacity) } });
   if (!map.getLayer(id("mooring-field-line")))
-    add({ id: id("mooring-field-line"), type: "line", source: id("mooring-field"), paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash! } });
+    add({ id: id("mooring-field-line"), type: "line", source: id("mooring-field"), paint: { "line-color": FEATURE_STYLES["mooring-field"].color, "line-width": FEATURE_STYLES["mooring-field"].lineWidth, "line-dasharray": FEATURE_STYLES["mooring-field"].lineDash!, ...x("line-opacity") } });
   // Moorings — a status-colored dot + a two-line text label (mooring number/name on top,
   // boat name + length below for assigned moorings). markerText is precomputed per feature
   // (pure helper) so the symbol layer just reads it.
@@ -214,6 +220,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
         "circle-radius": 7,
         "circle-stroke-width": 2,
         "circle-stroke-color": "#ffffff",
+        ...x("circle-opacity", "circle-stroke-opacity"),
         // Color by status (defined once in featureStyles); fallback slate when status is
         // absent (e.g. the fully_hidden ownership policy exposes no status).
         "circle-color": [
@@ -254,6 +261,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
         "text-color": "#0f172a",
         "text-halo-color": "#ffffff",
         "text-halo-width": 1.4,
+        ...x("text-opacity"),
       },
     });
   // Swing circles for existing moorings (faint) — so an applying boater sees the field "full".
@@ -274,26 +282,26 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
   upsertSource(map, id("mooring-circles"), { type: "FeatureCollection", features: circleFeatures });
   if (!map.getLayer(id("mooring-circles-fill")))
     add(
-      { id: id("mooring-circles-fill"), type: "fill", source: id("mooring-circles"), paint: { "fill-color": brand, "fill-opacity": 0.08 } },
+      { id: id("mooring-circles-fill"), type: "fill", source: id("mooring-circles"), paint: { "fill-color": brand, "fill-opacity": f(0.08) } },
       id("moorings-pt"),
     );
   if (!map.getLayer(id("mooring-circles-line")))
     add(
-      { id: id("mooring-circles-line"), type: "line", source: id("mooring-circles"), paint: { "line-color": brand, "line-opacity": 0.25, "line-width": 1 } },
+      { id: id("mooring-circles-line"), type: "line", source: id("mooring-circles"), paint: { "line-color": brand, "line-opacity": f(0.25), "line-width": 1 } },
       id("moorings-pt"),
     );
   // Survey display-only layers (NOT apply/pick targets): eelgrass beds (teal lines) +
   // mooring blocks (slate markers, click-for-attributes popup wired in the map click handler).
   upsertSource(map, id("eelgrass"), asFC(data.eelgrass));
   if (!map.getLayer(id("eelgrass-line")))
-    add({ id: id("eelgrass-line"), type: "line", source: id("eelgrass"), paint: { "line-color": FEATURE_STYLES.eelgrass.color, "line-width": FEATURE_STYLES.eelgrass.lineWidth } });
+    add({ id: id("eelgrass-line"), type: "line", source: id("eelgrass"), paint: { "line-color": FEATURE_STYLES.eelgrass.color, "line-width": FEATURE_STYLES.eelgrass.lineWidth, ...x("line-opacity") } });
   upsertSource(map, id("mooring-blocks"), asFC(data.mooringBlocks));
   if (!map.getLayer(id("mooring-blocks-pt")))
     add({
       id: id("mooring-blocks-pt"),
       type: "circle",
       source: id("mooring-blocks"),
-      paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff" },
+      paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff", ...x("circle-opacity", "circle-stroke-opacity") },
     });
   // The inventory: one marker per placed inventory group, labeled with its open count, green
   // when something is open and red when nothing is. Only the harbor map page supplies it
@@ -311,6 +319,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
           "circle-color": ["case", [">", ["get", "open"], 0], "#16a34a", "#dc2626"],
           "circle-stroke-width": 2,
           "circle-stroke-color": "#ffffff",
+          ...x("circle-opacity", "circle-stroke-opacity"),
         },
       });
     if (!map.getLayer(id("inventory-groups-label")))
@@ -326,7 +335,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
           "text-offset": [0, 1],
           "text-optional": true,
         },
-        paint: { "text-color": "#14532d", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+        paint: { "text-color": "#14532d", "text-halo-color": "#ffffff", "text-halo-width": 1.5, ...x("text-opacity") },
       });
   }
   // The unit dots: units with their own point, green when open and red when taken, from zoom
@@ -345,6 +354,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
           "circle-color": ["match", ["get", "status"], "open", "#16a34a", "#dc2626"],
           "circle-stroke-width": 1.5,
           "circle-stroke-color": "#ffffff",
+          ...x("circle-opacity", "circle-stroke-opacity"),
         },
       });
     if (!map.getLayer(id("inventory-units-label")))
@@ -361,7 +371,7 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
           "text-offset": [0, 0.8],
           "text-optional": true,
         },
-        paint: { "text-color": "#334155", "text-halo-color": "#ffffff", "text-halo-width": 1.5 },
+        paint: { "text-color": "#334155", "text-halo-color": "#ffffff", "text-halo-width": 1.5, ...x("text-opacity") },
       });
   }
   // The filters: the trees the person turned off, and the group markers' zoom rule. The saved

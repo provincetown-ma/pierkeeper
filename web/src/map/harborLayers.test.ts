@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import type * as maplibregl from "maplibre-gl";
 import { FakeMap, mapMock } from "../test/maplibreMock";
+import { OTHER_TOWN_FADE } from "./featureStyles";
 import {
   renderHarborLayers,
   removeHarborLayers,
@@ -222,5 +223,52 @@ describe("harbor layer ids go through layerId", () => {
     expect(RAW_ID.test(`hits.find((h) => h.layer.id === "moorings-pt")`)).toBe(true);
     expect(RAW_ID.test(`map.getLayer(id("moorings-pt"))`)).toBe(false);
     expect(RAW_ID.test(`map.getLayer(TOWN_FILL_LAYER)`)).toBe(false);
+  });
+});
+
+// A faded harbor (the other towns on a town's own map): every fill, line, circle and label
+// draws at OTHER_TOWN_FADE times its opacity. The own harbor keeps its normal paint.
+describe("a faded harbor", () => {
+  const paintOf = (m: FakeMap, id: string) => (m.layers.get(id)?.paint ?? {}) as Record<string, unknown>;
+  const faded = () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000", { prefix: "t:glou:", rasters: false, faded: true });
+    return m;
+  };
+
+  it("uses a factor below 1", () => {
+    expect(OTHER_TOWN_FADE).toBeGreaterThan(0);
+    expect(OTHER_TOWN_FADE).toBeLessThan(1);
+  });
+
+  it("multiplies the opacity of fills and lines that have one", () => {
+    const m = faded();
+    expect(paintOf(m, "t:glou:approved-fill")["fill-opacity"]).toBeCloseTo(0.18 * OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:restricted-fill")["fill-opacity"]).toBeCloseTo(0.3 * OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:mooring-circles-line")["line-opacity"]).toBeCloseTo(0.25 * OTHER_TOWN_FADE);
+  });
+
+  it("sets the opacity of lines, circles and labels that have none", () => {
+    const m = faded();
+    for (const id of ["harbor-line", "restricted-line", "mooring-field-line", "eelgrass-line"]) {
+      expect(paintOf(m, `t:glou:${id}`)["line-opacity"]).toBe(OTHER_TOWN_FADE);
+    }
+    for (const id of ["moorings-pt", "mooring-blocks-pt", "inventory-groups-pt", "inventory-units-pt"]) {
+      expect(paintOf(m, `t:glou:${id}`)["circle-opacity"]).toBe(OTHER_TOWN_FADE);
+      expect(paintOf(m, `t:glou:${id}`)["circle-stroke-opacity"]).toBe(OTHER_TOWN_FADE);
+    }
+    for (const id of ["moorings-label", "inventory-groups-label", "inventory-units-label"]) {
+      expect(paintOf(m, `t:glou:${id}`)["text-opacity"]).toBe(OTHER_TOWN_FADE);
+    }
+  });
+
+  it("leaves the paint of an unfaded harbor as it was", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000", { prefix: "t:glou:", rasters: false });
+    renderHarborLayers(asMap(m), harbor("m1"), "#000");
+    expect(paintOf(m, "t:glou:approved-fill")["fill-opacity"]).toBe(0.18);
+    expect(paintOf(m, "moorings-pt")["circle-opacity"]).toBeUndefined();
+    expect(paintOf(m, "harbor-line")["line-opacity"]).toBeUndefined();
+    expect(paintOf(m, "moorings-label")["text-opacity"]).toBeUndefined();
   });
 });

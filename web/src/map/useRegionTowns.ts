@@ -54,8 +54,10 @@ export function useRegionTowns(opts: {
   towns: GeoJSON.FeatureCollection | null;
   view: { zoom: number; bounds: Bbox } | null;
   identity: string;
+  // A town to leave out: the town of the page (its own map draws its harbor).
+  exclude?: string | null;
 }): RegionTown[] {
-  const { towns, view, identity } = opts;
+  const { towns, view, identity, exclude } = opts;
   // The linked towns, with their boxes, computed once for each towns list.
   const linked = useMemo(
     () =>
@@ -63,9 +65,9 @@ export function useRegionTowns(opts: {
         const slug = typeof f.properties?.slug === "string" ? f.properties.slug : "";
         const box = bboxOf(f.geometry);
         const color = typeof f.properties?.color === "string" && f.properties.color ? f.properties.color : TOWN_STYLES.linkedFallback;
-        return slug && box ? [{ slug, box, color }] : [];
+        return slug && slug !== exclude && box ? [{ slug, box, color }] : [];
       }),
-    [towns],
+    [towns, exclude],
   );
 
   // slug → the tick of the last view that showed the town.

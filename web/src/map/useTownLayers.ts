@@ -1,7 +1,7 @@
 import { useEffect, type RefObject } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { upsertSource } from "./harborLayers";
-import { TOWN_STYLES } from "./featureStyles";
+import { TOWN_STYLES, OTHER_TOWN_FADE, TOWN_CURRENT_LINE_WIDTH, TOWN_OTHER_LINE_WIDTH } from "./featureStyles";
 
 // The layer of the towns' areas; the map's click order asks it which town was clicked.
 export const TOWN_FILL_LAYER = "towns-fill";
@@ -28,8 +28,11 @@ export function useTownLayers(opts: {
   towns: GeoJSON.FeatureCollection | null | undefined;
   pointerAllowed: () => boolean;
   pointerAt?: (point: maplibregl.PointLike) => boolean;
+  // The town of the page (a town's own map). Its outline is stronger, no town tints the water,
+  // and the pointer does not show over it (a click on it opens nothing).
+  current?: string | null;
 }) {
-  const { mapRef, ready, towns, pointerAllowed, pointerAt } = opts;
+  const { mapRef, ready, towns, pointerAllowed, pointerAt, current } = opts;
 
   useEffect(() => {
     const map = mapRef.current;
@@ -46,7 +49,9 @@ export function useTownLayers(opts: {
           // A linked town fades from zoom 10 to zoom 12, where its harbor draws. MapLibre allows
           // ["zoom"] only as the input of a top-level interpolate or step, so the case goes
           // inside each stop.
-          "fill-opacity": [
+          "fill-opacity": current
+            ? TOWN_STYLES.otherFillOpacity
+            : [
             "interpolate", ["linear"], ["zoom"],
             10, ["case", linked, TOWN_STYLES.linkedFillOpacity, TOWN_STYLES.otherFillOpacity],
             12, ["case", linked, TOWN_STYLES.linkedFillOpacityNear, TOWN_STYLES.otherFillOpacity],
@@ -59,7 +64,12 @@ export function useTownLayers(opts: {
         source: "towns",
         paint: {
           "line-color": ["case", linked, brand, TOWN_STYLES.otherLine],
-          "line-width": ["case", linked, TOWN_STYLES.linkedLineWidth, TOWN_STYLES.otherLineWidth],
+          // On a town's own map: the town of the page has the strong outline, the other linked
+          // towns a thinner and faded one.
+          "line-width": current
+            ? ["case", ["==", ["get", "slug"], current], TOWN_CURRENT_LINE_WIDTH, linked, TOWN_OTHER_LINE_WIDTH, TOWN_STYLES.otherLineWidth]
+            : ["case", linked, TOWN_STYLES.linkedLineWidth, TOWN_STYLES.otherLineWidth],
+          ...(current ? { "line-opacity": ["case", ["==", ["get", "slug"], current], 1, OTHER_TOWN_FADE] as maplibregl.ExpressionSpecification } : {}),
         },
       });
     }
@@ -74,7 +84,8 @@ export function useTownLayers(opts: {
     let pointer = false;
     const move = (ev: maplibregl.MapLayerMouseEvent) => {
       if (!pointerAllowed()) return;
-      const on = !!ev.features?.[0]?.properties?.slug || (pointerAt?.(ev.point) ?? false);
+      const slug = ev.features?.[0]?.properties?.slug;
+      const on = (!!slug && slug !== current) || (pointerAt?.(ev.point) ?? false);
       if (on === pointer) return;
       pointer = on;
       map.getCanvas().style.cursor = on ? "pointer" : "";

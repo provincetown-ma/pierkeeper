@@ -39,6 +39,14 @@ export const TOWN_STYLES = {
   otherLineWidth: 0.75,
 } as const;
 
+// The factor of the opacity of another town's harbor on a town's own map. Every fill, line,
+// circle and label of a faded harbor draws at its normal opacity times this factor, so the own
+// harbor reads clearly brighter. 0.5 keeps the other harbor easy to read. The current town's
+// outline is stronger than the outlines of the other towns, and no town fill tints the water.
+export const OTHER_TOWN_FADE = 0.5;
+export const TOWN_CURRENT_LINE_WIDTH = 3;
+export const TOWN_OTHER_LINE_WIDTH = 1.5;
+
 // Mooring status → color, defined ONCE so the map dots (harborLayers `moorings-pt`), the click
 // popup status pill, and the Harbor legend all agree. The `default` is the fallback when a
 // mooring's `status` isn't exposed (e.g. the `fully_hidden` ownership policy) — slate.

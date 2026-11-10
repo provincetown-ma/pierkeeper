@@ -49,6 +49,16 @@ describe("one harbor map", () => {
     expect(bad.map(([p]) => p)).toEqual([]);
   });
 
+  // Only a town's home map (and the root map) shows the other towns. The editors, the pickers,
+  // the thumbs and the apply maps never pass these props.
+  it("passes the props of the other towns only from the home map and the root map", () => {
+    const users = appFiles()
+      .filter(([p, t]) => !p.startsWith("map/HarborMap") && /\b(currentTown|others)=\{/.test(t))
+      .map(([p]) => p)
+      .sort();
+    expect(users).toEqual(["pages/Harbor.tsx", "pages/Region.tsx"]);
+  });
+
   it("lists only files that still need moving", () => {
     const files = new Map(appFiles());
     const stale = [...NOT_MOVED_YET].filter((p) => {

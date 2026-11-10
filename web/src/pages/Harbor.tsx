@@ -9,6 +9,10 @@ import { useMapData } from "../map/useMapData";
 import { HarborMap, type MapPick } from "../map/HarborMap";
 import { MOORING_STATUS_COLORS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { api } from "../auth/csrf";
+import { useTowns } from "../map/useTowns";
+import { useRegionTowns } from "../map/useRegionTowns";
+import { contextHref, switchContext, useContextSlug } from "../tenant/context";
+import type { Bbox } from "../lib/geoBounds";
 import type { AvailableInventory } from "@harbor/core";
 import { usePermitChoice } from "../permitform/usePermitChoice";
 import { ApplyQuickForm } from "../permitform/ApplyQuickForm";
@@ -61,6 +65,12 @@ export default function Harbor() {
   }, []);
   const mapData = useMemo(() => (data ? withInventory(data, inventory) : data), [data, inventory]);
   const admin = isTownAdmin(me);
+  // The other towns: every linked town in view draws its harbor, faded, from zoom 11 (the same
+  // hook and limits as the root map). A click on one opens that town without a page load.
+  const slug = useContextSlug();
+  const { towns } = useTowns();
+  const [view, setView] = useState<{ zoom: number; bounds: Bbox } | null>(null);
+  const others = useRegionTowns({ towns, view, identity: me?.id ?? "anon", exclude: slug });
   // The side box can be minimized to free up the map — handy on small screens.
   const [collapsed, setCollapsed] = useState(false);
   // A map click on inventory that several permit types sell: the box first asks which permit.
@@ -126,6 +136,11 @@ export default function Harbor() {
           data={mapData}
           brand={brand}
           admin={admin}
+          towns={towns}
+          currentTown={slug}
+          others={others}
+          onViewChange={(v) => setView({ zoom: v.zoom, bounds: v.bounds })}
+          onTownClick={({ slug: to, path }) => switchContext(contextHref(to, path))}
           onPick={placing ? onPick : undefined}
           pin={
             placing && c.mooringMode === "new" && c.newPoint

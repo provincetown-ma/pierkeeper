@@ -73,6 +73,11 @@ export type HarborMapProps = {
   // the public mooring filter, no layer panel rows. A click on one of their inventory dots,
   // moorings or approved waters calls onTownClick with the page that regionDestination names.
   others?: { slug: string; brand: string; data: MapData }[];
+  // A town's own map: the slug of the town of the page. Its `others` draw faded (renderHarborLayers
+  // `faded`), its outline is stronger and nothing tints the water (useTownLayers), a click on its
+  // own area opens nothing, and the map reports its first view (onViewChange) so the page can read
+  // the other towns in it.
+  currentTown?: string | null;
   onTownClick?: (t: { slug: string; name: string; path: string }) => void;
   // Frame these bounds once, when they first arrive, unless the person already moved the map
   // (a drag, a wheel zoom, a pinch or a control). A later value never moves the map again.
@@ -147,6 +152,7 @@ export function HarborMap(props: HarborMapProps) {
     mapRef,
     ready,
     towns: interactive ? props.towns : undefined,
+    current: props.currentTown,
     pointerAllowed: () => !propsRef.current.onPick,
     // Another town's harbor shows the pointer when the page opens it (onTownClick).
     pointerAt: (point) => {
@@ -161,17 +167,18 @@ export function HarborMap(props: HarborMapProps) {
   // over the towns layer. Each town has its own prefix. A town that leaves the list is removed.
   // Each layer of another town goes below the same layer of the own town (renderHarborLayers).
   const others = props.others;
+  const currentTown = props.currentTown;
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
     const want = new Set((others ?? []).map((o) => o.slug));
     for (const slug of drawnRef.current) if (!want.has(slug)) removeHarborLayers(map, townPrefix(slug));
     for (const o of others ?? []) {
-      renderHarborLayers(map, o.data, o.brand, { prefix: townPrefix(o.slug), rasters: false });
+      renderHarborLayers(map, o.data, o.brand, { prefix: townPrefix(o.slug), rasters: false, faded: !!currentTown });
       applyMooringStatusFilter(map, false, townPrefix(o.slug));
     }
     drawnRef.current = want;
-  }, [mapRef, ready, others]);
+  }, [mapRef, ready, others, currentTown]);
   usePlaces({ mapRef, ready, places: interactive ? props.places : undefined, selectedId: props.selectedId, onSelect: props.onSelect, brand });
   useMapPin({
     mapRef,
@@ -216,7 +223,9 @@ export function HarborMap(props: HarborMapProps) {
       const block = find(own("mooring-blocks-pt"));
       // A town counts only on a map that draws the towns. A linked town counts only when the page
       // handles its click.
-      const town = p.towns ? find(TOWN_FILL_LAYER) : undefined;
+      const town = p.towns
+        ? hits.find((h) => h.layer.id === TOWN_FILL_LAYER && !(p.currentTown && h.properties?.slug === p.currentTown))
+        : undefined;
       const townSlug = town?.properties?.slug ? String(town.properties.slug) : "";
       // Another town's harbor: the page that the click opens in that town, if any.
       const dest = drawnRef.current.size > 0 ? regionDestination(hits, ev.lngLat) : null;
@@ -298,6 +307,8 @@ export function HarborMap(props: HarborMapProps) {
       });
     };
     map.on("moveend", moved);
+    // A town's own map reports where it starts: no move has happened yet.
+    if (propsRef.current.currentTown) moved();
     // The person moved the map: a drag, or a move with an input event (a wheel, a pinch, the
     // zoom buttons, the keyboard). A move by code (fitBounds, jumpTo) has no originalEvent.
     const onDrag = () => {

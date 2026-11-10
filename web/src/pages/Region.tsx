@@ -6,6 +6,7 @@ import { useAuth, type MembershipList } from "../auth/AuthProvider";
 import { activityBounds, type Bbox } from "../lib/geoBounds";
 import { HarborMap } from "../map/HarborMap";
 import type { StartView } from "../map/startView";
+import { useTowns } from "../map/useTowns";
 import { useRegionTowns } from "../map/useRegionTowns";
 import { contextHref, switchContext } from "../tenant/context";
 
@@ -23,28 +24,9 @@ const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
 // moorings, inventory dots or approved waters opens that town at that page (regionDestination).
 export default function Region() {
   usePageTitle("Map");
-  const [towns, setTowns] = useState<GeoJSON.FeatureCollection | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { towns, failed } = useTowns();
   const { me, fetchMemberships } = useAuth();
   const [memberships, setMemberships] = useState<MembershipList | null>(null);
-
-  // Load the towns once.
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const { data, response } = await api.GET("/towns");
-        if (cancelled) return;
-        if (!response.ok || !data) throw new Error("towns unavailable");
-        setTowns(data as unknown as GeoJSON.FeatureCollection);
-      } catch {
-        if (!cancelled) setFailed(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Load the memberships once, for the frame. With none (or an error) the map stays on New England.
   useEffect(() => {

@@ -21,7 +21,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   this mooring once, after the harbor is drawn), `admin`, `places` / `selectedId` /
   `onSelect` (choose an existing place), `onPick` (place something new; crosshair cursor),
   `pin` / `onPinMove`, `onInventoryGroupClick` / `onInventoryUnitClick`, `towns` /
-  `onTownClick` / `others` (the root map, below), `onViewChange`
+  `onTownClick` / `others` / `currentTown` (the root map and a town's home map, below), `onViewChange`
   (`{ lng, lat, zoom, bounds }`, where `bounds` is `[west, south, east, north]`), `fit` (a box
   to frame once, below), `onReady`, `children` (overlays), `label`.
 - **`fit`:** the map frames the box once, when it first arrives, with `FIT_PADDING` (48 px on
@@ -79,6 +79,22 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `applyInventoryFilters` and `applyMooringStatusFilter` take the prefix too (default `""`).
   The layer panel works on prefix `""` only. The click order and the pointer also ask the
   click layers of each town in `others` (`REGION_CLICK_NAMES` in `map/regionClick.ts`).
+  **The other towns on a town's home map (`pages/Harbor.tsx`):** the home map of a town also
+  shows the harbors of the other linked towns. `Harbor` reads `GET /towns` (`useTowns`), keeps
+  the view (`onViewChange`) and calls `useRegionTowns` with `exclude` = the town of the page, so
+  the own town is never in `others`. The limits are the limits of the root map: zoom 11 or more,
+  a town whose box meets the view, six towns at most, one `/map` and one `/inventory/available`
+  read for each town and identity. `currentTown` tells `HarborMap` that it is a town's own map:
+  it draws `others` with `renderHarborLayers(..., { faded: true })` (every fill, line, circle and
+  label at `OTHER_TOWN_FADE` = 0.5 times its opacity, set when the layer is added), it reports
+  its first view (a town's map has not moved yet), `useTownLayers` draws no tint (fill 1%, for
+  clicks only), the outline of the current town is 3 px and opaque, the outline of another town
+  is 1.5 px at 50%, and a click or hover on the own town's area does nothing. A click on another
+  town's mooring, inventory dot or approved water, or on its area, moves with `switchContext`
+  (no page load) to `/<slug>/?mooring=<id>`, the tree page, or `/<slug>/`. After the move the
+  new page draws its own harbor bright and reads the old town as another town (faded). The map
+  of the new town starts on its own start view, or on the mooring. Editors, pickers, thumbs and
+  apply maps never pass `others` or `currentTown` (a guard in `map/oneMap.test.ts`).
   **The layer order of another town:** each of its layers goes below the same layer of the own
   town when the own town is on the map (`beforeId` = the own id), so the own harbor stays on
   top, type by type. Without the own town, a prefixed town keeps its own order (its swing
