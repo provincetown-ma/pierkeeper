@@ -1032,3 +1032,120 @@ describe("AdminInventoryTree (the quantity of a place)", () => {
     expect(within(list).getByText("Taken · Jane Doe")).toBeInTheDocument();
   });
 });
+
+describe("AdminInventoryTree (Sold by: link or create a permit in the place panel)", () => {
+  const TYPES = [
+    { id: "00000000-0000-0000-0000-0000000000d1", name: "Kayak rack", priceCents: 4000, spatialMode: "inventory" },
+    { id: "00000000-0000-0000-0000-0000000000d2", name: "Beach sticker", priceCents: 2500, spatialMode: "none" },
+    { id: "00000000-0000-0000-0000-0000000000d3", name: "Mooring", priceCents: 9000, spatialMode: "mooring" },
+  ];
+  // A tree that no permit sells yet.
+  const unsold = () => ({ ...makeTree(), linkedTypes: [] });
+
+  beforeEach(() => {
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json(TYPES)),
+      http.get("*/api/v1/admin/gl-codes", () => HttpResponse.json([{ id: "gl-1", code: "4200-KAYAK", description: "Kayak fees", active: true }])),
+    );
+  });
+
+  it("links a permit that exists: the list has no mooring permit and no permit that sells the place already", async () => {
+    let linkedTree = false;
+    let body: unknown = null;
+    server.use(
+      http.get("*/api/v1/admin/inventory/:rootId", () =>
+        HttpResponse.json(linkedTree ? { ...makeTree(), linkedTypes: [{ nodeId: RACK2, permitTypeId: TYPES[1].id, permitTypeName: "Beach sticker" }] } : makeTree()),
+      ),
+      http.post("*/api/v1/admin/inventory/nodes/:id/permit-types", async ({ request, params }) => {
+        body = { id: params.id, ...((await request.json()) as object) };
+        linkedTree = true;
+        return HttpResponse.json(makeTree());
+      }),
+    );
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
+    const sold = await screen.findByRole("region", { name: "Sold by" });
+    // The root's permit sells Rack 2 through the root.
+    expect(within(sold).getByText("Kayak rack")).toBeInTheDocument();
+    expect(within(sold).getByText("(through Town Beach)")).toBeInTheDocument();
+
+    await user.click(within(sold).getByRole("button", { name: "Link a permit" }));
+    const box = within(sold).getByRole("group", { name: "Link a permit" });
+    const select = within(box).getByLabelText("Permit");
+    await waitFor(() => expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a permit…", "Beach sticker · $25.00"]));
+    // No choice: a message at the field, and no request.
+    await user.click(within(box).getByRole("button", { name: "Link" }));
+    expect(within(box).getByText("Choose a permit.")).toBeInTheDocument();
+    expect(body).toBeNull();
+
+    await user.selectOptions(select, TYPES[1].id);
+    await user.click(within(box).getByRole("button", { name: "Link" }));
+    await waitFor(() => expect(body).toEqual({ id: RACK2, permitTypeId: TYPES[1].id }));
+    // The panel shows it, not only the flash (convention #18): the form closes and the permit is in the list.
+    expect(await within(sold).findByText("Beach sticker")).toBeInTheDocument();
+    expect(within(sold).queryByRole("group", { name: "Link a permit" })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's reason at the field when a permit cannot sell places", async () => {
+    server.use(
+      http.get("*/api/v1/admin/inventory/:rootId", () => HttpResponse.json(unsold())),
+      http.post("*/api/v1/admin/inventory/nodes/:id/permit-types", () =>
+        HttpResponse.json({ message: "Beach sticker has its own area on the map. Change it in the permit settings first.", field: "permitTypeId" }, { status: 400 }),
+      ),
+    );
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
+    const sold = await screen.findByRole("region", { name: "Sold by" });
+    expect(within(sold).getByText("No permit sells this place yet. Link a permit or create one here.")).toBeInTheDocument();
+    await user.click(within(sold).getByRole("button", { name: "Link a permit" }));
+    const box = within(sold).getByRole("group", { name: "Link a permit" });
+    await user.selectOptions(await within(box).findByLabelText("Permit"), TYPES[1].id);
+    await user.click(within(box).getByRole("button", { name: "Link" }));
+    expect(await within(box).findByText(/has its own area on the map/)).toBeInTheDocument();
+  });
+
+  it("creates a permit for the place here, with no quantity to type", async () => {
+    let body: unknown = null;
+    let created = false;
+    server.use(
+      http.get("*/api/v1/admin/inventory/:rootId", () =>
+        HttpResponse.json(created ? { ...unsold(), linkedTypes: [{ nodeId: RACK2, permitTypeId: "new", permitTypeName: "Rack 2 storage" }] } : unsold()),
+      ),
+      http.post("*/api/v1/admin/permit-types", async ({ request }) => {
+        body = await request.json();
+        created = true;
+        return HttpResponse.json({ id: "new", name: "Rack 2 storage" });
+      }),
+    );
+    const { user } = renderTree(`/admin/inventory/${ROOT}?node=${RACK2}`);
+    const sold = await screen.findByRole("region", { name: "Sold by" });
+    await user.click(within(sold).getByRole("button", { name: "Create a permit" }));
+    const box = within(sold).getByRole("group", { name: "Create a permit" });
+    // The name starts as the name of the place. Nothing asks for a quantity.
+    const name = within(box).getByLabelText("Permit name");
+    expect(name).toHaveValue("Rack 2");
+    expect(within(box).queryByText(/Capacity|How many/)).not.toBeInTheDocument();
+    expect(within(box).getByText(/Its quantity comes from the places/)).toBeInTheDocument();
+
+    // Nothing filled: each missing value has its message, and nothing is sent.
+    await user.clear(name);
+    await user.click(within(box).getByRole("button", { name: "Create permit" }));
+    expect(within(box).getByText("Give the permit a name.")).toBeInTheDocument();
+    expect(within(box).getByText(/Enter the price/)).toBeInTheDocument();
+    expect(within(box).getByText("Choose a GL code.")).toBeInTheDocument();
+    expect(body).toBeNull();
+
+    await user.type(name, "Rack 2 storage");
+    await user.type(within(box).getByLabelText(/Price for one year/), "25");
+    await user.click(within(box).getByRole("combobox"));
+    await user.click(await within(box).findByRole("button", { name: /4200-KAYAK/ }));
+    await user.click(within(box).getByRole("button", { name: "Create permit" }));
+    await waitFor(() =>
+      expect(body).toEqual({
+        name: "Rack 2 storage", priceCents: 2500, glCodeId: "gl-1", active: true, billingPeriod: "annual", spatialMode: "inventory", inventoryNodeIds: [RACK2],
+      }),
+    );
+    expect(await within(sold).findByText("Rack 2 storage")).toBeInTheDocument();
+    expect(within(sold).queryByRole("group", { name: "Create a permit" })).not.toBeInTheDocument();
+    // No form inside a form (convention #19).
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+});

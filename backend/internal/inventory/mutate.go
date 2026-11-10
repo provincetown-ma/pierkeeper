@@ -671,6 +671,51 @@ func (s *Service) UpdateNode(ctx context.Context, tid uuid.UUID, actor Actor, id
 	return out, err
 }
 
+// LinkPermitType makes a permit type sell a node and everything under it, from the place panel
+// (issue #275), so the admin does not go to the permit builder. A type that sold no place
+// starts to sell places: it then takes its quantity from them. A type with its own mapped
+// area, and the mooring type, refuse: the admin changes those in the permit builder. A link
+// that exists already is not an error.
+func (s *Service) LinkPermitType(ctx context.Context, tid uuid.UUID, actor Actor, nodeID, typeID uuid.UUID) (Tree, error) {
+	var out Tree
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		node, err := getNode(ctx, q, nodeID)
+		if err != nil {
+			return err
+		}
+		pt, err := q.GetPermitTypeForLink(ctx, typeID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return invalid("permitTypeId", "Choose a permit.")
+		}
+		if err != nil {
+			return err
+		}
+		switch pt.SpatialMode {
+		case "inventory":
+		case "none":
+			if err := q.SetPermitTypeSellsPlaces(ctx, typeID); err != nil {
+				return err
+			}
+		case "mooring":
+			return invalid("permitTypeId", "The mooring permit sells moorings. It cannot sell this place.")
+		default:
+			return invalid("permitTypeId", fmt.Sprintf("%s has its own area on the map. Change it in the permit settings first.", pt.Name))
+		}
+		if err := q.LinkPermitTypeToNode(ctx, gen.LinkPermitTypeToNodeParams{TenantID: tid, PermitTypeID: typeID, NodeID: nodeID}); err != nil {
+			return err
+		}
+		if err := audit(ctx, q, tid, actor, "inventory.node.link", map[string]any{
+			"id": nodeID, "rootId": node.RootID, "name": node.Name, "permitTypeId": typeID, "permitTypeName": pt.Name,
+			"startedSellingPlaces": pt.SpatialMode == "none",
+		}); err != nil {
+			return err
+		}
+		out, err = treeTx(ctx, q, node.RootID, true)
+		return err
+	})
+	return out, err
+}
+
 // DeleteNode deletes a node and its subtree. It refuses (ErrInUse) when a permit or an
 // application names a unit in it, or a permit type links to a node in it.
 func (s *Service) DeleteNode(ctx context.Context, tid uuid.UUID, actor Actor, id uuid.UUID) error {
@@ -1282,6 +1327,8 @@ func inventorySentence(action string, d map[string]any) string {
 		return "copied" + feed.Or(name, " a place") + " in the inventory"
 	case "inventory.node.update":
 		return "changed" + feed.Or(name, " a place") + " in the inventory"
+	case "inventory.node.link":
+		return "started to sell" + feed.Or(name, " a place") + feed.Or(" with the permit "+str("permitTypeName"), "")
 	case "inventory.node.delete":
 		return "deleted" + feed.Or(name, " a place") + " from the inventory"
 	case "inventory.traits.save":

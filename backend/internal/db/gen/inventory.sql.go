@@ -193,6 +193,24 @@ func (q *Queries) GetInventoryRootBySlug(ctx context.Context, slug string) (GetI
 	return i, err
 }
 
+const getPermitTypeForLink = `-- name: GetPermitTypeForLink :one
+SELECT id, name, spatial_mode FROM permit_types WHERE id = $1 FOR UPDATE
+`
+
+type GetPermitTypeForLinkRow struct {
+	ID          uuid.UUID `json:"id"`
+	Name        string    `json:"name"`
+	SpatialMode string    `json:"spatial_mode"`
+}
+
+// What the place panel needs to link a permit type to a place.
+func (q *Queries) GetPermitTypeForLink(ctx context.Context, id uuid.UUID) (GetPermitTypeForLinkRow, error) {
+	row := q.db.QueryRow(ctx, getPermitTypeForLink, id)
+	var i GetPermitTypeForLinkRow
+	err := row.Scan(&i.ID, &i.Name, &i.SpatialMode)
+	return i, err
+}
+
 const insertInventoryNode = `-- name: InsertInventoryNode :exec
 INSERT INTO inventory_nodes (id, tenant_id, parent_id, root_id, path, kind, name, code, slug, position, active, geom, traits, capacity)
 VALUES ($1, $2, $3, $4, $5::uuid[],
@@ -449,6 +467,23 @@ func (q *Queries) InventoryTraitKeyInUse(ctx context.Context, arg InventoryTrait
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const linkPermitTypeToNode = `-- name: LinkPermitTypeToNode :exec
+INSERT INTO permit_type_inventory (tenant_id, permit_type_id, node_id) VALUES ($1, $2, $3)
+ON CONFLICT (permit_type_id, node_id) DO NOTHING
+`
+
+type LinkPermitTypeToNodeParams struct {
+	TenantID     uuid.UUID `json:"tenant_id"`
+	PermitTypeID uuid.UUID `json:"permit_type_id"`
+	NodeID       uuid.UUID `json:"node_id"`
+}
+
+// Adds one link; a link that exists stays as it is.
+func (q *Queries) LinkPermitTypeToNode(ctx context.Context, arg LinkPermitTypeToNodeParams) error {
+	_, err := q.db.Exec(ctx, linkPermitTypeToNode, arg.TenantID, arg.PermitTypeID, arg.NodeID)
+	return err
 }
 
 const listInventoryLinksForRoot = `-- name: ListInventoryLinksForRoot :many
@@ -983,6 +1018,17 @@ SAVEPOINT inventory_geom_check
 // does not end the whole transaction.
 func (q *Queries) SavepointGeomCheck(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, savepointGeomCheck)
+	return err
+}
+
+const setPermitTypeSellsPlaces = `-- name: SetPermitTypeSellsPlaces :exec
+UPDATE permit_types SET spatial_mode = 'inventory', capacity_mode = 'inventory', capacity = 0, area_geom = NULL
+WHERE id = $1
+`
+
+// A permit type that sells places takes its quantity from them.
+func (q *Queries) SetPermitTypeSellsPlaces(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, setPermitTypeSellsPlaces, id)
 	return err
 }
 

@@ -13,6 +13,7 @@ import { capacityBody, capacityOf, retiredByAncestor, sameCapacity, traitField, 
 import { CapacityField } from "./CapacityField";
 import { gpsText, pathTo, roomText, unitTitle } from "./tree";
 import { InventoryShapeEditor } from "./InventoryShapeEditor";
+import { InventorySoldBy } from "./InventorySoldBy";
 
 // InventoryNodePanel is the right half of the inventory builder: the selected node's name,
 // its traits (units only), its map shape, who holds it, and which permit types sell it.
@@ -134,9 +135,6 @@ export function InventoryNodePanel({
   }
 
   const path = pathTo(tree.nodes, node.id);
-  const pathIds = new Set(path.map((n) => n.id));
-  const linked = tree.linkedTypes.filter((l) => pathIds.has(l.nodeId));
-  const nameOf = (id: string) => tree.nodes.find((n) => n.id === id)?.name ?? "";
   const retired = !node.active || retiredByAncestor(tree.nodes, node.id);
   const holder = node.holder;
 
@@ -269,21 +267,7 @@ export function InventoryNodePanel({
 
       <InventoryShapeEditor node={node} brand={brand} onChanged={onChanged} placeToken={placeToken} />
 
-      <section aria-label="Sold by" className="text-sm">
-        <div className="font-medium text-slate-700">Sold by</div>
-        {linked.length === 0 ? (
-          <p className="text-xs text-slate-500">No permit type sells this yet. Link it in Permit types.</p>
-        ) : (
-          <ul className="list-disc pl-5 text-slate-600">
-            {linked.map((l) => (
-              <li key={`${l.permitTypeId}-${l.nodeId}`}>
-                {l.permitTypeName}
-                {l.nodeId !== node.id && <span className="text-slate-400"> (through {nameOf(l.nodeId)})</span>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      <InventorySoldBy node={node} tree={tree} brand={brand} onChanged={onChanged} />
     </div>
   );
 }

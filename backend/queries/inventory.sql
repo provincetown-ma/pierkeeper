@@ -12,6 +12,20 @@ DELETE FROM permit_type_inventory WHERE permit_type_id = $1;
 -- name: InsertPermitTypeInventoryLink :exec
 INSERT INTO permit_type_inventory (tenant_id, permit_type_id, node_id) VALUES ($1, $2, $3);
 
+-- name: LinkPermitTypeToNode :exec
+-- Adds one link; a link that exists stays as it is.
+INSERT INTO permit_type_inventory (tenant_id, permit_type_id, node_id) VALUES ($1, $2, $3)
+ON CONFLICT (permit_type_id, node_id) DO NOTHING;
+
+-- name: GetPermitTypeForLink :one
+-- What the place panel needs to link a permit type to a place.
+SELECT id, name, spatial_mode FROM permit_types WHERE id = $1 FOR UPDATE;
+
+-- name: SetPermitTypeSellsPlaces :exec
+-- A permit type that sells places takes its quantity from them.
+UPDATE permit_types SET spatial_mode = 'inventory', capacity_mode = 'inventory', capacity = 0, area_geom = NULL
+WHERE id = $1;
+
 -- name: PermitTypeHasInventoryLinks :one
 SELECT EXISTS(SELECT 1 FROM permit_type_inventory WHERE permit_type_id = $1)::boolean;
 

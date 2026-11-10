@@ -4466,6 +4466,12 @@ type InventoryImportUnit struct {
 	Traits *map[string]interface{} `json:"traits,omitempty"`
 }
 
+// InventoryLinkInput defines model for InventoryLinkInput.
+type InventoryLinkInput struct {
+	// PermitTypeId the permit type that starts to sell the node
+	PermitTypeId openapi_types.UUID `json:"permitTypeId"`
+}
+
 // InventoryLinkedType A permit type that sells from a node (and everything under it).
 type InventoryLinkedType struct {
 	NodeId         openapi_types.UUID `json:"nodeId"`
@@ -7059,6 +7065,9 @@ type UpdateInventoryNodeJSONRequestBody = InventoryNodeUpdate
 // DuplicateInventoryNodeJSONRequestBody defines body for DuplicateInventoryNode for application/json ContentType.
 type DuplicateInventoryNodeJSONRequestBody DuplicateInventoryNodeJSONBody
 
+// LinkInventoryPermitTypeJSONRequestBody defines body for LinkInventoryPermitType for application/json ContentType.
+type LinkInventoryPermitTypeJSONRequestBody = InventoryLinkInput
+
 // SaveInventoryTraitsJSONRequestBody defines body for SaveInventoryTraits for application/json ContentType.
 type SaveInventoryTraitsJSONRequestBody SaveInventoryTraitsJSONBody
 
@@ -7502,6 +7511,9 @@ type ServerInterface interface {
 	// DuplicateInventoryNode Copy a node and everything under it, with new ids and no permits (admin)
 	// (POST /admin/inventory/nodes/{id}/duplicate)
 	DuplicateInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// LinkInventoryPermitType Make a permit type sell this node and everything under it, from the place panel (admin)
+	// (POST /admin/inventory/nodes/{id}/permit-types)
+	LinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetInventoryTree One inventory tree with every node, its traits, holders and linked permit types (admin)
 	// (GET /admin/inventory/{rootId})
 	GetInventoryTree(w http.ResponseWriter, r *http.Request, rootId openapi_types.UUID)
@@ -8516,6 +8528,12 @@ func (_ Unimplemented) UpdateInventoryNode(w http.ResponseWriter, r *http.Reques
 // DuplicateInventoryNode Copy a node and everything under it, with new ids and no permits (admin)
 // (POST /admin/inventory/nodes/{id}/duplicate)
 func (_ Unimplemented) DuplicateInventoryNode(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// LinkInventoryPermitType Make a permit type sell this node and everything under it, from the place panel (admin)
+// (POST /admin/inventory/nodes/{id}/permit-types)
+func (_ Unimplemented) LinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -11457,6 +11475,32 @@ func (siw *ServerInterfaceWrapper) DuplicateInventoryNode(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DuplicateInventoryNode(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// LinkInventoryPermitType operation middleware
+func (siw *ServerInterfaceWrapper) LinkInventoryPermitType(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LinkInventoryPermitType(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16618,6 +16662,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Post(options.BaseURL+"/admin/inventory/nodes/{id}/duplicate", wrapper.DuplicateInventoryNode)
 	})
 	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/inventory/nodes/{id}/permit-types", wrapper.LinkInventoryPermitType)
+	})
+	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/inventory/nodes/{id}", wrapper.DeleteInventoryNode)
 	})
 	r.Group(func(r chi.Router) {
@@ -20343,6 +20390,67 @@ func (response DuplicateInventoryNode409JSONResponse) VisitDuplicateInventoryNod
 	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type LinkInventoryPermitTypeRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *LinkInventoryPermitTypeJSONRequestBody
+}
+
+type LinkInventoryPermitTypeResponseObject interface {
+	VisitLinkInventoryPermitTypeResponse(w http.ResponseWriter) error
+}
+
+type LinkInventoryPermitType200JSONResponse InventoryTree
+
+func (response LinkInventoryPermitType200JSONResponse) VisitLinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkInventoryPermitType400JSONResponse ErrorResponse
+
+func (response LinkInventoryPermitType400JSONResponse) VisitLinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkInventoryPermitType401Response struct {
+}
+
+func (response LinkInventoryPermitType401Response) VisitLinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type LinkInventoryPermitType403Response struct {
+}
+
+func (response LinkInventoryPermitType403Response) VisitLinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type LinkInventoryPermitType404Response struct {
+}
+
+func (response LinkInventoryPermitType404Response) VisitLinkInventoryPermitTypeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
 }
 
 type GetInventoryTreeRequestObject struct {
@@ -28838,6 +28946,9 @@ type StrictServerInterface interface {
 	// DuplicateInventoryNode Copy a node and everything under it, with new ids and no permits (admin)
 	// (POST /admin/inventory/nodes/{id}/duplicate)
 	DuplicateInventoryNode(ctx context.Context, request DuplicateInventoryNodeRequestObject) (DuplicateInventoryNodeResponseObject, error)
+	// LinkInventoryPermitType Make a permit type sell this node and everything under it, from the place panel (admin)
+	// (POST /admin/inventory/nodes/{id}/permit-types)
+	LinkInventoryPermitType(ctx context.Context, request LinkInventoryPermitTypeRequestObject) (LinkInventoryPermitTypeResponseObject, error)
 	// GetInventoryTree One inventory tree with every node, its traits, holders and linked permit types (admin)
 	// (GET /admin/inventory/{rootId})
 	GetInventoryTree(ctx context.Context, request GetInventoryTreeRequestObject) (GetInventoryTreeResponseObject, error)
@@ -31597,6 +31708,39 @@ func (sh *strictHandler) DuplicateInventoryNode(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DuplicateInventoryNodeResponseObject); ok {
 		if err := validResponse.VisitDuplicateInventoryNodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LinkInventoryPermitType operation middleware
+func (sh *strictHandler) LinkInventoryPermitType(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request LinkInventoryPermitTypeRequestObject
+
+	request.Id = id
+
+	var body LinkInventoryPermitTypeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LinkInventoryPermitType(ctx, request.(LinkInventoryPermitTypeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LinkInventoryPermitType")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LinkInventoryPermitTypeResponseObject); ok {
+		if err := validResponse.VisitLinkInventoryPermitTypeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

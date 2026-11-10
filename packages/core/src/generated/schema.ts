@@ -3585,6 +3585,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/inventory/nodes/{id}/permit-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a permit type sell this node and everything under it, from the place panel (admin)
+         * @description A type that sold no place starts to sell places and takes its quantity from them. A type with its own mapped area, and the mooring type, are refused (400, field permitTypeId). A link that exists already is not an error.
+         */
+        post: operations["linkInventoryPermitType"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/inventory/nodes/{id}": {
         parameters: {
             query?: never;
@@ -5691,6 +5711,13 @@ export interface components {
             /** @description the input that caused it, when identifiable */
             field?: string;
             rowErrors?: components["schemas"]["InventoryImportRowError"][];
+        };
+        InventoryLinkInput: {
+            /**
+             * Format: uuid
+             * @description the permit type that starts to sell the node
+             */
+            permitTypeId: string;
         };
         /** @description Every field is optional; a missing field stays as it is. parentId moves the node and its subtree. */
         InventoryNodeUpdate: {
@@ -18080,6 +18107,62 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    linkInventoryPermitType: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryLinkInput"];
+            };
+        };
+        responses: {
+            /** @description the tree of the node */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryTree"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

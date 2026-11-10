@@ -60,6 +60,23 @@ inventory; they keep their own model (see "Geospatial / maps").
   `inventory/tree_test.go` (`TestRollUpSharedPlaces`), `pages/AdminInventory.test.tsx` ("the
   quantity of a place"), `inventory/tree.test.ts`, `inventory/admin.test.ts`,
   `inventory/mapLayer.test.ts`.
+- **Sold by: link or create a permit in the place panel (issue #275).** `InventorySoldBy`
+  (`inventory/InventorySoldBy.tsx`, in `InventoryNodePanel`) lists the permits that sell the
+  node (its own links and the links of the groups above it) and has two actions, so the admin
+  does not go to the permit builder. **Link a permit** → `POST
+  /admin/inventory/nodes/{id}/permit-types {permitTypeId}` → `InventoryTree`
+  (`Service.LinkPermitType`): a type with `spatial_mode='none'` starts to sell places
+  (`SetPermitTypeSellsPlaces`: `inventory`/`inventory`/0, so its own quantity goes); an
+  inventory type gets one more link; a type with a mapped area, the mooring type and an
+  unknown type → 400 `field: permitTypeId` with the reason; a link that exists is not an error.
+  Audit and feed: `inventory.node.link` ("… started to sell West beach with the permit Beach
+  storage"). The select leaves out the mooring permit and the permits that sell the node
+  already. **Create a permit** → the existing `POST /admin/permit-types` with the name (it
+  starts as the name of the place), the price for one year, the GL code (`GLCodeSelect`),
+  `active: true`, `billingPeriod: "annual"`, `spatialMode: "inventory"` and
+  `inventoryNodeIds: [node]`. It asks for no quantity. The section is not a `<form>`
+  (convention #19). Tests: `api/inventory_link_e2e_test.go`, `pages/AdminInventory.test.tsx`
+  ("Sold by").
 - **A tree of any depth** (Town Beach → Rack 3 → Bottom row → Slot 7). A node is a **group**
   or a **unit**; only a unit holds a permit, a unit has no children, a root is always a group.
   A permit type links to nodes (`permit_type_inventory`) and **sells every active unit under

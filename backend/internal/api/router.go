@@ -345,6 +345,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/inventory/nodes", si.CreateInventoryNode)
 			r.Post("/admin/inventory/nodes/bulk", si.BulkCreateInventoryUnits)
 			r.Post("/admin/inventory/nodes/{id}/duplicate", si.DuplicateInventoryNode)
+			r.Post("/admin/inventory/nodes/{id}/permit-types", si.LinkInventoryPermitType)
 			r.Patch("/admin/inventory/nodes/{id}", si.UpdateInventoryNode)
 			r.Delete("/admin/inventory/nodes/{id}", si.DeleteInventoryNode)
 			r.Get("/admin/users/{id}", si.GetAdminUser)

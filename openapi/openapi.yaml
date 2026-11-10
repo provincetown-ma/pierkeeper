@@ -3074,6 +3074,19 @@ paths:
         "403": { description: forbidden }
         "404": { description: not found }
         "409": { description: the slug is used by another tree, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/inventory/nodes/{id}/permit-types:
+    post:
+      operationId: linkInventoryPermitType
+      summary: Make a permit type sell this node and everything under it, from the place panel (admin)
+      description: A type that sold no place starts to sell places and takes its quantity from them. A type with its own mapped area, and the mooring type, are refused (400, field permitTypeId). A link that exists already is not an error.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryLinkInput" } } } }
+      responses:
+        "200": { description: the tree of the node, content: { application/json: { schema: { $ref: "#/components/schemas/InventoryTree" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/inventory/nodes/{id}:
     patch:
       operationId: updateInventoryNode
@@ -4808,6 +4821,11 @@ components:
         message: { type: string }
         field: { type: string, description: "the input that caused it, when identifiable" }
         rowErrors: { type: array, items: { $ref: "#/components/schemas/InventoryImportRowError" } }
+    InventoryLinkInput:
+      type: object
+      required: [permitTypeId]
+      properties:
+        permitTypeId: { type: string, format: uuid, description: "the permit type that starts to sell the node" }
     InventoryNodeUpdate:
       type: object
       description: Every field is optional; a missing field stays as it is. parentId moves the node and its subtree.

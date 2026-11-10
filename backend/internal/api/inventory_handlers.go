@@ -365,6 +365,27 @@ func (s *Server) UpdateInventoryNode(ctx context.Context, req UpdateInventoryNod
 	return UpdateInventoryNode200JSONResponse(inventoryNodeToAPI(n)), nil
 }
 
+func (s *Server) LinkInventoryPermitType(ctx context.Context, req LinkInventoryPermitTypeRequestObject) (LinkInventoryPermitTypeResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return LinkInventoryPermitType404Response{}, nil
+	}
+	if req.Body == nil {
+		return LinkInventoryPermitType400JSONResponse(msgNoBody), nil
+	}
+	t, err := s.inventory.LinkPermitType(ctx, tid, inventoryActor(ctx), req.Id, req.Body.PermitTypeId)
+	if errors.Is(err, inventory.ErrNotFound) {
+		return LinkInventoryPermitType404Response{}, nil
+	}
+	if r, ok := inventoryRefusal(err); ok {
+		return LinkInventoryPermitType400JSONResponse(r), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return LinkInventoryPermitType200JSONResponse(inventoryTreeToAPI(t)), nil
+}
+
 func (s *Server) DeleteInventoryNode(ctx context.Context, req DeleteInventoryNodeRequestObject) (DeleteInventoryNodeResponseObject, error) {
 	tid, ok := adminTenant(ctx)
 	if !ok {
