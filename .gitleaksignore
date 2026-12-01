@@ -1,3 +1,6 @@
 4a4bc87db0ff1c9fe2d36cf21ae692f234554519:docs/prod-launch-checklist.md:curl-auth-user:71
 4fb6eec5a6ae57190297a8843a02d07602f36f3c:backend/internal/api/auth_e2e_test.go:generic-api-key:228
 4fb6eec5a6ae57190297a8843a02d07602f36f3c:backend/internal/api/auth_e2e_test.go:generic-api-key:231
+b1466da5b17e491a0a58c658818e8f180bca95eb:backend/internal/api/register_takeover_e2e_test.go:generic-api-key:42
+b1466da5b17e491a0a58c658818e8f180bca95eb:backend/internal/api/register_takeover_e2e_test.go:generic-api-key:52
+b1466da5b17e491a0a58c658818e8f180bca95eb:backend/internal/api/register_takeover_e2e_test.go:generic-api-key:63
