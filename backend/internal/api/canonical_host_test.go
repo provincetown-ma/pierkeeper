@@ -81,6 +81,30 @@ func TestRedirectToPlatformHost(t *testing.T) {
 		}
 	})
 
+	t.Run("a webhook on an old host is not redirected", func(t *testing.T) {
+		for _, path := range []string{"/api/v1/webhooks/stripe", "/api/v1/webhooks/stripe-v2", "/api/v1/webhooks/postmark"} {
+			if rec := serve(h, http.MethodPost, path, "www.harbormaster.boats"); !reached || rec.Code != http.StatusOK {
+				t.Fatalf("%s: reached=%v code=%d", path, reached, rec.Code)
+			}
+		}
+	})
+
+	t.Run("the OIDC issuer answers on an old host", func(t *testing.T) {
+		for _, path := range []string{"/oidc/.well-known/openid-configuration", "/oidc/jwks.json"} {
+			if rec := serve(h, http.MethodGet, path, "www.harbormaster.boats"); !reached || rec.Code != http.StatusOK {
+				t.Fatalf("%s: reached=%v code=%d", path, reached, rec.Code)
+			}
+		}
+	})
+
+	t.Run("the path exemptions are prefixes with a slash", func(t *testing.T) {
+		for _, path := range []string{"/api/v1/webhooks", "/oidc", "/oidcx/jwks.json", "/provincetown/api/v1/webhooks/stripe"} {
+			if rec := serve(h, http.MethodGet, path, "www.harbormaster.boats"); reached || rec.Code != http.StatusMovedPermanently {
+				t.Fatalf("%s: reached=%v code=%d", path, reached, rec.Code)
+			}
+		}
+	})
+
 	t.Run("the health check passes on any host", func(t *testing.T) {
 		if rec := serve(h, http.MethodGet, "/api/v1/health", "healthcheck.railway.app"); !reached || rec.Code != http.StatusOK {
 			t.Fatalf("health: reached=%v code=%d", reached, rec.Code)

@@ -1,7 +1,7 @@
 import { usePageTitle } from "../usePageTitle";
 import { ContextLink } from "./ContextLink";
 
-// The page for an address whose first segment is not a town: harbormaster.boats/nowhere.
+// The page for an address whose first segment is not a town: pierkeeper.com/nowhere.
 // The root is outside this page's router base, so the link is a ContextLink.
 export function NoSuchMunicipality({ slug }: { slug: string }) {
   usePageTitle("No such municipality");

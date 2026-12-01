@@ -58,7 +58,7 @@ describe("Landing", () => {
       name: /Request a demo/,
     })) {
       expect(link.getAttribute("href")).toMatch(
-        /^mailto:inquiry@harbormaster.boats\?subject=/,
+        /^mailto:inquiry@pierkeeper.com\?subject=/,
       );
     }
     for (const link of screen.getAllByRole("link", { name: /Sign in/ }))

@@ -17,6 +17,9 @@ import (
 // Exempt: development hosts (localhost, *.localhost, 127.0.0.1, *.railway.internal).
 // Also exempt: the health check path. Railway calls it with its own Host header.
 // It must get 200.
+// Also exempt: the webhooks (/api/v1/webhooks/...) and the OIDC issuer (/oidc/...).
+// Stripe, Postmark and the Claude Console keep the address of an old host, and they do not
+// follow a redirect. The old host stays attached, so these paths answer on every host.
 //
 // An empty platformHost means no redirects.
 // It is a value, never a branch on the name of the environment.
@@ -32,7 +35,7 @@ func redirectToPlatformHost(platformHost string) func(http.Handler) http.Handler
 			h := hostOnly(r.Host)
 			// Railway's health check path is set in its dashboard, not in this repository;
 			// keep them equal.
-			if h == canonical || isExemptHost(h) || r.URL.Path == "/api/v1/health" {
+			if h == canonical || isExemptHost(h) || isExemptPath(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -50,6 +53,12 @@ func redirectToPlatformHost(platformHost string) func(http.Handler) http.Handler
 			http.Redirect(w, r, target.String(), code) // #nosec G710 -- the host is the configured PLATFORM_HOST, not the request
 		})
 	}
+}
+
+// isExemptPath: the health check (an exact path), and the paths that a machine calls at the
+// address of an old host: the webhooks and the documents of the OIDC issuer.
+func isExemptPath(p string) bool {
+	return p == "/api/v1/health" || strings.HasPrefix(p, "/api/v1/webhooks/") || strings.HasPrefix(p, "/oidc/")
 }
 
 // isExemptHost: a development host, or Railway's private network (an operator's call from

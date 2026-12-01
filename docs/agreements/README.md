@@ -86,7 +86,7 @@ When they are approved, remove this section. If one is rejected, remove it from 
 
 ## How the app uses this text
 
-Issue #149 makes this agreement the first Agreement of a new municipality. A town official applies to claim their municipality on harbormaster.boats. PierKeeper staff review the application, set the price and approve it. Then the town signs this agreement in the app. The rules:
+Issue #149 makes this agreement the first Agreement of a new municipality. A town official applies to claim their municipality on pierkeeper.com. PierKeeper staff review the application, set the price and approve it. Then the town signs this agreement in the app. The rules:
 
 - The Agreement has two parties: Menantic Aviation LLC, doing business as PierKeeper, and the municipality. Each party has its signers.
 - The app keeps the full text that each party signed, the commit of this file, and the commit of the state file that it came from.

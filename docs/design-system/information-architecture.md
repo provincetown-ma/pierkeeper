@@ -21,11 +21,11 @@ menus in `web/src/nav/navLinks.ts`.
 
 ## 2. Paths and areas
 
-- **One host, towns by path.** All municipalities share one host (`harbormaster.boats`).
+- **One host, towns by path.** All municipalities share one host (`pierkeeper.com`).
   The root is the marketing page (signed out) or the map of the towns (signed in), sign-in,
   the list of municipalities (`/towns`) and the platform console. The root never redirects:
   the landing by role applies only at sign-in.
-  Each municipality is a path under it (`harbormaster.boats/provincetown`). The first path
+  Each municipality is a path under it (`pierkeeper.com/provincetown`). The first path
   segment alone decides the municipality.
 - **Links between the root and a town.** The chooser shows a plain link to each town
   (`/<slug>`). The platform console shows each town's **Address** line,

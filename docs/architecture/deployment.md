@@ -91,14 +91,14 @@ slice adds its checklist entries there in the same change (convention #12 applie
   ("PR review environments" below, "Staging gets the demo municipalities too"). Prod identities/credentials don't exist there, so no real user can log into
   staging with their production password (fresh accounts only).
 - **Hosts (one host, towns by path, since 2026-11-05):** `PLATFORM_HOST` =
-  **`staging.harbormaster.boats`**, and each town is a path under it, e.g.
-  **`staging.harbormaster.boats/provincetown`**. Production has the same shape:
-  `harbormaster.boats/provincetown`. Each environment has ONE custom domain on its web
+  **`staging.pierkeeper.com`**, and each town is a path under it, e.g.
+  **`staging.pierkeeper.com/provincetown`**. Production has the same shape:
+  `pierkeeper.com/provincetown`. Each environment has ONE custom domain on its web
   service and no wildcard domain. Adding a municipality needs no DNS work and no Railway
   change: create it in the platform console and it serves at `/<slug>`.
   **Keep the slug identical to production and change only the host**, so every
-  per-environment difference is one substitution (`harbormaster.boats` ↔
-  `staging.harbormaster.boats`).
+  per-environment difference is one substitution (`pierkeeper.com` ↔
+  `staging.pierkeeper.com`).
   **There is NO staging-specific code, and none is needed** — the only environment branch
   in the whole codebase is `Config.IsProduction()`, which picks the URL scheme and the
   session-cookie `Secure` flag. Tenancy resolves a town from the first path segment of the
@@ -128,7 +128,7 @@ slice adds its checklist entries there in the same change (convention #12 applie
   **own Postmark server** ("HBDB Staging", id 21043734) with its own `POSTMARK_API_TOKEN`,
   its **own webhook** (id **25900945** → `https://staging.harbormaster.boats/api/v1/webhooks/postmark`, `MessageStream:"outbound"`, all five triggers, basic auth `postmark` /
   `POSTMARK_WEBHOOK_SECRET`; open + link tracking enabled on the server), and the sender
-  **`no-reply@staging.harbormaster.boats`** in `EMAIL_FROM` — never production's server,
+  **`no-reply@staging.pierkeeper.com`** in `EMAIL_FROM` — never production's server,
   token or sender, because sender signatures are per Postmark ACCOUNT, so a staging bounce
   would otherwise land on the reputation production's municipal mail depends on.
   **Order matters when setting this up:** the webhook endpoint answers **503 while
@@ -249,26 +249,43 @@ slice adds its checklist entries there in the same change (convention #12 applie
   upload and the worker draining it. See "Async raster ingest" under Geospatial. (Verified against
   the live bucket via a Put/Get/Delete round-trip with `railway run`.)
 - **One host and the redirect (since 2026-11-05):** **`PLATFORM_HOST` is the one host,
-  `harbormaster.boats`** in production. The root is the platform (sign-in, the chooser, the
+  `pierkeeper.com`** in production. The root is the platform (sign-in, the chooser, the
   console, the marketing page). Each town is `/<slug>` under it. The Postmark webhook and
   `EMAIL_FROM` use the same domain. `PLATFORM_HOST` has three uses:
   - **The redirect.** `redirectToPlatformHost` (`api/canonical_host.go`) runs FIRST in the
     chain, ahead of CORS and tenancy. Every other host redirects to `PLATFORM_HOST` with the
     same path and query: **301 for GET/HEAD, 308 for other methods**. The server logs each
     non-GET redirect, because a webhook on an old host does not follow redirects. Exempt:
-    the development hosts (`localhost`, `*.localhost`, `127.0.0.1`, `*.railway.internal`) and
-    `/api/v1/health`, which Railway calls with its own Host. The old town subdomains and
-    `www.harbormaster.boats` redirect while their DNS records still point at the service.
+    the development hosts (`localhost`, `*.localhost`, `127.0.0.1`, `*.railway.internal`),
+    `/api/v1/health`, which Railway calls with its own Host, `/api/v1/webhooks/*` and
+    `/oidc/*` (see "The move to pierkeeper.com" below). The old hosts (`harbormaster.boats`,
+    `www.harbormaster.boats`, the old town subdomains) redirect while their DNS records still
+    point at the service.
+- **The move to pierkeeper.com (December 1, 2026):** `PLATFORM_HOST` is `pierkeeper.com` in
+  production and `staging.pierkeeper.com` on staging. `EMAIL_FROM` is `no-reply@` at the same
+  host. The old hosts stay attached in Railway, so an old link redirects and does not break.
+  Two things stay on the old host, and no dashboard changed:
+  - **The webhooks.** Stripe and Postmark still call
+    `https://harbormaster.boats/api/v1/webhooks/...` (staging:
+    `https://staging.harbormaster.boats/...`). These callers do not follow a redirect, so the
+    redirect exempts `/api/v1/webhooks/*` on every host.
+  - **The OIDC issuer.** `WORKLOAD_ISSUER_URL` holds the issuer URL that the Claude Console
+    knows (`https://harbormaster.boats/oidc`, staging `https://staging.harbormaster.boats/oidc`).
+    The redirect exempts `/oidc/*`, so the discovery document and the key list answer there.
+    When the variable is empty, the issuer URL is `https://<PLATFORM_HOST>/oidc`. A PR review
+    environment ignores the variable.
+  - **Do not remove** the custom domains `harbormaster.boats` and `staging.harbormaster.boats`
+    from Railway, or their DNS records, while a webhook or the issuer uses them.
   - **The link base.** Emailed links, Stripe return URLs and invites use
     `tenancy.BaseURL(PLATFORM_HOST, slug)`, never the request's Host.
   - **The test sign-in.** Only the root of `PLATFORM_HOST` lists platform admins.
-  Gloucester (`harbormaster.boats/gloucester`) is reserved but **not yet set up** in prod.
+  Gloucester (`pierkeeper.com/gloucester`) is reserved but **not yet set up** in prod.
 - **Verifying a deploy (live URLs):** check the **custom domain**, never the Railway-generated
   host. On staging and production, the Railway-generated `*.up.railway.app` host redirects to
   the custom domain on every path except `/api/v1/health`. Do not test on it. Use:
-  `curl https://harbormaster.boats/api/v1/health` → 200; tenant-scoped endpoints (e.g.
+  `curl https://pierkeeper.com/api/v1/health` → 200; tenant-scoped endpoints (e.g.
   `apply/permit-types/by-slug/…`) return 200/401 under a **town**
-  (`https://harbormaster.boats/provincetown/api/v1/...`) and 404 at the root (no tenant). Pushing `master` deploys
+  (`https://pierkeeper.com/provincetown/api/v1/...`) and 404 at the root (no tenant). Pushing `master` deploys
   cleanly with no manual step. The **`use-railway`** agent skill (installed) can query real
   deploy status/logs/domains directly (needs `railway login`).
 - **First super-admin + first municipality are created via SQL** (no tenant-CRUD console

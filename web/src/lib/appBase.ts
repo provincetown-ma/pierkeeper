@@ -1,7 +1,7 @@
 import { currentBasePath } from "../tenant/context";
 
 // The ONE place that knows where this town's app and API live (appBase.test.ts guards it):
-//   appBase()      "https://harbormaster.boats/provincetown" (the origin alone at the root)
+//   appBase()      "https://pierkeeper.com/provincetown" (the origin alone at the root)
 //   apiPath(p)     "/provincetown/api/v1" + p, a relative API path for an href, an <img src>
 //                  or a fetch helper that resolves against the document
 //   apiUrl(p)      the absolute form of apiPath(p), for a MapLibre tile template

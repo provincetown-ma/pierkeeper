@@ -24,7 +24,7 @@ function whenIdle(fn: () => void): () => void {
 }
 
 const DEMO_MAILTO =
-  "mailto:inquiry@harbormaster.boats?subject=PierKeeper%20demo&body=Municipality%3A%0AHarbor%3A%0AWhat%20would%20you%20like%20to%20improve%3F%0A";
+  "mailto:inquiry@pierkeeper.com?subject=PierKeeper%20demo&body=Municipality%3A%0AHarbor%3A%0AWhat%20would%20you%20like%20to%20improve%3F%0A";
 const VIEWS = ["Harbor map", "Applications", "Payments"] as const;
 type View = (typeof VIEWS)[number];
 

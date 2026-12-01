@@ -40,9 +40,9 @@ jobs:
           echo "Deployment environment: $DEPLOY_ENV"
           case "$DEPLOY_ENV" in
             *production)
-              tenant=https://harbormaster.boats/provincetown; apex=https://harbormaster.boats; signed_in=false ;;
+              tenant=https://pierkeeper.com/provincetown; apex=https://pierkeeper.com; signed_in=false ;;
             *staging)
-              tenant=https://staging.harbormaster.boats/provincetown; apex=https://staging.harbormaster.boats; signed_in=true ;;
+              tenant=https://staging.pierkeeper.com/provincetown; apex=https://staging.pierkeeper.com; signed_in=true ;;
             *)
               # A PR review environment serves the provincetown copy under its generated host.
               case "$DEPLOY_URL" in http*) ;; "") ;; *) DEPLOY_URL="https://$DEPLOY_URL" ;; esac

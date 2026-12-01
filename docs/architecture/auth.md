@@ -170,7 +170,7 @@ Key mechanics (`backend/internal/auth`):
   links are a base URL plus a page path (`LinkBuilder(base, path, token)`). The base is the link
   base, built from `PLATFORM_HOST` (`tenancy.BaseURL`), never from the request's Host; application
   mail brands by tenant (`brandForTenant` via `GetTenantByID`). `EMAIL_FROM` must be on the
-  Postmark-verified domain (prod: `no-reply@harbormaster.boats`). **`Mailer.Send` returns the
+  Postmark-verified domain (prod: `no-reply@pierkeeper.com`). **`Mailer.Send` returns the
   provider `MessageID`** (the open/click correlation key; `""` for `LogMailer`), and `auth.Email`
   carries a **`Track`** flag enabling provider open + link-click tracking per message — set ONLY for
   applicant-facing application emails (see "Email delivery tracking"), NEVER for single-use-token
@@ -314,8 +314,10 @@ no workload identity token to a running service, so **the server is its own OIDC
   database or a file. Only the PUBLIC key goes into **`oidc_signing_keys`** (migration 0094;
   a platform table, no RLS: `kid`, `public_jwk`, `expires_at`). A leaked Railway variable or
   a copy of the database therefore gives no way to call Claude.
-- **The issuer URL is `https://<PLATFORM_HOST>/oidc`** (production
-  `https://harbormaster.boats/oidc`, staging `https://staging.harbormaster.boats/oidc`). The
+- **The issuer URL is `WORKLOAD_ISSUER_URL`, or `https://<PLATFORM_HOST>/oidc` when that
+  variable is empty.** Production sets `https://harbormaster.boats/oidc` and staging sets
+  `https://staging.harbormaster.boats/oidc`: the old host, which the Console knows. The
+  redirect to the platform host exempts `/oidc/*`. The
   router serves `GET /oidc/.well-known/openid-configuration` and `GET /oidc/jwks.json` (every
   live public key, from all running servers) at the top level, before the SPA
   (`api/oidc_handlers.go`). The issuer always runs (so the Console can read it before the IDs are set); only a failed start leaves both routes at 404.

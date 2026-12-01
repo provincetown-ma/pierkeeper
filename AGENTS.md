@@ -6,15 +6,16 @@ same text. Edit this file, never `CLAUDE.md`.
 
 Multi-tenant SaaS platform for municipal harbor management. The first module is
 **moorings**; tenancy, users, billing, and admin are reusable platform
-infrastructure. All municipalities share one host, `harbormaster.boats`. Each tenant is a
-municipality served under a path of that host, such as `harbormaster.boats/provincetown`.
+infrastructure. All municipalities share one host, `pierkeeper.com`. Each tenant is a
+municipality served under a path of that host, such as `pierkeeper.com/provincetown`.
 The root of the host is the platform: sign-in, the municipality chooser and the console.
 
 The name of the product is **PierKeeper** (since December 1, 2026). Menantic Aviation LLC
-owns the software. "The harbormaster" is the staff role, and that word stays. The host is
-still `harbormaster.boats` until the move to `pierkeeper.com`. The identifiers in the code
-keep the old name: the repository, the Go module, `@harbor/core`, `harbor_app`, the Railway
-project "Harbor Master".
+owns the software. "The harbormaster" is the staff role, and that word stays. The old host
+`harbormaster.boats` redirects to `pierkeeper.com`, and the webhooks and the OIDC issuer stay
+on it (`docs/architecture/deployment.md`, "The move to pierkeeper.com"). The identifiers in
+the code keep the old name: the repository, the Go module, `@harbor/core`, `harbor_app`, the
+Railway project "Harbor Master".
 
 This file holds the rules for every change. The detail is in `docs/`: "Where everything
 else is", at the end of this file, lists each file. Keep this file short: some tools read
@@ -61,7 +62,7 @@ Write short, direct sentences, as specified in "How to write" below.
 
 ## Working environment
 
-Use the internet-accessible staging instance at https://staging.harbormaster.boats for testing and review.
+Use the internet-accessible staging instance at https://staging.pierkeeper.com for testing and review.
 Do not start or use a local development environment unless the user explicitly asks.
 Source files may be edited in this checkout. Validate application behavior on the staging deployment.
 This is the user's standing project preference, saved October 24, 2026.
@@ -81,8 +82,8 @@ Keep changes local unless the user requests a commit, push, pull request, or dep
 
 This Mac's optional `dev.local/HANDOFF.md` records the current local work. Verify that snapshot against Git and the running services.
 
-The product is **live in production** at `harbormaster.boats`, with a staging
-environment at `staging.harbormaster.boats` (`docs/architecture/deployment.md`).
+The product is **live in production** at `pierkeeper.com`, with a staging
+environment at `staging.pierkeeper.com` (`docs/architecture/deployment.md`).
 
 - **Delivered:** each built area has its own file under `docs/architecture/`. The index
   at the end of this file lists them.

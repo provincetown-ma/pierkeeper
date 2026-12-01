@@ -52,7 +52,7 @@ type Service struct {
 	store   *db.Store
 	blob    storage.Store
 	mailer  auth.Mailer
-	baseURL string // the console, for example https://harbormaster.boats
+	baseURL string // the console, for example https://pierkeeper.com
 	now     func() time.Time
 }
 

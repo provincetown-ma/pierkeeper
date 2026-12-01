@@ -14,6 +14,6 @@ import (
 func hostFrom(ctx context.Context) string { return tenancy.HostFromContext(ctx) }
 
 // baseFrom returns the base URL for links that leave the app (emails, Stripe return URLs).
-// It is "https://harbormaster.boats/provincetown" in a town and "https://harbormaster.boats" at the root.
+// It is "https://pierkeeper.com/provincetown" in a town and "https://pierkeeper.com" at the root.
 // It comes from the configured platform host, never from the request's Host header.
 func baseFrom(ctx context.Context) string { return tenancy.LinkBaseFromContext(ctx) }

@@ -51,7 +51,7 @@ const (
 )
 
 // LinkBuilder builds an absolute URL for an email link from a BASE URL, e.g.
-// https://harbormaster.boats/provincetown/set-password?token=RAW
+// https://pierkeeper.com/provincetown/set-password?token=RAW
 type LinkBuilder func(base, path, rawToken string) string
 
 // Service holds the unified-identity auth flows: one global credential (identities), claimed

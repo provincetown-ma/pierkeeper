@@ -13,22 +13,22 @@ const sampleIndex = `<title>PierKeeper — municipal harbor and mooring manageme
 	`<meta name="description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
 	`<meta property="og:title" content="PierKeeper — municipal harbor and mooring management" />` +
 	`<meta property="og:description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
-	`<meta property="og:url" content="https://www.harbormaster.boats/" />` +
-	`<meta property="og:image" content="https://www.harbormaster.boats/og-image.png" />` +
-	`<meta name="twitter:image" content="https://www.harbormaster.boats/og-image.png">` +
+	`<meta property="og:url" content="https://pierkeeper.com/" />` +
+	`<meta property="og:image" content="https://pierkeeper.com/og-image.png" />` +
+	`<meta name="twitter:image" content="https://pierkeeper.com/og-image.png">` +
 	`<meta name="twitter:title" content="PierKeeper — municipal harbor and mooring management" />` +
 	`<meta name="twitter:description" content="Find, apply for, and manage moorings and permits for your municipality." />`
 
 func TestRenderHeadApex(t *testing.T) {
-	out := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/", nil, ""))
+	out := string(renderHead([]byte(sampleIndex), "https://pierkeeper.com", "/", nil, ""))
 	// no tenant: title/description stay default
 	if !strings.Contains(out, "PierKeeper — municipal harbor and mooring management") {
 		t.Fatalf("apex title missing: %s", out)
 	}
-	if !strings.Contains(out, `property="og:url" content="https://www.harbormaster.boats/"`) {
+	if !strings.Contains(out, `property="og:url" content="https://pierkeeper.com/"`) {
 		t.Fatalf("apex og:url changed: %s", out)
 	}
-	if !strings.Contains(out, `content="https://www.harbormaster.boats/og-image.png"`) {
+	if !strings.Contains(out, `content="https://pierkeeper.com/og-image.png"`) {
 		t.Fatalf("apex og:image changed: %s", out)
 	}
 }
@@ -50,7 +50,7 @@ func TestRenderHeadTenant(t *testing.T) {
 	if n := strings.Count(out, "/provincetown/og-image.png"); n != 2 {
 		t.Fatalf("og:image and twitter:image under the town base: got %d: %s", n, out)
 	}
-	if strings.Contains(out, "www.harbormaster.boats") {
+	if strings.Contains(out, "pierkeeper.com") {
 		t.Fatalf("default base host should have been replaced: %s", out)
 	}
 }
@@ -100,7 +100,7 @@ func TestRenderHeadUnknownAndApexPath(t *testing.T) {
 		t.Fatalf("unknown path should fall back to host default: %s", out)
 	}
 	// per-path on the APEX (no tenant) → "· PierKeeper".
-	apex := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/account/vessels", nil, ""))
+	apex := string(renderHead([]byte(sampleIndex), "https://pierkeeper.com", "/account/vessels", nil, ""))
 	if !strings.Contains(apex, "My vessels · PierKeeper") {
 		t.Fatalf("apex per-path title: %s", apex)
 	}

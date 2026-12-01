@@ -89,7 +89,7 @@ adding an endpoint that validates, return `ErrorResponse`, not a bare status.
 *(Not yet built: shipping logs to a searchable sink (today the logs live only in Railway's
 deploy logs); and an **EXTERNAL uptime monitor**. The in-process monitor cannot report its own
 crash, a deploy that never starts, or a Railway edge outage. Set up UptimeRobot or Better Stack
-(free tier) on `https://harbormaster.boats/api/v1/health` every 5 minutes, alerting on any
-non-200, and the same for `https://staging.harbormaster.boats/api/v1/health`. Third-party
+(free tier) on `https://pierkeeper.com/api/v1/health` every 5 minutes, alerting on any
+non-200, and the same for `https://staging.pierkeeper.com/api/v1/health`. Third-party
 console noise — e.g. Chrome Privacy-Sandbox `Permissions-Policy` warnings from Stripe's
 iframes — is NOT ours and needs no action.)*

@@ -15,7 +15,7 @@ Read this file before you change any UI. It says how PierKeeper looks, reads and
 - **The live previews** run in the published design system artifact: https://claude.ai/artifact/HE3JmkK3ETxKqyQEja5N3D (private: the owner shares it). The preview files expect the artifact's runtime, which supplies the token CSS and React. They do not open on their own in a browser.
 - **The app uses Tailwind classes, not these tokens.** Use the token names in this folder to choose and discuss values. In code, use the Tailwind class or the shared control that carries the value.
 
-PierKeeper is municipal software for moorings, permits and payments. Each municipality is a tenant under its own path of one host (`harbormaster.boats/provincetown`), with its own name and brand color. The interface is quiet and plain: slate neutrals, white cards on a `slate-50` ground, one brand color, and small pastel status badges. It must read clearly for municipal staff and residents, not only for engineers.
+PierKeeper is municipal software for moorings, permits and payments. Each municipality is a tenant under its own path of one host (`pierkeeper.com/provincetown`), with its own name and brand color. The interface is quiet and plain: slate neutrals, white cards on a `slate-50` ground, one brand color, and small pastel status badges. It must read clearly for municipal staff and residents, not only for engineers.
 
 ## Content fundamentals
 

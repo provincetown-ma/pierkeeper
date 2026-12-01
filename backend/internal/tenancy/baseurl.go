@@ -71,7 +71,7 @@ func linkBaseFor(platformHost, requestBase string, t *Tenant) string {
 }
 
 // BaseFromContext returns the request base, built from the request's own Host.
-// It is "https://harbormaster.boats/provincetown" in a town and "https://harbormaster.boats" at
+// It is "https://pierkeeper.com/provincetown" in a town and "https://pierkeeper.com" at
 // the root. It is empty when Middleware did not run. Only the page head (og:url, og:image) uses
 // it. A link that carries a token uses LinkBaseFromContext.
 func BaseFromContext(ctx context.Context) string {

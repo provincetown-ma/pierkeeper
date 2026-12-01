@@ -11,10 +11,14 @@ type Config struct {
 	Port           string
 	AppDatabaseURL string
 	PlatformHost   string
-	AllowedOrigins []string
-	Environment    string // "development" | "production"
-	PostmarkToken  string
-	EmailFrom      string
+	// WorkloadIssuerURL is the URL of the server's OIDC issuer when it differs from
+	// "https://<PlatformHost>/oidc". The Claude Console knows the issuer by its URL, so a
+	// deployment whose platform host moved keeps the old URL here. EMPTY means the default.
+	WorkloadIssuerURL string
+	AllowedOrigins    []string
+	Environment       string // "development" | "production"
+	PostmarkToken     string
+	EmailFrom         string
 	// EmailCaptureEndpoint is an opt-in, development-only Postmark-compatible loopback URL.
 	EmailCaptureEndpoint string
 	// RailwayDeployment prevents local mail capture in staging, production, or preview deployments.
@@ -91,6 +95,7 @@ func Load() Config {
 		Port:                  env("PORT", "8080"),
 		AppDatabaseURL:        env("APP_DATABASE_URL", ""),
 		PlatformHost:          env("PLATFORM_HOST", "harbor.app"),
+		WorkloadIssuerURL:     env("WORKLOAD_ISSUER_URL", ""),
 		AllowedOrigins:        splitCSV(env("ALLOWED_ORIGINS", "")),
 		Environment:           env("ENVIRONMENT", "development"),
 		PostmarkToken:         env("POSTMARK_API_TOKEN", ""),
@@ -211,4 +216,13 @@ type ClaudeFederation struct {
 	OrganizationID   string // the organization UUID
 	ServiceAccountID string // svac_...
 	WorkspaceID      string // wrkspc_... (optional when the rule names one workspace)
+}
+
+// IssuerURL is the URL of the server's OIDC issuer: WorkloadIssuerURL without a slash at the
+// end, or "https://<PlatformHost>/oidc" when it is empty.
+func (c Config) IssuerURL() string {
+	if u := strings.TrimRight(strings.TrimSpace(c.WorkloadIssuerURL), "/"); u != "" {
+		return u
+	}
+	return "https://" + c.PlatformHost + "/oidc"
 }

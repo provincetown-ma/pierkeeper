@@ -92,7 +92,7 @@ export default function Login() {
         <Link to="/reset" className="hover:underline">Forgot / set password</Link>
       </div>
       <p className="mt-3 text-center text-xs text-slate-400">
-        Need help? <a href="mailto:support@harbormaster.boats" className="hover:underline">support@harbormaster.boats</a>
+        Need help? <a href="mailto:support@pierkeeper.com" className="hover:underline">support@pierkeeper.com</a>
       </p>
     </AuthShell>
   );

@@ -101,3 +101,22 @@ func TestClaudeAPIKeyConfigured(t *testing.T) {
 		t.Fatal("an auth token counts")
 	}
 }
+
+// The issuer URL is the platform host's by default. WORKLOAD_ISSUER_URL replaces it, so a
+// deployment whose platform host moved keeps the URL that the Claude Console knows.
+func TestIssuerURL(t *testing.T) {
+	t.Setenv("PLATFORM_HOST", "pierkeeper.com")
+	t.Setenv("WORKLOAD_ISSUER_URL", "")
+	if got := Load().IssuerURL(); got != "https://pierkeeper.com/oidc" {
+		t.Fatalf("default issuer URL: %q", got)
+	}
+	t.Setenv("WORKLOAD_ISSUER_URL", " https://harbormaster.boats/oidc/ ")
+	if got := Load().IssuerURL(); got != "https://harbormaster.boats/oidc" {
+		t.Fatalf("configured issuer URL: %q", got)
+	}
+	c := Load()
+	c.WorkloadIssuerURL = "" // what a PR review environment does
+	if got := c.IssuerURL(); got != "https://pierkeeper.com/oidc" {
+		t.Fatalf("a cleared issuer URL goes back to the platform host: %q", got)
+	}
+}

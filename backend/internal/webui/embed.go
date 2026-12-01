@@ -23,7 +23,7 @@ var assets embed.FS
 const (
 	defaultTitle = "PierKeeper — municipal harbor and mooring management"
 	defaultDesc  = "Find, apply for, and manage moorings and permits for your municipality."
-	defaultBase  = "https://www.harbormaster.boats"
+	defaultBase  = "https://pierkeeper.com"
 )
 
 // Handler serves embedded static assets, falling back to index.html for client-side

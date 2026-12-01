@@ -5,8 +5,8 @@ municipality, served on its own domain with fully isolated data and branding. Th
 first module is moorings; tenancy, users, billing, and admin are reusable platform
 infrastructure.
 
-PierKeeper is **live in production** at `harbormaster.boats`. A staging
-environment runs at `staging.harbormaster.boats`.
+PierKeeper is **live in production** at `pierkeeper.com`. A staging
+environment runs at `staging.pierkeeper.com`.
 
 It covers auth and identity, the harbor map and its survey layers, applications and
 permits, inventory and vessels. It also covers invoices, Stripe payments, counter
@@ -221,7 +221,7 @@ After each deploy, smoke tests open the live site in a real browser:
 
 ```bash
 pnpm --filter @harbor/e2e exec playwright install chromium   # once
-SMOKE_TENANT_URL=https://staging.harbormaster.boats/provincetown SMOKE_APEX_URL=https://staging.harbormaster.boats pnpm --filter @harbor/e2e smoke
+SMOKE_TENANT_URL=https://staging.pierkeeper.com/provincetown SMOKE_APEX_URL=https://staging.pierkeeper.com pnpm --filter @harbor/e2e smoke
 ```
 
 `docs/process/git-and-release.md` ("Automated checks on every change") lists every check.

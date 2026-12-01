@@ -52,6 +52,7 @@ func main() {
 		}
 		cfg.PlatformHost = host
 		cfg.TestLogin.PlatformHost = host
+		cfg.WorkloadIssuerURL = "" // staging's issuer URL is not this server's
 		cfg.StorageDeleteDisabled = true
 		cfg.EnvironmentBanner = previewdb.Banner(env)
 	}
@@ -182,7 +183,7 @@ func main() {
 	// Console registers them; insurance.ChooseReader uses it once the rule's IDs are set.
 	var identityToken option.IdentityTokenFunc
 	warmDelay := time.Duration(0)
-	issuer := workloadid.New(workloadid.NewDBKeyStore(store.Queries()), "https://"+cfg.PlatformHost+"/oidc")
+	issuer := workloadid.New(workloadid.NewDBKeyStore(store.Queries()), cfg.IssuerURL())
 	if err := issuer.Start(context.Background()); err != nil {
 		slog.Error("workloadid: the OIDC issuer did not start", "err", err)
 	} else {

@@ -28,7 +28,7 @@ The prompt can name the column: "Verify the issues in in review". Then verify ea
 2. List the checks. For a feature, make one check for each thing that the issue says the
    feature does. For a bug report, the check is its steps: the correct result must occur.
 3. Open each page that the issue names on staging, for example
-   `https://staging.harbormaster.boats/provincetown/admin/vessels/<id>`.
+   `https://staging.pierkeeper.com/provincetown/admin/vessels/<id>`.
 4. Do each check. When a page changed, check it at 1440 px and at 390 px.
 5. Take a screenshot of each page at each width.
 6. Read the browser console. Record each error.

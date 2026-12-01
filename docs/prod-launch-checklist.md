@@ -183,7 +183,7 @@ Human validation (Arel), on staging:
 
 ## C. Prod verification — immediately AFTER the next prod push
 
-- [ ] `curl https://harbormaster.boats/api/v1/health` → 200; tenant host loads.
+- [ ] `curl https://pierkeeper.com/api/v1/health` → 200; tenant host loads.
 - [ ] **Live Stripe v1 webhook config**: the endpoint at
       `https://harbormaster.boats/api/v1/webhooks/stripe` must listen to
       **events on Connected accounts** with
@@ -508,12 +508,12 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       `setTimeout(() => { throw new Error("alert test") })`. The deploy log shows one
       `client-error req=… page=… message=alert test` line.
 - [ ] Staging: post 20 reports in 10 minutes (a page load sends at most 10, so use curl):
-      `for i in $(seq 1 20); do curl -s -X POST https://staging.harbormaster.boats/api/v1/client-errors -H 'Content-Type: application/json' -d "{\"message\":\"alert test $i\",\"page\":\"/\"}"; done`.
+      `for i in $(seq 1 20); do curl -s -X POST https://staging.pierkeeper.com/api/v1/client-errors -H 'Content-Type: application/json' -d "{\"message\":\"alert test $i\",\"page\":\"/\"}"; done`.
       ONE email "PierKeeper staging: 20 browser errors in 10 minutes" arrives; more
       reports in the hour send no second email.
 - [ ] Set up an EXTERNAL uptime monitor (UptimeRobot or Better Stack, free tier) on
-      `https://harbormaster.boats/api/v1/health` and
-      `https://staging.harbormaster.boats/api/v1/health`, every 5 minutes, alert on any
+      `https://pierkeeper.com/api/v1/health` and
+      `https://staging.pierkeeper.com/api/v1/health`, every 5 minutes, alert on any
       non-200. The in-process monitor cannot report its own crash.
 
 ## E8. Automated checks, review environments and smoke tests (one-time setup)
@@ -529,7 +529,7 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
 - [ ] Open a test PR into staging. Its environment deploys, the deploy log says
       "preview seed: copy done", and the PR's generated host shows the Provincetown map.
 - [ ] Make the staging-only smoke account: create an account on
-      `https://staging.harbormaster.boats/provincetown` with a non-personal address on
+      `https://staging.pierkeeper.com/provincetown` with a non-personal address on
       `EMAIL_ALLOWLIST`. Add the repository secrets `SMOKE_EMAIL` and `SMOKE_PASSWORD`. Do
       NOT create this account on production.
 - [ ] AI review sign-in: create a workload identity federation rule for this repository in

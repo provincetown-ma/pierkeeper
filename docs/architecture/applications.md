@@ -639,7 +639,7 @@ boater/HM availability reads. Schema landed across migrations 0026/0028; the leg
   holder's permit page — `transition` captures the minted `grantedPermitID` and threads it +
   the request `base` into `sendStatus`, which builds `<base>/permits/<id>` via the
   `permitLink(base, permitID)` helper (sibling of `resetLink`; the permit show page resolves the
-  UUID). The base is the town's base URL, for example `https://harbormaster.boats/provincetown`.
+  UUID). The base is the town's base URL, for example `https://pierkeeper.com/provincetown`.
   A handler passes the request base (`baseFrom(ctx)`). Code with no request (a webhook, a worker)
   uses `tenantBase(ctx, tenantID)`, which builds from `tenancy.BaseURL`. `base` is threaded through the
   transition methods (`Approve`/`Reject`/`StartReview`/`Accept`/`Decline`/`Assign`/`AcceptOffer`,
