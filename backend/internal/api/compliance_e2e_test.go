@@ -39,6 +39,9 @@ func TestComplianceE2E(t *testing.T) {
 			t.Fatalf("municipal admin %s: %d, want 403", path, r.StatusCode)
 		}
 	}
+	if r := boss.put("/api/v1/admin/compliance/emails", obj("enabled", true)); r.StatusCode != 403 {
+		t.Fatalf("municipal admin turns the compliance emails on: %d, want 403", r.StatusCode)
+	}
 
 	// Dates relative to today in Massachusetts, so the test does not age.
 	ny, _ := time.LoadLocation("America/New_York")
@@ -84,6 +87,26 @@ func TestComplianceE2E(t *testing.T) {
 	}
 	if r := ops.put("/api/v1/admin/platform/people/"+opsID+"/status", obj("status", "deactivated")); r.StatusCode != 409 {
 		t.Fatalf("own account: %d", r.StatusCode)
+	}
+
+	// The compliance emails are off at first. A super user turns them on and off. A municipal
+	// admin cannot.
+	var emails struct{ EmailsEnabled bool }
+	decode(t, ops.get("/api/v1/admin/compliance/program"), &emails)
+	if emails.EmailsEnabled {
+		t.Fatal("the compliance emails are on before a super user turns them on")
+	}
+	decode(t, ops.put("/api/v1/admin/compliance/emails", obj("enabled", true)), &emails)
+	if !emails.EmailsEnabled {
+		t.Fatal("turn the compliance emails on: still off")
+	}
+	decode(t, ops.put("/api/v1/admin/compliance/emails", obj("enabled", false)), &emails)
+	if emails.EmailsEnabled {
+		t.Fatal("turn the compliance emails off: still on")
+	}
+	decode(t, ops.get("/api/v1/admin/compliance/program"), &emails)
+	if emails.EmailsEnabled {
+		t.Fatal("the program reads the compliance emails as on after they were turned off")
 	}
 
 	// The program saves and reads back (AC 5); the backup cannot lose the role (AC 4).
@@ -564,7 +587,11 @@ func TestComplianceMonitoringE2E(t *testing.T) {
 		t.Fatalf("program: %+v", prog)
 	}
 
-	// Bulk document access today: one finding, an email, and the review.
+	// Bulk document access today: one finding, an email, and the review. The email needs the
+	// switch of the compliance emails, which is off at first.
+	if r := ops.put("/api/v1/admin/compliance/emails", obj("enabled", true)); r.StatusCode != 200 {
+		t.Fatalf("turn the compliance emails on: %d", r.StatusCode)
+	}
 	for i := 0; i <= 25; i++ {
 		if _, err := e.superPool.Exec(ctx, `INSERT INTO activity_feed (tenant_id, kind, category, prominence, actor_kind, actor_name, summary)
 			VALUES ($1, 'document.downloaded', 'vessels', 'major', 'staff', 'Boss Admin', 'synthetic')`, e.tenantID); err != nil {

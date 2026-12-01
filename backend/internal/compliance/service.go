@@ -445,6 +445,34 @@ func (s *Service) UpdateProgram(ctx context.Context, actor Actor, in ProgramInpu
 	return s.Program(ctx)
 }
 
+// SetEmails turns the compliance emails on or off: the reminders (SendReminders) and the
+// emails about new findings (RunMonitoring). The findings and the Overview do not change.
+func (s *Service) SetEmails(ctx context.Context, actor Actor, enabled bool) (ProgramView, error) {
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if err := q.EnsureComplianceProgram(ctx); err != nil {
+			return err
+		}
+		if err := q.SetComplianceEmailsEnabled(ctx, enabled); err != nil {
+			return err
+		}
+		return audit(ctx, q, actor, "compliance.emails.update", map[string]any{"enabled": enabled})
+	})
+	if err != nil {
+		return ProgramView{}, err
+	}
+	return s.Program(ctx)
+}
+
+// emailsOn reports whether a super user turned the compliance emails on.
+func (s *Service) emailsOn(ctx context.Context) (bool, error) {
+	q := s.store.Queries()
+	if err := q.EnsureComplianceProgram(ctx); err != nil {
+		return false, err
+	}
+	p, err := q.GetComplianceProgram(ctx)
+	return p.EmailsEnabled, err
+}
+
 func dayString(d *time.Time) string {
 	if d == nil {
 		return ""
@@ -734,11 +762,17 @@ func (s *Service) Overview(ctx context.Context) ([]Item, error) {
 	return Evaluate(in), nil
 }
 
-// SendReminders runs once a day. When an item reaches a new reminder stage (30 days before,
+// SendReminders runs once a day. It sends nothing while the compliance emails are off
+// (SetEmails). When an item reaches a new reminder stage (30 days before,
 // the due date, each week while late, each week while missing), every active super user gets
 // one email that lists every item that needs them. A stage is sent once; a failed send is
 // unmarked, so the next run tries again. Returns the number of emails sent.
 func (s *Service) SendReminders(ctx context.Context) (int, error) {
+	// While the emails are off, no stage is marked as sent. When a super user turns them on,
+	// the next run sends the stage of that day.
+	if on, err := s.emailsOn(ctx); err != nil || !on {
+		return 0, err
+	}
 	items, err := s.Overview(ctx)
 	if err != nil {
 		return 0, err

@@ -252,6 +252,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/compliance/overview", si.GetComplianceOverview)
 			r.Get("/admin/compliance/program", si.GetComplianceProgram)
 			r.Put("/admin/compliance/program", si.UpdateComplianceProgram)
+			r.Put("/admin/compliance/emails", si.SetComplianceEmails)
 			r.Post("/admin/compliance/reviews", si.RecordComplianceReview)
 			r.Get("/admin/compliance/providers", si.ListComplianceProviders)
 			r.Post("/admin/compliance/providers", si.AddComplianceProvider)

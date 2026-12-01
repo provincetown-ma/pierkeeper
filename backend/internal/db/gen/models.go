@@ -213,6 +213,7 @@ type ComplianceProgram struct {
 	BackupContact         string             `json:"backup_contact"`
 	CounselContact        string             `json:"counsel_contact"`
 	MunicipalContacts     string             `json:"municipal_contacts"`
+	EmailsEnabled         bool               `json:"emails_enabled"`
 }
 
 type ComplianceProvider struct {

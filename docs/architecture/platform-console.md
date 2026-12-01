@@ -110,5 +110,12 @@ creation (`internal/platform`).
   (`SendReminders`) emails every active super user when an item is 30 days from due, due,
   each week while late, or each week while not done. `compliance_reminders_sent` keeps each
   stage to one email; a failed send is unmarked and retried the next day.
+- **The switch of the compliance emails (migration 0117):** `compliance_program.emails_enabled`,
+  false until a super user turns it on. The Program page has the section "Compliance emails"
+  with one button (`PUT /admin/compliance/emails { enabled }`, audited as
+  `compliance.emails.update`). While it is off, `SendReminders` sends nothing and marks no
+  stage, and `RunMonitoring` stores each finding but sends no email. The Overview does not
+  change. The notice "You are now a PierKeeper super user" is not a compliance email and is
+  always sent.
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.

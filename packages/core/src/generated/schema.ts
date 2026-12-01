@@ -755,6 +755,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/compliance/emails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Turn the compliance emails on or off (super-admin only)
+         * @description The compliance emails are the reminders of due items and the emails about new findings of the monitoring. While they are off, the server sends none. The findings and the Overview do not change.
+         */
+        put: operations["setComplianceEmails"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/compliance/reviews": {
         parameters: {
             query?: never;
@@ -5215,6 +5235,8 @@ export interface components {
         };
         ComplianceProgram: {
             legalEntity: string;
+            /** @description True when the compliance emails are on: the reminders and the emails about new findings. */
+            emailsEnabled: boolean;
             /** Format: uuid */
             responsibleId?: string;
             /** Format: uuid */
@@ -5235,6 +5257,10 @@ export interface components {
             counselContact: string;
             /** @description Each municipality's security contact. */
             municipalContacts: string;
+        };
+        SetComplianceEmailsRequest: {
+            /** @description True turns the compliance emails on. False turns them off. */
+            enabled: boolean;
         };
         UpdateComplianceProgramRequest: {
             legalEntity: string;
@@ -9028,6 +9054,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setComplianceEmails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetComplianceEmailsRequest"];
+            };
+        };
+        responses: {
+            /** @description program */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComplianceProgram"];
                 };
             };
             /** @description not authenticated */

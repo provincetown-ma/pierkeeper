@@ -3657,6 +3657,9 @@ type ComplianceProgram struct {
 	BackupId       *openapi_types.UUID `json:"backupId,omitempty"`
 	CounselContact string              `json:"counselContact"`
 
+	// EmailsEnabled True when the compliance emails are on: the reminders and the emails about new findings.
+	EmailsEnabled bool `json:"emailsEnabled"`
+
 	// LegalConfirmedBy The lawyer or firm.
 	LegalConfirmedBy string  `json:"legalConfirmedBy"`
 	LegalConfirmedOn *string `json:"legalConfirmedOn,omitempty"`
@@ -6038,6 +6041,12 @@ type SetAccountStatusRequest struct {
 // SetAccountStatusRequestStatus defines model for SetAccountStatusRequest.Status.
 type SetAccountStatusRequestStatus string
 
+// SetComplianceEmailsRequest defines model for SetComplianceEmailsRequest.
+type SetComplianceEmailsRequest struct {
+	// Enabled True turns the compliance emails on. False turns them off.
+	Enabled bool `json:"enabled"`
+}
+
 // SetMunicipalityTownRequest defines model for SetMunicipalityTownRequest.
 type SetMunicipalityTownRequest struct {
 	// TownGeoid the town to link; null removes the link
@@ -6993,6 +7002,9 @@ type AddComplianceDeviceJSONRequestBody = ComplianceDeviceInput
 // UpdateComplianceDeviceJSONRequestBody defines body for UpdateComplianceDevice for application/json ContentType.
 type UpdateComplianceDeviceJSONRequestBody = ComplianceDeviceInput
 
+// SetComplianceEmailsJSONRequestBody defines body for SetComplianceEmails for application/json ContentType.
+type SetComplianceEmailsJSONRequestBody = SetComplianceEmailsRequest
+
 // AddComplianceEvidenceMultipartRequestBody defines body for AddComplianceEvidence for multipart/form-data ContentType.
 type AddComplianceEvidenceMultipartRequestBody AddComplianceEvidenceMultipartBody
 
@@ -7361,6 +7373,9 @@ type ServerInterface interface {
 	// UpdateComplianceDevice Save a new check of a computer (super-admin only)
 	// (PUT /admin/compliance/devices/{id})
 	UpdateComplianceDevice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SetComplianceEmails Turn the compliance emails on or off (super-admin only)
+	// (PUT /admin/compliance/emails)
+	SetComplianceEmails(w http.ResponseWriter, r *http.Request)
 	// ListComplianceEvidence The evidence register (super-admin only)
 	// (GET /admin/compliance/evidence)
 	ListComplianceEvidence(w http.ResponseWriter, r *http.Request)
@@ -8233,6 +8248,12 @@ func (_ Unimplemented) DeleteComplianceDevice(w http.ResponseWriter, r *http.Req
 // UpdateComplianceDevice Save a new check of a computer (super-admin only)
 // (PUT /admin/compliance/devices/{id})
 func (_ Unimplemented) UpdateComplianceDevice(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetComplianceEmails Turn the compliance emails on or off (super-admin only)
+// (PUT /admin/compliance/emails)
+func (_ Unimplemented) SetComplianceEmails(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10531,6 +10552,20 @@ func (siw *ServerInterfaceWrapper) UpdateComplianceDevice(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateComplianceDevice(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetComplianceEmails operation middleware
+func (siw *ServerInterfaceWrapper) SetComplianceEmails(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetComplianceEmails(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16097,6 +16132,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/compliance/program", wrapper.UpdateComplianceProgram)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/compliance/emails", wrapper.SetComplianceEmails)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/compliance/reviews", wrapper.RecordComplianceReview)
 	})
 	r.Group(func(r chi.Router) {
@@ -17912,6 +17950,44 @@ type UpdateComplianceDevice404Response struct {
 
 func (response UpdateComplianceDevice404Response) VisitUpdateComplianceDeviceResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
+	return nil
+}
+
+type SetComplianceEmailsRequestObject struct {
+	Body *SetComplianceEmailsJSONRequestBody
+}
+
+type SetComplianceEmailsResponseObject interface {
+	VisitSetComplianceEmailsResponse(w http.ResponseWriter) error
+}
+
+type SetComplianceEmails200JSONResponse ComplianceProgram
+
+func (response SetComplianceEmails200JSONResponse) VisitSetComplianceEmailsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetComplianceEmails401Response struct {
+}
+
+func (response SetComplianceEmails401Response) VisitSetComplianceEmailsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetComplianceEmails403Response struct {
+}
+
+func (response SetComplianceEmails403Response) VisitSetComplianceEmailsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
 	return nil
 }
 
@@ -28890,6 +28966,9 @@ type StrictServerInterface interface {
 	// UpdateComplianceDevice Save a new check of a computer (super-admin only)
 	// (PUT /admin/compliance/devices/{id})
 	UpdateComplianceDevice(ctx context.Context, request UpdateComplianceDeviceRequestObject) (UpdateComplianceDeviceResponseObject, error)
+	// SetComplianceEmails Turn the compliance emails on or off (super-admin only)
+	// (PUT /admin/compliance/emails)
+	SetComplianceEmails(ctx context.Context, request SetComplianceEmailsRequestObject) (SetComplianceEmailsResponseObject, error)
 	// ListComplianceEvidence The evidence register (super-admin only)
 	// (GET /admin/compliance/evidence)
 	ListComplianceEvidence(ctx context.Context, request ListComplianceEvidenceRequestObject) (ListComplianceEvidenceResponseObject, error)
@@ -30406,6 +30485,37 @@ func (sh *strictHandler) UpdateComplianceDevice(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateComplianceDeviceResponseObject); ok {
 		if err := validResponse.VisitUpdateComplianceDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetComplianceEmails operation middleware
+func (sh *strictHandler) SetComplianceEmails(w http.ResponseWriter, r *http.Request) {
+	var request SetComplianceEmailsRequestObject
+
+	var body SetComplianceEmailsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetComplianceEmails(ctx, request.(SetComplianceEmailsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetComplianceEmails")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetComplianceEmailsResponseObject); ok {
+		if err := validResponse.VisitSetComplianceEmailsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

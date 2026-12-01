@@ -96,6 +96,11 @@ func setup(t *testing.T) *fixture {
 	if _, err := superPool.Exec(ctx, `DELETE FROM compliance_providers; DELETE FROM compliance_devices; DELETE FROM compliance_evidence; DELETE FROM compliance_offboarding`); err != nil {
 		t.Fatal(err)
 	}
+	// The compliance emails are off until a super user turns them on (migration 0117). The
+	// tests of the emails start with them on; TestEmailsSwitch tests the switch.
+	if _, err := superPool.Exec(ctx, `INSERT INTO compliance_program (id, emails_enabled) VALUES (1, true) ON CONFLICT (id) DO UPDATE SET emails_enabled = true`); err != nil {
+		t.Fatal(err)
+	}
 	f := &fixture{super: superPool, blob: &memBlob{objs: map[string][]byte{}}, mail: &mailbox{}}
 	for _, p := range []struct {
 		id    *uuid.UUID
@@ -830,5 +835,65 @@ func TestMonitoringCountsOneLockOnceInTheDailyCheck(t *testing.T) {
 	}
 	if n, err := f.svc.RunMonitoring(ctx); err != nil || n != 0 {
 		t.Fatalf("run: %d findings, %v, want 0 (6 locks are fewer than %d)", n, err, compliance.ManyLocksPerDay)
+	}
+}
+
+// The switch of the compliance emails. While it is off, no reminder goes out and no stage is
+// marked as sent, and a new finding of the monitoring is stored with no email. When a super
+// user turns it on, the next run sends the reminder. Each change is in the audit log.
+func TestEmailsSwitch(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := f.super.QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+		return n
+	}
+
+	v, err := f.svc.SetEmails(ctx, arel, false)
+	if err != nil || v.Program.EmailsEnabled {
+		t.Fatalf("turn off: enabled=%v err=%v", v.Program.EmailsEnabled, err)
+	}
+	if n, err := f.svc.SendReminders(ctx); err != nil || n != 0 || len(f.mail.take()) != 0 {
+		t.Fatalf("reminders while off: %d emails, %v", n, err)
+	}
+	if n := count(`SELECT count(*) FROM compliance_reminders_sent`); n != 0 {
+		t.Fatalf("reminders while off marked %d stages as sent", n)
+	}
+	// One person opens many documents in one day: a finding. It is stored; no email goes out.
+	var tid uuid.UUID
+	if err := f.super.QueryRow(ctx, `INSERT INTO tenants (slug, name) VALUES ('switchtown', 'Switch Town') RETURNING id`).Scan(&tid); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i <= compliance.BulkDocumentsPerDay; i++ {
+		if _, err := f.super.Exec(ctx, `INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind, actor_name, subject_name, summary)
+			VALUES ($1, '2026-11-02 10:00-05', 'document.downloaded', 'people', 'major', 'staff', 'Boss Admin', 'Jane', 'synthetic')`, tid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	found, err := f.svc.RunMonitoring(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mail := f.mail.take(); found != 1 || len(mail) != 0 {
+		t.Fatalf("monitoring while off: %d findings (want 1), %d emails (want 0)", found, len(mail))
+	}
+	if n := count(`SELECT count(*) FROM compliance_monitoring_findings`); n != 1 {
+		t.Fatalf("the finding is not stored while the emails are off: %d rows", n)
+	}
+
+	v, err = f.svc.SetEmails(ctx, arel, true)
+	if err != nil || !v.Program.EmailsEnabled {
+		t.Fatalf("turn on: enabled=%v err=%v", v.Program.EmailsEnabled, err)
+	}
+	if n, err := f.svc.SendReminders(ctx); err != nil || n == 0 || len(f.mail.take()) != n {
+		t.Fatalf("reminders after the switch is on: %d emails, %v", n, err)
+	}
+	if n := count(`SELECT count(*) FROM platform_audit_log WHERE action = 'compliance.emails.update'`); n != 2 {
+		t.Fatalf("audit rows for the switch: %d, want 2", n)
 	}
 }

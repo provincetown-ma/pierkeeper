@@ -71,7 +71,7 @@ func (q *Queries) GetComplianceEvidence(ctx context.Context, id uuid.UUID) (Comp
 
 const getComplianceProgram = `-- name: GetComplianceProgram :one
 
-SELECT id, legal_entity, responsible_identity_id, backup_identity_id, adopted_on, adopted_by_identity_id, next_review_on, updated_at, legal_confirmed_on, legal_confirmed_by, legal_notes, backup_contact, counsel_contact, municipal_contacts FROM compliance_program WHERE id = 1
+SELECT id, legal_entity, responsible_identity_id, backup_identity_id, adopted_on, adopted_by_identity_id, next_review_on, updated_at, legal_confirmed_on, legal_confirmed_by, legal_notes, backup_contact, counsel_contact, municipal_contacts, emails_enabled FROM compliance_program WHERE id = 1
 `
 
 // ---------- program and reviews ----------
@@ -93,6 +93,7 @@ func (q *Queries) GetComplianceProgram(ctx context.Context) (ComplianceProgram, 
 		&i.BackupContact,
 		&i.CounselContact,
 		&i.MunicipalContacts,
+		&i.EmailsEnabled,
 	)
 	return i, err
 }
@@ -1282,6 +1283,15 @@ func (q *Queries) SearchPlatformPeople(ctx context.Context, pattern string) ([]S
 	return items, nil
 }
 
+const setComplianceEmailsEnabled = `-- name: SetComplianceEmailsEnabled :exec
+UPDATE compliance_program SET emails_enabled = $1, updated_at = now() WHERE id = 1
+`
+
+func (q *Queries) SetComplianceEmailsEnabled(ctx context.Context, emailsEnabled bool) error {
+	_, err := q.db.Exec(ctx, setComplianceEmailsEnabled, emailsEnabled)
+	return err
+}
+
 const setComplianceProgramNextReview = `-- name: SetComplianceProgramNextReview :exec
 UPDATE compliance_program SET next_review_on = $1, updated_at = now() WHERE id = 1
 `
@@ -1439,7 +1449,7 @@ UPDATE compliance_program SET
   counsel_contact = $11, municipal_contacts = $12,
   updated_at = now()
 WHERE id = 1
-RETURNING id, legal_entity, responsible_identity_id, backup_identity_id, adopted_on, adopted_by_identity_id, next_review_on, updated_at, legal_confirmed_on, legal_confirmed_by, legal_notes, backup_contact, counsel_contact, municipal_contacts
+RETURNING id, legal_entity, responsible_identity_id, backup_identity_id, adopted_on, adopted_by_identity_id, next_review_on, updated_at, legal_confirmed_on, legal_confirmed_by, legal_notes, backup_contact, counsel_contact, municipal_contacts, emails_enabled
 `
 
 type UpdateComplianceProgramParams struct {
@@ -1488,6 +1498,7 @@ func (q *Queries) UpdateComplianceProgram(ctx context.Context, arg UpdateComplia
 		&i.BackupContact,
 		&i.CounselContact,
 		&i.MunicipalContacts,
+		&i.EmailsEnabled,
 	)
 	return i, err
 }

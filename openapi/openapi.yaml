@@ -659,6 +659,23 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+  /admin/compliance/emails:
+    put:
+      operationId: setComplianceEmails
+      summary: Turn the compliance emails on or off (super-admin only)
+      description: >-
+        The compliance emails are the reminders of due items and the emails about new findings
+        of the monitoring. While they are off, the server sends none. The findings and the
+        Overview do not change.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetComplianceEmailsRequest" }
+      responses:
+        "200": { description: program, content: { application/json: { schema: { $ref: "#/components/schemas/ComplianceProgram" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/compliance/reviews:
     post:
       operationId: recordComplianceReview
@@ -4384,9 +4401,10 @@ components:
         nextReviewOn: { type: string }
     ComplianceProgram:
       type: object
-      required: [legalEntity, superUsers, reviewQuestions, reviews, legalConfirmedBy, legalNotes, backupContact, counselContact, municipalContacts]
+      required: [legalEntity, emailsEnabled, superUsers, reviewQuestions, reviews, legalConfirmedBy, legalNotes, backupContact, counselContact, municipalContacts]
       properties:
         legalEntity: { type: string }
+        emailsEnabled: { type: boolean, description: "True when the compliance emails are on: the reminders and the emails about new findings." }
         responsibleId: { type: string, format: uuid }
         backupId: { type: string, format: uuid }
         adoptedOn: { type: string }
@@ -4401,6 +4419,11 @@ components:
         backupContact: { type: string, description: "How to reach the backup in an incident." }
         counselContact: { type: string }
         municipalContacts: { type: string, description: "Each municipality's security contact." }
+    SetComplianceEmailsRequest:
+      type: object
+      required: [enabled]
+      properties:
+        enabled: { type: boolean, description: "True turns the compliance emails on. False turns them off." }
     UpdateComplianceProgramRequest:
       type: object
       required: [legalEntity]

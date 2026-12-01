@@ -35,6 +35,7 @@ export default function ProgramPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [emailsBusy, setEmailsBusy] = useState(false);
 
   const show = useCallback((p: Program) => {
     setProgram(p);
@@ -82,6 +83,17 @@ export default function ProgramPage() {
       },
     );
     setBusy(false);
+  }
+
+  // The switch of the compliance emails saves at once. It keeps the unsaved edits of the form.
+  async function setEmails(enabled: boolean) {
+    setEmailsBusy(true);
+    await apiCall(() => api.PUT("/admin/compliance/emails", { body: { enabled } }), {
+      flash,
+      success: enabled ? "The compliance emails are on." : "The compliance emails are off.",
+      onSuccess: (p) => p && setProgram(p),
+    });
+    setEmailsBusy(false);
   }
 
   const people = program.superUsers;
@@ -153,6 +165,25 @@ export default function ProgramPage() {
         </fieldset>
         <SaveButton dirty={dirty} busy={busy} />
       </form>
+
+      <section aria-labelledby="emails-heading" className="mb-8 rounded-xl border bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 id="emails-heading" className="font-semibold text-slate-700">Compliance emails</h2>
+            <p className="mt-1 text-sm text-slate-700" role="status">
+              {program.emailsEnabled ? "The compliance emails are on." : "The compliance emails are off."}
+            </p>
+          </div>
+          <Button size="sm" variant={program.emailsEnabled ? "secondary" : "primary"} disabled={emailsBusy}
+            onClick={() => void setEmails(!program.emailsEnabled)}>
+            {program.emailsEnabled ? "Turn off the emails" : "Turn on the emails"}
+          </Button>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          These are the reminders of due items and the emails about new findings of the monitoring. They go to every
+          super user. The Overview shows each item and each finding, with the emails on or off.
+        </p>
+      </section>
 
       <section aria-labelledby="reviews-heading">
         <div className="mb-3 flex items-center justify-between">

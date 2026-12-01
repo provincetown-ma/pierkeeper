@@ -98,11 +98,38 @@ describe("super users", () => {
 
 describe("program", () => {
   const program = {
-    legalEntity: "Menantic Aviation LLC", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE,
+    legalEntity: "Menantic Aviation LLC", emailsEnabled: false, legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE,
     superUsers: [{ id: OPS, name: "Arel English", email: "arel@x.test" }, { id: PETE, name: "Pete Whinn", email: "pete@x.test" }],
     reviewQuestions: [{ key: "program_text", text: "The program still describes how we work." }, { key: "access", text: "Only people who need it have access." }],
     reviews: [],
   };
+
+  it("turns the compliance emails on and off, and keeps the unsaved edits", async () => {
+    const sent: unknown[] = [];
+    server.use(
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
+      http.put(`${API}/admin/compliance/emails`, async ({ request }) => {
+        const body = (await request.json()) as { enabled: boolean };
+        sent.push(body);
+        return HttpResponse.json({ ...program, emailsEnabled: body.enabled });
+      }),
+    );
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    const section = (await screen.findByRole("heading", { name: "Compliance emails" })).closest("section")!;
+    expect(within(section).getByRole("status")).toHaveTextContent("The compliance emails are off.");
+    const entity = screen.getByLabelText("Legal entity that operates PierKeeper");
+    await user.type(entity, " (edited)");
+
+    await user.click(within(section).getByRole("button", { name: "Turn on the emails" }));
+    expect(await within(section).findByRole("button", { name: "Turn off the emails" })).toBeInTheDocument();
+    expect(within(section).getByRole("status")).toHaveTextContent("The compliance emails are on.");
+    expect(entity).toHaveValue("Menantic Aviation LLC (edited)");
+
+    await user.click(within(section).getByRole("button", { name: "Turn off the emails" }));
+    expect(await within(section).findByRole("button", { name: "Turn on the emails" })).toBeInTheDocument();
+    expect(sent).toEqual([{ enabled: true }, { enabled: false }]);
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
 
   it("shows and saves the program (AC 5)", async () => {
     let saved: Record<string, unknown> | null = null;

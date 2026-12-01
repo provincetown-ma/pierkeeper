@@ -153,7 +153,7 @@ func (s *Server) GetComplianceOverview(ctx context.Context, _ GetComplianceOverv
 
 func programOut(v compliance.ProgramView) ComplianceProgram {
 	p := v.Program
-	out := ComplianceProgram{LegalEntity: p.LegalEntity, AdoptedOn: pgDayStr(p.AdoptedOn.Valid, p.AdoptedOn.Time),
+	out := ComplianceProgram{LegalEntity: p.LegalEntity, EmailsEnabled: p.EmailsEnabled, AdoptedOn: pgDayStr(p.AdoptedOn.Valid, p.AdoptedOn.Time),
 		NextReviewOn:     pgDayStr(p.NextReviewOn.Valid, p.NextReviewOn.Time),
 		LegalConfirmedOn: pgDayStr(p.LegalConfirmedOn.Valid, p.LegalConfirmedOn.Time), LegalConfirmedBy: p.LegalConfirmedBy,
 		LegalNotes: p.LegalNotes, BackupContact: p.BackupContact, CounselContact: p.CounselContact, MunicipalContacts: p.MunicipalContacts,
@@ -225,6 +225,18 @@ func (s *Server) UpdateComplianceProgram(ctx context.Context, req UpdateComplian
 		return nil, err
 	}
 	return UpdateComplianceProgram200JSONResponse(programOut(v)), nil
+}
+
+func (s *Server) SetComplianceEmails(ctx context.Context, req SetComplianceEmailsRequestObject) (SetComplianceEmailsResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok || req.Body == nil {
+		return SetComplianceEmails403Response{}, nil
+	}
+	v, err := s.compliance.SetEmails(ctx, actor, req.Body.Enabled)
+	if err != nil {
+		return nil, err
+	}
+	return SetComplianceEmails200JSONResponse(programOut(v)), nil
 }
 
 func (s *Server) RecordComplianceReview(ctx context.Context, req RecordComplianceReviewRequestObject) (RecordComplianceReviewResponseObject, error) {

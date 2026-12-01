@@ -23,7 +23,9 @@ var assets embed.FS
 const (
 	defaultTitle = "PierKeeper — municipal harbor and mooring management"
 	defaultDesc  = "Find, apply for, and manage moorings and permits for your municipality."
-	defaultBase  = "https://pierkeeper.com"
+	// defaultBase is never the address of a request: www redirects to the platform host. If it
+	// were the platform host, the second replace below would add the town path twice.
+	defaultBase = "https://www.pierkeeper.com"
 )
 
 // Handler serves embedded static assets, falling back to index.html for client-side

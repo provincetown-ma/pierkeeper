@@ -13,22 +13,22 @@ const sampleIndex = `<title>PierKeeper — municipal harbor and mooring manageme
 	`<meta name="description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
 	`<meta property="og:title" content="PierKeeper — municipal harbor and mooring management" />` +
 	`<meta property="og:description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
-	`<meta property="og:url" content="https://pierkeeper.com/" />` +
-	`<meta property="og:image" content="https://pierkeeper.com/og-image.png" />` +
-	`<meta name="twitter:image" content="https://pierkeeper.com/og-image.png">` +
+	`<meta property="og:url" content="https://www.pierkeeper.com/" />` +
+	`<meta property="og:image" content="https://www.pierkeeper.com/og-image.png" />` +
+	`<meta name="twitter:image" content="https://www.pierkeeper.com/og-image.png">` +
 	`<meta name="twitter:title" content="PierKeeper — municipal harbor and mooring management" />` +
 	`<meta name="twitter:description" content="Find, apply for, and manage moorings and permits for your municipality." />`
 
 func TestRenderHeadApex(t *testing.T) {
-	out := string(renderHead([]byte(sampleIndex), "https://pierkeeper.com", "/", nil, ""))
+	out := string(renderHead([]byte(sampleIndex), "https://www.pierkeeper.com", "/", nil, ""))
 	// no tenant: title/description stay default
 	if !strings.Contains(out, "PierKeeper — municipal harbor and mooring management") {
 		t.Fatalf("apex title missing: %s", out)
 	}
-	if !strings.Contains(out, `property="og:url" content="https://pierkeeper.com/"`) {
+	if !strings.Contains(out, `property="og:url" content="https://www.pierkeeper.com/"`) {
 		t.Fatalf("apex og:url changed: %s", out)
 	}
-	if !strings.Contains(out, `content="https://pierkeeper.com/og-image.png"`) {
+	if !strings.Contains(out, `content="https://www.pierkeeper.com/og-image.png"`) {
 		t.Fatalf("apex og:image changed: %s", out)
 	}
 }
@@ -100,7 +100,7 @@ func TestRenderHeadUnknownAndApexPath(t *testing.T) {
 		t.Fatalf("unknown path should fall back to host default: %s", out)
 	}
 	// per-path on the APEX (no tenant) → "· PierKeeper".
-	apex := string(renderHead([]byte(sampleIndex), "https://pierkeeper.com", "/account/vessels", nil, ""))
+	apex := string(renderHead([]byte(sampleIndex), "https://www.pierkeeper.com", "/account/vessels", nil, ""))
 	if !strings.Contains(apex, "My vessels · PierKeeper") {
 		t.Fatalf("apex per-path title: %s", apex)
 	}
@@ -203,5 +203,21 @@ func TestHandlerHeadUsesTheRootBase(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if !strings.Contains(rec.Body.String(), `content="http://localhost:8080/login"`) {
 		t.Fatalf("og:url not under the root base: %s", rec.Body.String())
+	}
+}
+
+// The platform host is pierkeeper.com. A town page there names its own address once: the
+// default base in index.html is the www host, so the town path is not added twice.
+func TestRenderHeadTownOnThePlatformHost(t *testing.T) {
+	tn := &tenancy.Tenant{Name: "Provincetown", Slug: "provincetown"}
+	out := string(renderHead([]byte(sampleIndex), "https://pierkeeper.com/provincetown", "/", tn, ""))
+	if !strings.Contains(out, `property="og:url" content="https://pierkeeper.com/provincetown/"`) {
+		t.Fatalf("og:url of a town on the platform host: %s", out)
+	}
+	if strings.Contains(out, "/provincetown/provincetown") || strings.Contains(out, "www.pierkeeper.com") {
+		t.Fatalf("the town path is doubled, or the default base stays: %s", out)
+	}
+	if defaultBase == "https://pierkeeper.com" {
+		t.Fatal("the default base must differ from the platform host")
 	}
 }

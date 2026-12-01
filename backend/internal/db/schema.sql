@@ -359,6 +359,7 @@ table compliance_program column adopted_on date
 table compliance_program column backup_contact text not null default ''::text
 table compliance_program column backup_identity_id uuid
 table compliance_program column counsel_contact text not null default ''::text
+table compliance_program column emails_enabled boolean not null default false
 table compliance_program column id smallint not null default 1
 table compliance_program column legal_confirmed_by text not null default ''::text
 table compliance_program column legal_confirmed_on date
