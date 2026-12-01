@@ -897,3 +897,23 @@ func TestEmailsSwitch(t *testing.T) {
 		t.Fatalf("audit rows for the switch: %d, want 2", n)
 	}
 }
+
+// A database fault is an error, never a silent "on": no reminder goes out, and the switch
+// reports the fault.
+func TestEmailsSwitchDatabaseFault(t *testing.T) {
+	setup(t)
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, testutil.AppDSN(t, testutil.RequirePostgis(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	mail := &mailbox{}
+	svc := compliance.NewService(db.NewStore(pool), &memBlob{objs: map[string][]byte{}}, mail, "https://console.test")
+	if _, err := svc.SetEmails(ctx, compliance.Actor{Email: "arel@x.test"}, true); err == nil {
+		t.Fatal("the switch on a closed database: want an error")
+	}
+	if n, err := svc.SendReminders(ctx); err == nil || n != 0 || len(mail.take()) != 0 {
+		t.Fatalf("reminders on a closed database: %d emails, err=%v", n, err)
+	}
+}

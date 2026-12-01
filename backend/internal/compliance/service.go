@@ -449,9 +449,6 @@ func (s *Service) UpdateProgram(ctx context.Context, actor Actor, in ProgramInpu
 // emails about new findings (RunMonitoring). The findings and the Overview do not change.
 func (s *Service) SetEmails(ctx context.Context, actor Actor, enabled bool) (ProgramView, error) {
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
-		if err := q.EnsureComplianceProgram(ctx); err != nil {
-			return err
-		}
 		if err := q.SetComplianceEmailsEnabled(ctx, enabled); err != nil {
 			return err
 		}
@@ -461,16 +458,6 @@ func (s *Service) SetEmails(ctx context.Context, actor Actor, enabled bool) (Pro
 		return ProgramView{}, err
 	}
 	return s.Program(ctx)
-}
-
-// emailsOn reports whether a super user turned the compliance emails on.
-func (s *Service) emailsOn(ctx context.Context) (bool, error) {
-	q := s.store.Queries()
-	if err := q.EnsureComplianceProgram(ctx); err != nil {
-		return false, err
-	}
-	p, err := q.GetComplianceProgram(ctx)
-	return p.EmailsEnabled, err
 }
 
 func dayString(d *time.Time) string {
@@ -770,7 +757,7 @@ func (s *Service) Overview(ctx context.Context) ([]Item, error) {
 func (s *Service) SendReminders(ctx context.Context) (int, error) {
 	// While the emails are off, no stage is marked as sent. When a super user turns them on,
 	// the next run sends the stage of that day.
-	if on, err := s.emailsOn(ctx); err != nil || !on {
+	if on, err := s.store.Queries().ComplianceEmailsEnabled(ctx); err != nil || !on {
 		return 0, err
 	}
 	items, err := s.Overview(ctx)

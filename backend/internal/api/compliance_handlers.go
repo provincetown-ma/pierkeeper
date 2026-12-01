@@ -233,10 +233,7 @@ func (s *Server) SetComplianceEmails(ctx context.Context, req SetComplianceEmail
 		return SetComplianceEmails403Response{}, nil
 	}
 	v, err := s.compliance.SetEmails(ctx, actor, req.Body.Enabled)
-	if err != nil {
-		return nil, err
-	}
-	return SetComplianceEmails200JSONResponse(programOut(v)), nil
+	return SetComplianceEmails200JSONResponse(programOut(v)), err // an error makes a 500
 }
 
 func (s *Server) RecordComplianceReview(ctx context.Context, req RecordComplianceReviewRequestObject) (RecordComplianceReviewResponseObject, error) {

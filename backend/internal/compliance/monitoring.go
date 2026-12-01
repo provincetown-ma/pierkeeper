@@ -295,10 +295,8 @@ func (s *Service) emailFindings(ctx context.Context, fresh []gen.ComplianceMonit
 		return
 	}
 	// The findings are stored and stay on the Overview. Only the email depends on the switch.
-	if on, err := s.emailsOn(ctx); err != nil {
-		slog.Error("compliance: finding email: cannot read the email switch", "err", err)
-		return
-	} else if !on {
+	// A read that fails counts as off: the next statement reports the fault.
+	if on, _ := s.store.Queries().ComplianceEmailsEnabled(ctx); !on {
 		return
 	}
 	supers, err := s.store.Queries().ListActiveSuperUsers(ctx)

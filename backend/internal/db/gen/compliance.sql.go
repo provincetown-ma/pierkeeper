@@ -12,6 +12,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const complianceEmailsEnabled = `-- name: ComplianceEmailsEnabled :one
+SELECT COALESCE((SELECT emails_enabled FROM compliance_program WHERE id = 1), false)::boolean AS enabled
+`
+
+// False when the program has no row yet.
+func (q *Queries) ComplianceEmailsEnabled(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, complianceEmailsEnabled)
+	var enabled bool
+	err := row.Scan(&enabled)
+	return enabled, err
+}
+
 const deleteComplianceDevice = `-- name: DeleteComplianceDevice :execrows
 DELETE FROM compliance_devices WHERE id = $1
 `
@@ -1284,7 +1296,8 @@ func (q *Queries) SearchPlatformPeople(ctx context.Context, pattern string) ([]S
 }
 
 const setComplianceEmailsEnabled = `-- name: SetComplianceEmailsEnabled :exec
-UPDATE compliance_program SET emails_enabled = $1, updated_at = now() WHERE id = 1
+INSERT INTO compliance_program (id, emails_enabled) VALUES (1, $1)
+ON CONFLICT (id) DO UPDATE SET emails_enabled = EXCLUDED.emails_enabled, updated_at = now()
 `
 
 func (q *Queries) SetComplianceEmailsEnabled(ctx context.Context, emailsEnabled bool) error {
