@@ -456,7 +456,7 @@ function ProductPreview() {
       aria-label="Product screenshots"
     >
       <div className="screenshot-toolbar">
-        <span>INSIDE HARBORMASTER</span>
+        <span>INSIDE PIERKEEPER</span>
         <div role="group" aria-label="Choose a product screen">
           {VIEWS.map((item) => (
             <button

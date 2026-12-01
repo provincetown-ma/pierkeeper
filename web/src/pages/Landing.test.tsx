@@ -48,7 +48,7 @@ describe("Landing", () => {
     expect(
       screen.getByText(`© ${new Date().getFullYear()} Menantic Aviation LLC`),
     ).toBeInTheDocument();
-    expect(document.body.textContent).not.toMatch(/Harbor ?Master/);
+    expect(document.body.textContent).not.toMatch(/harbor ?master/i);
   });
 
   it("provides demo and sign-in links and expandable answers", async () => {
