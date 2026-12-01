@@ -92,7 +92,7 @@ func (a *Alerter) Recipients() []string { return append([]string(nil), a.to...) 
 
 // Subject puts the product and the environment in front of a subject line.
 func (a *Alerter) Subject(s string) string {
-	return "Harbor Master " + a.env + ": " + s
+	return "PierKeeper " + a.env + ": " + s
 }
 
 // Fire reports that the condition `key` is true. It emails at most once per key per

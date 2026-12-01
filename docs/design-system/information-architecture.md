@@ -1,6 +1,6 @@
 # Information architecture
 
-This file says what the nouns of Harbor Master are, how they connect, and where each one
+This file says what the nouns of PierKeeper are, how they connect, and where each one
 appears in the app.
 
 **How to read it.** The main text is the **proposed** model. An **Actual:** line says where the

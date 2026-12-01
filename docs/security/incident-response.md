@@ -42,7 +42,7 @@ and the state's [notification requirements](https://www.mass.gov/info-details/re
 Use the [Attorney General's guidance](https://www.mass.gov/info-details/reporting-data-breaches-to-the-attorney-generals-office) for current reporting instructions.
 
 Section 3 distinguishes maintaining or storing information from owning or licensing it.
-Record Harbor Master's role for the affected information instead of assuming one role for all records.
+Record PierKeeper's role for the affected information instead of assuming one role for all records.
 A maintainer or storer that does not own or license the information must notify the owner or licensor and cooperate as required.
 An owner or licensor must assess notices to the Attorney General, OCABR, and affected residents.
 The law requires applicable notices as soon as practicable and without unreasonable delay.

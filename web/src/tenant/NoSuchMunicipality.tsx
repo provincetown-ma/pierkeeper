@@ -9,10 +9,10 @@ export function NoSuchMunicipality({ slug }: { slug: string }) {
     <main className="mx-auto max-w-md px-4 py-24 text-center">
       <h1 className="text-xl font-semibold text-slate-800">No such municipality</h1>
       <p className="mt-2 text-sm text-slate-500">
-        There is no town at <code>/{slug}</code> on HarborMaster.
+        There is no town at <code>/{slug}</code> on PierKeeper.
       </p>
       <ContextLink href="/" className="mt-6 inline-block underline">
-        Go to the HarborMaster home page
+        Go to the PierKeeper home page
       </ContextLink>
     </main>
   );

@@ -25,7 +25,7 @@ const formOf = (p: Program): Form => ({
   backupContact: p.backupContact, counselContact: p.counselContact, municipalContacts: p.municipalContacts,
 });
 
-// The Program page (#266): who operates Harbor Master, who is responsible, the adoption, and
+// The Program page (#266): who operates PierKeeper, who is responsible, the adoption, and
 // the yearly review (201 CMR 17.03(2)(a) and (i)).
 export default function ProgramPage() {
   usePageTitle("Security program");
@@ -92,7 +92,7 @@ export default function ProgramPage() {
       maxWidth="max-w-3xl"
     >
       <form onSubmit={save} className="mb-8 rounded-xl border bg-white p-5">
-        <TextField label="Legal entity that operates Harbor Master" id="program-legalEntity" required maxLength={200}
+        <TextField label="Legal entity that operates PierKeeper" id="program-legalEntity" required maxLength={200}
           value={form.legalEntity} onChange={set("legalEntity")} error={fe.errors.legalEntity} />
         <div className="grid gap-x-4 sm:grid-cols-2">
           <label className="mb-4 block">

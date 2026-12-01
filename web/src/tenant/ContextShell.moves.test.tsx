@@ -265,7 +265,7 @@ describe("cross-context moves without a document load", () => {
   it("opens the root from the page of an unknown town", async () => {
     server.use(http.get(`${ORIGIN}/nowhere/api/v1/tenant`, () => new HttpResponse(null, { status: 404 })));
     const { assign, replace, user } = start("/nowhere/");
-    await user.click(await screen.findByRole("link", { name: "Go to the HarborMaster home page" }));
+    await user.click(await screen.findByRole("link", { name: "Go to the PierKeeper home page" }));
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     expect(window.location.pathname).toBe("/");
     expect(currentSlug()).toBeNull();

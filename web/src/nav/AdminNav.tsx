@@ -33,7 +33,7 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
           <MenuIcon open={drawerOpen} />
         </button>
         <div className="flex min-w-0 flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-          <span className="max-w-full truncate text-sm font-bold sm:text-base">{tenant?.name ?? "HarborMaster"}</span>
+          <span className="max-w-full truncate text-sm font-bold sm:text-base">{tenant?.name ?? "PierKeeper"}</span>
           <span className="shrink-0 rounded-sm bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-wide text-sky-100 ring-1 ring-inset ring-white/15 sm:text-xs sm:leading-normal">
             {tenant ? "Management Panel" : "Platform"}
           </span>

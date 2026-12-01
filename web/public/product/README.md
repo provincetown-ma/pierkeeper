@@ -1,6 +1,6 @@
 # Product screenshots
 
-These images show the actual HarborMaster pages. All people, permits, invoices, and mooring records are fictional.
+These images show the actual PierKeeper pages. All people, permits, invoices, and mooring records are fictional.
 The map screen shows Gloucester's inner harbor (Massachusetts) as the example; the fixtures are in the capture script.
 The map uses the app's OpenStreetMap basemap. Preserve its attribution when displaying the image.
 

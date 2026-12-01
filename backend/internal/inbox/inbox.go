@@ -388,7 +388,7 @@ func fromName(role, name string) string {
 	case FromStaff:
 		return "The harbormaster"
 	case FromSystem:
-		return "Harbor Master"
+		return "PierKeeper"
 	}
 	return feed.Or(name, "The resident")
 }

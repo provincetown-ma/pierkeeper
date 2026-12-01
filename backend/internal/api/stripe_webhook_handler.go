@@ -179,7 +179,7 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
-		// Harbor Master initiates only whole-payment refunds. Stripe emits this event for
+		// PierKeeper initiates only whole-payment refunds. Stripe emits this event for
 		// partial refunds too; refund.* remains authoritative for component coverage.
 		if !ch.Refunded {
 			log.Printf("stripe webhook: partial refund for %s (%d/%d); ledger unchanged", ch.PaymentIntent, ch.AmountRefunded, ch.Amount)

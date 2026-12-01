@@ -36,7 +36,7 @@ describe("friendlyRequirements", () => {
     ]);
   });
 
-  it("says a sensitive number never reaches Harbor Master", () => {
+  it("says a sensitive number never reaches PierKeeper", () => {
     expect(friendlyRequirement("person.id_numbers.us_ssn_last_4").hint).toMatch(/never sees it/i);
   });
 

@@ -70,7 +70,7 @@ func (s *Service) ConfirmTraining(ctx context.Context, actor Actor, version stri
 // OffboardingSteps are the places where a person's access must end (docs/security/wisp.md,
 // "Access and credentials"), in the order to do them.
 var OffboardingSteps = []ReviewQuestion{
-	{"app_account", "Deactivate their Harbor Master account (Super users page), or confirm that they have none."},
+	{"app_account", "Deactivate their PierKeeper account (Super users page), or confirm that they have none."},
 	{"super_user", "Remove the super user role, if they had it."},
 	{"railway", "Remove them from the Railway project and workspace."},
 	{"github", "Remove them from the GitHub organization and the repository."},

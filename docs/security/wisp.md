@@ -2,7 +2,7 @@
 
 **Status: draft for adoption. Version 1, October 26, 2026. Refs #10.**
 
-This program covers Harbor Master's handling of personal information in electronic and paper records.
+This program covers PierKeeper's handling of personal information in electronic and paper records.
 It includes customer, employee, temporary worker, and contractor information when applicable.
 The [assessment](201-cmr-17-assessment.md) records implementation evidence and open work.
 The [incident procedure](incident-response.md) forms part of this program.
@@ -15,7 +15,7 @@ Role names below assign duties; they do not confirm that anyone has accepted the
 
 | Field | Required record |
 | --- | --- |
-| Legal entity operating Harbor Master | Menantic Aviation LLC (November 2, 2026; editable on the console's Program page) |
+| Legal entity operating PierKeeper | Menantic Aviation LLC (November 2, 2026; editable on the console's Program page) |
 | Management approver and adoption date | Pending: record it on the console's Program page |
 | Designated employee responsible for this program | Arel English (November 2, 2026) |
 | Backup employee and incident contact method | Pete Whinn (November 2, 2026); the contact method is on the console's Program page |
@@ -32,7 +32,7 @@ The personnel lead records training, access changes, and disciplinary action.
 The vendor lead records provider reviews and contracts.
 Management may assign several duties to one person, but must name a backup.
 
-The designated employee maintains the security program for the company operating Harbor Master.
+The designated employee maintains the security program for the company operating PierKeeper.
 That appointment does not require every municipal customer to appoint an employee under this company program.
 Each municipality should identify a separate security and incident contact under the service agreement.
 Record who controls municipal staff access, devices, records, retention decisions, and incident notifications.
@@ -47,7 +47,7 @@ Those identifiers include Social Security numbers, driver's license or state ID 
 The definition excludes information lawfully obtained from public sources and government records lawfully available to the public.
 
 The regulation excludes Commonwealth agencies and political subdivisions from its definition of a person.
-That exclusion does not establish an exemption for the private business operating Harbor Master.
+That exclusion does not establish an exemption for the private business operating PierKeeper.
 Receiving, processing, storing, or accessing covered information can bring that business within scope.
 Management and counsel must record the applicable legal entity and its duties for each service.
 Chapter 93H separately addresses breach notices for persons and agencies.
@@ -135,7 +135,7 @@ Password hashing does not encrypt uploaded documents or database records.
 Use approved devices with full-disk encryption, screen locks, current patches, and supported malware protection.
 Enable regular security updates and verify protection status.
 Restrict public network exposure with current firewall rules and reviewed service access.
-Record the division of responsibility between the provider and Harbor Master.
+Record the division of responsibility between the provider and PierKeeper.
 Document technical limitations and remediation; a limitation does not establish an exemption.
 
 Keep personal information off portable devices unless a task requires it and an authorized person approves it.

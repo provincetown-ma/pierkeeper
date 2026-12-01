@@ -20,9 +20,9 @@ describe("TenantThemeProvider", () => {
     render(<TenantThemeProvider slug="nowhere"><TownName /></TenantThemeProvider>);
     expect(await screen.findByRole("heading", { name: "No such municipality" })).toBeInTheDocument();
     expect(screen.getByText("/nowhere")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Go to the HarborMaster home page" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "Go to the PierKeeper home page" })).toHaveAttribute("href", "/");
     // usePageTitle sets the title in an effect, which can run after the heading shows.
-    await waitFor(() => expect(document.title).toBe("No such municipality · HarborMaster"));
+    await waitFor(() => expect(document.title).toBe("No such municipality · PierKeeper"));
     expect(screen.queryByText("no town")).not.toBeInTheDocument();
   });
 

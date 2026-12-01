@@ -221,7 +221,7 @@ func TestSetPersonContactE2E(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE identities SET is_platform_admin=true WHERE email='admin@ptown.test'`); err != nil {
 		t.Fatal(err)
 	}
-	const otherMsg = "This person also uses HarborMaster in other towns, so only they can change their contact details."
+	const otherMsg = "This person also uses PierKeeper in other towns, so only they can change their contact details."
 	for _, body := range []map[string]any{obj("phone", "617-555-0112"), obj("phone", ""), obj("email", "two@x.test")} {
 		r := admin.put("/api/v1/admin/users/"+two+"/contact", body)
 		if r.StatusCode != 409 {

@@ -70,7 +70,7 @@ export type HarborMapProps = {
   onInventoryGroupClick?: (nodeId: string, typeIds: string[]) => void;
   onInventoryUnitClick?: (unitId: string, typeIds: string[], status: "open" | "taken") => void;
   // The towns of New England (GET /towns), for the map of the region. A click on a town that uses
-  // HarborMaster calls onTownClick with path "/"; a click on another town shows its card.
+  // PierKeeper calls onTownClick with path "/"; a click on another town shows its card.
   towns?: GeoJSON.FeatureCollection | null;
   // The ONE map (MapFrame only; docs/architecture/maps.md): every town draws with its own prefix
   // (useOneMapLayers). `current` is the town of the URL, or null at the root. It draws at full
@@ -303,7 +303,7 @@ export function HarborMap(props: HarborMapProps) {
       const block = find(own("mooring-blocks-pt"));
       // Which town was hit (whichTown): inside the current town the click is the current town's.
       // Anywhere in another linked town (a mooring, a dot, the water, the land) opens that town.
-      // A town without HarborMaster shows its card. A town counts only on a map that draws the towns.
+      // A town without PierKeeper shows its card. A town counts only on a map that draws the towns.
       const at = whichTown(hits, p.oneMap?.current ?? null);
       const switchSlug = at.switchTo;
       const card = p.towns ? at.card : null;

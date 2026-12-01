@@ -22,7 +22,7 @@ export const FEATURE_STYLES = {
 
 export type StyledKind = keyof typeof FEATURE_STYLES;
 
-// The towns of the map of the region (useTownLayers). A town that uses HarborMaster (it has a
+// The towns of the map of the region (useTownLayers). A town that uses PierKeeper (it has a
 // slug) is filled and outlined in its own brand color. Every other town has a thin slate line
 // and a fill that is nearly transparent: the eye does not see it, but it still takes clicks.
 export const TOWN_STYLES = {

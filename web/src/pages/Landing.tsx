@@ -24,7 +24,7 @@ function whenIdle(fn: () => void): () => void {
 }
 
 const DEMO_MAILTO =
-  "mailto:inquiry@harbormaster.boats?subject=HarborMaster%20demo&body=Municipality%3A%0AHarbor%3A%0AWhat%20would%20you%20like%20to%20improve%3F%0A";
+  "mailto:inquiry@harbormaster.boats?subject=PierKeeper%20demo&body=Municipality%3A%0AHarbor%3A%0AWhat%20would%20you%20like%20to%20improve%3F%0A";
 const VIEWS = ["Harbor map", "Applications", "Payments"] as const;
 type View = (typeof VIEWS)[number];
 
@@ -48,7 +48,7 @@ function Brand() {
   return (
     <span className="landing-brand">
       <Mark />
-      HarborMaster<span className="brand-dot">.</span>
+      PierKeeper<span className="brand-dot">.</span>
     </span>
   );
 }
@@ -117,7 +117,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
             </p>
           )}
           <div className="explore-panel-links">
-            <Link to="/">About HarborMaster</Link>
+            <Link to="/">About PierKeeper</Link>
             <Link to="/login">Sign in</Link>
           </div>
         </aside>
@@ -127,7 +127,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
         Skip to content
       </a>
       <header className="landing-nav landing-container">
-        <a href="#" aria-label="HarborMaster home">
+        <a href="#" aria-label="PierKeeper home">
           <Brand />
         </a>
         <nav aria-label="Main navigation">
@@ -226,7 +226,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
               </p>
               <ProductImage
                 name="harbor"
-                alt="HarborMaster map with its actual navigation and mooring markers"
+                alt="PierKeeper map with its actual navigation and mooring markers"
               />
             </article>
             <article className="feature-review">
@@ -261,7 +261,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
               </div>
               <ProductImage
                 name="invoice"
-                alt="Actual HarborMaster paid invoice with sample permit charges"
+                alt="Actual PierKeeper paid invoice with sample permit charges"
               />
             </article>
           </div>
@@ -362,11 +362,11 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
             ],
             [
               "Where do online payments go?",
-              "Payments are processed through the municipality’s connected Stripe account and paid out to its bank account. Municipal permit revenue does not pass through a HarborMaster bank account.",
+              "Payments are processed through the municipality’s connected Stripe account and paid out to its bank account. Municipal permit revenue does not pass through a PierKeeper bank account.",
             ],
             [
               "Do residents need to contact the office to apply?",
-              "Residents can submit applications, provide vessel information, and check application progress through the municipal portal. Staff manage reviews and follow-up messages in HarborMaster.",
+              "Residents can submit applications, provide vessel information, and check application progress through the municipal portal. Staff manage reviews and follow-up messages in PierKeeper.",
             ],
           ].map(([q, a]) => (
             <details key={q}>
@@ -387,7 +387,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
               More waterfront.
             </h2>
             <DemoLink light />
-            <p>See how HarborMaster fits your municipality.</p>
+            <p>See how PierKeeper fits your municipality.</p>
             <div className="cta-rings" aria-hidden="true" />
           </div>
         </section>
@@ -400,7 +400,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
           <Link to="/login">
             Sign in <Arrow />
           </Link>
-          <small>© {new Date().getFullYear()} HarborMaster</small>
+          <small>© {new Date().getFullYear()} Menantic Aviation LLC</small>
         </div>
       </footer>
       </div>
@@ -414,19 +414,19 @@ const SCREENSHOTS: Record<
 > = {
   "Harbor map": {
     name: "harbor",
-    alt: "HarborMaster harbor map with municipal navigation, map controls, and sample moorings",
+    alt: "PierKeeper harbor map with municipal navigation, map controls, and sample moorings",
     description:
       "The harbor map, with the same navigation and controls your staff use.",
   },
   Applications: {
     name: "applications",
-    alt: "HarborMaster Permits & applications page showing the queue and staff review actions",
+    alt: "PierKeeper Permits & applications page showing the queue and staff review actions",
     description:
       "The application queue, with applicant details and review actions together.",
   },
   Payments: {
     name: "payments",
-    alt: "HarborMaster Payments tab showing invoices, payment status, and balances",
+    alt: "PierKeeper Payments tab showing invoices, payment status, and balances",
     description:
       "The Payments tab, with invoice status, balances, and payment records.",
   },

@@ -50,7 +50,7 @@ describe("whichTown", () => {
     expect(whichTown([fill("truro")], null).switchTo).toBe("truro");
   });
 
-  it("gives the card of a town that does not use HarborMaster", () => {
+  it("gives the card of a town that does not use PierKeeper", () => {
     expect(whichTown([fill()], "provincetown")).toEqual({ inCurrent: false, switchTo: null, switchName: "", card: { name: "Wellfleet" } });
     expect(whichTown([], "provincetown")).toEqual({ inCurrent: false, switchTo: null, switchName: "", card: null });
   });

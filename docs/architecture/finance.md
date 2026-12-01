@@ -204,7 +204,7 @@ Cart/instant purchase and reports remain future work.
   tenant metadata) and returns an embedded Account Session client secret plus the platform
   publishable key. **The contact email is supplied in the request body
   (`ConnectRequest.contactEmail`), never inferred from the signed-in admin** — it becomes the
-  town's Stripe **sign-in identity**, is frozen onto the creation intent, and Harbor Master
+  town's Stripe **sign-in identity**, is frozen onto the creation intent, and PierKeeper
   offers no way to change it afterward (Stripe also locks the field once it resolves to an
   existing Stripe user). Inferring it silently tied a town's payment account to whichever
   admin happened to click first. It is required **only while creating the account** (missing/
@@ -239,7 +239,7 @@ Cart/instant purchase and reports remain future work.
   renders nothing and logs "The account has not been onboarded yet" on every query, so
   mounting it there is dead UI plus console noise. Connect.js refreshes expired Account Sessions via the authenticated
   endpoint; closing the component refreshes readiness and preserves Stripe authentication.
-  AuthProvider retains Connect instances and logs them out on Harbor Master sign-out or
+  AuthProvider retains Connect instances and logs them out on PierKeeper sign-out or
   an identity change detected by auth refresh, including already-closed components.
   Stripe-required authentication remains enabled and may open a popup.
   **`POST /admin/finance/disconnect`** removes the link between the municipality and its

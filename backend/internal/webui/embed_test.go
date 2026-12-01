@@ -9,20 +9,20 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
-const sampleIndex = `<title>HarborMaster — municipal harbor and mooring management</title>` +
+const sampleIndex = `<title>PierKeeper — municipal harbor and mooring management</title>` +
 	`<meta name="description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
-	`<meta property="og:title" content="HarborMaster — municipal harbor and mooring management" />` +
+	`<meta property="og:title" content="PierKeeper — municipal harbor and mooring management" />` +
 	`<meta property="og:description" content="Find, apply for, and manage moorings and permits for your municipality." />` +
 	`<meta property="og:url" content="https://www.harbormaster.boats/" />` +
 	`<meta property="og:image" content="https://www.harbormaster.boats/og-image.png" />` +
 	`<meta name="twitter:image" content="https://www.harbormaster.boats/og-image.png">` +
-	`<meta name="twitter:title" content="HarborMaster — municipal harbor and mooring management" />` +
+	`<meta name="twitter:title" content="PierKeeper — municipal harbor and mooring management" />` +
 	`<meta name="twitter:description" content="Find, apply for, and manage moorings and permits for your municipality." />`
 
 func TestRenderHeadApex(t *testing.T) {
 	out := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/", nil, ""))
 	// no tenant: title/description stay default
-	if !strings.Contains(out, "HarborMaster — municipal harbor and mooring management") {
+	if !strings.Contains(out, "PierKeeper — municipal harbor and mooring management") {
 		t.Fatalf("apex title missing: %s", out)
 	}
 	if !strings.Contains(out, `property="og:url" content="https://www.harbormaster.boats/"`) {
@@ -99,9 +99,9 @@ func TestRenderHeadUnknownAndApexPath(t *testing.T) {
 	if !strings.Contains(out, "Provincetown Harbor — moorings") {
 		t.Fatalf("unknown path should fall back to host default: %s", out)
 	}
-	// per-path on the APEX (no tenant) → "· HarborMaster".
+	// per-path on the APEX (no tenant) → "· PierKeeper".
 	apex := string(renderHead([]byte(sampleIndex), "https://www.harbormaster.boats", "/account/vessels", nil, ""))
-	if !strings.Contains(apex, "My vessels · HarborMaster") {
+	if !strings.Contains(apex, "My vessels · PierKeeper") {
 		t.Fatalf("apex per-path title: %s", apex)
 	}
 }

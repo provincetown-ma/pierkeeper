@@ -3763,7 +3763,7 @@ type ConfirmComplianceTrainingRequest struct {
 
 // ConnectRequest defines model for ConnectRequest.
 type ConnectRequest struct {
-	// ContactEmail The municipality's Stripe contact — required when creating the account, ignored afterward. This becomes the Stripe sign-in identity for the town's account and cannot be changed from Harbor Master once created, so the admin enters it deliberately (a shared municipal address such as finance@town.gov is preferable to a personal one). Never defaulted from the signed-in admin.
+	// ContactEmail The municipality's Stripe contact — required when creating the account, ignored afterward. This becomes the Stripe sign-in identity for the town's account and cannot be changed from PierKeeper once created, so the admin enters it deliberately (a shared municipal address such as finance@town.gov is preferable to a personal one). Never defaulted from the signed-in admin.
 	ContactEmail *openapi_types.Email `json:"contactEmail,omitempty"`
 }
 

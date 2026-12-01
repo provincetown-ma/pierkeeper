@@ -29,7 +29,7 @@ type Hit = { layer: { id: string }; properties?: Record<string, unknown> | null 
 //   switchTo   the linked town to open: the town whose boundary holds the point, else the town
 //              of any of its harbor layers that was hit. Null inside the current town.
 //   switchName the name of that town, when the towns layer gave it ("" otherwise).
-//   card       the properties of a town that does not use HarborMaster (its card shows).
+//   card       the properties of a town that does not use PierKeeper (its card shows).
 // A hit on the towns layer carries the slug of a linked town; a town without a slug is not linked.
 // Pure, so tested.
 export function whichTown(hits: Hit[], current: string | null): { inCurrent: boolean; switchTo: string | null; switchName: string; card: Record<string, unknown> | null } {

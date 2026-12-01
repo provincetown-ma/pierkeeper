@@ -82,7 +82,7 @@ const GROUPS: Array<{ prefix: string; item: FriendlyRequirement }> = [
     item: {
       key: "ssn4",
       label: "Last 4 digits of the representative's Social Security number",
-      hint: "Stripe uses this to confirm identity. Harbor Master never sees it or stores it.",
+      hint: "Stripe uses this to confirm identity. PierKeeper never sees it or stores it.",
     },
   },
   {
@@ -90,7 +90,7 @@ const GROUPS: Array<{ prefix: string; item: FriendlyRequirement }> = [
     item: {
       key: "ssn",
       label: "The representative's Social Security number",
-      hint: "Stripe uses this to confirm identity. Harbor Master never sees it or stores it.",
+      hint: "Stripe uses this to confirm identity. PierKeeper never sees it or stores it.",
     },
   },
   {

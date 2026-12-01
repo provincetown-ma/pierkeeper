@@ -288,12 +288,12 @@ func (s *Service) emailNewSuperUser(ctx context.Context, p gen.GetPlatformPerson
 		Heading:   "You are now a super user",
 		Body: []string{
 			"Hello " + name + ",",
-			"You are now a super user of Harbor Master. You can manage the municipalities, the super users and the company's security program.",
+			"You are now a super user of PierKeeper. You can manage the municipalities, the super users and the company's security program.",
 			"Please read the security briefing and record the check of your computer. The Compliance section shows what to do.",
 		},
 		Button: &email.Button{Text: "Open Compliance", URL: s.baseURL + "/admin/compliance"},
 	})
-	if _, err := s.mailer.Send(ctx, auth.Email{To: p.Email, Subject: "You are now a Harbor Master super user", TextBody: text, HTMLBody: htmlBody}); err != nil {
+	if _, err := s.mailer.Send(ctx, auth.Email{To: p.Email, Subject: "You are now a PierKeeper super user", TextBody: text, HTMLBody: htmlBody}); err != nil {
 		slog.Warn("compliance: super user email failed", "identity", p.ID, "err", err)
 	}
 }
@@ -373,7 +373,7 @@ var CoverageRequirements = []ReviewQuestion{
 func (s *Service) UpdateProgram(ctx context.Context, actor Actor, in ProgramInput) (ProgramView, error) {
 	in.LegalEntity = strings.TrimSpace(in.LegalEntity)
 	if in.LegalEntity == "" {
-		return ProgramView{}, bad("legalEntity", "Enter the legal entity that operates Harbor Master.")
+		return ProgramView{}, bad("legalEntity", "Enter the legal entity that operates PierKeeper.")
 	}
 	if len([]rune(in.LegalEntity)) > 200 {
 		return ProgramView{}, bad("legalEntity", "Use at most 200 characters.")
@@ -806,7 +806,7 @@ var stateWords = map[State]string{StateLate: "Late", StateMissing: "Not done", S
 // per item, worst first, with what to do. The button opens the Overview, which links to
 // each page.
 func reminderEmail(baseURL string, open []Item) (subject, text, htmlBody string) {
-	subject = fmt.Sprintf("Harbor Master compliance: %d item(s) need you", len(open))
+	subject = fmt.Sprintf("PierKeeper compliance: %d item(s) need you", len(open))
 	body := []string{"These parts of the security program need a super user:"}
 	for _, it := range open {
 		when := ""

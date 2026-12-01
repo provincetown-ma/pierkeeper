@@ -55,7 +55,7 @@ export function ResidentBar() {
     <OceanBar className="resident-bar">
       <nav aria-label="Main" className="relative flex h-14 items-center gap-2 px-4">
         <Link to="/" className="mr-2 min-w-0 truncate rounded-md text-sm font-bold text-white sm:text-base">
-          {tenant?.name ?? "HarborMaster"}
+          {tenant?.name ?? "PierKeeper"}
         </Link>
 
         <div className="hidden lg:flex shrink-0 items-center gap-1">

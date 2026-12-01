@@ -131,7 +131,7 @@ func TestClientErrorReportsE2E(t *testing.T) {
 	if len(got) != 1 {
 		t.Fatalf("alert emails after 21 reports = %d, want 1", len(got))
 	}
-	if got[0].Subject != "Harbor Master staging: 20 browser errors in 10 minutes" {
+	if got[0].Subject != "PierKeeper staging: 20 browser errors in 10 minutes" {
 		t.Fatalf("subject = %q", got[0].Subject)
 	}
 	if !strings.Contains(got[0].TextBody, "TypeError: x is undefined second line — page /admin/permits") {

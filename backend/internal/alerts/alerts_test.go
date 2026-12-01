@@ -57,7 +57,7 @@ func TestFireOncePerHourThenRecovery(t *testing.T) {
 	if got := len(m.subjects()); got != 2 {
 		t.Fatalf("first alert sent %d emails, want 2 (one per address)", got)
 	}
-	if s := m.subjects()[0]; s != "Harbor Master staging: down" {
+	if s := m.subjects()[0]; s != "PierKeeper staging: down" {
 		t.Fatalf("subject = %q", s)
 	}
 
@@ -77,7 +77,7 @@ func TestFireOncePerHourThenRecovery(t *testing.T) {
 
 	a.Resolve("k", a.Subject("up"), nil)
 	a.Wait()
-	if got := m.subjects(); len(got) != 6 || got[5] != "Harbor Master staging: up" {
+	if got := m.subjects(); len(got) != 6 || got[5] != "PierKeeper staging: up" {
 		t.Fatalf("recovery not sent: %v", got)
 	}
 	// A second resolve sends nothing; the next fire is a new incident and emails at once.
@@ -108,7 +108,7 @@ func TestEmptyRecipientsLogOnly(t *testing.T) {
 	if len(m.subjects()) != 0 {
 		t.Fatal("an alert was emailed with no ALERT_EMAILS")
 	}
-	if len(lines) != 1 || !strings.Contains(lines[0], "logged only") || !strings.Contains(lines[0], "Harbor Master development: down") {
+	if len(lines) != 1 || !strings.Contains(lines[0], "logged only") || !strings.Contains(lines[0], "PierKeeper development: down") {
 		t.Fatalf("log lines = %v", lines)
 	}
 }
@@ -135,7 +135,7 @@ func TestSpikeThresholdWindowAndRecovery(t *testing.T) {
 	}
 	a.Wait()
 	got := m.subjects()
-	if len(got) != 1 || got[0] != "Harbor Master staging: 10 server errors in 5 minutes" {
+	if len(got) != 1 || got[0] != "PierKeeper staging: 10 server errors in 5 minutes" {
 		t.Fatalf("subjects = %v", got)
 	}
 	body := m.sent[0].TextBody
@@ -158,7 +158,7 @@ func TestSpikeThresholdWindowAndRecovery(t *testing.T) {
 	a.Tick()
 	a.Tick()
 	a.Wait()
-	if got := m.subjects(); len(got) != 2 || got[1] != "Harbor Master staging: server errors are back to normal" {
+	if got := m.subjects(); len(got) != 2 || got[1] != "PierKeeper staging: server errors are back to normal" {
 		t.Fatalf("recovery: %v", got)
 	}
 }
@@ -190,7 +190,7 @@ func TestMonitorAlertsAfterThreeFailuresThenRecovers(t *testing.T) {
 	mon.Step(ctx) // third in a row
 	a.Wait()
 	got := m.subjects()
-	if len(got) != 1 || got[0] != "Harbor Master staging: health check failing" {
+	if len(got) != 1 || got[0] != "PierKeeper staging: health check failing" {
 		t.Fatalf("subjects = %v", got)
 	}
 	if !strings.Contains(m.sent[0].TextBody, "postgis-3") {
@@ -207,7 +207,7 @@ func TestMonitorAlertsAfterThreeFailuresThenRecovers(t *testing.T) {
 	mon.Step(ctx)
 	mon.Step(ctx)
 	a.Wait()
-	if got := m.subjects(); len(got) != 2 || got[1] != "Harbor Master staging: health check passing again" {
+	if got := m.subjects(); len(got) != 2 || got[1] != "PierKeeper staging: health check passing again" {
 		t.Fatalf("recovery: %v", got)
 	}
 }

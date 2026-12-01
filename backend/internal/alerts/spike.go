@@ -84,7 +84,7 @@ func (s *Spike) check() {
 	s.a.mu.Unlock()
 	if n < s.threshold {
 		s.a.Resolve(s.key, s.a.Subject(fmt.Sprintf("%ss are back to normal", s.what)), []string{
-			fmt.Sprintf("Harbor Master recorded %d %ss in the last %s. The alert threshold is %d.", n, s.what, minutes(s.window), s.threshold),
+			fmt.Sprintf("PierKeeper recorded %d %ss in the last %s. The alert threshold is %d.", n, s.what, minutes(s.window), s.threshold),
 		})
 	}
 }
@@ -105,7 +105,7 @@ func (s *Spike) bodyLocked(n int) []string {
 		count = fmt.Sprintf("at least %d", n)
 	}
 	body := []string{
-		fmt.Sprintf("Harbor Master recorded %s %ss in the last %s. The alert threshold is %d.", count, s.what, minutes(s.window), s.threshold),
+		fmt.Sprintf("PierKeeper recorded %s %ss in the last %s. The alert threshold is %d.", count, s.what, minutes(s.window), s.threshold),
 		"The most recent:",
 	}
 	for i := len(s.events) - 1; i >= 0 && i >= len(s.events)-recentShown; i-- {

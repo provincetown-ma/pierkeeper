@@ -52,11 +52,11 @@ describe("mooringPopupHTML", () => {
 });
 
 describe("townPopupHTML", () => {
-  it("names the town and its state, says it does not use HarborMaster, and escapes the values", () => {
+  it("names the town and its state, says it does not use PierKeeper, and escapes the values", () => {
     const html = townPopupHTML({ name: "Truro <b>", state: "MA" });
     expect(html).toContain("Truro &lt;b&gt;");
     expect(html).toContain(", MA");
-    expect(html).toContain("This town does not use HarborMaster yet.");
+    expect(html).toContain("This town does not use PierKeeper yet.");
     expect(html).not.toContain("<a ");
   });
 

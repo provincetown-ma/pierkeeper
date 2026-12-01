@@ -1,11 +1,11 @@
-# Harbor Master
+# PierKeeper
 
 Multi-tenant SaaS platform for municipal harbor management. Each tenant is a
 municipality, served on its own domain with fully isolated data and branding. The
 first module is moorings; tenancy, users, billing, and admin are reusable platform
 infrastructure.
 
-Harbor Master is **live in production** at `harbormaster.boats`. A staging
+PierKeeper is **live in production** at `harbormaster.boats`. A staging
 environment runs at `staging.harbormaster.boats`.
 
 It covers auth and identity, the harbor map and its survey layers, applications and
@@ -112,7 +112,7 @@ municipality chooser and the platform console. The Vite proxy forwards `/api` an
 - **Online payments (Stripe Connect)** use Accounts v2 for connected-account creation,
   capability state and requirements; embedded Account Sessions handle bank setup.
   Invoice payments use Checkout Sessions with the Payment Element (`ui_mode=elements`),
-  so checkout and onboarding stay inside Harbor Master. Stripe authentication may use a popup.
+  so checkout and onboarding stay inside PierKeeper. Stripe authentication may use a popup.
   The SDK is stripe-go v86.4.2 / API `2026-08-26.dahlia`. They are enabled by
   `STRIPE_PUBLISHABLE_KEY` (the same platform and test/live mode as the secret key),
   `STRIPE_SECRET_KEY` (an `sk_` or restricted `rk_` key with Accounts v2 read/write,

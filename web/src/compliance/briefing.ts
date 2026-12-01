@@ -10,7 +10,7 @@ export const BRIEFING: { heading: string; points: string[] }[] = [
     heading: "What we protect",
     points: [
       "The law (201 CMR 17.00) protects a Massachusetts resident's name together with a Social Security number, a driver's license or state ID number, or a bank or card number.",
-      "Harbor Master stores uploaded driver's licenses and insurance documents. Treat all resident data as private, even when the law does not name it.",
+      "PierKeeper stores uploaded driver's licenses and insurance documents. Treat all resident data as private, even when the law does not name it.",
     ],
   },
   {
@@ -38,7 +38,7 @@ export const BRIEFING: { heading: string; points: string[] }[] = [
   {
     heading: "Handling resident data",
     points: [
-      "Keep resident data in Harbor Master. Do not copy it into personal email, chat or unapproved cloud storage.",
+      "Keep resident data in PierKeeper. Do not copy it into personal email, chat or unapproved cloud storage.",
       "Download production data only when a task needs it. Delete the copy when the task is done.",
       "Use synthetic data for development and tests.",
       "Use only the providers on the Providers page. Review a new provider before you send it any data.",

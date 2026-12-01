@@ -61,7 +61,7 @@ describe("training (AC 12)", () => {
 
 describe("offboarding (AC 13)", () => {
   const steps = [
-    { key: "app_account", text: "Deactivate their Harbor Master account." },
+    { key: "app_account", text: "Deactivate their PierKeeper account." },
     { key: "github", text: "Remove them from the GitHub organization and the repository." },
   ];
   const seth = { id: "o1", personName: "Seth Webster", personEmail: "", steps: { app_account: "open", github: "done" } as Record<string, string>, notes: "Removed from GitHub.", startedOn: "2026-11-02", recordedByEmail: "x" };
@@ -81,7 +81,7 @@ describe("offboarding (AC 13)", () => {
     const card = (await screen.findByRole("heading", { name: "Seth Webster" })).closest("li")!;
     expect(within(card).getByText("1 step open")).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Save" })).toBeDisabled();
-    const app = within(card).getByRole("group", { name: /Deactivate their Harbor Master account/ });
+    const app = within(card).getByRole("group", { name: /Deactivate their PierKeeper account/ });
     await user.click(within(app).getByLabelText("Not applicable"));
     await user.type(within(card).getByLabelText("Notes: what was removed, and when"), " No account.");
     await user.click(within(card).getByRole("button", { name: "Save" }));

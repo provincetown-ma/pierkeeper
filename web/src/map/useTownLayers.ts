@@ -9,7 +9,7 @@ export const TOWN_LINE_LAYER = "towns-line";
 
 const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: [] };
 
-// A town that uses HarborMaster has a slug (GET /towns).
+// A town that uses PierKeeper has a slug (GET /towns).
 const linked: maplibregl.ExpressionSpecification = ["to-boolean", ["get", "slug"]];
 // The town's brand color; a missing or bad value falls back to slate-900.
 const brand: maplibregl.ExpressionSpecification = ["to-color", ["get", "color"], TOWN_STYLES.linkedFallback];

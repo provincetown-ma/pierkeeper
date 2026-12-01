@@ -96,7 +96,7 @@ func TestAccountCreationIntentExpiresAtIdempotencyBoundary(t *testing.T) {
 }
 
 // The contact email becomes the municipality's Stripe sign-in identity and cannot be
-// changed from Harbor Master once the account exists, so the validator is strict:
+// changed from PierKeeper once the account exists, so the validator is strict:
 // exactly one plain address, never a display-name or multi-address form.
 func TestValidContactEmail(t *testing.T) {
 	good := []string{

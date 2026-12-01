@@ -1,10 +1,10 @@
 # Agreements
 
-This folder holds the text of the agreements that HarborMaster.boats makes with municipalities.
+This folder holds the text of the agreements that PierKeeper makes with municipalities.
 
 | File | What it is |
 |---|---|
-| `subscription-agreement.md` | The HarborMaster.boats Subscription Agreement: the Order Form, the Subscription Terms and the exhibits. One template for every state. |
+| `subscription-agreement.md` | The PierKeeper Subscription Agreement: the Order Form, the Subscription Terms and the exhibits. One template for every state. |
 | `states/<state>.yaml` | The values of the `{{state.*}}` fields for one state. Today only `massachusetts.yaml` exists. |
 
 ## The source of the text
@@ -23,13 +23,13 @@ The app fills in a field from the records of the municipality, the application a
 | `{{customer.name}}` | The legal name of the municipality | The directory entry | Town of Provincetown |
 | `{{customer.contact}}` | Name, title, email and phone of the town's contact | The town official, in the application | Jane Doe, Harbormaster, harbormaster@town.example.gov, 508-555-0100 |
 | `{{agreement.date}}` | The date the app makes the agreement (at approval) | The app | October 27, 2026 |
-| `{{agreement.annual_fee}}` | The annual subscription fee | HarborMaster.boats staff, at review (see "The price") | $6,000 |
-| `{{agreement.go_live_target}}` | The target date for go-live | HarborMaster.boats staff, at review | May 1, 2027 |
+| `{{agreement.annual_fee}}` | The annual subscription fee | PierKeeper staff, at review (see "The price") | $6,000 |
+| `{{agreement.go_live_target}}` | The target date for go-live | PierKeeper staff, at review | May 1, 2027 |
 | `{{agreement.procurement_reference}}` | PO number, contract number or procurement method | The town official, before signing | PO 2027-0113 |
-| `{{exhibit_b.kickoff_date}}` | Target date for phase 1 of Exhibit B (Kickoff) | HarborMaster.boats staff, at review | January 15, 2027 |
-| `{{exhibit_b.setup_date}}` | Target date for phase 2 (Setup) | HarborMaster.boats staff, at review | February 15, 2027 |
-| `{{exhibit_b.migration_date}}` | Target date for phase 3 (Data migration) | HarborMaster.boats staff, at review | March 15, 2027 |
-| `{{exhibit_b.training_date}}` | Target date for phase 4 (Training) | HarborMaster.boats staff, at review | April 15, 2027 |
+| `{{exhibit_b.kickoff_date}}` | Target date for phase 1 of Exhibit B (Kickoff) | PierKeeper staff, at review | January 15, 2027 |
+| `{{exhibit_b.setup_date}}` | Target date for phase 2 (Setup) | PierKeeper staff, at review | February 15, 2027 |
+| `{{exhibit_b.migration_date}}` | Target date for phase 3 (Data migration) | PierKeeper staff, at review | March 15, 2027 |
+| `{{exhibit_b.training_date}}` | Target date for phase 4 (Training) | PierKeeper staff, at review | April 15, 2027 |
 | `{{state.*}}` | The terms that change by state | The state file of the municipality (see "State values") | M.G.L. c. 93H |
 
 ## State values: `{{state.*}}`
@@ -53,11 +53,11 @@ Rules:
 
 - Governing law and venue are New York in the Massachusetts file, as in the current contract. A state file can change them.
 - To add a state, copy `massachusetts.yaml`, change every value, and get counsel's approval. Write the approval in the commit message.
-- HarborMaster.boats staff cannot approve an application from a state that has no approved file.
+- PierKeeper staff cannot approve an application from a state that has no approved file.
 
 ## The price
 
-- HarborMaster.boats staff set `{{agreement.annual_fee}}` for each agreement, at review.
+- PierKeeper staff set `{{agreement.annual_fee}}` for each agreement, at review.
 - The town cannot see or change the price setting. No page and no endpoint for a town or a resident shows it.
 - The town reads the amount only in the Order Form of its own agreement, after approval and before it signs. A town cannot agree to pay an amount it cannot read: clause 3.1 says the town pays only the fees in the Order Form. The signed agreement is also a public record (2.5).
 - The directory and the application form never show a price.
@@ -66,11 +66,11 @@ Rules:
 
 Text in square brackets is a choice that the parties make or confirm before they sign. The app does not fill it in.
 
-- **Initial Term:** `[12 months] from go-live, or through [June 30, 20__]` to match the town's fiscal year. HarborMaster.boats staff choose it at review.
+- **Initial Term:** `[12 months] from go-live, or through [June 30, 20__]` to match the town's fiscal year. PierKeeper staff choose it at review.
 - **Insurance minimums (8.7):** technology errors and omissions, and cyber liability, `$[2,000,000]` each.
 - **Additional customer signatures:** the roles that a town needs, for example `[Town Manager / Select Board]`, `[Department head]` and `[Town Counsel]`. These signatures are optional. The town official who applied confirms that they have the authority to sign.
-- **Review periods (1.10 and 1.11):** `[10]` business days for the town to review go-live, and `[10]` business days for HarborMaster.boats to answer a change request.
-- **Not included in onboarding (B.4):** `[converting paper records into electronic form]` and `[custom development or integrations with other Customer systems]`. The Order Form says that data migration is included, so remove an item if HarborMaster.boats will do that work.
+- **Review periods (1.10 and 1.11):** `[10]` business days for the town to review go-live, and `[10]` business days for PierKeeper to answer a change request.
+- **Not included in onboarding (B.4):** `[converting paper records into electronic form]` and `[custom development or integrations with other Customer systems]`. The Order Form says that data migration is included, so remove an item if PierKeeper will do that work.
 
 ## Clauses that are drafts
 
@@ -86,8 +86,8 @@ When they are approved, remove this section. If one is rejected, remove it from 
 
 ## How the app uses this text
 
-Issue #149 makes this agreement the first Agreement of a new municipality. A town official applies to claim their municipality on harbormaster.boats. HarborMaster.boats staff review the application, set the price and approve it. Then the town signs this agreement in the app. The rules:
+Issue #149 makes this agreement the first Agreement of a new municipality. A town official applies to claim their municipality on harbormaster.boats. PierKeeper staff review the application, set the price and approve it. Then the town signs this agreement in the app. The rules:
 
-- The Agreement has two parties: Menantic Aviation LLC, doing business as HarborMaster.boats, and the municipality. Each party has its signers.
+- The Agreement has two parties: Menantic Aviation LLC, doing business as PierKeeper, and the municipality. Each party has its signers.
 - The app keeps the full text that each party signed, the commit of this file, and the commit of the state file that it came from.
 - A change to this file or to a state file makes a new version. It never changes an agreement that is already signed.

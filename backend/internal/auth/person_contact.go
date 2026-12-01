@@ -23,7 +23,7 @@ type ContactInput struct {
 const emailTakenMessage = "That email already belongs to an account. Ask the person to sign in with it. Accounts are not merged."
 
 const (
-	contactLockedOtherTowns = "This person also uses HarborMaster in other towns, so only they can change their contact details."
+	contactLockedOtherTowns = "This person also uses PierKeeper in other towns, so only they can change their contact details."
 	contactLockedPassword   = "This person has already set a password, so only they can change their contact details."
 )
 

@@ -82,7 +82,7 @@ describe("Region (the map of the towns at the root)", () => {
 
   // Without a ContextShell, switchContext falls back to a document load. The move without a load
   // is proved in tenant/ContextShell.moves.test.tsx.
-  it("opens a town that uses HarborMaster (a document load without a shell)", async () => {
+  it("opens a town that uses PierKeeper (a document load without a shell)", async () => {
     const { assign } = stubLocation();
     server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
     renderWithProviders(<Region />, { apex: true });
@@ -147,7 +147,7 @@ describe("Region (the map of the towns at the root)", () => {
     expect(await framedFrom(["provincetown"])).toEqual([-70.2, 42.05, -70.2, 42.05]);
     expect(map.fitted).toBeNull();
   });
-  // Gloucester uses HarborMaster. Its harbor draws when the person zooms in on it.
+  // Gloucester uses PierKeeper. Its harbor draws when the person zooms in on it.
   const withGlou = {
     ...towns,
     features: [
@@ -207,13 +207,13 @@ describe("Region (the map of the towns at the root)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("still shows the card of a town that does not use HarborMaster", async () => {
+  it("still shows the card of a town that does not use PierKeeper", async () => {
     server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
     renderWithProviders(<Region />, { apex: true });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     const map = mapMock.last();
     map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[1].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
-    expect(mapMock.popups.at(-1)?.html).toContain("This town does not use HarborMaster yet.");
+    expect(mapMock.popups.at(-1)?.html).toContain("This town does not use PierKeeper yet.");
   });
 });

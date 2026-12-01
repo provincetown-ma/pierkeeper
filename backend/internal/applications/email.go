@@ -16,7 +16,7 @@ import (
 )
 
 // brandForTenant resolves the municipality's email brand (name + color); falls back to
-// the default HarborMaster brand if the tenant can't be read.
+// the default PierKeeper brand if the tenant can't be read.
 func (s *Service) brandForTenant(ctx context.Context, tenantID uuid.UUID) email.Brand {
 	if t, err := s.store.Queries().GetTenantByID(ctx, tenantID); err == nil {
 		return email.Brand{Name: t.Name, Color: t.PrimaryColor}

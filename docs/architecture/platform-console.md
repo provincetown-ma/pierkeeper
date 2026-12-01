@@ -66,7 +66,7 @@ creation (`internal/platform`).
   created the first time its start view is known, never again, and handlers read live values via
   refs — recreating a map on every edit/refetch reset the view to its start position.
 - **Super users (`/admin/platform/people`, #266).** Search accounts by email, name or phone (an account may have a phone and no email: the row shows the phone, and the name falls back to the phone); give
-  or remove the super user role; block or unblock an account from the whole service ("Block from HarborMaster", "Unblock")
+  or remove the super user role; block or unblock an account from the whole service ("Block from PierKeeper", "Unblock")
   (`internal/compliance`, `SetSuperUser`, `SetStatus`). Rules, checked in one transaction
   that locks the active super users: not your own role or account; not the last active super
   user; not the program's responsible person or backup; not a deactivated account; not an

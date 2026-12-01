@@ -78,7 +78,7 @@ jobs:
             --max-turns 40
             --allowedTools "Read,Glob,Grep,Write,Bash(git diff:*),Bash(git log:*),Bash(git show:*)"
           prompt: |
-            You review one change to Harbor Master, a multi-tenant system for municipal harbors.
+            You review one change to PierKeeper, a multi-tenant system for municipal harbors.
             Many contributors are not engineers; their agents write the code. Your job is to find
             what would hurt a municipality or a resident if this change reached production.
 

@@ -19,7 +19,7 @@ describe("Landing", () => {
     await user.click(screen.getByRole("button", { name: /Applications/ }));
     expect(
       screen.getByRole("img", {
-        name: /HarborMaster Permits & applications page/,
+        name: /PierKeeper Permits & applications page/,
       }),
     ).toHaveAttribute("src", "/product/applications.jpg");
     expect(screen.getByRole("button", { name: /Harbor map/ })).toHaveAttribute(
@@ -28,7 +28,7 @@ describe("Landing", () => {
     );
     await user.click(screen.getByRole("button", { name: /Payments/ }));
     expect(
-      screen.getByRole("img", { name: /HarborMaster Payments tab/ }),
+      screen.getByRole("img", { name: /PierKeeper Payments tab/ }),
     ).toHaveAttribute("src", "/product/payments.jpg");
     expect(
       screen.getByRole("link", { name: /Open full-size payments/ }),
@@ -36,9 +36,19 @@ describe("Landing", () => {
     await user.click(screen.getByRole("button", { name: /Harbor map/ }));
     expect(
       screen.getByRole("img", {
-        name: /HarborMaster harbor map with municipal/,
+        name: /PierKeeper harbor map with municipal/,
       }),
     ).toHaveAttribute("src", "/product/harbor.jpg");
+  });
+
+  it("names the product PierKeeper and its owner Menantic Aviation LLC", async () => {
+    renderWithProviders(<Landing />, { apex: true });
+    await screen.findByRole("heading", { level: 1 });
+    expect(screen.getByRole("link", { name: "PierKeeper home" })).toBeInTheDocument();
+    expect(
+      screen.getByText(`© ${new Date().getFullYear()} Menantic Aviation LLC`),
+    ).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/Harbor ?Master/);
   });
 
   it("provides demo and sign-in links and expandable answers", async () => {

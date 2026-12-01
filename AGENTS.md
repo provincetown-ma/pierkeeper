@@ -1,4 +1,4 @@
-# AGENTS.md — Harbor Master
+# AGENTS.md — PierKeeper
 
 This is the single instructions file for every agent and person working in this repository.
 `CLAUDE.md` is only a one-line import of this file (`@AGENTS.md`), so Claude Code reads the
@@ -9,6 +9,12 @@ Multi-tenant SaaS platform for municipal harbor management. The first module is
 infrastructure. All municipalities share one host, `harbormaster.boats`. Each tenant is a
 municipality served under a path of that host, such as `harbormaster.boats/provincetown`.
 The root of the host is the platform: sign-in, the municipality chooser and the console.
+
+The name of the product is **PierKeeper** (since December 1, 2026). Menantic Aviation LLC
+owns the software. "The harbormaster" is the staff role, and that word stays. The host is
+still `harbormaster.boats` until the move to `pierkeeper.com`. The identifiers in the code
+keep the old name: the repository, the Go module, `@harbor/core`, `harbor_app`, the Railway
+project "Harbor Master".
 
 This file holds the rules for every change. The detail is in `docs/`: "Where everything
 else is", at the end of this file, lists each file. Keep this file short: some tools read

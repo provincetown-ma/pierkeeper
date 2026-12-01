@@ -213,7 +213,7 @@
     return h("header", { className: "hm-admin-bar hm-ocean-bar" }, h(OceanWaves),
       h("nav", { "aria-label": "Admin", className: "hm-bar hm-bar-admin" },
         h("div", { className: "hm-bar-title" },
-          h("span", null, tenant ? p.municipality : "HarborMaster"),
+          h("span", null, tenant ? p.municipality : "PierKeeper"),
           h("span", { className: "hm-chip-admin" }, tenant ? "Management Panel" : "Platform")),
         h("div", { className: "hm-bar-right" },
           tenant ? h("a", { href: "#", className: "hm-bar-btn-light" }, "+ Issue a permit") : null,

@@ -1,6 +1,6 @@
 openapi: 3.0.3
 info:
-  title: Harbor Master API
+  title: PierKeeper API
   version: 1.0.0
 # A town's API lives under /<slug>/api/v1; the server strips the segment.
 # The paths below are the stripped paths.
@@ -4639,7 +4639,7 @@ components:
           description: >
             The municipality's Stripe contact — required when creating the account,
             ignored afterward. This becomes the Stripe sign-in identity for the town's
-            account and cannot be changed from Harbor Master once created, so the admin
+            account and cannot be changed from PierKeeper once created, so the admin
             enters it deliberately (a shared municipal address such as finance@town.gov
             is preferable to a personal one). Never defaulted from the signed-in admin.
     ConnectResponse:

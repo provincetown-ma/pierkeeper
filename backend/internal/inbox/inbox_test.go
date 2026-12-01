@@ -86,7 +86,7 @@ func TestWords(t *testing.T) {
 	if fromRole("hm") != FromStaff || fromRole("owner") != FromResident || fromRole("system") != FromSystem {
 		t.Fatal("fromRole")
 	}
-	if fromName(FromStaff, "") != "The harbormaster" || fromName(FromStaff, "Boss") != "Boss" || fromName(FromSystem, "Boss") != "Harbor Master" {
+	if fromName(FromStaff, "") != "The harbormaster" || fromName(FromStaff, "Boss") != "Boss" || fromName(FromSystem, "Boss") != "PierKeeper" {
 		t.Fatal("fromName")
 	}
 }

@@ -232,8 +232,8 @@ func TestProgramAndReviews(t *testing.T) {
 	_, err = f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "X", AdoptedOn: day("2026-11-03")})
 	refused(t, err, 400, "future")
 
-	v, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "Harbor Master Inc.", ResponsibleID: &f.arel, AdoptedOn: day("2026-11-02")})
-	if err != nil || v.Program.LegalEntity != "Harbor Master Inc." || !v.Program.AdoptedByIdentityID.Valid || uuid.UUID(v.Program.AdoptedByIdentityID.Bytes) != f.arel {
+	v, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "PierKeeper Inc.", ResponsibleID: &f.arel, AdoptedOn: day("2026-11-02")})
+	if err != nil || v.Program.LegalEntity != "PierKeeper Inc." || !v.Program.AdoptedByIdentityID.Valid || uuid.UUID(v.Program.AdoptedByIdentityID.Bytes) != f.arel {
 		t.Fatalf("save: %+v %v", v.Program, err)
 	}
 

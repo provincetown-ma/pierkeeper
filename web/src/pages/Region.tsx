@@ -17,7 +17,7 @@ const NEW_ENGLAND: StartView = { center: [-70.9, 43.2], zoom: 6 };
 // or an application in a town (GET /auth/memberships, hasActivity), it then frames those towns,
 // once, and not after the person moved the map (HarborMap `fit`), and only when this page made the
 // map. A click on another town shows its card (HarborMap). At zoom 11 or more the map also draws the harbor of
-// each town in view that uses HarborMaster (useRegionTowns, at most six). A click anywhere in a
+// each town in view that uses PierKeeper (useRegionTowns, at most six). A click anywhere in a
 // linked town opens that town on the same map, and the map does not move.
 //
 // The map is the ONE map (map/MapFrame.tsx): this page creates none. It hands its options to the

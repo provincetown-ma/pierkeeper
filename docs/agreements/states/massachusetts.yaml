@@ -1,7 +1,7 @@
 # State values for docs/agreements/subscription-agreement.md.
 # The app puts each value in the {{state.<key>}} field of the same name.
 # These values come from the Massachusetts contract (the Word template).
-# Counsel must approve a state's file before HarborMaster.boats approves
+# Counsel must approve a state's file before PierKeeper approves
 # a claim in that state.
 code: MA
 name: Massachusetts

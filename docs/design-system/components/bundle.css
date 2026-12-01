@@ -1,4 +1,4 @@
-/* Harbor Master components. Every value is a token from tokens.json (tokens.css). */
+/* PierKeeper components. Every value is a token from tokens.json (tokens.css). */
 body { margin: 0; font-family: var(--font-sans); color: var(--slate-900); background: var(--slate-50); }
 .hm-pad { padding: var(--space-4); }
 .hm-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }

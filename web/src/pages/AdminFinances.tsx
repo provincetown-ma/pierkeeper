@@ -126,7 +126,7 @@ export default function AdminFinances() {
         return;
       }
       if (response.status === 409) {
-        flash.error("Stripe may have created this account, but Harbor Master couldn't confirm it. Contact support before trying again.");
+        flash.error("Stripe may have created this account, but PierKeeper couldn't confirm it. Contact support before trying again.");
         return;
       }
       if (!response.ok || !data?.clientSecret || !data.publishableKey) throw new Error("unavailable");
@@ -713,7 +713,7 @@ export default function AdminFinances() {
 // ConnectForm collects the municipality's Stripe contact email before the account is
 // created. It starts EMPTY on purpose and is never defaulted from the signed-in admin:
 // this address becomes the town's Stripe sign-in identity, is frozen onto the account,
-// and cannot be changed from Harbor Master afterward — so whoever sets payments up makes
+// and cannot be changed from PierKeeper afterward — so whoever sets payments up makes
 // a deliberate choice (typically a shared finance@ address that outlives one employee).
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -752,7 +752,7 @@ function ConnectForm({ connecting, onConnect }: { connecting: boolean; onConnect
       />
       <p className="text-xs text-slate-500 -mt-2">
         This becomes the sign-in for the municipality's Stripe account and <strong>can't be changed
-        from Harbor Master later</strong>. Use a shared municipal address (for example
+        from PierKeeper later</strong>. Use a shared municipal address (for example
         finance@yourtown.gov) rather than one person's — whoever owns it controls the town's
         payment account.
       </p>

@@ -114,17 +114,17 @@ describe("program", () => {
       }),
     );
     const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
-    const entity = await screen.findByLabelText("Legal entity that operates Harbor Master");
+    const entity = await screen.findByLabelText("Legal entity that operates PierKeeper");
     expect(entity).toHaveValue("Menantic Aviation LLC");
     expect(screen.getByLabelText("Responsible person")).toHaveDisplayValue("Arel English");
     expect(screen.getByLabelText("Backup")).toHaveDisplayValue("Pete Whinn");
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
     await user.clear(entity);
-    await user.type(entity, "Harbor Master Inc.");
+    await user.type(entity, "PierKeeper Inc.");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Program saved.")).toBeInTheDocument();
-    expect(saved).toMatchObject({ legalEntity: "Harbor Master Inc.", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE });
-    expect(screen.getByLabelText("Legal entity that operates Harbor Master")).toHaveValue("Harbor Master Inc.");
+    expect(saved).toMatchObject({ legalEntity: "PierKeeper Inc.", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE });
+    expect(screen.getByLabelText("Legal entity that operates PierKeeper")).toHaveValue("PierKeeper Inc.");
   });
 
   it("shows the server's field error under the field", async () => {
@@ -229,7 +229,7 @@ describe("dates", () => {
 describe("compliance forms: the other paths", () => {
   const pete = { id: PETE, email: "peter.whinn@gmail.com", name: "Pete Whinn", status: "active", superUser: false, createdAt: "2026-01-01T00:00:00Z" };
 
-  it("blocks from HarborMaster after a confirm, then unblocks", async () => {
+  it("blocks from PierKeeper after a confirm, then unblocks", async () => {
     let current = { ...pete };
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
@@ -241,12 +241,12 @@ describe("compliance forms: the other paths", () => {
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
-    await user.click(within(row).getByRole("button", { name: "Block from HarborMaster" }));
+    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
     expect(within(row).getByText(/cannot sign in at any municipality/)).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Cancel" }));
-    await user.click(within(row).getByRole("button", { name: "Block from HarborMaster" }));
-    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from HarborMaster" }));
-    expect(await screen.findByText("Pete Whinn is blocked from HarborMaster. They cannot sign in anywhere.")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
+    expect(await screen.findByText("Pete Whinn is blocked from PierKeeper. They cannot sign in anywhere.")).toBeInTheDocument();
     expect(await within(row).findByText("Blocked")).toBeInTheDocument();
     expect(within(row).queryByRole("button", { name: "Make super user" })).not.toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Unblock" }));

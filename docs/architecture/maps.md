@@ -38,7 +38,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   (not while placing), then a place's area, then placing (`onPick`: a mooring, else the point; a
   survey block only shows its card), then the pop-up (a mooring, then a block; none on a drawing
   page), then another linked town (the gentle click: `whichTown` in `map/regionClick.ts`), then a
-  town of the region that does not use HarborMaster (its card), then the depth at that point (the
+  town of the region that does not use PierKeeper (its card), then the depth at that point (the
   touch way to read depth). A place's dot is a button.
 - **Every map shows the attribution** (compact on `panel` and `thumb`); the OpenStreetMap license
   requires it.
@@ -583,9 +583,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   has a thin slate line and a fill at 0.01, so that it still takes clicks. The look is
   `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town.
 - **The click on a town.** `clickTarget` gives a linked town ("The gentle click", below) the click
-  after the pop-ups, and a town without HarborMaster after that, and never while placing or on a
-  drawing page. A town without HarborMaster opens a card (`townPopupHTML`): the name and state,
-  "This town does not use HarborMaster yet.", and "Visit the town's website" (a new tab, http or
+  after the pop-ups, and a town without PierKeeper after that, and never while placing or on a
+  drawing page. A town without PierKeeper opens a card (`townPopupHTML`): the name and state,
+  "This town does not use PierKeeper yet.", and "Visit the town's website" (a new tab, http or
   https only) when the town has a website. All values are escaped.
 - **One map** (issue #263; spec `docs/superpowers/specs/2026-11-06-town-map-and-landing-design.md`,
   sections 2 and 3). The town home and the root map are ONE MapLibre map for the whole visit.

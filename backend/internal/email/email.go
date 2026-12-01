@@ -21,8 +21,8 @@ type Brand struct {
 	Color string // hex, e.g. "#0284c7"
 }
 
-// DefaultBrand is the platform (HarborMaster) identity, used when no tenant applies.
-var DefaultBrand = Brand{Name: "HarborMaster", Color: "#0284c7"}
+// DefaultBrand is the platform (PierKeeper) identity, used when no tenant applies.
+var DefaultBrand = Brand{Name: "PierKeeper", Color: "#0284c7"}
 
 // Button is an optional call-to-action.
 type Button struct {

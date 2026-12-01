@@ -21,7 +21,7 @@ var assets embed.FS
 // Default link-preview strings — these appear verbatim in index.html's <title> + the
 // Open Graph / Twitter tags, so a single replace updates them all together.
 const (
-	defaultTitle = "HarborMaster — municipal harbor and mooring management"
+	defaultTitle = "PierKeeper — municipal harbor and mooring management"
 	defaultDesc  = "Find, apply for, and manage moorings and permits for your municipality."
 	defaultBase  = "https://www.harbormaster.boats"
 )
@@ -88,7 +88,7 @@ func handler(sub fs.FS, banner string) http.Handler {
 
 // route is one entry in the per-path link-preview table. pattern is the URL split on
 // "/"; a ":param" segment matches any non-empty segment. desc uses {M} = municipality
-// (in a town) / "HarborMaster" (apex).
+// (in a town) / "PierKeeper" (apex).
 type route struct {
 	pattern     []string
 	title, desc string
@@ -98,7 +98,7 @@ type route struct {
 // title = the page's usePageTitle string; dynamic detail routes (:id/:slug) collapse to
 // their list title. The root "/" is intentionally absent (keeps the marketing title).
 var routeTable = []route{
-	{[]string{"towns"}, "Choose municipality", "Choose a municipality on HarborMaster."},
+	{[]string{"towns"}, "Choose municipality", "Choose a municipality on PierKeeper."},
 	{[]string{"explore"}, "Map of the harbors", "Explore the harbors of New England on one map."},
 	{[]string{"available"}, "What's available", "See which places are open in {M} and apply for one."},
 	{[]string{"waitlists"}, "Public waitlists", "Published waitlist information for {M}."},
@@ -152,18 +152,18 @@ var routeTable = []route{
 	{[]string{"checkout", "return"}, "Payment", "Permits, moorings & payments — {M}."},
 	{[]string{"admin", "applications"}, "Permits & applications", "Harbor administration — {M}."}, // → redirects to the console
 	{[]string{"admin", "applications", ":id"}, "Review applications", "Harbor administration — {M}."},
-	{[]string{"admin", "municipalities"}, "Municipalities", "HarborMaster platform administration."},
-	{[]string{"admin", "municipalities", ":slug"}, "Municipalities", "HarborMaster platform administration."},
-	{[]string{"admin", "platform", "people"}, "Super users", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance"}, "Compliance", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance", "program"}, "Security program", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance", "evidence"}, "Evidence", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance", "providers"}, "Providers", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance", "devices"}, "Devices", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance", "training"}, "Security training", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance", "offboarding"}, "Offboarding", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance", "incidents"}, "Incidents and drills", "HarborMaster platform administration."},
-	{[]string{"admin", "compliance", "monitoring"}, "Monitoring", "HarborMaster platform administration."},
+	{[]string{"admin", "municipalities"}, "Municipalities", "PierKeeper platform administration."},
+	{[]string{"admin", "municipalities", ":slug"}, "Municipalities", "PierKeeper platform administration."},
+	{[]string{"admin", "platform", "people"}, "Super users", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance"}, "Compliance", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance", "program"}, "Security program", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance", "evidence"}, "Evidence", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance", "providers"}, "Providers", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance", "devices"}, "Devices", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance", "training"}, "Security training", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance", "offboarding"}, "Offboarding", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance", "incidents"}, "Incidents and drills", "PierKeeper platform administration."},
+	{[]string{"admin", "compliance", "monitoring"}, "Monitoring", "PierKeeper platform administration."},
 }
 
 // routeMeta returns the per-path title + description template for a known route, or
@@ -212,7 +212,7 @@ func renderHead(index []byte, base, path string, tenant *tenancy.Tenant, banner 
 	// 2. default base → base (now only rebases og:image).
 	out = bytes.ReplaceAll(out, []byte(defaultBase), []byte(html.EscapeString(base)))
 	// 3+4. title + description.
-	brand := "HarborMaster"
+	brand := "PierKeeper"
 	if tenant != nil && tenant.Name != "" {
 		brand = tenant.Name
 	}

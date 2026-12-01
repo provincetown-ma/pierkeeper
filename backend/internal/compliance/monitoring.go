@@ -311,7 +311,7 @@ func (s *Service) emailFindings(ctx context.Context, fresh []gen.ComplianceMonit
 		Body:      body,
 		Button:    &email.Button{Text: "Review the findings", URL: s.baseURL + "/admin/compliance/monitoring"},
 	})
-	subject := fmt.Sprintf("Harbor Master security: %d finding(s) to review", len(fresh))
+	subject := fmt.Sprintf("PierKeeper security: %d finding(s) to review", len(fresh))
 	for _, p := range supers {
 		if _, err := s.mailer.Send(ctx, auth.Email{To: p.Email, Subject: subject, TextBody: text, HTMLBody: htmlBody}); err != nil {
 			slog.Warn("compliance: finding email failed", "identity", p.ID, "err", err)

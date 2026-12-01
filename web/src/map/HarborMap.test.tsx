@@ -422,7 +422,7 @@ describe("HarborMap towns (the map of the region)", () => {
     expect(mapMock.popups).toHaveLength(0);
   });
 
-  it("shows the card of a town that does not use HarborMaster, escaped, with the website", () => {
+  it("shows the card of a town that does not use PierKeeper, escaped, with the website", () => {
     const opened: unknown[] = [];
     render(<HarborMap size="full" layers="none" brand="#0f172a" start={start} towns={towns} onTownClick={(t) => opened.push(t)} />);
     click(otherHit);
@@ -431,7 +431,7 @@ describe("HarborMap towns (the map of the region)", () => {
     const html = mapMock.popups[0].html;
     expect(html).toContain("Truro &lt;i&gt;");
     expect(html).not.toContain("<i>");
-    expect(html).toContain("This town does not use HarborMaster yet.");
+    expect(html).toContain("This town does not use PierKeeper yet.");
     expect(html).toContain('href="https://www.truro-ma.gov/" target="_blank" rel="noopener noreferrer"');
   });
 
@@ -730,7 +730,7 @@ describe("HarborMap oneMap (the towns on the one map)", () => {
     expect(mapMock.popups).toHaveLength(1);
   });
 
-  it("shows the pointer over another town's harbor inside a town that does not use HarborMaster", () => {
+  it("shows the pointer over another town's harbor inside a town that does not use PierKeeper", () => {
     const towns: GeoJSON.FeatureCollection = {
       type: "FeatureCollection",
       features: [{ type: "Feature", geometry: { type: "Point", coordinates: [-70.62, 42.65] }, properties: { name: "Rockport", state: "MA" } }],

@@ -284,7 +284,7 @@ describe("PersonPage — admin view, phone and email", () => {
     });
 
     it("hides Add email and Edit phone and says why when only the person can change the contact details", async () => {
-      const reason = "This person also uses HarborMaster in other towns, so only they can change their contact details.";
+      const reason = "This person also uses PierKeeper in other towns, so only they can change their contact details.";
       mountPhoneOnly([http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json({ ...phoneOnly, contactLockedReason: reason }))]);
       const contact = await screen.findByRole("region", { name: "Contact" });
       expect(await within(contact).findByText(reason)).toBeInTheDocument();

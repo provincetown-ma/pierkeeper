@@ -26,11 +26,11 @@ Recheck the current official text with counsel before adoption and before an act
 No commercial compliance guide supplies the control requirements in this assessment.
 
 Section 17.02 excludes Commonwealth agencies and political subdivisions from the definition of a person.
-Harbor Master's private operator must assess its own role; a municipal customer does not automatically exempt the vendor.
+PierKeeper's private operator must assess its own role; a municipal customer does not automatically exempt the vendor.
 Receiving, processing, storing, or accessing covered information can meet the regulation's ownership or licensing definition.
 Management must confirm the legal entity, actual covered data, and applicable duties.
 Include employee records if the operator handles them outside this application.
-The WISP's designated employee serves the company operating Harbor Master.
+The WISP's designated employee serves the company operating PierKeeper.
 Each town should have a separate security contact and recorded service responsibilities.
 The town's contact does not replace the company's owner or backup, whose names remain unassigned.
 

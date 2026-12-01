@@ -7,7 +7,7 @@
 ## Deployment (Railway)
 
 **One service serves the SPA + API** on the same origin (so Host-based tenancy works
-for both). Project **Harbor Master** = service `web` + a `harbor-db` PostGIS service,
+for both). Project **Harbor Master** (the Railway project keeps its old name) = service `web` + a `harbor-db` PostGIS service,
 in TWO environments: **production** (deploys the `master` branch) and **staging**
 (deploys the `staging` branch — see "Staging environment" below).
 

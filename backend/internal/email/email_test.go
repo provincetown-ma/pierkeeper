@@ -28,8 +28,8 @@ func TestRenderWithButton(t *testing.T) {
 
 func TestRenderDefaultsBrand(t *testing.T) {
 	html, _ := Render(Message{Heading: "Hi", Body: []string{"Body."}})
-	if !contains(html, "HarborMaster") || !contains(html, DefaultBrand.Color) {
-		t.Errorf("expected default HarborMaster brand, got:\n%s", html)
+	if !contains(html, "PierKeeper") || !contains(html, DefaultBrand.Color) {
+		t.Errorf("expected default PierKeeper brand, got:\n%s", html)
 	}
 }
 

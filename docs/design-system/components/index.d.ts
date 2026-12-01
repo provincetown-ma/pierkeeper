@@ -1,4 +1,4 @@
-// Harbor Master components — window.HarborMaster. Hand-written from web/src (see each README).
+// PierKeeper components — window.HarborMaster. Hand-written from web/src (see each README).
 import type { ReactNode, ButtonHTMLAttributes, InputHTMLAttributes, CSSProperties } from "react";
 
 /** The primary action uses the municipality's brand; secondary is an outlined slate button. */

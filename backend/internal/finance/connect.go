@@ -73,7 +73,7 @@ func (s *Service) Connect(ctx context.Context, tid uuid.UUID, municipalityName, 
 		// Creating the account: the contact email is required and must be supplied
 		// deliberately by the administrator. It becomes the municipality's Stripe
 		// sign-in identity, is frozen onto the intent below, and cannot be changed
-		// from Harbor Master afterward — so never infer it from the current admin.
+		// from PierKeeper afterward — so never infer it from the current admin.
 		contactEmail = strings.TrimSpace(contactEmail)
 		if !validContactEmail(contactEmail) {
 			return "", ErrContactEmailRequired
@@ -447,7 +447,7 @@ func (s *Service) HandleAccountClosed(ctx context.Context, accountID string) err
 //
 // An administrator who connects with the wrong contact email has no other way back: the
 // email becomes the Stripe sign-in identity, Stripe locks the field once it resolves to
-// an existing Stripe user, and Harbor Master creates the account only once. Before this
+// an existing Stripe user, and PierKeeper creates the account only once. Before this
 // action, the only repair was a manual edit of the database.
 //
 // The Stripe account is NOT deleted. It stays at Stripe, abandoned. The municipality can

@@ -65,7 +65,7 @@ parallel mechanism.**
    stack=<first 3 lines>`. It never logs a cookie or a header.
 8. **Alerts** — **`internal/alerts`**. An `Alerter` emails the addresses in **`ALERT_EMAILS`**
    through the normal `Mailer` (Postmark; `EMAIL_ALLOWLIST` still bounds staging), rendered by
-   `internal/email`. Subjects are "Harbor Master <environment>: …" (`RAILWAY_ENVIRONMENT_NAME`,
+   `internal/email`. Subjects are "PierKeeper <environment>: …" (`RAILWAY_ENVIRONMENT_NAME`,
    else `ENVIRONMENT`). **At most one email per alert key per hour** (a repeat inside the hour
    is logged only), and **one recovery email when the condition clears**. `ALERT_EMAILS` empty
    ⇒ every alert is logged only. Sending runs in a goroutine, so a request never waits for

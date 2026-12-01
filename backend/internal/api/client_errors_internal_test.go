@@ -62,7 +62,7 @@ func TestServerErrorsCountedInLogRefusals(t *testing.T) {
 	if len(m.sent) != 1 {
 		t.Fatalf("emails after 10 server errors = %d, want 1", len(m.sent))
 	}
-	if m.sent[0].Subject != "Harbor Master production: 10 server errors in 5 minutes" {
+	if m.sent[0].Subject != "PierKeeper production: 10 server errors in 5 minutes" {
 		t.Fatalf("subject = %q", m.sent[0].Subject)
 	}
 	if !strings.Contains(m.sent[0].TextBody, "POST /api/v1/admin/permits/issue -> 502") || !strings.Contains(m.sent[0].TextBody, "req=") {

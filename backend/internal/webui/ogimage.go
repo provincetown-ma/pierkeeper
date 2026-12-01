@@ -90,7 +90,7 @@ func renderOGCard(name, brandHex string) (_ []byte, err error) {
 
 	dc.SetRGB255(0x64, 0x74, 0x8b)
 	dc.SetFontFace(face(goregular.TTF, 28))
-	dc.DrawString("powered by HarborMaster", textX+3, 388)
+	dc.DrawString("powered by PierKeeper", textX+3, 388)
 
 	var buf bytes.Buffer
 	if err := dc.EncodePNG(&buf); err != nil {

@@ -333,7 +333,7 @@ func TestStripeConnectE2E(t *testing.T) {
 
 	// Creating the account requires an explicit municipal contact email. It is NEVER
 	// defaulted from the signed-in admin: it becomes the town's Stripe sign-in identity
-	// and Harbor Master cannot change it afterward.
+	// and PierKeeper cannot change it afterward.
 	if r := admin.post("/api/v1/admin/finance/connect", obj()); r.StatusCode != 400 {
 		t.Fatalf("connect without a contact email expected 400, got %d", r.StatusCode)
 	}
@@ -539,7 +539,7 @@ func TestStripeConnectE2E(t *testing.T) {
 	}
 }
 
-// Once the Accounts v2 idempotency window has elapsed, Harbor Master cannot
+// Once the Accounts v2 idempotency window has elapsed, PierKeeper cannot
 // know whether Stripe created the account after a lost response. Reusing the
 // key could create a duplicate, so an unresolved intent must stop before any
 // provider call and remain available for operator reconciliation.

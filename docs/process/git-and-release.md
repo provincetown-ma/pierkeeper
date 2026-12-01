@@ -126,7 +126,7 @@ without CI green on the exact commit (convention #17 has the detail).
   build. CI runs the complete set on every push; a red CI run on `staging` is fixed before
   any other work continues.
 
-Harbor Master uses a **committed, staging-first** workflow. In-progress feature work is
+PierKeeper uses a **committed, staging-first** workflow. In-progress feature work is
 committed and pushed to the `staging` branch as it develops so Railway can deploy it to
 the isolated, production-like staging environment for realistic testing and so
 non-technical stakeholders can review progress. A commit on `staging` is therefore

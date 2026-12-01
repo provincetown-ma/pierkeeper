@@ -40,7 +40,7 @@ var (
 	// ErrContactEmailRequired means account creation was attempted without a usable
 	// municipal contact email. It is deliberately NOT defaulted from the signed-in
 	// admin: the value becomes the town's Stripe sign-in identity and is frozen onto
-	// the creation intent, and Harbor Master offers no way to change it afterward.
+	// the creation intent, and PierKeeper offers no way to change it afterward.
 	ErrContactEmailRequired = errors.New("a municipal contact email is required to create the stripe account")
 	// ErrAccountInUse means the municipality has already taken money through this Stripe
 	// account, or the account is live. The link must stay, because the account holds the

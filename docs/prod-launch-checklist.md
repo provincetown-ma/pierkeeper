@@ -100,12 +100,12 @@ Human validation (Arel), on staging:
       (The fee isn't charged until slice 3 — this validates config storage only.)
 - [ ] **Accounts v2 availability**: in the sandbox Stripe Dashboard, confirm the platform
       can create Accounts v2 merchants (complete any Connect/Accounts v2 registration Stripe
-      presents) before testing Harbor Master's button. This is distinct from configuring the
+      presents) before testing PierKeeper's button. This is distinct from configuring the
       webhook destination below.
 - [ ] **Stripe contact email is deliberate**: Finances → the Connect form's email field is
       **empty** (never prefilled with your own login) and refuses an empty/malformed address.
       Enter the address the municipality should own — it becomes their Stripe **sign-in
-      identity** and cannot be changed from Harbor Master afterward. Use an email that has
+      identity** and cannot be changed from PierKeeper afterward. Use an email that has
       **no existing Stripe account** if you want to exercise the create-a-Stripe-user path;
       an address that already has one shows Stripe's "Welcome back" sign-in wall instead
       (Stripe user authentication is mandatory for these full-Dashboard accounts and cannot
@@ -285,7 +285,7 @@ aren't payable (that's the correct behavior, and worth confirming).
       active and payouts restricted (the normal state for a freshly verified account), the
       invoice must offer Pay online AND complete. A 409 here means the payable check and the
       Checkout gate disagree again.
-- [ ] **Cancel:** start a payment, select "Cancel payment" in Harbor Master → "Payment canceled", the
+- [ ] **Cancel:** start a payment, select "Cancel payment" in PierKeeper → "Payment canceled", the
       invoice is **open again at its original balance** (the fee line is gone, the real
       lines still owed), nothing charged.
 - [ ] **Refund (card):** console → Payments tab → a paid invoice → **Refund** → confirm →
@@ -509,7 +509,7 @@ Use Stripe's test bank details: routing `110000000`. Each test is on its own inv
       `client-error req=… page=… message=alert test` line.
 - [ ] Staging: post 20 reports in 10 minutes (a page load sends at most 10, so use curl):
       `for i in $(seq 1 20); do curl -s -X POST https://staging.harbormaster.boats/api/v1/client-errors -H 'Content-Type: application/json' -d "{\"message\":\"alert test $i\",\"page\":\"/\"}"; done`.
-      ONE email "Harbor Master staging: 20 browser errors in 10 minutes" arrives; more
+      ONE email "PierKeeper staging: 20 browser errors in 10 minutes" arrives; more
       reports in the hour send no second email.
 - [ ] Set up an EXTERNAL uptime monitor (UptimeRobot or Better Stack, free tier) on
       `https://harbormaster.boats/api/v1/health` and

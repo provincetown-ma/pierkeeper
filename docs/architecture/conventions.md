@@ -75,7 +75,7 @@
     task isn't done. Update the README too when user-facing setup or commands change.
 13. **Every page sets a title.** New web pages MUST call `usePageTitle("…")`
     (`web/src/usePageTitle.ts`) as their first hook — it sets `document.title`,
-    suffixed with the municipality name on a tenant host (else "HarborMaster"). A page
+    suffixed with the municipality name on a tenant host (else "PierKeeper"). A page
     without a title is unfinished. Link-preview decoration (favicon + Open Graph /
     Twitter `<meta>` + the `og-image.png`) lives in `web/index.html` + `web/public/`;
     the Go SPA handler (`internal/webui`) rewrites the title/description **per host** and
@@ -86,7 +86,7 @@
     lookup) — so e.g. `/account/vessels` previews as "My vessels · Provincetown". The
     **root** `/` keeps the per-host marketing title ("Provincetown Harbor — moorings &
     permits"); **unknown paths** fall back to it; the **apex** (no tenant) uses
-    `· HarborMaster`; `og:url` is the actual deep link (rebased to the request origin).
+    `· PierKeeper`; `og:url` is the actual deep link (rebased to the request origin).
     **Maintenance:** when web routes are added/renamed, update `internal/webui`'s
     `routeTable` to keep it in sync with `App.tsx` + `usePageTitle`.
     The `og:image` itself is **generated per municipality** (name + brand color) at
@@ -333,7 +333,7 @@
     (`feed.Guard`), and a failed row is logged and dropped. Put the reads that only the row
     needs inside `feed.Guard` too. In tests a dropped row fails the test (the hook in
     `internal/testutil`).
-22. **The design system follows the UI.** `docs/design-system/` records how Harbor Master
+22. **The design system follows the UI.** `docs/design-system/` records how PierKeeper
     looks, reads and behaves: `README.md` (the rules), `information-architecture.md` (the nouns, the areas and the
     navigation, proposed vs actual), `tokens.json` (every color, type
     style, spacing step, radius, shadow and size, each with a usage note) and

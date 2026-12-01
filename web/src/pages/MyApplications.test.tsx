@@ -55,7 +55,7 @@ describe("MyApplications — message thread (Phase 4)", () => {
           {
             id: "m1",
             authorRole: "hm",
-            authorName: "Harbor Master",
+            authorName: "PierKeeper",
             body: "Please send your registration number.",
             createdAt: "2026-06-01T10:00:00Z",
           },
@@ -73,7 +73,7 @@ describe("MyApplications — message thread (Phase 4)", () => {
     expect(
       await screen.findByText("Please send your registration number."),
     ).toBeInTheDocument();
-    expect(screen.getByText("Harbor Master")).toBeInTheDocument();
+    expect(screen.getByText("PierKeeper")).toBeInTheDocument();
     expect(screen.getByText("Harbormaster")).toBeInTheDocument(); // role badge
     // the human-readable reference renders alongside the kind label.
     expect(screen.getByText(/2026-0001/)).toBeInTheDocument();
@@ -102,7 +102,7 @@ describe("MyApplications — message thread (Phase 4)", () => {
           {
             id: "m1",
             authorRole: "hm",
-            authorName: "Harbor Master",
+            authorName: "PierKeeper",
             body: "Please send your registration number.",
             createdAt: "2026-06-01T10:00:00Z",
           },

@@ -47,7 +47,7 @@ export default function Harbor() {
     return c ? { lng: c[0], lat: c[1] } : null;
   }, [data, mooringId]);
   const brand = tenant?.theme.primaryColor ?? "#0f172a";
-  const title = tenant?.name ?? "Harbor Master";
+  const title = tenant?.name ?? "PierKeeper";
   const c = usePermitChoice({ mode: "personal", loggedIn: !!me });
   // The inventory layers: what residents can apply for, read once. The map does not wait for
   // it: the layers (and a row per tree in the layer panel) are added when the data arrives.

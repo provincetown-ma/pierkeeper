@@ -84,7 +84,7 @@ describe("useRegionTowns (the harbors of the towns in view on the root map)", ()
     expect(calls).toEqual({ "glou/map": 1, "glou/inventory": 1 });
   });
 
-  it("never loads a town out of view or a town that does not use HarborMaster", async () => {
+  it("never loads a town out of view or a town that does not use PierKeeper", async () => {
     // The view holds Gloucester and the unlinked town (Rockport), not Provincetown.
     const view = { zoom: 11, bounds: [-70.7, 42.55, -70.55, 42.7] as Bbox };
     const { result } = mount({ towns, view, identity: "a" });

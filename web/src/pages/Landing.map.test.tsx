@@ -190,7 +190,7 @@ describe("the landing page over the one map", () => {
     const heading = screen.getByRole("heading", { level: 1, name: "Explore the harbors" });
     expect(heading).toHaveFocus();
     expect(screen.getByText("Zoom in on a colored town to see its harbor. Click a town to open it.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "About HarborMaster" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("link", { name: "About PierKeeper" })).toHaveAttribute("href", "/");
     expect(within(screen.getByRole("complementary")).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
     await waitFor(() => expect(document.title).toMatch(/^Map of the harbors/));
 
