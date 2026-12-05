@@ -24,6 +24,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/errorreport"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/insurance"
@@ -43,6 +44,23 @@ import (
 
 func main() {
 	cfg := config.Load()
+	// Sentry first, so that each error after this point reaches it (internal/errorreport).
+	sentryOn, err := errorreport.Init(errorreport.Options{
+		DSN:         cfg.SentryDSN,
+		Environment: cfg.AlertEnvironment,
+		Release:     cfg.Release,
+		Production:  cfg.AlertEnvironment == "production",
+	})
+	if err != nil {
+		log.Printf("%v (Sentry is off)", err)
+	}
+	errorreport.Install(context.Background(), sentryOn)
+	if sentryOn {
+		defer errorreport.Flush(2 * time.Second)
+		slog.Info("sentry: on", "environment", cfg.AlertEnvironment, "release", cfg.Release)
+	} else {
+		log.Println("sentry: SENTRY_DSN unset — errors are logged only")
+	}
 	// A PR review environment inherits staging's variables. It is reached on its own generated
 	// host, so that host is its platform host: every link and redirect names it. Its banner
 	// names the preview, and it never deletes from the shared bucket.

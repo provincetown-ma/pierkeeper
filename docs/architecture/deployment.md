@@ -237,7 +237,12 @@ slice adds its checklist entries there in the same change (convention #12 applie
   "Error reporting + observability"; empty ⇒ the alerts are logged only, never emailed. On
   staging the `EMAIL_ALLOWLIST` still bounds it, so list only allowed addresses there). The
   alert subject names the deployment from `RAILWAY_ENVIRONMENT_NAME` (Railway sets it), else
-  `ENVIRONMENT`. `PORT` is
+  `ENVIRONMENT`. **`SENTRY_DSN`** (the DSN of the Sentry project `pierkeeper-server`; empty ⇒
+  the server sends nothing to Sentry) and **`SENTRY_FRONTEND_DSN`** (the DSN of
+  `pierkeeper-frontend`; a build argument, so a change takes effect at the next build; empty ⇒
+  the browser sends nothing to Sentry). Both DSNs are public values, not secrets. Each
+  environment sets both; the event names its environment from `RAILWAY_ENVIRONMENT_NAME` and
+  its release from `RAILWAY_GIT_COMMIT_SHA` (see "Error reporting + observability"). `PORT` is
   Railway-injected. Secrets live only in Railway vars, never git.
   **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`
   service (its native `BUCKET`/`ENDPOINT`/`ACCESS_KEY_ID`/`SECRET_ACCESS_KEY`/`REGION` vars — the

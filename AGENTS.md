@@ -339,6 +339,9 @@ The full text of each convention, with its reasons and examples, is in
     `docs/design-system/components/*/preview.html` or `components/bundle.*` into `web/`.
 23. **Every email uses the shared email design** (`email.Render` in `backend/internal/email`).
     Never write an email's HTML by hand. A guard test enforces it.
+24. **Every error goes to Sentry.** Report an error with `slog.ErrorContext(ctx, "<area>: …",
+    "err", err)`; the default logger makes a Sentry issue from it. Never discard an error.
+    The browser uses `web/src/lib/sentry.ts` (`docs/architecture/observability.md`).
 
 ## Where everything else is
 
@@ -357,7 +360,7 @@ last column.
 | `docs/architecture/conventions.md` | Each convention in full, with its reasons | Non-negotiable conventions |
 | `docs/architecture/development.md` | Local setup, the test commands, toolchain versions | Local setup reference; Local development; Testing; Toolchain versions |
 | `docs/architecture/deployment.md` | Railway, the staging environment, PR review environments, secret rotation | Deployment (Railway) |
-| `docs/architecture/observability.md` | Errors, logs, alerts and the health check | Error reporting + observability |
+| `docs/architecture/observability.md` | Errors, logs, alerts, Sentry and the health check | Error reporting + observability |
 | `docs/architecture/auth.md` | Identity, sessions, email delivery, roles and permissions, workload identity | Auth; Permissions; Claude workload identity federation |
 | `docs/architecture/maps.md` | Harbors, mooring fields, moorings, the harbor map, depth and sonar | Geospatial / maps |
 | `docs/architecture/applications.md` | Applications, waitlists, permits, issuing in person, the notification bells | Applications / lifecycle; Issue a permit in person; Action items |

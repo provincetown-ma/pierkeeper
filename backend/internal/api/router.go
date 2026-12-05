@@ -1,7 +1,10 @@
 package api
 
 import (
+	"log/slog"
+
 	"encoding/json"
+	sentryhttp "github.com/getsentry/sentry-go/http"
 	"log"
 	"net/http"
 
@@ -41,7 +44,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// something generic, since an internal error can carry schema or data
 			// details that shouldn't leave the server.
 			ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				log.Printf("api: req=%s handler error %s %s: %v", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, err)
+				// Error level: the line also goes to Sentry as an issue (internal/errorreport).
+				slog.ErrorContext(r.Context(), "api: handler error", "req", middleware.GetReqID(r.Context()),
+					"method", r.Method, "path", r.URL.Path, "err", err)
 				writeAPIError(w, http.StatusInternalServerError,
 					"Something went wrong on our end. The harbormaster's team has been notified.")
 			},
@@ -54,6 +59,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 	r := chi.NewRouter()
 	r.Use(securityHeaders, middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	// Sentry: a trace for each request, and an issue for each panic. It repanics, so
+	// Recoverer still answers 500. Without SENTRY_DSN it does nothing (internal/errorreport).
+	r.Use(sentryhttp.New(sentryhttp.Options{Repanic: true}).Handle)
 	r.Use(logRefusals(server.recordServerError))
 	// One host. Every other host redirects here, before CORS and tenancy, so an alias host
 	// never mints a session.
@@ -111,6 +119,11 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// before the token loads; auth.CSRF exempts the path). Rate-limited per client
 		// address and body-capped; it only logs and counts.
 		r.With(server.limitClientErrors).Post("/client-errors", si.ReportClientError)
+
+		// TEMPORARY: the Sentry check on staging (sentrycheck.go). Off unless SENTRY_TEST_ERROR=true.
+		if sentryTestErrorEnabled() {
+			r.Get("/sentry-test-error", handleSentryTestError)
+		}
 
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.

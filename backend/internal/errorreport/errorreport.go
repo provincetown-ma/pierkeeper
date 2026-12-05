@@ -1,0 +1,172 @@
+// Package errorreport sends the server's errors to Sentry.
+//
+// The rule (AGENTS.md, "Every error goes to Sentry"): code reports an error with
+// slog.ErrorContext(ctx, "<area>: <what failed>", "err", err). The default logger, which
+// main installs with Install, writes the line to standard error as before, sends it to
+// Sentry Logs, and makes a Sentry issue from each record at the Error level. A panic in a
+// request reaches Sentry through the sentryhttp middleware in internal/api.
+//
+// Without SENTRY_DSN (local development, the tests) nothing goes to Sentry, and the logger
+// only writes to standard error.
+package errorreport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/getsentry/sentry-go"
+	sentryslog "github.com/getsentry/sentry-go/slog"
+	"github.com/go-chi/chi/v5/middleware"
+)
+
+// Options configures the Sentry client. An empty DSN turns Sentry off.
+type Options struct {
+	DSN         string
+	Environment string // "production", "staging", or a PR review environment
+	Release     string // the commit that Railway built
+	// Production samples 10 percent of the request traces. Every other environment
+	// samples all of them, so that a person who checks a change sees its trace.
+	Production bool
+	// Transport replaces the network transport (tests only).
+	Transport sentry.Transport
+}
+
+// TracesSampleRate is the share of request traces that go to Sentry.
+func (o Options) TracesSampleRate() float64 {
+	if o.Production {
+		return 0.1
+	}
+	return 1.0
+}
+
+// Init starts the Sentry client. It returns false when the DSN is empty. Call Flush
+// before the process stops.
+func Init(o Options) (bool, error) {
+	if o.DSN == "" {
+		return false, nil
+	}
+	err := sentry.Init(sentry.ClientOptions{
+		Dsn:              o.DSN,
+		Environment:      o.Environment,
+		Release:          o.Release,
+		EnableTracing:    true,
+		TracesSampleRate: o.TracesSampleRate(),
+		AttachStacktrace: true,
+		// The server handles residents' personal data. Sentry gets no IP addresses,
+		// cookies or request bodies.
+		SendDefaultPII: false,
+		Transport:      o.Transport,
+	})
+	if err != nil {
+		return false, fmt.Errorf("errorreport: sentry init: %w", err)
+	}
+	return true, nil
+}
+
+// Flush waits at most timeout for the events in the queue to go out.
+func Flush(timeout time.Duration) { sentry.Flush(timeout) }
+
+// Install makes the default slog logger write to standard error and, when Sentry is on,
+// to Sentry. The standard "log" package writes through it too (at the Info level).
+func Install(ctx context.Context, sentryOn bool) {
+	slog.SetDefault(slog.New(NewHandler(ctx, slog.NewTextHandler(os.Stderr, nil), sentryOn)))
+}
+
+// NewHandler returns base alone when Sentry is off. When Sentry is on, it returns a
+// handler that also sends Info and above to Sentry Logs, and Error and above as issues.
+func NewHandler(ctx context.Context, base slog.Handler, sentryOn bool) slog.Handler {
+	if !sentryOn {
+		return base
+	}
+	logs := sentryslog.Option{
+		LogLevel: []slog.Level{slog.LevelInfo, slog.LevelWarn, slog.LevelError, sentryslog.LevelFatal},
+	}.NewSentryHandler(ctx)
+	return slog.NewMultiHandler(base, logs, &issueHandler{})
+}
+
+// issueHandler makes one Sentry issue from each record at the Error level or above.
+type issueHandler struct {
+	attrs  []slog.Attr
+	groups []string
+}
+
+func (h *issueHandler) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelError }
+
+func (h *issueHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	c := *h
+	c.attrs = append([]slog.Attr{}, h.attrs...)
+	for _, a := range attrs {
+		// The key keeps the groups that exist now, not the groups added later.
+		c.attrs = append(c.attrs, slog.Attr{Key: h.key(a.Key), Value: a.Value})
+	}
+	return &c
+}
+
+// key puts the current groups in front of an attribute key: "mail.to".
+func (h *issueHandler) key(k string) string {
+	for i := len(h.groups) - 1; i >= 0; i-- {
+		k = h.groups[i] + "." + k
+	}
+	return k
+}
+
+func (h *issueHandler) WithGroup(name string) slog.Handler {
+	c := *h
+	c.groups = append(append([]string{}, h.groups...), name)
+	return &c
+}
+
+func (h *issueHandler) Handle(ctx context.Context, r slog.Record) error {
+	hub := sentry.GetHubFromContext(ctx)
+	if hub == nil {
+		hub = sentry.CurrentHub()
+	}
+	client := hub.Client()
+	if client == nil {
+		return nil
+	}
+
+	var err error
+	extra := map[string]any{}
+	add := func(key string, a slog.Attr) {
+		if e, ok := a.Value.Any().(error); ok && err == nil {
+			err = e
+			return
+		}
+		extra[key] = a.Value.String()
+	}
+	for _, a := range h.attrs {
+		add(a.Key, a)
+	}
+	r.Attrs(func(a slog.Attr) bool { add(h.key(a.Key), a); return true })
+
+	// The issue's title is the log message and the error; the stack is the error's own
+	// stack when it has one.
+	if err == nil {
+		err = errors.New(r.Message)
+	} else {
+		err = fmt.Errorf("%s: %w", r.Message, err)
+	}
+	event := client.EventFromException(err, sentry.LevelError)
+	if r.Level > slog.LevelError {
+		event.Level = sentry.LevelFatal
+	}
+	event.Message = r.Message
+	if len(extra) > 0 {
+		if event.Contexts == nil {
+			event.Contexts = map[string]sentry.Context{}
+		}
+		event.Contexts["log"] = extra
+	}
+	event.Tags = map[string]string{"logger": "slog"}
+	// The chi request id joins the issue to the server log line (X-Request-Id).
+	if id := middleware.GetReqID(ctx); id != "" {
+		event.Tags["request_id"] = id
+	}
+	hub.CaptureEvent(event)
+	return nil
+}

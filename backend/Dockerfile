@@ -25,6 +25,12 @@ COPY web/ web/
 # their release (web/src/lib/errorReporter.ts). Empty outside Railway → "dev".
 ARG RAILWAY_GIT_COMMIT_SHA=""
 ENV VITE_RELEASE=$RAILWAY_GIT_COMMIT_SHA
+# Sentry in the browser (web/src/lib/sentry.ts). SENTRY_FRONTEND_DSN is a Railway variable of
+# the service; the DSN is public (it is in the bundle). Empty: Sentry is off in the browser.
+ARG SENTRY_FRONTEND_DSN=""
+ARG RAILWAY_ENVIRONMENT_NAME=""
+ENV VITE_SENTRY_DSN=$SENTRY_FRONTEND_DSN
+ENV VITE_SENTRY_ENVIRONMENT=$RAILWAY_ENVIRONMENT_NAME
 # Only the bundle: CI already type-checked this commit (`tsc` in the web job, and `pnpm --filter
 # web build`), and Railway deploys a commit only after CI passes. @harbor/core's "build" is a type
 # check only (noEmit); the web app imports its source.

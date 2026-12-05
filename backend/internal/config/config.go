@@ -87,6 +87,12 @@ type Config struct {
 	// Claude Console). Complete ⇒ the server is its own OIDC issuer (internal/workloadid)
 	// and calls Claude with short-lived tokens; no API key is used, even if one is set.
 	ClaudeFederation ClaudeFederation
+
+	// SentryDSN is the DSN of the pierkeeper-server project in Sentry. EMPTY ⇒ nothing goes
+	// to Sentry (local development and the tests). Release names the build in each event:
+	// Railway sets RAILWAY_GIT_COMMIT_SHA.
+	SentryDSN string
+	Release   string
 }
 
 func Load() Config {
@@ -134,6 +140,8 @@ func Load() Config {
 			ServiceAccountID: os.Getenv("ANTHROPIC_SERVICE_ACCOUNT_ID"),
 			WorkspaceID:      os.Getenv("ANTHROPIC_WORKSPACE_ID"),
 		},
+		SentryDSN: env("SENTRY_DSN", ""),
+		Release:   firstEnv("RAILWAY_GIT_COMMIT_SHA", "RELEASE"),
 	}
 }
 

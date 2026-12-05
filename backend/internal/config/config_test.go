@@ -120,3 +120,21 @@ func TestIssuerURL(t *testing.T) {
 		t.Fatalf("a cleared issuer URL goes back to the platform host: %q", got)
 	}
 }
+
+func TestLoadSentry(t *testing.T) {
+	t.Setenv("SENTRY_DSN", "")
+	t.Setenv("RAILWAY_GIT_COMMIT_SHA", "")
+	t.Setenv("RELEASE", "")
+	if c := Load(); c.SentryDSN != "" || c.Release != "" {
+		t.Fatalf("unset: DSN %q release %q, want empty", c.SentryDSN, c.Release)
+	}
+	t.Setenv("SENTRY_DSN", "https://key@o1.ingest.us.sentry.io/2")
+	t.Setenv("RELEASE", "local-1")
+	if c := Load(); c.SentryDSN != "https://key@o1.ingest.us.sentry.io/2" || c.Release != "local-1" {
+		t.Fatalf("DSN %q release %q", c.SentryDSN, c.Release)
+	}
+	t.Setenv("RAILWAY_GIT_COMMIT_SHA", "abc123")
+	if c := Load(); c.Release != "abc123" {
+		t.Fatalf("Railway's commit comes first: release %q, want abc123", c.Release)
+	}
+}
