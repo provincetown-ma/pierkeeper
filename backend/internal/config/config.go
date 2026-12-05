@@ -83,6 +83,9 @@ type Config struct {
 	// deployment per day; 0 or less = no cap.
 	AnthropicModel              string
 	InsuranceExtractionDailyCap int
+	// FeedbackPerHour is how many messages one person can send with the feedback button in one
+	// hour (#25). FEEDBACK_PER_HOUR; 10 when not set. Staging sets 100.
+	FeedbackPerHour int
 	// ClaudeFederation is the workload identity federation setup (non-secret IDs from the
 	// Claude Console). Complete ⇒ the server is its own OIDC issuer (internal/workloadid)
 	// and calls Claude with short-lived tokens; no API key is used, even if one is set.
@@ -134,6 +137,7 @@ func Load() Config {
 
 		AnthropicModel:              env("ANTHROPIC_MODEL", "claude-opus-5-5"),
 		InsuranceExtractionDailyCap: envInt("INSURANCE_EXTRACTION_DAILY_CAP", 200),
+		FeedbackPerHour:             envInt("FEEDBACK_PER_HOUR", 10),
 		ClaudeFederation: ClaudeFederation{
 			RuleID:           os.Getenv("ANTHROPIC_FEDERATION_RULE_ID"),
 			OrganizationID:   os.Getenv("ANTHROPIC_ORGANIZATION_ID"),

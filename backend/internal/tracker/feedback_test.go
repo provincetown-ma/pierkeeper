@@ -37,3 +37,18 @@ func TestSenderName(t *testing.T) {
 		t.Fatal("senderName")
 	}
 }
+
+func TestFeedbackLimit(t *testing.T) {
+	s := &Service{}
+	if s.feedbackLimit() != FeedbackPerHour {
+		t.Fatalf("default limit %d", s.feedbackLimit())
+	}
+	s.SetFeedbackPerHour(100)
+	if s.feedbackLimit() != 100 {
+		t.Fatalf("limit %d, want 100", s.feedbackLimit())
+	}
+	s.SetFeedbackPerHour(-5)
+	if s.feedbackLimit() != FeedbackPerHour {
+		t.Fatalf("a value below 1 gives %d, want the default", s.feedbackLimit())
+	}
+}

@@ -21,7 +21,7 @@ import (
 const (
 	MaxFeedbackMessage   = 5000
 	MaxFeedbackBrowser   = 300
-	FeedbackPerHour      = 10
+	FeedbackPerHour      = 10 // the default; FEEDBACK_PER_HOUR changes it (SetFeedbackPerHour)
 	feedbackTitleRunes   = 80
 	maxFeedbackDimension = 100000
 )
@@ -45,8 +45,24 @@ type Feedback struct {
 	TenantID     *uuid.UUID
 }
 
+// SetFeedbackPerHour sets how many messages one person can send in one hour. A value below 1
+// keeps the default, FeedbackPerHour.
+func (s *Service) SetFeedbackPerHour(n int) {
+	if n < 1 {
+		n = 0
+	}
+	s.feedbackPerHour = n
+}
+
+func (s *Service) feedbackLimit() int {
+	if s.feedbackPerHour > 0 {
+		return s.feedbackPerHour
+	}
+	return FeedbackPerHour
+}
+
 // SendFeedback files the message as a new tracker item and gives its number. It refuses a
-// message that is not valid (400) and the eleventh message of one person in one hour (429).
+// message that is not valid (400) and a message over the limit of one person in one hour (429).
 func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (int32, error) {
 	if from.IdentityID == uuid.Nil {
 		return 0, fmt.Errorf("tracker: feedback needs a sender")
@@ -105,9 +121,9 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 		if err != nil {
 			return err
 		}
-		if n >= FeedbackPerHour {
+		if limit := s.feedbackLimit(); int(n) >= limit {
 			return &Refusal{Status: http.StatusTooManyRequests, Message: fmt.Sprintf(
-				"You sent %d messages in the last hour. Send this message later.", FeedbackPerHour)}
+				"You sent %d messages in the last hour. Send this message later.", limit)}
 		}
 		if f.TenantID != nil {
 			ok, err := q.TrackerTenantExists(ctx, *f.TenantID)
