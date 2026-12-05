@@ -19,28 +19,24 @@ or a design brief in `docs/designs/<feature>/`.
 
 PierKeeper is a tool between **Persons** and **Authorities**. A Person uses it to find,
 understand, apply for and pay for an Authority's services. A subscribed Authority uses it to
-manage those services and to serve its Customers. PierKeeper is not a party to the permit.
+manage those services and to serve its Customers. PierKeeper is not a party to the contracts issued to Persons by Authorities.
 
-- One account serves a Person in every town. The Person never types the same facts twice.
-- The public chart shows the waterfront of every town, also where the town is not a customer.
-  A subscribed town transacts in PierKeeper. For other towns, PierKeeper shows the public
-  facts and links out.
+- One account serves a Person for every Authority, whichtypically a Municipality. The Person never types the same facts twice because PierKeeper stores those facts centrally.
+- The public chart shows every municipality, regardless of whether they are an active Authority on PierKeeper.
+  A subscribed (also known as Active) town/municipality (same thing) transacts in PierKeeper. For other towns, PierKeeper shows the public
+  facts and links out to whatever system the Town uses.
 - Most Authorities are municipalities. A private marina can be an Authority. PierKeeper (the
-  company) is the Authority for its own subscriptions.
+  company) is the Authority for its Customers, who are themselves Authorities.
 
-The words come from the information architecture: `information-architecture.md` here, and
-the canonical "pk Information Architecture" pages in Notion.
+The words come from the information architecture: `information-architecture.md` here.
 
 ## 2. Who uses it
 
 | Who | Where they are | What they need |
 |---|---|---|
-| **Visitor** (not signed in) | A phone or a laptop, anywhere | Find a harbor, see what is open, see how to apply. |
-| **Person** as an applicant, a waitlisted Customer or a permit holder | Often a phone. Can deal with several towns. | Apply, pay, renew, keep the vessel and the insurance current, answer the town. |
-| **Harbormaster** (the town's admin) | The office, the dock and the boat | See what needs a decision, act on it with the history in view, configure the town. |
-| **Deputy or field staff** | On patrol, on a boat or on foot | Record an observation or an action fast, with the history of the vessel and the place. |
-| **Town finance or the clerk** | The office | Money goes to the right fund. Records meet the retention rules. They can stop a purchase. |
-| **Auditor** (read only) | The office | Read the records for a period. Change nothing. Every read is logged. |
+| **Visitor** (not signed in) | A phone or a laptop, anywhere | Find an authority, see their services, see what is open, see how to apply. |
+| **Person** as an applicant, a waitlisted Customer or a permit holder. Has an account (email address or phone number and password registered with Pierkeeper. | Often uses only a phone (mobile web or native app) to access Pierkeeper. Can deal with all Authorities/towns. | Apply, pay, renew, keep the vessel and the insurance current, answer the town. |
+| **Administrator** (the town's admin) | The office, the dock and the boat | See what needs a decision, act on it with the history in view, configure the town, see reports. |
 | **PierKeeper support and super users** | The platform console | Help a town only with the town's grant. Every view is logged. |
 
 **Persona zero** is a working New England harbormaster. Every harbormaster in New England is
@@ -52,10 +48,14 @@ words that the app uses. Never write "member" or "Boater" as a role (`README.md`
 fundamentals").
 
 ## 3. Principles
-
-1. **The chart is home.** Everyone starts on one chart of the coast. A town that runs on
+**Design quality is the product.** We win against the incumbents because the app looks
+    and feels better. UI is part of the work, not a step at the end.
+**Write in Simplified Technical English.** See `README.md`, "Content fundamentals".
+**Accessible to WCAG 2.2 AA.** Check text contrast on glass over the busiest part of the
+    chart, not over plain water. Respect reduced motion.
+**The chart is home.** Everyone starts on one chart of the coast. A town that runs on
    PierKeeper and a town that is only listed show on the same chart, with different marks.
-2. **Four depths over one chart.** Each screen is at one depth:
+**Four depths over one chart.** Each screen is at one depth:
    - **Chart (depth 0):** the live chart. It pans and zooms. No glass.
    - **Place (depth 1):** a harbor, a field or a mooring, on clear glass. The chart stays live
      under it.
@@ -63,31 +63,22 @@ fundamentals").
      The chart stops moving.
    - **Desk (depth 3):** the harbormaster's work, such as "Needs you · 7". The chart is a still
      picture under the desk. It does not load while the person works. One click brings it back.
-3. **One app, one record, many viewers.** All people see the same page for a record. The
+**One app, one record, many viewers.** All people see the same page for a record. The
    relationship of the viewer to the record, their permissions and the towns that share data
    decide what shows and which buttons appear. A viewer sees "Seen as …" when it helps. The
    URL still decides the area (resident or admin), as `information-architecture.md` says.
-4. **One accent, and it means that a person must act.** The accent color marks only what
+**One accent, and it means that a person must act.** The accent color marks only what
    needs a decision. Everything else is ink on paper.
-5. **Shape first.** Color is never the only signal. Each state has a glyph shape, such as held,
+**Shape first.** Color is never the only signal. Each state has a glyph shape, such as held,
    open, asked for, offered, in grace and lapses soon.
-6. **Say where each fact comes from.** A fact that PierKeeper did not get from the town shows
-   its source and how sure we are: Charted, Public, Estimate or Unknown, with the date it was
-   checked. Never show an estimate as a fact.
-7. **History at the moment of action.** The correct history shows next to the action, without
-   a search. A new staff member acts the same as a staff member with ten years.
-8. **Built for the dock.** Design for a phone on a moving boat first: large targets, one hand,
+**History at the moment of action.** The correct history shows next to the action, without
+   a search.
+**Built for the dock.** Design for a phone on a moving boat first: large targets, one hand,
    short words. Assume a live connection. Do not design offline sync.
-9. **Help the public through problems.** When a Person meets a problem, such as insurance or
+**Help the public through problems.** When a Person meets a problem, such as insurance or
    registration, the app says the exact problem, the exact fix, and offers to do it.
-10. **Automation underneath, people decide.** The system does the checks and the reminders. A
-    step with consequences, such as the next offer on a waitlist, waits for a person. A step
-    that cannot be undone says so on its button ("A message cannot be taken back").
-11. **Design quality is the product.** We win against the incumbents because the app looks
-    and feels better. UI is part of the work, not a step at the end.
-12. **Write in Simplified Technical English.** See `README.md`, "Content fundamentals".
-13. **Accessible to WCAG 2.2 AA.** Check text contrast on glass over the busiest part of the
-    chart, not over plain water. Respect reduced motion.
+**Automation underneath, people decide.** The system does the checks and the reminders. A
+    step with consequences, such as the next offer on a waitlist, waits for a person.
 
 ## 4. Visual language (Tideline)
 
@@ -168,18 +159,6 @@ open mooring (a green ring), taken mooring (a small filled dot).
 5. Which page moves to the Tideline look first? A good first choice is the public chart and
    the town page, because the landing page over the map (#263) already starts there.
 
-## Sources
-
-- **Tideline concept,** Oct 29, 2026: the export on the Notion page "Harbor Master — Tideline
-  concept" in "Claude Designs" (15 artboards: Chart, Layers, Glass, GlassPhone, Claim,
-  Language, Main, Resident, Offer, Assign, Ledger, OneApp, OnePhone, Viewers, Audit). A
-  smaller copy with 5 artboards is on the pierkeeper drive in `designs/tideline/`.
-- **High Level** layout study (Notion, "Claude Designs"): the app shell for the visitor, the
-  resident, the harbormaster and staff.
-- **Product requirements,** May 2026: `designs/Harbor-Management-PRD.md` on the pierkeeper
-  drive, sections 7 (users) and 12 (UX principles).
-- **Product vision and positioning** and **pk Information Architecture** (Notion, PierKeeperHQ).
-- **The built app:** `README.md`, `tokens.json` and `information-architecture.md` in this folder.
 
 ## Changes
 
