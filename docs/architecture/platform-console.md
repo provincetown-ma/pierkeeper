@@ -173,5 +173,21 @@ creation (`internal/platform`).
   - Web (#303): `tracker/Timeline.tsx` at the bottom of the item page (an event is one line,
     a long text change opens "Show the change"; a comment is a card with Edit for its author;
     the form "Add a comment" is last). `tracker/EmailSetting.tsx` is the check box on the list.
+  - **Feedback button (#25).** `feedback/FeedbackButton.tsx`, in `nav/AppLayout.tsx`: a small
+    "Feedback" button in the lower right corner of every page, for a signed-in person only (a
+    resident, a town admin or a super user). It opens a `Dialog` with "A problem" or "An idea"
+    and one message box (at most 5000 characters). `POST /api/v1/feedback` (`auth.RequireAuth`,
+    the root or a town) sends the message, `window.location.href`, the browser and the size of
+    the window. `tracker.Service.SendFeedback` (`tracker/feedback.go`, queries in
+    `queries/tracker_feedback.sql`) files a backlog item with `source` `feedback`: a problem is a
+    bug (the text in `what_happened`), an idea is a feature (the text in `what_it_does`). The
+    title is the first line of the message, at most 80 characters. The text ends with "Sent
+    with the feedback button." and the browser and the window. The municipality comes from the
+    resolved path (`tenancy.FromContext`), never from the body. The server drops the query, the
+    fragment and any user name from the page address, because a query can hold a token. The
+    reporter is the sender's email, else the display name. A person can send at most 10 messages
+    in one hour: an advisory lock on the person, then a count; the eleventh is a 429 that says
+    why. Audit: `tracker.item.create` with `source` `feedback` and the sender as the actor. The
+    person sees the flash "Thank you. We got your message." and never sees the tracker.
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.

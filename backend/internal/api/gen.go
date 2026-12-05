@@ -763,6 +763,24 @@ func (e ConversationLastFromRole) Valid() bool {
 	}
 }
 
+// Defines values for FeedbackInputKind.
+const (
+	Idea    FeedbackInputKind = "idea"
+	Problem FeedbackInputKind = "problem"
+)
+
+// Valid indicates whether the value is a known member of the FeedbackInputKind enum.
+func (e FeedbackInputKind) Valid() bool {
+	switch e {
+	case Idea:
+		return true
+	case Problem:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FinanceSettingsConvenienceFeeMode.
 const (
 	Absorb      FinanceSettingsConvenienceFeeMode = "absorb"
@@ -4262,6 +4280,30 @@ type FeeQuote struct {
 	FeeCents int `json:"feeCents"`
 }
 
+// FeedbackInput One message from the feedback button.
+type FeedbackInput struct {
+	// Browser navigator.userAgent
+	Browser *string `json:"browser,omitempty"`
+
+	// Kind problem files a bug, idea files a feature request
+	Kind FeedbackInputKind `json:"kind"`
+
+	// Message what the person wants to say
+	Message string `json:"message"`
+
+	// PageUrl the full address of the page (the server drops the query and the fragment)
+	PageUrl string `json:"pageUrl"`
+
+	// ScreenHeight the height of the window in CSS pixels
+	ScreenHeight *int `json:"screenHeight,omitempty"`
+
+	// ScreenWidth the width of the window in CSS pixels
+	ScreenWidth *int `json:"screenWidth,omitempty"`
+}
+
+// FeedbackInputKind problem files a bug, idea files a feature request
+type FeedbackInputKind string
+
 // FinanceSettings A full overwrite: PUT sends every field. An absent contributionCapCents is saved as null (the municipality covers the whole fee), the same as the fee GL code. Checkout does not use the bank fee or the contribution cap until the method chooser ships.
 type FinanceSettings struct {
 	// AchFeeCapCents the most Stripe takes on one bank payment, in cents (500 = $5.00; 0 = no cap)
@@ -7721,6 +7763,9 @@ type CancelCheckoutJSONRequestBody CancelCheckoutJSONBody
 // ReportClientErrorJSONRequestBody defines body for ReportClientError for application/json ContentType.
 type ReportClientErrorJSONRequestBody = ClientErrorReport
 
+// SendFeedbackJSONRequestBody defines body for SendFeedback for application/json ContentType.
+type SendFeedbackJSONRequestBody = FeedbackInput
+
 // CreateInsuranceJSONRequestBody defines body for CreateInsurance for application/json ContentType.
 type CreateInsuranceJSONRequestBody = InsurancePolicyInput
 
@@ -8434,6 +8479,9 @@ type ServerInterface interface {
 	// ReportClientError Report an error from the browser (public; tenant optional)
 	// (POST /client-errors)
 	ReportClientError(w http.ResponseWriter, r *http.Request)
+	// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
+	// (POST /feedback)
+	SendFeedback(w http.ResponseWriter, r *http.Request)
 	// GetHealth Liveness + dependency readiness (no tenant required)
 	// (GET /health)
 	GetHealth(w http.ResponseWriter, r *http.Request)
@@ -9917,6 +9965,12 @@ func (_ Unimplemented) GetCheckoutStatus(w http.ResponseWriter, r *http.Request,
 // ReportClientError Report an error from the browser (public; tenant optional)
 // (POST /client-errors)
 func (_ Unimplemented) ReportClientError(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
+// (POST /feedback)
+func (_ Unimplemented) SendFeedback(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15472,6 +15526,20 @@ func (siw *ServerInterfaceWrapper) ReportClientError(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// SendFeedback operation middleware
+func (siw *ServerInterfaceWrapper) SendFeedback(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendFeedback(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetHealth operation middleware
 func (siw *ServerInterfaceWrapper) GetHealth(w http.ResponseWriter, r *http.Request) {
 
@@ -16885,6 +16953,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/client-errors", wrapper.ReportClientError)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/feedback", wrapper.SendFeedback)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tenant", wrapper.GetTenant)
@@ -28211,6 +28282,58 @@ func (response ReportClientError429JSONResponse) VisitReportClientErrorResponse(
 	return err
 }
 
+type SendFeedbackRequestObject struct {
+	Body *SendFeedbackJSONRequestBody
+}
+
+type SendFeedbackResponseObject interface {
+	VisitSendFeedbackResponse(w http.ResponseWriter) error
+}
+
+type SendFeedback204Response struct {
+}
+
+func (response SendFeedback204Response) VisitSendFeedbackResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SendFeedback400JSONResponse ErrorResponse
+
+func (response SendFeedback400JSONResponse) VisitSendFeedbackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendFeedback401Response struct {
+}
+
+func (response SendFeedback401Response) VisitSendFeedbackResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendFeedback429JSONResponse ErrorResponse
+
+func (response SendFeedback429JSONResponse) VisitSendFeedbackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetHealthRequestObject struct {
 }
 
@@ -31069,6 +31192,9 @@ type StrictServerInterface interface {
 	// ReportClientError Report an error from the browser (public; tenant optional)
 	// (POST /client-errors)
 	ReportClientError(ctx context.Context, request ReportClientErrorRequestObject) (ReportClientErrorResponseObject, error)
+	// SendFeedback Send feedback about PierKeeper (signed in; tenant optional)
+	// (POST /feedback)
+	SendFeedback(ctx context.Context, request SendFeedbackRequestObject) (SendFeedbackResponseObject, error)
 	// GetHealth Liveness + dependency readiness (no tenant required)
 	// (GET /health)
 	GetHealth(ctx context.Context, request GetHealthRequestObject) (GetHealthResponseObject, error)
@@ -37667,6 +37793,37 @@ func (sh *strictHandler) ReportClientError(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ReportClientErrorResponseObject); ok {
 		if err := validResponse.VisitReportClientErrorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendFeedback operation middleware
+func (sh *strictHandler) SendFeedback(w http.ResponseWriter, r *http.Request) {
+	var request SendFeedbackRequestObject
+
+	var body SendFeedbackJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendFeedback(ctx, request.(SendFeedbackRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendFeedback")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendFeedbackResponseObject); ok {
+		if err := validResponse.VisitSendFeedbackResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
