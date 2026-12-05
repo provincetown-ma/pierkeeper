@@ -143,13 +143,15 @@ func TestComplianceE2E(t *testing.T) {
 	if named.Field != "replacementId" || !strings.Contains(named.Message, "two different people") {
 		t.Fatalf("replacement refusal: %+v", named)
 	}
-	var withRoles []struct {
-		Id          string
-		ProgramRole *string
+	var withRoles struct {
+		Accounts []struct {
+			Id          string
+			ProgramRole *string
+		}
 	}
-	decode(t, ops.get("/api/v1/admin/platform/people"), &withRoles)
+	decode(t, ops.get("/api/v1/admin/platform/people?filter=super_users"), &withRoles)
 	roleOf := map[string]string{}
-	for _, p := range withRoles {
+	for _, p := range withRoles.Accounts {
 		if p.ProgramRole != nil {
 			roleOf[p.Id] = *p.ProgramRole
 		}
