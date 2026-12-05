@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -262,12 +262,12 @@ func (s *Service) SweepAbandonedPurchases(ctx context.Context, tid uuid.UUID, no
 func (s *Service) SweepAllAbandonedPurchases(ctx context.Context) {
 	tenants, err := s.store.Queries().ListTenants(ctx)
 	if err != nil {
-		log.Printf("abandoned-purchase sweep: list tenants: %v", err)
+		slog.ErrorContext(ctx, "abandoned-purchase sweep: list tenants", "err", err)
 		return
 	}
 	for _, t := range tenants {
 		if _, err := s.SweepAbandonedPurchases(ctx, t.ID, time.Now().UTC()); err != nil && !errors.Is(err, context.Canceled) {
-			log.Printf("abandoned-purchase sweep: tenant %s: %v", t.ID, err)
+			slog.ErrorContext(ctx, "abandoned-purchase sweep: tenant", "detail", fmt.Sprintf("abandoned-purchase sweep: tenant %s", t.ID), "err", err)
 		}
 	}
 }

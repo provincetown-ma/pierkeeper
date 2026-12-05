@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -230,7 +230,7 @@ func (s *Service) SweepAllTenants(ctx context.Context, today time.Time) error {
 	}
 	for _, t := range tenants {
 		if _, e := s.ProcessExpirations(ctx, t.ID, today); e != nil {
-			log.Printf("expiration sweep failed for tenant %s: %v", t.ID, e)
+			slog.ErrorContext(ctx, "expiration sweep: tenant failed", "detail", fmt.Sprintf("expiration sweep failed for tenant %s", t.ID), "err", e)
 		}
 	}
 	return nil

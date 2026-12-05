@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -825,7 +826,7 @@ func (s *Service) recordPaymentCard(ctx context.Context, tid, paymentID uuid.UUI
 	card, err := s.provider.PaymentCard(ctx, accountID, paymentIntentID)
 	if err != nil || card.Brand == "" {
 		if err != nil {
-			log.Printf("payment %s: read card details: %v", paymentID, err)
+			slog.ErrorContext(ctx, "payment: read card details", "detail", fmt.Sprintf("payment %s: read card details", paymentID), "err", err)
 		}
 		return ""
 	}
@@ -836,7 +837,7 @@ func (s *Service) recordPaymentCard(ctx context.Context, tid, paymentID uuid.UUI
 	if err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		return q.SetPaymentCard(ctx, gen.SetPaymentCardParams{ID: paymentID, CardBrand: &card.Brand, CardLast4: last4})
 	}); err != nil {
-		log.Printf("payment %s: store card details: %v", paymentID, err)
+		slog.ErrorContext(ctx, "payment: store card details", "detail", fmt.Sprintf("payment %s: store card details", paymentID), "err", err)
 	}
 	return card.Brand
 }
@@ -849,7 +850,7 @@ func (s *Service) BackfillPaymentCards(ctx context.Context) {
 	}
 	tenants, err := s.store.Queries().ListTenants(ctx)
 	if err != nil {
-		log.Printf("card backfill: list tenants: %v", err)
+		slog.ErrorContext(ctx, "card backfill: list tenants", "err", err)
 		return
 	}
 	for _, t := range tenants {
@@ -859,7 +860,7 @@ func (s *Service) BackfillPaymentCards(ctx context.Context) {
 			rows, e = q.ListOnlinePaymentsMissingDetails(ctx)
 			return e
 		}); err != nil {
-			log.Printf("card backfill: tenant %s: %v", t.ID, err)
+			slog.ErrorContext(ctx, "card backfill: tenant", "detail", fmt.Sprintf("card backfill: tenant %s", t.ID), "err", err)
 			continue
 		}
 		for _, r := range rows {

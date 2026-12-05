@@ -4,8 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -117,7 +118,7 @@ func (s *Server) handleSonarSurveyUpload(w http.ResponseWriter, r *http.Request)
 					http.Error(w, "file too large", http.StatusRequestEntityTooLarge)
 					return
 				}
-				log.Printf("sonar upload: stage failed (tenant %s): %v", tid, err)
+				slog.ErrorContext(r.Context(), "sonar upload: stage failed", "detail", fmt.Sprintf("sonar upload: stage failed (tenant %s)", tid), "err", err)
 				http.Error(w, "could not stage upload", http.StatusInternalServerError)
 				return
 			}

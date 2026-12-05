@@ -3,7 +3,9 @@ package finance
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -95,7 +97,7 @@ func (s *Service) expireBlockingCheckouts(ctx context.Context, tid, paymentID uu
 		blockers, e = q.ListCheckoutsBlockingPayment(ctx, pgUUIDv(paymentID))
 		return e
 	}); err != nil {
-		log.Printf("bank payment %s: list blocking checkouts: %v", paymentID, err)
+		slog.ErrorContext(ctx, "bank payment: list blocking checkouts", "detail", fmt.Sprintf("bank payment %s: list blocking checkouts", paymentID), "err", err)
 		return
 	}
 	if s.provider == nil {
@@ -113,17 +115,17 @@ func (s *Service) expireBlockingCheckouts(ctx context.Context, tid, paymentID uu
 		if account == "" {
 			var err error
 			if account, err = s.accountID(ctx, tid); err != nil {
-				log.Printf("bank payment %s: account for attempt %s: %v", paymentID, b.ID, err)
+				slog.ErrorContext(ctx, "bank payment: account for attempt", "detail", fmt.Sprintf("bank payment %s: account for attempt %s", paymentID, b.ID), "err", err)
 				continue
 			}
 		}
 		session := *b.StripeCheckoutSessionID
 		if err := s.provider.ExpireCheckoutSession(ctx, account, session); err != nil {
-			log.Printf("bank payment %s: expire session %s: %v", paymentID, session, err)
+			slog.ErrorContext(ctx, "bank payment: expire session", "detail", fmt.Sprintf("bank payment %s: expire session %s", paymentID, session), "err", err)
 			continue
 		}
 		if err := s.FailCheckout(ctx, tid, account, session, uuid.Nil, uuid.UUID(b.CheckoutInvoiceID.Bytes)); err != nil {
-			log.Printf("bank payment %s: fail expired attempt %s: %v", paymentID, b.ID, err)
+			slog.ErrorContext(ctx, "bank payment: fail expired attempt", "detail", fmt.Sprintf("bank payment %s: fail expired attempt %s", paymentID, b.ID), "err", err)
 		}
 	}
 }
@@ -134,7 +136,7 @@ func (s *Service) expireBlockingCheckouts(ctx context.Context, tid, paymentID uu
 func (s *Service) SweepBankFailures(ctx context.Context) {
 	tenants, err := s.store.Queries().ListTenants(ctx)
 	if err != nil {
-		log.Printf("bank failure sweep: list tenants: %v", err)
+		slog.ErrorContext(ctx, "bank failure sweep: list tenants", "err", err)
 		return
 	}
 	for _, t := range tenants {
@@ -150,12 +152,12 @@ func (s *Service) SweepBankFailuresForTenant(ctx context.Context, tid uuid.UUID)
 		ids, e = q.ListUnreversedBankFailures(ctx)
 		return e
 	}); err != nil {
-		log.Printf("bank failure sweep: tenant %s: %v", tid, err)
+		slog.ErrorContext(ctx, "bank failure sweep: tenant", "detail", fmt.Sprintf("bank failure sweep: tenant %s", tid), "err", err)
 		return
 	}
 	for _, id := range ids {
 		if err := s.completeBankReversal(ctx, tid, id); err != nil && !errors.Is(err, billing.ErrCheckoutPending) {
-			log.Printf("bank failure sweep: payment %s: %v", id, err)
+			slog.ErrorContext(ctx, "bank failure sweep: payment", "detail", fmt.Sprintf("bank failure sweep: payment %s", id), "err", err)
 		}
 	}
 }

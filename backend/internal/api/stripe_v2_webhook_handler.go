@@ -1,8 +1,10 @@
 package api
 
 import (
+	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
@@ -55,7 +57,7 @@ func (s *Server) handleStripeV2Webhook(w http.ResponseWriter, r *http.Request) {
 		err = s.finance.RefreshAccount(r.Context(), accountID, lookup)
 	}
 	if err != nil {
-		log.Printf("stripe v2 webhook: %s %s: %v", base.Type, accountID, err)
+		slog.ErrorContext(r.Context(), "stripe v2 webhook: account refresh", "detail", fmt.Sprintf("stripe v2 webhook: %s %s", base.Type, accountID), "err", err)
 		http.Error(w, "account refresh failed", http.StatusInternalServerError)
 		return
 	}

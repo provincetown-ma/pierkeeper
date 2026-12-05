@@ -3,7 +3,8 @@ package applications
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
@@ -40,7 +41,7 @@ func (s *Service) SendBankPaymentFailedEmails(ctx context.Context, tenantID, pay
 		return // not a returned bank debit: nothing to say
 	}
 	if err != nil {
-		log.Printf("bank failure email: payment %s: %v", paymentID, err)
+		slog.ErrorContext(ctx, "bank failure email: payment", "detail", fmt.Sprintf("bank failure email: payment %s", paymentID), "err", err)
 		return
 	}
 	brand := s.brandForTenant(ctx, tenantID)

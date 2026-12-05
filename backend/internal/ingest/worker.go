@@ -3,8 +3,10 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"os"
 	"strings"
 	"time"
@@ -71,7 +73,7 @@ func (w *Worker) Run(ctx context.Context) {
 func (w *Worker) tenantIDs(ctx context.Context) []uuid.UUID {
 	rows, err := w.store.Queries().ListTenants(ctx)
 	if err != nil {
-		log.Printf("ingest worker: list tenants: %v", err)
+		slog.ErrorContext(ctx, "ingest worker: list tenants", "err", err)
 		return nil
 	}
 	ids := make([]uuid.UUID, len(rows))
@@ -120,7 +122,7 @@ func (w *Worker) processOne(ctx context.Context, tid uuid.UUID) bool {
 		claimed = true
 		return nil
 	}); err != nil {
-		log.Printf("ingest worker: claim (tenant %s): %v", tid, err)
+		slog.ErrorContext(ctx, "ingest worker: claim a job", "detail", fmt.Sprintf("ingest worker: claim (tenant %s)", tid), "err", err)
 		return false
 	}
 	if !claimed {
@@ -128,7 +130,7 @@ func (w *Worker) processOne(ctx context.Context, tid uuid.UUID) bool {
 	}
 
 	if err := w.run(ctx, tid, job); err != nil {
-		log.Printf("ingest job %s failed: %v", job.ID, err)
+		slog.ErrorContext(ctx, "ingest job failed", "detail", fmt.Sprintf("ingest job %s failed", job.ID), "err", err)
 		_ = w.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 			if e := q.FailIngestJob(ctx, gen.FailIngestJobParams{ID: job.ID, ErrorMessage: truncErr(err)}); e != nil {
 				return e
