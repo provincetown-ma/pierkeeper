@@ -7,6 +7,7 @@ const sectionColors: Record<AdminSection, string> = {
   "Manifest": "text-teal-700",
   Platform: "text-violet-700",
   Compliance: "text-violet-700",
+  Tracker: "text-violet-700",
 };
 
 export function adminSectionDescription(section: AdminSection) {
@@ -32,6 +33,9 @@ export function AdminSectionIcon({ section }: { section: AdminSection }) {
       </>}
       {section === "Compliance" && <>
         <path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" /><path d="m9 12 2 2 4-4" />
+      </>}
+      {section === "Tracker" && <>
+        <rect x="4" y="3" width="16" height="18" rx="2" /><path d="m8 8 1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8h2M14 14h2" />
       </>}
     </svg>
   </span>;

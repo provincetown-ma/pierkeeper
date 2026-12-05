@@ -1020,6 +1020,76 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tracker/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The tracker items, filtered and searched, last changed first (super-admin only) */
+        get: operations["listTrackerItems"];
+        put?: never;
+        /** File a bug or a feature request about PierKeeper (super-admin only) */
+        post: operations["createTrackerItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One tracker item, with its links (super-admin only) */
+        get: operations["getTrackerItem"];
+        /** Save a tracker item, its status, priority and areas (super-admin only) */
+        put: operations["updateTrackerItem"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link a GitHub pull request or commit to a tracker item (super-admin only) */
+        post: operations["addTrackerItemLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/links/{linkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a link from a tracker item (super-admin only) */
+        delete: operations["removeTrackerItemLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants": {
         parameters: {
             query?: never;
@@ -5363,6 +5433,112 @@ export interface components {
             notes: string;
             checkedOn: string;
             nextCheckOn: string;
+        };
+        /** @enum {string} */
+        TrackerKind: "bug" | "feature";
+        /**
+         * @description The columns of the board, then the two ways to close an item without the work.
+         * @enum {string}
+         */
+        TrackerStatus: "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
+        /**
+         * @description P1 needed to launch, P2 soon after launch, P3 nice to have.
+         * @enum {string}
+         */
+        TrackerPriority: "P1" | "P2" | "P3";
+        /** @enum {string} */
+        TrackerArea: "security" | "data" | "billing" | "permits" | "maps" | "messaging" | "vessels" | "inventory" | "accounts" | "mobile" | "platform";
+        /**
+         * @description console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305).
+         * @enum {string}
+         */
+        TrackerSource: "console" | "feedback" | "import";
+        TrackerItemSummary: {
+            /** Format: uuid */
+            id: string;
+            /** Format: int32 */
+            number: number;
+            kind: components["schemas"]["TrackerKind"];
+            title: string;
+            status: components["schemas"]["TrackerStatus"];
+            priority?: components["schemas"]["TrackerPriority"];
+            areas: components["schemas"]["TrackerArea"][];
+            verified: boolean;
+            partlyBuilt: boolean;
+            /** @description Who filed it: an email, or a GitHub login for an import. */
+            reporterName: string;
+            source: components["schemas"]["TrackerSource"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        TrackerLink: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "pull_request" | "commit";
+            url: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        TrackerMunicipality: {
+            /** Format: uuid */
+            id: string;
+            slug: string;
+            name: string;
+        };
+        TrackerItem: components["schemas"]["TrackerItemSummary"] & {
+            /** @description A feature: what it does. */
+            whatItDoes: string;
+            /** @description A feature: how it does it. */
+            howItDoesIt: string;
+            /** @description A bug: what happened. */
+            whatHappened: string;
+            /** @description A bug: what should have happened. */
+            whatShouldHaveHappened: string;
+            /** @description A bug: the steps to recreate it. */
+            stepsToRecreate: string;
+            /**
+             * Format: int32
+             * @description The number of the item that this item duplicates.
+             */
+            duplicateOf?: number;
+            municipality?: components["schemas"]["TrackerMunicipality"];
+            pageUrl: string;
+            /** Format: date-time */
+            closedAt?: string;
+            /** Format: int32 */
+            githubIssueNumber?: number;
+            links: components["schemas"]["TrackerLink"][];
+        };
+        TrackerItemInput: {
+            kind: components["schemas"]["TrackerKind"];
+            title: string;
+            whatItDoes?: string;
+            howItDoesIt?: string;
+            whatHappened?: string;
+            whatShouldHaveHappened?: string;
+            stepsToRecreate?: string;
+            priority?: components["schemas"]["TrackerPriority"];
+            areas?: components["schemas"]["TrackerArea"][];
+            /** Format: uuid */
+            municipalityId?: string;
+            pageUrl?: string;
+        };
+        TrackerItemUpdate: components["schemas"]["TrackerItemInput"] & {
+            status: components["schemas"]["TrackerStatus"];
+            /**
+             * Format: int32
+             * @description Required when the status is duplicate.
+             */
+            duplicateOf?: number;
+            verified: boolean;
+            partlyBuilt: boolean;
+        };
+        TrackerLinkInput: {
+            /** @description The address of a pull request or a commit on github.com. */
+            url: string;
         };
         ComplianceTrainingPerson: {
             /** Format: uuid */
@@ -10048,6 +10224,303 @@ export interface operations {
                 content?: never;
             };
             /** @description no entry or no file */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listTrackerItems: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["TrackerKind"];
+                /** @description A status, or open (not done and not closed) or closed. */
+                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
+                priority?: components["schemas"]["TrackerPriority"];
+                area?: components["schemas"]["TrackerArea"];
+                /** @description Matches the number, the title and the text. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItemSummary"][];
+                };
+            };
+            /** @description invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createTrackerItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerItemInput"];
+            };
+        };
+        responses: {
+            /** @description filed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTrackerItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTrackerItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerItemUpdate"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addTrackerItemLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerLinkInput"];
+            };
+        };
+        responses: {
+            /** @description the item with the link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    removeTrackerItemLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the item without the link */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
             404: {
                 headers: {
                     [name: string]: unknown;

@@ -71,6 +71,8 @@ grant harbor_app tenant_vessel_registrations DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_usage DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenants DELETE,INSERT,SELECT,UPDATE
 grant harbor_app towns SELECT
+grant harbor_app tracker_item_links DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_items DELETE,INSERT,SELECT,UPDATE
 grant harbor_app users DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_message_photos DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_message_reads DELETE,INSERT,SELECT,UPDATE
@@ -82,6 +84,7 @@ grant harbor_app vessel_type_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_types DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessels DELETE,INSERT,SELECT,UPDATE
 sequence activity_feed_id_seq
+sequence tracker_item_number_seq
 table activity_feed column actor_kind text not null
 table activity_feed column actor_name text not null default ''::text
 table activity_feed column actor_user_id uuid
@@ -1238,6 +1241,59 @@ table towns_import column town_count integer not null
 table towns_import constraint towns_import_id_check CHECK (id)
 table towns_import constraint towns_import_pkey PRIMARY KEY (id)
 table towns_import rls=false forced=false
+table tracker_item_links column created_at timestamp with time zone not null default now()
+table tracker_item_links column id uuid not null default gen_random_uuid()
+table tracker_item_links column item_id uuid not null
+table tracker_item_links column kind text not null
+table tracker_item_links column url text not null
+table tracker_item_links constraint tracker_item_links_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
+table tracker_item_links constraint tracker_item_links_item_id_url_key UNIQUE (item_id, url)
+table tracker_item_links constraint tracker_item_links_kind_check CHECK (kind = ANY (ARRAY['pull_request'::text, 'commit'::text]))
+table tracker_item_links constraint tracker_item_links_pkey PRIMARY KEY (id)
+table tracker_item_links constraint tracker_item_links_url_check CHECK (url ~~ 'https://github.com/%'::text)
+table tracker_item_links index tracker_item_links_item CREATE INDEX tracker_item_links_item ON public.tracker_item_links USING btree (item_id, created_at)
+table tracker_item_links rls=false forced=false
+table tracker_items column areas text[] not null default '{}'::text[]
+table tracker_items column closed_at timestamp with time zone
+table tracker_items column created_at timestamp with time zone not null default now()
+table tracker_items column duplicate_of_id uuid
+table tracker_items column github_issue_number integer
+table tracker_items column how_it_does_it text not null default ''::text
+table tracker_items column id uuid not null default gen_random_uuid()
+table tracker_items column kind text not null
+table tracker_items column number integer not null default nextval('tracker_item_number_seq'::regclass)
+table tracker_items column page_url text not null default ''::text
+table tracker_items column partly_built boolean not null default false
+table tracker_items column priority text
+table tracker_items column reporter_identity_id uuid
+table tracker_items column reporter_name text not null
+table tracker_items column source text not null default 'console'::text
+table tracker_items column status text not null default 'backlog'::text
+table tracker_items column steps_to_recreate text not null default ''::text
+table tracker_items column tenant_id uuid
+table tracker_items column title text not null
+table tracker_items column updated_at timestamp with time zone not null default now()
+table tracker_items column verified boolean not null default false
+table tracker_items column what_happened text not null default ''::text
+table tracker_items column what_it_does text not null default ''::text
+table tracker_items column what_should_have_happened text not null default ''::text
+table tracker_items constraint tracker_items_areas_check CHECK (areas <@ ARRAY['security'::text, 'data'::text, 'billing'::text, 'permits'::text, 'maps'::text, 'messaging'::text, 'vessels'::text, 'inventory'::text, 'accounts'::text, 'mobile'::text, 'platform'::text])
+table tracker_items constraint tracker_items_duplicate CHECK ((status = 'duplicate'::text) = (duplicate_of_id IS NOT NULL))
+table tracker_items constraint tracker_items_duplicate_of_id_fkey FOREIGN KEY (duplicate_of_id) REFERENCES tracker_items(id) ON DELETE SET NULL
+table tracker_items constraint tracker_items_github_issue_number_key UNIQUE (github_issue_number)
+table tracker_items constraint tracker_items_kind_check CHECK (kind = ANY (ARRAY['bug'::text, 'feature'::text]))
+table tracker_items constraint tracker_items_not_own_duplicate CHECK (duplicate_of_id IS NULL OR duplicate_of_id <> id)
+table tracker_items constraint tracker_items_number_key UNIQUE (number)
+table tracker_items constraint tracker_items_pkey PRIMARY KEY (id)
+table tracker_items constraint tracker_items_priority_check CHECK (priority = ANY (ARRAY['P1'::text, 'P2'::text, 'P3'::text]))
+table tracker_items constraint tracker_items_reporter_identity_id_fkey FOREIGN KEY (reporter_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table tracker_items constraint tracker_items_source_check CHECK (source = ANY (ARRAY['console'::text, 'feedback'::text, 'import'::text]))
+table tracker_items constraint tracker_items_status_check CHECK (status = ANY (ARRAY['backlog'::text, 'refinement'::text, 'ready'::text, 'in_progress'::text, 'in_review'::text, 'done'::text, 'will_not_do'::text, 'duplicate'::text]))
+table tracker_items constraint tracker_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL
+table tracker_items constraint tracker_items_title_check CHECK (title <> ''::text AND length(title) <= 200)
+table tracker_items index tracker_items_status CREATE INDEX tracker_items_status ON public.tracker_items USING btree (status)
+table tracker_items index tracker_items_updated CREATE INDEX tracker_items_updated ON public.tracker_items USING btree (updated_at DESC)
+table tracker_items rls=false forced=false
 table users column account_allowed boolean not null default false
 table users column account_limit_cents integer
 table users column created_at timestamp with time zone not null default now()

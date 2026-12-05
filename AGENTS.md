@@ -369,7 +369,7 @@ last column.
 | `docs/architecture/activity.md` | The Logbook (the live activity feed) | Logbook feed |
 | `docs/architecture/finance.md` | GL registry, Stripe Connect, invoices, online payment, the charges ledger, the payments page, accounting reports | Finance; Online invoice payment; Invoices; Billing; Payments page; Accounting reports |
 | `docs/architecture/sales.md` | Products, counter sales, products sold online | Products and counter sales; Products sold online |
-| `docs/architecture/platform-console.md` | The platform super-admin console: municipalities, super users, the compliance section | Platform console |
+| `docs/architecture/platform-console.md` | The platform super-admin console: municipalities, super users, the compliance section, the tracker | Platform console |
 | `docs/roadmap.md` | What is not built yet | Roadmap |
 | `docs/design-system/` | How the UI looks, reads and behaves | — |
 | `docs/designs/<feature>/` | One design brief for each page or feature | — |

@@ -18,6 +18,7 @@ import (
 // This catalog validates preferences only. Routes still enforce their own permissions.
 var adminNavigationLinks = map[string]bool{
 	"section:work": true, "section:cargo": true, "section:setup": true, "section:platform": true, "section:compliance": true,
+	"section:tracker": true,
 	"/admin/issue": true, "/admin/sell": true, "/admin/activity": true,
 	"/admin/permits?tab=queue": true, "/admin/messages": true, "/admin/accounting": true,
 	"/admin/users": true, "/admin/vessels": true, "/admin/harbor": true,
@@ -28,6 +29,7 @@ var adminNavigationLinks = map[string]bool{
 	"/admin/compliance/providers": true, "/admin/compliance/devices": true,
 	"/admin/compliance/training": true, "/admin/compliance/offboarding": true, "/admin/compliance/incidents": true,
 	"/admin/compliance/monitoring": true,
+	"/admin/tracker": true,
 }
 
 func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error) {
@@ -147,9 +149,11 @@ func validAdminNavigation(order, previous []string, municipality string, roots [
 	if !strings.HasPrefix(order[0], "section:") {
 		return false
 	}
-	// Accept the older three- and four-heading layouts; the fifth heading is Compliance (#266).
+	// Accept the older three-, four- and five-heading layouts; the fifth heading is Compliance
+	// (#266), the sixth is Tracker (#301).
 	return seen["section:work"] && seen["section:setup"] && seen["section:platform"] &&
-		((sections == 3 && !seen["section:cargo"] && !seen["section:compliance"]) ||
-			(sections == 4 && seen["section:cargo"] && !seen["section:compliance"]) ||
-			(sections == 5 && seen["section:cargo"] && seen["section:compliance"]))
+		((sections == 3 && !seen["section:cargo"] && !seen["section:compliance"] && !seen["section:tracker"]) ||
+			(sections == 4 && seen["section:cargo"] && !seen["section:compliance"] && !seen["section:tracker"]) ||
+			(sections == 5 && seen["section:cargo"] && seen["section:compliance"] && !seen["section:tracker"]) ||
+			(sections == 6 && seen["section:cargo"] && seen["section:compliance"] && seen["section:tracker"]))
 }

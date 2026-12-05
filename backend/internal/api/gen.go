@@ -2197,6 +2197,165 @@ func (e TimelineEntryPhotosSource) Valid() bool {
 	}
 }
 
+// Defines values for TrackerArea.
+const (
+	TrackerAreaAccounts  TrackerArea = "accounts"
+	TrackerAreaBilling   TrackerArea = "billing"
+	TrackerAreaData      TrackerArea = "data"
+	TrackerAreaInventory TrackerArea = "inventory"
+	TrackerAreaMaps      TrackerArea = "maps"
+	TrackerAreaMessaging TrackerArea = "messaging"
+	TrackerAreaMobile    TrackerArea = "mobile"
+	TrackerAreaPermits   TrackerArea = "permits"
+	TrackerAreaPlatform  TrackerArea = "platform"
+	TrackerAreaSecurity  TrackerArea = "security"
+	TrackerAreaVessels   TrackerArea = "vessels"
+)
+
+// Valid indicates whether the value is a known member of the TrackerArea enum.
+func (e TrackerArea) Valid() bool {
+	switch e {
+	case TrackerAreaAccounts:
+		return true
+	case TrackerAreaBilling:
+		return true
+	case TrackerAreaData:
+		return true
+	case TrackerAreaInventory:
+		return true
+	case TrackerAreaMaps:
+		return true
+	case TrackerAreaMessaging:
+		return true
+	case TrackerAreaMobile:
+		return true
+	case TrackerAreaPermits:
+		return true
+	case TrackerAreaPlatform:
+		return true
+	case TrackerAreaSecurity:
+		return true
+	case TrackerAreaVessels:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerKind.
+const (
+	Bug     TrackerKind = "bug"
+	Feature TrackerKind = "feature"
+)
+
+// Valid indicates whether the value is a known member of the TrackerKind enum.
+func (e TrackerKind) Valid() bool {
+	switch e {
+	case Bug:
+		return true
+	case Feature:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerLinkKind.
+const (
+	Commit      TrackerLinkKind = "commit"
+	PullRequest TrackerLinkKind = "pull_request"
+)
+
+// Valid indicates whether the value is a known member of the TrackerLinkKind enum.
+func (e TrackerLinkKind) Valid() bool {
+	switch e {
+	case Commit:
+		return true
+	case PullRequest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerPriority.
+const (
+	P1 TrackerPriority = "P1"
+	P2 TrackerPriority = "P2"
+	P3 TrackerPriority = "P3"
+)
+
+// Valid indicates whether the value is a known member of the TrackerPriority enum.
+func (e TrackerPriority) Valid() bool {
+	switch e {
+	case P1:
+		return true
+	case P2:
+		return true
+	case P3:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerSource.
+const (
+	Console  TrackerSource = "console"
+	Feedback TrackerSource = "feedback"
+	Import   TrackerSource = "import"
+)
+
+// Valid indicates whether the value is a known member of the TrackerSource enum.
+func (e TrackerSource) Valid() bool {
+	switch e {
+	case Console:
+		return true
+	case Feedback:
+		return true
+	case Import:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerStatus.
+const (
+	TrackerStatusBacklog    TrackerStatus = "backlog"
+	TrackerStatusDone       TrackerStatus = "done"
+	TrackerStatusDuplicate  TrackerStatus = "duplicate"
+	TrackerStatusInProgress TrackerStatus = "in_progress"
+	TrackerStatusInReview   TrackerStatus = "in_review"
+	TrackerStatusReady      TrackerStatus = "ready"
+	TrackerStatusRefinement TrackerStatus = "refinement"
+	TrackerStatusWillNotDo  TrackerStatus = "will_not_do"
+)
+
+// Valid indicates whether the value is a known member of the TrackerStatus enum.
+func (e TrackerStatus) Valid() bool {
+	switch e {
+	case TrackerStatusBacklog:
+		return true
+	case TrackerStatusDone:
+		return true
+	case TrackerStatusDuplicate:
+		return true
+	case TrackerStatusInProgress:
+		return true
+	case TrackerStatusInReview:
+		return true
+	case TrackerStatusReady:
+		return true
+	case TrackerStatusRefinement:
+		return true
+	case TrackerStatusWillNotDo:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UpdateComplianceOffboardingRequestSteps.
 const (
 	UpdateComplianceOffboardingRequestStepsDone          UpdateComplianceOffboardingRequestSteps = "done"
@@ -2623,6 +2782,48 @@ func (e RecordInvoicePaymentJSONBodyMethod) Valid() bool {
 	case RecordInvoicePaymentJSONBodyMethodCheck:
 		return true
 	case RecordInvoicePaymentJSONBodyMethodOther:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListTrackerItemsParamsStatus.
+const (
+	ListTrackerItemsParamsStatusBacklog    ListTrackerItemsParamsStatus = "backlog"
+	ListTrackerItemsParamsStatusClosed     ListTrackerItemsParamsStatus = "closed"
+	ListTrackerItemsParamsStatusDone       ListTrackerItemsParamsStatus = "done"
+	ListTrackerItemsParamsStatusDuplicate  ListTrackerItemsParamsStatus = "duplicate"
+	ListTrackerItemsParamsStatusInProgress ListTrackerItemsParamsStatus = "in_progress"
+	ListTrackerItemsParamsStatusInReview   ListTrackerItemsParamsStatus = "in_review"
+	ListTrackerItemsParamsStatusOpen       ListTrackerItemsParamsStatus = "open"
+	ListTrackerItemsParamsStatusReady      ListTrackerItemsParamsStatus = "ready"
+	ListTrackerItemsParamsStatusRefinement ListTrackerItemsParamsStatus = "refinement"
+	ListTrackerItemsParamsStatusWillNotDo  ListTrackerItemsParamsStatus = "will_not_do"
+)
+
+// Valid indicates whether the value is a known member of the ListTrackerItemsParamsStatus enum.
+func (e ListTrackerItemsParamsStatus) Valid() bool {
+	switch e {
+	case ListTrackerItemsParamsStatusBacklog:
+		return true
+	case ListTrackerItemsParamsStatusClosed:
+		return true
+	case ListTrackerItemsParamsStatusDone:
+		return true
+	case ListTrackerItemsParamsStatusDuplicate:
+		return true
+	case ListTrackerItemsParamsStatusInProgress:
+		return true
+	case ListTrackerItemsParamsStatusInReview:
+		return true
+	case ListTrackerItemsParamsStatusOpen:
+		return true
+	case ListTrackerItemsParamsStatusReady:
+		return true
+	case ListTrackerItemsParamsStatusRefinement:
+		return true
+	case ListTrackerItemsParamsStatusWillNotDo:
 		return true
 	default:
 		return false
@@ -6236,6 +6437,160 @@ type TownRef struct {
 	Website *string `json:"website,omitempty"`
 }
 
+// TrackerArea defines model for TrackerArea.
+type TrackerArea string
+
+// TrackerItem defines model for TrackerItem.
+type TrackerItem struct {
+	Areas     []TrackerArea `json:"areas"`
+	ClosedAt  *time.Time    `json:"closedAt,omitempty"`
+	CreatedAt time.Time     `json:"createdAt"`
+
+	// DuplicateOf The number of the item that this item duplicates.
+	DuplicateOf       *int32 `json:"duplicateOf,omitempty"`
+	GithubIssueNumber *int32 `json:"githubIssueNumber,omitempty"`
+
+	// HowItDoesIt A feature: how it does it.
+	HowItDoesIt  string               `json:"howItDoesIt"`
+	Id           openapi_types.UUID   `json:"id"`
+	Kind         TrackerKind          `json:"kind"`
+	Links        []TrackerLink        `json:"links"`
+	Municipality *TrackerMunicipality `json:"municipality,omitempty"`
+	Number       int32                `json:"number"`
+	PageUrl      string               `json:"pageUrl"`
+	PartlyBuilt  bool                 `json:"partlyBuilt"`
+
+	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
+	Priority *TrackerPriority `json:"priority,omitempty"`
+
+	// ReporterName Who filed it: an email, or a GitHub login for an import.
+	ReporterName string `json:"reporterName"`
+
+	// Source console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305).
+	Source TrackerSource `json:"source"`
+
+	// Status The columns of the board, then the two ways to close an item without the work.
+	Status TrackerStatus `json:"status"`
+
+	// StepsToRecreate A bug: the steps to recreate it.
+	StepsToRecreate string    `json:"stepsToRecreate"`
+	Title           string    `json:"title"`
+	UpdatedAt       time.Time `json:"updatedAt"`
+	Verified        bool      `json:"verified"`
+
+	// WhatHappened A bug: what happened.
+	WhatHappened string `json:"whatHappened"`
+
+	// WhatItDoes A feature: what it does.
+	WhatItDoes string `json:"whatItDoes"`
+
+	// WhatShouldHaveHappened A bug: what should have happened.
+	WhatShouldHaveHappened string `json:"whatShouldHaveHappened"`
+}
+
+// TrackerItemInput defines model for TrackerItemInput.
+type TrackerItemInput struct {
+	Areas          *[]TrackerArea      `json:"areas,omitempty"`
+	HowItDoesIt    *string             `json:"howItDoesIt,omitempty"`
+	Kind           TrackerKind         `json:"kind"`
+	MunicipalityId *openapi_types.UUID `json:"municipalityId,omitempty"`
+	PageUrl        *string             `json:"pageUrl,omitempty"`
+
+	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
+	Priority               *TrackerPriority `json:"priority,omitempty"`
+	StepsToRecreate        *string          `json:"stepsToRecreate,omitempty"`
+	Title                  string           `json:"title"`
+	WhatHappened           *string          `json:"whatHappened,omitempty"`
+	WhatItDoes             *string          `json:"whatItDoes,omitempty"`
+	WhatShouldHaveHappened *string          `json:"whatShouldHaveHappened,omitempty"`
+}
+
+// TrackerItemSummary defines model for TrackerItemSummary.
+type TrackerItemSummary struct {
+	Areas       []TrackerArea      `json:"areas"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	Id          openapi_types.UUID `json:"id"`
+	Kind        TrackerKind        `json:"kind"`
+	Number      int32              `json:"number"`
+	PartlyBuilt bool               `json:"partlyBuilt"`
+
+	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
+	Priority *TrackerPriority `json:"priority,omitempty"`
+
+	// ReporterName Who filed it: an email, or a GitHub login for an import.
+	ReporterName string `json:"reporterName"`
+
+	// Source console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305).
+	Source TrackerSource `json:"source"`
+
+	// Status The columns of the board, then the two ways to close an item without the work.
+	Status    TrackerStatus `json:"status"`
+	Title     string        `json:"title"`
+	UpdatedAt time.Time     `json:"updatedAt"`
+	Verified  bool          `json:"verified"`
+}
+
+// TrackerItemUpdate defines model for TrackerItemUpdate.
+type TrackerItemUpdate struct {
+	Areas []TrackerArea `json:"areas"`
+
+	// DuplicateOf Required when the status is duplicate.
+	DuplicateOf    *int32              `json:"duplicateOf,omitempty"`
+	HowItDoesIt    *string             `json:"howItDoesIt,omitempty"`
+	Kind           TrackerKind         `json:"kind"`
+	MunicipalityId *openapi_types.UUID `json:"municipalityId,omitempty"`
+	PageUrl        *string             `json:"pageUrl,omitempty"`
+	PartlyBuilt    bool                `json:"partlyBuilt"`
+
+	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
+	Priority *TrackerPriority `json:"priority,omitempty"`
+
+	// Status The columns of the board, then the two ways to close an item without the work.
+	Status                 TrackerStatus `json:"status"`
+	StepsToRecreate        *string       `json:"stepsToRecreate,omitempty"`
+	Title                  string        `json:"title"`
+	Verified               bool          `json:"verified"`
+	WhatHappened           *string       `json:"whatHappened,omitempty"`
+	WhatItDoes             *string       `json:"whatItDoes,omitempty"`
+	WhatShouldHaveHappened *string       `json:"whatShouldHaveHappened,omitempty"`
+}
+
+// TrackerKind defines model for TrackerKind.
+type TrackerKind string
+
+// TrackerLink defines model for TrackerLink.
+type TrackerLink struct {
+	CreatedAt time.Time          `json:"createdAt"`
+	Id        openapi_types.UUID `json:"id"`
+	Kind      TrackerLinkKind    `json:"kind"`
+	Url       string             `json:"url"`
+}
+
+// TrackerLinkKind defines model for TrackerLink.Kind.
+type TrackerLinkKind string
+
+// TrackerLinkInput defines model for TrackerLinkInput.
+type TrackerLinkInput struct {
+	// Url The address of a pull request or a commit on github.com.
+	Url string `json:"url"`
+}
+
+// TrackerMunicipality defines model for TrackerMunicipality.
+type TrackerMunicipality struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+	Slug string             `json:"slug"`
+}
+
+// TrackerPriority P1 needed to launch, P2 soon after launch, P3 nice to have.
+type TrackerPriority string
+
+// TrackerSource console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305).
+type TrackerSource string
+
+// TrackerStatus The columns of the board, then the two ways to close an item without the work.
+type TrackerStatus string
+
 // TransitionRequest defines model for TransitionRequest.
 type TransitionRequest struct {
 	Note *string `json:"note,omitempty"`
@@ -6836,6 +7191,22 @@ type SearchTownsParams struct {
 	Q string `form:"q" json:"q"`
 }
 
+// ListTrackerItemsParams defines parameters for ListTrackerItems.
+type ListTrackerItemsParams struct {
+	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Status A status, or open (not done and not closed) or closed.
+	Status   *ListTrackerItemsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Priority *TrackerPriority              `form:"priority,omitempty" json:"priority,omitempty"`
+	Area     *TrackerArea                  `form:"area,omitempty" json:"area,omitempty"`
+
+	// Q Matches the number, the title and the text.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// ListTrackerItemsParamsStatus defines parameters for ListTrackerItems.
+type ListTrackerItemsParamsStatus string
+
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
@@ -7184,6 +7555,15 @@ type SetTenantLocationJSONRequestBody = Location
 
 // SetTenantTownJSONRequestBody defines body for SetTenantTown for application/json ContentType.
 type SetTenantTownJSONRequestBody = SetMunicipalityTownRequest
+
+// CreateTrackerItemJSONRequestBody defines body for CreateTrackerItem for application/json ContentType.
+type CreateTrackerItemJSONRequestBody = TrackerItemInput
+
+// UpdateTrackerItemJSONRequestBody defines body for UpdateTrackerItem for application/json ContentType.
+type UpdateTrackerItemJSONRequestBody = TrackerItemUpdate
+
+// AddTrackerItemLinkJSONRequestBody defines body for AddTrackerItemLink for application/json ContentType.
+type AddTrackerItemLinkJSONRequestBody = TrackerLinkInput
 
 // CreateAdminJSONRequestBody defines body for CreateAdmin for application/json ContentType.
 type CreateAdminJSONRequestBody = CreateAdminRequest
@@ -7739,6 +8119,24 @@ type ServerInterface interface {
 	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
 	// (GET /admin/towns)
 	SearchTowns(w http.ResponseWriter, r *http.Request, params SearchTownsParams)
+	// ListTrackerItems The tracker items, filtered and searched, last changed first (super-admin only)
+	// (GET /admin/tracker/items)
+	ListTrackerItems(w http.ResponseWriter, r *http.Request, params ListTrackerItemsParams)
+	// CreateTrackerItem File a bug or a feature request about PierKeeper (super-admin only)
+	// (POST /admin/tracker/items)
+	CreateTrackerItem(w http.ResponseWriter, r *http.Request)
+	// GetTrackerItem One tracker item, with its links (super-admin only)
+	// (GET /admin/tracker/items/{number})
+	GetTrackerItem(w http.ResponseWriter, r *http.Request, number int32)
+	// UpdateTrackerItem Save a tracker item, its status, priority and areas (super-admin only)
+	// (PUT /admin/tracker/items/{number})
+	UpdateTrackerItem(w http.ResponseWriter, r *http.Request, number int32)
+	// AddTrackerItemLink Link a GitHub pull request or commit to a tracker item (super-admin only)
+	// (POST /admin/tracker/items/{number}/links)
+	AddTrackerItemLink(w http.ResponseWriter, r *http.Request, number int32)
+	// RemoveTrackerItemLink Remove a link from a tracker item (super-admin only)
+	// (DELETE /admin/tracker/items/{number}/links/{linkId})
+	RemoveTrackerItemLink(w http.ResponseWriter, r *http.Request, number int32, linkId openapi_types.UUID)
 	// ListAdmins List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(w http.ResponseWriter, r *http.Request, params ListAdminsParams)
@@ -8964,6 +9362,42 @@ func (_ Unimplemented) SetTenantTown(w http.ResponseWriter, r *http.Request, id 
 // SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
 // (GET /admin/towns)
 func (_ Unimplemented) SearchTowns(w http.ResponseWriter, r *http.Request, params SearchTownsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListTrackerItems The tracker items, filtered and searched, last changed first (super-admin only)
+// (GET /admin/tracker/items)
+func (_ Unimplemented) ListTrackerItems(w http.ResponseWriter, r *http.Request, params ListTrackerItemsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateTrackerItem File a bug or a feature request about PierKeeper (super-admin only)
+// (POST /admin/tracker/items)
+func (_ Unimplemented) CreateTrackerItem(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTrackerItem One tracker item, with its links (super-admin only)
+// (GET /admin/tracker/items/{number})
+func (_ Unimplemented) GetTrackerItem(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UpdateTrackerItem Save a tracker item, its status, priority and areas (super-admin only)
+// (PUT /admin/tracker/items/{number})
+func (_ Unimplemented) UpdateTrackerItem(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddTrackerItemLink Link a GitHub pull request or commit to a tracker item (super-admin only)
+// (POST /admin/tracker/items/{number}/links)
+func (_ Unimplemented) AddTrackerItemLink(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemoveTrackerItemLink Remove a link from a tracker item (super-admin only)
+// (DELETE /admin/tracker/items/{number}/links/{linkId})
+func (_ Unimplemented) RemoveTrackerItemLink(w http.ResponseWriter, r *http.Request, number int32, linkId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13092,6 +13526,218 @@ func (siw *ServerInterfaceWrapper) SearchTowns(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListTrackerItems operation middleware
+func (siw *ServerInterfaceWrapper) ListTrackerItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTrackerItemsParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "priority" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "priority", r.URL.Query(), &params.Priority, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "priority"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "priority", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "area" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "area", r.URL.Query(), &params.Area, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "area"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "area", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTrackerItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTrackerItem operation middleware
+func (siw *ServerInterfaceWrapper) CreateTrackerItem(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTrackerItem(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTrackerItem operation middleware
+func (siw *ServerInterfaceWrapper) GetTrackerItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrackerItem(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTrackerItem operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTrackerItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTrackerItem(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddTrackerItemLink operation middleware
+func (siw *ServerInterfaceWrapper) AddTrackerItemLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddTrackerItemLink(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveTrackerItemLink operation middleware
+func (siw *ServerInterfaceWrapper) RemoveTrackerItemLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "linkId" -------------
+	var linkId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "linkId", chi.URLParam(r, "linkId"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "linkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveTrackerItemLink(w, r, number, linkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListAdmins operation middleware
 func (siw *ServerInterfaceWrapper) ListAdmins(w http.ResponseWriter, r *http.Request) {
 
@@ -16196,6 +16842,24 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/compliance/evidence/{id}/file", wrapper.DownloadComplianceEvidence)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tracker/items", wrapper.ListTrackerItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/items", wrapper.CreateTrackerItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tracker/items/{number}", wrapper.GetTrackerItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/tracker/items/{number}", wrapper.UpdateTrackerItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/items/{number}/links", wrapper.AddTrackerItemLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/tracker/items/{number}/links/{linkId}", wrapper.RemoveTrackerItemLink)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants", wrapper.ListTenants)
@@ -23828,6 +24492,325 @@ func (response SearchTowns403Response) VisitSearchTownsResponse(w http.ResponseW
 	return nil
 }
 
+type ListTrackerItemsRequestObject struct {
+	Params ListTrackerItemsParams
+}
+
+type ListTrackerItemsResponseObject interface {
+	VisitListTrackerItemsResponse(w http.ResponseWriter) error
+}
+
+type ListTrackerItems200JSONResponse []TrackerItemSummary
+
+func (response ListTrackerItems200JSONResponse) VisitListTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackerItems400JSONResponse ErrorResponse
+
+func (response ListTrackerItems400JSONResponse) VisitListTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackerItems401Response struct {
+}
+
+func (response ListTrackerItems401Response) VisitListTrackerItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListTrackerItems403Response struct {
+}
+
+func (response ListTrackerItems403Response) VisitListTrackerItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateTrackerItemRequestObject struct {
+	Body *CreateTrackerItemJSONRequestBody
+}
+
+type CreateTrackerItemResponseObject interface {
+	VisitCreateTrackerItemResponse(w http.ResponseWriter) error
+}
+
+type CreateTrackerItem201JSONResponse TrackerItem
+
+func (response CreateTrackerItem201JSONResponse) VisitCreateTrackerItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrackerItem400JSONResponse ErrorResponse
+
+func (response CreateTrackerItem400JSONResponse) VisitCreateTrackerItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrackerItem401Response struct {
+}
+
+func (response CreateTrackerItem401Response) VisitCreateTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateTrackerItem403Response struct {
+}
+
+func (response CreateTrackerItem403Response) VisitCreateTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetTrackerItemRequestObject struct {
+	Number int32 `json:"number"`
+}
+
+type GetTrackerItemResponseObject interface {
+	VisitGetTrackerItemResponse(w http.ResponseWriter) error
+}
+
+type GetTrackerItem200JSONResponse TrackerItem
+
+func (response GetTrackerItem200JSONResponse) VisitGetTrackerItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackerItem401Response struct {
+}
+
+func (response GetTrackerItem401Response) VisitGetTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetTrackerItem403Response struct {
+}
+
+func (response GetTrackerItem403Response) VisitGetTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetTrackerItem404Response struct {
+}
+
+func (response GetTrackerItem404Response) VisitGetTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UpdateTrackerItemRequestObject struct {
+	Number int32 `json:"number"`
+	Body   *UpdateTrackerItemJSONRequestBody
+}
+
+type UpdateTrackerItemResponseObject interface {
+	VisitUpdateTrackerItemResponse(w http.ResponseWriter) error
+}
+
+type UpdateTrackerItem200JSONResponse TrackerItem
+
+func (response UpdateTrackerItem200JSONResponse) VisitUpdateTrackerItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTrackerItem400JSONResponse ErrorResponse
+
+func (response UpdateTrackerItem400JSONResponse) VisitUpdateTrackerItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateTrackerItem401Response struct {
+}
+
+func (response UpdateTrackerItem401Response) VisitUpdateTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UpdateTrackerItem403Response struct {
+}
+
+func (response UpdateTrackerItem403Response) VisitUpdateTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UpdateTrackerItem404Response struct {
+}
+
+func (response UpdateTrackerItem404Response) VisitUpdateTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type AddTrackerItemLinkRequestObject struct {
+	Number int32 `json:"number"`
+	Body   *AddTrackerItemLinkJSONRequestBody
+}
+
+type AddTrackerItemLinkResponseObject interface {
+	VisitAddTrackerItemLinkResponse(w http.ResponseWriter) error
+}
+
+type AddTrackerItemLink200JSONResponse TrackerItem
+
+func (response AddTrackerItemLink200JSONResponse) VisitAddTrackerItemLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTrackerItemLink400JSONResponse ErrorResponse
+
+func (response AddTrackerItemLink400JSONResponse) VisitAddTrackerItemLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTrackerItemLink401Response struct {
+}
+
+func (response AddTrackerItemLink401Response) VisitAddTrackerItemLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddTrackerItemLink403Response struct {
+}
+
+func (response AddTrackerItemLink403Response) VisitAddTrackerItemLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AddTrackerItemLink404Response struct {
+}
+
+func (response AddTrackerItemLink404Response) VisitAddTrackerItemLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type RemoveTrackerItemLinkRequestObject struct {
+	Number int32              `json:"number"`
+	LinkId openapi_types.UUID `json:"linkId"`
+}
+
+type RemoveTrackerItemLinkResponseObject interface {
+	VisitRemoveTrackerItemLinkResponse(w http.ResponseWriter) error
+}
+
+type RemoveTrackerItemLink200JSONResponse TrackerItem
+
+func (response RemoveTrackerItemLink200JSONResponse) VisitRemoveTrackerItemLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveTrackerItemLink401Response struct {
+}
+
+func (response RemoveTrackerItemLink401Response) VisitRemoveTrackerItemLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RemoveTrackerItemLink403Response struct {
+}
+
+func (response RemoveTrackerItemLink403Response) VisitRemoveTrackerItemLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RemoveTrackerItemLink404Response struct {
+}
+
+func (response RemoveTrackerItemLink404Response) VisitRemoveTrackerItemLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListAdminsRequestObject struct {
 	Params ListAdminsParams
 }
@@ -29332,6 +30315,24 @@ type StrictServerInterface interface {
 	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
 	// (GET /admin/towns)
 	SearchTowns(ctx context.Context, request SearchTownsRequestObject) (SearchTownsResponseObject, error)
+	// ListTrackerItems The tracker items, filtered and searched, last changed first (super-admin only)
+	// (GET /admin/tracker/items)
+	ListTrackerItems(ctx context.Context, request ListTrackerItemsRequestObject) (ListTrackerItemsResponseObject, error)
+	// CreateTrackerItem File a bug or a feature request about PierKeeper (super-admin only)
+	// (POST /admin/tracker/items)
+	CreateTrackerItem(ctx context.Context, request CreateTrackerItemRequestObject) (CreateTrackerItemResponseObject, error)
+	// GetTrackerItem One tracker item, with its links (super-admin only)
+	// (GET /admin/tracker/items/{number})
+	GetTrackerItem(ctx context.Context, request GetTrackerItemRequestObject) (GetTrackerItemResponseObject, error)
+	// UpdateTrackerItem Save a tracker item, its status, priority and areas (super-admin only)
+	// (PUT /admin/tracker/items/{number})
+	UpdateTrackerItem(ctx context.Context, request UpdateTrackerItemRequestObject) (UpdateTrackerItemResponseObject, error)
+	// AddTrackerItemLink Link a GitHub pull request or commit to a tracker item (super-admin only)
+	// (POST /admin/tracker/items/{number}/links)
+	AddTrackerItemLink(ctx context.Context, request AddTrackerItemLinkRequestObject) (AddTrackerItemLinkResponseObject, error)
+	// RemoveTrackerItemLink Remove a link from a tracker item (super-admin only)
+	// (DELETE /admin/tracker/items/{number}/links/{linkId})
+	RemoveTrackerItemLink(ctx context.Context, request RemoveTrackerItemLinkRequestObject) (RemoveTrackerItemLinkResponseObject, error)
 	// ListAdmins List admins (tenant admin = own tenant; super-admin must pass tenantSlug)
 	// (GET /admin/users)
 	ListAdmins(ctx context.Context, request ListAdminsRequestObject) (ListAdminsResponseObject, error)
@@ -33967,6 +34968,182 @@ func (sh *strictHandler) SearchTowns(w http.ResponseWriter, r *http.Request, par
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SearchTownsResponseObject); ok {
 		if err := validResponse.VisitSearchTownsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListTrackerItems operation middleware
+func (sh *strictHandler) ListTrackerItems(w http.ResponseWriter, r *http.Request, params ListTrackerItemsParams) {
+	var request ListTrackerItemsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTrackerItems(ctx, request.(ListTrackerItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTrackerItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTrackerItemsResponseObject); ok {
+		if err := validResponse.VisitListTrackerItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTrackerItem operation middleware
+func (sh *strictHandler) CreateTrackerItem(w http.ResponseWriter, r *http.Request) {
+	var request CreateTrackerItemRequestObject
+
+	var body CreateTrackerItemJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTrackerItem(ctx, request.(CreateTrackerItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTrackerItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTrackerItemResponseObject); ok {
+		if err := validResponse.VisitCreateTrackerItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTrackerItem operation middleware
+func (sh *strictHandler) GetTrackerItem(w http.ResponseWriter, r *http.Request, number int32) {
+	var request GetTrackerItemRequestObject
+
+	request.Number = number
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTrackerItem(ctx, request.(GetTrackerItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTrackerItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTrackerItemResponseObject); ok {
+		if err := validResponse.VisitGetTrackerItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateTrackerItem operation middleware
+func (sh *strictHandler) UpdateTrackerItem(w http.ResponseWriter, r *http.Request, number int32) {
+	var request UpdateTrackerItemRequestObject
+
+	request.Number = number
+
+	var body UpdateTrackerItemJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateTrackerItem(ctx, request.(UpdateTrackerItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateTrackerItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateTrackerItemResponseObject); ok {
+		if err := validResponse.VisitUpdateTrackerItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddTrackerItemLink operation middleware
+func (sh *strictHandler) AddTrackerItemLink(w http.ResponseWriter, r *http.Request, number int32) {
+	var request AddTrackerItemLinkRequestObject
+
+	request.Number = number
+
+	var body AddTrackerItemLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddTrackerItemLink(ctx, request.(AddTrackerItemLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddTrackerItemLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddTrackerItemLinkResponseObject); ok {
+		if err := validResponse.VisitAddTrackerItemLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveTrackerItemLink operation middleware
+func (sh *strictHandler) RemoveTrackerItemLink(w http.ResponseWriter, r *http.Request, number int32, linkId openapi_types.UUID) {
+	var request RemoveTrackerItemLinkRequestObject
+
+	request.Number = number
+	request.LinkId = linkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveTrackerItemLink(ctx, request.(RemoveTrackerItemLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveTrackerItemLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveTrackerItemLinkResponseObject); ok {
+		if err := validResponse.VisitRemoveTrackerItemLinkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

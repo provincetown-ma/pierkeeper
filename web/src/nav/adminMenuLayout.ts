@@ -1,10 +1,10 @@
-import { ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, inventoryMenuEntry, menuDestination, type AdminNavGroup, type AdminSection } from "./navLinks";
+import { ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, TRACKER_GROUP, inventoryMenuEntry, menuDestination, type AdminNavGroup, type AdminSection } from "./navLinks";
 
 export type MenuSection = { heading: AdminSection; destinations: string[] };
 export const SECTION_MARKERS: Record<AdminSection, string> = {
-  "Helm Station": "section:work", "Manifest": "section:cargo", "Engine Room": "section:setup", Platform: "section:platform", Compliance: "section:compliance",
+  "Helm Station": "section:work", "Manifest": "section:cargo", "Engine Room": "section:setup", Platform: "section:platform", Compliance: "section:compliance", Tracker: "section:tracker",
 };
-const catalog = [...ADMIN_GROUPS, PLATFORM_GROUP, COMPLIANCE_GROUP];
+const catalog = [...ADMIN_GROUPS, PLATFORM_GROUP, COMPLIANCE_GROUP, TRACKER_GROUP];
 const staticSections = new Map(catalog.flatMap((group) =>
   group.links.map((link) => [menuDestination(link), group.heading] as const)));
 const markerSections = new Map(Object.entries(SECTION_MARKERS).map(([section, marker]) => [marker, section as AdminSection]));

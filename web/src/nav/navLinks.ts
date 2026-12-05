@@ -33,7 +33,7 @@ export const ACCOUNT_LINKS: NavItem[] = [
   { to: "/account/insurance", label: "My insurance" },
 ];
 
-export type AdminSection = "Helm Station" | "Manifest" | "Engine Room" | "Platform" | "Compliance";
+export type AdminSection = "Helm Station" | "Manifest" | "Engine Room" | "Platform" | "Compliance" | "Tracker";
 export type AdminNavGroup = { heading: AdminSection; links: NavItem[] };
 
 export const ADMIN_GROUPS: AdminNavGroup[] = [
@@ -96,6 +96,12 @@ export const COMPLIANCE_GROUP: AdminNavGroup = {
     { to: "/admin/compliance/incidents", label: "Incidents and drills" },
     { to: "/admin/compliance/monitoring", label: "Monitoring" },
   ],
+};
+
+// The tracker of bugs and feature requests about PierKeeper (#301). Super users only.
+export const TRACKER_GROUP: AdminNavGroup = {
+  heading: "Tracker",
+  links: [{ to: "/admin/tracker", label: "Items" }],
 };
 
 // navAreaForPath gives the area for a path. The URL decides the context, never who the

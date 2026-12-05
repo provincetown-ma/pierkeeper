@@ -24,6 +24,9 @@ import TrainingPage from "./compliance/TrainingPage";
 import OffboardingPage from "./compliance/OffboardingPage";
 import IncidentsPage from "./compliance/IncidentsPage";
 import MonitoringPage from "./compliance/MonitoringPage";
+import TrackerList from "./tracker/TrackerList";
+import TrackerNew from "./tracker/TrackerNew";
+import TrackerItemPage from "./tracker/TrackerItemPage";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import SetPassword from "./pages/SetPassword";
@@ -459,6 +462,9 @@ export default function App() {
           <Route path="/admin/compliance/offboarding" element={<RequireSuperAdmin><OffboardingPage /></RequireSuperAdmin>} />
           <Route path="/admin/compliance/incidents" element={<RequireSuperAdmin><IncidentsPage /></RequireSuperAdmin>} />
           <Route path="/admin/compliance/monitoring" element={<RequireSuperAdmin><MonitoringPage /></RequireSuperAdmin>} />
+          <Route path="/admin/tracker" element={<RequireSuperAdmin><TrackerList /></RequireSuperAdmin>} />
+          <Route path="/admin/tracker/new" element={<RequireSuperAdmin><TrackerNew /></RequireSuperAdmin>} />
+          <Route path="/admin/tracker/:number" element={<RequireSuperAdmin><TrackerItemPage /></RequireSuperAdmin>} />
           </Route>
           </Routes>
         </AuthProvider>

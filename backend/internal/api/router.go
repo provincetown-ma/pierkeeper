@@ -232,7 +232,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/users", si.CreateAdmin)
 		})
 
-		// Platform console: municipalities, super users and compliance. A platform super user
+		// Platform console: municipalities, super users, compliance and the tracker. A platform super user
 		// only. It does not give town admin access: the town routes need an admin grant.
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireSuperAdmin)
@@ -274,6 +274,13 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/compliance/evidence", server.handleAddComplianceEvidence) // multipart
 			r.Delete("/admin/compliance/evidence/{id}", si.DeleteComplianceEvidence)
 			r.Get("/admin/compliance/evidence/{id}/file", server.handleComplianceEvidenceFile) // a stream
+			// The tracker of bugs and feature requests about PierKeeper (#301).
+			r.Get("/admin/tracker/items", si.ListTrackerItems)
+			r.Post("/admin/tracker/items", si.CreateTrackerItem)
+			r.Get("/admin/tracker/items/{number}", si.GetTrackerItem)
+			r.Put("/admin/tracker/items/{number}", si.UpdateTrackerItem)
+			r.Post("/admin/tracker/items/{number}/links", si.AddTrackerItemLink)
+			r.Delete("/admin/tracker/items/{number}/links/{linkId}", si.RemoveTrackerItemLink)
 		})
 
 		// Town admin: an admin grant in the town of the path. A super user needs the grant too.

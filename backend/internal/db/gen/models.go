@@ -846,6 +846,41 @@ type TownsImport struct {
 	ImportedAt pgtype.Timestamptz `json:"imported_at"`
 }
 
+type TrackerItem struct {
+	ID                     uuid.UUID          `json:"id"`
+	Number                 int32              `json:"number"`
+	Kind                   string             `json:"kind"`
+	Title                  string             `json:"title"`
+	WhatItDoes             string             `json:"what_it_does"`
+	HowItDoesIt            string             `json:"how_it_does_it"`
+	WhatHappened           string             `json:"what_happened"`
+	WhatShouldHaveHappened string             `json:"what_should_have_happened"`
+	StepsToRecreate        string             `json:"steps_to_recreate"`
+	Status                 string             `json:"status"`
+	DuplicateOfID          pgtype.UUID        `json:"duplicate_of_id"`
+	Priority               *string            `json:"priority"`
+	Areas                  []string           `json:"areas"`
+	Verified               bool               `json:"verified"`
+	PartlyBuilt            bool               `json:"partly_built"`
+	TenantID               pgtype.UUID        `json:"tenant_id"`
+	PageUrl                string             `json:"page_url"`
+	ReporterIdentityID     pgtype.UUID        `json:"reporter_identity_id"`
+	ReporterName           string             `json:"reporter_name"`
+	Source                 string             `json:"source"`
+	GithubIssueNumber      *int32             `json:"github_issue_number"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
+	ClosedAt               pgtype.Timestamptz `json:"closed_at"`
+}
+
+type TrackerItemLink struct {
+	ID        uuid.UUID          `json:"id"`
+	ItemID    uuid.UUID          `json:"item_id"`
+	Kind      string             `json:"kind"`
+	Url       string             `json:"url"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type User struct {
 	ID                uuid.UUID          `json:"id"`
 	TenantID          uuid.UUID          `json:"tenant_id"`
