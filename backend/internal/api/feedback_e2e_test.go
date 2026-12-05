@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 )
 
 // TestFeedbackE2E drives the feedback button over HTTP (#25): only a signed-in person sends;
@@ -132,5 +133,17 @@ func TestFeedbackE2E(t *testing.T) {
 	}
 	if c := send(obj("kind", "idea", "message", "Back again", "pageUrl", "https://pierkeeper.com/ptown/")); c != 204 {
 		t.Fatalf("after an hour: %d, want 204", c)
+	}
+
+	// FEEDBACK_PER_HOUR changes the limit (staging sets 100). With 2, the resident sends one more.
+	limited := tracker.NewService(e.store)
+	limited.SetFeedbackPerHour(2)
+	e.srv.SetTracker(limited)
+	if c := send(obj("kind", "idea", "message", "Second in the hour", "pageUrl", "https://pierkeeper.com/ptown/")); c != 204 {
+		t.Fatalf("second under a limit of 2: %d, want 204", c)
+	}
+	decodeStatus(t, res.post("/api/v1/feedback", obj("kind", "idea", "message", "Third", "pageUrl", "https://pierkeeper.com/ptown/")), 429, &tooMany)
+	if !strings.Contains(tooMany.Message, "2 messages in the last hour") {
+		t.Fatalf("429 message under a limit of 2: %q", tooMany.Message)
 	}
 }

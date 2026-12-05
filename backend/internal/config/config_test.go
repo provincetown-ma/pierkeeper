@@ -120,3 +120,14 @@ func TestIssuerURL(t *testing.T) {
 		t.Fatalf("a cleared issuer URL goes back to the platform host: %q", got)
 	}
 }
+
+func TestLoadFeedbackPerHour(t *testing.T) {
+	t.Setenv("FEEDBACK_PER_HOUR", "")
+	if Load().FeedbackPerHour != 10 {
+		t.Fatal("default: want 10")
+	}
+	t.Setenv("FEEDBACK_PER_HOUR", "100")
+	if Load().FeedbackPerHour != 100 {
+		t.Fatal("override: want 100")
+	}
+}

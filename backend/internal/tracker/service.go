@@ -104,7 +104,8 @@ type Item struct {
 
 // Service is the tracker.
 type Service struct {
-	store *db.Store
+	store           *db.Store
+	feedbackPerHour int // 0 is FeedbackPerHour (feedback.go)
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
