@@ -47,6 +47,7 @@ func scrubEvent(e *sentry.Event, _ *sentry.EventHint) *sentry.Event {
 	e.Message = scrubText(e.Message)
 	for i := range e.Exception {
 		e.Exception[i].Value = scrubText(e.Exception[i].Value)
+		e.Exception[i].Type = scrubText(e.Exception[i].Type)
 	}
 	for name, ctx := range e.Contexts {
 		for k, v := range ctx {

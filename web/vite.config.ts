@@ -10,6 +10,10 @@ import { sentryVitePlugin } from "@sentry/bundler-plugins/vite";
 // the same name that the browser and the server put on their events. Without the token
 // (local builds, scripts/check.sh) the plugin is not used.
 const release = process.env.VITE_RELEASE;
+// The deploy's environment uses the rule of sentryEnvironment (src/lib/sentry.ts): every PR
+// environment ("harbormaster-pr-321") is "preview".
+const railwayEnv = (process.env.VITE_SENTRY_ENVIRONMENT ?? "").trim();
+const deployEnv = /(^pr-|-pr-)/i.test(railwayEnv) ? "preview" : railwayEnv;
 const sentryPlugins =
   process.env.SENTRY_AUTH_TOKEN && release
     ? [
@@ -20,9 +24,7 @@ const sentryPlugins =
           telemetry: false,
           release: {
             name: release,
-            deploy: process.env.VITE_SENTRY_ENVIRONMENT
-              ? { env: process.env.VITE_SENTRY_ENVIRONMENT }
-              : undefined,
+            deploy: deployEnv ? { env: deployEnv } : undefined,
           },
         }),
       ]

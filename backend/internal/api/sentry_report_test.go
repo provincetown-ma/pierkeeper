@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/getsentry/sentry-go"
@@ -88,5 +89,30 @@ func TestRefusalsAndHealthMakeNoIssue(t *testing.T) {
 	serve(h, http.MethodGet, "/provincetown/api/v1/health")
 	if n := len(issues()); n != 0 {
 		t.Fatalf("got %d issues, want 0", n)
+	}
+}
+
+// The issue's title is the log message and its last frame is the code that logged, not the
+// logging path (slog, errorreport, the SDK): Sentry groups issues by that frame.
+func TestIssueTitleAndLastFrameAreTheCaller(t *testing.T) {
+	issues := sentryIssues(t)
+	slog.ErrorContext(context.Background(), "stripe webhook: record event", "err", errors.New("db down"))
+	got := issues()
+	if len(got) != 1 {
+		t.Fatalf("got %d issues, want 1", len(got))
+	}
+	x := got[0].Exception[0]
+	if len(got[0].Exception) != 1 || x.Type != "stripe webhook: record event" || x.Value != "db down" {
+		t.Fatalf("exception = %+v", got[0].Exception)
+	}
+	frames := x.Stacktrace.Frames
+	last := frames[len(frames)-1]
+	if last.Function != "TestIssueTitleAndLastFrameAreTheCaller" || !strings.HasSuffix(last.Module, "/internal/api") {
+		t.Fatalf("last frame = %s.%s, want this test", last.Module, last.Function)
+	}
+	for _, f := range frames {
+		if f.Module == "log/slog" || strings.HasSuffix(f.Module, "/internal/errorreport") {
+			t.Fatalf("a logging frame is in the stack: %s.%s", f.Module, f.Function)
+		}
 	}
 }

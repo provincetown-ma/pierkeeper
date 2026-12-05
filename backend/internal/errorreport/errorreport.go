@@ -12,10 +12,10 @@ package errorreport
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -135,6 +135,21 @@ func NewHandler(ctx context.Context, base slog.Handler, sentryOn bool) slog.Hand
 	return slog.NewMultiHandler(base, logs, &issueHandler{})
 }
 
+// callerFrames drops the frames of the logging path (log/slog, this package, the SDK), so
+// the last frame is the code that logged the error.
+func callerFrames(frames []sentry.Frame) []sentry.Frame {
+	kept := frames[:0]
+	for _, f := range frames {
+		m := f.Module
+		if m == "log/slog" || strings.HasPrefix(m, "github.com/getsentry/") ||
+			strings.HasSuffix(m, "/internal/errorreport") {
+			continue
+		}
+		kept = append(kept, f)
+	}
+	return kept
+}
+
 type reportedKey struct{}
 
 // Track marks a request's context. reported tells, after the handler ran, whether an issue
@@ -208,17 +223,25 @@ func (h *issueHandler) Handle(ctx context.Context, r slog.Record) error {
 	}
 	r.Attrs(func(a slog.Attr) bool { add(h.key(a.Key), a); return true })
 
-	// The issue's title is the log message and the error; the stack is the error's own
-	// stack when it has one.
-	if err == nil {
-		err = errors.New(r.Message)
-	} else {
-		err = fmt.Errorf("%s: %w", r.Message, err)
+	// The issue's title is "<log message>: <error>". Its stack is the error's own stack when
+	// it has one, else the stack of the log call. Sentry groups an issue by its stack, so the
+	// frames of slog, this package and the SDK go: else every issue ends in Handle.
+	value := r.Message
+	stack := (*sentry.Stacktrace)(nil)
+	if err != nil {
+		value = err.Error()
+		stack = sentry.ExtractStacktrace(err)
 	}
-	event := client.EventFromException(err, sentry.LevelError)
+	if stack == nil {
+		stack = sentry.NewStacktrace()
+	}
+	stack.Frames = callerFrames(stack.Frames)
+	event := sentry.NewEvent()
+	event.Level = sentry.LevelError
 	if r.Level >= sentryslog.LevelFatal {
 		event.Level = sentry.LevelFatal
 	}
+	event.Exception = []sentry.Exception{{Type: r.Message, Value: value, Stacktrace: stack}}
 	event.Message = r.Message
 	if len(extra) > 0 {
 		event.Contexts["log"] = extra // EventFromException always makes the map
