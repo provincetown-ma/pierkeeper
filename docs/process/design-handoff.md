@@ -5,6 +5,8 @@ edit and comment there. The canvas is private, and most agents cannot open it. S
 design that an issue builds also has a copy in this repository, in `docs/designs/<feature>/`.
 That copy is the build copy. The issue names its folder.
 
+A new design follows the design brief, `docs/design-system/brief.md`.
+
 Commit a design to `staging` like any other change. A change that touches only `docs/`
 runs only the secrets scan in CI, and it does not deploy.
 

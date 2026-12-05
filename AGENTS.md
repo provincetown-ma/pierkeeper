@@ -43,6 +43,7 @@ Read "Git and release workflow", "How work moves" and the non-negotiable convent
 before code changes.
 Specs and plans live under `docs/superpowers/`.
 Read `docs/design-system/README.md` before you change UI. Update it in the same change when the look changes.
+Read `docs/design-system/brief.md` before you start a new design. It sets the direction (Tideline).
 
 ## Main code paths (the full tree is in `docs/architecture/overview.md`)
 
