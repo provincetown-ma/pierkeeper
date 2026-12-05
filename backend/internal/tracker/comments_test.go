@@ -1,8 +1,13 @@
 package tracker
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
@@ -32,4 +37,34 @@ func TestTrackerEmails(t *testing.T) {
 	if subject != "PierKeeper tracker: new comment on 12: Export" || !strings.Contains(text, "One.\n\nTwo.") {
 		t.Fatalf("comment email: %q\n%s", subject, text)
 	}
+}
+
+// The timeline is by time; at the same time an event comes before a comment.
+func TestSortTimeline(t *testing.T) {
+	at := time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC)
+	got := []Entry{
+		{Type: "comment", At: at.Add(time.Minute), Body: "later"},
+		{Type: "comment", At: at, Body: "same time"},
+		{Type: "created", At: at},
+		{Type: "changed", At: at},
+	}
+	sortTimeline(got)
+	var order []string
+	for _, e := range got {
+		order = append(order, e.Type+":"+e.Body)
+	}
+	if strings.Join(order, ",") != "created:,changed:,comment:same time,comment:later" {
+		t.Fatalf("order %v", order)
+	}
+}
+
+// An account with no id has no email setting; with no mailer the tracker sends nothing.
+func TestEmailSettingNeedsAnAccount(t *testing.T) {
+	s := NewService(nil)
+	_, err := s.SetEmails(context.Background(), Actor{Email: "x"}, false)
+	var r *Refusal
+	if !errors.As(err, &r) || r.Field != "emailsEnabled" {
+		t.Fatalf("no account: %v", err)
+	}
+	s.send(context.Background(), Actor{ID: uuid.New()}, 1, "s", "t", "h") // no mailer: returns at once
 }

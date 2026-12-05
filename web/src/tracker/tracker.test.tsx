@@ -309,6 +309,28 @@ describe("the comments and the history (#303)", () => {
     expect(await within(add).findByText("Write a comment of at most 20000 characters.")).toBeInTheDocument();
   });
 
+  it("flashes a refusal that names no field", async () => {
+    server.use(
+      http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())),
+      http.get(`${API}/admin/tracker/items/12/timeline`, () => HttpResponse.json([filed, mine("Mine")])),
+      http.put(`${API}/admin/tracker/items/12/comments/c2`, () =>
+        HttpResponse.json({ message: "You can edit only your own comments." }, { status: 403 })),
+      http.post(`${API}/admin/tracker/items/12/comments`, () => new HttpResponse(null, { status: 404 })),
+    );
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const own = await screen.findByRole("article", { name: "Comment by ops@x.test" });
+    await user.click(within(own).getByRole("button", { name: /Edit/ }));
+    await user.type(within(own).getByLabelText(/^Your comment/), " more");
+    await user.click(within(own).getByRole("button", { name: "Save the comment" }));
+    expect(await screen.findByText("You can edit only your own comments.")).toBeInTheDocument();
+    const add = screen.getByRole("form", { name: "Add a comment" });
+    await user.type(within(add).getByLabelText(/^Add a comment/), "Hello");
+    await user.click(within(add).getByRole("button", { name: "Add the comment" }));
+    // The text stays, so nothing is lost.
+    await waitFor(() => expect(within(add).getByRole("button", { name: "Add the comment" })).toBeEnabled());
+    expect(within(add).getByLabelText(/^Add a comment/)).toHaveValue("Hello");
+  });
+
   it("shows the labels, the kind and the duplicate in words", async () => {
     server.use(
       http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())),

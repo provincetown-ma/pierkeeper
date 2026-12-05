@@ -176,7 +176,13 @@ func (s *Service) timeline(ctx context.Context, q *gen.Queries, viewer uuid.UUID
 		}
 		out = append(out, en)
 	}
-	// By time. At the same time the event comes first: the item exists before its comments.
+	sortTimeline(out)
+	return out, nil
+}
+
+// sortTimeline orders the entries by time. At the same time the event comes first: the item
+// exists before its comments.
+func sortTimeline(out []Entry) {
 	slices.SortStableFunc(out, func(a, b Entry) int {
 		if c := a.At.Compare(b.At); c != 0 {
 			return c
@@ -189,7 +195,6 @@ func (s *Service) timeline(ctx context.Context, q *gen.Queries, viewer uuid.UUID
 		}
 		return 0
 	})
-	return out, nil
 }
 
 // ---------- comments ----------

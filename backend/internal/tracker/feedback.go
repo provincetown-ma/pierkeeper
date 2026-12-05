@@ -95,6 +95,8 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 	}
 
 	var number int32
+	var item Item
+	actor := Actor{ID: from.IdentityID, Email: p.ReporterName}
 	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
 		if err := q.LockTrackerFeedbackSender(ctx, from.IdentityID); err != nil {
 			return err
@@ -121,12 +123,25 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 			return err
 		}
 		number = row.Number
-		return audit(ctx, q, Actor{ID: from.IdentityID, Email: p.ReporterName}, "tracker.item.create", map[string]any{
+		if err := audit(ctx, q, actor, "tracker.item.create", map[string]any{
 			"item": row.ID, "number": row.Number, "kind": row.Kind, "title": row.Title,
 			"status": row.Status, "source": row.Source,
-		})
+		}); err != nil {
+			return err
+		}
+		// The history starts with the filing (#303).
+		if err := event(ctx, q, actor, row.ID, "created", nil); err != nil {
+			return err
+		}
+		item, err = s.read(ctx, q, row.Number)
+		return err
 	})
-	return number, err
+	if err != nil {
+		return 0, err
+	}
+	// The super users get the email about a new item (#303).
+	s.emailNewItem(ctx, actor, item)
+	return number, nil
 }
 
 // FeedbackTitle is the title of a feedback item: the first line of the message, at most 80
