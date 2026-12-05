@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -61,7 +63,7 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		tid, ok, lookupErr := s.tenantForAccount(r.Context(), event.Account)
 		if lookupErr != nil {
-			log.Printf("stripe webhook: account lookup %s: %v", event.Account, lookupErr)
+			slog.ErrorContext(r.Context(), "stripe webhook: account lookup", "detail", fmt.Sprintf("stripe webhook: account lookup %s", event.Account), "err", lookupErr)
 			http.Error(w, "account lookup failed", http.StatusInternalServerError)
 			return
 		}
@@ -98,7 +100,7 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 			err = s.finance.FailCheckout(r.Context(), tid, event.Account, sess.ID, paymentID, invoiceID)
 		}
 		if err != nil {
-			log.Printf("stripe webhook: %s %s: %v", event.Type, sess.ID, err)
+			slog.ErrorContext(r.Context(), "stripe webhook: record event", "detail", fmt.Sprintf("stripe webhook: %s %s", event.Type, sess.ID), "err", err)
 			http.Error(w, "record failed", http.StatusInternalServerError) // let Stripe retry
 			return
 		}
@@ -120,7 +122,7 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		tid, ok, lookupErr := s.tenantForAccount(r.Context(), event.Account)
 		if lookupErr != nil {
-			log.Printf("stripe webhook: account lookup %s: %v", event.Account, lookupErr)
+			slog.ErrorContext(r.Context(), "stripe webhook: account lookup", "detail", fmt.Sprintf("stripe webhook: account lookup %s", event.Account), "err", lookupErr)
 			http.Error(w, "account lookup failed", http.StatusInternalServerError)
 			return
 		}
@@ -146,7 +148,7 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 			AmountCents: refund.Amount, Currency: refund.Currency,
 			PaymentID: paymentID, AttemptID: attemptID,
 		}); err != nil {
-			log.Printf("stripe webhook: %s %s: %v", event.Type, refund.ID, err)
+			slog.ErrorContext(r.Context(), "stripe webhook: record event", "detail", fmt.Sprintf("stripe webhook: %s %s", event.Type, refund.ID), "err", err)
 			http.Error(w, "record failed", http.StatusInternalServerError)
 			return
 		}
@@ -171,7 +173,7 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		tid, ok, lookupErr := s.tenantForAccount(r.Context(), event.Account)
 		if lookupErr != nil {
-			log.Printf("stripe webhook: account lookup %s: %v", event.Account, lookupErr)
+			slog.ErrorContext(r.Context(), "stripe webhook: account lookup", "detail", fmt.Sprintf("stripe webhook: account lookup %s", event.Account), "err", lookupErr)
 			http.Error(w, "account lookup failed", http.StatusInternalServerError)
 			return
 		}
@@ -197,13 +199,13 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 				ID: candidate.ID, PaymentIntentID: ch.PaymentIntent, Status: candidate.Status,
 				AmountCents: candidate.Amount, Currency: currency,
 			}); err != nil {
-				log.Printf("stripe webhook: charge.refunded component %s: %v", candidate.ID, err)
+				slog.ErrorContext(r.Context(), "stripe webhook: charge.refunded component", "detail", fmt.Sprintf("stripe webhook: charge.refunded component %s", candidate.ID), "err", err)
 				http.Error(w, "record failed", http.StatusInternalServerError)
 				return
 			}
 		}
 		if err := s.finance.HandleChargeRefunded(r.Context(), tid, ch.PaymentIntent, "", 0, ""); err != nil {
-			log.Printf("stripe webhook: charge.refunded %s: %v", ch.PaymentIntent, err)
+			slog.ErrorContext(r.Context(), "stripe webhook: charge.refunded", "detail", fmt.Sprintf("stripe webhook: charge.refunded %s", ch.PaymentIntent), "err", err)
 			http.Error(w, "record failed", http.StatusInternalServerError)
 			return
 		}

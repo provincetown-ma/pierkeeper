@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/mail"
 	"strings"
 	"time"
@@ -345,7 +345,7 @@ func (s *Service) RequestBankPayments(ctx context.Context, tid uuid.UUID) (Conne
 		return recordSetup(ctx, q, tid, "setup.stripe", "/admin/finances", map[string]any{"action": "bank_payments"},
 			func(actor string) string { return actor + " turned on bank payments in Stripe" })
 	}); err != nil {
-		log.Printf("feed: bank payments request: %v", err)
+		slog.ErrorContext(ctx, "feed: bank payments request", "err", err)
 	}
 	return s.Status(ctx, tid)
 }
@@ -414,7 +414,7 @@ func (s *Service) recordStripeAccount(ctx context.Context, tid uuid.UUID, change
 		})
 	})
 	if err != nil {
-		log.Printf("feed: stripe account %s: %v", acct.ID, err)
+		slog.ErrorContext(ctx, "feed: stripe account", "detail", fmt.Sprintf("feed: stripe account %s", acct.ID), "err", err)
 	}
 }
 

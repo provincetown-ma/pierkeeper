@@ -3,7 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -66,7 +66,7 @@ func RequireAuthOrPurchaseToken(store *db.Store) func(http.Handler) http.Handler
 				return
 			}
 			if err != nil {
-				log.Printf("auth: purchase token: %v", err)
+				slog.Error("auth: purchase token", "err", err)
 				http.Error(w, "internal error", http.StatusInternalServerError)
 				return
 			}

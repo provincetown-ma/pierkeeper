@@ -2,7 +2,8 @@ package api
 
 import (
 	"context"
-	"log"
+	"fmt"
+	"log/slog"
 	"net/mail"
 	"strings"
 
@@ -117,7 +118,7 @@ func (s *Server) CreatePurchase(ctx context.Context, req CreatePurchaseRequestOb
 	// emailed when its invoice is paid (the finance purchase notifier).
 	if in.Settlement == sales.PurchaseAccount {
 		if e := s.apps.SendPurchaseEmail(ctx, t.ID, res.SaleID, baseFrom(ctx)); e != nil {
-			log.Printf("purchase %s: receipt email: %v", res.SaleID, e)
+			slog.ErrorContext(ctx, "purchase: receipt email", "detail", fmt.Sprintf("purchase %s: receipt email", res.SaleID), "err", e)
 		}
 	}
 	return CreatePurchase201JSONResponse(out), nil
@@ -128,7 +129,7 @@ func (s *Server) CreatePurchase(ctx context.Context, req CreatePurchaseRequestOb
 // is logged; the feed never blocks the purchase.
 func (s *Server) recordShopAccount(ctx context.Context, tid, member uuid.UUID) {
 	if err := s.sales.RecordGuestAccount(ctx, tid, member); err != nil {
-		log.Printf("shop: account-created feed row for %s: %v", member, err)
+		slog.ErrorContext(ctx, "shop: account-created feed row", "detail", fmt.Sprintf("shop: account-created feed row for %s", member), "err", err)
 	}
 }
 

@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -104,7 +104,7 @@ func (s *Service) SendPurchaseEmailForPayment(ctx context.Context, tenantID, pay
 		return // not an online purchase, or not paid in full yet
 	}
 	if err != nil {
-		log.Printf("purchase receipt: payment %s: %v", paymentID, err)
+		slog.ErrorContext(ctx, "purchase receipt: payment", "detail", fmt.Sprintf("purchase receipt: payment %s", paymentID), "err", err)
 		return
 	}
 	paid := purchasePaid{Method: sale.Method, Status: sale.PaymentStatus}

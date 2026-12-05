@@ -124,6 +124,12 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
 - Focus: inputs show a 2px `slate-400` ring. On both navigation bars, links and buttons show a 2px `sky-100` outline offset 3px. Elsewhere buttons use the browser default focus outline. The marketing page uses a 3px `marketing-focus` outline offset 5px.
 - Disabled controls drop to 50% opacity.
 - No motion beyond hover color changes.
+- **The feedback button** (`feedback/FeedbackButton.tsx`) is the one floating control. It is a
+  white pill, 40 px high, with a speech-bubble icon and the word "Feedback" in `slate-700`, a
+  `slate-300` border and a medium shadow. It sits 48 px above the bottom and 12 px (16 px from
+  `sm`) from the right, so the map's attribution under it stays visible. It is not the accent
+  color: it never asks a person to act. Only a signed-in person sees it, and it hides in print
+  and while its dialog is open.
 
 ### Imagery
 

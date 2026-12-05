@@ -3,15 +3,19 @@ package api
 import (
 	"encoding/json"
 	"log"
+	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/alexedwards/scs/v2"
+	sentryhttp "github.com/getsentry/sentry-go/http"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/errorreport"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/webui"
 )
@@ -41,7 +45,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			// something generic, since an internal error can carry schema or data
 			// details that shouldn't leave the server.
 			ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
-				log.Printf("api: req=%s handler error %s %s: %v", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, err)
+				// Error level: the line also goes to Sentry as an issue (internal/errorreport).
+				slog.ErrorContext(r.Context(), "api: handler error", "req", middleware.GetReqID(r.Context()),
+					"method", r.Method, "path", r.URL.Path, "err", err)
 				writeAPIError(w, http.StatusInternalServerError,
 					"Something went wrong on our end. The harbormaster's team has been notified.")
 			},
@@ -54,6 +60,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 
 	r := chi.NewRouter()
 	r.Use(securityHeaders, middleware.RequestID, middleware.RealIP, middleware.Recoverer)
+	// Sentry: a trace for each request, and an issue for each panic. It repanics, so
+	// Recoverer still answers 500. Without SENTRY_DSN it does nothing (internal/errorreport).
+	r.Use(sentryhttp.New(sentryhttp.Options{Repanic: true}).Handle)
 	r.Use(logRefusals(server.recordServerError))
 	// One host. Every other host redirects here, before CORS and tenancy, so an alias host
 	// never mints a session.
@@ -111,6 +120,15 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// before the token loads; auth.CSRF exempts the path). Rate-limited per client
 		// address and body-capped; it only logs and counts.
 		r.With(server.limitClientErrors).Post("/client-errors", si.ReportClientError)
+
+		// The feedback button (#25): any signed-in person, at the root or in a town (tenant
+		// optional). It files a tracker item; the service limits each person to 10 an hour.
+		r.With(auth.RequireAuth).Post("/feedback", si.SendFeedback)
+
+		// TEMPORARY: the Sentry check on staging (sentrycheck.go). Off unless SENTRY_TEST_ERROR=true.
+		if sentryTestErrorEnabled() {
+			r.Get("/sentry-test-error", handleSentryTestError)
+		}
 
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
@@ -537,10 +555,19 @@ func logRefusals(onServerError func(r *http.Request, status int)) func(http.Hand
 				w.Header().Set("X-Request-Id", id)
 			}
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			ctx, reported := errorreport.Track(r.Context())
+			r = r.WithContext(ctx)
 			next.ServeHTTP(ww, r)
 			status := ww.Status()
 			if status >= 400 && r.Method != http.MethodGet {
 				log.Printf("api: req=%s %s %s -> %d", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, status)
+			}
+			// Every 5xx is a Sentry issue (convention #24). A handler that logged its error
+			// at the Error level made the issue already, with the cause; for one that did
+			// not, this is the issue. The health check's 503 has its own monitor.
+			if status >= 500 && !reported() && !strings.HasSuffix(r.URL.Path, "/api/v1/health") {
+				slog.ErrorContext(r.Context(), "api: server error without a logged cause",
+					"req", middleware.GetReqID(r.Context()), "method", r.Method, "path", r.URL.Path, "status", status)
 			}
 			if status >= 500 && onServerError != nil {
 				onServerError(r, status)

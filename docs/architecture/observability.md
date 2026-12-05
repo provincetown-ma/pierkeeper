@@ -83,6 +83,62 @@ parallel mechanism.**
    A spike's recovery is checked on each monitor tick (`Alerter.Tick`). `Server.SetAlerter`
    wires it (nil = off). The counters are per process: a restart clears them.
 
+9. **Sentry** (since December 5, 2026). Two projects in the Sentry organization
+   `menantic-aviation`: **`pierkeeper-server`** (Go) and **`pierkeeper-frontend`** (React).
+   Each event names its environment and its release (the commit). The environment is
+   `production`, `staging`, or `preview`: every PR review environment ("harbor-master-pr-12")
+   is `preview`, and the tag `railway_environment` names the PR (`errorreport.Environment`,
+   `sentryEnvironment` in `lib/sentry.ts`). A PR environment gets staging's variables, so
+   Sentry works there with no other step.
+   - **Server** — `internal/errorreport`. `cmd/server/main.go` calls `errorreport.Init`, then
+     `errorreport.Install`, which sets the default `slog` logger. That logger writes each line
+     to standard error as before, sends Info and above to Sentry Logs, and makes **one Sentry
+     issue from each record at the Error level**. The issue carries the error, its attributes
+     (in the context `log`) and the tag `request_id` (the chi id, the same as `req=` in the log
+     line). The standard `log` package writes through the same logger at the Info level, so a
+     `log.Printf` line goes to Sentry Logs but never makes an issue.
+   - **How to report an error:** `slog.ErrorContext(ctx, "<area>: <what failed>", "err", err)`.
+     Never discard an error that the code cannot handle, and never report it only with
+     `log.Printf`. An expected refusal (a 400, a 403, a 409) is not an error: do not log it at
+     the Error level.
+   - The generated wrapper's handler error (a 500) logs at the Error level, so each 500 from a
+     generated route is a Sentry issue. **Every other 5xx is an issue too:** `logRefusals`
+     marks each request (`errorreport.Track`). When a response is 5xx and no Error record was
+     logged during the request, it logs "api: server error without a logged cause" with the
+     method, the path and the status. A handler that logs its cause makes exactly one issue.
+     The health check's 503 makes none (its monitor emails the alert).
+   - The background work (the sweeps, the ingest worker, the emails after a commit, the
+     Stripe and Postmark webhooks) logs each failure with `slog.ErrorContext` too. The message
+     is fixed ("bank failure sweep: tenant"), so Sentry groups by the place of the failure;
+     the IDs go in the attribute `detail`. The `sentryhttp` middleware (in `router.go`, after `Recoverer`) makes a trace
+     for each request and an issue for each panic. It repanics, so `Recoverer` still answers 500.
+   - **Browser** — `web/src/lib/sentry.ts`, started by `web/src/instrument.ts`, which
+     `main.tsx` imports first. It records each unhandled error, each error that React catches
+     (the React 19 root hooks in `createRoot`), a trace of each page load and API call, and a
+     Session Replay only of a session that has an error. Replay masks all text and inputs.
+     The browser error reporter (item 7) stays: the browser-error alert counts its reports.
+   - **No personal data:** the server sets `SendDefaultPII: false`, and `BeforeSend` and
+     `BeforeSendLog` (`errorreport/scrub.go`) replace each email address and each secret in a
+     `key=value` pair (`token=`, `password=` …) in every message, error and attribute. The
+     value of a sensitive attribute key (`to`, `email`, `phone`, `name` …) never leaves. The
+     browser turns off the collection of user details, cookies, headers, bodies and URL query
+     strings. Session Replay does not use that setting, so `lib/sentry.ts` removes the
+     secrets from each recording event and each replay event itself (the set-password and
+     verify-email links carry a token in the query).
+   - **A fatal error:** use `errorreport.Fatal`, never `log.Fatal`. `log.Fatal` stops the
+     process before Sentry sends anything.
+   - **Sampling:** production sends 10 percent of the traces. Every other environment sends
+     all of them.
+   - **Off without a DSN:** without `SENTRY_DSN` (server) or `SENTRY_FRONTEND_DSN` (the web
+     build) nothing goes to Sentry. Local development and the tests have no DSN.
+   - **Source maps and releases** (`web/vite.config.ts`): a Railway build with
+     `SENTRY_AUTH_TOKEN` (a secret: an organization token of `menantic-aviation`)
+     makes hidden source maps, uploads them to `pierkeeper-frontend`, and deletes them from
+     the output, so no source map is public. It creates the release (the commit) and marks a
+     deploy for the environment. Without the token the build is the same and uploads nothing.
+   - **Alert rules** (in Sentry, not in the code): an email to the project's team for each
+     new issue in `production`, on both projects.
+
 **When adding a dependency the app can't serve without, add a probe to `CheckHealth`.** When
 adding an endpoint that validates, return `ErrorResponse`, not a bare status.
 

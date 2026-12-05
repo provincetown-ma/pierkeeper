@@ -54,6 +54,35 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ErrorResponse" }
+  /feedback:
+    post:
+      operationId: sendFeedback
+      summary: Send feedback about PierKeeper (signed in; tenant optional)
+      description: >
+        The feedback button (#25). Any signed-in person sends a problem or an idea from any
+        page. The server files a new item in the backlog of the super-user tracker, with
+        source "feedback", the municipality of the request's path (if any), the page and the
+        sender. The sender never sees the tracker. A person can send at most 10 messages in
+        one hour.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FeedbackInput" }
+      responses:
+        "204":
+          description: the server filed the message
+        "400":
+          description: the message is not valid (the field names the input)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
+        "401": { description: not signed in }
+        "429":
+          description: the person sent 10 messages in the last hour
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorResponse" }
   /tenant:
     get:
       operationId: getTenant
@@ -4423,6 +4452,23 @@ components:
           description: the X-Request-Id of the last API response that failed, so the report joins the server log
         userAgent: { type: string, maxLength: 300 }
         release: { type: string, maxLength: 64, description: "the web build that sent the report" }
+    FeedbackInput:
+      type: object
+      description: One message from the feedback button.
+      required: [kind, message, pageUrl]
+      properties:
+        kind:
+          type: string
+          enum: [problem, idea]
+          description: "problem files a bug, idea files a feature request"
+        message: { type: string, maxLength: 5000, description: "what the person wants to say" }
+        pageUrl:
+          type: string
+          maxLength: 2000
+          description: "the full address of the page (the server drops the query and the fragment)"
+        browser: { type: string, maxLength: 300, description: "navigator.userAgent" }
+        screenWidth: { type: integer, minimum: 0, maximum: 100000, description: "the width of the window in CSS pixels" }
+        screenHeight: { type: integer, minimum: 0, maximum: 100000, description: "the height of the window in CSS pixels" }
     PlatformPerson:
       type: object
       required: [id, email, name, status, superUser, createdAt]

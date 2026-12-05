@@ -25,6 +25,18 @@ COPY web/ web/
 # their release (web/src/lib/errorReporter.ts). Empty outside Railway → "dev".
 ARG RAILWAY_GIT_COMMIT_SHA=""
 ENV VITE_RELEASE=$RAILWAY_GIT_COMMIT_SHA
+# Sentry in the browser (web/src/lib/sentry.ts). SENTRY_FRONTEND_DSN is a Railway variable of
+# the service; the DSN is public (it is in the bundle). Empty: Sentry is off in the browser.
+ARG SENTRY_FRONTEND_DSN=""
+ARG RAILWAY_ENVIRONMENT_NAME=""
+ENV VITE_SENTRY_DSN=$SENTRY_FRONTEND_DSN
+ENV VITE_SENTRY_ENVIRONMENT=$RAILWAY_ENVIRONMENT_NAME
+# Source map upload and the release (web/vite.config.ts). SENTRY_AUTH_TOKEN is a secret Railway
+# variable: an organization token of menantic-aviation. It is only in this build stage; the
+# runtime image does not contain this stage. Empty: no upload, and the build is the same.
+# An ARG is already in the environment of each RUN. NEVER write $SENTRY_AUTH_TOKEN in a RUN
+# line: BuildKit then prints its value in the build log (errorreport/dockerfile_test.go).
+ARG SENTRY_AUTH_TOKEN=""
 # Only the bundle: CI already type-checked this commit (`tsc` in the web job, and `pnpm --filter
 # web build`), and Railway deploys a commit only after CI passes. @harbor/core's "build" is a type
 # check only (noEmit); the web app imports its source.

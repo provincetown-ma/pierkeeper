@@ -24,6 +24,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/config"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/documents"
+	"github.com/arelenglish/harbor_master/backend/internal/errorreport"
 	"github.com/arelenglish/harbor_master/backend/internal/finance"
 	"github.com/arelenglish/harbor_master/backend/internal/ingest"
 	"github.com/arelenglish/harbor_master/backend/internal/insurance"
@@ -43,6 +44,10 @@ import (
 
 func main() {
 	cfg := config.Load()
+	// Sentry first, so that each error after this point reaches it (internal/errorreport).
+	if errorreport.Start(context.Background(), cfg.SentryDSN, cfg.AlertEnvironment, cfg.Release) {
+		defer errorreport.Flush(2 * time.Second)
+	}
 	// A PR review environment inherits staging's variables. It is reached on its own generated
 	// host, so that host is its platform host: every link and redirect names it. Its banner
 	// names the preview, and it never deletes from the shared bucket.
@@ -58,27 +63,27 @@ func main() {
 		cfg.EnvironmentBanner = previewdb.Banner(env)
 	}
 	if err := cfg.TestLogin.Validate(); err != nil {
-		log.Fatal(err)
+		errorreport.Fatal("server: test login settings", "err", err)
 	}
 	if cfg.AppDatabaseURL == "" {
-		log.Fatal("APP_DATABASE_URL is required")
+		errorreport.Fatal("server: APP_DATABASE_URL is required")
 	}
 	mailer, err := auth.NewMailer(cfg)
 	if err != nil {
-		log.Fatal(err)
+		errorreport.Fatal("server: mailer", "err", err)
 	}
 	ctx := context.Background()
 
 	pool, err := pgxpool.New(ctx, cfg.AppDatabaseURL)
 	if err != nil {
-		log.Fatalf("db pool: %v", err)
+		errorreport.Fatal("server: db pool", "err", err)
 	}
 	defer pool.Close()
 
 	// scs needs a database/sql handle; the "pgx" driver is registered by internal/db.
 	sqlDB, err := sql.Open("pgx", cfg.AppDatabaseURL)
 	if err != nil {
-		log.Fatalf("sql open: %v", err)
+		errorreport.Fatal("server: sql open", "err", err)
 	}
 	defer sqlDB.Close()
 
@@ -126,7 +131,7 @@ func main() {
 	}
 	blob, err := storage.New(cfg)
 	if err != nil {
-		log.Fatalf("storage: %v", err)
+		errorreport.Fatal("server: storage", "err", err)
 	}
 	if cfg.S3Bucket != "" {
 		log.Printf("ingest staging: S3 bucket %q via %s", cfg.S3Bucket, cfg.S3Endpoint)
@@ -241,7 +246,7 @@ func main() {
 	go func() {
 		runSweep := func() {
 			if err := appsvc.SweepAllTenants(context.Background(), time.Now().UTC()); err != nil {
-				log.Printf("expiration sweep error: %v", err)
+				slog.Error("expiration sweep error", "err", err)
 			}
 		}
 		runSweep()
@@ -262,12 +267,12 @@ func main() {
 			// The automatic monitoring first (17.04(4)): its findings are on the Overview, so
 			// the reminders below include them.
 			if n, err := compliancesvc.RunMonitoring(context.Background()); err != nil {
-				log.Printf("compliance monitoring error: %v", err)
+				slog.Error("compliance monitoring error", "err", err)
 			} else if n > 0 {
 				log.Printf("compliance monitoring: %d new finding(s)", n)
 			}
 			if n, err := compliancesvc.SendReminders(context.Background()); err != nil {
-				log.Printf("compliance reminders error: %v", err)
+				slog.Error("compliance reminders error", "err", err)
 			} else if n > 0 {
 				log.Printf("compliance reminders: %d email(s) sent", n)
 			}
@@ -320,5 +325,5 @@ func main() {
 	go worker.Run(context.Background())
 
 	log.Printf("harbor-master listening on :%s", cfg.Port)
-	log.Fatal(srv.ListenAndServe())
+	errorreport.Fatal("server: stopped", "err", srv.ListenAndServe())
 }
