@@ -3,6 +3,7 @@ import { Outlet, useLocation } from "react-router";
 import { navAreaForPath, type NavArea } from "./navLinks";
 import { ResidentBar } from "./ResidentBar";
 import { AdminBar, AdminSidebar } from "./AdminNav";
+import { FeedbackButton } from "../feedback/FeedbackButton";
 
 // The path decides the area (navAreaForPath). The one override is "none": a page with
 // its own header (the marketing page) hides the bar. The layout owns the value.
@@ -44,6 +45,8 @@ export function AppLayout() {
             <Outlet />
           </div>
         </div>
+        {/* The feedback button (#25): in the corner of every page, for a signed-in person. */}
+        <FeedbackButton />
       </div>
     </AreaOverride>
   );

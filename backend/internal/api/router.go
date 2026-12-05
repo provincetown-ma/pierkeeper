@@ -121,6 +121,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// address and body-capped; it only logs and counts.
 		r.With(server.limitClientErrors).Post("/client-errors", si.ReportClientError)
 
+		// The feedback button (#25): any signed-in person, at the root or in a town (tenant
+		// optional). It files a tracker item; the service limits each person to 10 an hour.
+		r.With(auth.RequireAuth).Post("/feedback", si.SendFeedback)
+
 		// TEMPORARY: the Sentry check on staging (sentrycheck.go). Off unless SENTRY_TEST_ERROR=true.
 		if sentryTestErrorEnabled() {
 			r.Get("/sentry-test-error", handleSentryTestError)
