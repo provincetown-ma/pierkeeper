@@ -353,3 +353,13 @@
     emails) uses `email.DefaultBrand`. Never write an email's HTML by hand.
     `email/template_guard_test.go` fails when a backend file sets `HTMLBody` without calling
     `email.Render` (added November 2, 2026, after the first compliance emails skipped it).
+
+25. **A block offers the fix in the same place.** When the server refuses an action because
+    of a state that the user can change, the page lets the user change that state in the same
+    step. Do not send the user to another page first. The server takes the extra input on the
+    same request and makes both changes in one transaction. Without that input, its refusal
+    names the input in `field`, so the page knows what to ask. The page shows a refusal on
+    that field inline, under the input. Example: the super user page asks for the new backup
+    when you remove the program's backup (`replacementId`, `docs/architecture/platform-console.md`).
+    A refusal that the user cannot fix (for example "You cannot remove your own role") still
+    says why and what to do.

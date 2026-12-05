@@ -1206,6 +1206,25 @@ func (q *Queries) MonitoringPlatformLocks(ctx context.Context, since pgtype.Time
 	return items, nil
 }
 
+const replaceComplianceProgramPerson = `-- name: ReplaceComplianceProgramPerson :exec
+UPDATE compliance_program SET
+  responsible_identity_id = CASE WHEN responsible_identity_id = $1::uuid THEN $2::uuid ELSE responsible_identity_id END,
+  backup_identity_id = CASE WHEN backup_identity_id = $1::uuid THEN $2::uuid ELSE backup_identity_id END,
+  updated_at = now()
+WHERE id = 1
+`
+
+type ReplaceComplianceProgramPersonParams struct {
+	OldID uuid.UUID `json:"old_id"`
+	NewID uuid.UUID `json:"new_id"`
+}
+
+// Names new_id in each program role that old_id holds (the responsible person or the backup).
+func (q *Queries) ReplaceComplianceProgramPerson(ctx context.Context, arg ReplaceComplianceProgramPersonParams) error {
+	_, err := q.db.Exec(ctx, replaceComplianceProgramPerson, arg.OldID, arg.NewID)
+	return err
+}
+
 const reviewMonitoringFinding = `-- name: ReviewMonitoringFinding :one
 UPDATE compliance_monitoring_findings SET reviewed_on = $2, reviewed_by_email = $3, review_note = $4
 WHERE id = $1 RETURNING id, key, kind, summary, found_on, event_on, reviewed_on, reviewed_by_email, review_note, created_at

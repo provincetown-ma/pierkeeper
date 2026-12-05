@@ -129,6 +129,31 @@ func TestComplianceE2E(t *testing.T) {
 	if !strings.Contains(refusal.Message, "backup") {
 		t.Fatalf("backup message: %q", refusal.Message)
 	}
+	// The refusal names the field replacementId, so the page asks for the new backup. The
+	// list shows each person's program role before any change.
+	var named struct{ Message, Field string }
+	r = ops.put("/api/v1/admin/platform/people/"+bossID+"/status", obj("status", "deactivated", "replacementId", opsID))
+	if r.StatusCode != 409 {
+		t.Fatalf("the responsible person as the new backup: %d", r.StatusCode)
+	}
+	decode(t, r, &named)
+	if named.Field != "replacementId" || !strings.Contains(named.Message, "two different people") {
+		t.Fatalf("replacement refusal: %+v", named)
+	}
+	var withRoles []struct {
+		Id          string
+		ProgramRole *string
+	}
+	decode(t, ops.get("/api/v1/admin/platform/people"), &withRoles)
+	roleOf := map[string]string{}
+	for _, p := range withRoles {
+		if p.ProgramRole != nil {
+			roleOf[p.Id] = *p.ProgramRole
+		}
+	}
+	if roleOf[opsID] != "responsible" || roleOf[bossID] != "backup" || len(roleOf) != 2 {
+		t.Fatalf("program roles: %v", roleOf)
+	}
 	var bad struct{ Message, Field string }
 	r = ops.put("/api/v1/admin/compliance/program", obj("legalEntity", "", "responsibleId", opsID))
 	if r.StatusCode != 400 {

@@ -51,6 +51,14 @@ UPDATE compliance_program SET
 WHERE id = 1
 RETURNING *;
 
+-- name: ReplaceComplianceProgramPerson :exec
+-- Names new_id in each program role that old_id holds (the responsible person or the backup).
+UPDATE compliance_program SET
+  responsible_identity_id = CASE WHEN responsible_identity_id = sqlc.arg('old_id')::uuid THEN sqlc.arg('new_id')::uuid ELSE responsible_identity_id END,
+  backup_identity_id = CASE WHEN backup_identity_id = sqlc.arg('old_id')::uuid THEN sqlc.arg('new_id')::uuid ELSE backup_identity_id END,
+  updated_at = now()
+WHERE id = 1;
+
 -- name: SetComplianceProgramNextReview :exec
 UPDATE compliance_program SET next_review_on = $1, updated_at = now() WHERE id = 1;
 

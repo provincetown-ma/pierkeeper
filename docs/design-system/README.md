@@ -22,6 +22,7 @@ PierKeeper is municipal software for moorings, permits and payments. Each munici
 
 - **Write in Simplified Technical English.** Short sentences (at most 20 words in a step, 25 in a description). Active voice, simple present tense. One word for one meaning: "vessel" stays "vessel", never "boat" in the same view.
 - **Say what happened and what to do next.** A refusal names the field and the reason: "Line 2: 9500-OFF is not an active GL code. Choose another one." Never "Something went wrong" when the server gave a reason.
+- **Let the user fix a block where it happens.** When the server refuses an action because of something the user can change, the same view offers that change. Do not send the user to another page first. Example: to remove the program's backup, the confirm step asks for the new backup, and one click does both.
 - **Address the reader as "you"; the municipality's staff are "the harbormaster".** "The harbormaster raises this fee when your application is approved." Use "You" for the viewer's own actions in a history.
 - **There is no "member".** A person is signed in or not. The role words are "Admin" and "Customer"; a place is a "town". Never write "member", "membership" or "Boater" as a role.
 - **Buttons say what they do, with the amount.** "Issue permit · collect $40.00", "Put $10.00 on account", "Send to 42 people", "Pay $720.00". Not "Submit" or "OK".

@@ -339,6 +339,9 @@ The full text of each convention, with its reasons and examples, is in
     `docs/design-system/components/*/preview.html` or `components/bundle.*` into `web/`.
 23. **Every email uses the shared email design** (`email.Render` in `backend/internal/email`).
     Never write an email's HTML by hand. A guard test enforces it.
+25. **A block offers the fix in the same place.** When the server refuses an action because of
+    a state the user can change, the page lets the user change it in the same step. The refusal
+    names the input in `field`. Never send the user to another page first.
 
 ## Where everything else is
 

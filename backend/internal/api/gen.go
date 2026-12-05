@@ -1708,6 +1708,24 @@ func (e PermitViewPricingMode) Valid() bool {
 	}
 }
 
+// Defines values for PlatformPersonProgramRole.
+const (
+	Backup      PlatformPersonProgramRole = "backup"
+	Responsible PlatformPersonProgramRole = "responsible"
+)
+
+// Valid indicates whether the value is a known member of the PlatformPersonProgramRole enum.
+func (e PlatformPersonProgramRole) Valid() bool {
+	switch e {
+	case Backup:
+		return true
+	case Responsible:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PlatformPersonStatus.
 const (
 	PlatformPersonStatusActive      PlatformPersonStatus = "active"
@@ -5801,10 +5819,16 @@ type PlatformPerson struct {
 	Name string `json:"name"`
 
 	// Phone E.164; empty when the account has no phone
-	Phone     *string              `json:"phone,omitempty"`
-	Status    PlatformPersonStatus `json:"status"`
-	SuperUser bool                 `json:"superUser"`
+	Phone *string `json:"phone,omitempty"`
+
+	// ProgramRole The person's role in the security program; absent when the person has none.
+	ProgramRole *PlatformPersonProgramRole `json:"programRole,omitempty"`
+	Status      PlatformPersonStatus       `json:"status"`
+	SuperUser   bool                       `json:"superUser"`
 }
+
+// PlatformPersonProgramRole The person's role in the security program; absent when the person has none.
+type PlatformPersonProgramRole string
 
 // PlatformPersonStatus defines model for PlatformPerson.Status.
 type PlatformPersonStatus string
@@ -6236,7 +6260,9 @@ type SendOpenInvoicesResult struct {
 
 // SetAccountStatusRequest defines model for SetAccountStatusRequest.
 type SetAccountStatusRequest struct {
-	Status SetAccountStatusRequestStatus `json:"status"`
+	// ReplacementId When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and blocks the account in one transaction.
+	ReplacementId *openapi_types.UUID           `json:"replacementId,omitempty"`
+	Status        SetAccountStatusRequestStatus `json:"status"`
 }
 
 // SetAccountStatusRequestStatus defines model for SetAccountStatusRequest.Status.
@@ -6265,7 +6291,9 @@ type SetPasswordRequest struct {
 
 // SetSuperUserRequest defines model for SetSuperUserRequest.
 type SetSuperUserRequest struct {
-	SuperUser bool `json:"superUser"`
+	// ReplacementId When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and removes the role in one transaction.
+	ReplacementId *openapi_types.UUID `json:"replacementId,omitempty"`
+	SuperUser     bool                `json:"superUser"`
 }
 
 // SettingsInput defines model for SettingsInput.

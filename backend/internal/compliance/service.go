@@ -159,9 +159,10 @@ func (s *Service) SearchPeople(ctx context.Context, query string) ([]gen.SearchP
 }
 
 // SetSuperUser gives or removes the super user role. Rules: not your own role; not the last
-// active super user; not the program's responsible person or backup (name someone else first);
-// not a deactivated account. A new super user gets an email.
-func (s *Service) SetSuperUser(ctx context.Context, actor Actor, id uuid.UUID, on bool) (gen.GetPlatformPersonRow, error) {
+// active super user; not a deactivated account. When the person is the program's responsible
+// person or backup, replacement names the new person in the same transaction (see
+// replaceInProgram). A new super user gets an email.
+func (s *Service) SetSuperUser(ctx context.Context, actor Actor, id uuid.UUID, on bool, replacement *uuid.UUID) (gen.GetPlatformPersonRow, error) {
 	var person gen.GetPlatformPersonRow
 	granted := false
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
@@ -195,7 +196,7 @@ func (s *Service) SetSuperUser(ctx context.Context, actor Actor, id uuid.UUID, o
 			if person.Status == "active" && len(supers) <= 1 {
 				return conflict("This is the last super user. Make someone else a super user first.")
 			}
-			if err := notNamedInProgram(ctx, q, id); err != nil {
+			if err := replaceInProgram(ctx, q, actor, id, supers, replacement); err != nil {
 				return err
 			}
 		}
@@ -219,9 +220,10 @@ func (s *Service) SetSuperUser(ctx context.Context, actor Actor, id uuid.UUID, o
 }
 
 // SetStatus deactivates or reactivates an account. A deactivated account cannot sign in
-// anywhere. Rules: not your own account; not the last active super user; not the program's
-// responsible person or backup.
-func (s *Service) SetStatus(ctx context.Context, actor Actor, id uuid.UUID, status string) (gen.GetPlatformPersonRow, error) {
+// anywhere. Rules: not your own account; not the last active super user. When the person is
+// the program's responsible person or backup, replacement names the new person (see
+// replaceInProgram).
+func (s *Service) SetStatus(ctx context.Context, actor Actor, id uuid.UUID, status string, replacement *uuid.UUID) (gen.GetPlatformPersonRow, error) {
 	if status != "active" && status != "deactivated" {
 		return gen.GetPlatformPersonRow{}, bad("status", "The status is active or deactivated.")
 	}
@@ -247,7 +249,7 @@ func (s *Service) SetStatus(ctx context.Context, actor Actor, id uuid.UUID, stat
 			if person.IsPlatformAdmin && len(supers) <= 1 {
 				return conflict("This is the last super user. Make someone else a super user first.")
 			}
-			if err := notNamedInProgram(ctx, q, id); err != nil {
+			if err := replaceInProgram(ctx, q, actor, id, supers, replacement); err != nil {
 				return err
 			}
 		}
@@ -261,20 +263,66 @@ func (s *Service) SetStatus(ctx context.Context, actor Actor, id uuid.UUID, stat
 	return person, err
 }
 
-func notNamedInProgram(ctx context.Context, q *gen.Queries, id uuid.UUID) error {
+// replaceInProgram lets a super user remove or block the program's responsible person or
+// backup in one step. The person who leaves the role must be replaced first, so the program
+// always names its people. With no replacement, the refusal names the field
+// "replacementId": the page then asks for the new person. The replacement must be another
+// active super user, and not the person who holds the other role.
+func replaceInProgram(ctx context.Context, q *gen.Queries, actor Actor, id uuid.UUID, supers []uuid.UUID, replacement *uuid.UUID) error {
 	p, err := q.GetComplianceProgram(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	} else if err != nil {
 		return err
 	}
+	role, label, other := "", "", (*uuid.UUID)(nil)
 	if r := idOf(p.ResponsibleIdentityID); r != nil && *r == id {
-		return conflict("This person is the program's responsible person. Name someone else on the Program page first.")
+		role, label, other = "responsible", "responsible person", idOf(p.BackupIdentityID)
+	} else if b := idOf(p.BackupIdentityID); b != nil && *b == id {
+		role, label, other = "backup", "backup", idOf(p.ResponsibleIdentityID)
 	}
-	if b := idOf(p.BackupIdentityID); b != nil && *b == id {
-		return conflict("This person is the program's backup. Name someone else on the Program page first.")
+	if role == "" {
+		return nil
 	}
-	return nil
+	if replacement == nil {
+		return &Refusal{Status: http.StatusConflict, Field: "replacementId",
+			Message: "This person is the program's " + label + ". Choose the new " + label + "."}
+	}
+	active := false
+	for _, s := range supers {
+		active = active || s == *replacement
+	}
+	switch {
+	case *replacement == id || !active:
+		return &Refusal{Status: http.StatusConflict, Field: "replacementId", Message: "Choose another active super user as the new " + label + "."}
+	case other != nil && *other == *replacement:
+		return &Refusal{Status: http.StatusConflict, Field: "replacementId",
+			Message: "The responsible person and the backup must be two different people. Choose someone else."}
+	}
+	if err := q.ReplaceComplianceProgramPerson(ctx, gen.ReplaceComplianceProgramPersonParams{OldID: id, NewID: *replacement}); err != nil {
+		return err
+	}
+	return audit(ctx, q, actor, "compliance.program.replace", map[string]any{"role": role, "from": id, "to": *replacement})
+}
+
+// ProgramRoles gives the role in the program of each person who holds one: "responsible" or
+// "backup". The super user page shows it before a change, so the page can ask for the new
+// person in the same step.
+func (s *Service) ProgramRoles(ctx context.Context) (map[uuid.UUID]string, error) {
+	roles := map[uuid.UUID]string{}
+	p, err := s.store.Queries().GetComplianceProgram(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return roles, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if r := idOf(p.ResponsibleIdentityID); r != nil {
+		roles[*r] = "responsible"
+	}
+	if b := idOf(p.BackupIdentityID); b != nil {
+		roles[*b] = "backup"
+	}
+	return roles, nil
 }
 
 func (s *Service) emailNewSuperUser(ctx context.Context, p gen.GetPlatformPersonRow) {

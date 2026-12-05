@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -750,8 +751,10 @@ func (s *Service) email(ctx context.Context, tenantID *uuid.UUID, base, to, kind
 	// consume the link (see Email.Track).
 	msg := Email{To: to, Subject: subject, HTMLBody: htmlBody, TextBody: textBody}
 	if _, err := s.mailer.Send(ctx, msg); err != nil {
-		// Best-effort: the user can re-request. Do not fail the calling action.
-		_ = err
+		// Best-effort: the user can re-request, so the calling action does not fail. The log
+		// line (and so the error report) has the kind of email and the error, never the
+		// recipient or the link.
+		slog.ErrorContext(ctx, "auth: send email", "kind", kind, "err", err)
 	}
 }
 
