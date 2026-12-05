@@ -117,6 +117,7 @@ sql:
       - "migrations/0114_identity_in_other_towns.up.sql"
       - "migrations/0115_inventory_place_capacity.up.sql"
       - "migrations/0117_compliance_emails_switch.up.sql"
+      - "migrations/0118_tracker.up.sql"
     queries: "queries"
     gen:
       go:

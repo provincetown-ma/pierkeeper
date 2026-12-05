@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router";
+import { usePageTitle } from "../usePageTitle";
+import { api } from "../auth/csrf";
+import { useFlash } from "../flash/FlashProvider";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { FieldError, useFormErrors } from "../lib/formErrors";
+import { formatMoment } from "../lib/format";
+import { PageShell } from "../ui/PageShell";
+import { Button } from "../ui/Button";
+import { SaveButton } from "../ui/SaveButton";
+import { TextField } from "../ui/TextField";
+import { ItemFields, draftBody, draftErrors, draftOf, useMunicipalities, type ItemDraft } from "./ItemFields";
+import { AreaBadges, KindBadge, PriorityBadge, STATUSES, StatusBadge, selectClass, type TrackerItem, type TrackerStatus } from "./shared";
+
+type Edit = ItemDraft & { status: TrackerStatus; duplicateOf: string; verified: boolean; partlyBuilt: boolean };
+
+const editOf = (it: TrackerItem): Edit => ({
+  ...draftOf(it), status: it.status, duplicateOf: it.duplicateOf ? String(it.duplicateOf) : "",
+  verified: it.verified, partlyBuilt: it.partlyBuilt,
+});
+
+// One tracker item (#301): the item, its status, priority, areas and labels, all saved in
+// place, and its links to GitHub pull requests and commits.
+export default function TrackerItemPage() {
+  usePageTitle("Tracker item");
+  const { number } = useParams();
+  const n = Number(number);
+  const [item, setItem] = useState<TrackerItem | null>(null);
+  const [missing, setMissing] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!Number.isInteger(n) || n < 1) {
+      setMissing(true);
+      return;
+    }
+    const { data, response } = await api.GET("/admin/tracker/items/{number}", { params: { path: { number: n } } });
+    if (data) setItem(data);
+    else if (response.status === 404) setMissing(true);
+  }, [n]);
+
+  useEffect(() => {
+    setItem(null);
+    setMissing(false);
+    void load();
+  }, [load]);
+
+  const back = { to: "/admin/tracker", label: "Tracker" };
+  if (missing) {
+    return <PageShell title="Item not found" backLink={back}><p className="text-sm text-slate-600">There is no tracker item {number}.</p></PageShell>;
+  }
+  if (!item) {
+    return <PageShell title="Tracker item" backLink={back}><p className="text-sm text-slate-500">Loading…</p></PageShell>;
+  }
+  return (
+    <PageShell title={`#${item.number} ${item.title}`} backLink={back} maxWidth="max-w-3xl">
+      <div className="-mt-1 mb-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+        <KindBadge kind={item.kind} />
+        <StatusBadge status={item.status} />
+        <PriorityBadge priority={item.priority} />
+        <AreaBadges areas={item.areas} verified={item.verified} partlyBuilt={item.partlyBuilt} />
+        <span className="ml-1">
+          Filed by {item.reporterName} on {formatMoment(item.createdAt)} · changed {formatMoment(item.updatedAt)}
+          {item.closedAt ? ` · closed ${formatMoment(item.closedAt)}` : ""}
+        </span>
+      </div>
+      {item.duplicateOf && (
+        <p className="mb-4 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
+          A duplicate of <Link className="underline" to={`/admin/tracker/${item.duplicateOf}`}>item {item.duplicateOf}</Link>.
+        </p>
+      )}
+      <ItemEditor key={item.number} item={item} onSaved={setItem} />
+      <Links item={item} onChanged={setItem} />
+    </PageShell>
+  );
+}
+
+function ItemEditor({ item, onSaved }: { item: TrackerItem; onSaved: (it: TrackerItem) => void }) {
+  const flash = useFlash();
+  const fe = useFormErrors();
+  const municipalities = useMunicipalities();
+  const [saved, setSaved] = useState<Edit>(() => editOf(item));
+  const [edit, setEdit] = useState<Edit>(saved);
+  const [busy, setBusy] = useState(false);
+  const dirty = JSON.stringify(edit) !== JSON.stringify(saved);
+  const set = <K extends keyof Edit>(field: K, value: Edit[K]) => { fe.clearField(field); setEdit({ ...edit, [field]: value }); };
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    fe.clearAll();
+    const errs = draftErrors(edit);
+    if (edit.status === "duplicate" && !edit.duplicateOf.trim()) errs.duplicateOf = "Enter the number of the item that this item duplicates.";
+    if (Object.keys(errs).length > 0) {
+      fe.setErrors(errs);
+      return;
+    }
+    setBusy(true);
+    const dup = Number(edit.duplicateOf.replace(/^#/, ""));
+    await apiCall(() => api.PUT("/admin/tracker/items/{number}", {
+      params: { path: { number: item.number } },
+      body: {
+        ...draftBody(edit), areas: edit.areas, status: edit.status, verified: edit.verified, partlyBuilt: edit.partlyBuilt,
+        ...(edit.status === "duplicate" && Number.isInteger(dup) ? { duplicateOf: dup } : {}),
+      },
+    }), {
+      flash,
+      success: "Item saved.",
+      onSuccess: (next) => {
+        if (!next) return;
+        // Show what the server kept: the form becomes clean, and SaveButton says "Saved ✓".
+        const kept = editOf(next);
+        setSaved(kept);
+        setEdit(kept);
+        onSaved(next);
+      },
+      onError: (_status, err) => {
+        const field = serverField(err);
+        if (field) fe.setFieldError(field, serverMessage(err) ?? "Check this field.");
+        return false;
+      },
+    });
+    setBusy(false);
+  }
+
+  return (
+    <form onSubmit={submit} aria-label="Edit the item" className="mb-6 rounded-xl border bg-white p-5">
+      <div className="grid gap-x-4 sm:grid-cols-2">
+        <label className="mb-4 block">
+          <span className="mb-1 block text-sm font-medium text-slate-700">Status</span>
+          <select className={selectClass} value={edit.status} onChange={(e) => set("status", e.target.value as TrackerStatus)}>
+            {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+          </select>
+          <FieldError msg={fe.errors.status} />
+        </label>
+        {edit.status === "duplicate" && (
+          <TextField label="A duplicate of item" inputMode="numeric" placeholder="12" value={edit.duplicateOf}
+            onChange={(e) => set("duplicateOf", e.target.value)} error={fe.errors.duplicateOf} />
+        )}
+      </div>
+      <ItemFields draft={edit} errors={fe.errors} municipalities={municipalities}
+        onChange={(next, field) => { fe.clearField(field); setEdit({ ...edit, ...next }); }} />
+      <fieldset className="mb-4">
+        <legend className="mb-1 text-sm font-medium text-slate-700">Labels</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={edit.verified} onChange={(e) => set("verified", e.target.checked)} />verified</label>
+          <label className="flex items-center gap-1.5"><input type="checkbox" checked={edit.partlyBuilt} onChange={(e) => set("partlyBuilt", e.target.checked)} />partly built</label>
+        </div>
+      </fieldset>
+      <SaveButton dirty={dirty} busy={busy} />
+    </form>
+  );
+}
+
+// The links are a separate form, after the item form (a form never goes inside a form).
+function Links({ item, onChanged }: { item: TrackerItem; onChanged: (it: TrackerItem) => void }) {
+  const flash = useFlash();
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const path = { params: { path: { number: item.number } } };
+
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    setError(undefined);
+    if (!url.trim()) {
+      setError("Enter the address of a pull request or a commit.");
+      return;
+    }
+    setBusy(true);
+    await apiCall(() => api.POST("/admin/tracker/items/{number}/links", { ...path, body: { url: url.trim() } }), {
+      flash,
+      success: "Link added.",
+      onSuccess: (next) => {
+        setUrl("");
+        if (next) onChanged(next);
+      },
+      onError: (_status, err) => {
+        if (serverField(err) === "url") {
+          setError(serverMessage(err));
+          return true;
+        }
+        return false;
+      },
+    });
+    setBusy(false);
+  }
+
+  async function remove(linkId: string) {
+    await apiCall(() => api.DELETE("/admin/tracker/items/{number}/links/{linkId}", { params: { path: { number: item.number, linkId } } }), {
+      flash,
+      success: "Link removed.",
+      onSuccess: (next) => next && onChanged(next),
+    });
+  }
+
+  return (
+    <section aria-label="Links" className="rounded-xl border bg-white p-5">
+      <h2 className="mb-2 font-semibold text-slate-700">Pull requests and commits</h2>
+      {item.links.length === 0 ? (
+        <p className="mb-3 text-sm text-slate-500">No links yet.</p>
+      ) : (
+        <ul className="mb-3 divide-y text-sm">
+          {item.links.map((l) => (
+            <li key={l.id} className="flex items-center justify-between gap-2 py-2">
+              <span className="min-w-0">
+                <span className="mr-2 text-xs text-slate-500">{l.kind === "pull_request" ? "Pull request" : "Commit"}</span>
+                <a href={l.url} target="_blank" rel="noreferrer" className="break-all text-slate-800 underline">{l.url.replace("https://github.com/", "")}</a>
+              </span>
+              <Button type="button" size="sm" variant="secondary" onClick={() => void remove(l.id)}>Remove <span className="sr-only">{l.url}</span></Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={add} aria-label="Add a link" className="flex flex-wrap items-start gap-2">
+        <div className="min-w-64 flex-1">
+          <TextField label="Address on github.com" type="url" maxLength={2000} placeholder="https://github.com/arelplane/harbormaster/pull/12"
+            value={url} onChange={(e) => { setError(undefined); setUrl(e.target.value); }} error={error} />
+        </div>
+        <Button disabled={busy} className="mt-6">{busy ? "Adding…" : "Add the link"}</Button>
+      </form>
+    </section>
+  );
+}

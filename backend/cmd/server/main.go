@@ -37,6 +37,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
@@ -169,6 +170,7 @@ func main() {
 	server.SetTestLogin(cfg.TestLogin)
 	compliancesvc := compliance.NewService(store, blob, mailer, tenancy.BaseURL(cfg.PlatformHost, ""))
 	server.SetCompliance(compliancesvc)
+	server.SetTracker(tracker.NewService(store))
 	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS

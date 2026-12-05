@@ -166,6 +166,9 @@ var routeTable = []route{
 	{[]string{"admin", "compliance", "offboarding"}, "Offboarding", "PierKeeper platform administration."},
 	{[]string{"admin", "compliance", "incidents"}, "Incidents and drills", "PierKeeper platform administration."},
 	{[]string{"admin", "compliance", "monitoring"}, "Monitoring", "PierKeeper platform administration."},
+	{[]string{"admin", "tracker"}, "Tracker", "PierKeeper platform administration."},
+	{[]string{"admin", "tracker", "new"}, "New tracker item", "PierKeeper platform administration."}, // before :number (first match wins)
+	{[]string{"admin", "tracker", ":number"}, "Tracker item", "PierKeeper platform administration."},
 }
 
 // routeMeta returns the per-path title + description template for a known route, or

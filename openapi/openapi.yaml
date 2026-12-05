@@ -928,6 +928,91 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: no entry or no file }
+  /admin/tracker/items:
+    get:
+      operationId: listTrackerItems
+      summary: The tracker items, filtered and searched, last changed first (super-admin only)
+      parameters:
+        - { in: query, name: kind, required: false, schema: { $ref: "#/components/schemas/TrackerKind" } }
+        - in: query
+          name: status
+          required: false
+          description: "A status, or open (not done and not closed) or closed."
+          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
+        - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
+        - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
+        - { in: query, name: q, required: false, description: "Matches the number, the title and the text.", schema: { type: string, maxLength: 200 } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerItemSummary" } } } } }
+        "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: createTrackerItem
+      summary: File a bug or a feature request about PierKeeper (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerItemInput" }
+      responses:
+        "201": { description: filed, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/tracker/items/{number}:
+    get:
+      operationId: getTrackerItem
+      summary: One tracker item, with its links (super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+    put:
+      operationId: updateTrackerItem
+      summary: Save a tracker item, its status, priority and areas (super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerItemUpdate" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/tracker/items/{number}/links:
+    post:
+      operationId: addTrackerItemLink
+      summary: Link a GitHub pull request or commit to a tracker item (super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerLinkInput" }
+      responses:
+        "200": { description: the item with the link, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/tracker/items/{number}/links/{linkId}:
+    delete:
+      operationId: removeTrackerItemLink
+      summary: Remove a link from a tracker item (super-admin only)
+      parameters:
+        - { in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+        - { in: path, name: linkId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: the item without the link, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/tenants:
     get:
       operationId: listTenants
@@ -4515,6 +4600,99 @@ components:
         notes: { type: string }
         checkedOn: { type: string }
         nextCheckOn: { type: string }
+    TrackerKind: { type: string, enum: [bug, feature] }
+    TrackerStatus:
+      type: string
+      description: "The columns of the board, then the two ways to close an item without the work."
+      enum: [backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate]
+    TrackerPriority:
+      type: string
+      description: "P1 needed to launch, P2 soon after launch, P3 nice to have."
+      enum: [P1, P2, P3]
+    TrackerArea: { type: string, enum: [security, data, billing, permits, maps, messaging, vessels, inventory, accounts, mobile, platform] }
+    TrackerSource:
+      type: string
+      description: "console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305)."
+      enum: [console, feedback, import]
+    TrackerItemSummary:
+      type: object
+      required: [id, number, kind, title, status, areas, verified, partlyBuilt, reporterName, source, createdAt, updatedAt]
+      properties:
+        id: { type: string, format: uuid }
+        number: { type: integer, format: int32 }
+        kind: { $ref: "#/components/schemas/TrackerKind" }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/TrackerStatus" }
+        priority: { $ref: "#/components/schemas/TrackerPriority" }
+        areas: { type: array, items: { $ref: "#/components/schemas/TrackerArea" } }
+        verified: { type: boolean }
+        partlyBuilt: { type: boolean }
+        reporterName: { type: string, description: "Who filed it: an email, or a GitHub login for an import." }
+        source: { $ref: "#/components/schemas/TrackerSource" }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TrackerLink:
+      type: object
+      required: [id, kind, url, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string, enum: [pull_request, commit] }
+        url: { type: string }
+        createdAt: { type: string, format: date-time }
+    TrackerMunicipality:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id: { type: string, format: uuid }
+        slug: { type: string }
+        name: { type: string }
+    TrackerItem:
+      allOf:
+        - $ref: "#/components/schemas/TrackerItemSummary"
+        - type: object
+          required: [whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, pageUrl, links]
+          properties:
+            whatItDoes: { type: string, description: "A feature: what it does." }
+            howItDoesIt: { type: string, description: "A feature: how it does it." }
+            whatHappened: { type: string, description: "A bug: what happened." }
+            whatShouldHaveHappened: { type: string, description: "A bug: what should have happened." }
+            stepsToRecreate: { type: string, description: "A bug: the steps to recreate it." }
+            duplicateOf: { type: integer, format: int32, description: "The number of the item that this item duplicates." }
+            municipality: { $ref: "#/components/schemas/TrackerMunicipality" }
+            pageUrl: { type: string }
+            closedAt: { type: string, format: date-time }
+            githubIssueNumber: { type: integer, format: int32 }
+            links: { type: array, items: { $ref: "#/components/schemas/TrackerLink" } }
+    TrackerItemInput:
+      type: object
+      required: [kind, title]
+      properties:
+        kind: { $ref: "#/components/schemas/TrackerKind" }
+        title: { type: string }
+        whatItDoes: { type: string }
+        howItDoesIt: { type: string }
+        whatHappened: { type: string }
+        whatShouldHaveHappened: { type: string }
+        stepsToRecreate: { type: string }
+        priority: { $ref: "#/components/schemas/TrackerPriority" }
+        areas: { type: array, items: { $ref: "#/components/schemas/TrackerArea" } }
+        municipalityId: { type: string, format: uuid }
+        pageUrl: { type: string }
+    TrackerItemUpdate:
+      allOf:
+        - $ref: "#/components/schemas/TrackerItemInput"
+        - type: object
+          required: [status, areas, verified, partlyBuilt]
+          properties:
+            status: { $ref: "#/components/schemas/TrackerStatus" }
+            duplicateOf: { type: integer, format: int32, description: "Required when the status is duplicate." }
+            verified: { type: boolean }
+            partlyBuilt: { type: boolean }
+    TrackerLinkInput:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string, description: "The address of a pull request or a commit on github.com." }
     ComplianceTrainingPerson:
       type: object
       required: [id, name, email, state]

@@ -117,5 +117,38 @@ creation (`internal/platform`).
   stage, and `RunMonitoring` stores each finding but sends no email. The Overview does not
   change. The notice "You are now a PierKeeper super user" is not a compliance email and is
   always sent.
+- **Tracker (`/admin/tracker`, #301).** The bugs and the feature requests about PierKeeper itself,
+  its own section in the left bar below Compliance (`TRACKER_GROUP`, marker `section:tracker`;
+  `validAdminNavigation` accepts the sixth heading). It replaces GitHub Issues and the board as
+  the place where work is filed. Parts 2 to 4 come later: comments, history and emails (#303),
+  attachments (#304), the import from GitHub and the agent API key (#305), and the feedback
+  button (#25). `internal/tracker`, migration 0118. Platform data, no RLS, no `tenant_id`:
+  the service uses `store.Queries()` and `store.WithTx`. Rules:
+  - `tracker_items`: a permanent `number` (a sequence; the pages and the API use it, never the
+    id), `kind` bug or feature, a title (at most 200 characters), the two parts of a feature
+    (`what_it_does` is required) or the three parts of a bug (`what_happened` is required),
+    `status` (the six columns of the board, then `will_not_do` and `duplicate`), an optional
+    priority (P1, P2, P3), `areas` (the area labels of the repository, kept in their list
+    order), `verified`, `partly_built`, an optional municipality and page address, the
+    reporter (account and a name snapshot), and `source` (`console`, `feedback` for #25,
+    `import` for #305, with `github_issue_number` unique so a second import skips the issue).
+  - `duplicate` needs `duplicateOf`, the number of another item that exists; any other status
+    clears it. `closed_at` is set when the item reaches done, will not do or duplicate, keeps
+    the first time, and clears when the item opens again.
+  - `tracker_item_links`: the GitHub pull requests and commits of an item. The server accepts
+    only `https://github.com/<owner>/<repo>/pull/<n>` or `/commit/<sha>`, drops a query, a
+    fragment or a tab such as `/files`, and keeps one copy of each address.
+  - Endpoints (`RequireSuperAdmin`, and `trackerActor` again): `GET/POST /admin/tracker/items`
+    (filters `kind`, `status` (a status, `open` or `closed`), `priority`, `area`, `q` (the
+    number, the title or the text; `%` and `_` match only themselves); last changed first, at
+    most 1000), `GET/PUT /admin/tracker/items/{number}`, `POST /admin/tracker/items/{number}/links`,
+    `DELETE /admin/tracker/items/{number}/links/{linkId}`. A refusal is a 400 with the field.
+  - Audit: `tracker.item.create`, `tracker.item.update` (`detail.changes` names each changed
+    field with `from` and `to`; a save that changes nothing writes nothing),
+    `tracker.item.link.add`, `tracker.item.link.remove`. The tracker writes no Logbook row: the
+    Logbook belongs to a municipality, and the tracker belongs to none.
+  - Web: `tracker/TrackerList.tsx` (the filters live in the address; open items by default),
+    `tracker/TrackerNew.tsx` (opens the new item after the save), `tracker/TrackerItemPage.tsx`
+    (one form saved in place with `SaveButton`, then a separate form for the links).
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.

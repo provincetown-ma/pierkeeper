@@ -36,6 +36,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
 )
 
@@ -150,6 +151,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	srv.SetInsuranceExtraction(extraction)
 	compliancesvc := compliance.NewService(store, blob, mail, "https://harbor.app")
 	srv.SetCompliance(compliancesvc)
+	srv.SetTracker(tracker.NewService(store))
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
 	ingestsvc.SetNotifier(worker.Notify)

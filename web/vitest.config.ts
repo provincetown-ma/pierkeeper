@@ -6,6 +6,7 @@ const ROOT_TESTS = [
   "src/tenant/base.root.test.ts",
   "src/nav/AdminBar.root.test.tsx",
   "src/compliance/*.test.tsx",
+  "src/tracker/*.test.tsx",
   "src/pages/Municipalities.test.tsx",
   "src/pages/Municipality*.test.tsx",
   "src/pages/ChooseMunicipality.test.tsx",

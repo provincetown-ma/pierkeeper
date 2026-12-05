@@ -180,6 +180,7 @@ Account menu: My account · Payments · Messages · My profile · My vessels · 
 - **Engine Room:** Harbor settings · Finances · Permits · Manage Products · Set up Vessels · Edit Applications
 - **Platform:** Municipalities · Super users (a super user, at the root only; a town admin menu never shows it, also for a super user who administers that town)
 - **Compliance:** Overview · Program · Evidence · Providers · Devices · Training · Offboarding · Incidents and drills · Monitoring (a super user, at the root only; never in a town menu; the company's security program, #266)
+- **Tracker:** Items (a super user, at the root only; never in a town menu; the bugs and feature requests about PierKeeper, #301). An item opens at `/admin/tracker/<number>`.
 
 Inventory tree entries open `/admin/inventory-records/:rootId`, listing all units, including nested and retired items.
 The location editor is on the Locations tab of each permit, and under Permits → Locations. Stable root UUIDs keep personal placement through tree name and slug changes.

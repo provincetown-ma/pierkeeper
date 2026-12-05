@@ -4,7 +4,7 @@ import { useAuth } from "../auth/AuthProvider";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
-import { isActive, menuDestination, ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, type AdminNavGroup, type AdminSection, type NavItem } from "./navLinks";
+import { isActive, menuDestination, ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, TRACKER_GROUP, type AdminNavGroup, type AdminSection, type NavItem } from "./navLinks";
 import { AdminSectionHeading, AdminSectionIcon, adminSectionDescription } from "./AdminSection";
 import { knownMenuEntry, moveMenuLink, moveMenuSection, originalSection, readMenuLayout, SECTION_MARKERS, writeMenuLayout, type MenuSection } from "./adminMenuLayout";
 import { CountBadge } from "./CountBadge";
@@ -33,7 +33,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
   const order = draft ?? saved;
   const layout = readMenuLayout(order, [...ADMIN_GROUPS.map((group) => ({
     ...group, links: group.heading === "Manifest" ? [...groups.flatMap((g) => g.links.filter((link) => link.menuKey)), ...group.links] : group.links,
-  })), PLATFORM_GROUP, COMPLIANCE_GROUP], municipality);
+  })), PLATFORM_GROUP, COMPLIANCE_GROUP, TRACKER_GROUP], municipality);
   const editing = draft !== null;
   const dirty = JSON.stringify(order) !== JSON.stringify(saved);
   const allowed = new Map(groups.flatMap((group) => group.links.map((link) => [menuDestination(link), link] as const)));
