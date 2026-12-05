@@ -121,7 +121,7 @@ issues in plain words (Simplified Technical English, below).
   label; work in **in review** or **done** has none.
 - **Area labels** say what part of the product an issue touches (one or more): `security`,
   `data`, `billing`, `permits`, `maps`, `messaging`, `vessels`, `inventory`, `accounts`,
-  `mobile`. Add one to each new issue.
+  `mobile`, `platform` (the super-user console and the tracker). Add one to each new issue.
 - **The backlog, refinement and ready columns are sorted by priority** (P1 at the top, then P2,
   then P3; inside a priority by issue number). Put a new issue in its place. Take work from
   the top of **ready**. A view of the board can sort by a different field, so an agent
