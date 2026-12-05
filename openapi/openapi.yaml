@@ -640,7 +640,7 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: no such account }
-        "409": { description: "a rule refuses: own role, last super user, named in the program, deactivated", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: "a rule refuses: own role, last super user, deactivated, or the person holds a program role and replacementId is absent or not valid (field replacementId)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/platform/people/{id}/status:
     put:
       operationId: setPlatformAccountStatus
@@ -658,7 +658,7 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: no such account }
-        "409": { description: "a rule refuses: own account, last super user, named in the program", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: "a rule refuses: own account, last super user, or the person holds a program role and replacementId is absent or not valid (field replacementId)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/compliance/overview:
     get:
       operationId: getComplianceOverview
@@ -4545,16 +4545,28 @@ components:
         status: { type: string, enum: [active, deactivated] }
         superUser: { type: boolean }
         createdAt: { type: string, format: date-time }
+        programRole:
+          type: string
+          enum: [responsible, backup]
+          description: "The person's role in the security program; absent when the person has none."
     SetSuperUserRequest:
       type: object
       required: [superUser]
       properties:
         superUser: { type: boolean }
+        replacementId:
+          type: string
+          format: uuid
+          description: "When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and removes the role in one transaction."
     SetAccountStatusRequest:
       type: object
       required: [status]
       properties:
         status: { type: string, enum: [active, deactivated] }
+        replacementId:
+          type: string
+          format: uuid
+          description: "When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and blocks the account in one transaction."
     PersonRef:
       type: object
       required: [id, name, email]

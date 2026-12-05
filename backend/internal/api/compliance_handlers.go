@@ -64,9 +64,16 @@ func pgDayStr(valid bool, t time.Time) *string {
 	return &s
 }
 
-func personOut(p gen.GetPlatformPersonRow) PlatformPerson {
-	return PlatformPerson{Id: p.ID, Email: p.Email, Phone: strPtrIfSet(p.Phone), Name: compliance.PersonName(p.DisplayName, p.Email, p.Phone),
+// personOut gives one account. roles is the program's people (compliance.ProgramRoles); a nil
+// map gives no role.
+func personOut(p gen.GetPlatformPersonRow, roles map[uuid.UUID]string) PlatformPerson {
+	out := PlatformPerson{Id: p.ID, Email: p.Email, Phone: strPtrIfSet(p.Phone), Name: compliance.PersonName(p.DisplayName, p.Email, p.Phone),
 		Status: PlatformPersonStatus(p.Status), SuperUser: p.IsPlatformAdmin, CreatedAt: p.CreatedAt.Time}
+	if r, ok := roles[p.ID]; ok {
+		role := PlatformPersonProgramRole(r)
+		out.ProgramRole = &role
+	}
+	return out
 }
 
 // ---------- super users ----------
@@ -85,9 +92,13 @@ func (s *Server) SearchPlatformPeople(ctx context.Context, req SearchPlatformPeo
 	} else if err != nil {
 		return nil, err
 	}
+	roles, err := s.compliance.ProgramRoles(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make(SearchPlatformPeople200JSONResponse, 0, len(rows))
 	for _, p := range rows {
-		out = append(out, personOut(gen.GetPlatformPersonRow(p)))
+		out = append(out, personOut(gen.GetPlatformPersonRow(p), roles))
 	}
 	return out, nil
 }
@@ -97,7 +108,7 @@ func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperU
 	if !ok || req.Body == nil {
 		return SetPlatformSuperUser403Response{}, nil
 	}
-	p, err := s.compliance.SetSuperUser(ctx, actor, req.Id, req.Body.SuperUser)
+	p, err := s.compliance.SetSuperUser(ctx, actor, req.Id, req.Body.SuperUser, req.Body.ReplacementId)
 	if errors.Is(err, compliance.ErrNotFound) {
 		return SetPlatformSuperUser404Response{}, nil
 	} else if r, ok := refusal(err); ok {
@@ -105,7 +116,7 @@ func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperU
 	} else if err != nil {
 		return nil, err
 	}
-	return SetPlatformSuperUser200JSONResponse(personOut(p)), nil
+	return SetPlatformSuperUser200JSONResponse(personOut(p, nil)), nil
 }
 
 func (s *Server) SetPlatformAccountStatus(ctx context.Context, req SetPlatformAccountStatusRequestObject) (SetPlatformAccountStatusResponseObject, error) {
@@ -113,7 +124,7 @@ func (s *Server) SetPlatformAccountStatus(ctx context.Context, req SetPlatformAc
 	if !ok || req.Body == nil {
 		return SetPlatformAccountStatus403Response{}, nil
 	}
-	p, err := s.compliance.SetStatus(ctx, actor, req.Id, string(req.Body.Status))
+	p, err := s.compliance.SetStatus(ctx, actor, req.Id, string(req.Body.Status), req.Body.ReplacementId)
 	if errors.Is(err, compliance.ErrNotFound) {
 		return SetPlatformAccountStatus404Response{}, nil
 	} else if r, ok := refusal(err); ok {
@@ -124,7 +135,7 @@ func (s *Server) SetPlatformAccountStatus(ctx context.Context, req SetPlatformAc
 	} else if err != nil {
 		return nil, err
 	}
-	return SetPlatformAccountStatus200JSONResponse(personOut(p)), nil
+	return SetPlatformAccountStatus200JSONResponse(personOut(p, nil)), nil
 }
 
 // ---------- overview ----------

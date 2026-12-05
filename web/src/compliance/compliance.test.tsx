@@ -85,14 +85,75 @@ describe("super users", () => {
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
       http.get(`${API}/admin/platform/people`, () => HttpResponse.json([...people, { ...pete, superUser: true }])),
       http.put(`${API}/admin/platform/people/${PETE}/super-user`, () =>
-        HttpResponse.json({ message: "This person is the program's backup. Name someone else on the Program page first." }, { status: 409 })),
+        HttpResponse.json({ message: "This is the last super user. Make someone else a super user first." }, { status: 409 })),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
     await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
     expect(within(row).getByText(/Remove Pete Whinn's super user role\?/)).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Remove the role" }));
-    expect(await screen.findByText("This person is the program's backup. Name someone else on the Program page first.")).toBeInTheDocument();
+    expect(await screen.findByText("This is the last super user. Make someone else a super user first.")).toBeInTheDocument();
+  });
+});
+
+describe("super users who hold a program role", () => {
+  const SAM = "33333333-3333-3333-3333-333333333333";
+  const olive = { id: OPS, email: "ops@harbor.app", name: "Olive Ops", status: "active", superUser: true, programRole: "responsible", createdAt: "2026-01-01T00:00:00Z" };
+  const pete = { id: PETE, email: "pete@x.test", name: "Pete Whinn", status: "active", superUser: true, programRole: "backup", createdAt: "2026-01-01T00:00:00Z" };
+  const sam = { id: SAM, email: "sam@x.test", name: "Sam Super", status: "active", superUser: true, createdAt: "2026-01-01T00:00:00Z" };
+
+  it("asks for the new backup in the same step, and sends it with the change", async () => {
+    let sent: unknown;
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json(sent ? [olive, { ...sam, programRole: "backup" }] : [olive, pete, sam])),
+      http.put(`${API}/admin/platform/people/${PETE}/super-user`, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ ...pete, superUser: false, programRole: undefined });
+      }),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    expect(within(row).getByText("Program backup")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
+    expect(within(row).getByText(/Pete Whinn is the program's backup\. Choose the new backup\./)).toBeInTheDocument();
+    const confirmButton = within(row).getByRole("button", { name: "Remove the role" });
+    expect(confirmButton).toBeDisabled();
+    // Only a super user with no program role can take it: not Pete, not Olive (the responsible person).
+    const choice = within(row).getByRole("combobox", { name: "New backup" });
+    expect(within(choice).getAllByRole("option").map((o) => o.textContent)).toEqual(["Choose a super user", "Sam Super"]);
+    await user.selectOptions(choice, SAM);
+    await user.click(confirmButton);
+    expect(await screen.findByText("Pete Whinn is no longer a super user. Sam Super is now the program's backup.")).toBeInTheDocument();
+    expect(sent).toEqual({ superUser: false, replacementId: SAM });
+  });
+
+  it("shows the server's refusal of the new person under the choice", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json([olive, pete, sam])),
+      http.put(`${API}/admin/platform/people/${PETE}/status`, () =>
+        HttpResponse.json({ message: "Choose another active super user as the new backup.", field: "replacementId" }, { status: 409 })),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.selectOptions(within(row).getByRole("combobox", { name: "New backup" }), SAM);
+    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
+    expect(await within(row).findByText("Choose another active super user as the new backup.")).toBeInTheDocument();
+    expect(within(row).getByRole("combobox", { name: "New backup" })).toBeInTheDocument();
+  });
+
+  it("says what to do when no other super user can take the role", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => HttpResponse.json([olive, pete])),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
+    expect(within(row).getByText(/No other super user can take this role\. Search for an account above/)).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Remove the role" })).toBeDisabled();
   });
 });
 

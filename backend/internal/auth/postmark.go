@@ -76,7 +76,14 @@ func (m *PostmarkMailer) Send(ctx context.Context, msg Email) (string, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("postmark: status %d", resp.StatusCode)
+		// Postmark's ErrorCode says why it refused (for example 400: the From address is not a
+		// sender signature). The error keeps only the number: Postmark's Message can contain the
+		// recipient's address, and the error goes to the logs.
+		var refusal struct {
+			ErrorCode int `json:"ErrorCode"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&refusal) // best-effort: a parse miss gives code 0
+		return "", fmt.Errorf("postmark: status %d, error code %d", resp.StatusCode, refusal.ErrorCode)
 	}
 	var out struct {
 		MessageID string `json:"MessageID"`

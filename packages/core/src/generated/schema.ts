@@ -5362,13 +5362,28 @@ export interface components {
             superUser: boolean;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description The person's role in the security program; absent when the person has none.
+             * @enum {string}
+             */
+            programRole?: "responsible" | "backup";
         };
         SetSuperUserRequest: {
             superUser: boolean;
+            /**
+             * Format: uuid
+             * @description When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and removes the role in one transaction.
+             */
+            replacementId?: string;
         };
         SetAccountStatusRequest: {
             /** @enum {string} */
             status: "active" | "deactivated";
+            /**
+             * Format: uuid
+             * @description When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and blocks the account in one transaction.
+             */
+            replacementId?: string;
         };
         PersonRef: {
             /** Format: uuid */
@@ -9249,7 +9264,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description a rule refuses: own role, last super user, named in the program, deactivated */
+            /** @description a rule refuses: own role, last super user, deactivated, or the person holds a program role and replacementId is absent or not valid (field replacementId) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9314,7 +9329,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description a rule refuses: own account, last super user, named in the program */
+            /** @description a rule refuses: own account, last super user, or the person holds a program role and replacementId is absent or not valid (field replacementId) */
             409: {
                 headers: {
                     [name: string]: unknown;
