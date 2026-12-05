@@ -125,11 +125,6 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// optional). It files a tracker item; the service limits each person to 10 an hour.
 		r.With(auth.RequireAuth).Post("/feedback", si.SendFeedback)
 
-		// TEMPORARY: the Sentry check on staging (sentrycheck.go). Off unless SENTRY_TEST_ERROR=true.
-		if sentryTestErrorEnabled() {
-			r.Get("/sentry-test-error", handleSentryTestError)
-		}
-
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
 		r.Group(func(r chi.Router) {
