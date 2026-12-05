@@ -34,11 +34,13 @@ ENV VITE_SENTRY_ENVIRONMENT=$RAILWAY_ENVIRONMENT_NAME
 # Source map upload and the release (web/vite.config.ts). SENTRY_AUTH_TOKEN is a secret Railway
 # variable: an organization token of menantic-aviation. It is only in this build stage; the
 # runtime image does not contain this stage. Empty: no upload, and the build is the same.
+# An ARG is already in the environment of each RUN. NEVER write $SENTRY_AUTH_TOKEN in a RUN
+# line: BuildKit then prints its value in the build log (errorreport/dockerfile_test.go).
 ARG SENTRY_AUTH_TOKEN=""
 # Only the bundle: CI already type-checked this commit (`tsc` in the web job, and `pnpm --filter
 # web build`), and Railway deploys a commit only after CI passes. @harbor/core's "build" is a type
 # check only (noEmit); the web app imports its source.
-RUN SENTRY_AUTH_TOKEN=$SENTRY_AUTH_TOKEN pnpm --filter web exec vite build
+RUN pnpm --filter web exec vite build
 
 # 2. Build the Go binaries with the SPA embedded
 # Go 1.27 (the go.mod toolchain is go1.27.3; keep this tag on the same minor version).
