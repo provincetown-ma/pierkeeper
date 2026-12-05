@@ -1,8 +1,9 @@
 # PierKeeper
 
 Multi-tenant SaaS platform for municipal harbor management. Each tenant is a
-municipality, served on its own domain with fully isolated data and branding. The
-first module is moorings; tenancy, users, billing, and admin are reusable platform
+municipality, served under a path of `pierkeeper.com` (for example
+`pierkeeper.com/provincetown`) with fully isolated data and branding. The first
+module is moorings; tenancy, users, billing, and admin are reusable platform
 infrastructure.
 
 PierKeeper is **live in production** at `pierkeeper.com`. A staging
