@@ -240,8 +240,10 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `ENVIRONMENT`. **`SENTRY_DSN`** (the DSN of the Sentry project `pierkeeper-server`; empty ⇒
   the server sends nothing to Sentry) and **`SENTRY_FRONTEND_DSN`** (the DSN of
   `pierkeeper-frontend`; a build argument, so a change takes effect at the next build; empty ⇒
-  the browser sends nothing to Sentry). Both DSNs are public values, not secrets. Each
-  environment sets both; the event names its environment from `RAILWAY_ENVIRONMENT_NAME` and
+  the browser sends nothing to Sentry). Both DSNs are public values, not secrets.
+  **`SENTRY_AUTH_TOKEN`** is a secret (sealed): an organization token of the Sentry
+  organization `menantic-aviation`, used only by the web build to upload the source maps and
+  create the release. Each environment sets all three; the event names its environment from `RAILWAY_ENVIRONMENT_NAME` and
   its release from `RAILWAY_GIT_COMMIT_SHA` (see "Error reporting + observability"). `PORT` is
   Railway-injected. Secrets live only in Railway vars, never git.
   **Async-ingest staging (sonar):** with a **Railway Storage Bucket** connected to the `web`

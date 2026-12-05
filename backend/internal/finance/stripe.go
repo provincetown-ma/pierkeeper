@@ -3,7 +3,8 @@ package finance
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/stripe/stripe-go/v87"
@@ -143,7 +144,7 @@ func (p *StripeProvider) enableBankMethod(ctx context.Context, accountID string)
 func (p *StripeProvider) bankMethodEnabled(ctx context.Context, accountID string) bool {
 	pmc, err := p.defaultPaymentMethodConfiguration(ctx, accountID)
 	if err != nil {
-		log.Printf("stripe: read payment method configuration for %s: %v", accountID, err)
+		slog.ErrorContext(ctx, "stripe: read payment method configuration", "detail", fmt.Sprintf("stripe: read payment method configuration for %s", accountID), "err", err)
 		return false
 	}
 	return bankMethodOn(pmc)

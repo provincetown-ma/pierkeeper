@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -660,7 +660,7 @@ func (s *Server) revokeOrRefundPermit(ctx context.Context, tid, permitID, admin 
 	failed := 0
 	for _, p := range payments {
 		if rerr := s.finance.RefundPayment(ctx, tid, p.ID, admin); rerr != nil {
-			log.Printf("permit %s: refund of payment %s: %v", permitID, p.ID, rerr)
+			slog.ErrorContext(ctx, "permit: refund of payment", "detail", fmt.Sprintf("permit %s: refund of payment %s", permitID, p.ID), "err", rerr)
 			failed++
 			continue
 		}

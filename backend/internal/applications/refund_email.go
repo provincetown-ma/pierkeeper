@@ -3,7 +3,8 @@ package applications
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -42,7 +43,7 @@ func (s *Service) SendRefundEmail(ctx context.Context, tenantID, paymentID uuid.
 		return
 	}
 	if err != nil {
-		log.Printf("refund email: payment %s: %v", paymentID, err)
+		slog.ErrorContext(ctx, "refund email: payment", "detail", fmt.Sprintf("refund email: payment %s", paymentID), "err", err)
 		return
 	}
 	if p.HolderEmail == "" {

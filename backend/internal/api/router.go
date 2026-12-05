@@ -1,20 +1,21 @@
 package api
 
 import (
-	"log/slog"
-
 	"encoding/json"
-	sentryhttp "github.com/getsentry/sentry-go/http"
 	"log"
+	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/alexedwards/scs/v2"
+	sentryhttp "github.com/getsentry/sentry-go/http"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
+	"github.com/arelenglish/harbor_master/backend/internal/errorreport"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/webui"
 )
@@ -550,10 +551,19 @@ func logRefusals(onServerError func(r *http.Request, status int)) func(http.Hand
 				w.Header().Set("X-Request-Id", id)
 			}
 			ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+			ctx, reported := errorreport.Track(r.Context())
+			r = r.WithContext(ctx)
 			next.ServeHTTP(ww, r)
 			status := ww.Status()
 			if status >= 400 && r.Method != http.MethodGet {
 				log.Printf("api: req=%s %s %s -> %d", middleware.GetReqID(r.Context()), r.Method, r.URL.Path, status)
+			}
+			// Every 5xx is a Sentry issue (convention #24). A handler that logged its error
+			// at the Error level made the issue already, with the cause; for one that did
+			// not, this is the issue. The health check's 503 has its own monitor.
+			if status >= 500 && !reported() && !strings.HasSuffix(r.URL.Path, "/api/v1/health") {
+				slog.ErrorContext(r.Context(), "api: server error without a logged cause",
+					"req", middleware.GetReqID(r.Context()), "method", r.Method, "path", r.URL.Path, "status", status)
 			}
 			if status >= 500 && onServerError != nil {
 				onServerError(r, status)

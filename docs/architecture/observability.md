@@ -85,8 +85,11 @@ parallel mechanism.**
 
 9. **Sentry** (since December 5, 2026). Two projects in the Sentry organization
    `menantic-aviation`: **`pierkeeper-server`** (Go) and **`pierkeeper-frontend`** (React).
-   Each event names its environment (`production`, `staging`, a PR review environment) and its
-   release (the commit).
+   Each event names its environment and its release (the commit). The environment is
+   `production`, `staging`, or `preview`: every PR review environment ("harbor-master-pr-12")
+   is `preview`, and the tag `railway_environment` names the PR (`errorreport.Environment`,
+   `sentryEnvironment` in `lib/sentry.ts`). A PR environment gets staging's variables, so
+   Sentry works there with no other step.
    - **Server** — `internal/errorreport`. `cmd/server/main.go` calls `errorreport.Init`, then
      `errorreport.Install`, which sets the default `slog` logger. That logger writes each line
      to standard error as before, sends Info and above to Sentry Logs, and makes **one Sentry
@@ -99,9 +102,15 @@ parallel mechanism.**
      `log.Printf`. An expected refusal (a 400, a 403, a 409) is not an error: do not log it at
      the Error level.
    - The generated wrapper's handler error (a 500) logs at the Error level, so each 500 from a
-     generated route is a Sentry issue. About 20 hand-mounted handlers (documents, depth and
-     sonar tiles, the webhooks, compliance) still log their 500 with `log.Printf`: Sentry
-     Logs only, no issue. Convert them to `slog.ErrorContext` when you change them. The `sentryhttp` middleware (in `router.go`, after `Recoverer`) makes a trace
+     generated route is a Sentry issue. **Every other 5xx is an issue too:** `logRefusals`
+     marks each request (`errorreport.Track`). When a response is 5xx and no Error record was
+     logged during the request, it logs "api: server error without a logged cause" with the
+     method, the path and the status. A handler that logs its cause makes exactly one issue.
+     The health check's 503 makes none (its monitor emails the alert).
+   - The background work (the sweeps, the ingest worker, the emails after a commit, the
+     Stripe and Postmark webhooks) logs each failure with `slog.ErrorContext` too. The message
+     is fixed ("bank failure sweep: tenant"), so Sentry groups by the place of the failure;
+     the IDs go in the attribute `detail`. The `sentryhttp` middleware (in `router.go`, after `Recoverer`) makes a trace
      for each request and an issue for each panic. It repanics, so `Recoverer` still answers 500.
    - **Browser** — `web/src/lib/sentry.ts`, started by `web/src/instrument.ts`, which
      `main.tsx` imports first. It records each unhandled error, each error that React catches
@@ -122,8 +131,13 @@ parallel mechanism.**
      all of them.
    - **Off without a DSN:** without `SENTRY_DSN` (server) or `SENTRY_FRONTEND_DSN` (the web
      build) nothing goes to Sentry. Local development and the tests have no DSN.
-   - Not built yet: the upload of the web source maps (production stack traces in the browser
-     are minified until then), and releases in Sentry from the deploy.
+   - **Source maps and releases** (`web/vite.config.ts`): a Railway build with
+     `SENTRY_AUTH_TOKEN` (a sealed variable: an organization token of `menantic-aviation`)
+     makes hidden source maps, uploads them to `pierkeeper-frontend`, and deletes them from
+     the output, so no source map is public. It creates the release (the commit) and marks a
+     deploy for the environment. Without the token the build is the same and uploads nothing.
+   - **Alert rules** (in Sentry, not in the code): an email to the project's team for each
+     new issue in `production`, on both projects.
 
 **When adding a dependency the app can't serve without, add a probe to `CheckHealth`.** When
 adding an endpoint that validates, return `ErrorResponse`, not a bare status.

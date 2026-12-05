@@ -55,14 +55,29 @@ export type SentryEnv = {
   release?: string;
 };
 
+/**
+ * The Sentry environment for a Railway environment name. Every PR review environment
+ * ("harbor-master-pr-12") is "preview", the same rule as previewdb.IsPreview and
+ * errorreport.Environment on the server; the tag railway_environment names the PR.
+ */
+export function sentryEnvironment(railwayName?: string): { environment: string; tags: Record<string, string> } {
+  const n = (railwayName ?? "").trim().toLowerCase();
+  if (!n) return { environment: "development", tags: {} };
+  if (n !== "staging" && n !== "production" && (n.includes("-pr-") || n.startsWith("pr-"))) {
+    return { environment: "preview", tags: { railway_environment: railwayName!.trim() } };
+  }
+  return { environment: railwayName!.trim(), tags: {} };
+}
+
 /** The options for Sentry.init, or null when Sentry is off. */
 export function sentryOptions(env: SentryEnv): Sentry.BrowserOptions | null {
   if (!env.dsn) return null;
-  const environment = env.environment || "development";
+  const { environment, tags } = sentryEnvironment(env.environment);
   const production = environment === "production";
   return {
     dsn: env.dsn,
     environment,
+    initialScope: { tags },
     release: env.release || undefined,
     // The pages show residents' personal data, and some links carry a token in the query
     // (?token= on set-password and verify-email). Sentry gets none of it.

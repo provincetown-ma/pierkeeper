@@ -45,11 +45,13 @@ import (
 func main() {
 	cfg := config.Load()
 	// Sentry first, so that each error after this point reaches it (internal/errorreport).
+	sentryEnv, sentryTags := errorreport.Environment(cfg.AlertEnvironment)
 	sentryOn, err := errorreport.Init(errorreport.Options{
 		DSN:         cfg.SentryDSN,
-		Environment: cfg.AlertEnvironment,
+		Environment: sentryEnv,
+		Tags:        sentryTags,
 		Release:     cfg.Release,
-		Production:  cfg.AlertEnvironment == "production",
+		Production:  sentryEnv == "production",
 	})
 	if err != nil {
 		log.Printf("%v (Sentry is off)", err)
@@ -57,7 +59,7 @@ func main() {
 	errorreport.Install(context.Background(), sentryOn)
 	if sentryOn {
 		defer errorreport.Flush(2 * time.Second)
-		slog.Info("sentry: on", "environment", cfg.AlertEnvironment, "release", cfg.Release)
+		slog.Info("sentry: on", "environment", sentryEnv, "release", cfg.Release)
 	} else {
 		log.Println("sentry: SENTRY_DSN unset — errors are logged only")
 	}
@@ -259,7 +261,7 @@ func main() {
 	go func() {
 		runSweep := func() {
 			if err := appsvc.SweepAllTenants(context.Background(), time.Now().UTC()); err != nil {
-				log.Printf("expiration sweep error: %v", err)
+				slog.Error("expiration sweep error", "err", err)
 			}
 		}
 		runSweep()
@@ -280,12 +282,12 @@ func main() {
 			// The automatic monitoring first (17.04(4)): its findings are on the Overview, so
 			// the reminders below include them.
 			if n, err := compliancesvc.RunMonitoring(context.Background()); err != nil {
-				log.Printf("compliance monitoring error: %v", err)
+				slog.Error("compliance monitoring error", "err", err)
 			} else if n > 0 {
 				log.Printf("compliance monitoring: %d new finding(s)", n)
 			}
 			if n, err := compliancesvc.SendReminders(context.Background()); err != nil {
-				log.Printf("compliance reminders error: %v", err)
+				slog.Error("compliance reminders error", "err", err)
 			} else if n > 0 {
 				log.Printf("compliance reminders: %d email(s) sent", n)
 			}

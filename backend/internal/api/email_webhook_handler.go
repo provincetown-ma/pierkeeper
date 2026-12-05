@@ -3,7 +3,7 @@ package api
 import (
 	"crypto/subtle"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -78,7 +78,7 @@ func (s *Server) handlePostmarkWebhook(w http.ResponseWriter, r *http.Request) {
 		ClickedURL:        p.OriginalLink,
 		ClientInfo:        info,
 	}); err != nil {
-		log.Printf("postmark webhook: record event: %v", err)
+		slog.ErrorContext(r.Context(), "postmark webhook: record event", "err", err)
 		http.Error(w, "record failed", http.StatusInternalServerError) // let Postmark retry
 		return
 	}

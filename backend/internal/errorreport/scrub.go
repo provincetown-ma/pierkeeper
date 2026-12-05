@@ -1,12 +1,11 @@
 package errorreport
 
 import (
+	"log/slog"
 	"os"
 	"regexp"
 	"strings"
 	"time"
-
-	"log/slog"
 
 	"github.com/getsentry/sentry-go"
 	"github.com/getsentry/sentry-go/attribute"

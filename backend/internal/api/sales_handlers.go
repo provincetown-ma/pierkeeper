@@ -3,7 +3,8 @@ package api
 import (
 	"context"
 	"errors"
-	"log"
+	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
@@ -197,7 +198,7 @@ func (s *Server) RecordSale(ctx context.Context, req RecordSaleRequestObject) (R
 	}
 	if res.Settlement == sales.SettlePayOnPhone && res.InvoiceID != nil {
 		if e := s.apps.SendInvoice(ctx, tid, *res.InvoiceID, baseFrom(ctx), in.Note); e != nil {
-			log.Printf("sales: email invoice %s: %v", res.InvoiceID, e)
+			slog.ErrorContext(ctx, "sales: email invoice", "detail", fmt.Sprintf("sales: email invoice %s", res.InvoiceID), "err", e)
 			msg := "The sale is recorded, but the invoice email was not sent. Send it from the invoice."
 			out.Message = &msg
 		}
@@ -253,7 +254,7 @@ func (s *Server) BillAccounts(ctx context.Context, req BillAccountsRequestObject
 		go func() {
 			for _, id := range invoices {
 				if e := s.apps.SendInvoice(bg, tid, id, base, note); e != nil {
-					log.Printf("sales: email account invoice %s: %v", id, e)
+					slog.ErrorContext(ctx, "sales: email account invoice", "detail", fmt.Sprintf("sales: email account invoice %s", id), "err", e)
 				}
 			}
 		}()

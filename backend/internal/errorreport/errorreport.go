@@ -16,8 +16,10 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sync/atomic"
 	"time"
 
+	"github.com/arelenglish/harbor_master/backend/internal/previewdb"
 	"github.com/getsentry/sentry-go"
 	sentryslog "github.com/getsentry/sentry-go/slog"
 	"github.com/go-chi/chi/v5/middleware"
@@ -26,13 +28,27 @@ import (
 // Options configures the Sentry client. An empty DSN turns Sentry off.
 type Options struct {
 	DSN         string
-	Environment string // "production", "staging", or a PR review environment
+	Environment string // "production", "staging", "preview" (see Environment)
+	Tags        map[string]string
 	Release     string // the commit that Railway built
 	// Production samples 10 percent of the request traces. Every other environment
 	// samples all of them, so that a person who checks a change sees its trace.
 	Production bool
 	// Transport replaces the network transport (tests only).
 	Transport sentry.Transport
+}
+
+// Environment returns the Sentry environment for a Railway environment name, and the tags
+// that go on each event. Every PR review environment ("harbor-master-pr-12") is "preview",
+// so Sentry has one environment for all of them; the tag railway_environment names the PR.
+func Environment(railwayName string) (string, map[string]string) {
+	if previewdb.IsPreview(railwayName) {
+		return "preview", map[string]string{"railway_environment": railwayName}
+	}
+	if railwayName == "" {
+		return "development", nil
+	}
+	return railwayName, nil
 }
 
 // TracesSampleRate is the share of request traces that go to Sentry.
@@ -67,6 +83,10 @@ func Init(o Options) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("errorreport: sentry init: %w", err)
 	}
+	// Each request's hub is a copy of the current hub, so these tags go on every event.
+	for k, v := range o.Tags {
+		sentry.CurrentHub().Scope().SetTag(k, v)
+	}
 	return true, nil
 }
 
@@ -89,6 +109,16 @@ func NewHandler(ctx context.Context, base slog.Handler, sentryOn bool) slog.Hand
 		LogLevel: []slog.Level{slog.LevelInfo, slog.LevelWarn, slog.LevelError, sentryslog.LevelFatal},
 	}.NewSentryHandler(ctx)
 	return slog.NewMultiHandler(base, logs, &issueHandler{})
+}
+
+type reportedKey struct{}
+
+// Track marks a request's context. reported tells, after the handler ran, whether an issue
+// was made during the request. The API's logRefusals middleware uses it: a 5xx without an
+// issue gets one, so a handler that answers 500 without a log line still reaches Sentry.
+func Track(ctx context.Context) (tracked context.Context, reported func() bool) {
+	var flag atomic.Bool
+	return context.WithValue(ctx, reportedKey{}, &flag), flag.Load
 }
 
 // issueHandler makes one Sentry issue from each record at the Error level or above.
@@ -178,5 +208,8 @@ func (h *issueHandler) Handle(ctx context.Context, r slog.Record) error {
 		event.Tags["request_id"] = id
 	}
 	hub.CaptureEvent(event)
+	if flag, ok := ctx.Value(reportedKey{}).(*atomic.Bool); ok {
+		flag.Store(true)
+	}
 	return nil
 }

@@ -133,3 +133,51 @@ func TestInstallSetsTheDefaultLogger(t *testing.T) {
 	}
 	Flush(0)
 }
+
+func TestEnvironment(t *testing.T) {
+	for _, c := range []struct{ in, env, tag string }{
+		{"production", "production", ""},
+		{"staging", "staging", ""},
+		{"harbor-master-pr-12", "preview", "harbor-master-pr-12"},
+		{"pr-7", "preview", "pr-7"},
+		{"", "development", ""},
+	} {
+		env, tags := Environment(c.in)
+		if env != c.env || tags["railway_environment"] != c.tag {
+			t.Errorf("Environment(%q) = %q, %v; want %q, tag %q", c.in, env, tags, c.env, c.tag)
+		}
+	}
+}
+
+func TestTagsGoOnEveryEvent(t *testing.T) {
+	tr := &sentry.MockTransport{}
+	if _, err := Init(Options{DSN: "https://public@example.invalid/1", Environment: "preview",
+		Tags: map[string]string{"railway_environment": "harbor-master-pr-12"}, Transport: tr}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		sentry.CurrentHub().Scope().RemoveTag("railway_environment")
+		sentry.CurrentHub().BindClient(nil)
+	})
+	// A request's hub is a copy of the current hub (sentryhttp does the same).
+	ctx := sentry.SetHubOnContext(context.Background(), sentry.CurrentHub().Clone())
+	slog.New(NewHandler(ctx, slog.NewTextHandler(&bytes.Buffer{}, nil), true)).ErrorContext(ctx, "x")
+	e := tr.Events()[0]
+	if e.Environment != "preview" || e.Tags["railway_environment"] != "harbor-master-pr-12" {
+		t.Fatalf("environment %q tags %v", e.Environment, e.Tags)
+	}
+}
+
+func TestTrackTellsWhetherAnIssueWasMade(t *testing.T) {
+	start(t)
+	log := slog.New(NewHandler(context.Background(), slog.NewTextHandler(&bytes.Buffer{}, nil), true))
+	ctx, reported := Track(context.Background())
+	log.WarnContext(ctx, "only a warning")
+	if reported() {
+		t.Fatal("a warning made an issue")
+	}
+	log.ErrorContext(ctx, "a failure", "err", errors.New("boom"))
+	if !reported() {
+		t.Fatal("an Error record did not mark the request")
+	}
+}

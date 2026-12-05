@@ -9,6 +9,7 @@ import {
   scrubRecordingEvent,
   scrubReplayEvent,
   scrubUrlSecrets,
+  sentryEnvironment,
   sentryOptions,
 } from "./sentry";
 
@@ -49,6 +50,21 @@ describe("sentryOptions", () => {
     });
     expect(o.replaysSessionSampleRate).toBe(0);
     expect(o.replaysOnErrorSampleRate).toBe(1.0);
+  });
+
+  it("puts every PR review environment in one environment, preview", () => {
+    expect(sentryEnvironment("harbor-master-pr-12")).toEqual({
+      environment: "preview",
+      tags: { railway_environment: "harbor-master-pr-12" },
+    });
+    expect(sentryEnvironment("pr-7").environment).toBe("preview");
+    expect(sentryEnvironment("staging")).toEqual({ environment: "staging", tags: {} });
+    expect(sentryEnvironment("production")).toEqual({ environment: "production", tags: {} });
+    expect(sentryEnvironment("")).toEqual({ environment: "development", tags: {} });
+    const o = sentryOptions({ dsn: DSN, environment: "harbor-master-pr-12" })!;
+    expect(o.environment).toBe("preview");
+    expect(o.initialScope).toEqual({ tags: { railway_environment: "harbor-master-pr-12" } });
+    expect(o.tracesSampleRate).toBe(1.0);
   });
 
   it("samples 10 percent of the traces in production", () => {

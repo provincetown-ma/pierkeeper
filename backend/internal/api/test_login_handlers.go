@@ -6,7 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
-	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -54,7 +54,7 @@ func (s *Server) validateTestLoginSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !auth.TestLoginSessionValid(r.Context(), s.sessions, s.testLogin.Grant()) {
 			if err := s.sessions.Destroy(r.Context()); err != nil {
-				log.Printf("test login: session close failed: %v", err)
+				slog.Error("test login: session close failed", "err", err)
 				writeAPIError(w, http.StatusInternalServerError, "The test session could not be closed.")
 				return
 			}
