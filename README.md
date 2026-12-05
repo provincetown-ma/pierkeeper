@@ -1,8 +1,9 @@
 # PierKeeper
 
 Multi-tenant SaaS platform for municipal harbor management. Each tenant is a
-municipality, served on its own domain with fully isolated data and branding. The
-first module is moorings; tenancy, users, billing, and admin are reusable platform
+municipality, served under a path of `pierkeeper.com` (for example
+`pierkeeper.com/provincetown`) with fully isolated data and branding. The first
+module is moorings; tenancy, users, billing, and admin are reusable platform
 infrastructure.
 
 PierKeeper is **live in production** at `pierkeeper.com`. A staging
@@ -26,7 +27,7 @@ does. See `docs/superpowers/` for the specs and plans.
 
 ## Prerequisites
 
-- Go ≥ 1.25 (`backend/go.mod`)
+- Go ≥ 1.27 (`backend/go.mod`)
 - Docker (for the local database and hermetic integration tests)
 - Node ≥ 20 and pnpm ≥ 8
 - `sqlc` and `oapi-codegen` (for regenerating from SQL / the OpenAPI spec):
@@ -196,8 +197,13 @@ pnpm --filter web test                       # web integration tests (Vitest)
 pnpm --filter web build                      # the web type-check and build
 ```
 
-Those three commands are the gate. Do not shorten the Go timeout: the `api` package
-alone runs more than ten minutes of container-backed end-to-end tests.
+Do not shorten the Go timeout: the `api` package alone runs more than ten minutes of
+container-backed end-to-end tests.
+
+Before every push to `staging` or `master`, commit, then run `scripts/check.sh` on the
+clean tree. It runs the complete set of checks. The pre-push hook refuses the push unless
+the check passed on that commit. Enable the hooks once per clone with
+`git config core.hooksPath .githooks`.
 
 The web tests run in two Vitest projects. The `town` project runs each page at
 `/provincetown/`. The `root` project runs at `/`. Add a test of a root page (sign-in, the
@@ -215,8 +221,10 @@ The cross-tenant isolation test (`backend/internal/db/isolation_test.go`) is the
 gate: it proves Row-Level Security prevents any cross-tenant read or write even when
 a query forgets to scope by tenant.
 
-CI (`.github/workflows/ci.yml`) also checks that tests cover at least 80% of the lines a
-change adds, and runs four security scans: gitleaks, govulncheck, gosec and `pnpm audit`.
+`scripts/check.sh` also checks that tests cover at least 80% of the lines a change adds.
+GitHub Actions CI (`.github/workflows/ci.yml`) runs only when started by hand. Run it before
+a promotion to `master` for the four security scans: gitleaks, govulncheck, gosec and
+`pnpm audit`.
 After each deploy, smoke tests open the live site in a real browser:
 
 ```bash
