@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type CSSProperties, type FormEvent } from "react";
 import { useAuth } from "../auth/AuthProvider";
 import { useBrand } from "../auth/ui";
 import { api } from "../auth/csrf";
@@ -8,6 +8,7 @@ import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
 import { Button } from "../ui/Button";
 import { Dialog } from "../ui/Dialog";
 import { Segmented } from "../ui/Segmented";
+import { useCornerInset } from "../lib/cornerInset";
 
 type Kind = "problem" | "idea";
 
@@ -21,12 +22,16 @@ const MAX_MESSAGE = 5000;
 export function FeedbackButton() {
   const { me } = useAuth();
   const [open, setOpen] = useState(false);
+  // A map legend in the lower right corner (lib/cornerInset.ts): on a wide screen the button
+  // sits 12 px above it. On a phone the legend sits higher and the button stays under it.
+  const inset = useCornerInset();
   if (!me) return null;
   return (
     <>
       {!open && (
         <button type="button" onClick={() => setOpen(true)}
-          className="fixed bottom-12 right-3 z-40 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-slate-300 bg-white/95 px-3 text-sm font-medium text-slate-700 shadow-md hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 print:hidden sm:right-4">
+          style={inset > 0 ? ({ "--corner-inset": `${inset}px` } as CSSProperties) : undefined}
+          className="fixed bottom-12 md:bottom-[max(3rem,calc(var(--corner-inset,0px)+0.75rem))] right-3 z-40 inline-flex min-h-10 items-center gap-1.5 rounded-full border border-slate-300 bg-white/95 px-3 text-sm font-medium text-slate-700 shadow-md hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-500 print:hidden sm:right-4">
           <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
             <path d="M3.5 4.5h13v9h-7l-4 3v-3h-2z" strokeLinejoin="round" />
           </svg>

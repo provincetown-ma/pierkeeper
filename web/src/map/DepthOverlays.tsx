@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useCornerObstacle } from "../lib/cornerInset";
 import { depthRampGradient, INTERTIDAL_CROSSHATCH, DEPTH_BAND_M } from "./featureStyles";
 import { metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
 
@@ -63,8 +65,16 @@ export function DepthLegend({ range, unit, compact = false }: { range: { minM: n
       </div>
     );
   }
+  return <FullDepthLegend range={range} unit={unit} tick={tick} />;
+}
+
+// The full key sits in the lower right corner. It registers itself, so the feedback button
+// moves above it on a wide screen (lib/cornerInset.ts).
+function FullDepthLegend({ range, unit, tick }: { range: { minM: number; maxM: number } | null; unit: DepthUnit; tick: (m: number) => string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useCornerObstacle(ref);
   return (
-    <div className="absolute bottom-20 md:bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
+    <div ref={ref} data-corner-legend="" className="absolute bottom-20 md:bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
       <div className="font-medium text-slate-700 mb-1.5">Depth at low tide ({unit})</div>
       <div className="relative h-2 w-48 rounded-sm" style={{ background: depthRampGradient() }}>
         <span className="absolute top-0 h-full border-l border-slate-600/70" style={{ left: "10%" }} />

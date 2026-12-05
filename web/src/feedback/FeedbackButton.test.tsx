@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { useRef, useState } from "react";
+import { useCornerObstacle } from "../lib/cornerInset";
 import { http, HttpResponse } from "msw";
 import { Routes, Route } from "react-router";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
@@ -8,14 +10,31 @@ import { AppLayout } from "../nav/AppLayout";
 
 const API = `${window.location.origin}${currentBasePath()}/api/v1`;
 
-function app() {
+// A stand-in for the depth legend: a box whose top is 160 px above the bottom of the window.
+function Legend() {
+  const ref = useRef<HTMLDivElement>(null);
+  useCornerObstacle(ref);
+  return <div ref={ref} data-testid="legend" />;
+}
+
+function LegendPage() {
+  const [shown, setShown] = useState(true);
+  return <>
+    <h1>Legend page</h1>
+    <button type="button" onClick={() => setShown(false)}>Hide the legend</button>
+    {shown && <Legend />}
+  </>;
+}
+
+function app(route = "/") {
   return renderWithProviders(
     <Routes>
       <Route element={<AppLayout />}>
         <Route path="/" element={<h1>Map page</h1>} />
+        <Route path="/legend" element={<LegendPage />} />
       </Route>
     </Routes>,
-    { route: "/" },
+    { route },
   );
 }
 
@@ -78,5 +97,25 @@ describe("FeedbackButton", () => {
     await user.type(within(dialog).getByLabelText("Your message"), "x");
     await user.click(within(dialog).getByRole("button", { name: "Send" }));
     expect(await within(dialog).findByText("Write at most 5000 characters.")).toBeTruthy();
+  });
+
+  it("moves above a map legend in the corner, and back when the legend goes", async () => {
+    const rect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.getAttribute("data-testid") === "legend") {
+        return { top: window.innerHeight - 160, bottom: window.innerHeight - 24, left: 0, right: 0, width: 0, height: 136, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
+      }
+      return rect.call(this);
+    };
+    try {
+      const { user } = app("/legend");
+      const button = await screen.findByRole("button", { name: "Feedback" });
+      await waitFor(() => expect(button.style.getPropertyValue("--corner-inset")).toBe("160px"));
+      expect(button.className).toContain("md:bottom-[max(3rem,calc(var(--corner-inset,0px)+0.75rem))]");
+      await user.click(screen.getByRole("button", { name: "Hide the legend" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "Feedback" }).style.getPropertyValue("--corner-inset")).toBe(""));
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = rect;
+    }
   });
 });

@@ -126,7 +126,10 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
 - **The feedback button** (`feedback/FeedbackButton.tsx`) is the one floating control. It is a
   white pill, 40 px high, with a speech-bubble icon and the word "Feedback" in `slate-700`, a
   `slate-300` border and a medium shadow. It sits 48 px above the bottom and 12 px (16 px from
-  `sm`) from the right, so the map's attribution under it stays visible. It is not the accent
+  `sm`) from the right, so the map's attribution under it stays visible. From `md`, a map legend
+  in the lower right corner pushes it up: the legend calls `useCornerObstacle`
+  (`lib/cornerInset.ts`), and the button sits 12 px above the top of the legend. Never move the
+  legend for the button. It is not the accent
   color: it never asks a person to act. Only a signed-in person sees it, and it hides in print
   and while its dialog is open.
 
