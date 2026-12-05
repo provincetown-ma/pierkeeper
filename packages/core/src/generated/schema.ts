@@ -693,10 +693,87 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search accounts by email or name; empty q lists the super users (super-admin only) */
+        /** List every account, in pages, with a search and a filter (super-admin only, */
         get: operations["searchPlatformPeople"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/password-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email the person a link to set a new password (super-admin only,
+         * @description An account with a password gets the normal reset email. An account with no password gets the normal set-password email. The platform audit log records the action.
+         */
+        post: operations["sendPlatformPasswordEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the password of an account, the super user's own account included (super-admin only,
+         * @description The two entries must be the same, with at least 10 characters. The server ends every other session of the person, emails the person that the password changed (never the password), and records the action in the platform audit log.
+         */
+        put: operations["setPlatformPassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear the lock after five failed sign-ins (super-admin only, */
+        post: operations["unlockPlatformAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End every session of the person (super-admin only,
+         * @description On the super user's own account, the server keeps the session that makes the request.
+         */
+        post: operations["signOutPlatformAccount"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5362,6 +5439,36 @@ export interface components {
             superUser: boolean;
             /** Format: date-time */
             createdAt: string;
+            /** @description false when the person has not set a password yet */
+            hasPassword: boolean;
+            /** @description false when the account has an email that is not verified, or no email */
+            emailVerified: boolean;
+            /** @description true while the lock after five failed sign-ins lasts */
+            locked: boolean;
+            /**
+             * Format: date-time
+             * @description When the lock ends; absent when the account is not locked.
+             */
+            lockedUntil?: string;
+            /** @description The municipalities where the person has an active record, by name. */
+            municipalities: components["schemas"]["PlatformPersonMunicipality"][];
+        };
+        PlatformPersonMunicipality: {
+            slug: string;
+            name: string;
+        };
+        PlatformPeoplePage: {
+            accounts: components["schemas"]["PlatformPerson"][];
+            /** @description The number of accounts that match, on every page. */
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        SetPlatformPasswordRequest: {
+            /** @description At least 10 characters. */
+            password: string;
+            /** @description The same password, typed a second time. */
+            confirmPassword: string;
         };
         SetSuperUserRequest: {
             superUser: boolean;
@@ -9162,7 +9269,11 @@ export interface operations {
     searchPlatformPeople: {
         parameters: {
             query?: {
+                /** @description Part of the email, the name or the phone. */
                 q?: string;
+                filter?: "super_users" | "blocked" | "locked" | "no_password" | "unverified";
+                /** @description From 1. The default is 1. */
+                page?: number;
             };
             header?: never;
             path?: never;
@@ -9170,13 +9281,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description accounts */
+            /** @description one page of accounts */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PlatformPerson"][];
+                    "application/json": components["schemas"]["PlatformPeoplePage"];
                 };
             };
             /** @description invalid query */
@@ -9197,6 +9308,218 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendPlatformPasswordEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a rule refuses: the account has no email, or it is blocked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPlatformPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPlatformPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description the entries differ, or the password is too short */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a rule refuses: the account is blocked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unlockPlatformAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the account is not locked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    signOutPlatformAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such account */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

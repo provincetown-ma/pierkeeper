@@ -3,19 +3,56 @@
 
 -- ---------- super users and accounts ----------
 
--- name: SearchPlatformPeople :many
--- pattern is an ILIKE pattern the caller escaped; '' lists the super users only.
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at
+-- name: ListPlatformAccounts :many
+-- Every account, in pages (#315). pattern is an ILIKE pattern the caller escaped; '' matches
+-- every account. filter is '' or one of super_users, blocked, locked, no_password, unverified.
+-- now is the clock of the service, so "locked" agrees with the sign-in check.
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
+       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
 FROM identities
-WHERE (sqlc.arg('pattern')::text = '' AND is_platform_admin)
-   OR (sqlc.arg('pattern')::text <> '' AND (email ILIKE sqlc.arg('pattern') OR display_name ILIKE sqlc.arg('pattern')
-        OR phone ILIKE sqlc.arg('pattern')))
-ORDER BY is_platform_admin DESC, email
-LIMIT 50;
+WHERE (sqlc.arg('pattern')::text = '' OR email ILIKE sqlc.arg('pattern') OR display_name ILIKE sqlc.arg('pattern')
+        OR phone ILIKE sqlc.arg('pattern'))
+  AND (sqlc.arg('filter')::text = ''
+    OR (sqlc.arg('filter')::text = 'super_users' AND is_platform_admin)
+    OR (sqlc.arg('filter')::text = 'blocked' AND status = 'deactivated')
+    OR (sqlc.arg('filter')::text = 'locked' AND login_locked_until > sqlc.arg('now')::timestamptz)
+    OR (sqlc.arg('filter')::text = 'no_password' AND password_hash IS NULL)
+    OR (sqlc.arg('filter')::text = 'unverified' AND email IS NOT NULL AND email_verified_at IS NULL))
+ORDER BY is_platform_admin DESC, COALESCE(email, phone), id
+LIMIT sqlc.arg('page_size')::int OFFSET sqlc.arg('page_offset')::int;
+
+-- name: CountPlatformAccounts :one
+-- The number of accounts that ListPlatformAccounts pages through (the same conditions).
+SELECT count(*)::int FROM identities
+WHERE (sqlc.arg('pattern')::text = '' OR email ILIKE sqlc.arg('pattern') OR display_name ILIKE sqlc.arg('pattern')
+        OR phone ILIKE sqlc.arg('pattern'))
+  AND (sqlc.arg('filter')::text = ''
+    OR (sqlc.arg('filter')::text = 'super_users' AND is_platform_admin)
+    OR (sqlc.arg('filter')::text = 'blocked' AND status = 'deactivated')
+    OR (sqlc.arg('filter')::text = 'locked' AND login_locked_until > sqlc.arg('now')::timestamptz)
+    OR (sqlc.arg('filter')::text = 'no_password' AND password_hash IS NULL)
+    OR (sqlc.arg('filter')::text = 'unverified' AND email IS NOT NULL AND email_verified_at IS NULL));
 
 -- name: GetPlatformPerson :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
+       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
 FROM identities WHERE id = $1;
+
+-- name: LockPlatformPerson :one
+-- GetPlatformPerson with a row lock, for an account action (#315).
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
+       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
+FROM identities WHERE id = $1 FOR UPDATE;
+
+-- name: SetIdentityPasswordBySuperUser :exec
+-- A super user sets the password (#315). It clears the lock after failed sign-ins. It does not
+-- verify the email: the person did not prove that they own the address.
+UPDATE identities SET password_hash = $2, failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
+WHERE id = $1;
+
+-- name: UnlockIdentity :exec
+UPDATE identities SET failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
+WHERE id = $1;
 
 -- name: LockActiveSuperUsers :many
 -- Locks the active super users, so two changes cannot both remove "the last one".

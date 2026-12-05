@@ -178,7 +178,7 @@ Account menu: My account · Payments · Messages · My profile · My vessels · 
 - **Helm Station:** Logbook · Issue a permit · Sell a Product · Review Applications · Send Messages
 - **Manifest:** one named entry per municipality inventory tree · Accounting · People · Vessels
 - **Engine Room:** Harbor settings · Finances · Permits · Manage Products · Set up Vessels · Edit Applications
-- **Platform:** Municipalities · Super users (a super user, at the root only; a town admin menu never shows it, also for a super user who administers that town)
+- **Platform:** Municipalities · Accounts (a super user, at the root only; a town admin menu never shows it, also for a super user who administers that town)
 - **Compliance:** Overview · Program · Evidence · Providers · Devices · Training · Offboarding · Incidents and drills · Monitoring (a super user, at the root only; never in a town menu; the company's security program, #266)
 - **Tracker:** Items (a super user, at the root only; never in a town menu; the bugs and feature requests about PierKeeper, #301). An item opens at `/admin/tracker/<number>`; its comments and history close the page (#303).
 

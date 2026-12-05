@@ -34,9 +34,11 @@ func TestPlatformPeoplePhoneOnlyE2E(t *testing.T) {
 	}
 	find := func(q string) []person {
 		t.Helper()
-		var out []person
+		var out struct {
+			Accounts []person `json:"accounts"`
+		}
 		decode(t, ops.get("/api/v1/admin/platform/people?q="+q), &out)
-		return out
+		return out.Accounts
 	}
 	got := find("Pat")
 	if len(got) != 1 || got[0].Email != "" || got[0].Phone != "+15085550142" || got[0].Name != "Pat Phone" {

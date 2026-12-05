@@ -209,16 +209,19 @@ func TestSuperUserRules(t *testing.T) {
 		t.Fatalf("unknown account: %v", err)
 	}
 
-	// Search: the empty query lists the super users; a query finds by email, and % is literal.
-	rows, err := f.svc.SearchPeople(ctx, "")
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("super users: %d %v", len(rows), err)
+	// The list: the empty query lists every account; a query finds by email, and % is literal.
+	all, err := f.svc.ListAccounts(ctx, "", "", 1)
+	if err != nil || all.Total != 3 || len(all.Accounts) != 3 || all.PageSize != compliance.AccountsPageSize {
+		t.Fatalf("every account: %+v %v", all, err)
 	}
-	if rows, err := f.svc.SearchPeople(ctx, "clerk"); err != nil || len(rows) != 1 || rows[0].Email != "clerk@x.test" {
-		t.Fatalf("search: %+v %v", rows, err)
+	if res, err := f.svc.ListAccounts(ctx, "", "super_users", 1); err != nil || res.Total != 2 {
+		t.Fatalf("super users: %+v %v", res, err)
 	}
-	if rows, err := f.svc.SearchPeople(ctx, "%"); err != nil || len(rows) != 0 {
-		t.Fatalf("a literal %%: %+v %v", rows, err)
+	if res, err := f.svc.ListAccounts(ctx, "clerk", "", 1); err != nil || len(res.Accounts) != 1 || res.Accounts[0].Email != "clerk@x.test" {
+		t.Fatalf("search: %+v %v", res, err)
+	}
+	if res, err := f.svc.ListAccounts(ctx, "%", "", 1); err != nil || res.Total != 0 {
+		t.Fatalf("a literal %%: %+v %v", res, err)
 	}
 }
 
