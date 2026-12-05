@@ -88,7 +88,7 @@ creation (`internal/platform`).
   - `PUT …/{id}/password { password, confirmPassword }` (`platform.account.password_set`): 400 on
     `confirmPassword` when the entries differ, 400 on `password` under 10 characters, 409 when the
     account is blocked. It clears the lock, does not verify the email, ends every other session of
-    the person, and emails the person "Your PierKeeper password changed" (never the password). A
+    the person, and emails the person "Your PierKeeper password changed" (never the password; it tells the person to reset the password if they did not expect the change). A
     super user may set their own password here; the session of the request stays open.
   - `POST …/{id}/unlock` (`platform.account.unlock`): clears the lock after five failed sign-ins.
     409 when the account is not locked.

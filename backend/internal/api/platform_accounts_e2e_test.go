@@ -189,6 +189,9 @@ func TestPlatformAccountsE2E(t *testing.T) {
 	if len(mail) != 1 || mail[0].Subject != "Your PierKeeper password changed" || strings.Contains(mail[0].TextBody, "newpassword12") {
 		t.Fatalf("password changed notice: %+v", mail)
 	}
+	if !strings.Contains(mail[0].TextBody, "If you did not expect this change, reset your password now") || strings.Contains(mail[0].TextBody, "contact PierKeeper") {
+		t.Fatalf("the notice tells the person what to do: %s", mail[0].TextBody)
+	}
 	again := e.anon(t, "ptown")
 	if r := again.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", "newpassword12")); r.StatusCode != 200 {
 		t.Fatalf("sign in with the new password: %d", r.StatusCode)

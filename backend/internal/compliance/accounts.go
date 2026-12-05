@@ -271,7 +271,7 @@ func (s *Service) emailPasswordChanged(ctx context.Context, p gen.GetPlatformPer
 		Body: []string{
 			"Hello " + PersonName(p.DisplayName, p.Email, p.Phone) + ",",
 			who + " PierKeeper signed you out on your other devices. This email does not hold the password.",
-			"If you did not ask for this change, contact PierKeeper at once. You can also reset your password with the button below.",
+			"If you did not expect this change, reset your password now with the button below.",
 		},
 		Button: &email.Button{Text: "Reset your password", URL: s.baseURL + "/reset"},
 	})
