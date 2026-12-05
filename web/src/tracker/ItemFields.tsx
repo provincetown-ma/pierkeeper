@@ -52,7 +52,7 @@ export function draftErrors(d: ItemDraft): Record<string, string> {
   return errs;
 }
 
-function TextArea({ label, hint, value, onChange, error, rows = 4 }: {
+export function TextArea({ label, hint, value, onChange, error, rows = 4 }: {
   label: string; hint?: string; value: string; onChange: (v: string) => void; error?: string; rows?: number;
 }) {
   return (

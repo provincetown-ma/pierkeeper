@@ -1013,6 +1013,71 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/tracker/items/{number}/timeline:
+    get:
+      operationId: getTrackerTimeline
+      summary: The comments and the history of a tracker item, oldest first (super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/tracker/items/{number}/comments:
+    post:
+      operationId: addTrackerComment
+      summary: Add a comment to a tracker item; the other super users get an email (super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerCommentInput" }
+      responses:
+        "201": { description: the timeline with the comment, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/tracker/items/{number}/comments/{commentId}:
+    put:
+      operationId: updateTrackerComment
+      summary: Edit your own comment on a tracker item (super-admin only)
+      parameters:
+        - { in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+        - { in: path, name: commentId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerCommentInput" }
+      responses:
+        "200": { description: the timeline with the edited comment, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: "not a super user, or the comment of a different person", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: no item or no comment }
+  /admin/tracker/email-settings:
+    get:
+      operationId: getTrackerEmailSettings
+      summary: Whether you get the tracker emails (new items and new comments) (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerEmailSettings" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    put:
+      operationId: updateTrackerEmailSettings
+      summary: Turn the tracker emails on or off for your own account (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerEmailSettings" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerEmailSettings" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/tenants:
     get:
       operationId: listTenants
@@ -4693,6 +4758,36 @@ components:
       required: [url]
       properties:
         url: { type: string, description: "The address of a pull request or a commit on github.com." }
+    TrackerCommentInput:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, description: "The text of the comment, at most 20000 characters." }
+    TrackerChange:
+      type: object
+      required: [field, from, to]
+      properties:
+        field: { type: string, description: "The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link." }
+        from: { type: string, description: "The value before, in words. Empty when there was none." }
+        to: { type: string, description: "The value after, in words. Empty when there is none." }
+    TrackerTimelineEntry:
+      type: object
+      description: "One entry of the timeline of an item: a comment, or a change in its history."
+      required: [id, type, at, actorName, changes, mine]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [comment, created, changed, link_added, link_removed] }
+        at: { type: string, format: date-time }
+        actorName: { type: string, description: "Who wrote the comment or made the change (an email)." }
+        body: { type: string, description: "A comment: its text." }
+        editedAt: { type: string, format: date-time, description: "A comment: the time of the last edit. Absent when never edited." }
+        mine: { type: boolean, description: "A comment of the super user who asks: they can edit it." }
+        changes: { type: array, items: { $ref: "#/components/schemas/TrackerChange" }, description: "A change: each field with its value before and after. Empty for a comment or the filing." }
+    TrackerEmailSettings:
+      type: object
+      required: [emailsEnabled]
+      properties:
+        emailsEnabled: { type: boolean, description: "true: you get an email when another super user files an item or adds a comment." }
     ComplianceTrainingPerson:
       type: object
       required: [id, name, email, state]

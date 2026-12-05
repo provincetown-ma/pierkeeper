@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"net/http"
 
 	"github.com/google/uuid"
 
@@ -236,4 +237,111 @@ func (s *Server) RemoveTrackerItemLink(ctx context.Context, req RemoveTrackerIte
 		return nil, err
 	}
 	return RemoveTrackerItemLink200JSONResponse(trackerItemOut(it)), nil
+}
+
+// ---------- comments, history and emails (#303) ----------
+
+func trackerTimelineOut(in []tracker.Entry) []TrackerTimelineEntry {
+	out := make([]TrackerTimelineEntry, 0, len(in))
+	for _, e := range in {
+		en := TrackerTimelineEntry{
+			Id: e.ID, Type: TrackerTimelineEntryType(e.Type), At: e.At, ActorName: e.ActorName,
+			EditedAt: e.EditedAt, Mine: e.Mine, Changes: make([]TrackerChange, 0, len(e.Changes)),
+		}
+		if e.Type == "comment" {
+			b := e.Body
+			en.Body = &b
+		}
+		for _, c := range e.Changes {
+			en.Changes = append(en.Changes, TrackerChange{Field: c.Field, From: c.From, To: c.To})
+		}
+		out = append(out, en)
+	}
+	return out
+}
+
+func (s *Server) GetTrackerTimeline(ctx context.Context, req GetTrackerTimelineRequestObject) (GetTrackerTimelineResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return GetTrackerTimeline403Response{}, nil
+	}
+	tl, err := s.tracker.Timeline(ctx, actor.ID, req.Number)
+	if errors.Is(err, tracker.ErrNotFound) {
+		return GetTrackerTimeline404Response{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return GetTrackerTimeline200JSONResponse(trackerTimelineOut(tl)), nil
+}
+
+func (s *Server) AddTrackerComment(ctx context.Context, req AddTrackerCommentRequestObject) (AddTrackerCommentResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return AddTrackerComment403Response{}, nil
+	}
+	if req.Body == nil {
+		return AddTrackerComment400JSONResponse{Message: "Send the comment."}, nil
+	}
+	tl, err := s.tracker.AddComment(ctx, actor, req.Number, req.Body.Body)
+	if errors.Is(err, tracker.ErrNotFound) {
+		return AddTrackerComment404Response{}, nil
+	} else if e, ok := trackerRefusal(err); ok {
+		return AddTrackerComment400JSONResponse(e), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return AddTrackerComment201JSONResponse(trackerTimelineOut(tl)), nil
+}
+
+func (s *Server) UpdateTrackerComment(ctx context.Context, req UpdateTrackerCommentRequestObject) (UpdateTrackerCommentResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return UpdateTrackerComment403JSONResponse{Message: "Only a super user can do this."}, nil
+	}
+	if req.Body == nil {
+		return UpdateTrackerComment400JSONResponse{Message: "Send the comment."}, nil
+	}
+	tl, err := s.tracker.EditComment(ctx, actor, req.Number, uuid.UUID(req.CommentId), req.Body.Body)
+	var r *tracker.Refusal
+	switch {
+	case errors.Is(err, tracker.ErrNotFound):
+		return UpdateTrackerComment404Response{}, nil
+	case errors.As(err, &r) && r.Status == http.StatusForbidden:
+		return UpdateTrackerComment403JSONResponse{Message: r.Message}, nil
+	}
+	if e, ok := trackerRefusal(err); ok {
+		return UpdateTrackerComment400JSONResponse(e), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return UpdateTrackerComment200JSONResponse(trackerTimelineOut(tl)), nil
+}
+
+func (s *Server) GetTrackerEmailSettings(ctx context.Context, _ GetTrackerEmailSettingsRequestObject) (GetTrackerEmailSettingsResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return GetTrackerEmailSettings403Response{}, nil
+	}
+	on, err := s.tracker.EmailsEnabled(ctx, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	return GetTrackerEmailSettings200JSONResponse{EmailsEnabled: on}, nil
+}
+
+func (s *Server) UpdateTrackerEmailSettings(ctx context.Context, req UpdateTrackerEmailSettingsRequestObject) (UpdateTrackerEmailSettingsResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return UpdateTrackerEmailSettings403Response{}, nil
+	}
+	if req.Body == nil {
+		return UpdateTrackerEmailSettings400JSONResponse{Message: "Send the setting."}, nil
+	}
+	on, err := s.tracker.SetEmails(ctx, actor, req.Body.EmailsEnabled)
+	if e, ok := trackerRefusal(err); ok {
+		return UpdateTrackerEmailSettings400JSONResponse(e), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return UpdateTrackerEmailSettings200JSONResponse{EmailsEnabled: on}, nil
 }

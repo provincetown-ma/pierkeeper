@@ -71,6 +71,9 @@ grant harbor_app tenant_vessel_registrations DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_usage DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenants DELETE,INSERT,SELECT,UPDATE
 grant harbor_app towns SELECT
+grant harbor_app tracker_comments DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_email_opt_outs DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_item_events DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_links DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_items DELETE,INSERT,SELECT,UPDATE
 grant harbor_app users DELETE,INSERT,SELECT,UPDATE
@@ -1241,6 +1244,38 @@ table towns_import column town_count integer not null
 table towns_import constraint towns_import_id_check CHECK (id)
 table towns_import constraint towns_import_pkey PRIMARY KEY (id)
 table towns_import rls=false forced=false
+table tracker_comments column author_identity_id uuid
+table tracker_comments column author_name text not null
+table tracker_comments column body text not null
+table tracker_comments column created_at timestamp with time zone not null default now()
+table tracker_comments column edited_at timestamp with time zone
+table tracker_comments column id uuid not null default gen_random_uuid()
+table tracker_comments column item_id uuid not null
+table tracker_comments constraint tracker_comments_author_identity_id_fkey FOREIGN KEY (author_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table tracker_comments constraint tracker_comments_body_check CHECK (body <> ''::text AND length(body) <= 20000)
+table tracker_comments constraint tracker_comments_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
+table tracker_comments constraint tracker_comments_pkey PRIMARY KEY (id)
+table tracker_comments index tracker_comments_item CREATE INDEX tracker_comments_item ON public.tracker_comments USING btree (item_id, created_at)
+table tracker_comments rls=false forced=false
+table tracker_email_opt_outs column created_at timestamp with time zone not null default now()
+table tracker_email_opt_outs column identity_id uuid not null
+table tracker_email_opt_outs constraint tracker_email_opt_outs_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
+table tracker_email_opt_outs constraint tracker_email_opt_outs_pkey PRIMARY KEY (identity_id)
+table tracker_email_opt_outs rls=false forced=false
+table tracker_item_events column actor_identity_id uuid
+table tracker_item_events column actor_name text not null
+table tracker_item_events column changes jsonb not null default '[]'::jsonb
+table tracker_item_events column created_at timestamp with time zone not null default now()
+table tracker_item_events column id uuid not null default gen_random_uuid()
+table tracker_item_events column item_id uuid not null
+table tracker_item_events column kind text not null
+table tracker_item_events constraint tracker_item_events_actor_identity_id_fkey FOREIGN KEY (actor_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table tracker_item_events constraint tracker_item_events_changes_check CHECK (jsonb_typeof(changes) = 'array'::text)
+table tracker_item_events constraint tracker_item_events_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
+table tracker_item_events constraint tracker_item_events_kind_check CHECK (kind = ANY (ARRAY['created'::text, 'changed'::text, 'link_added'::text, 'link_removed'::text]))
+table tracker_item_events constraint tracker_item_events_pkey PRIMARY KEY (id)
+table tracker_item_events index tracker_item_events_item CREATE INDEX tracker_item_events_item ON public.tracker_item_events USING btree (item_id, created_at)
+table tracker_item_events rls=false forced=false
 table tracker_item_links column created_at timestamp with time zone not null default now()
 table tracker_item_links column id uuid not null default gen_random_uuid()
 table tracker_item_links column item_id uuid not null

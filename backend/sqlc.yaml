@@ -118,6 +118,7 @@ sql:
       - "migrations/0115_inventory_place_capacity.up.sql"
       - "migrations/0117_compliance_emails_switch.up.sql"
       - "migrations/0118_tracker.up.sql"
+      - "migrations/0119_tracker_comments.up.sql"
     queries: "queries"
     gen:
       go:

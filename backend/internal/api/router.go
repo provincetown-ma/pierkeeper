@@ -281,6 +281,12 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/tracker/items/{number}", si.UpdateTrackerItem)
 			r.Post("/admin/tracker/items/{number}/links", si.AddTrackerItemLink)
 			r.Delete("/admin/tracker/items/{number}/links/{linkId}", si.RemoveTrackerItemLink)
+			// Comments, history and emails (#303).
+			r.Get("/admin/tracker/items/{number}/timeline", si.GetTrackerTimeline)
+			r.Post("/admin/tracker/items/{number}/comments", si.AddTrackerComment)
+			r.Put("/admin/tracker/items/{number}/comments/{commentId}", si.UpdateTrackerComment)
+			r.Get("/admin/tracker/email-settings", si.GetTrackerEmailSettings)
+			r.Put("/admin/tracker/email-settings", si.UpdateTrackerEmailSettings)
 		})
 
 		// Town admin: an admin grant in the town of the path. A super user needs the grant too.
