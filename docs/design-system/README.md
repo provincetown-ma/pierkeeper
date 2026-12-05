@@ -8,6 +8,7 @@ Read this file before you change any UI. It says how PierKeeper looks, reads and
 - **Keep it current.** A change to the look of a shared control (`web/src/ui/`, `web/src/nav/`, `web/src/auth/ui.tsx`, the map colors or the marketing page) updates this folder in the same change. See convention #12 in `AGENTS.md`.
 - **Files:**
   - `README.md` (this file): the rules for words, color, type, spacing, states and icons.
+  - `brief.md`: the design brief. It says who the app is for, the principles, and the visual language (Tideline) that new designs follow. This README says how the built app looks today.
   - `information-architecture.md`: the nouns, how they connect, and where each one appears; proposed model with "Actual" notes where the code differs.
   - `tokens.json`: every color, type style, spacing step, radius, shadow and size, each with a note that says where it is used.
   - `components/<Name>/README.md`: when to use each shared control and what the caller provides. Each one names its source file.
