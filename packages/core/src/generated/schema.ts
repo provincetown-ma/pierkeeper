@@ -44,6 +44,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send feedback about PierKeeper (signed in; tenant optional)
+         * @description The feedback button (#25). Any signed-in person sends a problem or an idea from any page. The server files a new item in the backlog of the super-user tracker, with source "feedback", the municipality of the request's path (if any), the page and the sender. The sender never sees the tracker. A person can send at most 10 messages in one hour.
+         */
+        post: operations["sendFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/tenant": {
         parameters: {
             query?: never;
@@ -5241,6 +5261,24 @@ export interface components {
             /** @description the web build that sent the report */
             release?: string;
         };
+        /** @description One message from the feedback button. */
+        FeedbackInput: {
+            /**
+             * @description problem files a bug, idea files a feature request
+             * @enum {string}
+             */
+            kind: "problem" | "idea";
+            /** @description what the person wants to say */
+            message: string;
+            /** @description the full address of the page (the server drops the query and the fragment) */
+            pageUrl: string;
+            /** @description navigator.userAgent */
+            browser?: string;
+            /** @description the width of the window in CSS pixels */
+            screenWidth?: number;
+            /** @description the height of the window in CSS pixels */
+            screenHeight?: number;
+        };
         PlatformPerson: {
             /** Format: uuid */
             id: string;
@@ -7431,6 +7469,53 @@ export interface operations {
                 };
             };
             /** @description too many reports from this client address */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sendFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackInput"];
+            };
+        };
+        responses: {
+            /** @description the server filed the message */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the message is not valid (the field names the input) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the person sent 10 messages in the last hour */
             429: {
                 headers: {
                     [name: string]: unknown;
