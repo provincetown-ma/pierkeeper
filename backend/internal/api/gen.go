@@ -2851,6 +2851,33 @@ func (e RecordInvoicePaymentJSONBodyMethod) Valid() bool {
 	}
 }
 
+// Defines values for SearchPlatformPeopleParamsFilter.
+const (
+	Blocked    SearchPlatformPeopleParamsFilter = "blocked"
+	Locked     SearchPlatformPeopleParamsFilter = "locked"
+	NoPassword SearchPlatformPeopleParamsFilter = "no_password"
+	SuperUsers SearchPlatformPeopleParamsFilter = "super_users"
+	Unverified SearchPlatformPeopleParamsFilter = "unverified"
+)
+
+// Valid indicates whether the value is a known member of the SearchPlatformPeopleParamsFilter enum.
+func (e SearchPlatformPeopleParamsFilter) Valid() bool {
+	switch e {
+	case Blocked:
+		return true
+	case Locked:
+		return true
+	case NoPassword:
+		return true
+	case SuperUsers:
+		return true
+	case Unverified:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListTrackerItemsParamsStatus.
 const (
 	ListTrackerItemsParamsStatusBacklog    ListTrackerItemsParamsStatus = "backlog"
@@ -5876,13 +5903,38 @@ type PickerUser struct {
 	Id          openapi_types.UUID `json:"id"`
 }
 
+// PlatformPeoplePage defines model for PlatformPeoplePage.
+type PlatformPeoplePage struct {
+	Accounts []PlatformPerson `json:"accounts"`
+	Page     int              `json:"page"`
+	PageSize int              `json:"pageSize"`
+
+	// Total The number of accounts that match, on every page.
+	Total int `json:"total"`
+}
+
 // PlatformPerson defines model for PlatformPerson.
 type PlatformPerson struct {
 	CreatedAt time.Time `json:"createdAt"`
 
 	// Email empty when the account has no email
-	Email string             `json:"email"`
-	Id    openapi_types.UUID `json:"id"`
+	Email string `json:"email"`
+
+	// EmailVerified false when the account has an email that is not verified, or no email
+	EmailVerified bool `json:"emailVerified"`
+
+	// HasPassword false when the person has not set a password yet
+	HasPassword bool               `json:"hasPassword"`
+	Id          openapi_types.UUID `json:"id"`
+
+	// Locked true while the lock after five failed sign-ins lasts
+	Locked bool `json:"locked"`
+
+	// LockedUntil When the lock ends; absent when the account is not locked.
+	LockedUntil *time.Time `json:"lockedUntil,omitempty"`
+
+	// Municipalities The municipalities where the person has an active record, by name.
+	Municipalities []PlatformPersonMunicipality `json:"municipalities"`
 
 	// Name The display name, else the email, else the phone.
 	Name string `json:"name"`
@@ -5901,6 +5953,12 @@ type PlatformPersonProgramRole string
 
 // PlatformPersonStatus defines model for PlatformPerson.Status.
 type PlatformPersonStatus string
+
+// PlatformPersonMunicipality defines model for PlatformPersonMunicipality.
+type PlatformPersonMunicipality struct {
+	Name string `json:"name"`
+	Slug string `json:"slug"`
+}
 
 // Product defines model for Product.
 type Product struct {
@@ -6356,6 +6414,15 @@ type SetMunicipalityTownRequest struct {
 type SetPasswordRequest struct {
 	Password string `json:"password"`
 	Token    string `json:"token"`
+}
+
+// SetPlatformPasswordRequest defines model for SetPlatformPasswordRequest.
+type SetPlatformPasswordRequest struct {
+	// ConfirmPassword The same password, typed a second time.
+	ConfirmPassword string `json:"confirmPassword"`
+
+	// Password At least 10 characters.
+	Password string `json:"password"`
 }
 
 // SetSuperUserRequest defines model for SetSuperUserRequest.
@@ -7308,8 +7375,16 @@ type AssignPermitNumberJSONBody struct {
 
 // SearchPlatformPeopleParams defines parameters for SearchPlatformPeople.
 type SearchPlatformPeopleParams struct {
-	Q *string `form:"q,omitempty" json:"q,omitempty"`
+	// Q Part of the email, the name or the phone.
+	Q      *string                           `form:"q,omitempty" json:"q,omitempty"`
+	Filter *SearchPlatformPeopleParamsFilter `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Page From 1. The default is 1.
+	Page *int `form:"page,omitempty" json:"page,omitempty"`
 }
+
+// SearchPlatformPeopleParamsFilter defines parameters for SearchPlatformPeople.
+type SearchPlatformPeopleParamsFilter string
 
 // SaveProfileSchemaJSONBody defines parameters for SaveProfileSchema.
 type SaveProfileSchemaJSONBody struct {
@@ -7655,6 +7730,9 @@ type RefundPermitJSONRequestBody = RefundRequest
 
 // RevokePermitJSONRequestBody defines body for RevokePermit for application/json ContentType.
 type RevokePermitJSONRequestBody = RevokeRequest
+
+// SetPlatformPasswordJSONRequestBody defines body for SetPlatformPassword for application/json ContentType.
+type SetPlatformPasswordJSONRequestBody = SetPlatformPasswordRequest
 
 // SetPlatformAccountStatusJSONRequestBody defines body for SetPlatformAccountStatus for application/json ContentType.
 type SetPlatformAccountStatusJSONRequestBody = SetAccountStatusRequest
@@ -8183,15 +8261,27 @@ type ServerInterface interface {
 	// RevokePermit HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// SearchPlatformPeople Search accounts by email or name; empty q lists the super users (super-admin only)
+	// SearchPlatformPeople List every account, in pages, with a search and a filter (super-admin only,
 	// (GET /admin/platform/people)
 	SearchPlatformPeople(w http.ResponseWriter, r *http.Request, params SearchPlatformPeopleParams)
+	// SetPlatformPassword Set the password of an account, the super user's own account included (super-admin only,
+	// (PUT /admin/platform/people/{id}/password)
+	SetPlatformPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SendPlatformPasswordEmail Email the person a link to set a new password (super-admin only,
+	// (POST /admin/platform/people/{id}/password-email)
+	SendPlatformPasswordEmail(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// SignOutPlatformAccount End every session of the person (super-admin only,
+	// (POST /admin/platform/people/{id}/sign-out)
+	SignOutPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SetPlatformAccountStatus Block or unblock an account from the whole service (super-admin only)
 	// (PUT /admin/platform/people/{id}/status)
 	SetPlatformAccountStatus(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SetPlatformSuperUser Give or remove the super user role (super-admin only)
 	// (PUT /admin/platform/people/{id}/super-user)
 	SetPlatformSuperUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// UnlockPlatformAccount Clear the lock after five failed sign-ins (super-admin only,
+	// (POST /admin/platform/people/{id}/unlock)
+	UnlockPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// ListProducts The counter-sale catalog, in display order (admin)
 	// (GET /admin/products)
 	ListProducts(w http.ResponseWriter, r *http.Request)
@@ -9358,9 +9448,27 @@ func (_ Unimplemented) RevokePermit(w http.ResponseWriter, r *http.Request, id o
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// SearchPlatformPeople Search accounts by email or name; empty q lists the super users (super-admin only)
+// SearchPlatformPeople List every account, in pages, with a search and a filter (super-admin only,
 // (GET /admin/platform/people)
 func (_ Unimplemented) SearchPlatformPeople(w http.ResponseWriter, r *http.Request, params SearchPlatformPeopleParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetPlatformPassword Set the password of an account, the super user's own account included (super-admin only,
+// (PUT /admin/platform/people/{id}/password)
+func (_ Unimplemented) SetPlatformPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SendPlatformPasswordEmail Email the person a link to set a new password (super-admin only,
+// (POST /admin/platform/people/{id}/password-email)
+func (_ Unimplemented) SendPlatformPasswordEmail(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SignOutPlatformAccount End every session of the person (super-admin only,
+// (POST /admin/platform/people/{id}/sign-out)
+func (_ Unimplemented) SignOutPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -9373,6 +9481,12 @@ func (_ Unimplemented) SetPlatformAccountStatus(w http.ResponseWriter, r *http.R
 // SetPlatformSuperUser Give or remove the super user role (super-admin only)
 // (PUT /admin/platform/people/{id}/super-user)
 func (_ Unimplemented) SetPlatformSuperUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UnlockPlatformAccount Clear the lock after five failed sign-ins (super-admin only,
+// (POST /admin/platform/people/{id}/unlock)
+func (_ Unimplemented) UnlockPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -13087,8 +13201,112 @@ func (siw *ServerInterfaceWrapper) SearchPlatformPeople(w http.ResponseWriter, r
 		return
 	}
 
+	// ------------- Optional query parameter "filter" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "filter", r.URL.Query(), &params.Filter, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "filter"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "filter", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "page" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "page", r.URL.Query(), &params.Page, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "page"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "page", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SearchPlatformPeople(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetPlatformPassword operation middleware
+func (siw *ServerInterfaceWrapper) SetPlatformPassword(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetPlatformPassword(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SendPlatformPasswordEmail operation middleware
+func (siw *ServerInterfaceWrapper) SendPlatformPasswordEmail(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SendPlatformPasswordEmail(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SignOutPlatformAccount operation middleware
+func (siw *ServerInterfaceWrapper) SignOutPlatformAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SignOutPlatformAccount(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -13141,6 +13359,32 @@ func (siw *ServerInterfaceWrapper) SetPlatformSuperUser(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetPlatformSuperUser(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnlockPlatformAccount operation middleware
+func (siw *ServerInterfaceWrapper) UnlockPlatformAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnlockPlatformAccount(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17104,6 +17348,18 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/platform/people", wrapper.SearchPlatformPeople)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/platform/people/{id}/password-email", wrapper.SendPlatformPasswordEmail)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/platform/people/{id}/password", wrapper.SetPlatformPassword)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/platform/people/{id}/unlock", wrapper.UnlockPlatformAccount)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/platform/people/{id}/sign-out", wrapper.SignOutPlatformAccount)
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/platform/people/{id}/super-user", wrapper.SetPlatformSuperUser)
@@ -23369,7 +23625,7 @@ type SearchPlatformPeopleResponseObject interface {
 	VisitSearchPlatformPeopleResponse(w http.ResponseWriter) error
 }
 
-type SearchPlatformPeople200JSONResponse []PlatformPerson
+type SearchPlatformPeople200JSONResponse PlatformPeoplePage
 
 func (response SearchPlatformPeople200JSONResponse) VisitSearchPlatformPeopleResponse(w http.ResponseWriter) error {
 
@@ -23410,6 +23666,187 @@ type SearchPlatformPeople403Response struct {
 
 func (response SearchPlatformPeople403Response) VisitSearchPlatformPeopleResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
+	return nil
+}
+
+type SetPlatformPasswordRequestObject struct {
+	Id   openapi_types.UUID `json:"id"`
+	Body *SetPlatformPasswordJSONRequestBody
+}
+
+type SetPlatformPasswordResponseObject interface {
+	VisitSetPlatformPasswordResponse(w http.ResponseWriter) error
+}
+
+type SetPlatformPassword200JSONResponse PlatformPerson
+
+func (response SetPlatformPassword200JSONResponse) VisitSetPlatformPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlatformPassword400JSONResponse ErrorResponse
+
+func (response SetPlatformPassword400JSONResponse) VisitSetPlatformPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetPlatformPassword401Response struct {
+}
+
+func (response SetPlatformPassword401Response) VisitSetPlatformPasswordResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetPlatformPassword403Response struct {
+}
+
+func (response SetPlatformPassword403Response) VisitSetPlatformPasswordResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetPlatformPassword404Response struct {
+}
+
+func (response SetPlatformPassword404Response) VisitSetPlatformPasswordResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SetPlatformPassword409JSONResponse ErrorResponse
+
+func (response SetPlatformPassword409JSONResponse) VisitSetPlatformPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendPlatformPasswordEmailRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type SendPlatformPasswordEmailResponseObject interface {
+	VisitSendPlatformPasswordEmailResponse(w http.ResponseWriter) error
+}
+
+type SendPlatformPasswordEmail200JSONResponse PlatformPerson
+
+func (response SendPlatformPasswordEmail200JSONResponse) VisitSendPlatformPasswordEmailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SendPlatformPasswordEmail401Response struct {
+}
+
+func (response SendPlatformPasswordEmail401Response) VisitSendPlatformPasswordEmailResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SendPlatformPasswordEmail403Response struct {
+}
+
+func (response SendPlatformPasswordEmail403Response) VisitSendPlatformPasswordEmailResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SendPlatformPasswordEmail404Response struct {
+}
+
+func (response SendPlatformPasswordEmail404Response) VisitSendPlatformPasswordEmailResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type SendPlatformPasswordEmail409JSONResponse ErrorResponse
+
+func (response SendPlatformPasswordEmail409JSONResponse) VisitSendPlatformPasswordEmailResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOutPlatformAccountRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type SignOutPlatformAccountResponseObject interface {
+	VisitSignOutPlatformAccountResponse(w http.ResponseWriter) error
+}
+
+type SignOutPlatformAccount200JSONResponse PlatformPerson
+
+func (response SignOutPlatformAccount200JSONResponse) VisitSignOutPlatformAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SignOutPlatformAccount401Response struct {
+}
+
+func (response SignOutPlatformAccount401Response) VisitSignOutPlatformAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SignOutPlatformAccount403Response struct {
+}
+
+func (response SignOutPlatformAccount403Response) VisitSignOutPlatformAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SignOutPlatformAccount404Response struct {
+}
+
+func (response SignOutPlatformAccount404Response) VisitSignOutPlatformAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
 	return nil
 }
 
@@ -23538,6 +23975,66 @@ func (response SetPlatformSuperUser404Response) VisitSetPlatformSuperUserRespons
 type SetPlatformSuperUser409JSONResponse ErrorResponse
 
 func (response SetPlatformSuperUser409JSONResponse) VisitSetPlatformSuperUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlockPlatformAccountRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type UnlockPlatformAccountResponseObject interface {
+	VisitUnlockPlatformAccountResponse(w http.ResponseWriter) error
+}
+
+type UnlockPlatformAccount200JSONResponse PlatformPerson
+
+func (response UnlockPlatformAccount200JSONResponse) VisitUnlockPlatformAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlockPlatformAccount401Response struct {
+}
+
+func (response UnlockPlatformAccount401Response) VisitUnlockPlatformAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UnlockPlatformAccount403Response struct {
+}
+
+func (response UnlockPlatformAccount403Response) VisitUnlockPlatformAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UnlockPlatformAccount404Response struct {
+}
+
+func (response UnlockPlatformAccount404Response) VisitUnlockPlatformAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type UnlockPlatformAccount409JSONResponse ErrorResponse
+
+func (response UnlockPlatformAccount409JSONResponse) VisitUnlockPlatformAccountResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -30896,15 +31393,27 @@ type StrictServerInterface interface {
 	// RevokePermit HM revokes an active permit, freeing its slot (auto-offers the next waitlisted applicant when the type opts in)
 	// (POST /admin/permits/{id}/revoke)
 	RevokePermit(ctx context.Context, request RevokePermitRequestObject) (RevokePermitResponseObject, error)
-	// SearchPlatformPeople Search accounts by email or name; empty q lists the super users (super-admin only)
+	// SearchPlatformPeople List every account, in pages, with a search and a filter (super-admin only,
 	// (GET /admin/platform/people)
 	SearchPlatformPeople(ctx context.Context, request SearchPlatformPeopleRequestObject) (SearchPlatformPeopleResponseObject, error)
+	// SetPlatformPassword Set the password of an account, the super user's own account included (super-admin only,
+	// (PUT /admin/platform/people/{id}/password)
+	SetPlatformPassword(ctx context.Context, request SetPlatformPasswordRequestObject) (SetPlatformPasswordResponseObject, error)
+	// SendPlatformPasswordEmail Email the person a link to set a new password (super-admin only,
+	// (POST /admin/platform/people/{id}/password-email)
+	SendPlatformPasswordEmail(ctx context.Context, request SendPlatformPasswordEmailRequestObject) (SendPlatformPasswordEmailResponseObject, error)
+	// SignOutPlatformAccount End every session of the person (super-admin only,
+	// (POST /admin/platform/people/{id}/sign-out)
+	SignOutPlatformAccount(ctx context.Context, request SignOutPlatformAccountRequestObject) (SignOutPlatformAccountResponseObject, error)
 	// SetPlatformAccountStatus Block or unblock an account from the whole service (super-admin only)
 	// (PUT /admin/platform/people/{id}/status)
 	SetPlatformAccountStatus(ctx context.Context, request SetPlatformAccountStatusRequestObject) (SetPlatformAccountStatusResponseObject, error)
 	// SetPlatformSuperUser Give or remove the super user role (super-admin only)
 	// (PUT /admin/platform/people/{id}/super-user)
 	SetPlatformSuperUser(ctx context.Context, request SetPlatformSuperUserRequestObject) (SetPlatformSuperUserResponseObject, error)
+	// UnlockPlatformAccount Clear the lock after five failed sign-ins (super-admin only,
+	// (POST /admin/platform/people/{id}/unlock)
+	UnlockPlatformAccount(ctx context.Context, request UnlockPlatformAccountRequestObject) (UnlockPlatformAccountResponseObject, error)
 	// ListProducts The counter-sale catalog, in display order (admin)
 	// (GET /admin/products)
 	ListProducts(ctx context.Context, request ListProductsRequestObject) (ListProductsResponseObject, error)
@@ -34807,6 +35316,91 @@ func (sh *strictHandler) SearchPlatformPeople(w http.ResponseWriter, r *http.Req
 	}
 }
 
+// SetPlatformPassword operation middleware
+func (sh *strictHandler) SetPlatformPassword(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SetPlatformPasswordRequestObject
+
+	request.Id = id
+
+	var body SetPlatformPasswordJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetPlatformPassword(ctx, request.(SetPlatformPasswordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetPlatformPassword")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetPlatformPasswordResponseObject); ok {
+		if err := validResponse.VisitSetPlatformPasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SendPlatformPasswordEmail operation middleware
+func (sh *strictHandler) SendPlatformPasswordEmail(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SendPlatformPasswordEmailRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SendPlatformPasswordEmail(ctx, request.(SendPlatformPasswordEmailRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SendPlatformPasswordEmail")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SendPlatformPasswordEmailResponseObject); ok {
+		if err := validResponse.VisitSendPlatformPasswordEmailResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SignOutPlatformAccount operation middleware
+func (sh *strictHandler) SignOutPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request SignOutPlatformAccountRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SignOutPlatformAccount(ctx, request.(SignOutPlatformAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SignOutPlatformAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SignOutPlatformAccountResponseObject); ok {
+		if err := validResponse.VisitSignOutPlatformAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SetPlatformAccountStatus operation middleware
 func (sh *strictHandler) SetPlatformAccountStatus(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	var request SetPlatformAccountStatusRequestObject
@@ -34866,6 +35460,32 @@ func (sh *strictHandler) SetPlatformSuperUser(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetPlatformSuperUserResponseObject); ok {
 		if err := validResponse.VisitSetPlatformSuperUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnlockPlatformAccount operation middleware
+func (sh *strictHandler) UnlockPlatformAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request UnlockPlatformAccountRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UnlockPlatformAccount(ctx, request.(UnlockPlatformAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlockPlatformAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnlockPlatformAccountResponseObject); ok {
+		if err := validResponse.VisitUnlockPlatformAccountResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

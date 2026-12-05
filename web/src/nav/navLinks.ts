@@ -78,7 +78,7 @@ export const PLATFORM_GROUP: AdminNavGroup = {
   heading: "Platform",
   links: [
     { to: "/admin/municipalities", label: "Municipalities" },
-    { to: "/admin/platform/people", label: "Super users" },
+    { to: "/admin/platform/people", label: "Accounts" },
   ],
 };
 

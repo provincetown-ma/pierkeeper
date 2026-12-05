@@ -24,6 +24,32 @@ func (q *Queries) ComplianceEmailsEnabled(ctx context.Context) (bool, error) {
 	return enabled, err
 }
 
+const countPlatformAccounts = `-- name: CountPlatformAccounts :one
+SELECT count(*)::int FROM identities
+WHERE ($1::text = '' OR email ILIKE $1 OR display_name ILIKE $1
+        OR phone ILIKE $1)
+  AND ($2::text = ''
+    OR ($2::text = 'super_users' AND is_platform_admin)
+    OR ($2::text = 'blocked' AND status = 'deactivated')
+    OR ($2::text = 'locked' AND login_locked_until > $3::timestamptz)
+    OR ($2::text = 'no_password' AND password_hash IS NULL)
+    OR ($2::text = 'unverified' AND email IS NOT NULL AND email_verified_at IS NULL))
+`
+
+type CountPlatformAccountsParams struct {
+	Pattern string             `json:"pattern"`
+	Filter  string             `json:"filter"`
+	Now     pgtype.Timestamptz `json:"now"`
+}
+
+// The number of accounts that ListPlatformAccounts pages through (the same conditions).
+func (q *Queries) CountPlatformAccounts(ctx context.Context, arg CountPlatformAccountsParams) (int32, error) {
+	row := q.db.QueryRow(ctx, countPlatformAccounts, arg.Pattern, arg.Filter, arg.Now)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const deleteComplianceDevice = `-- name: DeleteComplianceDevice :execrows
 DELETE FROM compliance_devices WHERE id = $1
 `
@@ -111,18 +137,22 @@ func (q *Queries) GetComplianceProgram(ctx context.Context) (ComplianceProgram, 
 }
 
 const getPlatformPerson = `-- name: GetPlatformPerson :one
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
+       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
 FROM identities WHERE id = $1
 `
 
 type GetPlatformPersonRow struct {
-	ID              uuid.UUID          `json:"id"`
-	Email           string             `json:"email"`
-	Phone           string             `json:"phone"`
-	DisplayName     *string            `json:"display_name"`
-	Status          string             `json:"status"`
-	IsPlatformAdmin bool               `json:"is_platform_admin"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ID               uuid.UUID          `json:"id"`
+	Email            string             `json:"email"`
+	Phone            string             `json:"phone"`
+	DisplayName      *string            `json:"display_name"`
+	Status           string             `json:"status"`
+	IsPlatformAdmin  bool               `json:"is_platform_admin"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	HasPassword      bool               `json:"has_password"`
+	EmailVerifiedAt  pgtype.Timestamptz `json:"email_verified_at"`
+	LoginLockedUntil pgtype.Timestamptz `json:"login_locked_until"`
 }
 
 func (q *Queries) GetPlatformPerson(ctx context.Context, id uuid.UUID) (GetPlatformPersonRow, error) {
@@ -136,6 +166,9 @@ func (q *Queries) GetPlatformPerson(ctx context.Context, id uuid.UUID) (GetPlatf
 		&i.Status,
 		&i.IsPlatformAdmin,
 		&i.CreatedAt,
+		&i.HasPassword,
+		&i.EmailVerifiedAt,
+		&i.LoginLockedUntil,
 	)
 	return i, err
 }
@@ -881,6 +914,88 @@ func (q *Queries) ListMonitoringFindings(ctx context.Context) ([]ComplianceMonit
 	return items, nil
 }
 
+const listPlatformAccounts = `-- name: ListPlatformAccounts :many
+
+
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
+       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
+FROM identities
+WHERE ($1::text = '' OR email ILIKE $1 OR display_name ILIKE $1
+        OR phone ILIKE $1)
+  AND ($2::text = ''
+    OR ($2::text = 'super_users' AND is_platform_admin)
+    OR ($2::text = 'blocked' AND status = 'deactivated')
+    OR ($2::text = 'locked' AND login_locked_until > $3::timestamptz)
+    OR ($2::text = 'no_password' AND password_hash IS NULL)
+    OR ($2::text = 'unverified' AND email IS NOT NULL AND email_verified_at IS NULL))
+ORDER BY is_platform_admin DESC, COALESCE(email, phone), id
+LIMIT $5::int OFFSET $4::int
+`
+
+type ListPlatformAccountsParams struct {
+	Pattern    string             `json:"pattern"`
+	Filter     string             `json:"filter"`
+	Now        pgtype.Timestamptz `json:"now"`
+	PageOffset int32              `json:"page_offset"`
+	PageSize   int32              `json:"page_size"`
+}
+
+type ListPlatformAccountsRow struct {
+	ID               uuid.UUID          `json:"id"`
+	Email            string             `json:"email"`
+	Phone            string             `json:"phone"`
+	DisplayName      *string            `json:"display_name"`
+	Status           string             `json:"status"`
+	IsPlatformAdmin  bool               `json:"is_platform_admin"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	HasPassword      bool               `json:"has_password"`
+	EmailVerifiedAt  pgtype.Timestamptz `json:"email_verified_at"`
+	LoginLockedUntil pgtype.Timestamptz `json:"login_locked_until"`
+}
+
+// The company's security program (#10, #266). Platform tables (no RLS): run on the plain
+// pool or db.WithTx, never WithTenantTx. Only RequireSuperAdmin routes reach them.
+// ---------- super users and accounts ----------
+// Every account, in pages (#315). pattern is an ILIKE pattern the caller escaped; ” matches
+// every account. filter is ” or one of super_users, blocked, locked, no_password, unverified.
+// now is the clock of the service, so "locked" agrees with the sign-in check.
+func (q *Queries) ListPlatformAccounts(ctx context.Context, arg ListPlatformAccountsParams) ([]ListPlatformAccountsRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformAccounts,
+		arg.Pattern,
+		arg.Filter,
+		arg.Now,
+		arg.PageOffset,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPlatformAccountsRow
+	for rows.Next() {
+		var i ListPlatformAccountsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Email,
+			&i.Phone,
+			&i.DisplayName,
+			&i.Status,
+			&i.IsPlatformAdmin,
+			&i.CreatedAt,
+			&i.HasPassword,
+			&i.EmailVerifiedAt,
+			&i.LoginLockedUntil,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockActiveSuperUsers = `-- name: LockActiveSuperUsers :many
 SELECT id FROM identities WHERE is_platform_admin AND status = 'active' ORDER BY id FOR UPDATE
 `
@@ -904,6 +1019,44 @@ func (q *Queries) LockActiveSuperUsers(ctx context.Context) ([]uuid.UUID, error)
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockPlatformPerson = `-- name: LockPlatformPerson :one
+SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at,
+       (password_hash IS NOT NULL)::bool AS has_password, email_verified_at, login_locked_until
+FROM identities WHERE id = $1 FOR UPDATE
+`
+
+type LockPlatformPersonRow struct {
+	ID               uuid.UUID          `json:"id"`
+	Email            string             `json:"email"`
+	Phone            string             `json:"phone"`
+	DisplayName      *string            `json:"display_name"`
+	Status           string             `json:"status"`
+	IsPlatformAdmin  bool               `json:"is_platform_admin"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	HasPassword      bool               `json:"has_password"`
+	EmailVerifiedAt  pgtype.Timestamptz `json:"email_verified_at"`
+	LoginLockedUntil pgtype.Timestamptz `json:"login_locked_until"`
+}
+
+// GetPlatformPerson with a row lock, for an account action (#315).
+func (q *Queries) LockPlatformPerson(ctx context.Context, id uuid.UUID) (LockPlatformPersonRow, error) {
+	row := q.db.QueryRow(ctx, lockPlatformPerson, id)
+	var i LockPlatformPersonRow
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.Phone,
+		&i.DisplayName,
+		&i.Status,
+		&i.IsPlatformAdmin,
+		&i.CreatedAt,
+		&i.HasPassword,
+		&i.EmailVerifiedAt,
+		&i.LoginLockedUntil,
+	)
+	return i, err
 }
 
 const markComplianceReminderSent = `-- name: MarkComplianceReminderSent :execrows
@@ -1260,60 +1413,6 @@ func (q *Queries) ReviewMonitoringFinding(ctx context.Context, arg ReviewMonitor
 	return i, err
 }
 
-const searchPlatformPeople = `-- name: SearchPlatformPeople :many
-
-
-SELECT id, COALESCE(email, '')::text AS email, COALESCE(phone, '')::text AS phone, display_name, status, is_platform_admin, created_at
-FROM identities
-WHERE ($1::text = '' AND is_platform_admin)
-   OR ($1::text <> '' AND (email ILIKE $1 OR display_name ILIKE $1
-        OR phone ILIKE $1))
-ORDER BY is_platform_admin DESC, email
-LIMIT 50
-`
-
-type SearchPlatformPeopleRow struct {
-	ID              uuid.UUID          `json:"id"`
-	Email           string             `json:"email"`
-	Phone           string             `json:"phone"`
-	DisplayName     *string            `json:"display_name"`
-	Status          string             `json:"status"`
-	IsPlatformAdmin bool               `json:"is_platform_admin"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
-}
-
-// The company's security program (#10, #266). Platform tables (no RLS): run on the plain
-// pool or db.WithTx, never WithTenantTx. Only RequireSuperAdmin routes reach them.
-// ---------- super users and accounts ----------
-// pattern is an ILIKE pattern the caller escaped; ” lists the super users only.
-func (q *Queries) SearchPlatformPeople(ctx context.Context, pattern string) ([]SearchPlatformPeopleRow, error) {
-	rows, err := q.db.Query(ctx, searchPlatformPeople, pattern)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []SearchPlatformPeopleRow
-	for rows.Next() {
-		var i SearchPlatformPeopleRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Email,
-			&i.Phone,
-			&i.DisplayName,
-			&i.Status,
-			&i.IsPlatformAdmin,
-			&i.CreatedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const setComplianceEmailsEnabled = `-- name: SetComplianceEmailsEnabled :exec
 INSERT INTO compliance_program (id, emails_enabled) VALUES (1, $1)
 ON CONFLICT (id) DO UPDATE SET emails_enabled = EXCLUDED.emails_enabled, updated_at = now()
@@ -1330,6 +1429,23 @@ UPDATE compliance_program SET next_review_on = $1, updated_at = now() WHERE id =
 
 func (q *Queries) SetComplianceProgramNextReview(ctx context.Context, nextReviewOn pgtype.Date) error {
 	_, err := q.db.Exec(ctx, setComplianceProgramNextReview, nextReviewOn)
+	return err
+}
+
+const setIdentityPasswordBySuperUser = `-- name: SetIdentityPasswordBySuperUser :exec
+UPDATE identities SET password_hash = $2, failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
+WHERE id = $1
+`
+
+type SetIdentityPasswordBySuperUserParams struct {
+	ID           uuid.UUID `json:"id"`
+	PasswordHash *string   `json:"password_hash"`
+}
+
+// A super user sets the password (#315). It clears the lock after failed sign-ins. It does not
+// verify the email: the person did not prove that they own the address.
+func (q *Queries) SetIdentityPasswordBySuperUser(ctx context.Context, arg SetIdentityPasswordBySuperUserParams) error {
+	_, err := q.db.Exec(ctx, setIdentityPasswordBySuperUser, arg.ID, arg.PasswordHash)
 	return err
 }
 
@@ -1365,6 +1481,16 @@ func (q *Queries) SetIdentityStatus(ctx context.Context, arg SetIdentityStatusPa
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const unlockIdentity = `-- name: UnlockIdentity :exec
+UPDATE identities SET failed_login_attempts = 0, login_window_started_at = NULL, login_locked_until = NULL
+WHERE id = $1
+`
+
+func (q *Queries) UnlockIdentity(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, unlockIdentity, id)
+	return err
 }
 
 const unmarkComplianceReminderSent = `-- name: UnmarkComplianceReminderSent :exec

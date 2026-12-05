@@ -79,6 +79,29 @@ creation (`internal/platform`).
   sends `replacementId`, and `replaceInProgram` names the new person and makes the change in
   the same transaction (audit `compliance.program.replace`). Without `replacementId`, the
   server answers 409 with the field `replacementId`. You never have to go to the Program page first.
+- **Accounts (`/admin/platform/people`, #315).** The page "Super users" became "Accounts" (the
+  menu link and the title). It lists every account, 50 to a page, with the search (email, name
+  or phone) and one filter: super users, blocked, locked, no password, email not verified. The
+  search, the filter and the page live in the address. `GET /admin/platform/people?q=&filter=&page=`
+  answers `PlatformPeoplePage { accounts, total, page, pageSize }`. Each `PlatformPerson` carries
+  `hasPassword`, `emailVerified`, `locked`, `lockedUntil` and `municipalities` (the towns where the
+  person has an active record, read through `identity_memberships`, no migration). The actions
+  (`compliance/accounts.go`), each after a confirmation, each with a platform audit row
+  (`detail`: `identityId`, `email`, `self`; never a password):
+  - `POST …/{id}/password-email` (`platform.account.password_email`): the normal set-password
+    email of the auth service (`RequestSetPassword`, the root brand). 409 when the account has no
+    email or is blocked.
+  - `PUT …/{id}/password { password, confirmPassword }` (`platform.account.password_set`): 400 on
+    `confirmPassword` when the entries differ, 400 on `password` under 10 characters, 409 when the
+    account is blocked. It clears the lock, does not verify the email, ends every other session of
+    the person, and emails the person "Your PierKeeper password changed" (never the password; it tells the person to reset the password if they did not expect the change). A
+    super user may set their own password here; the session of the request stays open.
+  - `POST …/{id}/unlock` (`platform.account.unlock`): clears the lock after five failed sign-ins.
+    409 when the account is not locked.
+  - `POST …/{id}/sign-out` (`platform.account.sign_out`): ends every session of the person
+    (`auth.InvalidateOtherSessions`); on the super user's own account it keeps this session.
+  - The actions work on every account, other super users included. The reset of a second factor
+    comes with multi-factor authentication (#11).
 - **Compliance (`/admin/compliance/*`, #266).** The company's security program (201 CMR
   17.00), its own section in the left bar (`COMPLIANCE_GROUP`, marker `section:compliance`).
   Spec: `docs/superpowers/specs/2026-11-02-compliance-console-design.md`. Migration 0101
