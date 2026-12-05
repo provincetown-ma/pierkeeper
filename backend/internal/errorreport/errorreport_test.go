@@ -181,3 +181,33 @@ func TestTrackTellsWhetherAnIssueWasMade(t *testing.T) {
 		t.Fatal("an Error record did not mark the request")
 	}
 }
+
+func TestStart(t *testing.T) {
+	prev := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(prev); sentry.CurrentHub().BindClient(nil) })
+
+	if Start(context.Background(), "", "staging", "abc") {
+		t.Fatal("Start without a DSN turned Sentry on")
+	}
+	if Start(context.Background(), "not a dsn", "staging", "abc") {
+		t.Fatal("Start with a bad DSN turned Sentry on")
+	}
+	if !Start(context.Background(), "https://public@example.invalid/1", "harbor-master-pr-3", "abc") {
+		t.Fatal("Start with a DSN left Sentry off")
+	}
+	opts := sentry.CurrentHub().Client().Options()
+	if opts.Environment != "preview" || opts.Release != "abc" || opts.TracesSampleRate != 1.0 {
+		t.Fatalf("options: environment %q release %q rate %v", opts.Environment, opts.Release, opts.TracesSampleRate)
+	}
+	if _, ok := slog.Default().Handler().(*slog.MultiHandler); !ok {
+		t.Fatalf("default handler = %T, want the multi handler", slog.Default().Handler())
+	}
+	sentry.CurrentHub().Scope().RemoveTag("railway_environment")
+}
+
+func TestWithGroupEmptyNameIsTheSameHandler(t *testing.T) {
+	h := &issueHandler{}
+	if got := h.WithGroup(""); got != slog.Handler(h) {
+		t.Fatalf("WithGroup(\"\") = %p, want the same handler %p", got, h)
+	}
+}

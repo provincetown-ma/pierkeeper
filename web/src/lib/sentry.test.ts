@@ -88,6 +88,11 @@ describe("sentryOptions", () => {
 });
 
 describe("installSentry", () => {
+  it("reads the build's variables when no env is given (none in the tests: off)", () => {
+    expect(installSentry()).toBe(false);
+    expect(Sentry.init).not.toHaveBeenCalled();
+  });
+
   it("does not start Sentry without a DSN", () => {
     expect(installSentry({})).toBe(false);
     expect(Sentry.init).not.toHaveBeenCalled();

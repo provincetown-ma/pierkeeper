@@ -132,7 +132,7 @@ parallel mechanism.**
    - **Off without a DSN:** without `SENTRY_DSN` (server) or `SENTRY_FRONTEND_DSN` (the web
      build) nothing goes to Sentry. Local development and the tests have no DSN.
    - **Source maps and releases** (`web/vite.config.ts`): a Railway build with
-     `SENTRY_AUTH_TOKEN` (a sealed variable: an organization token of `menantic-aviation`)
+     `SENTRY_AUTH_TOKEN` (a secret: an organization token of `menantic-aviation`)
      makes hidden source maps, uploads them to `pierkeeper-frontend`, and deletes them from
      the output, so no source map is public. It creates the release (the commit) and marks a
      deploy for the environment. Without the token the build is the same and uploads nothing.

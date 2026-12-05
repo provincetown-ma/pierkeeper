@@ -31,7 +31,7 @@ ARG SENTRY_FRONTEND_DSN=""
 ARG RAILWAY_ENVIRONMENT_NAME=""
 ENV VITE_SENTRY_DSN=$SENTRY_FRONTEND_DSN
 ENV VITE_SENTRY_ENVIRONMENT=$RAILWAY_ENVIRONMENT_NAME
-# Source map upload and the release (web/vite.config.ts). SENTRY_AUTH_TOKEN is a sealed Railway
+# Source map upload and the release (web/vite.config.ts). SENTRY_AUTH_TOKEN is a secret Railway
 # variable: an organization token of menantic-aviation. It is only in this build stage; the
 # runtime image does not contain this stage. Empty: no upload, and the build is the same.
 ARG SENTRY_AUTH_TOKEN=""

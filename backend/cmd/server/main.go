@@ -45,23 +45,8 @@ import (
 func main() {
 	cfg := config.Load()
 	// Sentry first, so that each error after this point reaches it (internal/errorreport).
-	sentryEnv, sentryTags := errorreport.Environment(cfg.AlertEnvironment)
-	sentryOn, err := errorreport.Init(errorreport.Options{
-		DSN:         cfg.SentryDSN,
-		Environment: sentryEnv,
-		Tags:        sentryTags,
-		Release:     cfg.Release,
-		Production:  sentryEnv == "production",
-	})
-	if err != nil {
-		log.Printf("%v (Sentry is off)", err)
-	}
-	errorreport.Install(context.Background(), sentryOn)
-	if sentryOn {
+	if errorreport.Start(context.Background(), cfg.SentryDSN, cfg.AlertEnvironment, cfg.Release) {
 		defer errorreport.Flush(2 * time.Second)
-		slog.Info("sentry: on", "environment", sentryEnv, "release", cfg.Release)
-	} else {
-		log.Println("sentry: SENTRY_DSN unset — errors are logged only")
 	}
 	// A PR review environment inherits staging's variables. It is reached on its own generated
 	// host, so that host is its platform host: every link and redirect names it. Its banner

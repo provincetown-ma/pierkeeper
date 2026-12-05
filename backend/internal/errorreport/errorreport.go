@@ -90,6 +90,30 @@ func Init(o Options) (bool, error) {
 	return true, nil
 }
 
+// Start is what cmd/server runs first: it starts Sentry for the Railway environment and
+// installs the default logger. It returns true when Sentry is on. A bad DSN is logged and
+// leaves Sentry off; it never stops the server. Call Flush before the process stops.
+func Start(ctx context.Context, dsn, railwayEnv, release string) bool {
+	env, tags := Environment(railwayEnv)
+	on, err := Init(Options{
+		DSN:         dsn,
+		Environment: env,
+		Tags:        tags,
+		Release:     release,
+		Production:  env == "production",
+	})
+	Install(ctx, on)
+	switch {
+	case err != nil:
+		slog.Warn("sentry: off", "err", err)
+	case on:
+		slog.Info("sentry: on", "environment", env, "release", release)
+	default:
+		slog.Info("sentry: SENTRY_DSN unset — errors are logged only")
+	}
+	return on
+}
+
 // Flush waits at most timeout for the events in the queue to go out.
 func Flush(timeout time.Duration) { sentry.Flush(timeout) }
 
@@ -197,10 +221,7 @@ func (h *issueHandler) Handle(ctx context.Context, r slog.Record) error {
 	}
 	event.Message = r.Message
 	if len(extra) > 0 {
-		if event.Contexts == nil {
-			event.Contexts = map[string]sentry.Context{}
-		}
-		event.Contexts["log"] = extra
+		event.Contexts["log"] = extra // EventFromException always makes the map
 	}
 	event.Tags = map[string]string{"logger": "slog"}
 	// The chi request id joins the issue to the server log line (X-Request-Id).
