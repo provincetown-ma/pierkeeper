@@ -54,11 +54,14 @@ func TestComplianceE2E(t *testing.T) {
 	}
 
 	// Search, then promote the municipal admin; they get an email (AC 2).
-	var found []struct {
-		Id, Email string
-		SuperUser bool
+	var page struct {
+		Accounts []struct {
+			Id, Email string
+			SuperUser bool
+		}
 	}
-	decode(t, ops.get("/api/v1/admin/platform/people?q=boss"), &found)
+	decode(t, ops.get("/api/v1/admin/platform/people?q=boss"), &page)
+	found := page.Accounts
 	if len(found) != 1 || found[0].Email != "boss@ptown.test" || found[0].SuperUser {
 		t.Fatalf("search: %+v", found)
 	}

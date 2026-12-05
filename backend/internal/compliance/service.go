@@ -54,6 +54,9 @@ type Service struct {
 	mailer  auth.Mailer
 	baseURL string // the console, for example https://pierkeeper.com
 	now     func() time.Time
+
+	sendLink    func(ctx context.Context, base, email string) error        // the set-password email (#315)
+	endSessions func(ctx context.Context, id uuid.UUID, keep string) error // ends the sessions of a person (#315)
 }
 
 func NewService(store *db.Store, blob storage.Store, mailer auth.Mailer, baseURL string) *Service {
@@ -142,20 +145,6 @@ func PersonName(displayName *string, email, phone string) string {
 		return email
 	}
 	return phone
-}
-
-// SearchPeople finds accounts by email or name. An empty query lists the super users.
-func (s *Service) SearchPeople(ctx context.Context, query string) ([]gen.SearchPlatformPeopleRow, error) {
-	query = strings.TrimSpace(query)
-	if len([]rune(query)) > 100 {
-		return nil, bad("q", "Use at most 100 characters.")
-	}
-	pattern := ""
-	if query != "" {
-		r := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
-		pattern = "%" + r.Replace(query) + "%"
-	}
-	return s.store.Queries().SearchPlatformPeople(ctx, pattern)
 }
 
 // SetSuperUser gives or removes the super user role. Rules: not your own role; not the last
