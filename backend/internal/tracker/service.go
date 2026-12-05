@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
@@ -104,7 +105,9 @@ type Item struct {
 
 // Service is the tracker.
 type Service struct {
-	store *db.Store
+	store   *db.Store
+	mailer  auth.Mailer // nil: no tracker emails (a test server)
+	baseURL string      // the platform root, for the links in the emails
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
@@ -201,10 +204,17 @@ func (s *Service) Create(ctx context.Context, a Actor, f Fields) (Item, error) {
 		}); err != nil {
 			return err
 		}
+		if err := event(ctx, q, a, row.ID, "created", nil); err != nil {
+			return err
+		}
 		out, err = s.read(ctx, q, row.Number)
 		return err
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	s.emailNewItem(ctx, a, out)
+	return out, nil
 }
 
 // Update saves the detail page. A save that changes nothing writes nothing.
@@ -254,6 +264,13 @@ func (s *Service) Update(ctx context.Context, a Actor, number int32, u Update) (
 			if err := audit(ctx, q, a, "tracker.item.update", map[string]any{
 				"item": cur.ID, "number": cur.Number, "changes": changes,
 			}); err != nil {
+				return err
+			}
+			hist, err := history(ctx, q, cur, next)
+			if err != nil {
+				return err
+			}
+			if err := event(ctx, q, a, cur.ID, "changed", hist); err != nil {
 				return err
 			}
 		}
@@ -309,6 +326,9 @@ func (s *Service) AddLink(ctx context.Context, a Actor, number int32, raw string
 			}); err != nil {
 				return err
 			}
+			if err := event(ctx, q, a, cur.ID, "link_added", []Change{{Field: "link", To: clean}}); err != nil {
+				return err
+			}
 		}
 		out, err = s.read(ctx, q, number)
 		return err
@@ -338,6 +358,9 @@ func (s *Service) RemoveLink(ctx context.Context, a Actor, number int32, linkID 
 		if err := audit(ctx, q, a, "tracker.item.link.remove", map[string]any{
 			"item": cur.ID, "number": cur.Number, "link": link.ID, "kind": link.Kind, "url": link.Url,
 		}); err != nil {
+			return err
+		}
+		if err := event(ctx, q, a, cur.ID, "link_removed", []Change{{Field: "link", From: link.Url}}); err != nil {
 			return err
 		}
 		out, err = s.read(ctx, q, number)

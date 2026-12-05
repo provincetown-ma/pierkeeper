@@ -1110,6 +1110,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tracker/items/{number}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The comments and the history of a tracker item, oldest first (super-admin only) */
+        get: operations["getTrackerTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a comment to a tracker item; the other super users get an email (super-admin only) */
+        post: operations["addTrackerComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/comments/{commentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit your own comment on a tracker item (super-admin only) */
+        put: operations["updateTrackerComment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/email-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether you get the tracker emails (new items and new comments) (super-admin only) */
+        get: operations["getTrackerEmailSettings"];
+        /** Turn the tracker emails on or off for your own account (super-admin only) */
+        put: operations["updateTrackerEmailSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants": {
         parameters: {
             query?: never;
@@ -5577,6 +5646,44 @@ export interface components {
         TrackerLinkInput: {
             /** @description The address of a pull request or a commit on github.com. */
             url: string;
+        };
+        TrackerCommentInput: {
+            /** @description The text of the comment, at most 20000 characters. */
+            body: string;
+        };
+        TrackerChange: {
+            /** @description The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link. */
+            field: string;
+            /** @description The value before, in words. Empty when there was none. */
+            from: string;
+            /** @description The value after, in words. Empty when there is none. */
+            to: string;
+        };
+        /** @description One entry of the timeline of an item: a comment, or a change in its history. */
+        TrackerTimelineEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            type: "comment" | "created" | "changed" | "link_added" | "link_removed";
+            /** Format: date-time */
+            at: string;
+            /** @description Who wrote the comment or made the change (an email). */
+            actorName: string;
+            /** @description A comment: its text. */
+            body?: string;
+            /**
+             * Format: date-time
+             * @description A comment: the time of the last edit. Absent when never edited.
+             */
+            editedAt?: string;
+            /** @description A comment of the super user who asks: they can edit it. */
+            mine: boolean;
+            /** @description A change: each field with its value before and after. Empty for a comment or the filing. */
+            changes: components["schemas"]["TrackerChange"][];
+        };
+        TrackerEmailSettings: {
+            /** @description true: you get an email when another super user files an item or adds a comment. */
+            emailsEnabled: boolean;
         };
         ComplianceTrainingPerson: {
             /** Format: uuid */
@@ -10607,6 +10714,245 @@ export interface operations {
             };
             /** @description not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTrackerTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerTimelineEntry"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addTrackerComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerCommentInput"];
+            };
+        };
+        responses: {
+            /** @description the timeline with the comment */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerTimelineEntry"][];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTrackerComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+                commentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerCommentInput"];
+            };
+        };
+        responses: {
+            /** @description the timeline with the edited comment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerTimelineEntry"][];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not a super user, or the comment of a different person */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no item or no comment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTrackerEmailSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerEmailSettings"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTrackerEmailSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerEmailSettings"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerEmailSettings"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

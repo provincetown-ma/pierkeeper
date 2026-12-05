@@ -66,3 +66,50 @@ DELETE FROM tracker_item_links WHERE id = $1 AND item_id = $2 RETURNING *;
 
 -- name: TrackerTenantExists :one
 SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1);
+
+-- ---------- comments, history and emails (#303) ----------
+
+-- name: InsertTrackerComment :one
+INSERT INTO tracker_comments (item_id, author_identity_id, author_name, body)
+VALUES ($1, sqlc.narg('author_identity_id'), $2, $3)
+RETURNING *;
+
+-- name: LockTrackerComment :one
+SELECT * FROM tracker_comments WHERE id = $1 AND item_id = $2 FOR UPDATE;
+
+-- name: UpdateTrackerComment :one
+UPDATE tracker_comments SET body = $2, edited_at = now() WHERE id = $1 RETURNING *;
+
+-- name: ListTrackerComments :many
+SELECT * FROM tracker_comments WHERE item_id = $1 ORDER BY created_at, id;
+
+-- name: InsertTrackerItemEvent :exec
+INSERT INTO tracker_item_events (item_id, actor_identity_id, actor_name, kind, changes)
+VALUES ($1, sqlc.narg('actor_identity_id'), $2, $3, $4);
+
+-- name: ListTrackerItemEvents :many
+SELECT * FROM tracker_item_events WHERE item_id = $1 ORDER BY created_at, id;
+
+-- name: GetTrackerItemNumberByID :one
+SELECT number FROM tracker_items WHERE id = $1;
+
+-- name: GetTrackerTenantName :one
+SELECT name FROM tenants WHERE id = $1;
+
+-- name: TrackerEmailsEnabled :one
+-- The tracker emails are on unless the super user turned them off.
+SELECT NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs WHERE identity_id = $1);
+
+-- name: TrackerEmailsOff :exec
+INSERT INTO tracker_email_opt_outs (identity_id) VALUES ($1) ON CONFLICT (identity_id) DO NOTHING;
+
+-- name: TrackerEmailsOn :exec
+DELETE FROM tracker_email_opt_outs WHERE identity_id = $1;
+
+-- name: ListTrackerEmailRecipients :many
+-- The active super users with an email who did not turn the emails off, except the actor.
+SELECT i.id, COALESCE(i.email, '')::text AS email FROM identities i
+WHERE i.is_platform_admin AND i.status = 'active' AND COALESCE(i.email, '') <> ''
+  AND i.id <> sqlc.arg('actor_id')::uuid
+  AND NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs o WHERE o.identity_id = i.id)
+ORDER BY i.email;
