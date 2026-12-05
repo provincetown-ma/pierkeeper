@@ -98,17 +98,26 @@ parallel mechanism.**
      Never discard an error that the code cannot handle, and never report it only with
      `log.Printf`. An expected refusal (a 400, a 403, a 409) is not an error: do not log it at
      the Error level.
-   - The generated wrapper's handler error (a 500) logs at the Error level, so each 500 is a
-     Sentry issue. The `sentryhttp` middleware (in `router.go`, after `Recoverer`) makes a trace
+   - The generated wrapper's handler error (a 500) logs at the Error level, so each 500 from a
+     generated route is a Sentry issue. About 20 hand-mounted handlers (documents, depth and
+     sonar tiles, the webhooks, compliance) still log their 500 with `log.Printf`: Sentry
+     Logs only, no issue. Convert them to `slog.ErrorContext` when you change them. The `sentryhttp` middleware (in `router.go`, after `Recoverer`) makes a trace
      for each request and an issue for each panic. It repanics, so `Recoverer` still answers 500.
    - **Browser** — `web/src/lib/sentry.ts`, started by `web/src/instrument.ts`, which
      `main.tsx` imports first. It records each unhandled error, each error that React catches
      (the React 19 root hooks in `createRoot`), a trace of each page load and API call, and a
      Session Replay only of a session that has an error. Replay masks all text and inputs.
      The browser error reporter (item 7) stays: the browser-error alert counts its reports.
-   - **No personal data:** the server sets `SendDefaultPII: false`. The browser turns off the
-     collection of user details, cookies, headers, bodies and URL query strings (the
-     set-password and verify-email links carry a token in the query).
+   - **No personal data:** the server sets `SendDefaultPII: false`, and `BeforeSend` and
+     `BeforeSendLog` (`errorreport/scrub.go`) replace each email address and each secret in a
+     `key=value` pair (`token=`, `password=` …) in every message, error and attribute. The
+     value of a sensitive attribute key (`to`, `email`, `phone`, `name` …) never leaves. The
+     browser turns off the collection of user details, cookies, headers, bodies and URL query
+     strings. Session Replay does not use that setting, so `lib/sentry.ts` removes the
+     secrets from each recording event and each replay event itself (the set-password and
+     verify-email links carry a token in the query).
+   - **A fatal error:** use `errorreport.Fatal`, never `log.Fatal`. `log.Fatal` stops the
+     process before Sentry sends anything.
    - **Sampling:** production sends 10 percent of the traces. Every other environment sends
      all of them.
    - **Off without a DSN:** without `SENTRY_DSN` (server) or `SENTRY_FRONTEND_DSN` (the web

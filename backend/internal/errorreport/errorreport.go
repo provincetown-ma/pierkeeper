@@ -59,7 +59,10 @@ func Init(o Options) (bool, error) {
 		// The server handles residents' personal data. Sentry gets no IP addresses,
 		// cookies or request bodies.
 		SendDefaultPII: false,
-		Transport:      o.Transport,
+		// Email addresses, tokens and other personal data are removed (scrub.go).
+		BeforeSend:    scrubEvent,
+		BeforeSendLog: scrubLog,
+		Transport:     o.Transport,
 	})
 	if err != nil {
 		return false, fmt.Errorf("errorreport: sentry init: %w", err)
@@ -115,6 +118,9 @@ func (h *issueHandler) key(k string) string {
 }
 
 func (h *issueHandler) WithGroup(name string) slog.Handler {
+	if name == "" { // the slog contract: an empty group name changes nothing
+		return h
+	}
 	c := *h
 	c.groups = append(append([]string{}, h.groups...), name)
 	return &c
@@ -133,6 +139,10 @@ func (h *issueHandler) Handle(ctx context.Context, r slog.Record) error {
 	var err error
 	extra := map[string]any{}
 	add := func(key string, a slog.Attr) {
+		a.Value = a.Value.Resolve()
+		if a.Equal(slog.Attr{}) {
+			return
+		}
 		if e, ok := a.Value.Any().(error); ok && err == nil {
 			err = e
 			return
@@ -152,7 +162,7 @@ func (h *issueHandler) Handle(ctx context.Context, r slog.Record) error {
 		err = fmt.Errorf("%s: %w", r.Message, err)
 	}
 	event := client.EventFromException(err, sentry.LevelError)
-	if r.Level > slog.LevelError {
+	if r.Level >= sentryslog.LevelFatal {
 		event.Level = sentry.LevelFatal
 	}
 	event.Message = r.Message

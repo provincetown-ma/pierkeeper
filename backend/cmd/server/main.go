@@ -76,27 +76,27 @@ func main() {
 		cfg.EnvironmentBanner = previewdb.Banner(env)
 	}
 	if err := cfg.TestLogin.Validate(); err != nil {
-		log.Fatal(err)
+		errorreport.Fatal("server: test login settings", "err", err)
 	}
 	if cfg.AppDatabaseURL == "" {
-		log.Fatal("APP_DATABASE_URL is required")
+		errorreport.Fatal("server: APP_DATABASE_URL is required")
 	}
 	mailer, err := auth.NewMailer(cfg)
 	if err != nil {
-		log.Fatal(err)
+		errorreport.Fatal("server: mailer", "err", err)
 	}
 	ctx := context.Background()
 
 	pool, err := pgxpool.New(ctx, cfg.AppDatabaseURL)
 	if err != nil {
-		log.Fatalf("db pool: %v", err)
+		errorreport.Fatal("server: db pool", "err", err)
 	}
 	defer pool.Close()
 
 	// scs needs a database/sql handle; the "pgx" driver is registered by internal/db.
 	sqlDB, err := sql.Open("pgx", cfg.AppDatabaseURL)
 	if err != nil {
-		log.Fatalf("sql open: %v", err)
+		errorreport.Fatal("server: sql open", "err", err)
 	}
 	defer sqlDB.Close()
 
@@ -144,7 +144,7 @@ func main() {
 	}
 	blob, err := storage.New(cfg)
 	if err != nil {
-		log.Fatalf("storage: %v", err)
+		errorreport.Fatal("server: storage", "err", err)
 	}
 	if cfg.S3Bucket != "" {
 		log.Printf("ingest staging: S3 bucket %q via %s", cfg.S3Bucket, cfg.S3Endpoint)
@@ -338,5 +338,5 @@ func main() {
 	go worker.Run(context.Background())
 
 	log.Printf("harbor-master listening on :%s", cfg.Port)
-	log.Fatal(srv.ListenAndServe())
+	errorreport.Fatal("server: stopped", "err", srv.ListenAndServe())
 }

@@ -357,7 +357,8 @@
     `slog.ErrorContext(ctx, "<area>: <what failed>", "err", err)`. The default logger
     (`internal/errorreport`) writes the line and makes a Sentry issue from it. Never discard
     such an error, and never report it only with `log.Printf` (that reaches Sentry Logs, but
-    makes no issue). An expected refusal (a 400, a 403, a 409) is not an error. The browser
+    makes no issue). Stop the process with `errorreport.Fatal`, never `log.Fatal`. An expected
+    refusal (a 400, a 403, a 409) is not an error. The browser
     reports through `web/src/lib/sentry.ts`. A test that needs to see the issue uses
     `sentry.MockTransport` (`internal/errorreport/errorreport_test.go`). Details:
     `docs/architecture/observability.md`, item 9 (added December 5, 2026).

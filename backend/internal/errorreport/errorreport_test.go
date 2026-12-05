@@ -82,7 +82,7 @@ func TestErrorRecordBecomesAnIssue(t *testing.T) {
 	if e.Tags["request_id"] != "req-42" {
 		t.Errorf("request_id tag = %q, want req-42", e.Tags["request_id"])
 	}
-	if log := e.Contexts["log"]; log["tenant"] != "provincetown" || log["mail.to"] != "dock" {
+	if log := e.Contexts["log"]; log["tenant"] != "provincetown" || log["mail.to"] != redacted {
 		t.Errorf("log context = %v", log)
 	}
 	if e.Environment != "test" || e.Release != "abc123" {
