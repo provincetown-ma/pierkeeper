@@ -277,8 +277,7 @@ func TestReplaceProgramPersonInOneStep(t *testing.T) {
 		refused(t, err, 409, c.want)
 	}
 	if r, _ := f.svc.ListAccounts(ctx, "pete", "", 1); len(r.Accounts) != 1 || !r.Accounts[0].IsPlatformAdmin || r.Accounts[0].Status != "active" || backup() != f.pete {
-		p := r.Accounts
-		t.Fatalf("a refused change changed something: %+v", p)
+		t.Fatalf("a refused change changed something: %+v", r.Accounts)
 	}
 
 	// Clerk is the new backup, and Pete loses the role, in one step. The audit log has both.

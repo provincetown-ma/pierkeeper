@@ -21,6 +21,8 @@ type Filter = "" | "super_users" | "blocked" | "locked" | "no_password" | "unver
 type Kind = "revoke" | "deactivate" | "email" | "password" | "unlock" | "signout";
 type Pending = { id: string; kind: Kind };
 
+const roleLabel = { responsible: "responsible person", backup: "backup" } as const;
+
 const FILTERS: { value: Filter; label: string }[] = [
   { value: "", label: "All" },
   { value: "super_users", label: "Super users" },
@@ -29,8 +31,6 @@ const FILTERS: { value: Filter; label: string }[] = [
   { value: "no_password", label: "No password" },
   { value: "unverified", label: "Email not verified" },
 ];
-
-const roleLabel = { responsible: "responsible person", backup: "backup" } as const;
 
 function isFilter(v: string | null): v is Filter {
   return FILTERS.some((f) => f.value === v);
@@ -41,8 +41,8 @@ function isFilter(v: string | null): v is Filter {
 // sign in: a password email, a password typed two times, unlock, sign out everywhere. The server
 // enforces the rules and says why; the page shows that message. The search, the filter and the
 // page live in the address. When the person is the program's responsible person or backup, the
-// confirm step asks for the new person, and the server names them and makes the change in one
-// step (#302). The user never has to leave the page.
+// confirm step to remove the role or block the account asks for the new person, and the server
+// names them and makes the change in one step. The user never has to leave the page.
 export default function PlatformPeople() {
   usePageTitle("Accounts");
   const flash = useFlash();
@@ -55,19 +55,12 @@ export default function PlatformPeople() {
   const page = Math.max(1, Number(params.get("page")) || 1);
   const [query, setQuery] = useState(q);
   const [result, setResult] = useState<PeoplePage | null>(null);
-  const rows = result?.accounts;
   const [busy, setBusy] = useState<string | null>(null);
-  const [pending, setPendingState] = useState<Pending | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null); // the row whose actions are open
   const [supers, setSupers] = useState<Person[]>([]); // the current super users: the people who can take a program role
   const [replacementId, setReplacementId] = useState("");
   const [replacementError, setReplacementError] = useState<string | undefined>();
-
-  // setPending opens or closes a confirm step and clears the choice of a new program person.
-  function setPending(next: Pending | null) {
-    setPendingState(next);
-    setReplacementId("");
-    setReplacementError(undefined);
-  }
 
   const load = useCallback(async () => {
     const query: { q?: string; filter?: Exclude<Filter, "">; page?: number } = {};
@@ -82,6 +75,21 @@ export default function PlatformPeople() {
     setSupers(current.data?.accounts ?? []);
   }, [q, filter, page]);
 
+  function confirm(next: Pending | null) {
+    setMenuFor(null);
+    setPending(next);
+    setReplacementId("");
+    setReplacementError(undefined);
+  }
+
+  // A refusal on replacementId shows under the choice of the new person, not as a flash.
+  const onReplacementError = (_status: number, body?: unknown) => {
+    if (serverField(body) !== "replacementId") return false;
+    setReplacementError(serverMessage(body));
+    return true;
+  };
+  const replacement = () => (replacementId ? { replacementId } : {});
+
   useEffect(() => {
     void load();
   }, [load]);
@@ -94,7 +102,7 @@ export default function PlatformPeople() {
     if (nq) p.set("q", nq);
     if (nf) p.set("filter", nf);
     if (np > 1) p.set("page", String(np));
-    setPending(null);
+    confirm(null);
     setParams(p);
   }
 
@@ -103,36 +111,32 @@ export default function PlatformPeople() {
     go({ q: query.trim() });
   }
 
-  // A refusal on replacementId shows under the choice of the new person, not as a flash.
-  const onError = (_status: number, body?: unknown) => {
-    if (serverField(body) !== "replacementId") return false;
-    setReplacementError(serverMessage(body));
-    return true;
-  };
-  const replacement = () => (replacementId ? { replacementId } : {});
-
-  // The success message names the new person when the change replaced someone in the program.
-  function named() {
-    const who = supers.find((s) => s.id === replacementId);
-    const role = rows?.find((r) => r.id === pending?.id)?.programRole;
-    return who && role ? ` ${who.name} is now the program's ${roleLabel[role]}.` : "";
-  }
-
   // run sends one action and reloads the list when it succeeds.
   async function run<T>(p: Person, call: () => Promise<{ data?: T; error?: unknown; response: Response }>, success: string) {
     setBusy(p.id);
-    const res = await apiCall(call, { flash, success, onSuccess: () => void load(), onError });
+    const res = await apiCall(call, {
+      flash,
+      success,
+      onSuccess: () => void load(),
+      onError: (status, body) => onReplacementError(status, body),
+    });
     setBusy(null);
-    if (res.response.ok) setPending(null);
+    if (res.response.ok) confirm(null);
+  }
+
+  // The success message names the new person when the change replaced someone in the program.
+  function named(p: Person) {
+    const who = supers.find((s) => s.id === replacementId);
+    return who && p.programRole ? ` ${who.name} is now the program's ${roleLabel[p.programRole]}.` : "";
   }
 
   const path = (p: Person) => ({ params: { path: { id: p.id } } });
   const setRole = (p: Person, superUser: boolean) =>
     run(p, () => api.PUT("/admin/platform/people/{id}/super-user", { ...path(p), body: { superUser, ...replacement() } }),
-      superUser ? `${p.name} is now a super user. They get an email that says so.` : `${p.name} is no longer a super user.${named()}`);
+      superUser ? `${p.name} is now a super user. They get an email that says so.` : `${p.name} is no longer a super user.${named(p)}`);
   const setStatus = (p: Person, status: "active" | "deactivated") =>
     run(p, () => api.PUT("/admin/platform/people/{id}/status", { ...path(p), body: { status, ...replacement() } }),
-      status === "deactivated" ? `${p.name} is blocked from PierKeeper. They cannot sign in anywhere.${named()}` : `${p.name}'s account is active again.`);
+      status === "deactivated" ? `${p.name} is blocked from PierKeeper. They cannot sign in anywhere.${named(p)}` : `${p.name}'s account is active again.`);
   const sendEmail = (p: Person) =>
     run(p, () => api.POST("/admin/platform/people/{id}/password-email", path(p)),
       p.hasPassword ? `PierKeeper sent a password reset email to ${p.email}.` : `PierKeeper sent a set-password email to ${p.email}.`);
@@ -142,6 +146,7 @@ export default function PlatformPeople() {
     run(p, () => api.POST("/admin/platform/people/{id}/sign-out", path(p)),
       self ? "Your other sessions ended. This session stays open." : `${p.name} is signed out everywhere.`);
 
+  const rows = result?.accounts;
   const pages = result ? Math.max(1, Math.ceil(result.total / result.pageSize)) : 1;
   const heading = q ? `Accounts that match "${q}"` : "Every account";
 
@@ -177,7 +182,7 @@ export default function PlatformPeople() {
         {rows?.map((p) => {
           const self = !!me?.email && me.email.toLowerCase() === p.email.toLowerCase(); // me.id is a membership id at a municipality
           const confirming = pending?.id === p.id ? pending.kind : null;
-          const ask = (kind: Kind) => setPending({ id: p.id, kind });
+          const ask = (kind: Kind) => confirm({ id: p.id, kind });
           const active = p.status === "active";
           const role = p.programRole;
           // Who can take the role: another active super user who holds no program role.
@@ -185,7 +190,7 @@ export default function PlatformPeople() {
           const needsReplacement = (confirming === "revoke" || confirming === "deactivate") && role !== undefined;
           return (
             <li key={p.id} className="px-4 py-3">
-              <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="font-medium text-slate-800">
                     {p.name}
@@ -198,56 +203,99 @@ export default function PlatformPeople() {
                   <div className="mt-1 flex flex-wrap gap-2 text-xs">
                     {p.superUser && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-violet-800">Super user</span>}
                     {!active && <span className="rounded-full bg-slate-200 px-2 py-0.5 text-slate-700">Blocked</span>}
+                    {role && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">Program {roleLabel[role]}</span>}
                     {p.locked && <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">Locked</span>}
                     {!p.hasPassword && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">No password yet</span>}
                     {p.email && !p.emailVerified && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-slate-600">Email not verified</span>}
-                    {role && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-sky-800">Program {roleLabel[role]}</span>}
                   </div>
                 </div>
                 {!confirming && (
-                  <div className="flex flex-wrap gap-2 md:max-w-md md:justify-end">
-                    {p.superUser ? (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id || self} onClick={() => ask("revoke")}>
-                        Remove super user role
-                      </Button>
-                    ) : (
-                      active && <Button size="sm" disabled={busy === p.id} onClick={() => void setRole(p, true)}>Make super user</Button>
-                    )}
-                    {active ? (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id || self} onClick={() => ask("deactivate")}>
-                        Block from PierKeeper
-                      </Button>
-                    ) : (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => void setStatus(p, "active")}>Unblock</Button>
-                    )}
-                    {active && p.email && (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => ask("email")}>
-                        Send password email
-                      </Button>
-                    )}
-                    {active && (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => ask("password")}>
-                        {self ? "Set my password" : "Set password"}
-                      </Button>
-                    )}
-                    {p.locked && (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => ask("unlock")}>Unlock</Button>
-                    )}
-                    <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => ask("signout")}>
-                      Sign out everywhere
-                    </Button>
-                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-expanded={menuFor === p.id}
+                    aria-controls={`manage-${p.id}`}
+                    aria-label={`Manage ${p.name}`}
+                    onClick={() => setMenuFor(menuFor === p.id ? null : p.id)}
+                  >
+                    {menuFor === p.id ? "Close" : "Manage"}
+                  </Button>
                 )}
               </div>
+              {menuFor === p.id && !confirming && (
+                <div id={`manage-${p.id}`} className="mt-3 grid gap-4 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                  <Choices
+                    title="Sign-in help"
+                    choices={[
+                      active && p.email && {
+                        label: "Send password email",
+                        description: p.hasPassword ? "Email a link to choose a new password." : "Email a link to set a first password.",
+                        onSelect: () => ask("email"),
+                      },
+                      active && {
+                        label: self ? "Set my password" : "Set password",
+                        description: self ? "Type a new password. Your other sessions end." : "Type a new password for the person. Their sessions end.",
+                        onSelect: () => ask("password"),
+                      },
+                      p.locked && {
+                        label: "Unlock",
+                        description: "End the lock after five failed sign-ins now.",
+                        onSelect: () => ask("unlock"),
+                      },
+                      {
+                        label: "Sign out everywhere",
+                        description: self ? "End your other sessions. This session stays open." : "End every session of the person.",
+                        onSelect: () => ask("signout"),
+                      },
+                    ]}
+                    busy={busy === p.id}
+                  />
+                  <Choices
+                    title="Access"
+                    choices={[
+                      p.superUser
+                        ? {
+                            label: "Remove super user role",
+                            description: self
+                              ? "Another super user must remove your role."
+                              : `The person keeps the account but loses the platform console.${role ? ` You choose the new program ${roleLabel[role]} in the next step.` : ""}`,
+                            disabled: self,
+                            onSelect: () => ask("revoke"),
+                          }
+                        : active && {
+                            label: "Make super user",
+                            description: "Give the person the platform console. They get an email that says so.",
+                            onSelect: () => { setMenuFor(null); void setRole(p, true); },
+                          },
+                      active
+                        ? {
+                            label: "Block from PierKeeper",
+                            description: self
+                              ? "Another super user must block your account."
+                              : `The person cannot sign in at any municipality.${role ? ` You choose the new program ${roleLabel[role]} in the next step.` : ""}`,
+                            disabled: self,
+                            danger: true,
+                            onSelect: () => ask("deactivate"),
+                          }
+                        : {
+                            label: "Unblock",
+                            description: "The person can sign in again.",
+                            onSelect: () => { setMenuFor(null); void setStatus(p, "active"); },
+                          },
+                    ]}
+                    busy={busy === p.id}
+                  />
+                </div>
+              )}
               {confirming === "password" ? (
-                <SetPasswordForm person={p} self={self} onDone={() => { setPending(null); void load(); }} onCancel={() => setPending(null)} />
+                <SetPasswordForm person={p} self={self} onDone={() => { confirm(null); void load(); }} onCancel={() => confirm(null)} />
               ) : (
                 confirming && (
                   <Confirm
                     question={question(confirming, p, self)}
                     action={actionLabel(confirming)}
                     busy={busy === p.id}
-                    disabled={needsReplacement && !replacementId}
+                    blocked={needsReplacement && !replacementId}
                     onConfirm={() =>
                       void ({
                         revoke: () => setRole(p, false),
@@ -257,7 +305,7 @@ export default function PlatformPeople() {
                         signout: () => signOut(p, self),
                       })[confirming]()
                     }
-                    onCancel={() => setPending(null)}
+                    onCancel={() => confirm(null)}
                   >
                     {needsReplacement && role && (
                       <div className="mb-3">
@@ -280,7 +328,7 @@ export default function PlatformPeople() {
                             </select>
                           </label>
                         ) : (
-                          <p>No other super user can take this role. Search for an account above and make that person a super user first.</p>
+                          <p>No other super user can take this role. Use the filter "Super users" or search above, and make another person a super user first.</p>
                         )}
                         <FieldError msg={replacementError} />
                       </div>
@@ -331,21 +379,55 @@ function actionLabel(kind: Exclude<Kind, "password">): string {
   return { revoke: "Remove the role", deactivate: "Block from PierKeeper", email: "Send the email", unlock: "Unlock", signout: "Sign out everywhere" }[kind];
 }
 
-function Confirm({ question, action, busy, disabled, onConfirm, onCancel, children }: {
+type Choice = { label: string; description: string; onSelect: () => void; disabled?: boolean; danger?: boolean };
+
+// Choices is one group of the actions of a row. Each action is a button with a line beside it
+// that says what it does. A false entry is an action that does not apply to the person.
+function Choices({ title, choices, busy }: { title: string; choices: (Choice | false | "" | undefined)[]; busy: boolean }) {
+  const shown = choices.filter((c): c is Choice => !!c);
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h3>
+      <ul className="space-y-2">
+        {shown.map((c) => {
+          const id = `choice-${title}-${c.label}`.replace(/\W+/g, "-");
+          return (
+            <li key={c.label}>
+              <button
+                type="button"
+                disabled={busy || c.disabled}
+                aria-describedby={id}
+                onClick={c.onSelect}
+                className={`text-sm font-medium underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:no-underline ${c.danger ? "text-red-700" : "text-slate-800"}`}
+              >
+                {c.label}
+              </button>
+              <p id={id} className="text-xs text-slate-500">{c.description}</p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// Confirm asks one question. children hold what the user must choose first (the new person in a
+// program role); blocked keeps the action off until they choose.
+function Confirm({ question, action, busy, blocked = false, onConfirm, onCancel, children }: {
   question: string;
   action: string;
   busy: boolean;
-  disabled?: boolean;
-  children?: ReactNode;
+  blocked?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  children?: ReactNode;
 }) {
   return (
     <div role="group" aria-label="Confirm" className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
       <p className="mb-2">{question}</p>
       {children}
       <div className="flex gap-2">
-        <Button size="sm" disabled={busy || disabled} onClick={onConfirm}>{action}</Button>
+        <Button size="sm" disabled={busy || blocked} onClick={onConfirm}>{action}</Button>
         <Button variant="secondary" size="sm" onClick={onCancel}>Cancel</Button>
       </div>
     </div>
