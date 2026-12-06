@@ -61,11 +61,14 @@ describe("super users", () => {
     expect(await screen.findByText("Every account")).toBeInTheDocument();
     // You cannot remove your own role: the button is disabled.
     const me = (await screen.findByText("Olive Ops")).closest("li")!;
+    await user.click(within(me).getByRole("button", { name: /^Manage/ }));
     expect(within(me).getByRole("button", { name: "Remove super user role" })).toBeDisabled();
+    expect(within(me).getByText("Another super user must remove your role.")).toBeInTheDocument();
 
     await user.type(screen.getByRole("searchbox", { name: "Email, name or phone" }), "pete");
     await user.click(screen.getByRole("button", { name: "Search" }));
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Make super user" }));
     expect(await screen.findByText("Pete Whinn is now a super user. They get an email that says so.")).toBeInTheDocument();
     expect(await within(row).findByText("Super user")).toBeInTheDocument();
@@ -93,6 +96,7 @@ describe("super users", () => {
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
     expect(within(row).getByText(/Remove Pete Whinn's super user role\?/)).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Remove the role" }));
@@ -102,15 +106,17 @@ describe("super users", () => {
 
 describe("super users who hold a program role", () => {
   const SAM = "33333333-3333-3333-3333-333333333333";
-  const olive = { id: OPS, email: "ops@harbor.app", name: "Olive Ops", status: "active", superUser: true, programRole: "responsible", createdAt: "2026-01-01T00:00:00Z" };
-  const pete = { id: PETE, email: "pete@x.test", name: "Pete Whinn", status: "active", superUser: true, programRole: "backup", createdAt: "2026-01-01T00:00:00Z" };
-  const sam = { id: SAM, email: "sam@x.test", name: "Sam Super", status: "active", superUser: true, createdAt: "2026-01-01T00:00:00Z" };
+  const extra = { hasPassword: true, emailVerified: true, locked: false, municipalities: [] };
+  const page = (accounts: unknown[]) => HttpResponse.json({ accounts, total: accounts.length, page: 1, pageSize: 50 });
+  const olive = { id: OPS, email: "ops@harbor.app", name: "Olive Ops", status: "active", superUser: true, programRole: "responsible", createdAt: "2026-01-01T00:00:00Z", ...extra };
+  const pete = { id: PETE, email: "pete@x.test", name: "Pete Whinn", status: "active", superUser: true, programRole: "backup", createdAt: "2026-01-01T00:00:00Z", ...extra };
+  const sam = { id: SAM, email: "sam@x.test", name: "Sam Super", status: "active", superUser: true, createdAt: "2026-01-01T00:00:00Z", ...extra };
 
   it("asks for the new backup in the same step, and sends it with the change", async () => {
     let sent: unknown;
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
-      http.get(`${API}/admin/platform/people`, () => HttpResponse.json(pageOf(sent ? [olive, { ...sam, programRole: "backup" }] : [olive, pete, sam]))),
+      http.get(`${API}/admin/platform/people`, () => (sent ? page([olive, { ...sam, programRole: "backup" }]) : page([olive, pete, sam]))),
       http.put(`${API}/admin/platform/people/${PETE}/super-user`, async ({ request }) => {
         sent = await request.json();
         return HttpResponse.json({ ...pete, superUser: false, programRole: undefined });
@@ -119,6 +125,7 @@ describe("super users who hold a program role", () => {
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
     expect(within(row).getByText("Program backup")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
     expect(within(row).getByText(/Pete Whinn is the program's backup\. Choose the new backup\./)).toBeInTheDocument();
     const confirmButton = within(row).getByRole("button", { name: "Remove the role" });
@@ -132,18 +139,41 @@ describe("super users who hold a program role", () => {
     expect(sent).toEqual({ superUser: false, replacementId: SAM });
   });
 
+  it("groups the actions of a row under Manage, and says what comes next", async () => {
+    server.use(
+      http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
+      http.get(`${API}/admin/platform/people`, () => page([olive, pete, sam])),
+    );
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    expect(within(row).queryByRole("button", { name: "Remove super user role" })).not.toBeInTheDocument();
+    const manage = within(row).getByRole("button", { name: "Manage Pete Whinn" });
+    expect(manage).toHaveAttribute("aria-expanded", "false");
+    await user.click(manage);
+    expect(manage).toHaveAttribute("aria-expanded", "true");
+    expect(within(row).getByRole("region", { name: "Sign-in help" })).toBeInTheDocument();
+    const access = within(row).getByRole("region", { name: "Access" });
+    expect(within(access).getByRole("button", { name: "Remove super user role" })).toHaveAccessibleDescription(
+      "The person keeps the account but loses the platform console. You choose the new program backup in the next step.",
+    );
+    await user.click(manage);
+    expect(manage).toHaveAttribute("aria-expanded", "false");
+    expect(within(row).queryByRole("region", { name: "Access" })).not.toBeInTheDocument();
+  });
+
   it("shows the server's refusal of the new person under the choice", async () => {
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
-      http.get(`${API}/admin/platform/people`, () => HttpResponse.json(pageOf([olive, pete, sam]))),
+      http.get(`${API}/admin/platform/people`, () => page([olive, pete, sam])),
       http.put(`${API}/admin/platform/people/${PETE}/status`, () =>
         HttpResponse.json({ message: "Choose another active super user as the new backup.", field: "replacementId" }, { status: 409 })),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
     await user.selectOptions(within(row).getByRole("combobox", { name: "New backup" }), SAM);
-    await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
+    await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
     expect(await within(row).findByText("Choose another active super user as the new backup.")).toBeInTheDocument();
     expect(within(row).getByRole("combobox", { name: "New backup" })).toBeInTheDocument();
   });
@@ -151,12 +181,13 @@ describe("super users who hold a program role", () => {
   it("says what to do when no other super user can take the role", async () => {
     server.use(
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
-      http.get(`${API}/admin/platform/people`, () => HttpResponse.json(pageOf([olive, pete]))),
+      http.get(`${API}/admin/platform/people`, () => page([olive, pete])),
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
-    expect(within(row).getByText(/No other super user can take this role\. Search for an account above/)).toBeInTheDocument();
+    expect(within(row).getByText(/No other super user can take this role\. Use the filter "Super users" or search above/)).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Remove the role" })).toBeDisabled();
   });
 });
@@ -333,13 +364,16 @@ describe("compliance forms: the other paths", () => {
     );
     const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
     expect(within(row).getByText(/cannot sign in at any municipality/)).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Cancel" }));
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
     await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Block from PierKeeper" }));
     expect(await screen.findByText("Pete Whinn is blocked from PierKeeper. They cannot sign in anywhere.")).toBeInTheDocument();
     expect(await within(row).findByText("Blocked")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     expect(within(row).queryByRole("button", { name: "Make super user" })).not.toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Unblock" }));
     expect(await screen.findByText("Pete Whinn's account is active again.")).toBeInTheDocument();

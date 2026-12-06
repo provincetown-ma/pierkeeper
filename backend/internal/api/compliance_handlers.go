@@ -85,10 +85,6 @@ func personOut(p gen.GetPlatformPersonRow, towns []compliance.Municipality, now 
 		Status: PlatformPersonStatus(p.Status), SuperUser: p.IsPlatformAdmin, CreatedAt: p.CreatedAt.Time,
 		HasPassword: p.HasPassword, EmailVerified: p.Email != "" && p.EmailVerifiedAt.Valid, Locked: compliance.IsLocked(p, now),
 		Municipalities: make([]PlatformPersonMunicipality, 0, len(towns))}
-	if r, ok := roles[p.ID]; ok {
-		role := PlatformPersonProgramRole(r)
-		out.ProgramRole = &role
-	}
 	if out.Locked {
 		until := p.LoginLockedUntil.Time
 		out.LockedUntil = &until
@@ -96,16 +92,24 @@ func personOut(p gen.GetPlatformPersonRow, towns []compliance.Municipality, now 
 	for _, t := range towns {
 		out.Municipalities = append(out.Municipalities, PlatformPersonMunicipality{Slug: t.Slug, Name: t.Name})
 	}
+	if r, ok := roles[p.ID]; ok {
+		role := PlatformPersonProgramRole(r)
+		out.ProgramRole = &role
+	}
 	return out
 }
 
-// personWithTowns is personOut with the municipalities of the account read for it.
+// personWithTowns is personOut with the municipalities and the program role of the account read for it.
 func (s *Server) personWithTowns(ctx context.Context, p gen.GetPlatformPersonRow) (PlatformPerson, error) {
 	towns, err := s.compliance.Municipalities(ctx, []uuid.UUID{p.ID})
 	if err != nil {
 		return PlatformPerson{}, err
 	}
-	return personOut(p, towns[p.ID], s.compliance.Now(), nil), nil
+	roles, err := s.compliance.ProgramRoles(ctx)
+	if err != nil {
+		return PlatformPerson{}, err
+	}
+	return personOut(p, towns[p.ID], s.compliance.Now(), roles), nil
 }
 
 // ---------- accounts and super users ----------
@@ -130,15 +134,15 @@ func (s *Server) SearchPlatformPeople(ctx context.Context, req SearchPlatformPeo
 	} else if err != nil {
 		return nil, err
 	}
-	roles, err := s.compliance.ProgramRoles(ctx)
-	if err != nil {
-		return nil, err
-	}
 	ids := make([]uuid.UUID, 0, len(res.Accounts))
 	for _, p := range res.Accounts {
 		ids = append(ids, p.ID)
 	}
 	towns, err := s.compliance.Municipalities(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	roles, err := s.compliance.ProgramRoles(ctx)
 	if err != nil {
 		return nil, err
 	}

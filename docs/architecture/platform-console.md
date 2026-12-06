@@ -100,6 +100,9 @@ creation (`internal/platform`).
     409 when the account is not locked.
   - `POST …/{id}/sign-out` (`platform.account.sign_out`): ends every session of the person
     (`auth.InvalidateOtherSessions`); on the super user's own account it keeps this session.
+  - Each row shows one "Manage" button (December 5, 2026). It opens a panel under the row with
+    two groups: "Sign-in help" (password email, set password, unlock, sign out everywhere) and
+    "Access" (super user role, block). Each action has one line that says what it does.
   - The actions work on every account, other super users included. The reset of a second factor
     comes with multi-factor authentication (#11).
 - **Compliance (`/admin/compliance/*`, #266).** The company's security program (201 CMR
