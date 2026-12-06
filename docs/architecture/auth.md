@@ -351,8 +351,11 @@ no workload identity token to a running service, so **the server is its own OIDC
   3. Set the four IDs on the `web` service in that environment, then delete
      `ANTHROPIC_API_KEY` there and revoke the key in the Console.
 - **Review environments** inherit staging's IDs and `PLATFORM_HOST`, but their keys are in
-  their own database copy, not in staging's JWKS, so their exchanges fail and certificate
+  their own database copy, not in staging's JWKS, so Anthropic refuses their exchanges. So
+  `applyPreview` (`cmd/server`) clears the federation IDs in a preview, and certificate
   reading is off there. That is intended: a preview never holds a usable Claude credential.
+  Before December 5, 2026 a preview tried the exchange at each start, and Sentry got a false
+  error ("the Claude credential does not work") from each preview.
 - **Tests:** `workloadid/issuer_test.go` (signature against the published JWK, claims, unique
   `jti`, warm-up, rotation, expiry), `db/migrate_oidc_signing_keys_test.go` (0094 up/down, the
   key store, the app role's rights), `api/oidc_federation_test.go` (end to end: a fake

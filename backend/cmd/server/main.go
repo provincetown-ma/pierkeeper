@@ -48,20 +48,7 @@ func main() {
 	if errorreport.Start(context.Background(), cfg.SentryDSN, cfg.AlertEnvironment, cfg.Release) {
 		defer errorreport.Flush(2 * time.Second)
 	}
-	// A PR review environment inherits staging's variables. It is reached on its own generated
-	// host, so that host is its platform host: every link and redirect names it. Its banner
-	// names the preview, and it never deletes from the shared bucket.
-	if env := os.Getenv("RAILWAY_ENVIRONMENT_NAME"); previewdb.IsPreview(env) {
-		host := previewdb.PlatformHostFor(env, os.Getenv("RAILWAY_PUBLIC_DOMAIN"), cfg.PlatformHost)
-		if host == cfg.PlatformHost {
-			log.Printf("preview: RAILWAY_PUBLIC_DOMAIN %q is missing or not a host name; links keep %s", os.Getenv("RAILWAY_PUBLIC_DOMAIN"), cfg.PlatformHost)
-		}
-		cfg.PlatformHost = host
-		cfg.TestLogin.PlatformHost = host
-		cfg.WorkloadIssuerURL = "" // staging's issuer URL is not this server's
-		cfg.StorageDeleteDisabled = true
-		cfg.EnvironmentBanner = previewdb.Banner(env)
-	}
+	applyPreview(&cfg, os.Getenv("RAILWAY_ENVIRONMENT_NAME"), os.Getenv("RAILWAY_PUBLIC_DOMAIN"))
 	if err := cfg.TestLogin.Validate(); err != nil {
 		errorreport.Fatal("server: test login settings", "err", err)
 	}
@@ -328,4 +315,27 @@ func main() {
 
 	log.Printf("harbor-master listening on :%s", cfg.Port)
 	errorreport.Fatal("server: stopped", "err", srv.ListenAndServe())
+}
+
+// applyPreview changes the settings of a PR review environment, which inherits staging's
+// variables. It is reached on its own generated host, so that host is its platform host:
+// every link and redirect names it. Its banner names the preview, and it never deletes from
+// the shared bucket. It does not use staging's Claude federation rule: its signing keys are in
+// its own database copy, so Anthropic refuses every exchange, and each start reported that
+// refusal as an error. Certificate reading is off in a preview. In another environment
+// applyPreview changes nothing.
+func applyPreview(cfg *config.Config, env, publicDomain string) {
+	if !previewdb.IsPreview(env) {
+		return
+	}
+	host := previewdb.PlatformHostFor(env, publicDomain, cfg.PlatformHost)
+	if host == cfg.PlatformHost {
+		log.Printf("preview: RAILWAY_PUBLIC_DOMAIN %q is missing or not a host name; links keep %s", publicDomain, cfg.PlatformHost)
+	}
+	cfg.PlatformHost = host
+	cfg.TestLogin.PlatformHost = host
+	cfg.WorkloadIssuerURL = "" // staging's issuer URL is not this server's
+	cfg.ClaudeFederation = config.ClaudeFederation{}
+	cfg.StorageDeleteDisabled = true
+	cfg.EnvironmentBanner = previewdb.Banner(env)
 }
