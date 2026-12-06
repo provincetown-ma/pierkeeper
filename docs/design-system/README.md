@@ -121,6 +121,7 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
 - **Field errors** turn the input border `red-400` and put a `caption` message in `red-600` under it. On submit, scroll to the first error and also flash a summary.
 - **A saved form must show it.** An edit-in-place form uses SaveButton: disabled while it matches what was saved, "Saving…" in flight, "Saved ✓" for a moment after. A create form collapses and shows the new item.
 - **Consequential money and permit actions** (refund, revoke) open an `ActionMenu` in the page flow, never a floating popover, and each choice says what it will do.
+- **A row with many actions shows one "Manage" button.** It opens a panel under the row, in the page flow. The panel groups the actions under small headings ("Sign-in help", "Access"). Each action is a text button with one line beside it that says what it does. An action the user cannot take stays visible, disabled, and its line says who can. A risky action (block) is red. Choosing an action closes the panel and opens the confirm step. Example: the Accounts page.
 - Focus: inputs show a 2px `slate-400` ring. On both navigation bars, links and buttons show a 2px `sky-100` outline offset 3px. Elsewhere buttons use the browser default focus outline. The marketing page uses a 3px `marketing-focus` outline offset 5px.
 - Disabled controls drop to 50% opacity.
 - No motion beyond hover color changes.

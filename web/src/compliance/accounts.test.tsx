@@ -43,6 +43,7 @@ describe("accounts", () => {
     const gusRow = screen.getByText("Gus Guest").closest("li")!;
     expect(within(gusRow).getByText("No password yet")).toBeInTheDocument();
     expect(within(gusRow).getByText("Email not verified")).toBeInTheDocument();
+    await user.click(within(gusRow).getByRole("button", { name: /^Manage/ }));
     expect(within(gusRow).queryByRole("button", { name: "Unlock" })).not.toBeInTheDocument();
 
     expect(screen.getByText("Page 1 of 3")).toBeInTheDocument();
@@ -68,6 +69,7 @@ describe("accounts", () => {
     );
     const { user } = render();
     const row = (await screen.findByText("Gus Guest")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Send password email" }));
     expect(within(row).getByText(/Send a set-password email to gus@x.test\?/)).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: "Send the email" }));
@@ -89,6 +91,7 @@ describe("accounts", () => {
     );
     const { user } = render();
     const row = (await screen.findByText("Lee Locked")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Set password" }));
     const form = within(row).getByRole("form", { name: "Set password" });
     expect(document.querySelectorAll("form form")).toHaveLength(0);
@@ -131,12 +134,14 @@ describe("accounts", () => {
     );
     const { user } = render();
     const row = (await screen.findByText("Lee Locked")).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Unlock" }));
     expect(within(row).getByText(/The lock after five failed sign-ins ends now/)).toBeInTheDocument();
     await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Unlock" }));
     expect(await screen.findByText("Lee Locked can sign in again.")).toBeInTheDocument();
     expect(within(row).queryByText("Locked")).not.toBeInTheDocument();
 
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Sign out everywhere" }));
     await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign out everywhere" }));
     expect(await screen.findByText("Lee Locked is signed out everywhere.")).toBeInTheDocument();
@@ -152,6 +157,7 @@ describe("accounts", () => {
     const { user } = render("/admin/platform/people?filter=super_users");
     const row = (await screen.findByText("Olive Ops")).closest("li")!;
     expect(screen.getByRole("radio", { name: "Super users" })).toHaveAttribute("aria-checked", "true");
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Set my password" }));
     const form = within(row).getByRole("form", { name: "Set password" });
     await user.type(within(form).getByLabelText(/^New password/), "mynewpassword");
@@ -159,6 +165,7 @@ describe("accounts", () => {
     await user.click(within(form).getByRole("button", { name: "Set the password" }));
     expect(await screen.findByText("Your password changed. Your other sessions ended. PierKeeper sent you an email that says so.")).toBeInTheDocument();
 
+    await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Sign out everywhere" }));
     expect(within(row).getByText("Sign out everywhere? Your other sessions end. This session stays open.")).toBeInTheDocument();
     await user.click(within(within(row).getByRole("group", { name: "Confirm" })).getByRole("button", { name: "Sign out everywhere" }));

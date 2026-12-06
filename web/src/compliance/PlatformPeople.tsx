@@ -57,6 +57,7 @@ export default function PlatformPeople() {
   const [result, setResult] = useState<PeoplePage | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  const [menuFor, setMenuFor] = useState<string | null>(null); // the row whose actions are open
   const [supers, setSupers] = useState<Person[]>([]); // the current super users: the people who can take a program role
   const [replacementId, setReplacementId] = useState("");
   const [replacementError, setReplacementError] = useState<string | undefined>();
@@ -75,6 +76,7 @@ export default function PlatformPeople() {
   }, [q, filter, page]);
 
   function confirm(next: Pending | null) {
+    setMenuFor(null);
     setPending(next);
     setReplacementId("");
     setReplacementError(undefined);
@@ -188,7 +190,7 @@ export default function PlatformPeople() {
           const needsReplacement = (confirming === "revoke" || confirming === "deactivate") && role !== undefined;
           return (
             <li key={p.id} className="px-4 py-3">
-              <div className="flex flex-col gap-2 md:flex-row md:items-start md:justify-between">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="font-medium text-slate-800">
                     {p.name}
@@ -208,40 +210,83 @@ export default function PlatformPeople() {
                   </div>
                 </div>
                 {!confirming && (
-                  <div className="flex flex-wrap gap-2 md:max-w-md md:justify-end">
-                    {p.superUser ? (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id || self} onClick={() => ask("revoke")}>
-                        Remove super user role
-                      </Button>
-                    ) : (
-                      active && <Button size="sm" disabled={busy === p.id} onClick={() => void setRole(p, true)}>Make super user</Button>
-                    )}
-                    {active ? (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id || self} onClick={() => ask("deactivate")}>
-                        Block from PierKeeper
-                      </Button>
-                    ) : (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => void setStatus(p, "active")}>Unblock</Button>
-                    )}
-                    {active && p.email && (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => ask("email")}>
-                        Send password email
-                      </Button>
-                    )}
-                    {active && (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => ask("password")}>
-                        {self ? "Set my password" : "Set password"}
-                      </Button>
-                    )}
-                    {p.locked && (
-                      <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => ask("unlock")}>Unlock</Button>
-                    )}
-                    <Button variant="secondary" size="sm" disabled={busy === p.id} onClick={() => ask("signout")}>
-                      Sign out everywhere
-                    </Button>
-                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    aria-expanded={menuFor === p.id}
+                    aria-controls={`manage-${p.id}`}
+                    aria-label={`Manage ${p.name}`}
+                    onClick={() => setMenuFor(menuFor === p.id ? null : p.id)}
+                  >
+                    {menuFor === p.id ? "Close" : "Manage"}
+                  </Button>
                 )}
               </div>
+              {menuFor === p.id && !confirming && (
+                <div id={`manage-${p.id}`} className="mt-3 grid gap-4 rounded-lg border border-slate-200 bg-slate-50 p-3 sm:grid-cols-2">
+                  <Choices
+                    title="Sign-in help"
+                    choices={[
+                      active && p.email && {
+                        label: "Send password email",
+                        description: p.hasPassword ? "Email a link to choose a new password." : "Email a link to set a first password.",
+                        onSelect: () => ask("email"),
+                      },
+                      active && {
+                        label: self ? "Set my password" : "Set password",
+                        description: self ? "Type a new password. Your other sessions end." : "Type a new password for the person. Their sessions end.",
+                        onSelect: () => ask("password"),
+                      },
+                      p.locked && {
+                        label: "Unlock",
+                        description: "End the lock after five failed sign-ins now.",
+                        onSelect: () => ask("unlock"),
+                      },
+                      {
+                        label: "Sign out everywhere",
+                        description: self ? "End your other sessions. This session stays open." : "End every session of the person.",
+                        onSelect: () => ask("signout"),
+                      },
+                    ]}
+                    busy={busy === p.id}
+                  />
+                  <Choices
+                    title="Access"
+                    choices={[
+                      p.superUser
+                        ? {
+                            label: "Remove super user role",
+                            description: self
+                              ? "Another super user must remove your role."
+                              : `The person keeps the account but loses the platform console.${role ? ` You choose the new program ${roleLabel[role]} in the next step.` : ""}`,
+                            disabled: self,
+                            onSelect: () => ask("revoke"),
+                          }
+                        : active && {
+                            label: "Make super user",
+                            description: "Give the person the platform console. They get an email that says so.",
+                            onSelect: () => { setMenuFor(null); void setRole(p, true); },
+                          },
+                      active
+                        ? {
+                            label: "Block from PierKeeper",
+                            description: self
+                              ? "Another super user must block your account."
+                              : `The person cannot sign in at any municipality.${role ? ` You choose the new program ${roleLabel[role]} in the next step.` : ""}`,
+                            disabled: self,
+                            danger: true,
+                            onSelect: () => ask("deactivate"),
+                          }
+                        : {
+                            label: "Unblock",
+                            description: "The person can sign in again.",
+                            onSelect: () => { setMenuFor(null); void setStatus(p, "active"); },
+                          },
+                    ]}
+                    busy={busy === p.id}
+                  />
+                </div>
+              )}
               {confirming === "password" ? (
                 <SetPasswordForm person={p} self={self} onDone={() => { confirm(null); void load(); }} onCancel={() => confirm(null)} />
               ) : (
@@ -332,6 +377,38 @@ function question(kind: Exclude<Kind, "password">, p: Person, self: boolean): st
 
 function actionLabel(kind: Exclude<Kind, "password">): string {
   return { revoke: "Remove the role", deactivate: "Block from PierKeeper", email: "Send the email", unlock: "Unlock", signout: "Sign out everywhere" }[kind];
+}
+
+type Choice = { label: string; description: string; onSelect: () => void; disabled?: boolean; danger?: boolean };
+
+// Choices is one group of the actions of a row. Each action is a button with a line beside it
+// that says what it does. A false entry is an action that does not apply to the person.
+function Choices({ title, choices, busy }: { title: string; choices: (Choice | false | "" | undefined)[]; busy: boolean }) {
+  const shown = choices.filter((c): c is Choice => !!c);
+  return (
+    <section aria-label={title}>
+      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h3>
+      <ul className="space-y-2">
+        {shown.map((c) => {
+          const id = `choice-${title}-${c.label}`.replace(/\W+/g, "-");
+          return (
+            <li key={c.label}>
+              <button
+                type="button"
+                disabled={busy || c.disabled}
+                aria-describedby={id}
+                onClick={c.onSelect}
+                className={`text-sm font-medium underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:no-underline ${c.danger ? "text-red-700" : "text-slate-800"}`}
+              >
+                {c.label}
+              </button>
+              <p id={id} className="text-xs text-slate-500">{c.description}</p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }
 
 // Confirm asks one question. children hold what the user must choose first (the new person in a
