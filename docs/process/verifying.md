@@ -2,7 +2,7 @@
 
 An agent verifies each build against its issue. It runs in a session that did
 not build the change, so the check is independent. Any AI can do it. The verification does
-not replace the tests in CI. It does not replace Pete's approval before a release.
+not replace the tests in CI. It does not replace Arel's approval before a release.
 
 ## When
 
