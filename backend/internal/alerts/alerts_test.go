@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -238,5 +239,40 @@ func TestMonitorRunStopsWithContext(t *testing.T) {
 func TestCut(t *testing.T) {
 	if Cut("Élise", 3) != "Éli…" || Cut("abc", 3) != "abc" {
 		t.Fatal("Cut is wrong")
+	}
+}
+
+// errorRecords collects the default logger's Error records for one test.
+type errorRecords struct {
+	mu   sync.Mutex
+	msgs []string
+}
+
+func (h *errorRecords) Enabled(_ context.Context, l slog.Level) bool { return l >= slog.LevelError }
+func (h *errorRecords) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.msgs = append(h.msgs, r.Message)
+	return nil
+}
+func (h *errorRecords) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *errorRecords) WithGroup(string) slog.Handler      { return h }
+
+// The health alert reaches Sentry as one Error record when it starts (convention #24),
+// even without ALERT_EMAILS; a longer outage does not repeat it each minute.
+func TestHealthAlertLogsOneErrorWhenItStarts(t *testing.T) {
+	rec := &errorRecords{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(rec))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	a, _, _ := newTest()
+	mon := NewMonitor(a, func(context.Context) error { return errors.New("database unreachable") })
+	for i := 0; i < FailuresToAlert+3; i++ {
+		mon.Step(context.Background())
+	}
+	a.Wait()
+	if len(rec.msgs) != 1 || rec.msgs[0] != "alerts: health check failing" {
+		t.Fatalf("Error records = %v, want one health alert", rec.msgs)
 	}
 }

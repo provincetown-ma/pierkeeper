@@ -73,6 +73,10 @@ parallel mechanism.**
    - **Health monitor** (`alerts.Monitor`, started in `cmd/server/main.go`): runs
      `CheckHealth` every 60 s. After **3 failures in a row** → "health check failing" with the
      detail (database / PostGIS); the first success after that → "health check passing again".
+     At the third failure it also logs "alerts: health check failing" once at the Error
+     level, so the outage is a Sentry issue and Sentry emails it without `ALERT_EMAILS`.
+     The 5xx and browser-error spikes need no such line: each 5xx and each browser error is
+     a Sentry issue already.
    - **5xx spike**: `logRefusals` is the one place every response passes through, so it counts
      each status ≥ 500 (`Server.recordServerError`; the health check's own 503 is not counted).
      **10 or more in 5 minutes** → an alert with the count and the 5 most recent `req=` ids,
@@ -136,8 +140,10 @@ parallel mechanism.**
      makes hidden source maps, uploads them to `pierkeeper-frontend`, and deletes them from
      the output, so no source map is public. It creates the release (the commit) and marks a
      deploy for the environment. Without the token the build is the same and uploads nothing.
-   - **Alert rules** (in Sentry, not in the code): an email to the project's team for each
-     new issue in `production`, on both projects.
+   - **Alert rules** (in Sentry, not in the code): "New issue in production", on both
+     projects, emails the Menantic Aviation team when an issue in `production` is new or
+     comes back after it was resolved (a regression). Sentry's default rule also emails the
+     active members for high-priority issues.
 
 **When adding a dependency the app can't serve without, add a probe to `CheckHealth`.** When
 adding an endpoint that validates, return `ErrorResponse`, not a bare status.
