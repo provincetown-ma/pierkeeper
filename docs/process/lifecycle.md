@@ -15,7 +15,7 @@ A person can do any step when an agent is not available.
 | 3. Refine | An agent | Checks the issue against the code on `staging`. Writes the body in the short form. Breaks a large issue into smaller issues ([issues.md](issues.md)). | **ready** |
 | 4. Build | An agent | Takes the top issue in **ready**. Makes its plan in its own session, not in the issue. Writes tests for what the issue describes. Pushes to `staging`. | **in progress**, then **in review** when it deploys to staging |
 | 5. Verify | An agent that did not build it | Checks on staging that the build does what the issue says. Posts one comment with the result ([verifying.md](verifying.md)). | **in review** with the `verified` label, or back to **in progress** |
-| 6. Release | Pete approves, Arel promotes | The promotion pull request and the fast-forward ([git-and-release.md](git-and-release.md)). | **done** |
+| 6. Release | Arel approves and promotes | The promotion pull request and the fast-forward ([git-and-release.md](git-and-release.md)). | **done** |
 
 ## Rules
 
@@ -63,7 +63,7 @@ build that it made.
 | **ready** | An agent | Step 4. First, fix each issue that a verification sent back to **in progress**. Then take the top issue in **ready**, but only when **in progress** has fewer than 3 issues. Do one issue at a time. Move it to **in progress** before you start. Write tests for what the issue describes. Push to `staging`. | **in progress**. It goes back to **refinement** when it is not clear or is larger than one block of work. |
 | **in progress** | The session that started the issue | Finish the work. Do not take an issue that a different session works on. You can take an issue when its last comment is a verification that sent it back. Then fix the failed checks. When the push deploys to staging, move the issue with a comment that names the commit. Remove its priority label. | **in review** |
 | **in review**, without `verified` | An agent that did not build it | Step 5. Verify on staging that the build does what the issue says ([verifying.md](verifying.md)). | It stays in **in review** with the label `verified`. It goes back to **in progress** when a check fails. |
-| **in review**, with `verified` | Pete approves, Arel promotes | Step 6 ([git-and-release.md](git-and-release.md)). An agent does not promote without the approval of Pete. After the push to `master` deploys, move each issue whose commits are on `master`. | **done** |
+| **in review**, with `verified` | Arel approves and promotes | Step 6 ([git-and-release.md](git-and-release.md)). An agent does not promote without Arel's approval. Pete's work needs Arel's approval; Arel's own work needs no other approval. After the push to `master` deploys, move each issue whose commits are on `master`. | **done** |
 | **done** | Nobody | Nothing. The board closes the issue. Work that you find later is a new issue in **backlog**. | None |
 
 ### The commands

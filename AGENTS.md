@@ -117,7 +117,7 @@ step: `docs/process/lifecycle.md`.
 5. **Verify** (an agent that did not build it): check on staging that the build does what the
    issue says, then one comment on the issue (`docs/process/verifying.md`). The issue gets
    `verified`, or goes back to **in progress**.
-6. **Release** (Pete approves, Arel promotes). Column: **done**.
+6. **Release** (Arel approves and promotes; Pete's work needs Arel's approval). Column: **done**.
 
 Until an issue is in **done**, the issue is the specification. After that, the code is.
 
@@ -137,7 +137,7 @@ each issue, then move it. Who works each column:
 - **in progress:** the session that started the issue finishes it and moves it to
   **in review**. First fix each issue that a verification sent back.
 - **in review:** an agent that did not build the issue verifies each issue that does not
-  have `verified`. Pete approves and Arel promotes the verified issues to **done**.
+  have `verified`. Arel approves and promotes the verified issues to **done**.
 - **done:** the issue is closed. Nothing to do.
 
 ## Git and release workflow
