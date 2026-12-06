@@ -156,7 +156,7 @@ var routeTable = []route{
 	{[]string{"admin", "applications", ":id"}, "Review applications", "Harbor administration — {M}."},
 	{[]string{"admin", "municipalities"}, "Municipalities", "PierKeeper platform administration."},
 	{[]string{"admin", "municipalities", ":slug"}, "Municipalities", "PierKeeper platform administration."},
-	{[]string{"admin", "platform", "people"}, "Super users", "PierKeeper platform administration."},
+	{[]string{"admin", "platform", "people"}, "Accounts", "PierKeeper platform administration."},
 	{[]string{"admin", "compliance"}, "Compliance", "PierKeeper platform administration."},
 	{[]string{"admin", "compliance", "program"}, "Security program", "PierKeeper platform administration."},
 	{[]string{"admin", "compliance", "evidence"}, "Evidence", "PierKeeper platform administration."},

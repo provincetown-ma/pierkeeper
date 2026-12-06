@@ -73,6 +73,29 @@ creation (`internal/platform`).
   account with no email (a super user signs in and gets the security emails). A new
   super user gets an email. Every change writes `platform_audit_log`
   (`platform.super_user.grant|revoke`, `platform.account.deactivate|reactivate`).
+- **Accounts (`/admin/platform/people`, #315).** The page "Super users" became "Accounts" (the
+  menu link and the title). It lists every account, 50 to a page, with the search (email, name
+  or phone) and one filter: super users, blocked, locked, no password, email not verified. The
+  search, the filter and the page live in the address. `GET /admin/platform/people?q=&filter=&page=`
+  answers `PlatformPeoplePage { accounts, total, page, pageSize }`. Each `PlatformPerson` carries
+  `hasPassword`, `emailVerified`, `locked`, `lockedUntil` and `municipalities` (the towns where the
+  person has an active record, read through `identity_memberships`, no migration). The actions
+  (`compliance/accounts.go`), each after a confirmation, each with a platform audit row
+  (`detail`: `identityId`, `email`, `self`; never a password):
+  - `POST …/{id}/password-email` (`platform.account.password_email`): the normal set-password
+    email of the auth service (`RequestSetPassword`, the root brand). 409 when the account has no
+    email or is blocked.
+  - `PUT …/{id}/password { password, confirmPassword }` (`platform.account.password_set`): 400 on
+    `confirmPassword` when the entries differ, 400 on `password` under 10 characters, 409 when the
+    account is blocked. It clears the lock, does not verify the email, ends every other session of
+    the person, and emails the person "Your PierKeeper password changed" (never the password; it tells the person to reset the password if they did not expect the change). A
+    super user may set their own password here; the session of the request stays open.
+  - `POST …/{id}/unlock` (`platform.account.unlock`): clears the lock after five failed sign-ins.
+    409 when the account is not locked.
+  - `POST …/{id}/sign-out` (`platform.account.sign_out`): ends every session of the person
+    (`auth.InvalidateOtherSessions`); on the super user's own account it keeps this session.
+  - The actions work on every account, other super users included. The reset of a second factor
+    comes with multi-factor authentication (#11).
   **The program's responsible person or backup (December 5, 2026).** The list shows each
   person's `programRole` ("Program backup"). When you remove or block that person, the confirm
   step asks for the new person: another active super user with no program role. The request
@@ -156,6 +179,29 @@ creation (`internal/platform`).
   - Web: `tracker/TrackerList.tsx` (the filters live in the address; open items by default),
     `tracker/TrackerNew.tsx` (opens the new item after the save), `tracker/TrackerItemPage.tsx`
     (one form saved in place with `SaveButton`, then a separate form for the links).
+  - **Comments, history and emails (#303, migration 0119).** `tracker_comments`: the text (at
+    most 20000 characters), the author (account and a name snapshot), `edited_at`. Only the
+    author edits a comment (a 403 for anyone else), and nobody deletes one.
+    `tracker_item_events`: the history (`created`, `changed`, `link_added`, `link_removed`)
+    with `changes`, a list of `{field, from, to}` as text (a duplicate is the number of the other
+    item, a municipality is its name, a label is `true` or `false`). Each change of
+    `tracker.Service` writes its event in the same transaction as its audit row. The migration
+    gives each older item its `created` event. `GET /admin/tracker/items/{number}/timeline`
+    merges the events and the comments by time (an event first at the same time) and marks the
+    viewer's own comments (`mine`). `POST .../comments` and `PUT .../comments/{commentId}`
+    give the timeline back. A new comment changes `updated_at` of the item; an edit does not.
+  - Emails: after `Create` and `AddComment` commit, every active super user with an email gets
+    one email (`NewItemEmail`, `NewCommentEmail`, the shared design), except the actor and the
+    super users in `tracker_email_opt_outs`. A failed send is logged and never fails the request.
+    An edit of a comment or of an item sends no email. `GET/PUT /admin/tracker/email-settings`
+    reads and sets `emailsEnabled` for the caller's own account (on by default). The service
+    gets its mailer with `SetMail` (`cmd/server`). A feedback item (#25) calls `event` and
+    `emailNewItem` the same way.
+  - Audit (#303): `tracker.comment.create` (with the text), `tracker.comment.edit` (`from`
+    and `to`; the same text writes nothing), `tracker.emails.on`, `tracker.emails.off`.
+  - Web (#303): `tracker/Timeline.tsx` at the bottom of the item page (an event is one line,
+    a long text change opens "Show the change"; a comment is a card with Edit for its author;
+    the form "Add a comment" is last). `tracker/EmailSetting.tsx` is the check box on the list.
   - **Feedback button (#25).** `feedback/FeedbackButton.tsx`, in `nav/AppLayout.tsx`: a small
     "Feedback" button in the lower right corner of every page, for a signed-in person only (a
     resident, a town admin or a super user). It opens a `Dialog` with "A problem" or "An idea"

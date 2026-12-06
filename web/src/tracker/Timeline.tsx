@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import type { components } from "@harbor/core";
+import { api } from "../auth/csrf";
+import { useFlash } from "../flash/FlashProvider";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { formatMoment } from "../lib/format";
+import { Button } from "../ui/Button";
+import { TextArea } from "./ItemFields";
+import { kindLabel, statusLabel, type TrackerKind, type TrackerStatus } from "./shared";
+
+// The comments and the history of a tracker item, in one list by time (#303). A super user adds
+// a comment at the bottom and edits their own comments. Nobody deletes a comment.
+
+type Entry = components["schemas"]["TrackerTimelineEntry"];
+type Change = components["schemas"]["TrackerChange"];
+
+const FIELD_LABELS: Record<string, string> = {
+  kind: "the kind", status: "the status", duplicateOf: "the duplicate", priority: "the priority", areas: "the areas",
+  verified: "the verified label", partlyBuilt: "the partly built label", title: "the title", whatItDoes: "What it does",
+  howItDoesIt: "How it does it", whatHappened: "What happened", whatShouldHaveHappened: "What should have happened",
+  stepsToRecreate: "Steps to recreate it", municipality: "the municipality", pageUrl: "the page address",
+};
+
+/** The long text fields: the history shows the text before and after on request. */
+const LONG = new Set(["whatItDoes", "howItDoesIt", "whatHappened", "whatShouldHaveHappened", "stepsToRecreate"]);
+
+function word(field: string, v: string): string {
+  if (!v) return "none";
+  switch (field) {
+    case "status": return statusLabel(v as TrackerStatus);
+    case "kind": return kindLabel(v as TrackerKind);
+    case "duplicateOf": return `item ${v}`;
+    case "verified":
+    case "partlyBuilt": return v === "true" ? "on" : "off";
+    default: return v;
+  }
+}
+
+function ChangeLine({ c }: { c: Change }) {
+  const label = FIELD_LABELS[c.field] ?? c.field;
+  if (LONG.has(c.field)) {
+    return (
+      <li>
+        changed {label}
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs text-slate-500">Show the change</summary>
+          <div className="mt-1 grid gap-2 text-xs sm:grid-cols-2">
+            <div><span className="font-medium text-slate-600">Before</span><p className="whitespace-pre-wrap text-slate-600">{c.from || "none"}</p></div>
+            <div><span className="font-medium text-slate-600">After</span><p className="whitespace-pre-wrap text-slate-800">{c.to || "none"}</p></div>
+          </div>
+        </details>
+      </li>
+    );
+  }
+  return <li>changed {label} from <b className="font-medium">{word(c.field, c.from)}</b> to <b className="font-medium">{word(c.field, c.to)}</b></li>;
+}
+
+function EventEntry({ e }: { e: Entry }) {
+  let what: ReactNode;
+  if (e.type === "created") what = "filed this item";
+  else if (e.type === "link_added") what = <>added the link <a className="break-all underline" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
+  else if (e.type === "link_removed") what = <>removed the link <span className="break-all">{e.changes[0]?.from.replace("https://github.com/", "")}</span></>;
+  else what = <ul className="list-none">{e.changes.map((c) => <ChangeLine key={c.field} c={c} />)}</ul>;
+  return (
+    <li className="py-2 text-sm text-slate-600">
+      <div className="flex flex-wrap gap-x-1">
+        <span className="font-medium text-slate-700">{e.actorName}</span>
+        {e.type !== "changed" && <span>{what}</span>}
+        <span className="text-xs text-slate-400">· {formatMoment(e.at)}</span>
+      </div>
+      {e.type === "changed" && <div className="mt-0.5">{what}</div>}
+    </li>
+  );
+}
+
+function CommentEntry({ e, number, onChanged }: { e: Entry; number: number; onChanged: (tl: Entry[]) => void }) {
+  const flash = useFlash();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(e.body ?? "");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  async function save(ev: FormEvent) {
+    ev.preventDefault();
+    if (!text.trim()) {
+      setError("Write the comment.");
+      return;
+    }
+    setBusy(true);
+    await apiCall(() => api.PUT("/admin/tracker/items/{number}/comments/{commentId}", {
+      params: { path: { number, commentId: e.id } }, body: { body: text },
+    }), {
+      flash,
+      success: "Comment saved.",
+      onSuccess: (tl) => {
+        setEditing(false);
+        if (tl) onChanged(tl);
+      },
+      onError: (_s, err) => {
+        if (serverField(err) === "body") {
+          setError(serverMessage(err));
+          return true;
+        }
+        return false;
+      },
+    });
+    setBusy(false);
+  }
+
+  return (
+    <li className="py-3">
+      <article aria-label={`Comment by ${e.actorName}`} className="rounded-lg border bg-slate-50 px-3 py-2">
+        <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs text-slate-500">
+          <span className="font-medium text-slate-700">{e.actorName}</span>
+          <span>{formatMoment(e.at)}</span>
+          {e.editedAt && <span title={`Edited ${formatMoment(e.editedAt)}`}>(edited)</span>}
+          {e.mine && !editing && (
+            <Button type="button" size="sm" variant="secondary" className="ml-auto" onClick={() => { setText(e.body ?? ""); setError(undefined); setEditing(true); }}>
+              Edit <span className="sr-only">your comment</span>
+            </Button>
+          )}
+        </div>
+        {editing ? (
+          <form onSubmit={save} aria-label="Edit the comment">
+            <TextArea label="Your comment" value={text} onChange={(v) => { setError(undefined); setText(v); }} error={error} />
+            <div className="flex gap-2">
+              <Button disabled={busy}>{busy ? "Saving…" : "Save the comment"}</Button>
+              <Button type="button" variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>
+            </div>
+          </form>
+        ) : (
+          <p className="whitespace-pre-wrap text-sm text-slate-800">{e.body}</p>
+        )}
+      </article>
+    </li>
+  );
+}
+
+/** The timeline of one item. It loads again when the item changes (version). */
+export function Timeline({ number, version }: { number: number; version: string }) {
+  const flash = useFlash();
+  const [entries, setEntries] = useState<Entry[] | null>(null);
+  const [text, setText] = useState("");
+  const [error, setError] = useState<string>();
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    const { data } = await api.GET("/admin/tracker/items/{number}/timeline", { params: { path: { number } } });
+    if (data) setEntries(data);
+  }, [number]);
+
+  useEffect(() => {
+    void load();
+  }, [load, version]);
+
+  async function add(ev: FormEvent) {
+    ev.preventDefault();
+    if (!text.trim()) {
+      setError("Write the comment.");
+      return;
+    }
+    setBusy(true);
+    await apiCall(() => api.POST("/admin/tracker/items/{number}/comments", { params: { path: { number } }, body: { body: text } }), {
+      flash,
+      success: "Comment added.",
+      onSuccess: (tl) => {
+        setText("");
+        if (tl) setEntries(tl);
+      },
+      onError: (_s, err) => {
+        if (serverField(err) === "body") {
+          setError(serverMessage(err));
+          return true;
+        }
+        return false;
+      },
+    });
+    setBusy(false);
+  }
+
+  return (
+    <section aria-label="Comments and history" className="mt-6 rounded-xl border bg-white p-5">
+      <h2 className="mb-2 font-semibold text-slate-700">Comments and history</h2>
+      {entries === null ? (
+        <p className="text-sm text-slate-500">Loading…</p>
+      ) : (
+        <ol aria-label="Timeline" className="mb-4 divide-y">
+          {entries.map((e) => e.type === "comment"
+            ? <CommentEntry key={e.id} e={e} number={number} onChanged={setEntries} />
+            : <EventEntry key={e.id} e={e} />)}
+        </ol>
+      )}
+      <form onSubmit={add} aria-label="Add a comment">
+        <TextArea label="Add a comment" value={text} onChange={(v) => { setError(undefined); setText(v); }} error={error} />
+        <Button disabled={busy}>{busy ? "Adding…" : "Add the comment"}</Button>
+      </form>
+    </section>
+  );
+}

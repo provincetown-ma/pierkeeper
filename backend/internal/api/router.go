@@ -125,11 +125,6 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// optional). It files a tracker item; the service limits each person to 10 an hour.
 		r.With(auth.RequireAuth).Post("/feedback", si.SendFeedback)
 
-		// TEMPORARY: the Sentry check on staging (sentrycheck.go). Off unless SENTRY_TEST_ERROR=true.
-		if sentryTestErrorEnabled() {
-			r.Get("/sentry-test-error", handleSentryTestError)
-		}
-
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
 		r.Group(func(r chi.Router) {
@@ -267,6 +262,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/platform/people", si.SearchPlatformPeople)
 			r.Put("/admin/platform/people/{id}/super-user", si.SetPlatformSuperUser)
 			r.Put("/admin/platform/people/{id}/status", si.SetPlatformAccountStatus)
+			r.Post("/admin/platform/people/{id}/password-email", si.SendPlatformPasswordEmail)
+			r.Put("/admin/platform/people/{id}/password", si.SetPlatformPassword)
+			r.Post("/admin/platform/people/{id}/unlock", si.UnlockPlatformAccount)
+			r.Post("/admin/platform/people/{id}/sign-out", si.SignOutPlatformAccount)
 			r.Get("/admin/compliance/overview", si.GetComplianceOverview)
 			r.Get("/admin/compliance/program", si.GetComplianceProgram)
 			r.Put("/admin/compliance/program", si.UpdateComplianceProgram)
@@ -299,6 +298,12 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/tracker/items/{number}", si.UpdateTrackerItem)
 			r.Post("/admin/tracker/items/{number}/links", si.AddTrackerItemLink)
 			r.Delete("/admin/tracker/items/{number}/links/{linkId}", si.RemoveTrackerItemLink)
+			// Comments, history and emails (#303).
+			r.Get("/admin/tracker/items/{number}/timeline", si.GetTrackerTimeline)
+			r.Post("/admin/tracker/items/{number}/comments", si.AddTrackerComment)
+			r.Put("/admin/tracker/items/{number}/comments/{commentId}", si.UpdateTrackerComment)
+			r.Get("/admin/tracker/email-settings", si.GetTrackerEmailSettings)
+			r.Put("/admin/tracker/email-settings", si.UpdateTrackerEmailSettings)
 		})
 
 		// Town admin: an admin grant in the town of the path. A super user needs the grant too.

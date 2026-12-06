@@ -7,6 +7,7 @@ import { formatMoment } from "../lib/format";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
 import { Button } from "../ui/Button";
+import { EmailSetting } from "./EmailSetting";
 import { AREAS, AreaBadges, KINDS, KindBadge, PRIORITIES, PriorityBadge, STATUSES, StatusBadge, selectClass, type TrackerSummary } from "./shared";
 
 // The tracker (#301): the bugs and feature requests about PierKeeper. Super users only.
@@ -71,6 +72,7 @@ export default function TrackerList() {
         <Button type="button" onClick={() => navigate("/admin/tracker/new")}>New item</Button>
       </div>
 
+      <EmailSetting />
       <ul aria-label="Tracker items" className="divide-y rounded-xl border bg-white">
         {rows?.map((it) => (
           <RowLink key={it.id} to={`/admin/tracker/${it.number}`}>

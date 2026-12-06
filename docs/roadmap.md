@@ -88,9 +88,9 @@
   **done** (see "Platform console (built)"). Remaining: a full audit-log *viewer* (rows
   are already recorded), municipality soft-disable/delete, richer user management.
 - Tracker (`/admin/tracker`): part 1, the items, is **done** (#301; see "Tracker" in
-  `docs/architecture/platform-console.md`). Remaining: comments, history and emails (#303),
-  attachments (#304), and the move of the backlog from GitHub and the agent API key (#305).
-  The feedback button (#25) is built ("Feedback button" in the same file).
+  `docs/architecture/platform-console.md`). Part 2, comments, history and emails, is built
+  (#303). Remaining: attachments (#304), and the move of the backlog from GitHub and the agent
+  API key (#305). The feedback button (#25) is built ("Feedback button" in the same file).
 - ~~Marketing page (logged-out apex).~~ **Done** — `pages/Landing.tsx` is a full SaaS
   marketing page with scoped `Landing.css` styles. It includes an interactive product
   screenshot gallery with map, application, and payment views. Screenshots show actual app

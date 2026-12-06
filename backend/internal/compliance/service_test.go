@@ -209,16 +209,19 @@ func TestSuperUserRules(t *testing.T) {
 		t.Fatalf("unknown account: %v", err)
 	}
 
-	// Search: the empty query lists the super users; a query finds by email, and % is literal.
-	rows, err := f.svc.SearchPeople(ctx, "")
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("super users: %d %v", len(rows), err)
+	// The list: the empty query lists every account; a query finds by email, and % is literal.
+	all, err := f.svc.ListAccounts(ctx, "", "", 1)
+	if err != nil || all.Total != 3 || len(all.Accounts) != 3 || all.PageSize != compliance.AccountsPageSize {
+		t.Fatalf("every account: %+v %v", all, err)
 	}
-	if rows, err := f.svc.SearchPeople(ctx, "clerk"); err != nil || len(rows) != 1 || rows[0].Email != "clerk@x.test" {
-		t.Fatalf("search: %+v %v", rows, err)
+	if res, err := f.svc.ListAccounts(ctx, "", "super_users", 1); err != nil || res.Total != 2 {
+		t.Fatalf("super users: %+v %v", res, err)
 	}
-	if rows, err := f.svc.SearchPeople(ctx, "%"); err != nil || len(rows) != 0 {
-		t.Fatalf("a literal %%: %+v %v", rows, err)
+	if res, err := f.svc.ListAccounts(ctx, "clerk", "", 1); err != nil || len(res.Accounts) != 1 || res.Accounts[0].Email != "clerk@x.test" {
+		t.Fatalf("search: %+v %v", res, err)
+	}
+	if res, err := f.svc.ListAccounts(ctx, "%", "", 1); err != nil || res.Total != 0 {
+		t.Fatalf("a literal %%: %+v %v", res, err)
 	}
 }
 
@@ -273,8 +276,8 @@ func TestReplaceProgramPersonInOneStep(t *testing.T) {
 		_, err = f.svc.SetStatus(ctx, arel, f.pete, "deactivated", &c.id)
 		refused(t, err, 409, c.want)
 	}
-	if p, _ := f.svc.SearchPeople(ctx, "pete"); len(p) != 1 || !p[0].IsPlatformAdmin || p[0].Status != "active" || backup() != f.pete {
-		t.Fatalf("a refused change changed something: %+v", p)
+	if r, _ := f.svc.ListAccounts(ctx, "pete", "", 1); len(r.Accounts) != 1 || !r.Accounts[0].IsPlatformAdmin || r.Accounts[0].Status != "active" || backup() != f.pete {
+		t.Fatalf("a refused change changed something: %+v", r.Accounts)
 	}
 
 	// Clerk is the new backup, and Pete loses the role, in one step. The audit log has both.

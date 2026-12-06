@@ -99,6 +99,12 @@ func TestFeedbackE2E(t *testing.T) {
 		WHERE action = 'tracker.item.create' AND actor_email = 'fb@x.test' AND detail->>'source' = 'feedback'`).Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("audit rows: %d (%v), want 1", audits, err)
 	}
+	// The history of the item starts with the filing by the sender (#303).
+	var tl []trackerEntryJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items/"+strconv.Itoa(bug.Number)+"/timeline"), 200, &tl)
+	if len(tl) != 1 || tl[0].Type != "created" || tl[0].ActorName != "fb@x.test" {
+		t.Fatalf("feedback timeline: %+v", tl)
+	}
 
 	// An idea at the root of the host: a feature with no municipality.
 	if r := ops.post("/api/v1/feedback", obj("kind", "idea", "message", "Show the tide on the chart.", "pageUrl", "https://pierkeeper.com/admin/tenants")); r.StatusCode != 204 {
@@ -116,6 +122,16 @@ func TestFeedbackE2E(t *testing.T) {
 		if c := send(obj("kind", "idea", "message", "More "+strconv.Itoa(i), "pageUrl", "https://pierkeeper.com/ptown/")); c != 204 {
 			t.Fatalf("message %d: %d, want 204", i+2, c)
 		}
+	}
+	// The super user got an email about each of the 9 new items (#303).
+	fbMail := 0
+	for _, m := range e.mail.to("ops@harbor.app") {
+		if strings.Contains(m.Subject, "new feature request") && strings.Contains(m.TextBody, "fb@x.test filed a new feature request") {
+			fbMail++
+		}
+	}
+	if fbMail != 9 {
+		t.Fatalf("Ops got %d emails about the feedback items, want 9", fbMail)
 	}
 	var tooMany struct{ Message string }
 	decodeStatus(t, res.post("/api/v1/feedback", obj("kind", "idea", "message", "One more", "pageUrl", "https://pierkeeper.com/ptown/")), 429, &tooMany)

@@ -118,6 +118,63 @@ func (q *Queries) GetTrackerItemIDByNumber(ctx context.Context, number int32) (u
 	return id, err
 }
 
+const getTrackerItemNumberByID = `-- name: GetTrackerItemNumberByID :one
+SELECT number FROM tracker_items WHERE id = $1
+`
+
+func (q *Queries) GetTrackerItemNumberByID(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getTrackerItemNumberByID, id)
+	var number int32
+	err := row.Scan(&number)
+	return number, err
+}
+
+const getTrackerTenantName = `-- name: GetTrackerTenantName :one
+SELECT name FROM tenants WHERE id = $1
+`
+
+func (q *Queries) GetTrackerTenantName(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getTrackerTenantName, id)
+	var name string
+	err := row.Scan(&name)
+	return name, err
+}
+
+const insertTrackerComment = `-- name: InsertTrackerComment :one
+
+INSERT INTO tracker_comments (item_id, author_identity_id, author_name, body)
+VALUES ($1, $4, $2, $3)
+RETURNING id, item_id, author_identity_id, author_name, body, created_at, edited_at
+`
+
+type InsertTrackerCommentParams struct {
+	ItemID           uuid.UUID   `json:"item_id"`
+	AuthorName       string      `json:"author_name"`
+	Body             string      `json:"body"`
+	AuthorIdentityID pgtype.UUID `json:"author_identity_id"`
+}
+
+// ---------- comments, history and emails (#303) ----------
+func (q *Queries) InsertTrackerComment(ctx context.Context, arg InsertTrackerCommentParams) (TrackerComment, error) {
+	row := q.db.QueryRow(ctx, insertTrackerComment,
+		arg.ItemID,
+		arg.AuthorName,
+		arg.Body,
+		arg.AuthorIdentityID,
+	)
+	var i TrackerComment
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.AuthorIdentityID,
+		&i.AuthorName,
+		&i.Body,
+		&i.CreatedAt,
+		&i.EditedAt,
+	)
+	return i, err
+}
+
 const insertTrackerItem = `-- name: InsertTrackerItem :one
 INSERT INTO tracker_items (kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened,
   steps_to_recreate, priority, areas, tenant_id, page_url, reporter_identity_id, reporter_name)
@@ -188,6 +245,30 @@ func (q *Queries) InsertTrackerItem(ctx context.Context, arg InsertTrackerItemPa
 	return i, err
 }
 
+const insertTrackerItemEvent = `-- name: InsertTrackerItemEvent :exec
+INSERT INTO tracker_item_events (item_id, actor_identity_id, actor_name, kind, changes)
+VALUES ($1, $5, $2, $3, $4)
+`
+
+type InsertTrackerItemEventParams struct {
+	ItemID          uuid.UUID   `json:"item_id"`
+	ActorName       string      `json:"actor_name"`
+	Kind            string      `json:"kind"`
+	Changes         []byte      `json:"changes"`
+	ActorIdentityID pgtype.UUID `json:"actor_identity_id"`
+}
+
+func (q *Queries) InsertTrackerItemEvent(ctx context.Context, arg InsertTrackerItemEventParams) error {
+	_, err := q.db.Exec(ctx, insertTrackerItemEvent,
+		arg.ItemID,
+		arg.ActorName,
+		arg.Kind,
+		arg.Changes,
+		arg.ActorIdentityID,
+	)
+	return err
+}
+
 const insertTrackerItemLink = `-- name: InsertTrackerItemLink :one
 INSERT INTO tracker_item_links (item_id, kind, url) VALUES ($1, $2, $3)
 ON CONFLICT (item_id, url) DO NOTHING
@@ -211,6 +292,104 @@ func (q *Queries) InsertTrackerItemLink(ctx context.Context, arg InsertTrackerIt
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listTrackerComments = `-- name: ListTrackerComments :many
+SELECT id, item_id, author_identity_id, author_name, body, created_at, edited_at FROM tracker_comments WHERE item_id = $1 ORDER BY created_at, id
+`
+
+func (q *Queries) ListTrackerComments(ctx context.Context, itemID uuid.UUID) ([]TrackerComment, error) {
+	rows, err := q.db.Query(ctx, listTrackerComments, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TrackerComment
+	for rows.Next() {
+		var i TrackerComment
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.AuthorIdentityID,
+			&i.AuthorName,
+			&i.Body,
+			&i.CreatedAt,
+			&i.EditedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackerEmailRecipients = `-- name: ListTrackerEmailRecipients :many
+SELECT i.id, COALESCE(i.email, '')::text AS email FROM identities i
+WHERE i.is_platform_admin AND i.status = 'active' AND COALESCE(i.email, '') <> ''
+  AND i.id <> $1::uuid
+  AND NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs o WHERE o.identity_id = i.id)
+ORDER BY i.email
+`
+
+type ListTrackerEmailRecipientsRow struct {
+	ID    uuid.UUID `json:"id"`
+	Email string    `json:"email"`
+}
+
+// The active super users with an email who did not turn the emails off, except the actor.
+func (q *Queries) ListTrackerEmailRecipients(ctx context.Context, actorID uuid.UUID) ([]ListTrackerEmailRecipientsRow, error) {
+	rows, err := q.db.Query(ctx, listTrackerEmailRecipients, actorID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrackerEmailRecipientsRow
+	for rows.Next() {
+		var i ListTrackerEmailRecipientsRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackerItemEvents = `-- name: ListTrackerItemEvents :many
+SELECT id, item_id, actor_identity_id, actor_name, kind, changes, created_at FROM tracker_item_events WHERE item_id = $1 ORDER BY created_at, id
+`
+
+func (q *Queries) ListTrackerItemEvents(ctx context.Context, itemID uuid.UUID) ([]TrackerItemEvent, error) {
+	rows, err := q.db.Query(ctx, listTrackerItemEvents, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TrackerItemEvent
+	for rows.Next() {
+		var i TrackerItemEvent
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.ActorIdentityID,
+			&i.ActorName,
+			&i.Kind,
+			&i.Changes,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listTrackerItemLinks = `-- name: ListTrackerItemLinks :many
@@ -334,6 +513,30 @@ func (q *Queries) ListTrackerItems(ctx context.Context, arg ListTrackerItemsPara
 	return items, nil
 }
 
+const lockTrackerComment = `-- name: LockTrackerComment :one
+SELECT id, item_id, author_identity_id, author_name, body, created_at, edited_at FROM tracker_comments WHERE id = $1 AND item_id = $2 FOR UPDATE
+`
+
+type LockTrackerCommentParams struct {
+	ID     uuid.UUID `json:"id"`
+	ItemID uuid.UUID `json:"item_id"`
+}
+
+func (q *Queries) LockTrackerComment(ctx context.Context, arg LockTrackerCommentParams) (TrackerComment, error) {
+	row := q.db.QueryRow(ctx, lockTrackerComment, arg.ID, arg.ItemID)
+	var i TrackerComment
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.AuthorIdentityID,
+		&i.AuthorName,
+		&i.Body,
+		&i.CreatedAt,
+		&i.EditedAt,
+	)
+	return i, err
+}
+
 const lockTrackerItemByNumber = `-- name: LockTrackerItemByNumber :one
 SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at FROM tracker_items WHERE number = $1 FOR UPDATE
 `
@@ -379,6 +582,36 @@ func (q *Queries) TouchTrackerItem(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const trackerEmailsEnabled = `-- name: TrackerEmailsEnabled :one
+SELECT NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs WHERE identity_id = $1)
+`
+
+// The tracker emails are on unless the super user turned them off.
+func (q *Queries) TrackerEmailsEnabled(ctx context.Context, identityID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, trackerEmailsEnabled, identityID)
+	var not_exists bool
+	err := row.Scan(&not_exists)
+	return not_exists, err
+}
+
+const trackerEmailsOff = `-- name: TrackerEmailsOff :exec
+INSERT INTO tracker_email_opt_outs (identity_id) VALUES ($1) ON CONFLICT (identity_id) DO NOTHING
+`
+
+func (q *Queries) TrackerEmailsOff(ctx context.Context, identityID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, trackerEmailsOff, identityID)
+	return err
+}
+
+const trackerEmailsOn = `-- name: TrackerEmailsOn :exec
+DELETE FROM tracker_email_opt_outs WHERE identity_id = $1
+`
+
+func (q *Queries) TrackerEmailsOn(ctx context.Context, identityID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, trackerEmailsOn, identityID)
+	return err
+}
+
 const trackerTenantExists = `-- name: TrackerTenantExists :one
 SELECT EXISTS (SELECT 1 FROM tenants WHERE id = $1)
 `
@@ -388,6 +621,30 @@ func (q *Queries) TrackerTenantExists(ctx context.Context, id uuid.UUID) (bool, 
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
+}
+
+const updateTrackerComment = `-- name: UpdateTrackerComment :one
+UPDATE tracker_comments SET body = $2, edited_at = now() WHERE id = $1 RETURNING id, item_id, author_identity_id, author_name, body, created_at, edited_at
+`
+
+type UpdateTrackerCommentParams struct {
+	ID   uuid.UUID `json:"id"`
+	Body string    `json:"body"`
+}
+
+func (q *Queries) UpdateTrackerComment(ctx context.Context, arg UpdateTrackerCommentParams) (TrackerComment, error) {
+	row := q.db.QueryRow(ctx, updateTrackerComment, arg.ID, arg.Body)
+	var i TrackerComment
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.AuthorIdentityID,
+		&i.AuthorName,
+		&i.Body,
+		&i.CreatedAt,
+		&i.EditedAt,
+	)
+	return i, err
 }
 
 const updateTrackerItem = `-- name: UpdateTrackerItem :one
