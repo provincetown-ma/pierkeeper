@@ -54,11 +54,14 @@ func TestComplianceE2E(t *testing.T) {
 	}
 
 	// Search, then promote the municipal admin; they get an email (AC 2).
-	var found []struct {
-		Id, Email string
-		SuperUser bool
+	var page struct {
+		Accounts []struct {
+			Id, Email string
+			SuperUser bool
+		}
 	}
-	decode(t, ops.get("/api/v1/admin/platform/people?q=boss"), &found)
+	decode(t, ops.get("/api/v1/admin/platform/people?q=boss"), &page)
+	found := page.Accounts
 	if len(found) != 1 || found[0].Email != "boss@ptown.test" || found[0].SuperUser {
 		t.Fatalf("search: %+v", found)
 	}
@@ -128,6 +131,33 @@ func TestComplianceE2E(t *testing.T) {
 	decode(t, r, &refusal)
 	if !strings.Contains(refusal.Message, "backup") {
 		t.Fatalf("backup message: %q", refusal.Message)
+	}
+	// The refusal names the field replacementId, so the page asks for the new backup. The
+	// list shows each person's program role before any change.
+	var named struct{ Message, Field string }
+	r = ops.put("/api/v1/admin/platform/people/"+bossID+"/status", obj("status", "deactivated", "replacementId", opsID))
+	if r.StatusCode != 409 {
+		t.Fatalf("the responsible person as the new backup: %d", r.StatusCode)
+	}
+	decode(t, r, &named)
+	if named.Field != "replacementId" || !strings.Contains(named.Message, "two different people") {
+		t.Fatalf("replacement refusal: %+v", named)
+	}
+	var withRoles struct {
+		Accounts []struct {
+			Id          string
+			ProgramRole *string
+		}
+	}
+	decode(t, ops.get("/api/v1/admin/platform/people?filter=super_users"), &withRoles)
+	roleOf := map[string]string{}
+	for _, p := range withRoles.Accounts {
+		if p.ProgramRole != nil {
+			roleOf[p.Id] = *p.ProgramRole
+		}
+	}
+	if roleOf[opsID] != "responsible" || roleOf[bossID] != "backup" || len(roleOf) != 2 {
+		t.Fatalf("program roles: %v", roleOf)
 	}
 	var bad struct{ Message, Field string }
 	r = ops.put("/api/v1/admin/compliance/program", obj("legalEntity", "", "responsibleId", opsID))

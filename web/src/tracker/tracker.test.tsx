@@ -6,6 +6,9 @@ import TrackerList from "./TrackerList";
 import TrackerNew from "./TrackerNew";
 import TrackerItemPage from "./TrackerItemPage";
 import type { TrackerItem } from "./shared";
+import type { components } from "@harbor/core";
+
+type Entry = components["schemas"]["TrackerTimelineEntry"];
 
 // The tracker of the platform console (#301): the list with its filters and search, the new
 // item form (feature and bug templates), and the detail page (status, priority, areas, labels,
@@ -26,6 +29,8 @@ beforeEach(() => {
   server.use(
     http.get("*/api/v1/auth/me", () => HttpResponse.json(ops)),
     http.get(`${API}/admin/tenants`, () => HttpResponse.json([{ id: PTOWN, slug: "ptown", name: "Provincetown", primaryColor: "#000" }])),
+    http.get(`${API}/admin/tracker/items/:number/timeline`, () => HttpResponse.json([])),
+    http.get(`${API}/admin/tracker/email-settings`, () => HttpResponse.json({ emailsEnabled: true })),
   );
 });
 
@@ -204,5 +209,164 @@ describe("the item page", () => {
     renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/99", path: "/admin/tracker/:number", apex: true });
     expect(await screen.findByRole("heading", { name: "Item not found" })).toBeInTheDocument();
     expect(screen.getByText("There is no tracker item 99.")).toBeInTheDocument();
+  });
+});
+
+describe("the comments and the history (#303)", () => {
+  const filed: Entry = { id: "e1", type: "created", at: "2026-12-05T10:00:00Z", actorName: "ops@x.test", changes: [], mine: false };
+  const changed: Entry = {
+    id: "e2", type: "changed", at: "2026-12-05T10:30:00Z", actorName: "ann@x.test", mine: false, changes: [
+      { field: "status", from: "backlog", to: "in_progress" }, { field: "priority", from: "", to: "P1" },
+      { field: "whatHappened", from: "Blank.", to: "The map shows nothing." },
+    ],
+  };
+  const linked: Entry = { id: "e3", type: "link_added", at: "2026-12-05T10:40:00Z", actorName: "ann@x.test", mine: false,
+    changes: [{ field: "link", from: "", to: "https://github.com/arelplane/harbormaster/pull/9" }] };
+  const unlinked: Entry = { id: "e4", type: "link_removed", at: "2026-12-05T10:45:00Z", actorName: "ann@x.test", mine: false,
+    changes: [{ field: "link", from: "https://github.com/arelplane/harbormaster/pull/9", to: "" }] };
+  const annSays: Entry = { id: "c1", type: "comment", at: "2026-12-05T11:00:00Z", actorName: "ann@x.test", body: "I see it too.", changes: [], mine: false, editedAt: "2026-12-05T11:05:00Z" };
+  const mine = (body: string, editedAt?: string): Entry => ({ id: "c2", type: "comment", at: "2026-12-05T12:00:00Z", actorName: "ops@x.test", body, changes: [], mine: true, editedAt });
+
+  it("shows the history and the comments in one list, adds a comment and edits your own", async () => {
+    let posted: unknown = null;
+    let edited: unknown = null;
+    server.use(
+      http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())),
+      http.get(`${API}/admin/tracker/items/12/timeline`, () => HttpResponse.json([filed, changed, linked, unlinked, annSays])),
+      http.post(`${API}/admin/tracker/items/12/comments`, async ({ request }) => {
+        posted = await request.json();
+        return HttpResponse.json([filed, changed, linked, unlinked, annSays, mine("Fixed on staging?")], { status: 201 });
+      }),
+      http.put(`${API}/admin/tracker/items/12/comments/c2`, async ({ request }) => {
+        edited = await request.json();
+        return HttpResponse.json([filed, changed, linked, unlinked, annSays, mine("Fixed on staging.", "2026-12-05T12:10:00Z")]);
+      }),
+    );
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const section = await screen.findByRole("region", { name: "Comments and history" });
+    const timeline = await within(section).findByRole("list", { name: "Timeline" });
+    expect(within(timeline).getByText("filed this item")).toBeInTheDocument();
+    const statusLine = within(timeline).getByText(/changed the status from/).closest("li")!;
+    expect(statusLine).toHaveTextContent("changed the status from Backlog to In progress");
+    expect(within(timeline).getByText(/changed the priority from/).closest("li")).toHaveTextContent("from none to P1");
+    expect(within(timeline).getByText(/changed What happened/)).toBeInTheDocument();
+    expect(within(timeline).getByText("The map shows nothing.")).toBeInTheDocument();
+    expect(within(timeline).getByRole("link", { name: "arelplane/harbormaster/pull/9" })).toHaveAttribute("href", "https://github.com/arelplane/harbormaster/pull/9");
+    expect(within(timeline).getByText(/removed the link/)).toBeInTheDocument();
+    const ann = within(timeline).getByRole("article", { name: "Comment by ann@x.test" });
+    expect(within(ann).getByText("I see it too.")).toBeInTheDocument();
+    expect(within(ann).getByText("(edited)")).toBeInTheDocument();
+    // Not your own comment: no Edit.
+    expect(within(ann).queryByRole("button", { name: /Edit/ })).toBeNull();
+
+    const add = within(section).getByRole("form", { name: "Add a comment" });
+    await user.click(within(add).getByRole("button", { name: "Add the comment" }));
+    expect(within(add).getByText("Write the comment.")).toBeInTheDocument();
+    expect(posted).toBeNull();
+    await user.type(within(add).getByLabelText(/^Add a comment/), "Fixed on staging?");
+    await user.click(within(add).getByRole("button", { name: "Add the comment" }));
+    const own = await within(timeline).findByRole("article", { name: "Comment by ops@x.test" });
+    expect(within(own).getByText("Fixed on staging?")).toBeInTheDocument();
+    expect(posted).toEqual({ body: "Fixed on staging?" });
+    expect(within(add).getByLabelText(/^Add a comment/)).toHaveValue("");
+
+    await user.click(within(own).getByRole("button", { name: /Edit/ }));
+    const form = within(own).getByRole("form", { name: "Edit the comment" });
+    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(within(own).queryByRole("form", { name: "Edit the comment" })).toBeNull();
+    await user.click(within(own).getByRole("button", { name: /Edit/ }));
+    const form2 = within(own).getByRole("form", { name: "Edit the comment" });
+    await user.clear(within(form2).getByLabelText(/^Your comment/));
+    await user.click(within(form2).getByRole("button", { name: "Save the comment" }));
+    expect(within(form2).getByText("Write the comment.")).toBeInTheDocument();
+    await user.type(within(form2).getByLabelText(/^Your comment/), "Fixed on staging.");
+    await user.click(within(form2).getByRole("button", { name: "Save the comment" }));
+    expect(await within(timeline).findByText("Fixed on staging.")).toBeInTheDocument();
+    expect(edited).toEqual({ body: "Fixed on staging." });
+    expect(within(within(timeline).getByRole("article", { name: "Comment by ops@x.test" })).getByText("(edited)")).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("shows the server's refusal of an edit next to the comment", async () => {
+    server.use(
+      http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())),
+      http.get(`${API}/admin/tracker/items/12/timeline`, () => HttpResponse.json([filed, mine("Long")])),
+      http.put(`${API}/admin/tracker/items/12/comments/c2`, () =>
+        HttpResponse.json({ message: "Write a comment of at most 20000 characters.", field: "body" }, { status: 400 })),
+      http.post(`${API}/admin/tracker/items/12/comments`, () =>
+        HttpResponse.json({ message: "Write a comment of at most 20000 characters.", field: "body" }, { status: 400 })),
+    );
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const own = await screen.findByRole("article", { name: "Comment by ops@x.test" });
+    await user.click(within(own).getByRole("button", { name: /Edit/ }));
+    await user.type(within(own).getByLabelText(/^Your comment/), " more");
+    await user.click(within(own).getByRole("button", { name: "Save the comment" }));
+    expect(await within(own).findByText("Write a comment of at most 20000 characters.")).toBeInTheDocument();
+    // The server refuses a new comment too: the message shows under the box.
+    const add = screen.getByRole("form", { name: "Add a comment" });
+    await user.type(within(add).getByLabelText(/^Add a comment/), "Too long");
+    await user.click(within(add).getByRole("button", { name: "Add the comment" }));
+    expect(await within(add).findByText("Write a comment of at most 20000 characters.")).toBeInTheDocument();
+  });
+
+  it("flashes a refusal that names no field", async () => {
+    server.use(
+      http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())),
+      http.get(`${API}/admin/tracker/items/12/timeline`, () => HttpResponse.json([filed, mine("Mine")])),
+      http.put(`${API}/admin/tracker/items/12/comments/c2`, () =>
+        HttpResponse.json({ message: "You can edit only your own comments." }, { status: 403 })),
+      http.post(`${API}/admin/tracker/items/12/comments`, () => new HttpResponse(null, { status: 404 })),
+    );
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const own = await screen.findByRole("article", { name: "Comment by ops@x.test" });
+    await user.click(within(own).getByRole("button", { name: /Edit/ }));
+    await user.type(within(own).getByLabelText(/^Your comment/), " more");
+    await user.click(within(own).getByRole("button", { name: "Save the comment" }));
+    expect(await screen.findByText("You can edit only your own comments.")).toBeInTheDocument();
+    const add = screen.getByRole("form", { name: "Add a comment" });
+    await user.type(within(add).getByLabelText(/^Add a comment/), "Hello");
+    await user.click(within(add).getByRole("button", { name: "Add the comment" }));
+    // The text stays, so nothing is lost.
+    await waitFor(() => expect(within(add).getByRole("button", { name: "Add the comment" })).toBeEnabled());
+    expect(within(add).getByLabelText(/^Add a comment/)).toHaveValue("Hello");
+  });
+
+  it("shows the labels, the kind and the duplicate in words", async () => {
+    server.use(
+      http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())),
+      http.get(`${API}/admin/tracker/items/12/timeline`, () => HttpResponse.json([{ ...changed, changes: [
+        { field: "kind", from: "bug", to: "feature" }, { field: "verified", from: "false", to: "true" },
+        { field: "duplicateOf", from: "", to: "7" }, { field: "areas", from: "maps", to: "maps, mobile" },
+      ] }])),
+    );
+    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const timeline = await screen.findByRole("list", { name: "Timeline" });
+    expect(await within(timeline).findByText(/changed the kind/)).toHaveTextContent("from Bug to Feature");
+    expect(within(timeline).getByText(/changed the verified label/)).toHaveTextContent("from off to on");
+    expect(within(timeline).getByText(/changed the duplicate/)).toHaveTextContent("from none to item 7");
+    expect(within(timeline).getByText(/changed the areas/)).toHaveTextContent("from maps to maps, mobile");
+  });
+});
+
+describe("the tracker emails (#303)", () => {
+  it("turns the emails off and on for your own account", async () => {
+    const puts: unknown[] = [];
+    server.use(
+      http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([])),
+      http.put(`${API}/admin/tracker/email-settings`, async ({ request }) => {
+        const body = (await request.json()) as { emailsEnabled: boolean };
+        puts.push(body);
+        return HttpResponse.json(body);
+      }),
+    );
+    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const box = await screen.findByLabelText("Email me when another super user files an item or adds a comment");
+    expect(box).toBeChecked();
+    await user.click(box);
+    await waitFor(() => expect(box).not.toBeChecked());
+    expect(await screen.findByText("You will not get the tracker emails.")).toBeInTheDocument();
+    await user.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+    expect(puts).toEqual([{ emailsEnabled: false }, { emailsEnabled: true }]);
   });
 });

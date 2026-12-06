@@ -693,10 +693,87 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Search accounts by email or name; empty q lists the super users (super-admin only) */
+        /** List every account, in pages, with a search and a filter (super-admin only, */
         get: operations["searchPlatformPeople"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/password-email": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Email the person a link to set a new password (super-admin only,
+         * @description An account with a password gets the normal reset email. An account with no password gets the normal set-password email. The platform audit log records the action.
+         */
+        post: operations["sendPlatformPasswordEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set the password of an account, the super user's own account included (super-admin only,
+         * @description The two entries must be the same, with at least 10 characters. The server ends every other session of the person, emails the person that the password changed (never the password), and records the action in the platform audit log.
+         */
+        put: operations["setPlatformPassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/unlock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Clear the lock after five failed sign-ins (super-admin only, */
+        post: operations["unlockPlatformAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/platform/people/{id}/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End every session of the person (super-admin only,
+         * @description On the super user's own account, the server keeps the session that makes the request.
+         */
+        post: operations["signOutPlatformAccount"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1105,6 +1182,75 @@ export interface paths {
         post?: never;
         /** Remove a link from a tracker item (super-admin only) */
         delete: operations["removeTrackerItemLink"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/timeline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The comments and the history of a tracker item, oldest first (super-admin only) */
+        get: operations["getTrackerTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add a comment to a tracker item; the other super users get an email (super-admin only) */
+        post: operations["addTrackerComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/comments/{commentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Edit your own comment on a tracker item (super-admin only) */
+        put: operations["updateTrackerComment"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/email-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether you get the tracker emails (new items and new comments) (super-admin only) */
+        get: operations["getTrackerEmailSettings"];
+        /** Turn the tracker emails on or off for your own account (super-admin only) */
+        put: operations["updateTrackerEmailSettings"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -5293,13 +5439,58 @@ export interface components {
             superUser: boolean;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description The person's role in the security program; absent when the person has none.
+             * @enum {string}
+             */
+            programRole?: "responsible" | "backup";
+            /** @description false when the person has not set a password yet */
+            hasPassword: boolean;
+            /** @description false when the account has an email that is not verified, or no email */
+            emailVerified: boolean;
+            /** @description true while the lock after five failed sign-ins lasts */
+            locked: boolean;
+            /**
+             * Format: date-time
+             * @description When the lock ends; absent when the account is not locked.
+             */
+            lockedUntil?: string;
+            /** @description The municipalities where the person has an active record, by name. */
+            municipalities: components["schemas"]["PlatformPersonMunicipality"][];
+        };
+        PlatformPersonMunicipality: {
+            slug: string;
+            name: string;
+        };
+        PlatformPeoplePage: {
+            accounts: components["schemas"]["PlatformPerson"][];
+            /** @description The number of accounts that match, on every page. */
+            total: number;
+            page: number;
+            pageSize: number;
+        };
+        SetPlatformPasswordRequest: {
+            /** @description At least 10 characters. */
+            password: string;
+            /** @description The same password, typed a second time. */
+            confirmPassword: string;
         };
         SetSuperUserRequest: {
             superUser: boolean;
+            /**
+             * Format: uuid
+             * @description When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and removes the role in one transaction.
+             */
+            replacementId?: string;
         };
         SetAccountStatusRequest: {
             /** @enum {string} */
             status: "active" | "deactivated";
+            /**
+             * Format: uuid
+             * @description When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and blocks the account in one transaction.
+             */
+            replacementId?: string;
         };
         PersonRef: {
             /** Format: uuid */
@@ -5577,6 +5768,44 @@ export interface components {
         TrackerLinkInput: {
             /** @description The address of a pull request or a commit on github.com. */
             url: string;
+        };
+        TrackerCommentInput: {
+            /** @description The text of the comment, at most 20000 characters. */
+            body: string;
+        };
+        TrackerChange: {
+            /** @description The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link. */
+            field: string;
+            /** @description The value before, in words. Empty when there was none. */
+            from: string;
+            /** @description The value after, in words. Empty when there is none. */
+            to: string;
+        };
+        /** @description One entry of the timeline of an item: a comment, or a change in its history. */
+        TrackerTimelineEntry: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            type: "comment" | "created" | "changed" | "link_added" | "link_removed";
+            /** Format: date-time */
+            at: string;
+            /** @description Who wrote the comment or made the change (an email). */
+            actorName: string;
+            /** @description A comment: its text. */
+            body?: string;
+            /**
+             * Format: date-time
+             * @description A comment: the time of the last edit. Absent when never edited.
+             */
+            editedAt?: string;
+            /** @description A comment of the super user who asks: they can edit it. */
+            mine: boolean;
+            /** @description A change: each field with its value before and after. Empty for a comment or the filing. */
+            changes: components["schemas"]["TrackerChange"][];
+        };
+        TrackerEmailSettings: {
+            /** @description true: you get an email when another super user files an item or adds a comment. */
+            emailsEnabled: boolean;
         };
         ComplianceTrainingPerson: {
             /** Format: uuid */
@@ -9055,7 +9284,11 @@ export interface operations {
     searchPlatformPeople: {
         parameters: {
             query?: {
+                /** @description Part of the email, the name or the phone. */
                 q?: string;
+                filter?: "super_users" | "blocked" | "locked" | "no_password" | "unverified";
+                /** @description From 1. The default is 1. */
+                page?: number;
             };
             header?: never;
             path?: never;
@@ -9063,13 +9296,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description accounts */
+            /** @description one page of accounts */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PlatformPerson"][];
+                    "application/json": components["schemas"]["PlatformPeoplePage"];
                 };
             };
             /** @description invalid query */
@@ -9090,6 +9323,218 @@ export interface operations {
             };
             /** @description forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sendPlatformPasswordEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a rule refuses: the account has no email, or it is blocked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPlatformPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPlatformPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description the entries differ, or the password is too short */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description a rule refuses: the account is blocked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unlockPlatformAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such account */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description the account is not locked */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    signOutPlatformAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformPerson"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no such account */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9142,7 +9587,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description a rule refuses: own role, last super user, named in the program, deactivated */
+            /** @description a rule refuses: own role, last super user, deactivated, or the person holds a program role and replacementId is absent or not valid (field replacementId) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9207,7 +9652,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description a rule refuses: own account, last super user, named in the program */
+            /** @description a rule refuses: own account, last super user, or the person holds a program role and replacementId is absent or not valid (field replacementId) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10607,6 +11052,245 @@ export interface operations {
             };
             /** @description not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTrackerTimeline: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerTimelineEntry"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addTrackerComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerCommentInput"];
+            };
+        };
+        responses: {
+            /** @description the timeline with the comment */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerTimelineEntry"][];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTrackerComment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+                commentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerCommentInput"];
+            };
+        };
+        responses: {
+            /** @description the timeline with the edited comment */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerTimelineEntry"][];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not a super user, or the comment of a different person */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description no item or no comment */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getTrackerEmailSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerEmailSettings"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateTrackerEmailSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerEmailSettings"];
+            };
+        };
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerEmailSettings"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

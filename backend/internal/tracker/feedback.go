@@ -21,7 +21,7 @@ import (
 const (
 	MaxFeedbackMessage   = 5000
 	MaxFeedbackBrowser   = 300
-	FeedbackPerHour      = 10
+	FeedbackPerHour      = 100 // the default; FEEDBACK_PER_HOUR changes it (SetFeedbackPerHour)
 	feedbackTitleRunes   = 80
 	maxFeedbackDimension = 100000
 )
@@ -45,8 +45,24 @@ type Feedback struct {
 	TenantID     *uuid.UUID
 }
 
+// SetFeedbackPerHour sets how many messages one person can send in one hour. A value below 1
+// keeps the default, FeedbackPerHour.
+func (s *Service) SetFeedbackPerHour(n int) {
+	if n < 1 {
+		n = 0
+	}
+	s.feedbackPerHour = n
+}
+
+func (s *Service) feedbackLimit() int {
+	if s.feedbackPerHour > 0 {
+		return s.feedbackPerHour
+	}
+	return FeedbackPerHour
+}
+
 // SendFeedback files the message as a new tracker item and gives its number. It refuses a
-// message that is not valid (400) and the eleventh message of one person in one hour (429).
+// message that is not valid (400) and a message over the limit of one person in one hour (429).
 func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (int32, error) {
 	if from.IdentityID == uuid.Nil {
 		return 0, fmt.Errorf("tracker: feedback needs a sender")
@@ -95,6 +111,8 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 	}
 
 	var number int32
+	var item Item
+	actor := Actor{ID: from.IdentityID, Email: p.ReporterName}
 	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
 		if err := q.LockTrackerFeedbackSender(ctx, from.IdentityID); err != nil {
 			return err
@@ -103,9 +121,9 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 		if err != nil {
 			return err
 		}
-		if n >= FeedbackPerHour {
+		if limit := s.feedbackLimit(); int(n) >= limit {
 			return &Refusal{Status: http.StatusTooManyRequests, Message: fmt.Sprintf(
-				"You sent %d messages in the last hour. Send this message later.", FeedbackPerHour)}
+				"You sent %d messages in the last hour. Send this message later.", limit)}
 		}
 		if f.TenantID != nil {
 			ok, err := q.TrackerTenantExists(ctx, *f.TenantID)
@@ -121,12 +139,25 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 			return err
 		}
 		number = row.Number
-		return audit(ctx, q, Actor{ID: from.IdentityID, Email: p.ReporterName}, "tracker.item.create", map[string]any{
+		if err := audit(ctx, q, actor, "tracker.item.create", map[string]any{
 			"item": row.ID, "number": row.Number, "kind": row.Kind, "title": row.Title,
 			"status": row.Status, "source": row.Source,
-		})
+		}); err != nil {
+			return err
+		}
+		// The history starts with the filing (#303).
+		if err := event(ctx, q, actor, row.ID, "created", nil); err != nil {
+			return err
+		}
+		item, err = s.read(ctx, q, row.Number)
+		return err
 	})
-	return number, err
+	if err != nil {
+		return 0, err
+	}
+	// The super users get the email about a new item (#303).
+	s.emailNewItem(ctx, actor, item)
+	return number, nil
 }
 
 // FeedbackTitle is the title of a feedback item: the first line of the message, at most 80

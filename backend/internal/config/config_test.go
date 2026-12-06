@@ -138,3 +138,14 @@ func TestLoadSentry(t *testing.T) {
 		t.Fatalf("Railway's commit comes first: release %q, want abc123", c.Release)
 	}
 }
+
+func TestLoadFeedbackPerHour(t *testing.T) {
+	t.Setenv("FEEDBACK_PER_HOUR", "")
+	if Load().FeedbackPerHour != 100 {
+		t.Fatal("default: want 100")
+	}
+	t.Setenv("FEEDBACK_PER_HOUR", "20")
+	if Load().FeedbackPerHour != 20 {
+		t.Fatal("override: want 20")
+	}
+}

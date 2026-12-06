@@ -230,6 +230,8 @@ slice adds its checklist entries there in the same change (convention #12 applie
   federation; non-secret IDs; all empty ⇒ the `ANTHROPIC_API_KEY` fallback, else certificate
   reading is off), `ANTHROPIC_MODEL`,
   `INSURANCE_EXTRACTION_DAILY_CAP` (see "Insurance certificate reading"),
+  `FEEDBACK_PER_HOUR` (how many messages one person can send with the feedback button in one
+  hour; 100 when not set, in every environment),
   **`ENVIRONMENT_BANNER`** (names this deployment in a red bar on every page; EMPTY in
   production. The server injects it as the first element in `<body>` (`webui.injectBanner`), a
   normal block that pushes the app down, and sets `--env-banner-h`, which `AppLayout` subtracts

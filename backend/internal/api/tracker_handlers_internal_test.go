@@ -1,0 +1,66 @@
+package api
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
+)
+
+// The handlers of the tracker comments and emails (#303) check the super user again (defense
+// in depth: the routes are already in the RequireSuperAdmin group), and refuse a request with
+// no body with a 400 that says what is missing.
+func TestTrackerCommentHandlersGuard(t *testing.T) {
+	ctx := context.Background()
+	s := &Server{}
+	if r, _ := s.GetTrackerTimeline(ctx, GetTrackerTimelineRequestObject{Number: 1}); r != (GetTrackerTimeline403Response{}) {
+		t.Fatalf("timeline with no super user: %T", r)
+	}
+	if r, _ := s.AddTrackerComment(ctx, AddTrackerCommentRequestObject{Number: 1}); r != (AddTrackerComment403Response{}) {
+		t.Fatalf("comment with no super user: %T", r)
+	}
+	if r, _ := s.UpdateTrackerComment(ctx, UpdateTrackerCommentRequestObject{Number: 1}); r == nil {
+		t.Fatal("edit with no super user: no answer")
+	} else if _, ok := r.(UpdateTrackerComment403JSONResponse); !ok {
+		t.Fatalf("edit with no super user: %T", r)
+	}
+	if r, _ := s.GetTrackerEmailSettings(ctx, GetTrackerEmailSettingsRequestObject{}); r != (GetTrackerEmailSettings403Response{}) {
+		t.Fatalf("settings with no super user: %T", r)
+	}
+	if r, _ := s.UpdateTrackerEmailSettings(ctx, UpdateTrackerEmailSettingsRequestObject{}); r != (UpdateTrackerEmailSettings403Response{}) {
+		t.Fatalf("settings change with no super user: %T", r)
+	}
+
+	// A super user who sends no body.
+	s.SetTracker(tracker.NewService(nil))
+	sctx := auth.WithIdentity(ctx, &auth.Identity{IdentityID: uuid.New(), Email: "ops@harbor.app", IsPlatformAdmin: true})
+	if r, _ := s.AddTrackerComment(sctx, AddTrackerCommentRequestObject{Number: 1}); r == nil {
+		t.Fatal("comment with no body: no answer")
+	} else if e, ok := r.(AddTrackerComment400JSONResponse); !ok || e.Message == "" {
+		t.Fatalf("comment with no body: %#v", r)
+	}
+	if r, _ := s.UpdateTrackerComment(sctx, UpdateTrackerCommentRequestObject{Number: 1}); r == nil {
+		t.Fatal("edit with no body: no answer")
+	} else if e, ok := r.(UpdateTrackerComment400JSONResponse); !ok || e.Message == "" {
+		t.Fatalf("edit with no body: %#v", r)
+	}
+	if r, _ := s.UpdateTrackerEmailSettings(sctx, UpdateTrackerEmailSettingsRequestObject{}); r == nil {
+		t.Fatal("settings with no body: no answer")
+	} else if e, ok := r.(UpdateTrackerEmailSettings400JSONResponse); !ok || e.Message == "" {
+		t.Fatalf("settings with no body: %#v", r)
+	}
+	// An empty comment is refused before the database (the field is named).
+	if r, _ := s.AddTrackerComment(sctx, AddTrackerCommentRequestObject{Number: 1, Body: &AddTrackerCommentJSONRequestBody{Body: " "}}); r == nil {
+		t.Fatal("empty comment: no answer")
+	} else if e, ok := r.(AddTrackerComment400JSONResponse); !ok || e.Field == nil || *e.Field != "body" {
+		t.Fatalf("empty comment: %#v", r)
+	}
+	if r, _ := s.UpdateTrackerComment(sctx, UpdateTrackerCommentRequestObject{Number: 1, Body: &UpdateTrackerCommentJSONRequestBody{Body: ""}}); r == nil {
+		t.Fatal("empty edit: no answer")
+	} else if e, ok := r.(UpdateTrackerComment400JSONResponse); !ok || e.Field == nil || *e.Field != "body" {
+		t.Fatalf("empty edit: %#v", r)
+	}
+}

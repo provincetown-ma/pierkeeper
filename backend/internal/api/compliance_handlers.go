@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/compliance"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
@@ -22,7 +23,20 @@ import (
 // RequireSuperAdmin group; complianceActor checks again (defense in depth).
 
 // SetCompliance wires the compliance service (cmd/server and the e2e tests).
-func (s *Server) SetCompliance(c *compliance.Service) { s.compliance = c }
+// It also wires the account actions of #315 to the auth service and the sessions.
+func (s *Server) SetCompliance(c *compliance.Service) {
+	s.compliance = c
+	c.SetAccountHooks(
+		func(ctx context.Context, base, email string) error {
+			return s.auth.RequestSetPassword(ctx, nil, base, email)
+		},
+		func(ctx context.Context, id uuid.UUID, keep string) error {
+			if s.sessions == nil {
+				return nil
+			}
+			return auth.InvalidateOtherSessions(ctx, s.sessions, id.String(), keep)
+		})
+}
 
 // complianceActor is the super user acting. false when there is none, or when no compliance
 // service is wired (a test server built without it).
@@ -64,32 +78,166 @@ func pgDayStr(valid bool, t time.Time) *string {
 	return &s
 }
 
-func personOut(p gen.GetPlatformPersonRow) PlatformPerson {
-	return PlatformPerson{Id: p.ID, Email: p.Email, Phone: strPtrIfSet(p.Phone), Name: compliance.PersonName(p.DisplayName, p.Email, p.Phone),
-		Status: PlatformPersonStatus(p.Status), SuperUser: p.IsPlatformAdmin, CreatedAt: p.CreatedAt.Time}
+// personOut gives one account. roles is the program's people (compliance.ProgramRoles); a nil
+// map gives no role.
+func personOut(p gen.GetPlatformPersonRow, towns []compliance.Municipality, now time.Time, roles map[uuid.UUID]string) PlatformPerson {
+	out := PlatformPerson{Id: p.ID, Email: p.Email, Phone: strPtrIfSet(p.Phone), Name: compliance.PersonName(p.DisplayName, p.Email, p.Phone),
+		Status: PlatformPersonStatus(p.Status), SuperUser: p.IsPlatformAdmin, CreatedAt: p.CreatedAt.Time,
+		HasPassword: p.HasPassword, EmailVerified: p.Email != "" && p.EmailVerifiedAt.Valid, Locked: compliance.IsLocked(p, now),
+		Municipalities: make([]PlatformPersonMunicipality, 0, len(towns))}
+	if r, ok := roles[p.ID]; ok {
+		role := PlatformPersonProgramRole(r)
+		out.ProgramRole = &role
+	}
+	if out.Locked {
+		until := p.LoginLockedUntil.Time
+		out.LockedUntil = &until
+	}
+	for _, t := range towns {
+		out.Municipalities = append(out.Municipalities, PlatformPersonMunicipality{Slug: t.Slug, Name: t.Name})
+	}
+	return out
 }
 
-// ---------- super users ----------
+// personWithTowns is personOut with the municipalities of the account read for it.
+func (s *Server) personWithTowns(ctx context.Context, p gen.GetPlatformPersonRow) (PlatformPerson, error) {
+	towns, err := s.compliance.Municipalities(ctx, []uuid.UUID{p.ID})
+	if err != nil {
+		return PlatformPerson{}, err
+	}
+	return personOut(p, towns[p.ID], s.compliance.Now(), nil), nil
+}
+
+// ---------- accounts and super users ----------
 
 func (s *Server) SearchPlatformPeople(ctx context.Context, req SearchPlatformPeopleRequestObject) (SearchPlatformPeopleResponseObject, error) {
 	if _, ok := s.complianceActor(ctx); !ok {
 		return SearchPlatformPeople403Response{}, nil
 	}
-	q := ""
+	q, filter, page := "", "", 1
 	if req.Params.Q != nil {
 		q = *req.Params.Q
 	}
-	rows, err := s.compliance.SearchPeople(ctx, q)
+	if req.Params.Filter != nil {
+		filter = string(*req.Params.Filter)
+	}
+	if req.Params.Page != nil {
+		page = *req.Params.Page
+	}
+	res, err := s.compliance.ListAccounts(ctx, q, filter, page)
 	if r, ok := refusal(err); ok {
 		return SearchPlatformPeople400JSONResponse(errBody(r)), nil
 	} else if err != nil {
 		return nil, err
 	}
-	out := make(SearchPlatformPeople200JSONResponse, 0, len(rows))
-	for _, p := range rows {
-		out = append(out, personOut(gen.GetPlatformPersonRow(p)))
+	roles, err := s.compliance.ProgramRoles(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	ids := make([]uuid.UUID, 0, len(res.Accounts))
+	for _, p := range res.Accounts {
+		ids = append(ids, p.ID)
+	}
+	towns, err := s.compliance.Municipalities(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	now := s.compliance.Now()
+	out := PlatformPeoplePage{Accounts: make([]PlatformPerson, 0, len(res.Accounts)), Total: res.Total, Page: res.Page, PageSize: res.PageSize}
+	for _, p := range res.Accounts {
+		out.Accounts = append(out.Accounts, personOut(p, towns[p.ID], now, roles))
+	}
+	return SearchPlatformPeople200JSONResponse(out), nil
+}
+
+// sessionToken is the token of the session of the request ("" when there is none).
+func (s *Server) sessionToken(ctx context.Context) string {
+	if s.sessions == nil {
+		return ""
+	}
+	defer func() { _ = recover() }() // a context with no session (a test) has no token
+	return s.sessions.Token(ctx)
+}
+
+func (s *Server) SendPlatformPasswordEmail(ctx context.Context, req SendPlatformPasswordEmailRequestObject) (SendPlatformPasswordEmailResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok {
+		return SendPlatformPasswordEmail403Response{}, nil
+	}
+	p, err := s.compliance.SendPasswordEmail(ctx, actor, req.Id)
+	if errors.Is(err, compliance.ErrNotFound) {
+		return SendPlatformPasswordEmail404Response{}, nil
+	} else if r, ok := refusal(err); ok {
+		return SendPlatformPasswordEmail409JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	out, err := s.personWithTowns(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return SendPlatformPasswordEmail200JSONResponse(out), nil
+}
+
+func (s *Server) SetPlatformPassword(ctx context.Context, req SetPlatformPasswordRequestObject) (SetPlatformPasswordResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok || req.Body == nil {
+		return SetPlatformPassword403Response{}, nil
+	}
+	p, err := s.compliance.SetPassword(ctx, actor, req.Id, req.Body.Password, req.Body.ConfirmPassword, s.sessionToken(ctx))
+	if errors.Is(err, compliance.ErrNotFound) {
+		return SetPlatformPassword404Response{}, nil
+	} else if r, ok := refusal(err); ok {
+		if r.Status == http.StatusBadRequest {
+			return SetPlatformPassword400JSONResponse(errBody(r)), nil
+		}
+		return SetPlatformPassword409JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	out, err := s.personWithTowns(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return SetPlatformPassword200JSONResponse(out), nil
+}
+
+func (s *Server) UnlockPlatformAccount(ctx context.Context, req UnlockPlatformAccountRequestObject) (UnlockPlatformAccountResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok {
+		return UnlockPlatformAccount403Response{}, nil
+	}
+	p, err := s.compliance.Unlock(ctx, actor, req.Id)
+	if errors.Is(err, compliance.ErrNotFound) {
+		return UnlockPlatformAccount404Response{}, nil
+	} else if r, ok := refusal(err); ok {
+		return UnlockPlatformAccount409JSONResponse(errBody(r)), nil
+	} else if err != nil {
+		return nil, err
+	}
+	out, err := s.personWithTowns(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return UnlockPlatformAccount200JSONResponse(out), nil
+}
+
+func (s *Server) SignOutPlatformAccount(ctx context.Context, req SignOutPlatformAccountRequestObject) (SignOutPlatformAccountResponseObject, error) {
+	actor, ok := s.complianceActor(ctx)
+	if !ok {
+		return SignOutPlatformAccount403Response{}, nil
+	}
+	p, err := s.compliance.SignOut(ctx, actor, req.Id, s.sessionToken(ctx))
+	if errors.Is(err, compliance.ErrNotFound) {
+		return SignOutPlatformAccount404Response{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	out, err := s.personWithTowns(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return SignOutPlatformAccount200JSONResponse(out), nil
 }
 
 func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperUserRequestObject) (SetPlatformSuperUserResponseObject, error) {
@@ -97,7 +245,7 @@ func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperU
 	if !ok || req.Body == nil {
 		return SetPlatformSuperUser403Response{}, nil
 	}
-	p, err := s.compliance.SetSuperUser(ctx, actor, req.Id, req.Body.SuperUser)
+	p, err := s.compliance.SetSuperUser(ctx, actor, req.Id, req.Body.SuperUser, req.Body.ReplacementId)
 	if errors.Is(err, compliance.ErrNotFound) {
 		return SetPlatformSuperUser404Response{}, nil
 	} else if r, ok := refusal(err); ok {
@@ -105,7 +253,11 @@ func (s *Server) SetPlatformSuperUser(ctx context.Context, req SetPlatformSuperU
 	} else if err != nil {
 		return nil, err
 	}
-	return SetPlatformSuperUser200JSONResponse(personOut(p)), nil
+	out, err := s.personWithTowns(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return SetPlatformSuperUser200JSONResponse(out), nil
 }
 
 func (s *Server) SetPlatformAccountStatus(ctx context.Context, req SetPlatformAccountStatusRequestObject) (SetPlatformAccountStatusResponseObject, error) {
@@ -113,7 +265,7 @@ func (s *Server) SetPlatformAccountStatus(ctx context.Context, req SetPlatformAc
 	if !ok || req.Body == nil {
 		return SetPlatformAccountStatus403Response{}, nil
 	}
-	p, err := s.compliance.SetStatus(ctx, actor, req.Id, string(req.Body.Status))
+	p, err := s.compliance.SetStatus(ctx, actor, req.Id, string(req.Body.Status), req.Body.ReplacementId)
 	if errors.Is(err, compliance.ErrNotFound) {
 		return SetPlatformAccountStatus404Response{}, nil
 	} else if r, ok := refusal(err); ok {
@@ -124,7 +276,11 @@ func (s *Server) SetPlatformAccountStatus(ctx context.Context, req SetPlatformAc
 	} else if err != nil {
 		return nil, err
 	}
-	return SetPlatformAccountStatus200JSONResponse(personOut(p)), nil
+	out, err := s.personWithTowns(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return SetPlatformAccountStatus200JSONResponse(out), nil
 }
 
 // ---------- overview ----------

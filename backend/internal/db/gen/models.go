@@ -846,6 +846,21 @@ type TownsImport struct {
 	ImportedAt pgtype.Timestamptz `json:"imported_at"`
 }
 
+type TrackerComment struct {
+	ID               uuid.UUID          `json:"id"`
+	ItemID           uuid.UUID          `json:"item_id"`
+	AuthorIdentityID pgtype.UUID        `json:"author_identity_id"`
+	AuthorName       string             `json:"author_name"`
+	Body             string             `json:"body"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	EditedAt         pgtype.Timestamptz `json:"edited_at"`
+}
+
+type TrackerEmailOptOut struct {
+	IdentityID uuid.UUID          `json:"identity_id"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
 type TrackerItem struct {
 	ID                     uuid.UUID          `json:"id"`
 	Number                 int32              `json:"number"`
@@ -871,6 +886,16 @@ type TrackerItem struct {
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	ClosedAt               pgtype.Timestamptz `json:"closed_at"`
+}
+
+type TrackerItemEvent struct {
+	ID              uuid.UUID          `json:"id"`
+	ItemID          uuid.UUID          `json:"item_id"`
+	ActorIdentityID pgtype.UUID        `json:"actor_identity_id"`
+	ActorName       string             `json:"actor_name"`
+	Kind            string             `json:"kind"`
+	Changes         []byte             `json:"changes"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
 type TrackerItemLink struct {

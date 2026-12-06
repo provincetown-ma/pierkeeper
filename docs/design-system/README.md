@@ -22,6 +22,7 @@ PierKeeper is municipal software for moorings, permits and payments. Each munici
 
 - **Write in Simplified Technical English.** Short sentences (at most 20 words in a step, 25 in a description). Active voice, simple present tense. One word for one meaning: "vessel" stays "vessel", never "boat" in the same view.
 - **Say what happened and what to do next.** A refusal names the field and the reason: "Line 2: 9500-OFF is not an active GL code. Choose another one." Never "Something went wrong" when the server gave a reason.
+- **Let the user fix a block where it happens.** When the server refuses an action because of something the user can change, the same view offers that change. Do not send the user to another page first. Example: to remove the program's backup, the confirm step asks for the new backup, and one click does both.
 - **Address the reader as "you"; the municipality's staff are "the harbormaster".** "The harbormaster raises this fee when your application is approved." Use "You" for the viewer's own actions in a history.
 - **There is no "member".** A person is signed in or not. The role words are "Admin" and "Customer"; a place is a "town". Never write "member", "membership" or "Boater" as a role.
 - **Buttons say what they do, with the amount.** "Issue permit · collect $40.00", "Put $10.00 on account", "Send to 42 people", "Pay $720.00". Not "Submit" or "OK".
@@ -126,7 +127,10 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
 - **The feedback button** (`feedback/FeedbackButton.tsx`) is the one floating control. It is a
   white pill, 40 px high, with a speech-bubble icon and the word "Feedback" in `slate-700`, a
   `slate-300` border and a medium shadow. It sits 48 px above the bottom and 12 px (16 px from
-  `sm`) from the right, so the map's attribution under it stays visible. It is not the accent
+  `sm`) from the right, so the map's attribution under it stays visible. From `md`, a map legend
+  in the lower right corner pushes it up: the legend calls `useCornerObstacle`
+  (`lib/cornerInset.ts`), and the button sits 12 px above the top of the legend. Never move the
+  legend for the button. It is not the accent
   color: it never asks a person to act. Only a signed-in person sees it, and it hides in print
   and while its dialog is open.
 

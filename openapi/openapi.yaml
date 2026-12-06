@@ -618,13 +618,71 @@ paths:
   /admin/platform/people:
     get:
       operationId: searchPlatformPeople
-      summary: Search accounts by email or name; empty q lists the super users (super-admin only)
-      parameters: [{ in: query, name: q, required: false, schema: { type: string, maxLength: 100 } }]
+      summary: List every account, in pages, with a search and a filter (super-admin only, #315)
+      parameters:
+        - { in: query, name: q, required: false, description: "Part of the email, the name or the phone.", schema: { type: string, maxLength: 100 } }
+        - in: query
+          name: filter
+          required: false
+          schema: { type: string, enum: [super_users, blocked, locked, no_password, unverified] }
+        - { in: query, name: page, required: false, description: "From 1. The default is 1.", schema: { type: integer, minimum: 1 } }
       responses:
-        "200": { description: accounts, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/PlatformPerson" } } } } }
+        "200": { description: one page of accounts, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPeoplePage" } } } }
         "400": { description: invalid query, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+  /admin/platform/people/{id}/password-email:
+    post:
+      operationId: sendPlatformPasswordEmail
+      summary: Email the person a link to set a new password (super-admin only, #315)
+      description: An account with a password gets the normal reset email. An account with no password gets the normal set-password email. The platform audit log records the action.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPerson" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no such account }
+        "409": { description: "a rule refuses: the account has no email, or it is blocked", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/platform/people/{id}/password:
+    put:
+      operationId: setPlatformPassword
+      summary: Set the password of an account, the super user's own account included (super-admin only, #315)
+      description: The two entries must be the same, with at least 10 characters. The server ends every other session of the person, emails the person that the password changed (never the password), and records the action in the platform audit log.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetPlatformPasswordRequest" }
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPerson" } } } }
+        "400": { description: "the entries differ, or the password is too short", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no such account }
+        "409": { description: "a rule refuses: the account is blocked", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/platform/people/{id}/unlock:
+    post:
+      operationId: unlockPlatformAccount
+      summary: Clear the lock after five failed sign-ins (super-admin only, #315)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPerson" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no such account }
+        "409": { description: the account is not locked, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/platform/people/{id}/sign-out:
+    post:
+      operationId: signOutPlatformAccount
+      summary: End every session of the person (super-admin only, #315)
+      description: On the super user's own account, the server keeps the session that makes the request.
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: the account, content: { application/json: { schema: { $ref: "#/components/schemas/PlatformPerson" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no such account }
   /admin/platform/people/{id}/super-user:
     put:
       operationId: setPlatformSuperUser
@@ -640,7 +698,7 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: no such account }
-        "409": { description: "a rule refuses: own role, last super user, named in the program, deactivated", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: "a rule refuses: own role, last super user, deactivated, or the person holds a program role and replacementId is absent or not valid (field replacementId)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/platform/people/{id}/status:
     put:
       operationId: setPlatformAccountStatus
@@ -658,7 +716,7 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: no such account }
-        "409": { description: "a rule refuses: own account, last super user, named in the program", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: "a rule refuses: own account, last super user, or the person holds a program role and replacementId is absent or not valid (field replacementId)", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/compliance/overview:
     get:
       operationId: getComplianceOverview
@@ -1042,6 +1100,71 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/tracker/items/{number}/timeline:
+    get:
+      operationId: getTrackerTimeline
+      summary: The comments and the history of a tracker item, oldest first (super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/tracker/items/{number}/comments:
+    post:
+      operationId: addTrackerComment
+      summary: Add a comment to a tracker item; the other super users get an email (super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerCommentInput" }
+      responses:
+        "201": { description: the timeline with the comment, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/tracker/items/{number}/comments/{commentId}:
+    put:
+      operationId: updateTrackerComment
+      summary: Edit your own comment on a tracker item (super-admin only)
+      parameters:
+        - { in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+        - { in: path, name: commentId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerCommentInput" }
+      responses:
+        "200": { description: the timeline with the edited comment, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: "not a super user, or the comment of a different person", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: no item or no comment }
+  /admin/tracker/email-settings:
+    get:
+      operationId: getTrackerEmailSettings
+      summary: Whether you get the tracker emails (new items and new comments) (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerEmailSettings" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    put:
+      operationId: updateTrackerEmailSettings
+      summary: Turn the tracker emails on or off for your own account (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerEmailSettings" }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerEmailSettings" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/tenants:
     get:
       operationId: listTenants
@@ -4471,7 +4594,7 @@ components:
         screenHeight: { type: integer, minimum: 0, maximum: 100000, description: "the height of the window in CSS pixels" }
     PlatformPerson:
       type: object
-      required: [id, email, name, status, superUser, createdAt]
+      required: [id, email, name, status, superUser, createdAt, hasPassword, emailVerified, locked, municipalities]
       properties:
         id: { type: string, format: uuid }
         email: { type: string, description: "empty when the account has no email" }
@@ -4480,16 +4603,56 @@ components:
         status: { type: string, enum: [active, deactivated] }
         superUser: { type: boolean }
         createdAt: { type: string, format: date-time }
+        programRole:
+          type: string
+          enum: [responsible, backup]
+          description: "The person's role in the security program; absent when the person has none."
+        hasPassword: { type: boolean, description: "false when the person has not set a password yet" }
+        emailVerified: { type: boolean, description: "false when the account has an email that is not verified, or no email" }
+        locked: { type: boolean, description: "true while the lock after five failed sign-ins lasts" }
+        lockedUntil: { type: string, format: date-time, description: "When the lock ends; absent when the account is not locked." }
+        municipalities:
+          type: array
+          description: The municipalities where the person has an active record, by name.
+          items: { $ref: "#/components/schemas/PlatformPersonMunicipality" }
+    PlatformPersonMunicipality:
+      type: object
+      required: [slug, name]
+      properties:
+        slug: { type: string }
+        name: { type: string }
+    PlatformPeoplePage:
+      type: object
+      required: [accounts, total, page, pageSize]
+      properties:
+        accounts: { type: array, items: { $ref: "#/components/schemas/PlatformPerson" } }
+        total: { type: integer, description: "The number of accounts that match, on every page." }
+        page: { type: integer }
+        pageSize: { type: integer }
+    SetPlatformPasswordRequest:
+      type: object
+      required: [password, confirmPassword]
+      properties:
+        password: { type: string, description: "At least 10 characters." }
+        confirmPassword: { type: string, description: "The same password, typed a second time." }
     SetSuperUserRequest:
       type: object
       required: [superUser]
       properties:
         superUser: { type: boolean }
+        replacementId:
+          type: string
+          format: uuid
+          description: "When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and removes the role in one transaction."
     SetAccountStatusRequest:
       type: object
       required: [status]
       properties:
         status: { type: string, enum: [active, deactivated] }
+        replacementId:
+          type: string
+          format: uuid
+          description: "When the person is the program's responsible person or backup: the active super user who takes that role. The server names this person and blocks the account in one transaction."
     PersonRef:
       type: object
       required: [id, name, email]
@@ -4739,6 +4902,36 @@ components:
       required: [url]
       properties:
         url: { type: string, description: "The address of a pull request or a commit on github.com." }
+    TrackerCommentInput:
+      type: object
+      required: [body]
+      properties:
+        body: { type: string, description: "The text of the comment, at most 20000 characters." }
+    TrackerChange:
+      type: object
+      required: [field, from, to]
+      properties:
+        field: { type: string, description: "The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link." }
+        from: { type: string, description: "The value before, in words. Empty when there was none." }
+        to: { type: string, description: "The value after, in words. Empty when there is none." }
+    TrackerTimelineEntry:
+      type: object
+      description: "One entry of the timeline of an item: a comment, or a change in its history."
+      required: [id, type, at, actorName, changes, mine]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [comment, created, changed, link_added, link_removed] }
+        at: { type: string, format: date-time }
+        actorName: { type: string, description: "Who wrote the comment or made the change (an email)." }
+        body: { type: string, description: "A comment: its text." }
+        editedAt: { type: string, format: date-time, description: "A comment: the time of the last edit. Absent when never edited." }
+        mine: { type: boolean, description: "A comment of the super user who asks: they can edit it." }
+        changes: { type: array, items: { $ref: "#/components/schemas/TrackerChange" }, description: "A change: each field with its value before and after. Empty for a comment or the filing." }
+    TrackerEmailSettings:
+      type: object
+      required: [emailsEnabled]
+      properties:
+        emailsEnabled: { type: boolean, description: "true: you get an email when another super user files an item or adds a comment." }
     ComplianceTrainingPerson:
       type: object
       required: [id, name, email, state]

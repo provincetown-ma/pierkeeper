@@ -65,3 +65,15 @@ func InvalidateSessions(ctx context.Context, m *scs.SessionManager, identityID s
 		return nil
 	})
 }
+
+// InvalidateOtherSessions destroys every stored session of identityID except the session with
+// the token keep. An empty keep destroys every session, as InvalidateSessions does. A super user
+// who sets their own password or signs out everywhere keeps the session of the request (#315).
+func InvalidateOtherSessions(ctx context.Context, m *scs.SessionManager, identityID, keep string) error {
+	return m.Iterate(ctx, func(ctx context.Context) error {
+		if m.GetString(ctx, sessIdentity) == identityID && (keep == "" || m.Token(ctx) != keep) {
+			return m.Destroy(ctx)
+		}
+		return nil
+	})
+}

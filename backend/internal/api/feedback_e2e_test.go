@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 )
 
 // TestFeedbackE2E drives the feedback button over HTTP (#25): only a signed-in person sends;
@@ -99,6 +100,12 @@ func TestFeedbackE2E(t *testing.T) {
 		WHERE action = 'tracker.item.create' AND actor_email = 'fb@x.test' AND detail->>'source' = 'feedback'`).Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("audit rows: %d (%v), want 1", audits, err)
 	}
+	// The history of the item starts with the filing by the sender (#303).
+	var tl []trackerEntryJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items/"+strconv.Itoa(bug.Number)+"/timeline"), 200, &tl)
+	if len(tl) != 1 || tl[0].Type != "created" || tl[0].ActorName != "fb@x.test" {
+		t.Fatalf("feedback timeline: %+v", tl)
+	}
 
 	// An idea at the root of the host: a feature with no municipality.
 	if r := ops.post("/api/v1/feedback", obj("kind", "idea", "message", "Show the tide on the chart.", "pageUrl", "https://pierkeeper.com/admin/tenants")); r.StatusCode != 204 {
@@ -111,15 +118,27 @@ func TestFeedbackE2E(t *testing.T) {
 		t.Fatalf("idea: %+v", idea)
 	}
 
-	// At most 10 in one hour for one person: the resident sent 1, so 9 more pass and the 11th fails.
-	for i := 0; i < 9; i++ {
+	// At most tracker.FeedbackPerHour (100) in one hour for one person: the resident sent 1, so
+	// the rest pass and the next one fails.
+	more := tracker.FeedbackPerHour - 1
+	for i := 0; i < more; i++ {
 		if c := send(obj("kind", "idea", "message", "More "+strconv.Itoa(i), "pageUrl", "https://pierkeeper.com/ptown/")); c != 204 {
 			t.Fatalf("message %d: %d, want 204", i+2, c)
 		}
 	}
+	// The super user got an email about each of the new items (#303).
+	fbMail := 0
+	for _, m := range e.mail.to("ops@harbor.app") {
+		if strings.Contains(m.Subject, "new feature request") && strings.Contains(m.TextBody, "fb@x.test filed a new feature request") {
+			fbMail++
+		}
+	}
+	if fbMail != more {
+		t.Fatalf("Ops got %d emails about the feedback items, want %d", fbMail, more)
+	}
 	var tooMany struct{ Message string }
 	decodeStatus(t, res.post("/api/v1/feedback", obj("kind", "idea", "message", "One more", "pageUrl", "https://pierkeeper.com/ptown/")), 429, &tooMany)
-	if !strings.Contains(tooMany.Message, "10 messages in the last hour") {
+	if !strings.Contains(tooMany.Message, strconv.Itoa(tracker.FeedbackPerHour)+" messages in the last hour") {
 		t.Fatalf("429 message: %q", tooMany.Message)
 	}
 	// Another person is not limited by the resident's messages.
@@ -132,5 +151,17 @@ func TestFeedbackE2E(t *testing.T) {
 	}
 	if c := send(obj("kind", "idea", "message", "Back again", "pageUrl", "https://pierkeeper.com/ptown/")); c != 204 {
 		t.Fatalf("after an hour: %d, want 204", c)
+	}
+
+	// FEEDBACK_PER_HOUR changes the limit (the default is 100). With 2, the resident sends one more.
+	limited := tracker.NewService(e.store)
+	limited.SetFeedbackPerHour(2)
+	e.srv.SetTracker(limited)
+	if c := send(obj("kind", "idea", "message", "Second in the hour", "pageUrl", "https://pierkeeper.com/ptown/")); c != 204 {
+		t.Fatalf("second under a limit of 2: %d, want 204", c)
+	}
+	decodeStatus(t, res.post("/api/v1/feedback", obj("kind", "idea", "message", "Third", "pageUrl", "https://pierkeeper.com/ptown/")), 429, &tooMany)
+	if !strings.Contains(tooMany.Message, "2 messages in the last hour") {
+		t.Fatalf("429 message under a limit of 2: %q", tooMany.Message)
 	}
 }

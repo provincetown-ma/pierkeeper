@@ -140,7 +140,7 @@ func TestSuperUserNeedsAnEmail(t *testing.T) {
 	if err := f.super.QueryRow(ctx, `INSERT INTO identities (phone, display_name) VALUES ('+15085550142', 'Sam Fisher') RETURNING id`).Scan(&phoneOnly); err != nil {
 		t.Fatal(err)
 	}
-	_, err := f.svc.SetSuperUser(ctx, arel, phoneOnly, true)
+	_, err := f.svc.SetSuperUser(ctx, arel, phoneOnly, true, nil)
 	refused(t, err, 409, "Add an email to this account")
 	var on bool
 	if err := f.super.QueryRow(ctx, `SELECT is_platform_admin FROM identities WHERE id = $1`, phoneOnly).Scan(&on); err != nil || on {
@@ -157,13 +157,13 @@ func TestSuperUserRules(t *testing.T) {
 	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
 
 	// Arel is the only super user: cannot remove his own role, cannot be the last one removed.
-	_, err := f.svc.SetSuperUser(ctx, arel, f.arel, false)
+	_, err := f.svc.SetSuperUser(ctx, arel, f.arel, false, nil)
 	refused(t, err, 409, "your own super user role")
-	_, err = f.svc.SetStatus(ctx, arel, f.arel, "deactivated")
+	_, err = f.svc.SetStatus(ctx, arel, f.arel, "deactivated", nil)
 	refused(t, err, 409, "your own account")
 
 	// Arel makes Pete a super user: Pete gets an email, the change is audited.
-	p, err := f.svc.SetSuperUser(ctx, arel, f.pete, true)
+	p, err := f.svc.SetSuperUser(ctx, arel, f.pete, true, nil)
 	if err != nil || !p.IsPlatformAdmin {
 		t.Fatalf("grant: %+v %v", p, err)
 	}
@@ -176,7 +176,7 @@ func TestSuperUserRules(t *testing.T) {
 		t.Fatalf("grant audit: %d %v", audits, err)
 	}
 	// Granting again changes nothing and sends nothing.
-	if _, err := f.svc.SetSuperUser(ctx, arel, f.pete, true); err != nil || len(f.mail.take()) != 0 {
+	if _, err := f.svc.SetSuperUser(ctx, arel, f.pete, true, nil); err != nil || len(f.mail.take()) != 0 {
 		t.Fatalf("second grant: %v", err)
 	}
 
@@ -184,41 +184,139 @@ func TestSuperUserRules(t *testing.T) {
 	if _, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "Menantic Aviation LLC", ResponsibleID: &f.arel, BackupID: &f.pete}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = f.svc.SetSuperUser(ctx, arel, f.pete, false)
+	_, err = f.svc.SetSuperUser(ctx, arel, f.pete, false, nil)
 	refused(t, err, 409, "backup")
-	_, err = f.svc.SetStatus(ctx, arel, f.pete, "deactivated")
+	_, err = f.svc.SetStatus(ctx, arel, f.pete, "deactivated", nil)
 	refused(t, err, 409, "backup")
 
 	// Pete, now a super user, removes nothing of Arel's: Arel is the responsible person.
 	pete := compliance.Actor{ID: f.pete, Email: "pete@x.test"}
-	_, err = f.svc.SetSuperUser(ctx, pete, f.arel, false)
+	_, err = f.svc.SetSuperUser(ctx, pete, f.arel, false, nil)
 	refused(t, err, 409, "responsible person")
 
 	// An ordinary account can be deactivated and reactivated; a deactivated one cannot be promoted.
-	if p, err := f.svc.SetStatus(ctx, arel, f.clerk, "deactivated"); err != nil || p.Status != "deactivated" {
+	if p, err := f.svc.SetStatus(ctx, arel, f.clerk, "deactivated", nil); err != nil || p.Status != "deactivated" {
 		t.Fatalf("deactivate: %+v %v", p, err)
 	}
-	_, err = f.svc.SetSuperUser(ctx, arel, f.clerk, true)
+	_, err = f.svc.SetSuperUser(ctx, arel, f.clerk, true, nil)
 	refused(t, err, 409, "Reactivate")
-	if p, err := f.svc.SetStatus(ctx, arel, f.clerk, "active"); err != nil || p.Status != "active" {
+	if p, err := f.svc.SetStatus(ctx, arel, f.clerk, "active", nil); err != nil || p.Status != "active" {
 		t.Fatalf("reactivate: %+v %v", p, err)
 	}
-	_, err = f.svc.SetStatus(ctx, arel, f.clerk, "gone")
+	_, err = f.svc.SetStatus(ctx, arel, f.clerk, "gone", nil)
 	refused(t, err, 400, "active or deactivated")
-	if _, err := f.svc.SetSuperUser(ctx, arel, uuid.New(), true); !errors.Is(err, compliance.ErrNotFound) {
+	if _, err := f.svc.SetSuperUser(ctx, arel, uuid.New(), true, nil); !errors.Is(err, compliance.ErrNotFound) {
 		t.Fatalf("unknown account: %v", err)
 	}
 
-	// Search: the empty query lists the super users; a query finds by email, and % is literal.
-	rows, err := f.svc.SearchPeople(ctx, "")
-	if err != nil || len(rows) != 2 {
-		t.Fatalf("super users: %d %v", len(rows), err)
+	// The list: the empty query lists every account; a query finds by email, and % is literal.
+	all, err := f.svc.ListAccounts(ctx, "", "", 1)
+	if err != nil || all.Total != 3 || len(all.Accounts) != 3 || all.PageSize != compliance.AccountsPageSize {
+		t.Fatalf("every account: %+v %v", all, err)
 	}
-	if rows, err := f.svc.SearchPeople(ctx, "clerk"); err != nil || len(rows) != 1 || rows[0].Email != "clerk@x.test" {
-		t.Fatalf("search: %+v %v", rows, err)
+	if res, err := f.svc.ListAccounts(ctx, "", "super_users", 1); err != nil || res.Total != 2 {
+		t.Fatalf("super users: %+v %v", res, err)
 	}
-	if rows, err := f.svc.SearchPeople(ctx, "%"); err != nil || len(rows) != 0 {
-		t.Fatalf("a literal %%: %+v %v", rows, err)
+	if res, err := f.svc.ListAccounts(ctx, "clerk", "", 1); err != nil || len(res.Accounts) != 1 || res.Accounts[0].Email != "clerk@x.test" {
+		t.Fatalf("search: %+v %v", res, err)
+	}
+	if res, err := f.svc.ListAccounts(ctx, "%", "", 1); err != nil || res.Total != 0 {
+		t.Fatalf("a literal %%: %+v %v", res, err)
+	}
+}
+
+// A super user removes or blocks the program's backup or responsible person in one step: the
+// request names the new person, and the server changes both in one transaction. Without a new
+// person, the refusal names the field replacementId, so the page can ask for one.
+func TestReplaceProgramPersonInOneStep(t *testing.T) {
+	f := setup(t)
+	ctx := context.Background()
+	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
+	for _, id := range []uuid.UUID{f.pete, f.clerk} {
+		if _, err := f.svc.SetSuperUser(ctx, arel, id, true, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.svc.UpdateProgram(ctx, arel, compliance.ProgramInput{LegalEntity: "Menantic Aviation LLC", ResponsibleID: &f.arel, BackupID: &f.pete}); err != nil {
+		t.Fatal(err)
+	}
+	roles, err := f.svc.ProgramRoles(ctx)
+	if err != nil || roles[f.arel] != "responsible" || roles[f.pete] != "backup" || len(roles) != 2 {
+		t.Fatalf("roles: %v %v", roles, err)
+	}
+	field := func(err error) string {
+		var r *compliance.Refusal
+		if !errors.As(err, &r) {
+			return ""
+		}
+		return r.Field
+	}
+	backup := func() uuid.UUID {
+		v, err := f.svc.Program(ctx)
+		if err != nil || !v.Program.BackupIdentityID.Valid {
+			t.Fatalf("program: %+v %v", v.Program, err)
+		}
+		return uuid.UUID(v.Program.BackupIdentityID.Bytes)
+	}
+
+	// No new person: the refusal asks for one, on the field replacementId.
+	_, err = f.svc.SetSuperUser(ctx, arel, f.pete, false, nil)
+	refused(t, err, 409, "Choose the new backup")
+	if field(err) != "replacementId" {
+		t.Fatalf("field: %q", field(err))
+	}
+	// Each choice that cannot hold the role is refused, and nothing changes.
+	unknown := uuid.New()
+	for _, c := range []struct {
+		id   uuid.UUID
+		want string
+	}{{f.pete, "another active super user"}, {unknown, "another active super user"}, {f.arel, "two different people"}} {
+		_, err = f.svc.SetSuperUser(ctx, arel, f.pete, false, &c.id)
+		refused(t, err, 409, c.want)
+		_, err = f.svc.SetStatus(ctx, arel, f.pete, "deactivated", &c.id)
+		refused(t, err, 409, c.want)
+	}
+	if r, _ := f.svc.ListAccounts(ctx, "pete", "", 1); len(r.Accounts) != 1 || !r.Accounts[0].IsPlatformAdmin || r.Accounts[0].Status != "active" || backup() != f.pete {
+		p := r.Accounts
+		t.Fatalf("a refused change changed something: %+v", p)
+	}
+
+	// Clerk is the new backup, and Pete loses the role, in one step. The audit log has both.
+	if p, err := f.svc.SetSuperUser(ctx, arel, f.pete, false, &f.clerk); err != nil || p.IsPlatformAdmin {
+		t.Fatalf("replace and remove: %+v %v", p, err)
+	}
+	if backup() != f.clerk {
+		t.Fatalf("backup: %v", backup())
+	}
+	var audits int
+	if err := f.super.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log WHERE action IN ('compliance.program.replace','platform.super_user.revoke') AND actor_email='arel@x.test'`).Scan(&audits); err != nil || audits != 2 {
+		t.Fatalf("audit: %d %v", audits, err)
+	}
+
+	// Blocking works the same way: Pete, a super user again, becomes the backup and Clerk is blocked.
+	if _, err := f.svc.SetSuperUser(ctx, arel, f.pete, true, nil); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := f.svc.SetStatus(ctx, arel, f.clerk, "deactivated", &f.pete); err != nil || p.Status != "deactivated" || backup() != f.pete {
+		t.Fatalf("replace and block: %+v %v", p, err)
+	}
+
+	// The responsible person too: Pete removes Arel's role and names Clerk, active again.
+	if _, err := f.svc.SetStatus(ctx, arel, f.clerk, "active", nil); err != nil {
+		t.Fatal(err)
+	}
+	pete := compliance.Actor{ID: f.pete, Email: "pete@x.test"}
+	_, err = f.svc.SetSuperUser(ctx, pete, f.arel, false, nil)
+	refused(t, err, 409, "Choose the new responsible person")
+	if _, err := f.svc.SetSuperUser(ctx, pete, f.arel, false, &f.clerk); err != nil {
+		t.Fatal(err)
+	}
+	if roles, err := f.svc.ProgramRoles(ctx); err != nil || roles[f.clerk] != "responsible" || roles[f.pete] != "backup" || len(roles) != 2 {
+		t.Fatalf("roles after: %v %v", roles, err)
+	}
+	// A replacement on a person with no role changes nothing in the program.
+	if _, err := f.svc.SetSuperUser(ctx, pete, f.arel, true, &f.pete); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -303,7 +401,7 @@ func TestReminders(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 	arel := compliance.Actor{ID: f.arel, Email: "arel@x.test"}
-	if _, err := f.svc.SetSuperUser(ctx, arel, f.pete, true); err != nil {
+	if _, err := f.svc.SetSuperUser(ctx, arel, f.pete, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.mail.take()

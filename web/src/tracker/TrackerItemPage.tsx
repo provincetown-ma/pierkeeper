@@ -11,6 +11,7 @@ import { Button } from "../ui/Button";
 import { SaveButton } from "../ui/SaveButton";
 import { TextField } from "../ui/TextField";
 import { ItemFields, draftBody, draftErrors, draftOf, useMunicipalities, type ItemDraft } from "./ItemFields";
+import { Timeline } from "./Timeline";
 import { AreaBadges, KindBadge, PriorityBadge, STATUSES, StatusBadge, selectClass, type TrackerItem, type TrackerStatus } from "./shared";
 
 type Edit = ItemDraft & { status: TrackerStatus; duplicateOf: string; verified: boolean; partlyBuilt: boolean };
@@ -21,7 +22,7 @@ const editOf = (it: TrackerItem): Edit => ({
 });
 
 // One tracker item (#301): the item, its status, priority, areas and labels, all saved in
-// place, and its links to GitHub pull requests and commits.
+// place, its links to GitHub pull requests and commits, and its comments and history (#303).
 export default function TrackerItemPage() {
   usePageTitle("Tracker item");
   const { number } = useParams();
@@ -71,6 +72,7 @@ export default function TrackerItemPage() {
       )}
       <ItemEditor key={item.number} item={item} onSaved={setItem} />
       <Links item={item} onChanged={setItem} />
+      <Timeline number={item.number} version={item.updatedAt} />
     </PageShell>
   );
 }

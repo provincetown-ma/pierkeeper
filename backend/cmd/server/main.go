@@ -175,7 +175,10 @@ func main() {
 	server.SetTestLogin(cfg.TestLogin)
 	compliancesvc := compliance.NewService(store, blob, mailer, tenancy.BaseURL(cfg.PlatformHost, ""))
 	server.SetCompliance(compliancesvc)
-	server.SetTracker(tracker.NewService(store))
+	trackersvc := tracker.NewService(store)
+	trackersvc.SetMail(mailer, tenancy.BaseURL(cfg.PlatformHost, ""))
+	trackersvc.SetFeedbackPerHour(cfg.FeedbackPerHour)
+	server.SetTracker(trackersvc)
 	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
