@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 )
 
@@ -41,6 +42,11 @@ func (m *Monitor) Step(ctx context.Context) {
 	if err != nil {
 		m.failures++
 		m.lastErr = err
+		if m.failures == FailuresToAlert {
+			// Once, when the alert starts: the Error record is a Sentry issue
+			// (internal/errorreport), and Sentry emails it. ALERT_EMAILS stays optional.
+			slog.ErrorContext(ctx, "alerts: health check failing", "failures", m.failures, "err", err)
+		}
 		if m.failures >= FailuresToAlert {
 			m.a.Fire(KeyHealth, m.a.Subject("health check failing"), []string{
 				fmt.Sprintf("The health check failed %d times in a row (one check every %s).", m.failures, m.Interval),
