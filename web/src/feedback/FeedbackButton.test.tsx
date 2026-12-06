@@ -75,15 +75,15 @@ describe("FeedbackButton", () => {
     expect(screen.getByRole("button", { name: "Feedback" })).toBeTruthy();
   });
 
-  it("keeps the message when the server refuses the eleventh in one hour", async () => {
+  it("keeps the message when the server refuses the 101st in one hour", async () => {
     server.use(http.post(`${API}/feedback`, () =>
-      HttpResponse.json({ message: "You sent 10 messages in the last hour. Send this message later." }, { status: 429 })));
+      HttpResponse.json({ message: "You sent 100 messages in the last hour. Send this message later." }, { status: 429 })));
     const { user } = app();
     await user.click(await screen.findByRole("button", { name: "Feedback" }));
     const dialog = screen.getByRole("dialog", { name: "Send feedback" });
     await user.type(within(dialog).getByLabelText("Your message"), "The map is blank.");
     await user.click(within(dialog).getByRole("button", { name: "Send" }));
-    expect(await screen.findByText("You sent 10 messages in the last hour. Send this message later.")).toBeTruthy();
+    expect(await screen.findByText("You sent 100 messages in the last hour. Send this message later.")).toBeTruthy();
     expect(screen.getByRole("dialog", { name: "Send feedback" })).toBeTruthy();
     expect((within(dialog).getByLabelText("Your message") as HTMLTextAreaElement).value).toBe("The map is blank.");
   });

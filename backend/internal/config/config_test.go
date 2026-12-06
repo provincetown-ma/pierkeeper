@@ -141,11 +141,11 @@ func TestLoadSentry(t *testing.T) {
 
 func TestLoadFeedbackPerHour(t *testing.T) {
 	t.Setenv("FEEDBACK_PER_HOUR", "")
-	if Load().FeedbackPerHour != 10 {
-		t.Fatal("default: want 10")
-	}
-	t.Setenv("FEEDBACK_PER_HOUR", "100")
 	if Load().FeedbackPerHour != 100 {
-		t.Fatal("override: want 100")
+		t.Fatal("default: want 100")
+	}
+	t.Setenv("FEEDBACK_PER_HOUR", "20")
+	if Load().FeedbackPerHour != 20 {
+		t.Fatal("override: want 20")
 	}
 }

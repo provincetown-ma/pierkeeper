@@ -118,25 +118,27 @@ func TestFeedbackE2E(t *testing.T) {
 		t.Fatalf("idea: %+v", idea)
 	}
 
-	// At most 10 in one hour for one person: the resident sent 1, so 9 more pass and the 11th fails.
-	for i := 0; i < 9; i++ {
+	// At most tracker.FeedbackPerHour (100) in one hour for one person: the resident sent 1, so
+	// the rest pass and the next one fails.
+	more := tracker.FeedbackPerHour - 1
+	for i := 0; i < more; i++ {
 		if c := send(obj("kind", "idea", "message", "More "+strconv.Itoa(i), "pageUrl", "https://pierkeeper.com/ptown/")); c != 204 {
 			t.Fatalf("message %d: %d, want 204", i+2, c)
 		}
 	}
-	// The super user got an email about each of the 9 new items (#303).
+	// The super user got an email about each of the new items (#303).
 	fbMail := 0
 	for _, m := range e.mail.to("ops@harbor.app") {
 		if strings.Contains(m.Subject, "new feature request") && strings.Contains(m.TextBody, "fb@x.test filed a new feature request") {
 			fbMail++
 		}
 	}
-	if fbMail != 9 {
-		t.Fatalf("Ops got %d emails about the feedback items, want 9", fbMail)
+	if fbMail != more {
+		t.Fatalf("Ops got %d emails about the feedback items, want %d", fbMail, more)
 	}
 	var tooMany struct{ Message string }
 	decodeStatus(t, res.post("/api/v1/feedback", obj("kind", "idea", "message", "One more", "pageUrl", "https://pierkeeper.com/ptown/")), 429, &tooMany)
-	if !strings.Contains(tooMany.Message, "10 messages in the last hour") {
+	if !strings.Contains(tooMany.Message, strconv.Itoa(tracker.FeedbackPerHour)+" messages in the last hour") {
 		t.Fatalf("429 message: %q", tooMany.Message)
 	}
 	// Another person is not limited by the resident's messages.
@@ -151,7 +153,7 @@ func TestFeedbackE2E(t *testing.T) {
 		t.Fatalf("after an hour: %d, want 204", c)
 	}
 
-	// FEEDBACK_PER_HOUR changes the limit (staging sets 100). With 2, the resident sends one more.
+	// FEEDBACK_PER_HOUR changes the limit (the default is 100). With 2, the resident sends one more.
 	limited := tracker.NewService(e.store)
 	limited.SetFeedbackPerHour(2)
 	e.srv.SetTracker(limited)

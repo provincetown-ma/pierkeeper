@@ -43,9 +43,12 @@ func TestFeedbackLimit(t *testing.T) {
 	if s.feedbackLimit() != FeedbackPerHour {
 		t.Fatalf("default limit %d", s.feedbackLimit())
 	}
-	s.SetFeedbackPerHour(100)
-	if s.feedbackLimit() != 100 {
-		t.Fatalf("limit %d, want 100", s.feedbackLimit())
+	if FeedbackPerHour != 100 {
+		t.Fatalf("the default is %d, want 100", FeedbackPerHour)
+	}
+	s.SetFeedbackPerHour(20)
+	if s.feedbackLimit() != 20 {
+		t.Fatalf("limit %d, want 20", s.feedbackLimit())
 	}
 	s.SetFeedbackPerHour(-5)
 	if s.feedbackLimit() != FeedbackPerHour {

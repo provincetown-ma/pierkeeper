@@ -21,7 +21,7 @@ import (
 const (
 	MaxFeedbackMessage   = 5000
 	MaxFeedbackBrowser   = 300
-	FeedbackPerHour      = 10 // the default; FEEDBACK_PER_HOUR changes it (SetFeedbackPerHour)
+	FeedbackPerHour      = 100 // the default; FEEDBACK_PER_HOUR changes it (SetFeedbackPerHour)
 	feedbackTitleRunes   = 80
 	maxFeedbackDimension = 100000
 )
