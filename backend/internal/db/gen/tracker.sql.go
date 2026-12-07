@@ -837,7 +837,7 @@ func (q *Queries) ListTrackerItemLinks(ctx context.Context, itemID uuid.UUID) ([
 const listTrackerItems = `-- name: ListTrackerItems :many
 
 SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.verified, i.partly_built,
-  i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at
+  i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at, i.github_issue_number
 FROM tracker_items i
 WHERE ($1::text IS NULL OR i.kind = $1::text)
   AND ($2::text IS NULL OR i.status = $2::text)
@@ -863,20 +863,21 @@ type ListTrackerItemsParams struct {
 }
 
 type ListTrackerItemsRow struct {
-	ID           uuid.UUID          `json:"id"`
-	Number       int32              `json:"number"`
-	Kind         string             `json:"kind"`
-	Title        string             `json:"title"`
-	Status       string             `json:"status"`
-	Priority     *string            `json:"priority"`
-	Areas        []string           `json:"areas"`
-	Verified     bool               `json:"verified"`
-	PartlyBuilt  bool               `json:"partly_built"`
-	ReporterName string             `json:"reporter_name"`
-	Source       string             `json:"source"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	ClosedAt     pgtype.Timestamptz `json:"closed_at"`
+	ID                uuid.UUID          `json:"id"`
+	Number            int32              `json:"number"`
+	Kind              string             `json:"kind"`
+	Title             string             `json:"title"`
+	Status            string             `json:"status"`
+	Priority          *string            `json:"priority"`
+	Areas             []string           `json:"areas"`
+	Verified          bool               `json:"verified"`
+	PartlyBuilt       bool               `json:"partly_built"`
+	ReporterName      string             `json:"reporter_name"`
+	Source            string             `json:"source"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
+	GithubIssueNumber *int32             `json:"github_issue_number"`
 }
 
 // The tracker of the platform console (#301). Platform tables with no RLS: the service uses
@@ -914,6 +915,7 @@ func (q *Queries) ListTrackerItems(ctx context.Context, arg ListTrackerItemsPara
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ClosedAt,
+			&i.GithubIssueNumber,
 		); err != nil {
 			return nil, err
 		}

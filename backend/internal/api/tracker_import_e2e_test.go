@@ -7,8 +7,10 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 )
 
 type trackerExportJSON struct {
@@ -222,5 +224,84 @@ func TestTrackerImportE2E(t *testing.T) {
 	}
 	if exports != 2 || imports != 3 {
 		t.Fatalf("audit: %d exports (want 2), %d imports (want 3)", exports, imports)
+	}
+}
+
+// TestTrackerGitHubImportE2E imports a file from the command github-to-tracker (#334): each
+// open issue becomes an item with its column, priority, areas and comments, and keeps its
+// GitHub issue number; the agent list shows that number; a second import makes no copy.
+func TestTrackerGitHubImportE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("login: %d", r.StatusCode)
+	}
+	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	body := "Agents use a key."
+	file := tracker.FromGitHub("arelplane/harbormaster", []tracker.GitHubIssue{
+		{Number: 305, Title: "Tracker API key for agents", Body: &body, User: tracker.GitHubUser{Login: "petergene"}, CreatedAt: at,
+			Labels: []tracker.GitHubLabel{{Name: "P1"}, {Name: "platform"}, {Name: "status: in progress"}}},
+		{Number: 25, Title: "Feedback button", User: tracker.GitHubUser{Login: "arel"}, CreatedAt: at,
+			Labels: []tracker.GitHubLabel{{Name: "status: in review"}, {Name: "verified"}}},
+	}, map[int32][]tracker.GitHubComment{
+		305: {{ID: 77, Body: "Refined.", User: tracker.GitHubUser{Login: "petergene"}, CreatedAt: at, UpdatedAt: at}},
+	}, at)
+
+	var res trackerImportJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/import", file), 200, &res)
+	if len(res.Added) != 2 {
+		t.Fatalf("import: %+v", res)
+	}
+	var key struct{ Token string }
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", "importer")), 201, &key)
+	agent := e.anon(t, "")
+	agent.header("Authorization", "Bearer "+key.Token)
+	var list []struct {
+		Number            int
+		Status            string
+		GithubIssueNumber *int
+		ReporterName      string
+	}
+	decodeStatus(t, agent.get("/api/v1/tracker/items?status=all"), 200, &list)
+	byIssue := map[int]int{}
+	for _, it := range list {
+		if it.GithubIssueNumber != nil {
+			byIssue[*it.GithubIssueNumber] = it.Number
+		}
+	}
+	if len(byIssue) != 2 {
+		t.Fatalf("the agent list: %+v", list)
+	}
+	var got struct {
+		Item     trackerItemJSON
+		Timeline []trackerEntryJSON
+	}
+	decodeStatus(t, agent.get(fmt.Sprintf("/api/v1/tracker/items/%d", byIssue[305])), 200, &got)
+	if got.Item.Status != "in_progress" || got.Item.Priority == nil || *got.Item.Priority != "P1" || got.Item.ReporterName != "petergene" ||
+		got.Item.WhatItDoes != "Agents use a key." || len(got.Item.Areas) != 1 || got.Item.Areas[0] != "platform" {
+		t.Fatalf("issue 305: %+v", got.Item)
+	}
+	if len(got.Timeline) != 2 || got.Timeline[0].Type != "imported" || got.Timeline[0].Changes[0].To != "GitHub issue 305" ||
+		got.Timeline[1].ActorName != "petergene" {
+		t.Fatalf("the history of issue 305: %+v", got.Timeline)
+	}
+	decodeStatus(t, agent.get(fmt.Sprintf("/api/v1/tracker/items/%d", byIssue[25])), 200, &got)
+	if got.Item.Status != "in_review" || !got.Item.Verified || got.Item.WhatItDoes != "(The GitHub issue has no text.)" {
+		t.Fatalf("issue 25: %+v", got.Item)
+	}
+
+	// A second import makes no copy.
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/import", file), 200, &res)
+	if len(res.Added) != 0 || len(res.Unchanged) != 2 {
+		t.Fatalf("second import: %+v", res)
 	}
 }

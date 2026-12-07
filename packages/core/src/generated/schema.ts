@@ -5888,6 +5888,11 @@ export interface components {
             /** @description Who filed it: an email, or a GitHub login for an import. */
             reporterName: string;
             source: components["schemas"]["TrackerSource"];
+            /**
+             * Format: int32
+             * @description The GitHub issue that an import copied (#334).
+             */
+            githubIssueNumber?: number;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */

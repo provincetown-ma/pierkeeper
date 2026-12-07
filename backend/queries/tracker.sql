@@ -5,7 +5,7 @@
 -- The filters are optional (NULL is any). open: true lists the open items, false the closed
 -- ones. q matches the number, the title and the text (the caller escapes % and _).
 SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.verified, i.partly_built,
-  i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at
+  i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at, i.github_issue_number
 FROM tracker_items i
 WHERE (sqlc.narg('kind')::text IS NULL OR i.kind = sqlc.narg('kind')::text)
   AND (sqlc.narg('status')::text IS NULL OR i.status = sqlc.narg('status')::text)

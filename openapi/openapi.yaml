@@ -5018,6 +5018,7 @@ components:
         partlyBuilt: { type: boolean }
         reporterName: { type: string, description: "Who filed it: an email, or a GitHub login for an import." }
         source: { $ref: "#/components/schemas/TrackerSource" }
+        githubIssueNumber: { type: integer, format: int32, description: "The GitHub issue that an import copied (#334)." }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
     TrackerLink:

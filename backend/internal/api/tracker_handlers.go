@@ -94,7 +94,7 @@ func trackerSummary(r gen.ListTrackerItemsRow) TrackerItemSummary {
 		Id: r.ID, Number: r.Number, Kind: TrackerKind(r.Kind), Title: r.Title, Status: TrackerStatus(r.Status),
 		Priority: trackerPriority(r.Priority), Areas: trackerAreas(r.Areas), Verified: r.Verified,
 		PartlyBuilt: r.PartlyBuilt, ReporterName: r.ReporterName, Source: TrackerSource(r.Source),
-		CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+		GithubIssueNumber: r.GithubIssueNumber, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
 	}
 }
 

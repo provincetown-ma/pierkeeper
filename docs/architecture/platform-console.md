@@ -274,5 +274,18 @@ creation (`internal/platform`).
     item that is not correct refuses the whole file (400, field `file`, the item named). An
     import sends no email. Audit: `tracker.export`, `tracker.import` (the numbers added, updated
     and unchanged).
+  - **The import of the GitHub issues (#334).** The command `backend/cmd/github-to-tracker`
+    uses `gh`, so the server needs no GitHub credentials. `tracker.FromGitHub`
+    (`tracker/github.go`) makes the item of each open issue: the column from the label
+    `status: <column>` (else backlog), the priority from `P1` to `P3`, the areas from the area
+    labels, a bug from the label `bug`, `verified` from the label `verified`, the text in the
+    first field, the author and the comments by GitHub login. The key is
+    `github:<owner>/<repo>#<number>`, so a second import makes no copy. The list items carry
+    `githubIssueNumber`. The steps:
+    1. `cd backend && go run ./cmd/github-to-tracker export > /tmp/issues.json`.
+    2. Import the file with the Import button of the tracker.
+    3. `TRACKER_API_KEY=pkt_… go run ./cmd/github-to-tracker comment -base https://staging.pierkeeper.com`
+       adds a comment with the link to the tracker item to each GitHub issue, once. Try
+       `-dry-run` first. The GitHub issue stays open until its work reaches `master`.
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.

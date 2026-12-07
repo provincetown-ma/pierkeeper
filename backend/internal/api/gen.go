@@ -6960,12 +6960,15 @@ type TrackerItemInput struct {
 
 // TrackerItemSummary defines model for TrackerItemSummary.
 type TrackerItemSummary struct {
-	Areas       []TrackerArea      `json:"areas"`
-	CreatedAt   time.Time          `json:"createdAt"`
-	Id          openapi_types.UUID `json:"id"`
-	Kind        TrackerKind        `json:"kind"`
-	Number      int32              `json:"number"`
-	PartlyBuilt bool               `json:"partlyBuilt"`
+	Areas     []TrackerArea `json:"areas"`
+	CreatedAt time.Time     `json:"createdAt"`
+
+	// GithubIssueNumber The GitHub issue that an import copied (#334).
+	GithubIssueNumber *int32             `json:"githubIssueNumber,omitempty"`
+	Id                openapi_types.UUID `json:"id"`
+	Kind              TrackerKind        `json:"kind"`
+	Number            int32              `json:"number"`
+	PartlyBuilt       bool               `json:"partlyBuilt"`
 
 	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
 	Priority *TrackerPriority `json:"priority,omitempty"`

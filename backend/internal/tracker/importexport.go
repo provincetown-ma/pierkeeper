@@ -31,47 +31,64 @@ const (
 	maxKey         = 200
 )
 
-// ExportFile is the file of an export, and the input of an import.
+// ExportFile is the file of an export, and the input of an import. The JSON names are the names
+// of the API (TrackerExportFile), so the command github-to-tracker (#334) writes the file.
 type ExportFile struct {
-	Format     string
-	Version    int
-	Instance   ExportInstance
-	ExportedAt time.Time
-	Items      []ExportItem
+	Format     string         `json:"format"`
+	Version    int            `json:"version"`
+	Instance   ExportInstance `json:"instance"`
+	ExportedAt time.Time      `json:"exportedAt"`
+	Items      []ExportItem   `json:"items"`
 }
 
 // ExportInstance is the instance that made the file: its id and a name for people (the host).
 type ExportInstance struct {
-	ID   string
-	Name string
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // ExportItem is one item of the file. Key is the item in the instance that made it first, for
 // example "<instance id>#12" or "github:arelplane/harbormaster#305". Label says where it comes
 // from, for the history. DuplicateOf is the key of the other item.
 type ExportItem struct {
-	Key, Label                                                                   string
-	Number                                                                       int32
-	Kind, Title, WhatItDoes, HowItDoesIt, WhatHappened, WhatShouldHaveHappened   string
-	StepsToRecreate, Status, DuplicateOf                                         string
-	Priority                                                                     *string
-	Areas                                                                        []string
-	Verified, PartlyBuilt                                                        bool
-	MunicipalitySlug, PageURL, ReporterName                                      string
-	GithubIssueNumber                                                            *int32
-	CreatedAt                                                                    time.Time
-	Links                                                                        []ExportLink
-	Comments                                                                     []ExportComment
+	Key                    string          `json:"key"`
+	Label                  string          `json:"label,omitempty"`
+	Number                 int32           `json:"number"`
+	Kind                   string          `json:"kind"`
+	Title                  string          `json:"title"`
+	WhatItDoes             string          `json:"whatItDoes,omitempty"`
+	HowItDoesIt            string          `json:"howItDoesIt,omitempty"`
+	WhatHappened           string          `json:"whatHappened,omitempty"`
+	WhatShouldHaveHappened string          `json:"whatShouldHaveHappened,omitempty"`
+	StepsToRecreate        string          `json:"stepsToRecreate,omitempty"`
+	Status                 string          `json:"status"`
+	DuplicateOf            string          `json:"duplicateOf,omitempty"`
+	Priority               *string         `json:"priority,omitempty"`
+	Areas                  []string        `json:"areas"`
+	Verified               bool            `json:"verified"`
+	PartlyBuilt            bool            `json:"partlyBuilt"`
+	MunicipalitySlug       string          `json:"municipalitySlug,omitempty"`
+	PageURL                string          `json:"pageUrl,omitempty"`
+	ReporterName           string          `json:"reporterName"`
+	GithubIssueNumber      *int32          `json:"githubIssueNumber,omitempty"`
+	CreatedAt              time.Time       `json:"createdAt"`
+	Links                  []ExportLink    `json:"links"`
+	Comments               []ExportComment `json:"comments"`
 }
 
 // ExportLink is a pull request or a commit of an item.
-type ExportLink struct{ Kind, URL string }
+type ExportLink struct {
+	Kind string `json:"kind"`
+	URL  string `json:"url"`
+}
 
 // ExportComment is a comment. Key is the comment in the instance that made it first.
 type ExportComment struct {
-	Key, AuthorName, Body string
-	CreatedAt             time.Time
-	EditedAt              *time.Time
+	Key        string     `json:"key"`
+	AuthorName string     `json:"authorName"`
+	Body       string     `json:"body"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	EditedAt   *time.Time `json:"editedAt,omitempty"`
 }
 
 // ImportResult gives the numbers in this instance of the items that the import added, updated
