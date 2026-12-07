@@ -5,13 +5,17 @@
 -- The filters are optional (NULL is any). open: true lists the open items, false the closed
 -- ones. q matches the number, the title and the text (the caller escapes % and _).
 SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.verified, i.partly_built,
-  i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at, i.github_issue_number
+  i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at, i.github_issue_number,
+  i.github_state, i.github_assignees, i.github_url
 FROM tracker_items i
 WHERE (sqlc.narg('kind')::text IS NULL OR i.kind = sqlc.narg('kind')::text)
   AND (sqlc.narg('status')::text IS NULL OR i.status = sqlc.narg('status')::text)
   AND (sqlc.narg('open')::boolean IS NULL OR (i.closed_at IS NULL) = sqlc.narg('open')::boolean)
   AND (sqlc.narg('priority')::text IS NULL OR i.priority = sqlc.narg('priority')::text)
   AND (sqlc.narg('area')::text IS NULL OR sqlc.narg('area')::text = ANY (i.areas))
+  AND (sqlc.narg('source_group')::text IS NULL
+       OR (sqlc.narg('source_group')::text = 'github' AND i.source = 'github')
+       OR (sqlc.narg('source_group')::text = 'other' AND i.source <> 'github'))
   AND (sqlc.narg('q')::text IS NULL
        OR i.number::text = sqlc.narg('q')::text
        OR i.title ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
@@ -209,3 +213,101 @@ SELECT EXISTS (SELECT 1 FROM tracker_comments WHERE id = $1);
 -- An event at a given time: the "imported" event of an item sits at the time that it was filed.
 INSERT INTO tracker_item_events (item_id, actor_identity_id, actor_name, kind, changes, created_at)
 VALUES ($1, sqlc.narg('actor_identity_id'), $2, $3, $4, sqlc.arg('at')::timestamptz);
+
+-- ---------- GitHub mirror (#353) ----------
+
+-- name: InsertGitHubTrackerItem :one
+INSERT INTO tracker_items (
+  kind, title, status, priority, areas, verified, partly_built,
+  reporter_name, source, github_issue_number, origin_key,
+  github_state, github_assignees, github_url,
+  created_at, updated_at, closed_at
+)
+VALUES (
+  $1, $2, $3, sqlc.narg('priority'), $4, $5, $6,
+  $7, 'github', $8, $9,
+  sqlc.narg('github_state'), $10, $11,
+  sqlc.arg('created_at')::timestamptz, sqlc.arg('updated_at')::timestamptz, sqlc.narg('closed_at')
+)
+RETURNING *;
+
+-- name: UpdateGitHubTrackerItem :one
+UPDATE tracker_items SET
+  source = 'github',
+  kind = $2,
+  title = $3,
+  status = $4,
+  priority = sqlc.narg('priority'),
+  areas = $5,
+  verified = $6,
+  partly_built = $7,
+  reporter_name = $8,
+  origin_key = COALESCE(origin_key, sqlc.narg('origin_key')),
+  github_state = sqlc.narg('github_state'),
+  github_assignees = $9,
+  github_url = $10,
+  updated_at = sqlc.arg('updated_at')::timestamptz,
+  closed_at = sqlc.narg('closed_at')
+WHERE id = $1
+RETURNING *;
+
+-- name: CloseDeletedGitHubTrackerItem :one
+UPDATE tracker_items SET
+  github_state = 'closed',
+  closed_at = COALESCE(closed_at, now()),
+  updated_at = now()
+WHERE github_issue_number = $1
+RETURNING *;
+
+-- name: UpdateTrackerItemColumn :one
+UPDATE tracker_items SET
+  status = $2,
+  updated_at = now(),
+  closed_at = CASE
+    WHEN source = 'github' THEN closed_at
+    WHEN $2 IN ('done', 'will_not_do', 'duplicate') THEN COALESCE(closed_at, now())
+    ELSE NULL
+  END
+WHERE id = $1
+RETURNING *;
+
+-- name: UpsertTrackerGitHubPullRequest :one
+INSERT INTO tracker_github_pull_requests (
+  number, title, state, draft, head_ref, base_ref, author_login, url,
+  linked_issue_numbers, created_at, updated_at, merged_at, closed_at
+)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, sqlc.narg('merged_at'), sqlc.narg('closed_at'))
+ON CONFLICT (number) DO UPDATE SET
+  title = EXCLUDED.title,
+  state = EXCLUDED.state,
+  draft = EXCLUDED.draft,
+  head_ref = EXCLUDED.head_ref,
+  base_ref = EXCLUDED.base_ref,
+  author_login = EXCLUDED.author_login,
+  url = EXCLUDED.url,
+  linked_issue_numbers = EXCLUDED.linked_issue_numbers,
+  updated_at = EXCLUDED.updated_at,
+  merged_at = EXCLUDED.merged_at,
+  closed_at = EXCLUDED.closed_at
+RETURNING *;
+
+-- name: ListTrackerGitHubPullRequests :many
+SELECT * FROM tracker_github_pull_requests
+WHERE (sqlc.narg('state')::text IS NULL OR state = sqlc.narg('state')::text)
+  AND (sqlc.narg('base_ref')::text IS NULL OR base_ref = sqlc.narg('base_ref')::text)
+ORDER BY CASE base_ref WHEN 'staging' THEN 0 WHEN 'master' THEN 1 ELSE 2 END, base_ref, number DESC
+LIMIT 500;
+
+-- name: ListTrackerGitHubPullRequestsForIssues :many
+SELECT * FROM tracker_github_pull_requests
+WHERE linked_issue_numbers && $1::integer[]
+ORDER BY number DESC;
+
+-- name: GetTrackerGitHubSyncState :one
+SELECT * FROM tracker_github_sync_state WHERE one = true;
+
+-- name: UpdateTrackerGitHubSyncState :one
+UPDATE tracker_github_sync_state
+SET repo = $1, last_synced_at = $2, issues_synced = $3, prs_synced = $4
+WHERE one = true
+RETURNING *;

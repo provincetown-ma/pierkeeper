@@ -2302,6 +2302,75 @@ func (e TrackerAttachmentContentType) Valid() bool {
 	}
 }
 
+// Defines values for TrackerBoardColumn.
+const (
+	TrackerBoardColumnBacklog    TrackerBoardColumn = "backlog"
+	TrackerBoardColumnDone       TrackerBoardColumn = "done"
+	TrackerBoardColumnInProgress TrackerBoardColumn = "in_progress"
+	TrackerBoardColumnInReview   TrackerBoardColumn = "in_review"
+	TrackerBoardColumnReady      TrackerBoardColumn = "ready"
+	TrackerBoardColumnRefinement TrackerBoardColumn = "refinement"
+)
+
+// Valid indicates whether the value is a known member of the TrackerBoardColumn enum.
+func (e TrackerBoardColumn) Valid() bool {
+	switch e {
+	case TrackerBoardColumnBacklog:
+		return true
+	case TrackerBoardColumnDone:
+		return true
+	case TrackerBoardColumnInProgress:
+		return true
+	case TrackerBoardColumnInReview:
+		return true
+	case TrackerBoardColumnReady:
+		return true
+	case TrackerBoardColumnRefinement:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerGitHubPullRequestState.
+const (
+	TrackerGitHubPullRequestStateClosed TrackerGitHubPullRequestState = "closed"
+	TrackerGitHubPullRequestStateMerged TrackerGitHubPullRequestState = "merged"
+	TrackerGitHubPullRequestStateOpen   TrackerGitHubPullRequestState = "open"
+)
+
+// Valid indicates whether the value is a known member of the TrackerGitHubPullRequestState enum.
+func (e TrackerGitHubPullRequestState) Valid() bool {
+	switch e {
+	case TrackerGitHubPullRequestStateClosed:
+		return true
+	case TrackerGitHubPullRequestStateMerged:
+		return true
+	case TrackerGitHubPullRequestStateOpen:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerGitHubState.
+const (
+	TrackerGitHubStateClosed TrackerGitHubState = "closed"
+	TrackerGitHubStateOpen   TrackerGitHubState = "open"
+)
+
+// Valid indicates whether the value is a known member of the TrackerGitHubState enum.
+func (e TrackerGitHubState) Valid() bool {
+	switch e {
+	case TrackerGitHubStateClosed:
+		return true
+	case TrackerGitHubStateOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TrackerKind.
 const (
 	Bug     TrackerKind = "bug"
@@ -2361,19 +2430,43 @@ func (e TrackerPriority) Valid() bool {
 
 // Defines values for TrackerSource.
 const (
-	Console  TrackerSource = "console"
-	Feedback TrackerSource = "feedback"
-	Import   TrackerSource = "import"
+	TrackerSourceConsole  TrackerSource = "console"
+	TrackerSourceFeedback TrackerSource = "feedback"
+	TrackerSourceGithub   TrackerSource = "github"
+	TrackerSourceImport   TrackerSource = "import"
 )
 
 // Valid indicates whether the value is a known member of the TrackerSource enum.
 func (e TrackerSource) Valid() bool {
 	switch e {
-	case Console:
+	case TrackerSourceConsole:
 		return true
-	case Feedback:
+	case TrackerSourceFeedback:
 		return true
-	case Import:
+	case TrackerSourceGithub:
+		return true
+	case TrackerSourceImport:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerSourceFilter.
+const (
+	TrackerSourceFilterAll    TrackerSourceFilter = "all"
+	TrackerSourceFilterGithub TrackerSourceFilter = "github"
+	TrackerSourceFilterOther  TrackerSourceFilter = "other"
+)
+
+// Valid indicates whether the value is a known member of the TrackerSourceFilter enum.
+func (e TrackerSourceFilter) Valid() bool {
+	switch e {
+	case TrackerSourceFilterAll:
+		return true
+	case TrackerSourceFilterGithub:
+		return true
+	case TrackerSourceFilterOther:
 		return true
 	default:
 		return false
@@ -2947,6 +3040,30 @@ func (e ExportTrackerItemsParamsStatus) Valid() bool {
 	case ExportTrackerItemsParamsStatusRefinement:
 		return true
 	case ExportTrackerItemsParamsStatusWillNotDo:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListTrackerGithubPullRequestsParamsState.
+const (
+	ListTrackerGithubPullRequestsParamsStateAll    ListTrackerGithubPullRequestsParamsState = "all"
+	ListTrackerGithubPullRequestsParamsStateClosed ListTrackerGithubPullRequestsParamsState = "closed"
+	ListTrackerGithubPullRequestsParamsStateMerged ListTrackerGithubPullRequestsParamsState = "merged"
+	ListTrackerGithubPullRequestsParamsStateOpen   ListTrackerGithubPullRequestsParamsState = "open"
+)
+
+// Valid indicates whether the value is a known member of the ListTrackerGithubPullRequestsParamsState enum.
+func (e ListTrackerGithubPullRequestsParamsState) Valid() bool {
+	switch e {
+	case ListTrackerGithubPullRequestsParamsStateAll:
+		return true
+	case ListTrackerGithubPullRequestsParamsStateClosed:
+		return true
+	case ListTrackerGithubPullRequestsParamsStateMerged:
+		return true
+	case ListTrackerGithubPullRequestsParamsStateOpen:
 		return true
 	default:
 		return false
@@ -6824,6 +6941,9 @@ type TrackerAttachment struct {
 // TrackerAttachmentContentType The type that the server found in the file.
 type TrackerAttachmentContentType string
 
+// TrackerBoardColumn One of the six columns of the board.
+type TrackerBoardColumn string
+
 // TrackerChange defines model for TrackerChange.
 type TrackerChange struct {
 	// Field The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link.
@@ -6924,6 +7044,47 @@ type TrackerExportLink struct {
 	Url  string `json:"url"`
 }
 
+// TrackerGitHubPullRequest defines model for TrackerGitHubPullRequest.
+type TrackerGitHubPullRequest struct {
+	AuthorLogin        string                        `json:"authorLogin"`
+	BaseRef            string                        `json:"baseRef"`
+	ClosedAt           *time.Time                    `json:"closedAt,omitempty"`
+	CreatedAt          time.Time                     `json:"createdAt"`
+	Draft              bool                          `json:"draft"`
+	HeadRef            string                        `json:"headRef"`
+	LinkedIssueNumbers []int32                       `json:"linkedIssueNumbers"`
+	MergedAt           *time.Time                    `json:"mergedAt,omitempty"`
+	Number             int32                         `json:"number"`
+	State              TrackerGitHubPullRequestState `json:"state"`
+	Title              string                        `json:"title"`
+	UpdatedAt          time.Time                     `json:"updatedAt"`
+	Url                string                        `json:"url"`
+}
+
+// TrackerGitHubPullRequestState defines model for TrackerGitHubPullRequestState.
+type TrackerGitHubPullRequestState string
+
+// TrackerGitHubState Whether the GitHub issue is open or closed.
+type TrackerGitHubState string
+
+// TrackerGitHubStatus defines model for TrackerGitHubStatus.
+type TrackerGitHubStatus struct {
+	Configured        bool       `json:"configured"`
+	IssuesSynced      int32      `json:"issuesSynced"`
+	LastSyncedAt      *time.Time `json:"lastSyncedAt,omitempty"`
+	PrsSynced         int32      `json:"prsSynced"`
+	Repo              string     `json:"repo"`
+	WebhookConfigured bool       `json:"webhookConfigured"`
+}
+
+// TrackerGitHubSyncResult defines model for TrackerGitHubSyncResult.
+type TrackerGitHubSyncResult struct {
+	IssuesAdded   int32     `json:"issuesAdded"`
+	IssuesUpdated int32     `json:"issuesUpdated"`
+	PrsSynced     int32     `json:"prsSynced"`
+	SyncedAt      time.Time `json:"syncedAt"`
+}
+
 // TrackerImportResult defines model for TrackerImportResult.
 type TrackerImportResult struct {
 	// Added The numbers here of the new items.
@@ -6934,7 +7095,8 @@ type TrackerImportResult struct {
 
 // TrackerItem defines model for TrackerItem.
 type TrackerItem struct {
-	Areas []TrackerArea `json:"areas"`
+	Areas     []TrackerArea `json:"areas"`
+	Assignees []string      `json:"assignees"`
 
 	// Attachments The files of the item and of its comments, oldest first.
 	Attachments []TrackerAttachment `json:"attachments"`
@@ -6944,6 +7106,10 @@ type TrackerItem struct {
 	// DuplicateOf The number of the item that this item duplicates.
 	DuplicateOf       *int32 `json:"duplicateOf,omitempty"`
 	GithubIssueNumber *int32 `json:"githubIssueNumber,omitempty"`
+
+	// GithubState Whether the GitHub issue is open or closed.
+	GithubState *TrackerGitHubState `json:"githubState,omitempty"`
+	GithubUrl   *string             `json:"githubUrl,omitempty"`
 
 	// HowItDoesIt A feature: how it does it.
 	HowItDoesIt  string               `json:"howItDoesIt"`
@@ -6956,12 +7122,13 @@ type TrackerItem struct {
 	PartlyBuilt  bool                 `json:"partlyBuilt"`
 
 	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
-	Priority *TrackerPriority `json:"priority,omitempty"`
+	Priority     *TrackerPriority           `json:"priority,omitempty"`
+	PullRequests []TrackerGitHubPullRequest `json:"pullRequests"`
 
 	// ReporterName Who filed it: an email, or a GitHub login for an import.
 	ReporterName string `json:"reporterName"`
 
-	// Source console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305).
+	// Source console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305). github: mirrored from GitHub (#353).
 	Source TrackerSource `json:"source"`
 
 	// Status The columns of the board, then the two ways to close an item without the work.
@@ -7003,22 +7170,29 @@ type TrackerItemInput struct {
 // TrackerItemSummary defines model for TrackerItemSummary.
 type TrackerItemSummary struct {
 	Areas     []TrackerArea `json:"areas"`
+	Assignees []string      `json:"assignees"`
+	ClosedAt  *time.Time    `json:"closedAt,omitempty"`
 	CreatedAt time.Time     `json:"createdAt"`
 
-	// GithubIssueNumber The GitHub issue that an import copied (#334).
-	GithubIssueNumber *int32             `json:"githubIssueNumber,omitempty"`
-	Id                openapi_types.UUID `json:"id"`
-	Kind              TrackerKind        `json:"kind"`
-	Number            int32              `json:"number"`
-	PartlyBuilt       bool               `json:"partlyBuilt"`
+	// GithubIssueNumber The GitHub issue that an import or mirror links to (#334, #353).
+	GithubIssueNumber *int32 `json:"githubIssueNumber,omitempty"`
+
+	// GithubState Whether the GitHub issue is open or closed.
+	GithubState *TrackerGitHubState `json:"githubState,omitempty"`
+	GithubUrl   *string             `json:"githubUrl,omitempty"`
+	Id          openapi_types.UUID  `json:"id"`
+	Kind        TrackerKind         `json:"kind"`
+	Number      int32               `json:"number"`
+	PartlyBuilt bool                `json:"partlyBuilt"`
 
 	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
-	Priority *TrackerPriority `json:"priority,omitempty"`
+	Priority     *TrackerPriority           `json:"priority,omitempty"`
+	PullRequests []TrackerGitHubPullRequest `json:"pullRequests"`
 
 	// ReporterName Who filed it: an email, or a GitHub login for an import.
 	ReporterName string `json:"reporterName"`
 
-	// Source console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305).
+	// Source console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305). github: mirrored from GitHub (#353).
 	Source TrackerSource `json:"source"`
 
 	// Status The columns of the board, then the two ways to close an item without the work.
@@ -7073,6 +7247,12 @@ type TrackerLinkInput struct {
 	Url string `json:"url"`
 }
 
+// TrackerMoveColumnInput defines model for TrackerMoveColumnInput.
+type TrackerMoveColumnInput struct {
+	// Status One of the six columns of the board.
+	Status TrackerBoardColumn `json:"status"`
+}
+
 // TrackerMunicipality defines model for TrackerMunicipality.
 type TrackerMunicipality struct {
 	Id   openapi_types.UUID `json:"id"`
@@ -7083,8 +7263,11 @@ type TrackerMunicipality struct {
 // TrackerPriority P1 needed to launch, P2 soon after launch, P3 nice to have.
 type TrackerPriority string
 
-// TrackerSource console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305).
+// TrackerSource console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305). github: mirrored from GitHub (#353).
 type TrackerSource string
+
+// TrackerSourceFilter all: every item. github: only GitHub issues. other: ideas and feedback.
+type TrackerSourceFilter string
 
 // TrackerStatus The columns of the board, then the two ways to close an item without the work.
 type TrackerStatus string
@@ -7749,6 +7932,18 @@ type ExportTrackerItemsParams struct {
 // ExportTrackerItemsParamsStatus defines parameters for ExportTrackerItems.
 type ExportTrackerItemsParamsStatus string
 
+// ListTrackerGithubPullRequestsParams defines parameters for ListTrackerGithubPullRequests.
+type ListTrackerGithubPullRequestsParams struct {
+	// State A PR state (open, merged, closed) or all. Default is open.
+	State *ListTrackerGithubPullRequestsParamsState `form:"state,omitempty" json:"state,omitempty"`
+
+	// Base Target branch name (for example staging or master).
+	Base *string `form:"base,omitempty" json:"base,omitempty"`
+}
+
+// ListTrackerGithubPullRequestsParamsState defines parameters for ListTrackerGithubPullRequests.
+type ListTrackerGithubPullRequestsParamsState string
+
 // ListTrackerItemsParams defines parameters for ListTrackerItems.
 type ListTrackerItemsParams struct {
 	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
@@ -7757,6 +7952,7 @@ type ListTrackerItemsParams struct {
 	Status   *ListTrackerItemsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 	Priority *TrackerPriority              `form:"priority,omitempty" json:"priority,omitempty"`
 	Area     *TrackerArea                  `form:"area,omitempty" json:"area,omitempty"`
+	Source   *TrackerSourceFilter          `form:"source,omitempty" json:"source,omitempty"`
 
 	// Q Matches the number, the title and the text.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
@@ -7926,6 +8122,7 @@ type AgentListTrackerItemsParams struct {
 	Status   *AgentListTrackerItemsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
 	Priority *TrackerPriority                   `form:"priority,omitempty" json:"priority,omitempty"`
 	Area     *TrackerArea                       `form:"area,omitempty" json:"area,omitempty"`
+	Source   *TrackerSourceFilter               `form:"source,omitempty" json:"source,omitempty"`
 
 	// Q Matches the number, the title and the text.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
@@ -8173,6 +8370,9 @@ type UpdateTrackerItemJSONRequestBody = TrackerItemUpdate
 
 // AddTrackerAttachmentMultipartRequestBody defines body for AddTrackerAttachment for multipart/form-data ContentType.
 type AddTrackerAttachmentMultipartRequestBody AddTrackerAttachmentMultipartBody
+
+// MoveTrackerItemColumnJSONRequestBody defines body for MoveTrackerItemColumn for application/json ContentType.
+type MoveTrackerItemColumnJSONRequestBody = TrackerMoveColumnInput
 
 // AddTrackerCommentJSONRequestBody defines body for AddTrackerComment for application/json ContentType.
 type AddTrackerCommentJSONRequestBody = TrackerCommentInput
@@ -8779,6 +8979,15 @@ type ServerInterface interface {
 	// ExportTrackerItems A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only)
 	// (GET /admin/tracker/export)
 	ExportTrackerItems(w http.ResponseWriter, r *http.Request, params ExportTrackerItemsParams)
+	// ListTrackerGithubPullRequests Pull requests of the repository, grouped by target branch (super-admin only)
+	// (GET /admin/tracker/github/pull-requests)
+	ListTrackerGithubPullRequests(w http.ResponseWriter, r *http.Request, params ListTrackerGithubPullRequestsParams)
+	// GetTrackerGithubStatus Whether the GitHub mirror is configured and when it last synced (super-admin only)
+	// (GET /admin/tracker/github/status)
+	GetTrackerGithubStatus(w http.ResponseWriter, r *http.Request)
+	// SyncTrackerGithub Load every GitHub issue and pull request into the tracker (super-admin only)
+	// (POST /admin/tracker/github/sync)
+	SyncTrackerGithub(w http.ResponseWriter, r *http.Request)
 	// ImportTrackerItems Add the items of an export file, or update the items that an earlier import added (#333) (super-admin only)
 	// (POST /admin/tracker/import)
 	ImportTrackerItems(w http.ResponseWriter, r *http.Request)
@@ -8803,6 +9012,9 @@ type ServerInterface interface {
 	// DownloadTrackerAttachment The file itself (super-admin only; hand-mounted stream)
 	// (GET /admin/tracker/items/{number}/attachments/{attachmentId}/file)
 	DownloadTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32, attachmentId openapi_types.UUID)
+	// MoveTrackerItemColumn Move a tracker item to another column of the board; updates the GitHub status label when the item is from GitHub (super-admin only)
+	// (PUT /admin/tracker/items/{number}/column)
+	MoveTrackerItemColumn(w http.ResponseWriter, r *http.Request, number int32)
 	// AddTrackerComment Add a comment to a tracker item; the other super users get an email (super-admin only)
 	// (POST /admin/tracker/items/{number}/comments)
 	AddTrackerComment(w http.ResponseWriter, r *http.Request, number int32)
@@ -10127,6 +10339,24 @@ func (_ Unimplemented) ExportTrackerItems(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListTrackerGithubPullRequests Pull requests of the repository, grouped by target branch (super-admin only)
+// (GET /admin/tracker/github/pull-requests)
+func (_ Unimplemented) ListTrackerGithubPullRequests(w http.ResponseWriter, r *http.Request, params ListTrackerGithubPullRequestsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTrackerGithubStatus Whether the GitHub mirror is configured and when it last synced (super-admin only)
+// (GET /admin/tracker/github/status)
+func (_ Unimplemented) GetTrackerGithubStatus(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SyncTrackerGithub Load every GitHub issue and pull request into the tracker (super-admin only)
+// (POST /admin/tracker/github/sync)
+func (_ Unimplemented) SyncTrackerGithub(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // ImportTrackerItems Add the items of an export file, or update the items that an earlier import added (#333) (super-admin only)
 // (POST /admin/tracker/import)
 func (_ Unimplemented) ImportTrackerItems(w http.ResponseWriter, r *http.Request) {
@@ -10172,6 +10402,12 @@ func (_ Unimplemented) RemoveTrackerAttachment(w http.ResponseWriter, r *http.Re
 // DownloadTrackerAttachment The file itself (super-admin only; hand-mounted stream)
 // (GET /admin/tracker/items/{number}/attachments/{attachmentId}/file)
 func (_ Unimplemented) DownloadTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32, attachmentId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// MoveTrackerItemColumn Move a tracker item to another column of the board; updates the GitHub status label when the item is from GitHub (super-admin only)
+// (PUT /admin/tracker/items/{number}/column)
+func (_ Unimplemented) MoveTrackerItemColumn(w http.ResponseWriter, r *http.Request, number int32) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14669,6 +14905,80 @@ func (siw *ServerInterfaceWrapper) ExportTrackerItems(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListTrackerGithubPullRequests operation middleware
+func (siw *ServerInterfaceWrapper) ListTrackerGithubPullRequests(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListTrackerGithubPullRequestsParams
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "base" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "base", r.URL.Query(), &params.Base, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "base"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "base", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTrackerGithubPullRequests(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTrackerGithubStatus operation middleware
+func (siw *ServerInterfaceWrapper) GetTrackerGithubStatus(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrackerGithubStatus(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SyncTrackerGithub operation middleware
+func (siw *ServerInterfaceWrapper) SyncTrackerGithub(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncTrackerGithub(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ImportTrackerItems operation middleware
 func (siw *ServerInterfaceWrapper) ImportTrackerItems(w http.ResponseWriter, r *http.Request) {
 
@@ -14740,6 +15050,19 @@ func (siw *ServerInterfaceWrapper) ListTrackerItems(w http.ResponseWriter, r *ht
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "area"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "area", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "source" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", r.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source", Err: err})
 		}
 		return
 	}
@@ -14921,6 +15244,32 @@ func (siw *ServerInterfaceWrapper) DownloadTrackerAttachment(w http.ResponseWrit
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DownloadTrackerAttachment(w, r, number, attachmentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// MoveTrackerItemColumn operation middleware
+func (siw *ServerInterfaceWrapper) MoveTrackerItemColumn(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MoveTrackerItemColumn(w, r, number)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17595,6 +17944,19 @@ func (siw *ServerInterfaceWrapper) AgentListTrackerItems(w http.ResponseWriter, 
 		return
 	}
 
+	// ------------- Optional query parameter "source" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", r.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "q" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -18487,6 +18849,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/tracker/items/{number}", wrapper.UpdateTrackerItem)
 	})
 	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/tracker/items/{number}/column", wrapper.MoveTrackerItemColumn)
+	})
+	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/tracker/items/{number}/links", wrapper.AddTrackerItemLink)
 	})
 	r.Group(func(r chi.Router) {
@@ -18530,6 +18895,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/tracker/api-keys/{id}/revoke", wrapper.RevokeTrackerApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tracker/github/status", wrapper.GetTrackerGithubStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/github/sync", wrapper.SyncTrackerGithub)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tracker/github/pull-requests", wrapper.ListTrackerGithubPullRequests)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tracker/items", wrapper.AgentListTrackerItems)
@@ -26697,6 +27071,160 @@ func (response ExportTrackerItems403Response) VisitExportTrackerItemsResponse(w 
 	return nil
 }
 
+type ListTrackerGithubPullRequestsRequestObject struct {
+	Params ListTrackerGithubPullRequestsParams
+}
+
+type ListTrackerGithubPullRequestsResponseObject interface {
+	VisitListTrackerGithubPullRequestsResponse(w http.ResponseWriter) error
+}
+
+type ListTrackerGithubPullRequests200JSONResponse []TrackerGitHubPullRequest
+
+func (response ListTrackerGithubPullRequests200JSONResponse) VisitListTrackerGithubPullRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackerGithubPullRequests400JSONResponse ErrorResponse
+
+func (response ListTrackerGithubPullRequests400JSONResponse) VisitListTrackerGithubPullRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackerGithubPullRequests401Response struct {
+}
+
+func (response ListTrackerGithubPullRequests401Response) VisitListTrackerGithubPullRequestsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListTrackerGithubPullRequests403Response struct {
+}
+
+func (response ListTrackerGithubPullRequests403Response) VisitListTrackerGithubPullRequestsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type GetTrackerGithubStatusRequestObject struct {
+}
+
+type GetTrackerGithubStatusResponseObject interface {
+	VisitGetTrackerGithubStatusResponse(w http.ResponseWriter) error
+}
+
+type GetTrackerGithubStatus200JSONResponse TrackerGitHubStatus
+
+func (response GetTrackerGithubStatus200JSONResponse) VisitGetTrackerGithubStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackerGithubStatus401Response struct {
+}
+
+func (response GetTrackerGithubStatus401Response) VisitGetTrackerGithubStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetTrackerGithubStatus403Response struct {
+}
+
+func (response GetTrackerGithubStatus403Response) VisitGetTrackerGithubStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SyncTrackerGithubRequestObject struct {
+}
+
+type SyncTrackerGithubResponseObject interface {
+	VisitSyncTrackerGithubResponse(w http.ResponseWriter) error
+}
+
+type SyncTrackerGithub200JSONResponse TrackerGitHubSyncResult
+
+func (response SyncTrackerGithub200JSONResponse) VisitSyncTrackerGithubResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncTrackerGithub401Response struct {
+}
+
+func (response SyncTrackerGithub401Response) VisitSyncTrackerGithubResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SyncTrackerGithub403Response struct {
+}
+
+func (response SyncTrackerGithub403Response) VisitSyncTrackerGithubResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SyncTrackerGithub502JSONResponse ErrorResponse
+
+func (response SyncTrackerGithub502JSONResponse) VisitSyncTrackerGithubResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncTrackerGithub503JSONResponse ErrorResponse
+
+func (response SyncTrackerGithub503JSONResponse) VisitSyncTrackerGithubResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ImportTrackerItemsRequestObject struct {
 	Body *ImportTrackerItemsJSONRequestBody
 }
@@ -27133,6 +27661,95 @@ type DownloadTrackerAttachment404Response struct {
 func (response DownloadTrackerAttachment404Response) VisitDownloadTrackerAttachmentResponse(w http.ResponseWriter) error {
 	w.WriteHeader(404)
 	return nil
+}
+
+type MoveTrackerItemColumnRequestObject struct {
+	Number int32 `json:"number"`
+	Body   *MoveTrackerItemColumnJSONRequestBody
+}
+
+type MoveTrackerItemColumnResponseObject interface {
+	VisitMoveTrackerItemColumnResponse(w http.ResponseWriter) error
+}
+
+type MoveTrackerItemColumn200JSONResponse TrackerItem
+
+func (response MoveTrackerItemColumn200JSONResponse) VisitMoveTrackerItemColumnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveTrackerItemColumn400JSONResponse ErrorResponse
+
+func (response MoveTrackerItemColumn400JSONResponse) VisitMoveTrackerItemColumnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveTrackerItemColumn401Response struct {
+}
+
+func (response MoveTrackerItemColumn401Response) VisitMoveTrackerItemColumnResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type MoveTrackerItemColumn403Response struct {
+}
+
+func (response MoveTrackerItemColumn403Response) VisitMoveTrackerItemColumnResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type MoveTrackerItemColumn404Response struct {
+}
+
+func (response MoveTrackerItemColumn404Response) VisitMoveTrackerItemColumnResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type MoveTrackerItemColumn502JSONResponse ErrorResponse
+
+func (response MoveTrackerItemColumn502JSONResponse) VisitMoveTrackerItemColumnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type MoveTrackerItemColumn503JSONResponse ErrorResponse
+
+func (response MoveTrackerItemColumn503JSONResponse) VisitMoveTrackerItemColumnResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type AddTrackerCommentRequestObject struct {
@@ -33316,6 +33933,15 @@ type StrictServerInterface interface {
 	// ExportTrackerItems A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only)
 	// (GET /admin/tracker/export)
 	ExportTrackerItems(ctx context.Context, request ExportTrackerItemsRequestObject) (ExportTrackerItemsResponseObject, error)
+	// ListTrackerGithubPullRequests Pull requests of the repository, grouped by target branch (super-admin only)
+	// (GET /admin/tracker/github/pull-requests)
+	ListTrackerGithubPullRequests(ctx context.Context, request ListTrackerGithubPullRequestsRequestObject) (ListTrackerGithubPullRequestsResponseObject, error)
+	// GetTrackerGithubStatus Whether the GitHub mirror is configured and when it last synced (super-admin only)
+	// (GET /admin/tracker/github/status)
+	GetTrackerGithubStatus(ctx context.Context, request GetTrackerGithubStatusRequestObject) (GetTrackerGithubStatusResponseObject, error)
+	// SyncTrackerGithub Load every GitHub issue and pull request into the tracker (super-admin only)
+	// (POST /admin/tracker/github/sync)
+	SyncTrackerGithub(ctx context.Context, request SyncTrackerGithubRequestObject) (SyncTrackerGithubResponseObject, error)
 	// ImportTrackerItems Add the items of an export file, or update the items that an earlier import added (#333) (super-admin only)
 	// (POST /admin/tracker/import)
 	ImportTrackerItems(ctx context.Context, request ImportTrackerItemsRequestObject) (ImportTrackerItemsResponseObject, error)
@@ -33340,6 +33966,9 @@ type StrictServerInterface interface {
 	// DownloadTrackerAttachment The file itself (super-admin only; hand-mounted stream)
 	// (GET /admin/tracker/items/{number}/attachments/{attachmentId}/file)
 	DownloadTrackerAttachment(ctx context.Context, request DownloadTrackerAttachmentRequestObject) (DownloadTrackerAttachmentResponseObject, error)
+	// MoveTrackerItemColumn Move a tracker item to another column of the board; updates the GitHub status label when the item is from GitHub (super-admin only)
+	// (PUT /admin/tracker/items/{number}/column)
+	MoveTrackerItemColumn(ctx context.Context, request MoveTrackerItemColumnRequestObject) (MoveTrackerItemColumnResponseObject, error)
 	// AddTrackerComment Add a comment to a tracker item; the other super users get an email (super-admin only)
 	// (POST /admin/tracker/items/{number}/comments)
 	AddTrackerComment(ctx context.Context, request AddTrackerCommentRequestObject) (AddTrackerCommentResponseObject, error)
@@ -38291,6 +38920,80 @@ func (sh *strictHandler) ExportTrackerItems(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// ListTrackerGithubPullRequests operation middleware
+func (sh *strictHandler) ListTrackerGithubPullRequests(w http.ResponseWriter, r *http.Request, params ListTrackerGithubPullRequestsParams) {
+	var request ListTrackerGithubPullRequestsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTrackerGithubPullRequests(ctx, request.(ListTrackerGithubPullRequestsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTrackerGithubPullRequests")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTrackerGithubPullRequestsResponseObject); ok {
+		if err := validResponse.VisitListTrackerGithubPullRequestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTrackerGithubStatus operation middleware
+func (sh *strictHandler) GetTrackerGithubStatus(w http.ResponseWriter, r *http.Request) {
+	var request GetTrackerGithubStatusRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.GetTrackerGithubStatus(ctx, request.(GetTrackerGithubStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTrackerGithubStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTrackerGithubStatusResponseObject); ok {
+		if err := validResponse.VisitGetTrackerGithubStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SyncTrackerGithub operation middleware
+func (sh *strictHandler) SyncTrackerGithub(w http.ResponseWriter, r *http.Request) {
+	var request SyncTrackerGithubRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SyncTrackerGithub(ctx, request.(SyncTrackerGithubRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SyncTrackerGithub")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SyncTrackerGithubResponseObject); ok {
+		if err := validResponse.VisitSyncTrackerGithubResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ImportTrackerItems operation middleware
 func (sh *strictHandler) ImportTrackerItems(w http.ResponseWriter, r *http.Request) {
 	var request ImportTrackerItemsRequestObject
@@ -38518,6 +39221,39 @@ func (sh *strictHandler) DownloadTrackerAttachment(w http.ResponseWriter, r *htt
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DownloadTrackerAttachmentResponseObject); ok {
 		if err := validResponse.VisitDownloadTrackerAttachmentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MoveTrackerItemColumn operation middleware
+func (sh *strictHandler) MoveTrackerItemColumn(w http.ResponseWriter, r *http.Request, number int32) {
+	var request MoveTrackerItemColumnRequestObject
+
+	request.Number = number
+
+	var body MoveTrackerItemColumnJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.MoveTrackerItemColumn(ctx, request.(MoveTrackerItemColumnRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MoveTrackerItemColumn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MoveTrackerItemColumnResponseObject); ok {
+		if err := validResponse.VisitMoveTrackerItemColumnResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

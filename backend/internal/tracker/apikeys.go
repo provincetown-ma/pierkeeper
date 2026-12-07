@@ -101,7 +101,7 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Actor, bool, 
 
 // AgentList gives the items that match the filter, top first: P1, P2, P3, then no priority,
 // and the lowest number first inside one priority. This is the order of "Work a column".
-func (s *Service) AgentList(ctx context.Context, f Filter) ([]gen.ListTrackerItemsRow, error) {
+func (s *Service) AgentList(ctx context.Context, f Filter) ([]ListItem, error) {
 	rows, err := s.List(ctx, f)
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func (s *Service) AgentList(ctx context.Context, f Filter) ([]gen.ListTrackerIte
 		}
 		return *p
 	}
-	slices.SortFunc(rows, func(a, b gen.ListTrackerItemsRow) int {
+	slices.SortFunc(rows, func(a, b ListItem) int {
 		if c := cmp.Compare(rank(a.Priority), rank(b.Priority)); c != 0 {
 			return c
 		}
@@ -130,8 +130,18 @@ type StatusChange struct {
 }
 
 // SetStatus changes the status of an item and keeps every other field. It writes the history
-// and the audit row like a save of the detail page.
+// and the audit row like a save of the detail page. For a GitHub item, it moves the column and
+// updates the status label on GitHub.
 func (s *Service) SetStatus(ctx context.Context, a Actor, number int32, c StatusChange) (Item, error) {
+	cur, err := s.store.Queries().GetTrackerItemByNumber(ctx, number)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Item{}, ErrNotFound
+	} else if err != nil {
+		return Item{}, err
+	}
+	if cur.Source == "github" {
+		return s.MoveColumn(ctx, a, number, c.Status)
+	}
 	u := Update{Status: c.Status, DuplicateOf: c.DuplicateOf, statusOnly: true, keepVerified: c.Verified == nil}
 	if c.Status != "duplicate" {
 		u.DuplicateOf = nil

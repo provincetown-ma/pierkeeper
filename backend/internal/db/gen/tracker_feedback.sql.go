@@ -30,7 +30,7 @@ const insertTrackerFeedbackItem = `-- name: InsertTrackerFeedbackItem :one
 INSERT INTO tracker_items (kind, title, what_it_does, what_happened, tenant_id, page_url,
   reporter_identity_id, reporter_name, source)
 VALUES ($1, $2, $3, $4, $8, $5, $6, $7, 'feedback')
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
 `
 
 type InsertTrackerFeedbackItemParams struct {
@@ -82,6 +82,9 @@ func (q *Queries) InsertTrackerFeedbackItem(ctx context.Context, arg InsertTrack
 		&i.UpdatedAt,
 		&i.ClosedAt,
 		&i.OriginKey,
+		&i.GithubState,
+		&i.GithubAssignees,
+		&i.GithubUrl,
 	)
 	return i, err
 }

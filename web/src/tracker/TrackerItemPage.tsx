@@ -13,7 +13,11 @@ import { TextField } from "../ui/TextField";
 import { ItemFields, draftBody, draftErrors, draftOf, useMunicipalities, type ItemDraft } from "./ItemFields";
 import { Timeline } from "./Timeline";
 import { AttachmentList, FilePicker, uploadFiles } from "./Attachments";
-import { AreaBadges, KindBadge, PriorityBadge, STATUSES, StatusBadge, selectClass, type TrackerItem, type TrackerStatus } from "./shared";
+import {
+  AreaBadges, BOARD_COLUMNS, GitHubStateBadge, KindBadge, PriorityBadge, PullRequestBadge,
+  STATUSES, StatusBadge, selectClass, statusLabel,
+  type TrackerBoardColumn, type TrackerItem, type TrackerStatus,
+} from "./shared";
 
 type Edit = ItemDraft & { status: TrackerStatus; duplicateOf: string; verified: boolean; partlyBuilt: boolean };
 
@@ -22,9 +26,9 @@ const editOf = (it: TrackerItem): Edit => ({
   verified: it.verified, partlyBuilt: it.partlyBuilt,
 });
 
-// One tracker item (#301): the item, its status, priority, areas and labels, all saved in
-// place, its files (#304), its links to GitHub pull requests and commits, and its comments and
-// history (#303).
+// One tracker item (#301, #353): for a GitHub mirror item, shows the GitHub link, open/closed
+// state, assignees, pull requests, and moves the column on GitHub. For a local item, edits in
+// place with files, links, comments and history.
 export default function TrackerItemPage() {
   usePageTitle("Tracker item");
   const { number } = useParams();
@@ -55,13 +59,17 @@ export default function TrackerItemPage() {
   if (!item) {
     return <PageShell title="Tracker item" backLink={back}><p className="text-sm text-slate-500">Loading…</p></PageShell>;
   }
+  const isGitHub = item.source === "github";
+
   return (
     <PageShell title={`#${item.number} ${item.title}`} backLink={back} maxWidth="max-w-3xl">
       <div className="-mt-1 mb-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
         <KindBadge kind={item.kind} />
+        <GitHubStateBadge state={item.githubState} />
         <StatusBadge status={item.status} />
         <PriorityBadge priority={item.priority} />
         <AreaBadges areas={item.areas} verified={item.verified} partlyBuilt={item.partlyBuilt} />
+        {item.assignees.length > 0 && <span>Assigned to {item.assignees.join(", ")}</span>}
         <span className="ml-1">
           Filed by {item.reporterName} on {formatMoment(item.createdAt)} · changed {formatMoment(item.updatedAt)}
           {item.closedAt ? ` · closed ${formatMoment(item.closedAt)}` : ""}
@@ -72,11 +80,104 @@ export default function TrackerItemPage() {
           A duplicate of <Link className="underline" to={`/admin/tracker/${item.duplicateOf}`}>item {item.duplicateOf}</Link>.
         </p>
       )}
-      <ItemEditor key={item.number} item={item} onSaved={setItem} />
-      <Files item={item} onChanged={setItem} />
-      <Links item={item} onChanged={setItem} />
+      {isGitHub ? (
+        <>
+          <GitHubSummary item={item} />
+          <GitHubColumnForm key={`${item.number}-${item.status}`} item={item} onMoved={setItem} />
+          <GitHubPullRequests item={item} />
+          {item.links.length > 0 && <Links item={item} onChanged={setItem} />}
+        </>
+      ) : (
+        <>
+          <ItemEditor key={item.number} item={item} onSaved={setItem} />
+          <Files item={item} onChanged={setItem} />
+          <Links item={item} onChanged={setItem} />
+        </>
+      )}
       <Timeline item={item} onItemChanged={setItem} />
     </PageShell>
+  );
+}
+
+function GitHubSummary({ item }: { item: TrackerItem }) {
+  return (
+    <section aria-label="GitHub issue" className="mb-6 rounded-xl border bg-white p-5 text-sm text-slate-700">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p>The full text and discussion of this issue stay on GitHub.</p>
+        {item.githubUrl && (
+          <a href={item.githubUrl} target="_blank" rel="noreferrer" className="font-medium text-slate-900 underline">
+            Open issue #{item.githubIssueNumber} on GitHub →
+          </a>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function GitHubColumnForm({ item, onMoved }: { item: TrackerItem; onMoved: (it: TrackerItem) => void }) {
+  const flash = useFlash();
+  const [saved, setSaved] = useState<TrackerBoardColumn>(
+    BOARD_COLUMNS.some((c) => c.value === item.status) ? (item.status as TrackerBoardColumn) : "backlog",
+  );
+  const [column, setColumn] = useState<TrackerBoardColumn>(saved);
+  const [busy, setBusy] = useState(false);
+  const dirty = column !== saved;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    await apiCall(() => api.PUT("/admin/tracker/items/{number}/column", {
+      params: { path: { number: item.number } },
+      body: { status: column },
+    }), {
+      flash,
+      success: `Moved to ${statusLabel(column)}.`,
+      onSuccess: (next) => {
+        if (!next) return;
+        const nextCol = BOARD_COLUMNS.some((c) => c.value === next.status) ? (next.status as TrackerBoardColumn) : "backlog";
+        setSaved(nextCol);
+        setColumn(nextCol);
+        onMoved(next);
+      },
+    });
+    setBusy(false);
+  }
+
+  return (
+    <form onSubmit={submit} aria-label="Move board column" className="mb-6 rounded-xl border bg-white p-5">
+      <label className="mb-4 block max-w-xs">
+        <span className="mb-1 block text-sm font-medium text-slate-700">Board column</span>
+        <select className={selectClass} value={column} onChange={(e) => setColumn(e.target.value as TrackerBoardColumn)}>
+          {BOARD_COLUMNS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+        </select>
+      </label>
+      <SaveButton dirty={dirty} busy={busy} />
+    </form>
+  );
+}
+
+function GitHubPullRequests({ item }: { item: TrackerItem }) {
+  return (
+    <section aria-label="Pull requests" className="mb-6 rounded-xl border bg-white p-5">
+      <h2 className="mb-2 font-semibold text-slate-700">GitHub pull requests</h2>
+      {item.pullRequests.length === 0 ? (
+        <p className="text-sm text-slate-500">No linked pull requests.</p>
+      ) : (
+        <ul className="space-y-2 text-sm">
+          {item.pullRequests.map((pr) => (
+            <li key={pr.number} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
+              <div className="min-w-0">
+                <a href={pr.url} target="_blank" rel="noreferrer" className="font-medium text-slate-800 hover:underline">
+                  #{pr.number} {pr.title}
+                </a>
+                <p className="text-xs text-slate-500">{pr.headRef} → {pr.baseRef}{pr.authorLogin ? ` · by ${pr.authorLogin}` : ""}</p>
+              </div>
+              <PullRequestBadge pr={pr} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -199,7 +300,7 @@ function Links({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
   }
 
   return (
-    <section aria-label="Links" className="rounded-xl border bg-white p-5">
+    <section aria-label="Links" className="mb-6 rounded-xl border bg-white p-5">
       <h2 className="mb-2 font-semibold text-slate-700">Pull requests and commits</h2>
       {item.links.length === 0 ? (
         <p className="mb-3 text-sm text-slate-500">No links yet.</p>

@@ -1028,6 +1028,7 @@ paths:
           schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
         - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
         - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
+        - { in: query, name: source, required: false, schema: { $ref: "#/components/schemas/TrackerSourceFilter" } }
         - { in: query, name: q, required: false, description: "Matches the number, the title and the text.", schema: { type: string, maxLength: 200 } }
       responses:
         "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerItemSummary" } } } } }
@@ -1072,6 +1073,24 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/tracker/items/{number}/column:
+    put:
+      operationId: moveTrackerItemColumn
+      summary: Move a tracker item to another column of the board; updates the GitHub status label when the item is from GitHub (super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerMoveColumnInput" }
+      responses:
+        "200": { description: the updated item, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "400": { description: invalid column or closed status, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "502": { description: GitHub could not update the label, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: GitHub is not configured, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/tracker/items/{number}/links:
     post:
       operationId: addTrackerItemLink
@@ -1275,6 +1294,40 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/tracker/github/status:
+    get:
+      operationId: getTrackerGithubStatus
+      summary: Whether the GitHub mirror is configured and when it last synced (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerGitHubStatus" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/tracker/github/sync:
+    post:
+      operationId: syncTrackerGithub
+      summary: Load every GitHub issue and pull request into the tracker (super-admin only)
+      responses:
+        "200": { description: synced, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerGitHubSyncResult" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "502": { description: GitHub request failed, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: GitHub is not configured, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/tracker/github/pull-requests:
+    get:
+      operationId: listTrackerGithubPullRequests
+      summary: Pull requests of the repository, grouped by target branch (super-admin only)
+      parameters:
+        - in: query
+          name: state
+          required: false
+          description: "A PR state (open, merged, closed) or all. Default is open."
+          schema: { type: string, enum: [open, all, merged, closed] }
+        - { in: query, name: base, required: false, description: "Target branch name (for example staging or master).", schema: { type: string, maxLength: 120 } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerGitHubPullRequest" } } } } }
+        "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /tracker/items:
     get:
       operationId: agentListTrackerItems
@@ -1293,6 +1346,7 @@ paths:
           schema: { type: string, enum: [open, closed, all, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
         - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
         - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
+        - { in: query, name: source, required: false, schema: { $ref: "#/components/schemas/TrackerSourceFilter" } }
         - { in: query, name: q, required: false, description: "Matches the number, the title and the text.", schema: { type: string, maxLength: 200 } }
       responses:
         "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerItemSummary" } } } } }
@@ -5034,11 +5088,66 @@ components:
     TrackerArea: { type: string, enum: [security, data, billing, permits, maps, messaging, vessels, inventory, accounts, mobile, platform] }
     TrackerSource:
       type: string
-      description: "console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305)."
-      enum: [console, feedback, import]
+      description: "console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305). github: mirrored from GitHub (#353)."
+      enum: [console, feedback, import, github]
+    TrackerBoardColumn:
+      type: string
+      description: "One of the six columns of the board."
+      enum: [backlog, refinement, ready, in_progress, in_review, done]
+    TrackerSourceFilter:
+      type: string
+      description: "all: every item. github: only GitHub issues. other: ideas and feedback."
+      enum: [all, github, other]
+    TrackerGitHubState:
+      type: string
+      description: "Whether the GitHub issue is open or closed."
+      enum: [open, closed]
+    TrackerGitHubPullRequestState:
+      type: string
+      enum: [open, merged, closed]
+    TrackerGitHubPullRequest:
+      type: object
+      required: [number, title, state, draft, headRef, baseRef, authorLogin, url, linkedIssueNumbers, createdAt, updatedAt]
+      properties:
+        number: { type: integer, format: int32 }
+        title: { type: string }
+        state: { $ref: "#/components/schemas/TrackerGitHubPullRequestState" }
+        draft: { type: boolean }
+        headRef: { type: string }
+        baseRef: { type: string }
+        authorLogin: { type: string }
+        url: { type: string }
+        linkedIssueNumbers: { type: array, items: { type: integer, format: int32 } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+        mergedAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time }
+    TrackerGitHubStatus:
+      type: object
+      required: [configured, webhookConfigured, repo, issuesSynced, prsSynced]
+      properties:
+        configured: { type: boolean }
+        webhookConfigured: { type: boolean }
+        repo: { type: string }
+        lastSyncedAt: { type: string, format: date-time }
+        issuesSynced: { type: integer, format: int32 }
+        prsSynced: { type: integer, format: int32 }
+    TrackerGitHubSyncResult:
+      type: object
+      required: [issuesAdded, issuesUpdated, prsSynced, syncedAt]
+      properties:
+        issuesAdded: { type: integer, format: int32 }
+        issuesUpdated: { type: integer, format: int32 }
+        prsSynced: { type: integer, format: int32 }
+        syncedAt: { type: string, format: date-time }
+    TrackerMoveColumnInput:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/TrackerBoardColumn" }
     TrackerItemSummary:
       type: object
-      required: [id, number, kind, title, status, areas, verified, partlyBuilt, reporterName, source, createdAt, updatedAt]
+      required: [id, number, kind, title, status, areas, verified, partlyBuilt, reporterName, source, assignees, pullRequests, createdAt, updatedAt]
       properties:
         id: { type: string, format: uuid }
         number: { type: integer, format: int32 }
@@ -5051,9 +5160,14 @@ components:
         partlyBuilt: { type: boolean }
         reporterName: { type: string, description: "Who filed it: an email, or a GitHub login for an import." }
         source: { $ref: "#/components/schemas/TrackerSource" }
-        githubIssueNumber: { type: integer, format: int32, description: "The GitHub issue that an import copied (#334)." }
+        githubIssueNumber: { type: integer, format: int32, description: "The GitHub issue that an import or mirror links to (#334, #353)." }
+        githubState: { $ref: "#/components/schemas/TrackerGitHubState" }
+        githubUrl: { type: string }
+        assignees: { type: array, items: { type: string } }
+        pullRequests: { type: array, items: { $ref: "#/components/schemas/TrackerGitHubPullRequest" } }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time }
     TrackerLink:
       type: object
       required: [id, kind, url, createdAt]

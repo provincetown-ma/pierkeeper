@@ -291,3 +291,27 @@ creation (`internal/platform`).
        `-dry-run` first. The GitHub issue stays open until its work reaches `master`.
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.
+- **GitHub mirror of the tracker (#353, migration 0123):** every issue and pull request of the
+  GitHub repository (`arelplane/harbormaster`, configurable via `GITHUB_REPO`) appears in the
+  tracker alongside ideas and feedback (`source` `github`, with `github_state`, `github_assignees`,
+  and `github_url` on `tracker_items`, plus `tracker_github_pull_requests` and
+  `tracker_github_sync_state`).
+  - A GitHub App installation (`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
+    `GITHUB_APP_PRIVATE_KEY`) signs short-lived JWTs to mint installation tokens (`tracker/github_client.go`).
+  - `POST /admin/tracker/github/sync` loads every issue and pull request from GitHub and upgrades any
+    prior `#334` import matching `github_issue_number` to `source = 'github'`.
+  - `POST /api/v1/webhooks/github` (exempt from CSRF and host redirects under `/api/v1/webhooks/`)
+    verifies `X-Hub-Signature-256` with `GITHUB_WEBHOOK_SECRET` (503 when unset, 401 on mismatch)
+    and updates issues and pull requests on `issues` and `pull_request` events.
+  - `PUT /admin/tracker/items/{number}/column` moves an item across the six board columns (`backlog`
+    through `done`). For a GitHub item, the server updates the `status: <column>` label on GitHub
+    first and leaves Postgres unchanged if GitHub fails. Full-form `PUT /admin/tracker/items/{number}`
+    refuses body edits on GitHub items.
+  - `GET /admin/tracker/items` and `GET /api/v1/tracker/items` accept `source=all|github|other`.
+    `GET /admin/tracker/github/status` returns sync status, and
+    `GET /admin/tracker/github/pull-requests` lists pull requests grouped by target branch (`staging`
+    first, then `master`).
+  - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
+    (sync button + open pull requests by target branch), and per-item column moves; `TrackerItemPage.tsx`
+    shows the GitHub link, open/closed state, assignees, pull requests, and board column form for
+    GitHub items.

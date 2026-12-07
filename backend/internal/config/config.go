@@ -96,6 +96,14 @@ type Config struct {
 	// Railway sets RAILWAY_GIT_COMMIT_SHA.
 	SentryDSN string
 	Release   string
+
+	// GitHub mirror of the tracker (#353). Empty credentials disable live GitHub sync and
+	// label updates; empty GitHubWebhookSecret disables POST /api/v1/webhooks/github (503).
+	GitHubAppID             string
+	GitHubAppInstallationID string
+	GitHubAppPrivateKey     string
+	GitHubWebhookSecret     string
+	GitHubRepo              string
 }
 
 func Load() Config {
@@ -144,8 +152,13 @@ func Load() Config {
 			ServiceAccountID: os.Getenv("ANTHROPIC_SERVICE_ACCOUNT_ID"),
 			WorkspaceID:      os.Getenv("ANTHROPIC_WORKSPACE_ID"),
 		},
-		SentryDSN: env("SENTRY_DSN", ""),
-		Release:   firstEnv("RAILWAY_GIT_COMMIT_SHA", "RELEASE"),
+		SentryDSN:               env("SENTRY_DSN", ""),
+		Release:                 firstEnv("RAILWAY_GIT_COMMIT_SHA", "RELEASE"),
+		GitHubAppID:             env("GITHUB_APP_ID", ""),
+		GitHubAppInstallationID: env("GITHUB_APP_INSTALLATION_ID", ""),
+		GitHubAppPrivateKey:     env("GITHUB_APP_PRIVATE_KEY", ""),
+		GitHubWebhookSecret:     env("GITHUB_WEBHOOK_SECRET", ""),
+		GitHubRepo:              env("GITHUB_REPO", "arelplane/harbormaster"),
 	}
 }
 

@@ -59,6 +59,7 @@ type mapEnv struct {
 	extraction *insurance.Service
 	vessels    *vessels.Service // the conversation emails run after the commit (WaitChatEmails)
 	blob       storage.Store    // the tracker e2e checks that a removed file leaves the bucket
+	tracker    *tracker.Service // the tracker e2e wires a fake GitHub client (#353)
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -178,7 +179,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	t.Cleanup(ts.Close)
 	// Registered last, so it runs first: no email goroutine outlives the server or the pools.
 	t.Cleanup(vesselsvc.WaitChatEmails)
-	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, blob: blob}
+	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, blob: blob, tracker: trackersvc}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

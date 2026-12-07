@@ -100,15 +100,23 @@ type Update struct {
 }
 
 // Filter narrows the list. Each value is optional. Status is a status, "open" or "closed".
+// Source is "all", "github" or "other".
 type Filter struct {
-	Kind, Status, Priority, Area, Q *string
+	Kind, Status, Priority, Area, Source, Q *string
 }
 
-// Item is one item with its links and its files (#304).
+// ListItem is one item in the tracker list with any mirrored GitHub pull requests.
+type ListItem struct {
+	gen.ListTrackerItemsRow
+	PullRequests []gen.TrackerGithubPullRequest
+}
+
+// Item is one item with its links, its files (#304) and its GitHub pull requests (#353).
 type Item struct {
 	gen.GetTrackerItemByNumberRow
-	Links       []gen.TrackerItemLink
-	Attachments []gen.TrackerAttachment
+	Links        []gen.TrackerItemLink
+	Attachments  []gen.TrackerAttachment
+	PullRequests []gen.TrackerGithubPullRequest
 }
 
 // Service is the tracker.
@@ -118,6 +126,8 @@ type Service struct {
 	baseURL         string        // the platform root, for the links in the emails
 	blob            storage.Store // nil: no files (a test server built without a bucket)
 	feedbackPerHour int           // 0 is FeedbackPerHour (feedback.go)
+	gh              GitHubClient  // nil: GitHub sync and label moves are off
+	githubRepo      string
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
@@ -125,7 +135,7 @@ func NewService(store *db.Store) *Service { return &Service{store: store} }
 // ---------- reading ----------
 
 // List gives the items that match the filter, last changed first.
-func (s *Service) List(ctx context.Context, f Filter) ([]gen.ListTrackerItemsRow, error) {
+func (s *Service) List(ctx context.Context, f Filter) ([]ListItem, error) {
 	p := gen.ListTrackerItemsParams{}
 	if v := trimmed(f.Kind); v != nil {
 		if !slices.Contains(Kinds, *v) {
@@ -156,6 +166,15 @@ func (s *Service) List(ctx context.Context, f Filter) ([]gen.ListTrackerItemsRow
 		}
 		p.Area = v
 	}
+	if v := trimmed(f.Source); v != nil {
+		switch *v {
+		case "all":
+		case "github", "other":
+			p.SourceGroup = v
+		default:
+			return nil, bad("source", "Choose all, github or other.")
+		}
+	}
 	if v := trimmed(f.Q); v != nil {
 		q := strings.TrimPrefix(*v, "#")
 		if len(q) > MaxTitle {
@@ -164,7 +183,40 @@ func (s *Service) List(ctx context.Context, f Filter) ([]gen.ListTrackerItemsRow
 		q = likeEscaper.Replace(q)
 		p.Q = &q
 	}
-	return s.store.Queries().ListTrackerItems(ctx, p)
+	rows, err := s.store.Queries().ListTrackerItems(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	var issueNums []int32
+	for _, r := range rows {
+		if r.GithubIssueNumber != nil {
+			issueNums = append(issueNums, *r.GithubIssueNumber)
+		}
+	}
+	byIssue := map[int32][]gen.TrackerGithubPullRequest{}
+	if len(issueNums) > 0 {
+		prs, err := s.store.Queries().ListTrackerGitHubPullRequestsForIssues(ctx, issueNums)
+		if err != nil {
+			return nil, err
+		}
+		for _, pr := range prs {
+			for _, num := range pr.LinkedIssueNumbers {
+				byIssue[num] = append(byIssue[num], pr)
+			}
+		}
+	}
+	out := make([]ListItem, 0, len(rows))
+	for _, r := range rows {
+		var prs []gen.TrackerGithubPullRequest
+		if r.GithubIssueNumber != nil {
+			prs = byIssue[*r.GithubIssueNumber]
+		}
+		if prs == nil {
+			prs = []gen.TrackerGithubPullRequest{}
+		}
+		out = append(out, ListItem{ListTrackerItemsRow: r, PullRequests: prs})
+	}
+	return out, nil
 }
 
 // likeEscaper makes % and _ match themselves in an ILIKE (the query uses ESCAPE '\').
@@ -190,7 +242,17 @@ func (s *Service) read(ctx context.Context, q *gen.Queries, number int32) (Item,
 	if err != nil {
 		return Item{}, err
 	}
-	return Item{GetTrackerItemByNumberRow: row, Links: links, Attachments: files}, nil
+	prs := []gen.TrackerGithubPullRequest{}
+	if row.GithubIssueNumber != nil {
+		found, err := q.ListTrackerGitHubPullRequestsForIssues(ctx, []int32{*row.GithubIssueNumber})
+		if err != nil {
+			return Item{}, err
+		}
+		if len(found) > 0 {
+			prs = found
+		}
+	}
+	return Item{GetTrackerItemByNumberRow: row, Links: links, Attachments: files, PullRequests: prs}, nil
 }
 
 // ---------- writing ----------
@@ -248,6 +310,9 @@ func (s *Service) Update(ctx context.Context, a Actor, number int32, u Update) (
 			return ErrNotFound
 		} else if err != nil {
 			return err
+		}
+		if cur.Source == "github" && !u.statusOnly {
+			return bad("status", "GitHub issues are edited on GitHub. Move the column here, or edit the issue on GitHub.")
 		}
 		if u.statusOnly {
 			u.Fields = Fields{

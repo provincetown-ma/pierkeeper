@@ -89,17 +89,38 @@ func trackerPriority(p *string) *TrackerPriority {
 	return &v
 }
 
-func trackerSummary(r gen.ListTrackerItemsRow) TrackerItemSummary {
+func trackerSummary(item tracker.ListItem) TrackerItemSummary {
+	r := item.ListTrackerItemsRow
+	assignees := r.GithubAssignees
+	if assignees == nil {
+		assignees = []string{}
+	}
+	var ghState *TrackerGitHubState
+	if r.GithubState != nil {
+		v := TrackerGitHubState(*r.GithubState)
+		ghState = &v
+	}
 	return TrackerItemSummary{
 		Id: r.ID, Number: r.Number, Kind: TrackerKind(r.Kind), Title: r.Title, Status: TrackerStatus(r.Status),
 		Priority: trackerPriority(r.Priority), Areas: trackerAreas(r.Areas), Verified: r.Verified,
 		PartlyBuilt: r.PartlyBuilt, ReporterName: r.ReporterName, Source: TrackerSource(r.Source),
-		GithubIssueNumber: r.GithubIssueNumber, CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time,
+		GithubIssueNumber: r.GithubIssueNumber, GithubState: ghState, GithubUrl: strPtrIfSet(r.GithubUrl),
+		Assignees: assignees, PullRequests: trackerPullRequestsOut(item.PullRequests),
+		CreatedAt: r.CreatedAt.Time, UpdatedAt: r.UpdatedAt.Time, ClosedAt: tsPtr(r.ClosedAt),
 	}
 }
 
 func trackerItemOut(it tracker.Item) TrackerItem {
 	r := it.GetTrackerItemByNumberRow
+	assignees := r.GithubAssignees
+	if assignees == nil {
+		assignees = []string{}
+	}
+	var ghState *TrackerGitHubState
+	if r.GithubState != nil {
+		v := TrackerGitHubState(*r.GithubState)
+		ghState = &v
+	}
 	out := TrackerItem{
 		Id: r.ID, Number: r.Number, Kind: TrackerKind(r.Kind), Title: r.Title, Status: TrackerStatus(r.Status),
 		Priority: trackerPriority(r.Priority), Areas: trackerAreas(r.Areas), Verified: r.Verified,
@@ -108,6 +129,8 @@ func trackerItemOut(it tracker.Item) TrackerItem {
 		WhatItDoes: r.WhatItDoes, HowItDoesIt: r.HowItDoesIt, WhatHappened: r.WhatHappened,
 		WhatShouldHaveHappened: r.WhatShouldHaveHappened, StepsToRecreate: r.StepsToRecreate,
 		PageUrl: r.PageUrl, DuplicateOf: r.DuplicateOfNumber, GithubIssueNumber: r.GithubIssueNumber,
+		GithubState: ghState, GithubUrl: strPtrIfSet(r.GithubUrl), Assignees: assignees,
+		PullRequests: trackerPullRequestsOut(it.PullRequests),
 		Links: make([]TrackerLink, 0, len(it.Links)), Attachments: trackerAttachmentsOut(it.Attachments),
 	}
 	if r.TenantID.Valid && r.MunicipalitySlug != nil && r.MunicipalityName != nil {
@@ -139,6 +162,10 @@ func (s *Server) ListTrackerItems(ctx context.Context, req ListTrackerItemsReque
 	if v := req.Params.Area; v != nil {
 		a := string(*v)
 		f.Area = &a
+	}
+	if v := req.Params.Source; v != nil {
+		src := string(*v)
+		f.Source = &src
 	}
 	rows, err := s.tracker.List(ctx, f)
 	if e, ok := trackerRefusal(err); ok {

@@ -140,6 +140,10 @@ func (s *Server) AgentListTrackerItems(ctx context.Context, req AgentListTracker
 		a := string(*v)
 		f.Area = &a
 	}
+	if v := req.Params.Source; v != nil {
+		src := string(*v)
+		f.Source = &src
+	}
 	rows, err := s.tracker.AgentList(ctx, f)
 	if e, ok := trackerRefusal(err); ok {
 		return AgentListTrackerItems400JSONResponse(e), nil

@@ -86,8 +86,9 @@ type Server struct {
 	clientErrors *alerts.Spike
 	// clientErrLimit allows 30 browser error reports per minute for each client address.
 	clientErrLimit *ratelimit.Limiter
-	compliance     *compliance.Service // the platform console's compliance section (#266)
-	tracker        *tracker.Service    // the platform console's tracker (#301)
+	compliance          *compliance.Service // the platform console's compliance section (#266)
+	tracker             *tracker.Service    // the platform console's tracker (#301)
+	githubWebhookSecret string              // verifies POST /api/v1/webhooks/github (#353)
 }
 
 func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, documentsvc *documents.Service, financesvc *finance.Service, postmarkWebhookSecret, stripeWebhookSecret string, stripeV2WebhookSecrets ...string) *Server {
@@ -175,3 +176,6 @@ func (s *Server) SetWorkloadIssuer(i *workloadid.Issuer) { s.issuer = i }
 
 // SetPeoplePhotos gives the server the profile-photo service (nil = the photo routes refuse).
 func (s *Server) SetPeoplePhotos(p *people.PhotoService) { s.people = p }
+
+// SetGitHubWebhookSecret sets the shared secret for POST /api/v1/webhooks/github (#353).
+func (s *Server) SetGitHubWebhookSecret(secret string) { s.githubWebhookSecret = secret }

@@ -888,6 +888,30 @@ type TrackerEmailOptOut struct {
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrackerGithubPullRequest struct {
+	Number             int32              `json:"number"`
+	Title              string             `json:"title"`
+	State              string             `json:"state"`
+	Draft              bool               `json:"draft"`
+	HeadRef            string             `json:"head_ref"`
+	BaseRef            string             `json:"base_ref"`
+	AuthorLogin        string             `json:"author_login"`
+	Url                string             `json:"url"`
+	LinkedIssueNumbers []int32            `json:"linked_issue_numbers"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	MergedAt           pgtype.Timestamptz `json:"merged_at"`
+	ClosedAt           pgtype.Timestamptz `json:"closed_at"`
+}
+
+type TrackerGithubSyncState struct {
+	One          bool               `json:"one"`
+	Repo         string             `json:"repo"`
+	LastSyncedAt pgtype.Timestamptz `json:"last_synced_at"`
+	IssuesSynced int32              `json:"issues_synced"`
+	PrsSynced    int32              `json:"prs_synced"`
+}
+
 type TrackerInstance struct {
 	ID  uuid.UUID `json:"id"`
 	One bool      `json:"one"`
@@ -919,6 +943,9 @@ type TrackerItem struct {
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	ClosedAt               pgtype.Timestamptz `json:"closed_at"`
 	OriginKey              *string            `json:"origin_key"`
+	GithubState            *string            `json:"github_state"`
+	GithubAssignees        []string           `json:"github_assignees"`
+	GithubUrl              string             `json:"github_url"`
 }
 
 type TrackerItemEvent struct {

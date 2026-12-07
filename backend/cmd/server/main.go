@@ -166,7 +166,20 @@ func main() {
 	trackersvc.SetMail(mailer, tenancy.BaseURL(cfg.PlatformHost, ""))
 	trackersvc.SetBlob(blob)
 	trackersvc.SetFeedbackPerHour(cfg.FeedbackPerHour)
+	trackersvc.SetGitHubRepo(cfg.GitHubRepo)
+	if cfg.GitHubAppID != "" && cfg.GitHubAppInstallationID != "" && cfg.GitHubAppPrivateKey != "" {
+		ghClient, err := tracker.NewGitHubAppClient(cfg.GitHubAppID, cfg.GitHubAppInstallationID, cfg.GitHubAppPrivateKey, cfg.GitHubRepo)
+		if err != nil {
+			slog.Error("tracker: GitHub App credentials invalid", "err", err)
+		} else {
+			trackersvc.SetGitHub(ghClient)
+			slog.Info("tracker: GitHub mirror on", "repo", cfg.GitHubRepo)
+		}
+	} else {
+		slog.Info("tracker: GitHub sync off (GITHUB_APP_* unset)")
+	}
 	server.SetTracker(trackersvc)
+	server.SetGitHubWebhookSecret(cfg.GitHubWebhookSecret)
 	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
 	server.SetStripePublishableKey(cfg.StripePublishableKey)
 	// Messages to customers: queued by the admin, sent by one background worker. No SMS
