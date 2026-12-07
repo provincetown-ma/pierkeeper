@@ -1187,6 +1187,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tracker/items/{number}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Attach one file to a tracker item or to one of its comments (super-admin only; hand-mounted multipart) */
+        post: operations["addTrackerAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a file from a tracker item or a comment (super-admin only) */
+        delete: operations["removeTrackerAttachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/attachments/{attachmentId}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The file itself (super-admin only; hand-mounted stream) */
+        get: operations["downloadTrackerAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tracker/items/{number}/timeline": {
         parameters: {
             query?: never;
@@ -5740,6 +5791,29 @@ export interface components {
             /** Format: int32 */
             githubIssueNumber?: number;
             links: components["schemas"]["TrackerLink"][];
+            /** @description The files of the item and of its comments, oldest first. */
+            attachments: components["schemas"]["TrackerAttachment"][];
+        };
+        TrackerAttachment: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The comment that the file goes with. Absent: a file of the item.
+             */
+            commentId?: string;
+            filename: string;
+            /**
+             * @description The type that the server found in the file.
+             * @enum {string}
+             */
+            contentType: "application/pdf" | "image/png" | "image/jpeg" | "text/plain";
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description Who added the file (an email). */
+            uploaderName: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         TrackerItemInput: {
             kind: components["schemas"]["TrackerKind"];
@@ -5786,7 +5860,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            type: "comment" | "created" | "changed" | "link_added" | "link_removed";
+            type: "comment" | "created" | "changed" | "link_added" | "link_removed" | "file_added" | "file_removed";
             /** Format: date-time */
             at: string;
             /** @description Who wrote the comment or made the change (an email). */
@@ -11034,6 +11108,170 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    addTrackerAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description PDF, PNG, JPEG or text, at most 25 MB. The server checks the real type.
+                     */
+                    file: string;
+                    /**
+                     * Format: uuid
+                     * @description The comment that the file goes with. Absent: a file of the item.
+                     */
+                    commentId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description the item with the new file */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description invalid file */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description no item */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description file too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    removeTrackerAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the item without the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    downloadTrackerAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+                attachmentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
                 };
             };
             /** @description not authenticated */

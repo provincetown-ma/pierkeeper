@@ -12,6 +12,7 @@ import { SaveButton } from "../ui/SaveButton";
 import { TextField } from "../ui/TextField";
 import { ItemFields, draftBody, draftErrors, draftOf, useMunicipalities, type ItemDraft } from "./ItemFields";
 import { Timeline } from "./Timeline";
+import { AttachmentList, FilePicker, uploadFiles } from "./Attachments";
 import { AreaBadges, KindBadge, PriorityBadge, STATUSES, StatusBadge, selectClass, type TrackerItem, type TrackerStatus } from "./shared";
 
 type Edit = ItemDraft & { status: TrackerStatus; duplicateOf: string; verified: boolean; partlyBuilt: boolean };
@@ -22,7 +23,8 @@ const editOf = (it: TrackerItem): Edit => ({
 });
 
 // One tracker item (#301): the item, its status, priority, areas and labels, all saved in
-// place, its links to GitHub pull requests and commits, and its comments and history (#303).
+// place, its files (#304), its links to GitHub pull requests and commits, and its comments and
+// history (#303).
 export default function TrackerItemPage() {
   usePageTitle("Tracker item");
   const { number } = useParams();
@@ -71,8 +73,9 @@ export default function TrackerItemPage() {
         </p>
       )}
       <ItemEditor key={item.number} item={item} onSaved={setItem} />
+      <Files item={item} onChanged={setItem} />
       <Links item={item} onChanged={setItem} />
-      <Timeline number={item.number} version={item.updatedAt} />
+      <Timeline item={item} onItemChanged={setItem} />
     </PageShell>
   );
 }
@@ -219,6 +222,39 @@ function Links({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
             value={url} onChange={(e) => { setError(undefined); setUrl(e.target.value); }} error={error} />
         </div>
         <Button disabled={busy} className="mt-6">{busy ? "Adding…" : "Add the link"}</Button>
+      </form>
+    </section>
+  );
+}
+
+// The files of the item (not of a comment), and a form to attach more (#304).
+function Files({ item, onChanged }: { item: TrackerItem; onChanged: (it: TrackerItem) => void }) {
+  const flash = useFlash();
+  const [files, setFiles] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const own = item.attachments.filter((f) => !f.commentId);
+
+  async function attach(e: FormEvent) {
+    e.preventDefault();
+    if (files.length === 0) return;
+    setBusy(true);
+    const { item: next, errors } = await uploadFiles(item.number, files);
+    if (next) onChanged(next);
+    if (errors.length) flash.error(errors.join(" "));
+    else flash.success(files.length === 1 ? "File attached." : `${files.length} files attached.`);
+    setFiles([]);
+    setBusy(false);
+  }
+
+  return (
+    <section aria-label="Files of the item" className="mb-6 rounded-xl border bg-white p-5">
+      <h2 className="mb-2 font-semibold text-slate-700">Files</h2>
+      {own.length === 0 ? <p className="mb-3 text-sm text-slate-500">No files yet.</p> : (
+        <div className="mb-3"><AttachmentList number={item.number} files={own} onChanged={onChanged} /></div>
+      )}
+      <form onSubmit={attach} aria-label="Attach files">
+        <FilePicker files={files} onChange={setFiles} />
+        {files.length > 0 && <Button disabled={busy}>{busy ? "Attaching…" : files.length === 1 ? "Attach the file" : `Attach ${files.length} files`}</Button>}
       </form>
     </section>
   );

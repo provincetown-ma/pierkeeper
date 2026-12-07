@@ -6,10 +6,12 @@ import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { formatMoment } from "../lib/format";
 import { Button } from "../ui/Button";
 import { TextArea } from "./ItemFields";
-import { kindLabel, statusLabel, type TrackerKind, type TrackerStatus } from "./shared";
+import { kindLabel, statusLabel, type TrackerItem, type TrackerKind, type TrackerStatus } from "./shared";
+import { AttachmentList, FilePicker, uploadFiles, type TrackerAttachment } from "./Attachments";
 
 // The comments and the history of a tracker item, in one list by time (#303). A super user adds
-// a comment at the bottom and edits their own comments. Nobody deletes a comment.
+// a comment at the bottom, with files (#304), and edits their own comments. Nobody deletes a
+// comment.
 
 type Entry = components["schemas"]["TrackerTimelineEntry"];
 type Change = components["schemas"]["TrackerChange"];
@@ -60,6 +62,8 @@ function EventEntry({ e }: { e: Entry }) {
   if (e.type === "created") what = "filed this item";
   else if (e.type === "link_added") what = <>added the link <a className="break-all underline" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
   else if (e.type === "link_removed") what = <>removed the link <span className="break-all">{e.changes[0]?.from.replace("https://github.com/", "")}</span></>;
+  else if (e.type === "file_added") what = <>added the file <span className="break-all font-medium">{e.changes[0]?.to}</span></>;
+  else if (e.type === "file_removed") what = <>removed the file <span className="break-all">{e.changes[0]?.from}</span></>;
   else what = <ul className="list-none">{e.changes.map((c) => <ChangeLine key={c.field} c={c} />)}</ul>;
   return (
     <li className="py-2 text-sm text-slate-600">
@@ -73,7 +77,9 @@ function EventEntry({ e }: { e: Entry }) {
   );
 }
 
-function CommentEntry({ e, number, onChanged }: { e: Entry; number: number; onChanged: (tl: Entry[]) => void }) {
+function CommentEntry({ e, number, files, onChanged, onItemChanged }: {
+  e: Entry; number: number; files: TrackerAttachment[]; onChanged: (tl: Entry[]) => void; onItemChanged: (it: TrackerItem) => void;
+}) {
   const flash = useFlash();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(e.body ?? "");
@@ -131,16 +137,19 @@ function CommentEntry({ e, number, onChanged }: { e: Entry; number: number; onCh
         ) : (
           <p className="whitespace-pre-wrap text-sm text-slate-800">{e.body}</p>
         )}
+        <AttachmentList number={number} files={files} onChanged={onItemChanged} />
       </article>
     </li>
   );
 }
 
-/** The timeline of one item. It loads again when the item changes (version). */
-export function Timeline({ number, version }: { number: number; version: string }) {
+/** The timeline of one item. It loads again when the item changes (its updatedAt). */
+export function Timeline({ item, onItemChanged }: { item: TrackerItem; onItemChanged: (it: TrackerItem) => void }) {
+  const { number, updatedAt: version } = item;
   const flash = useFlash();
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [text, setText] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
 
@@ -160,13 +169,8 @@ export function Timeline({ number, version }: { number: number; version: string 
       return;
     }
     setBusy(true);
-    await apiCall(() => api.POST("/admin/tracker/items/{number}/comments", { params: { path: { number } }, body: { body: text } }), {
+    const res = await apiCall(() => api.POST("/admin/tracker/items/{number}/comments", { params: { path: { number } }, body: { body: text } }), {
       flash,
-      success: "Comment added.",
-      onSuccess: (tl) => {
-        setText("");
-        if (tl) setEntries(tl);
-      },
       onError: (_s, err) => {
         if (serverField(err) === "body") {
           setError(serverMessage(err));
@@ -175,6 +179,22 @@ export function Timeline({ number, version }: { number: number; version: string 
         return false;
       },
     });
+    const tl = res.data;
+    if (res.response.ok && tl) {
+      setText("");
+      setEntries(tl);
+      // The files go with the new comment: the last comment of the viewer.
+      const mine = tl.filter((en) => en.type === "comment" && en.mine).at(-1);
+      if (files.length > 0 && mine) {
+        const { item: next, errors } = await uploadFiles(number, files, mine.id);
+        if (next) onItemChanged(next);
+        if (errors.length) flash.error(`Comment added, but a file was not attached. ${errors.join(" ")}`);
+        else flash.success("Comment added.");
+      } else {
+        flash.success("Comment added.");
+      }
+      setFiles([]);
+    }
     setBusy(false);
   }
 
@@ -186,12 +206,14 @@ export function Timeline({ number, version }: { number: number; version: string 
       ) : (
         <ol aria-label="Timeline" className="mb-4 divide-y">
           {entries.map((e) => e.type === "comment"
-            ? <CommentEntry key={e.id} e={e} number={number} onChanged={setEntries} />
+            ? <CommentEntry key={e.id} e={e} number={number} files={item.attachments.filter((f) => f.commentId === e.id)}
+              onChanged={setEntries} onItemChanged={onItemChanged} />
             : <EventEntry key={e.id} e={e} />)}
         </ol>
       )}
       <form onSubmit={add} aria-label="Add a comment">
         <TextArea label="Add a comment" value={text} onChange={(v) => { setError(undefined); setText(v); }} error={error} />
+        <FilePicker files={files} onChange={setFiles} />
         <Button disabled={busy}>{busy ? "Adding…" : "Add the comment"}</Button>
       </form>
     </section>

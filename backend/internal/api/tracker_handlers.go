@@ -3,8 +3,14 @@ package api
 import (
 	"context"
 	"errors"
+	"io"
+	"log/slog"
+	"mime"
 	"net/http"
+	"strconv"
+	"strings"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
@@ -102,7 +108,7 @@ func trackerItemOut(it tracker.Item) TrackerItem {
 		WhatItDoes: r.WhatItDoes, HowItDoesIt: r.HowItDoesIt, WhatHappened: r.WhatHappened,
 		WhatShouldHaveHappened: r.WhatShouldHaveHappened, StepsToRecreate: r.StepsToRecreate,
 		PageUrl: r.PageUrl, DuplicateOf: r.DuplicateOfNumber, GithubIssueNumber: r.GithubIssueNumber,
-		Links: make([]TrackerLink, 0, len(it.Links)),
+		Links: make([]TrackerLink, 0, len(it.Links)), Attachments: trackerAttachmentsOut(it.Attachments),
 	}
 	if r.TenantID.Valid && r.MunicipalitySlug != nil && r.MunicipalityName != nil {
 		out.Municipality = &TrackerMunicipality{Id: uuid.UUID(r.TenantID.Bytes), Slug: *r.MunicipalitySlug, Name: *r.MunicipalityName}
@@ -344,4 +350,155 @@ func (s *Server) UpdateTrackerEmailSettings(ctx context.Context, req UpdateTrack
 		return nil, err
 	}
 	return UpdateTrackerEmailSettings200JSONResponse{EmailsEnabled: on}, nil
+}
+
+// ---------- attachments (#304) ----------
+
+// trackerContentType is the type that the API shows: the stored text type without its charset.
+func trackerContentType(stored string) TrackerAttachmentContentType {
+	if strings.HasPrefix(stored, "text/plain") {
+		return Textplain
+	}
+	return TrackerAttachmentContentType(stored)
+}
+
+func trackerAttachmentsOut(in []gen.TrackerAttachment) []TrackerAttachment {
+	out := make([]TrackerAttachment, 0, len(in))
+	for _, f := range in {
+		a := TrackerAttachment{Id: f.ID, Filename: f.Filename, ContentType: trackerContentType(f.ContentType),
+			SizeBytes: f.SizeBytes, UploaderName: f.UploaderName, CreatedAt: f.CreatedAt.Time}
+		if f.CommentID.Valid {
+			id := uuid.UUID(f.CommentID.Bytes)
+			a.CommentId = &id
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// AddTrackerAttachment and DownloadTrackerAttachment satisfy the generated interface but are
+// NOT mounted: handleAddTrackerAttachment (multipart) and handleTrackerAttachmentFile (a
+// stream) win in router.go, as for the compliance evidence.
+func (s *Server) AddTrackerAttachment(_ context.Context, _ AddTrackerAttachmentRequestObject) (AddTrackerAttachmentResponseObject, error) {
+	return AddTrackerAttachment403Response{}, nil
+}
+
+func (s *Server) DownloadTrackerAttachment(_ context.Context, _ DownloadTrackerAttachmentRequestObject) (DownloadTrackerAttachmentResponseObject, error) {
+	return DownloadTrackerAttachment404Response{}, nil
+}
+
+// trackerNumber reads the number of the item from the path. false when it is not a number.
+func trackerNumber(r *http.Request) (int32, bool) {
+	n, err := strconv.ParseInt(chi.URLParam(r, "number"), 10, 32)
+	return int32(n), err == nil && n >= 1
+}
+
+// handleAddTrackerAttachment (RequireSuperAdmin) reads the multipart form: one `file` of at
+// most 25 MB and an optional `commentId`.
+func (s *Server) handleAddTrackerAttachment(w http.ResponseWriter, r *http.Request) {
+	actor, ok := s.trackerActor(r.Context())
+	if !ok {
+		writeAPIError(w, http.StatusForbidden, "Only a super user can do this.")
+		return
+	}
+	number, ok := trackerNumber(r)
+	if !ok {
+		writeAPIError(w, http.StatusNotFound, "There is no such item.")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, tracker.AttachmentMaxBytes+1<<20)
+	if err := r.ParseMultipartForm(8 << 20); err != nil { // #nosec G120 -- the body is capped by MaxBytesReader above
+		if tooLarge(err) {
+			writeAPIErrorField(w, http.StatusRequestEntityTooLarge, "The file is larger than 25 MB.", "file")
+			return
+		}
+		writeAPIErrorField(w, http.StatusBadRequest, "The form could not be read. Please try again.", "file")
+		return
+	}
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	in := tracker.AttachmentInput{}
+	if v := strings.TrimSpace(r.FormValue("commentId")); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			writeAPIErrorField(w, http.StatusBadRequest, "The comment is not valid.", "commentId")
+			return
+		}
+		in.CommentID = &id
+	}
+	f, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeAPIErrorField(w, http.StatusBadRequest, "Choose a file.", "file")
+		return
+	}
+	in.Filename = hdr.Filename
+	in.File, err = io.ReadAll(io.LimitReader(f, tracker.AttachmentMaxBytes+1))
+	_ = f.Close()
+	if err != nil {
+		writeAPIErrorField(w, http.StatusBadRequest, "The file could not be read. Please try again.", "file")
+		return
+	}
+	it, err := s.tracker.AddAttachment(r.Context(), actor, number, in)
+	if errors.Is(err, tracker.ErrNotFound) {
+		writeAPIError(w, http.StatusNotFound, "There is no such item or comment.")
+		return
+	} else if e, ok := trackerRefusal(err); ok {
+		writeJSON(w, http.StatusBadRequest, e)
+		return
+	} else if err != nil {
+		slog.ErrorContext(r.Context(), "tracker: add file", "item", number, "err", err)
+		writeAPIError(w, http.StatusInternalServerError, "The file could not be saved. Please try again.")
+		return
+	}
+	writeJSON(w, http.StatusCreated, trackerItemOut(it))
+}
+
+// handleTrackerAttachmentFile (RequireSuperAdmin) streams a file. The type is the one the
+// server found at the upload, and nosniff stops the browser from guessing another.
+func (s *Server) handleTrackerAttachmentFile(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.trackerActor(r.Context()); !ok {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	number, ok := trackerNumber(r)
+	id, err := uuid.Parse(chi.URLParam(r, "attachmentId"))
+	if !ok || err != nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	row, rc, err := s.tracker.OpenAttachment(r.Context(), number, id)
+	if errors.Is(err, tracker.ErrNotFound) {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	} else if err != nil {
+		slog.ErrorContext(r.Context(), "tracker: open file", "attachment", id, "err", err)
+		http.Error(w, "error", http.StatusInternalServerError)
+		return
+	}
+	defer rc.Close()
+	disposition := "inline"
+	if r.URL.Query().Get("download") == "1" {
+		disposition = "attachment"
+	}
+	w.Header().Set("Content-Type", row.ContentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": row.Filename}))
+	w.Header().Set("Content-Length", strconv.FormatInt(row.SizeBytes, 10))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if _, err := io.Copy(w, rc); err != nil {
+		slog.WarnContext(r.Context(), "tracker: file stream stopped", "attachment", id, "err", err)
+	}
+}
+
+func (s *Server) RemoveTrackerAttachment(ctx context.Context, req RemoveTrackerAttachmentRequestObject) (RemoveTrackerAttachmentResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return RemoveTrackerAttachment403Response{}, nil
+	}
+	it, err := s.tracker.RemoveAttachment(ctx, actor, req.Number, uuid.UUID(req.AttachmentId))
+	if errors.Is(err, tracker.ErrNotFound) {
+		return RemoveTrackerAttachment404Response{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return RemoveTrackerAttachment200JSONResponse(trackerItemOut(it)), nil
 }

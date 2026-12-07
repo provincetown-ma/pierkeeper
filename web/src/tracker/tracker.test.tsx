@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
+import { fireEvent } from "@testing-library/react";
 import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import TrackerList from "./TrackerList";
@@ -22,7 +23,7 @@ const item = (over: Partial<TrackerItem> = {}): TrackerItem => ({
   id: "i1", number: 12, kind: "bug", title: "The map is blank", status: "backlog", areas: ["maps"], verified: false,
   partlyBuilt: false, reporterName: "ops@x.test", source: "console", createdAt: "2026-12-05T10:00:00Z",
   updatedAt: "2026-12-05T11:00:00Z", whatItDoes: "", howItDoesIt: "", whatHappened: "The map shows nothing.",
-  whatShouldHaveHappened: "The moorings show.", stepsToRecreate: "Open the map.", pageUrl: "", links: [], ...over,
+  whatShouldHaveHappened: "The moorings show.", stepsToRecreate: "Open the map.", pageUrl: "", links: [], attachments: [], ...over,
 });
 
 beforeEach(() => {
@@ -368,5 +369,123 @@ describe("the tracker emails (#303)", () => {
     await user.click(box);
     await waitFor(() => expect(box).toBeChecked());
     expect(puts).toEqual([{ emailsEnabled: false }, { emailsEnabled: true }]);
+  });
+});
+
+describe("the files (#304)", () => {
+  type Attachment = components["schemas"]["TrackerAttachment"];
+  const shot: Attachment = { id: "f1", filename: "screen.png", contentType: "image/png", sizeBytes: 2048, uploaderName: "ops@x.test", createdAt: "2026-12-05T12:00:00Z" };
+  const log: Attachment = { id: "f2", filename: "console.txt", contentType: "text/plain", sizeBytes: 300, uploaderName: "ops@x.test", createdAt: "2026-12-05T12:01:00Z", commentId: "c2" };
+  const png = (name = "screen.png") => new File(["\x89PNG\r\n\x1a\n"], name, { type: "image/png" });
+  // jsdom files do not survive formData() parsing here, and this test environment renames a
+  // jsdom File to "blob". So the test reads the raw body: the type of the file and the comment.
+  const sent = async (request: Request) => {
+    const raw = await request.text();
+    return { type: /name="file"; filename="[^"]+"\r\nContent-Type: ([^\r]+)/.exec(raw)?.[1] ?? "", commentId: /name="commentId"\r\n\r\n([^\r]+)/.exec(raw)?.[1] ?? null };
+  };
+
+  it("files a new item with its files, and says which file the server refused", async () => {
+    const uploads: { type: string; commentId: string | null }[] = [];
+    server.use(
+      http.post(`${API}/admin/tracker/items`, () => HttpResponse.json(item({ number: 14 }), { status: 201 })),
+      http.post(`${API}/admin/tracker/items/14/attachments`, async ({ request }) => {
+        const s = await sent(request);
+        uploads.push(s);
+        if (s.type === "application/pdf") return HttpResponse.json({ message: "Attach a PDF, a PNG or JPEG image, or a text file. This file is a different type.", field: "file" }, { status: 400 });
+        return HttpResponse.json(item({ number: 14, attachments: [shot] }), { status: 201 });
+      }),
+      http.get(`${API}/admin/tracker/items/14`, () => HttpResponse.json(item({ number: 14, attachments: [shot] }))),
+    );
+    const { user } = renderWithProviders(<></>, {
+      route: "/admin/tracker/new", apex: true,
+      routes: [{ path: "/admin/tracker/new", element: <TrackerNew /> }, { path: "/admin/tracker/:number", element: <TrackerItemPage /> }],
+    });
+    const form = await screen.findByRole("form", { name: "New tracker item" });
+    await user.click(within(form).getByLabelText("Bug"));
+    await user.type(within(form).getByLabelText(/^Title/), "Blank map");
+    await user.type(within(form).getByLabelText(/^What happened/), "Nothing shows.");
+    // The page refuses a type that the server does not accept, before the save.
+    fireEvent.change(within(form).getByLabelText("Add file"), { target: { files: [new File(["GIF89a"], "anim.gif", { type: "image/gif" })] } });
+    expect(within(form).getByText("anim.gif is not a PDF, a PNG or JPEG image, or a text file.")).toBeInTheDocument();
+    await user.upload(within(form).getByLabelText("Add file"), [png(), new File(["x"], "fake.pdf", { type: "application/pdf" }), new File(["y"], "extra.txt", { type: "text/plain" })]);
+    const chosen = within(form).getByRole("list", { name: "Files to attach" });
+    expect(within(chosen).getAllByRole("listitem")).toHaveLength(3);
+    await user.click(within(chosen).getByRole("button", { name: "Remove extra.txt" }));
+    expect(within(chosen).getAllByRole("listitem")).toHaveLength(2);
+    await user.click(within(form).getByRole("button", { name: "File the item" }));
+    expect(await screen.findByRole("heading", { name: "#14 The map is blank" })).toBeInTheDocument();
+    expect(uploads).toEqual([{ type: "image/png", commentId: null }, { type: "application/pdf", commentId: null }]);
+    expect(await screen.findByText(/Item 14 filed, but a file was not attached\. fake\.pdf: Attach a PDF/)).toBeInTheDocument();
+  });
+
+  it("shows the files of the item and of a comment, attaches and removes a file", async () => {
+    let current = item({ attachments: [shot, log] });
+    const mineWithFile: Entry = { id: "c2", type: "comment", at: "2026-12-05T12:00:00Z", actorName: "ops@x.test", body: "The log.", changes: [], mine: true };
+    const history: Entry[] = [
+      { id: "e5", type: "file_added", at: "2026-12-05T12:00:00Z", actorName: "ops@x.test", mine: false, changes: [{ field: "file", from: "", to: "screen.png" }] },
+      { id: "e6", type: "file_removed", at: "2026-12-05T12:02:00Z", actorName: "ann@x.test", mine: false, changes: [{ field: "file", from: "old.pdf", to: "" }] },
+      mineWithFile,
+    ];
+    server.use(
+      http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(current)),
+      http.get(`${API}/admin/tracker/items/12/timeline`, () => HttpResponse.json(history)),
+      http.post(`${API}/admin/tracker/items/12/attachments`, () => {
+        current = item({ attachments: [shot, log, { ...shot, id: "f3", filename: "second.png" }], updatedAt: "2026-12-05T13:00:00Z" });
+        return HttpResponse.json(current, { status: 201 });
+      }),
+      http.delete(`${API}/admin/tracker/items/12/attachments/f1`, () => {
+        current = item({ attachments: [log], updatedAt: "2026-12-05T14:00:00Z" });
+        return HttpResponse.json(current);
+      }),
+    );
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const files = await screen.findByRole("region", { name: "Files of the item" });
+    // An image shows as a small picture that opens full size.
+    const img = within(files).getByRole("img", { name: "screen.png" });
+    expect(img).toHaveAttribute("src", "/api/v1/admin/tracker/items/12/attachments/f1/file");
+    expect(img.closest("a")).toHaveAttribute("href", "/api/v1/admin/tracker/items/12/attachments/f1/file");
+    expect(img.closest("a")).toHaveAttribute("target", "_blank");
+    // The text file of the comment shows under the comment as a link, not in the item's files.
+    expect(within(files).queryByText("console.txt")).toBeNull();
+    const comment = await screen.findByRole("article", { name: "Comment by ops@x.test" });
+    expect(within(comment).getByRole("link", { name: "console.txt" })).toHaveAttribute("href", "/api/v1/admin/tracker/items/12/attachments/f2/file");
+    expect(within(comment).queryByRole("img")).toBeNull();
+    // The history names each file.
+    const timeline = screen.getByRole("list", { name: "Timeline" });
+    expect(within(timeline).getByText(/added the file/)).toHaveTextContent("added the file screen.png");
+    expect(within(timeline).getByText(/removed the file/)).toHaveTextContent("removed the file old.pdf");
+
+    const attach = within(files).getByRole("form", { name: "Attach files" });
+    await user.upload(within(attach).getByLabelText("Add file"), png("second.png"));
+    await user.click(within(attach).getByRole("button", { name: "Attach the file" }));
+    expect(await within(files).findByRole("img", { name: "second.png" })).toBeInTheDocument();
+    expect(await screen.findByText("File attached.")).toBeInTheDocument();
+
+    await user.click(within(files).getByRole("button", { name: "Remove screen.png" }));
+    await waitFor(() => expect(within(files).queryByRole("img", { name: "screen.png" })).toBeNull());
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("adds a comment with a file: the file goes with the new comment", async () => {
+    let current = item();
+    const uploads: { type: string; commentId: string | null }[] = [];
+    const own: Entry = { id: "c9", type: "comment", at: "2026-12-05T12:00:00Z", actorName: "ops@x.test", body: "See the picture.", changes: [], mine: true };
+    server.use(
+      http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(current)),
+      http.post(`${API}/admin/tracker/items/12/comments`, () => HttpResponse.json([own], { status: 201 })),
+      http.post(`${API}/admin/tracker/items/12/attachments`, async ({ request }) => {
+        uploads.push(await sent(request));
+        current = item({ attachments: [{ ...shot, commentId: "c9" }], updatedAt: "2026-12-05T13:00:00Z" });
+        return HttpResponse.json(current, { status: 201 });
+      }),
+    );
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const add = await screen.findByRole("form", { name: "Add a comment" });
+    await user.type(within(add).getByLabelText(/^Add a comment/), "See the picture.");
+    await user.upload(within(add).getByLabelText("Add file"), png());
+    await user.click(within(add).getByRole("button", { name: "Add the comment" }));
+    await waitFor(() => expect(uploads).toEqual([{ type: "image/png", commentId: "c9" }]));
+    expect(await screen.findByText("Comment added.")).toBeInTheDocument();
+    expect(within(add).queryByRole("list", { name: "Files to attach" })).toBeNull();
   });
 });

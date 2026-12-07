@@ -34,6 +34,17 @@ func TestTrackerCommentHandlersGuard(t *testing.T) {
 		t.Fatalf("settings change with no super user: %T", r)
 	}
 
+	if r, _ := s.RemoveTrackerAttachment(ctx, RemoveTrackerAttachmentRequestObject{Number: 1}); r != (RemoveTrackerAttachment403Response{}) {
+		t.Fatalf("remove a file with no super user: %T", r)
+	}
+	// The generated stubs of the hand-mounted routes (#304) never serve a request.
+	if r, _ := s.AddTrackerAttachment(ctx, AddTrackerAttachmentRequestObject{}); r != (AddTrackerAttachment403Response{}) {
+		t.Fatalf("add stub: %T", r)
+	}
+	if r, _ := s.DownloadTrackerAttachment(ctx, DownloadTrackerAttachmentRequestObject{}); r != (DownloadTrackerAttachment404Response{}) {
+		t.Fatalf("download stub: %T", r)
+	}
+
 	// A super user who sends no body.
 	s.SetTracker(tracker.NewService(nil))
 	sctx := auth.WithIdentity(ctx, &auth.Identity{IdentityID: uuid.New(), Email: "ops@harbor.app", IsPlatformAdmin: true})

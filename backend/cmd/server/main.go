@@ -164,6 +164,7 @@ func main() {
 	server.SetCompliance(compliancesvc)
 	trackersvc := tracker.NewService(store)
 	trackersvc.SetMail(mailer, tenancy.BaseURL(cfg.PlatformHost, ""))
+	trackersvc.SetBlob(blob)
 	trackersvc.SetFeedbackPerHour(cfg.FeedbackPerHour)
 	server.SetTracker(trackersvc)
 	server.SetPublicWaitlistsEnabled(os.Getenv("PUBLIC_WAITLIST_ENABLED") == "true")
