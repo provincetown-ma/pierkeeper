@@ -16,9 +16,10 @@ import (
 
 // fakeGH answers `gh api` from a map of paths, and records each POST.
 type fakeGH struct {
-	pages map[string]string
-	posts []string
-	fail  bool
+	pages    map[string]string
+	posts    []string
+	fail     bool
+	failPost bool
 }
 
 func (f *fakeGH) call(args ...string) ([]byte, error) {
@@ -26,6 +27,9 @@ func (f *fakeGH) call(args ...string) ([]byte, error) {
 		return nil, errors.New("gh failed")
 	}
 	if len(args) > 2 && args[1] == "-X" {
+		if f.failPost {
+			return nil, errors.New("gh refused the comment")
+		}
 		f.posts = append(f.posts, strings.Join(args[3:], " "))
 		return []byte("{}"), nil
 	}
@@ -123,5 +127,25 @@ func TestComment(t *testing.T) {
 	}
 	if err := run([]string{"comment", "-base", srv.URL}, (&fakeGH{fail: true}).call, srv.Client(), "k", &out, &errOut, now); err == nil {
 		t.Fatal("a gh failure: no error")
+	}
+	if err := run([]string{"comment", "-repo", "o/r", "-base", srv.URL}, (&fakeGH{failPost: true}).call, srv.Client(), "k", &out, &errOut, now); err == nil ||
+		!strings.Contains(err.Error(), "comment on issue 7") {
+		t.Fatalf("a refused comment: %v", err)
+	}
+
+	// The tracker answers with text that is not a list.
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprint(w, "not json") }))
+	defer bad.Close()
+	if err := run([]string{"comment", "-base", bad.URL}, f.call, bad.Client(), "k", &out, &errOut, now); err == nil ||
+		!strings.Contains(err.Error(), "read the tracker list") {
+		t.Fatalf("a bad list: %v", err)
+	}
+	// The tracker cannot be reached.
+	bad.Close()
+	if err := run([]string{"comment", "-base", bad.URL}, f.call, bad.Client(), "k", &out, &errOut, now); err == nil {
+		t.Fatal("no tracker: no error")
+	}
+	if err := run([]string{"comment", "-base", "http://bad host"}, f.call, http.DefaultClient, "k", &out, &errOut, now); err == nil {
+		t.Fatal("a bad address: no error")
 	}
 }

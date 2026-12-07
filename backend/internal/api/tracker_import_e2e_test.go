@@ -76,6 +76,17 @@ func TestTrackerImportE2E(t *testing.T) {
 	if len(file.Items) != 2 || int(file.Items[0]["number"].(float64)) != b.Number || int(file.Items[1]["number"].(float64)) != c.Number {
 		t.Fatalf("export of the duplicates: %+v", file.Items)
 	}
+	// The filters of the list also limit the export.
+	file = trackerExportJSON{}
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/export?kind=feature&priority=P1&area=permits&status=open"), 200, &file)
+	if len(file.Items) != 1 || int(file.Items[0]["number"].(float64)) != a.Number {
+		t.Fatalf("export with filters: %+v", file.Items)
+	}
+	file = trackerExportJSON{}
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/export?kind=bug&area=permits"), 200, &file)
+	if len(file.Items) != 0 {
+		t.Fatalf("export of bugs in permits: %+v", file.Items)
+	}
 	if r := ops.get("/api/v1/admin/tracker/export?status=nonsense"); r.StatusCode != 400 {
 		t.Fatalf("export with a bad filter: %d, want 400", r.StatusCode)
 	}
@@ -222,8 +233,8 @@ func TestTrackerImportE2E(t *testing.T) {
 		count(*) FILTER (WHERE action = 'tracker.import') FROM platform_audit_log`).Scan(&exports, &imports); err != nil {
 		t.Fatal(err)
 	}
-	if exports != 2 || imports != 3 {
-		t.Fatalf("audit: %d exports (want 2), %d imports (want 3)", exports, imports)
+	if exports != 4 || imports != 3 {
+		t.Fatalf("audit: %d exports (want 4), %d imports (want 3)", exports, imports)
 	}
 }
 
