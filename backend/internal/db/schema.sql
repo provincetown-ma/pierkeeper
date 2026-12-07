@@ -71,6 +71,7 @@ grant harbor_app tenant_vessel_registrations DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_usage DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenants DELETE,INSERT,SELECT,UPDATE
 grant harbor_app towns SELECT
+grant harbor_app tracker_api_keys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_comments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_email_opt_outs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_events DELETE,INSERT,SELECT,UPDATE
@@ -1244,6 +1245,25 @@ table towns_import column town_count integer not null
 table towns_import constraint towns_import_id_check CHECK (id)
 table towns_import constraint towns_import_pkey PRIMARY KEY (id)
 table towns_import rls=false forced=false
+table tracker_api_keys column created_at timestamp with time zone not null default now()
+table tracker_api_keys column created_by_identity_id uuid
+table tracker_api_keys column created_by_name text not null
+table tracker_api_keys column hint text not null
+table tracker_api_keys column id uuid not null default gen_random_uuid()
+table tracker_api_keys column last_used_at timestamp with time zone
+table tracker_api_keys column name text not null
+table tracker_api_keys column revoked_at timestamp with time zone
+table tracker_api_keys column revoked_by_name text
+table tracker_api_keys column token_hash text not null
+table tracker_api_keys constraint tracker_api_keys_created_by_identity_id_fkey FOREIGN KEY (created_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table tracker_api_keys constraint tracker_api_keys_hint_check CHECK (length(hint) = 4)
+table tracker_api_keys constraint tracker_api_keys_name_check CHECK (name <> ''::text AND length(name) <= 80)
+table tracker_api_keys constraint tracker_api_keys_pkey PRIMARY KEY (id)
+table tracker_api_keys constraint tracker_api_keys_revoked CHECK ((revoked_at IS NULL) = (revoked_by_name IS NULL))
+table tracker_api_keys constraint tracker_api_keys_token_hash_check CHECK (length(token_hash) = 64)
+table tracker_api_keys constraint tracker_api_keys_token_hash_key UNIQUE (token_hash)
+table tracker_api_keys index tracker_api_keys_created CREATE INDEX tracker_api_keys_created ON public.tracker_api_keys USING btree (created_at DESC)
+table tracker_api_keys rls=false forced=false
 table tracker_comments column author_identity_id uuid
 table tracker_comments column author_name text not null
 table tracker_comments column body text not null

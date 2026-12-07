@@ -156,7 +156,10 @@ func CSRF(sessions *scs.SessionManager) func(http.Handler) http.Handler {
 			// can't carry a session CSRF token; they authenticate with their own shared secret.
 			// A browser error report can be sent before the page has a CSRF token. The
 			// endpoint only logs and counts, and it is rate-limited per client address.
-			if strings.HasPrefix(r.URL.Path, "/api/v1/webhooks/") || r.URL.Path == "/api/v1/client-errors" {
+			// The agent API of the tracker (#305) reads only the API key in the Authorization
+			// header, never the session: a browser cannot send that header from another site.
+			if strings.HasPrefix(r.URL.Path, "/api/v1/webhooks/") || r.URL.Path == "/api/v1/client-errors" ||
+				strings.HasPrefix(r.URL.Path, "/api/v1/tracker/") {
 				next.ServeHTTP(w, r)
 				return
 			}

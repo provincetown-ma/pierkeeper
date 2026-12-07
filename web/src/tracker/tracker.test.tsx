@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import TrackerList from "./TrackerList";
 import TrackerNew from "./TrackerNew";
 import TrackerItemPage from "./TrackerItemPage";
+import TrackerApiKeys from "./TrackerApiKeys";
 import type { TrackerItem } from "./shared";
 import type { components } from "@harbor/core";
 
@@ -368,5 +369,80 @@ describe("the tracker emails (#303)", () => {
     await user.click(box);
     await waitFor(() => expect(box).toBeChecked());
     expect(puts).toEqual([{ emailsEnabled: false }, { emailsEnabled: true }]);
+  });
+});
+
+describe("the tracker API keys (#305)", () => {
+  it("creates a key, shows it one time, and revokes a key", async () => {
+    type Key = components["schemas"]["TrackerApiKey"];
+    const old: Key = { id: "k1", name: "Verifier", hint: "wxyz", createdByName: "ann@x.test", createdAt: "2026-12-01T10:00:00Z", lastUsedAt: "2026-12-02T10:00:00Z" };
+    let keys: Key[] = [old];
+    const posts: unknown[] = [];
+    let revoked = "";
+    server.use(
+      http.get(`${API}/admin/tracker/api-keys`, () => HttpResponse.json(keys)),
+      http.post(`${API}/admin/tracker/api-keys`, async ({ request }) => {
+        const body = (await request.json()) as { name: string };
+        posts.push(body);
+        if (body.name === "taken") return HttpResponse.json({ message: "Write a name of at most 80 characters.", field: "name" }, { status: 400 });
+        const key: Key = { id: "k2", name: body.name, hint: "abcd", createdByName: "ops@x.test", createdAt: "2026-12-07T10:00:00Z" };
+        keys = [key, ...keys];
+        return HttpResponse.json({ key, token: "pkt_secretvalueabcd" }, { status: 201 });
+      }),
+      http.post(`${API}/admin/tracker/api-keys/:id/revoke`, ({ params }) => {
+        revoked = String(params.id);
+        keys = keys.map((k) => (k.id === revoked ? { ...k, revokedAt: "2026-12-07T11:00:00Z", revokedByName: "ops@x.test" } : k));
+        return HttpResponse.json(keys.find((k) => k.id === revoked));
+      }),
+    );
+    const { user } = renderWithProviders(<TrackerApiKeys />, { route: "/admin/tracker/api-keys", path: "/admin/tracker/api-keys", apex: true });
+    const list = await screen.findByRole("list", { name: "API keys" });
+    expect(await within(list).findByText("Verifier")).toBeInTheDocument();
+    expect(within(list).getByText("ends in wxyz")).toBeInTheDocument();
+    expect(within(list).getByText(/Created by ann@x.test/)).toHaveTextContent("last used");
+    expect(screen.queryByText(/pkt_/)).not.toBeInTheDocument();
+
+    // The name is required; the server's refusal shows on the field.
+    await user.click(screen.getByRole("button", { name: "Create key" }));
+    expect(await screen.findByText(/Enter a name for the key/)).toBeInTheDocument();
+    expect(posts).toEqual([]);
+    await user.type(screen.getByLabelText(/^Name of the key/), "taken");
+    await user.click(screen.getByRole("button", { name: "Create key" }));
+    const form = screen.getByRole("form", { name: "New API key" });
+    expect(await within(form).findByText("Write a name of at most 80 characters.")).toBeInTheDocument();
+
+    // A new key shows one time, at the top of the list, and the form is empty again.
+    await user.clear(screen.getByLabelText(/^Name of the key/));
+    await user.type(screen.getByLabelText(/^Name of the key/), "Builder agent");
+    await user.click(screen.getByRole("button", { name: "Create key" }));
+    const fresh = await screen.findByRole("region", { name: "New key" });
+    expect(within(fresh).getByText("pkt_secretvalueabcd")).toBeInTheDocument();
+    expect(within(fresh).getByText(/only this one time/)).toBeInTheDocument();
+    await user.click(within(fresh).getByRole("button", { name: "Copy" }));
+    expect(await within(fresh).findByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe("pkt_secretvalueabcd");
+    expect(screen.getByLabelText(/^Name of the key/)).toHaveValue("");
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("Builder agent");
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("never used");
+    await user.click(within(fresh).getByRole("button", { name: "Done" }));
+    expect(screen.queryByText("pkt_secretvalueabcd")).not.toBeInTheDocument();
+
+    // Revoke asks first, then the key shows as revoked with no button.
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const row = within(list).getByText("Verifier").closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Revoke" }));
+    expect(confirm).toHaveBeenCalled();
+    await waitFor(() => expect(revoked).toBe("k1"));
+    await waitFor(() => expect(within(list).getByText("Verifier").closest("li")!).toHaveTextContent("revoked by ops@x.test"));
+    expect(within(within(list).getByText("Verifier").closest("li")!).queryByRole("button", { name: "Revoke" })).not.toBeInTheDocument();
+    confirm.mockRestore();
+  });
+
+  it("opens from the tracker list", async () => {
+    server.use(http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([])));
+    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    await user.click(await screen.findByRole("button", { name: "API keys" }));
+    // The page leaves the list for the keys page.
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Tracker items" })).not.toBeInTheDocument());
   });
 });

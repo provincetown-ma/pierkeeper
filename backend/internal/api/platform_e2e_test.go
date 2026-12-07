@@ -40,6 +40,7 @@ func (c *client) put(path string, body any) *http.Response {
 	if c.csrf != "" {
 		req.Header.Set("X-CSRF-Token", c.csrf)
 	}
+	c.extra(req)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.t.Fatalf("PUT %s: %v", path, err)

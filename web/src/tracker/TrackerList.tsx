@@ -70,6 +70,7 @@ export default function TrackerList() {
         <Filter label="Priority" value={value("priority")} onChange={(v) => setFilter("priority", v)} options={PRIORITIES.map((p) => ({ value: p.value, label: p.value }))} any="Any priority" />
         <Filter label="Area" value={value("area")} onChange={(v) => setFilter("area", v)} options={AREAS.map((a) => ({ value: a, label: a }))} any="Any area" />
         <Button type="button" onClick={() => navigate("/admin/tracker/new")}>New item</Button>
+        <Button type="button" variant="secondary" onClick={() => navigate("/admin/tracker/api-keys")}>API keys</Button>
       </div>
 
       <EmailSetting />

@@ -1165,6 +1165,102 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+  /admin/tracker/api-keys:
+    get:
+      operationId: listTrackerApiKeys
+      summary: The API keys of the tracker, the keys that work first (super-admin only)
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerApiKey" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+    post:
+      operationId: createTrackerApiKey
+      summary: Create an API key for an agent; the answer is the only time the key shows (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerApiKeyInput" }
+      responses:
+        "201": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerApiKeyCreated" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/tracker/api-keys/{id}/revoke:
+    post:
+      operationId: revokeTrackerApiKey
+      summary: Revoke an API key; it stops at once (super-admin only)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "200": { description: the revoked key, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerApiKey" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /tracker/items:
+    get:
+      operationId: agentListTrackerItems
+      summary: "Agent API (#305): the tracker items, top first (P1, P2, P3, no priority, then the lowest number)"
+      description: >
+        Only at the platform root, with a tracker API key in the Authorization header
+        ("Bearer pkt_..."). The key gives no other access. Without a status the list holds the
+        open items.
+      security: [{ trackerKey: [] }]
+      parameters:
+        - { in: query, name: kind, required: false, schema: { $ref: "#/components/schemas/TrackerKind" } }
+        - in: query
+          name: status
+          required: false
+          description: "A status, or open (not done and not closed) or closed. The default is open."
+          schema: { type: string, enum: [open, closed, all, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
+        - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
+        - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
+        - { in: query, name: q, required: false, description: "Matches the number, the title and the text.", schema: { type: string, maxLength: 200 } }
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerItemSummary" } } } } }
+        "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /tracker/items/{number}:
+    get:
+      operationId: agentGetTrackerItem
+      summary: "Agent API (#305): one tracker item, with its links, its comments and its history"
+      security: [{ trackerKey: [] }]
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      responses:
+        "200": { description: ok, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerAgentItem" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+  /tracker/items/{number}/comments:
+    post:
+      operationId: agentAddTrackerComment
+      summary: "Agent API (#305): add a comment; the super users get the email of a new comment"
+      security: [{ trackerKey: [] }]
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerCommentInput" }
+      responses:
+        "201": { description: the timeline with the comment, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
+  /tracker/items/{number}/status:
+    put:
+      operationId: agentSetTrackerStatus
+      summary: "Agent API (#305): move an item to a status, and optionally set the verified mark"
+      security: [{ trackerKey: [] }]
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerStatusInput" }
+      responses:
+        "200": { description: the item, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "404": { description: not found }
   /admin/tenants:
     get:
       operationId: listTenants
@@ -3520,6 +3616,11 @@ paths:
         "401": { description: "no session. A signed-in person with no record in this town is never refused with 401" }
 
 components:
+  securitySchemes:
+    trackerKey:
+      type: http
+      scheme: bearer
+      description: "A tracker API key (#305). A super user creates it on the tracker page."
   schemas:
     Health:
       type: object
@@ -4927,6 +5028,42 @@ components:
         editedAt: { type: string, format: date-time, description: "A comment: the time of the last edit. Absent when never edited." }
         mine: { type: boolean, description: "A comment of the super user who asks: they can edit it." }
         changes: { type: array, items: { $ref: "#/components/schemas/TrackerChange" }, description: "A change: each field with its value before and after. Empty for a comment or the filing." }
+    TrackerApiKey:
+      type: object
+      required: [id, name, hint, createdByName, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, description: "The name that the super user gave, for example the name of the agent." }
+        hint: { type: string, description: "The last 4 characters of the key, to tell keys apart." }
+        createdByName: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, description: "Absent when the key was never used." }
+        revokedAt: { type: string, format: date-time, description: "Absent while the key works." }
+        revokedByName: { type: string }
+    TrackerApiKeyInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, maxLength: 80 }
+    TrackerApiKeyCreated:
+      type: object
+      required: [key, token]
+      properties:
+        key: { $ref: "#/components/schemas/TrackerApiKey" }
+        token: { type: string, description: "The key itself. The server keeps only its hash, so this is the only time it shows." }
+    TrackerAgentItem:
+      type: object
+      required: [item, timeline]
+      properties:
+        item: { $ref: "#/components/schemas/TrackerItem" }
+        timeline: { type: array, items: { $ref: "#/components/schemas/TrackerTimelineEntry" } }
+    TrackerStatusInput:
+      type: object
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/TrackerStatus" }
+        duplicateOf: { type: integer, format: int32, minimum: 1, description: "The number of the other item. Required for the status duplicate." }
+        verified: { type: boolean, description: "Absent: the verified mark stays as it is." }
     TrackerEmailSettings:
       type: object
       required: [emailsEnabled]

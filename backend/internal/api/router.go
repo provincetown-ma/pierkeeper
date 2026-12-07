@@ -125,6 +125,16 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// optional). It files a tracker item; the service limits each person to 10 an hour.
 		r.With(auth.RequireAuth).Post("/feedback", si.SendFeedback)
 
+		// The agent API of the tracker (#305): a tracker API key in the Authorization header, at
+		// the platform root only. It never reads the session; auth.CSRF exempts the path.
+		r.Group(func(r chi.Router) {
+			r.Use(server.requireTrackerKey)
+			r.Get("/tracker/items", si.AgentListTrackerItems)
+			r.Get("/tracker/items/{number}", si.AgentGetTrackerItem)
+			r.Post("/tracker/items/{number}/comments", si.AgentAddTrackerComment)
+			r.Put("/tracker/items/{number}/status", si.AgentSetTrackerStatus)
+		})
+
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +
 		// placement preview are public so visitors can explore before registering.
 		r.Group(func(r chi.Router) {
@@ -304,6 +314,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/tracker/items/{number}/comments/{commentId}", si.UpdateTrackerComment)
 			r.Get("/admin/tracker/email-settings", si.GetTrackerEmailSettings)
 			r.Put("/admin/tracker/email-settings", si.UpdateTrackerEmailSettings)
+			// The API keys of the agents (#305).
+			r.Get("/admin/tracker/api-keys", si.ListTrackerApiKeys)
+			r.Post("/admin/tracker/api-keys", si.CreateTrackerApiKey)
+			r.Post("/admin/tracker/api-keys/{id}/revoke", si.RevokeTrackerApiKey)
 		})
 
 		// Town admin: an admin grant in the town of the path. A super user needs the grant too.
