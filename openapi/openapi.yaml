@@ -1100,6 +1100,52 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: not found }
+  /admin/tracker/items/{number}/attachments:
+    post:
+      operationId: addTrackerAttachment
+      summary: Attach one file to a tracker item or to one of its comments (super-admin only; hand-mounted multipart)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary, description: "PDF, PNG, JPEG or text, at most 25 MB. The server checks the real type." }
+                commentId: { type: string, format: uuid, description: "The comment that the file goes with. Absent: a file of the item." }
+      responses:
+        "201": { description: the item with the new file, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "400": { description: invalid file, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: no item, or no such comment on the item }
+        "413": { description: file too large, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/tracker/items/{number}/attachments/{attachmentId}:
+    delete:
+      operationId: removeTrackerAttachment
+      summary: Remove a file from a tracker item or a comment (super-admin only)
+      parameters:
+        - { in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+        - { in: path, name: attachmentId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: the item without the file, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+  /admin/tracker/items/{number}/attachments/{attachmentId}/file:
+    get:
+      operationId: downloadTrackerAttachment
+      summary: The file itself (super-admin only; hand-mounted stream)
+      parameters:
+        - { in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+        - { in: path, name: attachmentId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: the file, content: { application/octet-stream: { schema: { type: string, format: binary } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/tracker/items/{number}/timeline:
     get:
       operationId: getTrackerTimeline
@@ -4859,7 +4905,7 @@ components:
       allOf:
         - $ref: "#/components/schemas/TrackerItemSummary"
         - type: object
-          required: [whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, pageUrl, links]
+          required: [whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, pageUrl, links, attachments]
           properties:
             whatItDoes: { type: string, description: "A feature: what it does." }
             howItDoesIt: { type: string, description: "A feature: how it does it." }
@@ -4872,6 +4918,18 @@ components:
             closedAt: { type: string, format: date-time }
             githubIssueNumber: { type: integer, format: int32 }
             links: { type: array, items: { $ref: "#/components/schemas/TrackerLink" } }
+            attachments: { type: array, items: { $ref: "#/components/schemas/TrackerAttachment" }, description: "The files of the item and of its comments, oldest first." }
+    TrackerAttachment:
+      type: object
+      required: [id, filename, contentType, sizeBytes, uploaderName, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        commentId: { type: string, format: uuid, description: "The comment that the file goes with. Absent: a file of the item." }
+        filename: { type: string }
+        contentType: { type: string, enum: [application/pdf, image/png, image/jpeg, text/plain], description: "The type that the server found in the file." }
+        sizeBytes: { type: integer, format: int64 }
+        uploaderName: { type: string, description: "Who added the file (an email)." }
+        createdAt: { type: string, format: date-time }
     TrackerItemInput:
       type: object
       required: [kind, title]
@@ -4920,7 +4978,7 @@ components:
       required: [id, type, at, actorName, changes, mine]
       properties:
         id: { type: string, format: uuid }
-        type: { type: string, enum: [comment, created, changed, link_added, link_removed] }
+        type: { type: string, enum: [comment, created, changed, link_added, link_removed, file_added, file_removed] }
         at: { type: string, format: date-time }
         actorName: { type: string, description: "Who wrote the comment or made the change (an email)." }
         body: { type: string, description: "A comment: its text." }

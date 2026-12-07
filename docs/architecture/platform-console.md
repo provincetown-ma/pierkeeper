@@ -152,7 +152,7 @@ creation (`internal/platform`).
 - **Tracker (`/admin/tracker`, #301).** The bugs and the feature requests about PierKeeper itself,
   its own section in the left bar below Compliance (`TRACKER_GROUP`, marker `section:tracker`;
   `validAdminNavigation` accepts the sixth heading). It replaces GitHub Issues and the board as
-  the place where work is filed. Parts 2 to 4 come later: comments, history and emails (#303),
+  the place where work is filed. The later parts: comments, history and emails (#303),
   attachments (#304), the import from GitHub and the agent API key (#305), and the feedback
   button (#25). `internal/tracker`, migration 0118. Platform data, no RLS, no `tenant_id`:
   the service uses `store.Queries()` and `store.WithTx`. Rules:
@@ -205,6 +205,26 @@ creation (`internal/platform`).
   - Web (#303): `tracker/Timeline.tsx` at the bottom of the item page (an event is one line,
     a long text change opens "Show the change"; a comment is a card with Edit for its author;
     the form "Add a comment" is last). `tracker/EmailSetting.tsx` is the check box on the list.
+  - **Attachments (#304, migration 0120).** A super user attaches files to an item and to a
+    comment. `tracker_attachments`: the item, the comment (NULL for a file of the item), the key
+    in the bucket, the name, the type, the size and who added it. The files go in the storage
+    bucket under `tracker/`, apart from the municipality files. The server accepts PDF, PNG, JPEG
+    and text files of at most 25 MB each. It finds the type in the bytes
+    (`http.DetectContentType`), never in the word of the browser, and refuses another type with
+    `field` `file`. `POST /admin/tracker/items/{number}/attachments` (hand-mounted multipart:
+    one `file` and an optional `commentId`; the page sends one file per request) gives the
+    item. `DELETE .../attachments/{attachmentId}` removes the row, then the file in the bucket.
+    `GET .../attachments/{attachmentId}/file` (hand-mounted stream) sends the file with the
+    stored type, `nosniff` and `private, no-store`; `?download=1` makes it a download. Only a
+    super user reaches these routes. `TrackerItem.attachments` lists the files of the item and
+    of its comments. Each add and removal writes `tracker.attachment.add` or
+    `tracker.attachment.remove` and a history line (`file_added`, `file_removed`). Comments
+    are never deleted, so a file of a comment goes only by "Remove".
+  - Web (#304): `tracker/Attachments.tsx`. `FilePicker` is the "Add file" control of the new
+    item form, the comment form and the "Files" section of the item page. The form saves first,
+    then sends the files; a refused file does not undo the item or the comment, and the flash
+    names the file. `AttachmentList` shows an image as a small picture that opens full size,
+    and another file as a link, each with "Remove".
   - **Feedback button (#25).** `feedback/FeedbackButton.tsx`, in `nav/AppLayout.tsx`: a small
     "Feedback" button in the lower right corner of every page, for a signed-in person only (a
     resident, a town admin or a super user). It opens a `Dialog` with "A problem" or "An idea"

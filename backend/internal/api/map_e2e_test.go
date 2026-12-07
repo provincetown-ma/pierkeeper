@@ -58,6 +58,7 @@ type mapEnv struct {
 	certReader *insurance.FakeReader
 	extraction *insurance.Service
 	vessels    *vessels.Service // the conversation emails run after the commit (WaitChatEmails)
+	blob       storage.Store    // the tracker e2e checks that a removed file leaves the bucket
 }
 
 func setupMapAPI(t *testing.T) *mapEnv {
@@ -153,6 +154,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	srv.SetCompliance(compliancesvc)
 	trackersvc := tracker.NewService(store)
 	trackersvc.SetMail(mail, "https://harbor.app")
+	trackersvc.SetBlob(blob)
 	srv.SetTracker(trackersvc)
 	worker := ingest.NewWorker(store, blob)
 	worker.OnComplete(srv.ClearSonarTileCache)
@@ -176,7 +178,7 @@ func setupMapAPI(t *testing.T) *mapEnv {
 	t.Cleanup(ts.Close)
 	// Registered last, so it runs first: no email goroutine outlives the server or the pools.
 	t.Cleanup(vesselsvc.WaitChatEmails)
-	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc}
+	return &mapEnv{compliance: compliancesvc, srv: srv, certReader: certReader, extraction: extraction, vessels: vesselsvc, sales: sales.NewService(store), addr: ts.Listener.Addr().String(), adminEmail: "boss@ptown.test", adminPass: "adminpassword12", ownerID: ownerID, tenantID: tid, superPool: superPool, store: store, mail: mail, fakeStripe: fakeStripe, finance: financesvc, messaging: messagingsvc, blob: blob}
 }
 
 // anon returns a fresh CSRF-primed (but unauthenticated) client for anonymous apply flows.

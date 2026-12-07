@@ -298,6 +298,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/tracker/items/{number}", si.UpdateTrackerItem)
 			r.Post("/admin/tracker/items/{number}/links", si.AddTrackerItemLink)
 			r.Delete("/admin/tracker/items/{number}/links/{linkId}", si.RemoveTrackerItemLink)
+			// The files of an item and of its comments (#304).
+			r.Post("/admin/tracker/items/{number}/attachments", server.handleAddTrackerAttachment) // multipart
+			r.Delete("/admin/tracker/items/{number}/attachments/{attachmentId}", si.RemoveTrackerAttachment)
+			r.Get("/admin/tracker/items/{number}/attachments/{attachmentId}/file", server.handleTrackerAttachmentFile) // a stream
 			// Comments, history and emails (#303).
 			r.Get("/admin/tracker/items/{number}/timeline", si.GetTrackerTimeline)
 			r.Post("/admin/tracker/items/{number}/comments", si.AddTrackerComment)
