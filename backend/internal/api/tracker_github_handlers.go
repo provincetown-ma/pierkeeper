@@ -12,6 +12,38 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 )
 
+func trackerLinkedGitHubIssuesOut(in []tracker.LinkedGitHubIssue) []TrackerLinkedGitHubIssue {
+	out := make([]TrackerLinkedGitHubIssue, 0, len(in))
+	for _, gi := range in {
+		assignees := gi.Assignees
+		if assignees == nil {
+			assignees = []string{}
+		}
+		item := TrackerLinkedGitHubIssue{
+			GithubIssueNumber: gi.GithubIssueNumber,
+			Url:               gi.URL,
+			InMirror:          gi.InMirror,
+			TrackerNumber:     gi.TrackerNumber,
+			Title:             gi.Title,
+			Priority:          trackerPriority(gi.Priority),
+			Assignees:         assignees,
+			PullRequests:      trackerPullRequestsOut(gi.PullRequests),
+			CreatedAt:         gi.CreatedAt,
+			UpdatedAt:         gi.UpdatedAt,
+		}
+		if gi.Status != nil {
+			st := TrackerStatus(*gi.Status)
+			item.Status = &st
+		}
+		if gi.GithubState != nil {
+			gs := TrackerGitHubState(*gi.GithubState)
+			item.GithubState = &gs
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
 func trackerPullRequestsOut(in []gen.TrackerGithubPullRequest) []TrackerGitHubPullRequest {
 	out := make([]TrackerGitHubPullRequest, 0, len(in))
 	for _, pr := range in {
@@ -134,6 +166,67 @@ func (s *Server) MoveTrackerItemColumn(ctx context.Context, req MoveTrackerItemC
 		return nil, err
 	}
 	return MoveTrackerItemColumn200JSONResponse(trackerItemOut(it)), nil
+}
+
+func (s *Server) CreateTrackerItemGithubIssue(ctx context.Context, req CreateTrackerItemGithubIssueRequestObject) (CreateTrackerItemGithubIssueResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return CreateTrackerItemGithubIssue403Response{}, nil
+	}
+	it, err := s.tracker.CreateGitHubIssue(ctx, actor, req.Number)
+	if errors.Is(err, tracker.ErrNotFound) {
+		return CreateTrackerItemGithubIssue404Response{}, nil
+	}
+	if status, e, ok := trackerRefusalStatus(err); ok {
+		switch status {
+		case http.StatusServiceUnavailable:
+			return CreateTrackerItemGithubIssue503JSONResponse(e), nil
+		case http.StatusBadGateway:
+			return CreateTrackerItemGithubIssue502JSONResponse(e), nil
+		default:
+			return CreateTrackerItemGithubIssue400JSONResponse(e), nil
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	return CreateTrackerItemGithubIssue201JSONResponse(trackerItemOut(it)), nil
+}
+
+func (s *Server) LinkTrackerItemGithubIssue(ctx context.Context, req LinkTrackerItemGithubIssueRequestObject) (LinkTrackerItemGithubIssueResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return LinkTrackerItemGithubIssue403Response{}, nil
+	}
+	if req.Body == nil {
+		return LinkTrackerItemGithubIssue400JSONResponse{Message: "Enter a GitHub issue number."}, nil
+	}
+	it, err := s.tracker.LinkGitHubIssue(ctx, actor, req.Number, req.Body.GithubIssueNumber)
+	if errors.Is(err, tracker.ErrNotFound) {
+		return LinkTrackerItemGithubIssue404Response{}, nil
+	}
+	if status, e, ok := trackerRefusalStatus(err); ok {
+		if status == http.StatusBadGateway {
+			return LinkTrackerItemGithubIssue502JSONResponse(e), nil
+		}
+		return LinkTrackerItemGithubIssue400JSONResponse(e), nil
+	} else if err != nil {
+		return nil, err
+	}
+	return LinkTrackerItemGithubIssue200JSONResponse(trackerItemOut(it)), nil
+}
+
+func (s *Server) UnlinkTrackerItemGithubIssue(ctx context.Context, req UnlinkTrackerItemGithubIssueRequestObject) (UnlinkTrackerItemGithubIssueResponseObject, error) {
+	actor, ok := s.trackerActor(ctx)
+	if !ok {
+		return UnlinkTrackerItemGithubIssue403Response{}, nil
+	}
+	it, err := s.tracker.UnlinkGitHubIssue(ctx, actor, req.Number, req.IssueNumber)
+	if errors.Is(err, tracker.ErrNotFound) {
+		return UnlinkTrackerItemGithubIssue404Response{}, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return UnlinkTrackerItemGithubIssue200JSONResponse(trackerItemOut(it)), nil
 }
 
 // handleGitHubWebhook verifies X-Hub-Signature-256 and updates the tracker mirror on issues and

@@ -48,12 +48,14 @@ type GitHubRef struct {
 	Ref string `json:"ref"`
 }
 
-// GitHubClient talks to one GitHub repository for the tracker mirror (#353).
+// GitHubClient talks to one GitHub repository for the tracker mirror (#353, #354).
 type GitHubClient interface {
 	Repo() string
 	ListIssues(ctx context.Context) ([]GitHubIssue, error)
 	ListPullRequests(ctx context.Context) ([]GitHubPullRequest, error)
 	ReplaceStatusLabel(ctx context.Context, issueNumber int32, oldLabel, newLabel string) error
+	CreateIssue(ctx context.Context, title, body string, labels []string) (GitHubIssue, error)
+	GetIssue(ctx context.Context, issueNumber int32) (GitHubIssue, bool, error)
 }
 
 // GitHubAppClient authenticates as a GitHub App installation using an RSA private key.
@@ -313,6 +315,41 @@ func (c *GitHubAppClient) ReplaceStatusLabel(ctx context.Context, issueNumber in
 		}
 	}
 	return nil
+}
+
+// CreateIssue creates a new issue in the repository with title, body and labels.
+func (c *GitHubAppClient) CreateIssue(ctx context.Context, title, body string, labels []string) (GitHubIssue, error) {
+	endpoint := fmt.Sprintf("%s/repos/%s/issues", c.apiBase, c.repo)
+	payload := map[string]any{
+		"title": title,
+		"body":  body,
+	}
+	if len(labels) > 0 {
+		payload["labels"] = labels
+	}
+	var out GitHubIssue
+	if _, _, err := c.doJSON(ctx, http.MethodPost, endpoint, payload, &out); err != nil {
+		return GitHubIssue{}, err
+	}
+	return out, nil
+}
+
+// GetIssue fetches one issue by number. Returns (zero, false, nil) on 404 or when the number
+// belongs to a pull request.
+func (c *GitHubAppClient) GetIssue(ctx context.Context, issueNumber int32) (GitHubIssue, bool, error) {
+	endpoint := fmt.Sprintf("%s/repos/%s/issues/%d", c.apiBase, c.repo, issueNumber)
+	var out GitHubIssue
+	status, _, err := c.doJSON(ctx, http.MethodGet, endpoint, nil, &out)
+	if status == http.StatusNotFound {
+		return GitHubIssue{}, false, nil
+	}
+	if err != nil {
+		return GitHubIssue{}, false, err
+	}
+	if out.PullRequest != nil {
+		return GitHubIssue{}, false, nil
+	}
+	return out, true, nil
 }
 
 var linkNextRe = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)

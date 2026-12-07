@@ -22,6 +22,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
 func generateTestKeys(t *testing.T) (*rsa.PrivateKey, string, string) {
@@ -138,6 +140,39 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 			}
 			_ = json.NewEncoder(w).Encode([]map[string]string{{"name": "status: in progress"}})
 
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/arelplane/harbormaster/issues":
+			var body struct {
+				Title  string   `json:"title"`
+				Body   string   `json:"body"`
+				Labels []string `json:"labels"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"number":   501,
+				"title":    body.Title,
+				"state":    "open",
+				"html_url": "https://github.com/arelplane/harbormaster/issues/501",
+				"user":     map[string]string{"login": "pierkeeper-bot"},
+			})
+
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/501":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"number":   501,
+				"title":    "Created from idea",
+				"state":    "open",
+				"html_url": "https://github.com/arelplane/harbormaster/issues/501",
+				"user":     map[string]string{"login": "pierkeeper-bot"},
+			})
+
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/502":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"number":       502,
+				"title":        "A PR not an issue",
+				"state":        "open",
+				"pull_request": map[string]any{"url": "x"},
+			})
+
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -173,6 +208,24 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 	}
 	if got := tokenCalls.Load(); got != 1 {
 		t.Fatalf("installation token endpoint called %d times, want 1 (cached)", got)
+	}
+
+	created, err := client.CreateIssue(ctx, "Created from idea", "## What it does\n\nTracks ideas.", []string{"status: backlog", "enhancement"})
+	if err != nil {
+		t.Fatalf("CreateIssue: %v", err)
+	}
+	if created.Number != 501 || created.HTMLURL != "https://github.com/arelplane/harbormaster/issues/501" {
+		t.Fatalf("CreateIssue = %+v", created)
+	}
+	gotIssue, found, err := client.GetIssue(ctx, 501)
+	if err != nil || !found || gotIssue.Number != 501 {
+		t.Fatalf("GetIssue(501) = (%+v, %v, %v)", gotIssue, found, err)
+	}
+	if _, found, err := client.GetIssue(ctx, 502); err != nil || found {
+		t.Fatalf("GetIssue(502 PR) = (%v, %v), want (false, nil)", found, err)
+	}
+	if _, found, err := client.GetIssue(ctx, 999); err != nil || found {
+		t.Fatalf("GetIssue(999 missing) = (%v, %v), want (false, nil)", found, err)
 	}
 }
 
@@ -329,5 +382,61 @@ func TestGitHubAppClientErrorPaths(t *testing.T) {
 	}
 	if _, _, err := c1.doJSON(ctx, http.MethodGet, "https://evil.example/steal", nil, nil); err == nil {
 		t.Fatal("expected unexpected URL refusal")
+	}
+	if _, err := c1.CreateIssue(ctx, "Fail", "body", nil); err == nil {
+		t.Fatal("expected CreateIssue 404 error")
+	}
+	if _, found, err := c1.GetIssue(ctx, 7); err != nil || found {
+		t.Fatalf("GetIssue(7 404) = (%v, %v), want (false, nil)", found, err)
+	}
+}
+
+func TestFormatGitHubIssueBodyAndLabels(t *testing.T) {
+	p1 := "P1"
+	muni := "Provincetown"
+	feat := Item{
+		GetTrackerItemByNumberRow: gen.GetTrackerItemByNumberRow{
+			Number:           12,
+			Kind:             "feature",
+			Title:            "Export permits",
+			WhatItDoes:       "Exports all permits as CSV.",
+			HowItDoesIt:      "A button on the permits page.",
+			Priority:         &p1,
+			Areas:            []string{"permits", "platform"},
+			ReporterName:     "pete@pierkeeper.com",
+			MunicipalityName: &muni,
+			PageUrl:          "https://staging.pierkeeper.com/provincetown/admin/permits",
+		},
+	}
+	featBody := FormatGitHubIssueBody(feat)
+	for _, want := range []string{"## What it does", "Exports all permits as CSV.", "## How it does it", "A button on the permits page.", "Tracker item #12", "Municipality: Provincetown", "Page: https://staging.pierkeeper.com/provincetown/admin/permits"} {
+		if !strings.Contains(featBody, want) {
+			t.Fatalf("feature body missing %q:\n%s", want, featBody)
+		}
+	}
+	if got := FormatGitHubIssueLabels(feat); !slices.Equal(got, []string{"status: backlog", "enhancement", "P1", "permits", "platform"}) {
+		t.Fatalf("feature labels = %v", got)
+	}
+
+	bug := Item{
+		GetTrackerItemByNumberRow: gen.GetTrackerItemByNumberRow{
+			Number:                 13,
+			Kind:                   "bug",
+			Title:                  "Blank map",
+			WhatHappened:           "Map is empty.",
+			WhatShouldHaveHappened: "Moorings appear.",
+			StepsToRecreate:        "Open the harbor map.",
+			Areas:                  []string{"maps"},
+			ReporterName:           "ops@pierkeeper.com",
+		},
+	}
+	bugBody := FormatGitHubIssueBody(bug)
+	for _, want := range []string{"## What happened", "Map is empty.", "## What should have happened", "Moorings appear.", "## Steps to recreate", "Open the harbor map."} {
+		if !strings.Contains(bugBody, want) {
+			t.Fatalf("bug body missing %q:\n%s", want, bugBody)
+		}
+	}
+	if got := FormatGitHubIssueLabels(bug); !slices.Equal(got, []string{"status: backlog", "bug", "maps"}) {
+		t.Fatalf("bug labels = %v", got)
 	}
 }

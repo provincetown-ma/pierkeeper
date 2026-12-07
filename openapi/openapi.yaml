@@ -1091,6 +1091,48 @@ paths:
         "404": { description: not found }
         "502": { description: GitHub could not update the label, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "503": { description: GitHub is not configured, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/tracker/items/{number}/github-issues/create:
+    post:
+      operationId: createTrackerItemGithubIssue
+      summary: Create a GitHub issue in the repository from an idea or feedback item and link it (#354, super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      responses:
+        "201": { description: the item with the new linked GitHub issue, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "400": { description: cannot create a GitHub issue from a GitHub item, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "502": { description: GitHub could not create the issue, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "503": { description: GitHub is not configured, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/tracker/items/{number}/github-issues:
+    post:
+      operationId: linkTrackerItemGithubIssue
+      summary: Link an existing GitHub issue by number to an idea or feedback item (#354, super-admin only)
+      parameters: [{ in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerLinkGitHubIssueInput" }
+      responses:
+        "200": { description: the item with the linked GitHub issue, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "400": { description: invalid issue number or GitHub item, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
+        "502": { description: GitHub could not look up the issue, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/tracker/items/{number}/github-issues/{issueNumber}:
+    delete:
+      operationId: unlinkTrackerItemGithubIssue
+      summary: Remove a linked GitHub issue from a tracker item (#354, super-admin only)
+      parameters:
+        - { in: path, name: number, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+        - { in: path, name: issueNumber, required: true, schema: { type: integer, format: int32, minimum: 1 } }
+      responses:
+        "200": { description: the item without the linked GitHub issue, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerItem" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: not found }
   /admin/tracker/items/{number}/links:
     post:
       operationId: addTrackerItemLink
@@ -5183,11 +5225,32 @@ components:
         id: { type: string, format: uuid }
         slug: { type: string }
         name: { type: string }
+    TrackerLinkedGitHubIssue:
+      type: object
+      required: [githubIssueNumber, url, inMirror, assignees, pullRequests, createdAt]
+      properties:
+        githubIssueNumber: { type: integer, format: int32 }
+        url: { type: string }
+        inMirror: { type: boolean }
+        trackerNumber: { type: integer, format: int32 }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/TrackerStatus" }
+        githubState: { $ref: "#/components/schemas/TrackerGitHubState" }
+        priority: { $ref: "#/components/schemas/TrackerPriority" }
+        assignees: { type: array, items: { type: string } }
+        pullRequests: { type: array, items: { $ref: "#/components/schemas/TrackerGitHubPullRequest" } }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    TrackerLinkGitHubIssueInput:
+      type: object
+      required: [githubIssueNumber]
+      properties:
+        githubIssueNumber: { type: integer, format: int32, minimum: 1 }
     TrackerItem:
       allOf:
         - $ref: "#/components/schemas/TrackerItemSummary"
         - type: object
-          required: [whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, pageUrl, links, attachments]
+          required: [whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, pageUrl, links, githubIssues, attachments]
           properties:
             whatItDoes: { type: string, description: "A feature: what it does." }
             howItDoesIt: { type: string, description: "A feature: how it does it." }
@@ -5200,6 +5263,7 @@ components:
             closedAt: { type: string, format: date-time }
             githubIssueNumber: { type: integer, format: int32 }
             links: { type: array, items: { $ref: "#/components/schemas/TrackerLink" } }
+            githubIssues: { type: array, items: { $ref: "#/components/schemas/TrackerLinkedGitHubIssue" }, description: "GitHub issues created from or linked to this item (#354), with progress from the mirror." }
             attachments: { type: array, items: { $ref: "#/components/schemas/TrackerAttachment" }, description: "The files of the item and of its comments, oldest first." }
     TrackerAttachment:
       type: object
@@ -5251,7 +5315,7 @@ components:
       type: object
       required: [field, from, to]
       properties:
-        field: { type: string, description: "The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link." }
+        field: { type: string, description: "The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl, link or githubIssue." }
         from: { type: string, description: "The value before, in words. Empty when there was none." }
         to: { type: string, description: "The value after, in words. Empty when there is none." }
     TrackerTimelineEntry:
@@ -5260,7 +5324,7 @@ components:
       required: [id, type, at, actorName, changes, mine]
       properties:
         id: { type: string, format: uuid }
-        type: { type: string, enum: [comment, created, changed, link_added, link_removed, file_added, file_removed, imported], description: "imported: an import added the item (#333); its change 'source' says where it came from." }
+        type: { type: string, enum: [comment, created, changed, link_added, link_removed, file_added, file_removed, imported, github_issue_created, github_issue_linked, github_issue_unlinked], description: "imported: an import added the item (#333); its change 'source' says where it came from." }
         at: { type: string, format: date-time }
         actorName: { type: string, description: "Who wrote the comment or made the change (an email)." }
         body: { type: string, description: "A comment: its text." }

@@ -82,6 +82,7 @@ grant harbor_app tracker_github_pull_requests DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_github_sync_state DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_instance DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_events DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_item_github_issues DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_links DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_items DELETE,INSERT,SELECT,UPDATE
 grant harbor_app users DELETE,INSERT,SELECT,UPDATE
@@ -1357,10 +1358,21 @@ table tracker_item_events column kind text not null
 table tracker_item_events constraint tracker_item_events_actor_identity_id_fkey FOREIGN KEY (actor_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table tracker_item_events constraint tracker_item_events_changes_check CHECK (jsonb_typeof(changes) = 'array'::text)
 table tracker_item_events constraint tracker_item_events_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
-table tracker_item_events constraint tracker_item_events_kind_check CHECK (kind = ANY (ARRAY['created'::text, 'changed'::text, 'link_added'::text, 'link_removed'::text, 'file_added'::text, 'file_removed'::text, 'imported'::text]))
+table tracker_item_events constraint tracker_item_events_kind_check CHECK (kind = ANY (ARRAY['created'::text, 'changed'::text, 'link_added'::text, 'link_removed'::text, 'file_added'::text, 'file_removed'::text, 'imported'::text, 'github_issue_created'::text, 'github_issue_linked'::text, 'github_issue_unlinked'::text]))
 table tracker_item_events constraint tracker_item_events_pkey PRIMARY KEY (id)
 table tracker_item_events index tracker_item_events_item CREATE INDEX tracker_item_events_item ON public.tracker_item_events USING btree (item_id, created_at)
 table tracker_item_events rls=false forced=false
+table tracker_item_github_issues column created_at timestamp with time zone not null default now()
+table tracker_item_github_issues column github_issue_number integer not null
+table tracker_item_github_issues column id uuid not null default gen_random_uuid()
+table tracker_item_github_issues column item_id uuid not null
+table tracker_item_github_issues constraint tracker_item_github_issues_github_issue_number_check CHECK (github_issue_number >= 1)
+table tracker_item_github_issues constraint tracker_item_github_issues_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
+table tracker_item_github_issues constraint tracker_item_github_issues_item_id_github_issue_number_key UNIQUE (item_id, github_issue_number)
+table tracker_item_github_issues constraint tracker_item_github_issues_pkey PRIMARY KEY (id)
+table tracker_item_github_issues index tracker_item_github_issues_gh CREATE INDEX tracker_item_github_issues_gh ON public.tracker_item_github_issues USING btree (github_issue_number)
+table tracker_item_github_issues index tracker_item_github_issues_item CREATE INDEX tracker_item_github_issues_item ON public.tracker_item_github_issues USING btree (item_id, created_at, id)
+table tracker_item_github_issues rls=false forced=false
 table tracker_item_links column created_at timestamp with time zone not null default now()
 table tracker_item_links column id uuid not null default gen_random_uuid()
 table tracker_item_links column item_id uuid not null

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import { fireEvent } from "@testing-library/react";
 import { renderWithProviders, screen, within, waitFor } from "../test/renderWithProviders";
@@ -22,7 +22,7 @@ const PTOWN = "33333333-3333-3333-3333-333333333333";
 
 const item = (over: Partial<TrackerItem> = {}): TrackerItem => ({
   id: "i1", number: 12, kind: "bug", title: "The map is blank", status: "backlog", areas: ["maps"], verified: false,
-  partlyBuilt: false, reporterName: "ops@x.test", source: "console", assignees: [], pullRequests: [],
+  partlyBuilt: false, reporterName: "ops@x.test", source: "console", assignees: [], pullRequests: [], githubIssues: [],
   createdAt: "2026-12-05T10:00:00Z", updatedAt: "2026-12-05T11:00:00Z", whatItDoes: "", howItDoesIt: "",
   whatHappened: "The map shows nothing.", whatShouldHaveHappened: "The moorings show.",
   stepsToRecreate: "Open the map.", pageUrl: "", links: [], attachments: [], ...over,
@@ -753,6 +753,94 @@ describe("GitHub mirror (#353)", () => {
     await user.selectOptions(within(form).getByLabelText("Board column"), "in_review");
     await user.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(movedTo).toBe("in_review"));
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+});
+
+describe("create and link GitHub issues (#354)", () => {
+  const linked510 = {
+    githubIssueNumber: 510,
+    url: "https://github.com/arelplane/harbormaster/issues/510",
+    inMirror: true,
+    trackerNumber: 51,
+    title: "Waitlist alerts",
+    status: "in_progress" as const,
+    githubState: "open" as const,
+    priority: "P1" as const,
+    assignees: ["petergene"],
+    pullRequests: [{
+      number: 700, title: "Fix #510", state: "open" as const, draft: false, headRef: "fix-510", baseRef: "staging",
+      authorLogin: "petergene", url: "https://github.com/arelplane/harbormaster/pull/700",
+      linkedIssueNumbers: [510], createdAt: "2026-12-07T12:00:00Z", updatedAt: "2026-12-07T12:30:00Z",
+    }],
+    createdAt: "2026-12-07T12:00:00Z",
+  };
+  const linked600 = {
+    githubIssueNumber: 600,
+    url: "https://github.com/arelplane/harbormaster/issues/600",
+    inMirror: false,
+    assignees: [],
+    pullRequests: [],
+    createdAt: "2026-12-07T12:05:00Z",
+  };
+
+  it("creates a GitHub issue, links an existing issue with field errors, unlinks, and renders timeline events", async () => {
+    const idea = item({ number: 15, kind: "feature", title: "Waitlist alerts", whatItDoes: "Emails people.", whatHappened: "" });
+    let linkRefuse = false;
+    server.use(
+      http.get(`${API}/admin/tracker/items/15`, () => HttpResponse.json(idea)),
+      http.get(`${API}/admin/tracker/items/15/timeline`, () => HttpResponse.json([
+        { id: "e1", type: "github_issue_created", at: "2026-12-07T12:00:00Z", actorName: "ops@x.test", mine: false, changes: [{ field: "githubIssue", from: "", to: linked510.url }] },
+        { id: "e2", type: "github_issue_linked", at: "2026-12-07T12:05:00Z", actorName: "ops@x.test", mine: false, changes: [{ field: "githubIssue", from: "", to: linked600.url }] },
+        { id: "e3", type: "github_issue_unlinked", at: "2026-12-07T12:10:00Z", actorName: "ops@x.test", mine: false, changes: [{ field: "githubIssue", from: linked600.url, to: "" }] },
+      ])),
+      http.post(`${API}/admin/tracker/items/15/github-issues/create`, () =>
+        HttpResponse.json({ ...idea, githubIssues: [linked510] }, { status: 201 })),
+      http.post(`${API}/admin/tracker/items/15/github-issues`, async ({ request }) => {
+        if (linkRefuse) {
+          return HttpResponse.json({ message: "There is no GitHub issue #9999.", field: "githubIssueNumber" }, { status: 400 });
+        }
+        const body = (await request.json()) as { githubIssueNumber: number };
+        expect(body.githubIssueNumber).toBe(600);
+        return HttpResponse.json({ ...idea, githubIssues: [linked510, linked600] });
+      }),
+      http.delete(`${API}/admin/tracker/items/15/github-issues/600`, () =>
+        HttpResponse.json({ ...idea, githubIssues: [linked510] })),
+    );
+
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/15", path: "/admin/tracker/:number", apex: true });
+    const section = await screen.findByRole("region", { name: "GitHub issues" });
+    expect(within(section).getByText("No GitHub issues linked yet.")).toBeInTheDocument();
+
+    await user.click(within(section).getByRole("button", { name: "Create GitHub issue" }));
+    expect(await within(section).findByRole("link", { name: "GitHub #510" })).toHaveAttribute("href", linked510.url);
+    expect(within(section).getByRole("link", { name: "Tracker #51" })).toHaveAttribute("href", "/admin/tracker/51");
+    expect(within(section).getByRole("link", { name: /PR #700/ })).toHaveAttribute("href", linked510.pullRequests[0].url);
+
+    // Invalid input client validation, then server field error, then valid link, then unlink.
+    const linkForm = within(section).getByRole("form", { name: "Link a GitHub issue" });
+    await user.click(within(linkForm).getByRole("button", { name: "Link issue" }));
+    expect(within(linkForm).getByText("Enter a GitHub issue number.")).toBeInTheDocument();
+
+    linkRefuse = true;
+    await user.type(within(linkForm).getByLabelText(/Existing GitHub issue number/), "9999");
+    await user.click(within(linkForm).getByRole("button", { name: "Link issue" }));
+    expect(await within(linkForm).findByText("There is no GitHub issue #9999.")).toBeInTheDocument();
+
+    linkRefuse = false;
+    await user.clear(within(linkForm).getByLabelText(/Existing GitHub issue number/));
+    await user.type(within(linkForm).getByLabelText(/Existing GitHub issue number/), "#600");
+    await user.click(within(linkForm).getByRole("button", { name: "Link issue" }));
+    expect(await within(section).findByRole("link", { name: "GitHub #600" })).toBeInTheDocument();
+    expect(within(section).getByText("Not in mirror yet")).toBeInTheDocument();
+
+    await user.click(within(section).getByRole("button", { name: "Remove GitHub issue #600" }));
+    await waitFor(() => expect(within(section).queryByRole("link", { name: "GitHub #600" })).toBeNull());
+
+    const timeline = await screen.findByRole("list", { name: "Timeline" });
+    expect(within(timeline).getByText(/created GitHub issue/)).toBeInTheDocument();
+    expect(within(timeline).getByText(/^linked GitHub issue/)).toBeInTheDocument();
+    expect(within(timeline).getByText(/^unlinked GitHub issue/)).toBeInTheDocument();
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 });

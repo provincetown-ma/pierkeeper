@@ -84,6 +84,29 @@ func (q *Queries) DeleteTrackerAttachment(ctx context.Context, arg DeleteTracker
 	return i, err
 }
 
+const deleteTrackerItemGitHubIssue = `-- name: DeleteTrackerItemGitHubIssue :one
+DELETE FROM tracker_item_github_issues
+WHERE item_id = $1 AND github_issue_number = $2
+RETURNING id, item_id, github_issue_number, created_at
+`
+
+type DeleteTrackerItemGitHubIssueParams struct {
+	ItemID            uuid.UUID `json:"item_id"`
+	GithubIssueNumber int32     `json:"github_issue_number"`
+}
+
+func (q *Queries) DeleteTrackerItemGitHubIssue(ctx context.Context, arg DeleteTrackerItemGitHubIssueParams) (TrackerItemGithubIssue, error) {
+	row := q.db.QueryRow(ctx, deleteTrackerItemGitHubIssue, arg.ItemID, arg.GithubIssueNumber)
+	var i TrackerItemGithubIssue
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.GithubIssueNumber,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deleteTrackerItemLink = `-- name: DeleteTrackerItemLink :one
 DELETE FROM tracker_item_links WHERE id = $1 AND item_id = $2 RETURNING id, item_id, kind, url, created_at
 `
@@ -183,6 +206,48 @@ func (q *Queries) GetTrackerInstanceID(ctx context.Context) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getTrackerItemByGithubIssue = `-- name: GetTrackerItemByGithubIssue :one
+
+SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url FROM tracker_items WHERE github_issue_number = $1
+`
+
+// ---------- create and link GitHub issues from an idea (#354) ----------
+func (q *Queries) GetTrackerItemByGithubIssue(ctx context.Context, githubIssueNumber *int32) (TrackerItem, error) {
+	row := q.db.QueryRow(ctx, getTrackerItemByGithubIssue, githubIssueNumber)
+	var i TrackerItem
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.Kind,
+		&i.Title,
+		&i.WhatItDoes,
+		&i.HowItDoesIt,
+		&i.WhatHappened,
+		&i.WhatShouldHaveHappened,
+		&i.StepsToRecreate,
+		&i.Status,
+		&i.DuplicateOfID,
+		&i.Priority,
+		&i.Areas,
+		&i.Verified,
+		&i.PartlyBuilt,
+		&i.TenantID,
+		&i.PageUrl,
+		&i.ReporterIdentityID,
+		&i.ReporterName,
+		&i.Source,
+		&i.GithubIssueNumber,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.OriginKey,
+		&i.GithubState,
+		&i.GithubAssignees,
+		&i.GithubUrl,
+	)
+	return i, err
 }
 
 const getTrackerItemByNumber = `-- name: GetTrackerItemByNumber :one
@@ -770,6 +835,30 @@ func (q *Queries) InsertTrackerItemEventAt(ctx context.Context, arg InsertTracke
 	return err
 }
 
+const insertTrackerItemGitHubIssue = `-- name: InsertTrackerItemGitHubIssue :one
+INSERT INTO tracker_item_github_issues (item_id, github_issue_number)
+VALUES ($1, $2)
+ON CONFLICT (item_id, github_issue_number) DO NOTHING
+RETURNING id, item_id, github_issue_number, created_at
+`
+
+type InsertTrackerItemGitHubIssueParams struct {
+	ItemID            uuid.UUID `json:"item_id"`
+	GithubIssueNumber int32     `json:"github_issue_number"`
+}
+
+func (q *Queries) InsertTrackerItemGitHubIssue(ctx context.Context, arg InsertTrackerItemGitHubIssueParams) (TrackerItemGithubIssue, error) {
+	row := q.db.QueryRow(ctx, insertTrackerItemGitHubIssue, arg.ItemID, arg.GithubIssueNumber)
+	var i TrackerItemGithubIssue
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.GithubIssueNumber,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const insertTrackerItemLink = `-- name: InsertTrackerItemLink :one
 INSERT INTO tracker_item_links (item_id, kind, url) VALUES ($1, $2, $3)
 ON CONFLICT (item_id, url) DO NOTHING
@@ -1044,6 +1133,67 @@ func (q *Queries) ListTrackerItemEvents(ctx context.Context, itemID uuid.UUID) (
 			&i.Kind,
 			&i.Changes,
 			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackerItemGitHubIssues = `-- name: ListTrackerItemGitHubIssues :many
+SELECT
+  l.id, l.item_id, l.github_issue_number, l.created_at,
+  m.number AS mirror_number, m.title AS mirror_title, m.status AS mirror_status,
+  m.priority AS mirror_priority, m.github_state AS mirror_github_state,
+  m.github_assignees AS mirror_github_assignees, m.github_url AS mirror_github_url,
+  m.updated_at AS mirror_updated_at
+FROM tracker_item_github_issues l
+LEFT JOIN tracker_items m ON m.github_issue_number = l.github_issue_number
+WHERE l.item_id = $1
+ORDER BY l.created_at, l.id
+`
+
+type ListTrackerItemGitHubIssuesRow struct {
+	ID                    uuid.UUID          `json:"id"`
+	ItemID                uuid.UUID          `json:"item_id"`
+	GithubIssueNumber     int32              `json:"github_issue_number"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	MirrorNumber          *int32             `json:"mirror_number"`
+	MirrorTitle           *string            `json:"mirror_title"`
+	MirrorStatus          *string            `json:"mirror_status"`
+	MirrorPriority        *string            `json:"mirror_priority"`
+	MirrorGithubState     *string            `json:"mirror_github_state"`
+	MirrorGithubAssignees []string           `json:"mirror_github_assignees"`
+	MirrorGithubUrl       *string            `json:"mirror_github_url"`
+	MirrorUpdatedAt       pgtype.Timestamptz `json:"mirror_updated_at"`
+}
+
+func (q *Queries) ListTrackerItemGitHubIssues(ctx context.Context, itemID uuid.UUID) ([]ListTrackerItemGitHubIssuesRow, error) {
+	rows, err := q.db.Query(ctx, listTrackerItemGitHubIssues, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListTrackerItemGitHubIssuesRow
+	for rows.Next() {
+		var i ListTrackerItemGitHubIssuesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.GithubIssueNumber,
+			&i.CreatedAt,
+			&i.MirrorNumber,
+			&i.MirrorTitle,
+			&i.MirrorStatus,
+			&i.MirrorPriority,
+			&i.MirrorGithubState,
+			&i.MirrorGithubAssignees,
+			&i.MirrorGithubUrl,
+			&i.MirrorUpdatedAt,
 		); err != nil {
 			return nil, err
 		}

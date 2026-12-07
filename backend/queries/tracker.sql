@@ -311,3 +311,31 @@ UPDATE tracker_github_sync_state
 SET repo = $1, last_synced_at = $2, issues_synced = $3, prs_synced = $4
 WHERE one = true
 RETURNING *;
+
+-- ---------- create and link GitHub issues from an idea (#354) ----------
+
+-- name: GetTrackerItemByGithubIssue :one
+SELECT * FROM tracker_items WHERE github_issue_number = $1;
+
+-- name: ListTrackerItemGitHubIssues :many
+SELECT
+  l.id, l.item_id, l.github_issue_number, l.created_at,
+  m.number AS mirror_number, m.title AS mirror_title, m.status AS mirror_status,
+  m.priority AS mirror_priority, m.github_state AS mirror_github_state,
+  m.github_assignees AS mirror_github_assignees, m.github_url AS mirror_github_url,
+  m.updated_at AS mirror_updated_at
+FROM tracker_item_github_issues l
+LEFT JOIN tracker_items m ON m.github_issue_number = l.github_issue_number
+WHERE l.item_id = $1
+ORDER BY l.created_at, l.id;
+
+-- name: InsertTrackerItemGitHubIssue :one
+INSERT INTO tracker_item_github_issues (item_id, github_issue_number)
+VALUES ($1, $2)
+ON CONFLICT (item_id, github_issue_number) DO NOTHING
+RETURNING *;
+
+-- name: DeleteTrackerItemGitHubIssue :one
+DELETE FROM tracker_item_github_issues
+WHERE item_id = $1 AND github_issue_number = $2
+RETURNING *;

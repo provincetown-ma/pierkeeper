@@ -313,6 +313,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/tracker/items/{number}", si.GetTrackerItem)
 			r.Put("/admin/tracker/items/{number}", si.UpdateTrackerItem)
 			r.Put("/admin/tracker/items/{number}/column", si.MoveTrackerItemColumn)
+			r.Post("/admin/tracker/items/{number}/github-issues/create", si.CreateTrackerItemGithubIssue)
+			r.Post("/admin/tracker/items/{number}/github-issues", si.LinkTrackerItemGithubIssue)
+			r.Delete("/admin/tracker/items/{number}/github-issues/{issueNumber}", si.UnlinkTrackerItemGithubIssue)
 			r.Post("/admin/tracker/items/{number}/links", si.AddTrackerItemLink)
 			r.Delete("/admin/tracker/items/{number}/links/{linkId}", si.RemoveTrackerItemLink)
 			// GitHub mirror (#353).
