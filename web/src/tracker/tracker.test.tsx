@@ -374,7 +374,7 @@ describe("the tracker emails (#303)", () => {
 
 describe("the files (#304)", () => {
   type Attachment = components["schemas"]["TrackerAttachment"];
-  const shot: Attachment = { id: "f1", filename: "screen.png", contentType: "image/png", sizeBytes: 2048, uploaderName: "ops@x.test", createdAt: "2026-12-05T12:00:00Z" };
+  const shot: Attachment = { id: "f1", filename: "screen.png", contentType: "image/png", sizeBytes: 3 * 1024 * 1024, uploaderName: "ops@x.test", createdAt: "2026-12-05T12:00:00Z" };
   const log: Attachment = { id: "f2", filename: "console.txt", contentType: "text/plain", sizeBytes: 300, uploaderName: "ops@x.test", createdAt: "2026-12-05T12:01:00Z", commentId: "c2" };
   const png = (name = "screen.png") => new File(["\x89PNG\r\n\x1a\n"], name, { type: "image/png" });
   // jsdom files do not survive formData() parsing here, and this test environment renames a
@@ -455,7 +455,10 @@ describe("the files (#304)", () => {
     expect(within(timeline).getByText(/added the file/)).toHaveTextContent("added the file screen.png");
     expect(within(timeline).getByText(/removed the file/)).toHaveTextContent("removed the file old.pdf");
 
+    expect(within(files).getByText("3.0 MB")).toBeInTheDocument();
     const attach = within(files).getByRole("form", { name: "Attach files" });
+    // The button opens the browser's file chooser (the hidden input).
+    await user.click(within(attach).getByRole("button", { name: "Add file" }));
     await user.upload(within(attach).getByLabelText("Add file"), png("second.png"));
     await user.click(within(attach).getByRole("button", { name: "Attach the file" }));
     expect(await within(files).findByRole("img", { name: "second.png" })).toBeInTheDocument();

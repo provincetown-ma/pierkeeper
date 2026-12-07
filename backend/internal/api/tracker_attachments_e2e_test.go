@@ -3,12 +3,14 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"testing"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
+	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 )
 
 type trackerFileJSON struct {
@@ -163,6 +165,21 @@ func TestTrackerAttachmentsE2E(t *testing.T) {
 		t.Fatalf("remove twice: %d", r.StatusCode)
 	}
 
+	// The file of the comment goes the same way.
+	decodeStatus(t, ops.del(fmt.Sprintf("%s/%s", base, item.Attachments[0].Id)), 200, &item)
+	if len(item.Attachments) != 0 {
+		t.Fatalf("after the second removal: %+v", item.Attachments)
+	}
+	if r := ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/9999/attachments/%s/file", shot.Id)); r.StatusCode != 404 {
+		t.Fatalf("a file of no item: %d", r.StatusCode)
+	}
+	if r := ops.get(base + "/not-a-uuid/file"); r.StatusCode != 404 {
+		t.Fatalf("a bad file id: %d", r.StatusCode)
+	}
+	if r := ops.post(base, obj("file", "x")); r.StatusCode != 400 {
+		t.Fatalf("a body that is not a form: %d", r.StatusCode)
+	}
+
 	// The history and the audit log.
 	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d/timeline", item.Number)), 200, &tl)
 	var lines []string
@@ -174,7 +191,7 @@ func TestTrackerAttachmentsE2E(t *testing.T) {
 			lines = append(lines, "-"+en.Changes[0].From)
 		}
 	}
-	if fmt.Sprint(lines) != "[+screen 1.png +console.txt -screen 1.png]" {
+	if fmt.Sprint(lines) != "[+screen 1.png +console.txt -screen 1.png -console.txt]" {
 		t.Fatalf("history: %v", lines)
 	}
 	var adds, removes int
@@ -182,7 +199,58 @@ func TestTrackerAttachmentsE2E(t *testing.T) {
 		count(*) FILTER (WHERE action = 'tracker.attachment.remove') FROM platform_audit_log`).Scan(&adds, &removes); err != nil {
 		t.Fatal(err)
 	}
-	if adds != 2 || removes != 1 {
+	if adds != 2 || removes != 2 {
 		t.Fatalf("audit rows: %d adds, %d removes", adds, removes)
+	}
+}
+
+// brokenBlob is a bucket that fails: every Put, Get and Delete returns an error.
+type brokenBlob struct{}
+
+func (brokenBlob) Put(context.Context, string, io.Reader, int64) error {
+	return errors.New("bucket down")
+}
+func (brokenBlob) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, errors.New("bucket down")
+}
+func (brokenBlob) Delete(context.Context, string) error { return errors.New("bucket down") }
+
+// When the bucket fails, an upload is a 500 with a generic message and writes no row, a file
+// does not open, and a removal still removes the row (the bucket error is only logged).
+func TestTrackerAttachmentsBrokenBucketE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("login: %d", r.StatusCode)
+	}
+	var item trackerItemFilesJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj("kind", "bug", "title", "x", "whatHappened", "y")), 201, &item)
+	base := fmt.Sprintf("/api/v1/admin/tracker/items/%d/attachments", item.Number)
+	// A file stored while the bucket worked.
+	decodeStatus(t, uploadTo(ops, base, "image/png", "a.png", trackerPNG, nil), 201, &item)
+
+	broken := tracker.NewService(e.store)
+	broken.SetBlob(brokenBlob{})
+	e.srv.SetTracker(broken)
+	var bad struct{ Message string }
+	decodeStatus(t, uploadTo(ops, base, "image/png", "b.png", trackerPNG, nil), 500, &bad)
+	if bad.Message != "The file could not be saved. Please try again." {
+		t.Fatalf("message: %q", bad.Message)
+	}
+	if r := ops.get(fmt.Sprintf("%s/%s/file", base, item.Attachments[0].Id)); r.StatusCode != 500 {
+		t.Fatalf("open with a broken bucket: %d", r.StatusCode)
+	}
+	decodeStatus(t, ops.del(fmt.Sprintf("%s/%s", base, item.Attachments[0].Id)), 200, &item)
+	if len(item.Attachments) != 0 {
+		t.Fatalf("the row stays: %+v", item.Attachments)
 	}
 }

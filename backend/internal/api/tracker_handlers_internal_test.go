@@ -2,8 +2,11 @@ package api
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
@@ -73,5 +76,31 @@ func TestTrackerCommentHandlersGuard(t *testing.T) {
 		t.Fatal("empty edit: no answer")
 	} else if e, ok := r.(UpdateTrackerComment400JSONResponse); !ok || e.Field == nil || *e.Field != "body" {
 		t.Fatalf("empty edit: %#v", r)
+	}
+}
+
+// The hand-mounted file routes (#304) check the super user again, and refuse an item number
+// that is not a number.
+func TestTrackerAttachmentHandlersGuard(t *testing.T) {
+	s := &Server{}
+	w := httptest.NewRecorder()
+	s.handleAddTrackerAttachment(w, httptest.NewRequest(http.MethodPost, "/x", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("add with no super user: %d", w.Code)
+	}
+	w = httptest.NewRecorder()
+	s.handleTrackerAttachmentFile(w, httptest.NewRequest(http.MethodGet, "/x", nil))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("open with no super user: %d", w.Code)
+	}
+	s.SetTracker(tracker.NewService(nil))
+	ctx := auth.WithIdentity(context.Background(), &auth.Identity{IdentityID: uuid.New(), Email: "ops@harbor.app", IsPlatformAdmin: true})
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("number", "abc")
+	req := httptest.NewRequest(http.MethodPost, "/x", nil).WithContext(context.WithValue(ctx, chi.RouteCtxKey, rctx))
+	w = httptest.NewRecorder()
+	s.handleAddTrackerAttachment(w, req)
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("add to item abc: %d", w.Code)
 	}
 }
