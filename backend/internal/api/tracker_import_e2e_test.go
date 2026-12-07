@@ -227,14 +227,48 @@ func TestTrackerImportE2E(t *testing.T) {
 		t.Fatalf("an item two times: %+v", refused)
 	}
 
+	// An agent with a tracker API key exports and imports the same way. The key names the
+	// import in the audit log, and a second import of the same file changes nothing.
+	var key struct{ Token string }
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", "Release")), 201, &key)
+	agent := e.anon(t, "")
+	agent.csrf = ""
+	if r := agent.get("/api/v1/tracker/export"); r.StatusCode != 401 {
+		t.Fatalf("agent export with no key: %d, want 401", r.StatusCode)
+	}
+	agent.header("Authorization", "Bearer "+key.Token)
+	var agentFile trackerExportJSON
+	decodeStatus(t, agent.get("/api/v1/tracker/export?status=duplicate"), 200, &agentFile)
+	var opsFile trackerExportJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/export?status=duplicate"), 200, &opsFile)
+	if len(agentFile.Items) < 2 || len(agentFile.Items) != len(opsFile.Items) {
+		t.Fatalf("agent export of the duplicates: %d items, the console exports %d", len(agentFile.Items), len(opsFile.Items))
+	}
+	if r := agent.get("/api/v1/tracker/export?status=nonsense"); r.StatusCode != 400 {
+		t.Fatalf("agent export with a bad filter: %d, want 400", r.StatusCode)
+	}
+	decodeStatus(t, agent.post("/api/v1/tracker/import", file), 200, &res)
+	if len(res.Added) != 0 || len(res.Updated) != 0 || len(res.Unchanged) != len(file.Items) {
+		t.Fatalf("agent import of the same file: %+v", res)
+	}
+	decodeStatus(t, agent.post("/api/v1/tracker/import", empty), 400, &refused)
+	if refused.Field != "file" {
+		t.Fatalf("agent import of an empty file: %+v", refused)
+	}
+	var byKey int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM platform_audit_log
+		WHERE action = 'tracker.import' AND detail ? 'apiKey'`).Scan(&byKey); err != nil || byKey != 1 {
+		t.Fatalf("audit rows of the agent import: %d (%v), want 1", byKey, err)
+	}
+
 	// The audit log has the exports and the imports.
 	var exports, imports int
 	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'tracker.export'),
 		count(*) FILTER (WHERE action = 'tracker.import') FROM platform_audit_log`).Scan(&exports, &imports); err != nil {
 		t.Fatal(err)
 	}
-	if exports != 4 || imports != 3 {
-		t.Fatalf("audit: %d exports (want 4), %d imports (want 3)", exports, imports)
+	if exports != 6 || imports != 4 {
+		t.Fatalf("audit: %d exports (want 6), %d imports (want 4)", exports, imports)
 	}
 }
 

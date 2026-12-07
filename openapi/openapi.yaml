@@ -1340,6 +1340,39 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "404": { description: not found }
+  /tracker/export:
+    get:
+      operationId: agentExportTrackerItems
+      summary: "Agent API: the export file of the items that the filter shows, as /admin/tracker/export gives it (#333)"
+      security: [{ trackerKey: [] }]
+      parameters:
+        - { in: query, name: kind, required: false, schema: { $ref: "#/components/schemas/TrackerKind" } }
+        - in: query
+          name: status
+          required: false
+          description: "A status, or open (not done and not closed) or closed. No status exports every item."
+          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
+        - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
+        - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
+        - { in: query, name: q, required: false, schema: { type: string, maxLength: 200 } }
+      responses:
+        "200": { description: the file, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerExportFile" } } } }
+        "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /tracker/import:
+    post:
+      operationId: agentImportTrackerItems
+      summary: "Agent API: import an export file, as /admin/tracker/import does (#333). The history names the key."
+      security: [{ trackerKey: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerExportFile" }
+      responses:
+        "200": { description: what the import did, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerImportResult" } } } }
+        "400": { description: "the file is not correct; nothing changed", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: no key, or the key does not work, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/tenants:
     get:
       operationId: listTenants

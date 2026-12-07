@@ -67,35 +67,71 @@ func exportFileIn(f TrackerExportFile) tracker.ExportFile {
 	return out
 }
 
+// exportFilter is the filter of an export, from the query of the admin or the agent route.
+func exportFilter(kind *TrackerKind, status *string, priority *TrackerPriority, area *TrackerArea, q *string) tracker.Filter {
+	f := tracker.Filter{Q: q}
+	if kind != nil {
+		k := string(*kind)
+		f.Kind = &k
+	}
+	f.Status = status
+	if priority != nil {
+		p := string(*priority)
+		f.Priority = &p
+	}
+	if area != nil {
+		a := string(*area)
+		f.Area = &a
+	}
+	return f
+}
+
+// exportFor exports for the actor. ok false: the filter is not correct (e).
+func (s *Server) exportFor(ctx context.Context, actor tracker.Actor, f tracker.Filter) (TrackerExportFile, ErrorResponse, bool, error) {
+	file, err := s.tracker.Export(ctx, actor, f)
+	if e, ok := trackerRefusal(err); ok {
+		return TrackerExportFile{}, e, false, nil
+	} else if err != nil {
+		return TrackerExportFile{}, ErrorResponse{}, false, err
+	}
+	return exportFileOut(file), ErrorResponse{}, true, nil
+}
+
+// importFor imports the file for the actor. ok false: the file is not correct (e).
+func (s *Server) importFor(ctx context.Context, actor tracker.Actor, body *TrackerExportFile) (TrackerImportResult, ErrorResponse, bool, error) {
+	if body == nil {
+		return TrackerImportResult{}, ErrorResponse{Message: "Choose the file to import."}, false, nil
+	}
+	res, err := s.tracker.Import(ctx, actor, exportFileIn(*body))
+	if e, ok := trackerRefusal(err); ok {
+		return TrackerImportResult{}, e, false, nil
+	} else if err != nil {
+		return TrackerImportResult{}, ErrorResponse{}, false, err
+	}
+	return TrackerImportResult{Added: res.Added, Updated: res.Updated, Unchanged: res.Unchanged}, ErrorResponse{}, true, nil
+}
+
+func statusParam[T ~string](v *T) *string {
+	if v == nil {
+		return nil
+	}
+	st := string(*v)
+	return &st
+}
+
 func (s *Server) ExportTrackerItems(ctx context.Context, req ExportTrackerItemsRequestObject) (ExportTrackerItemsResponseObject, error) {
 	actor, ok := s.trackerActor(ctx)
 	if !ok {
 		return ExportTrackerItems403Response{}, nil
 	}
-	f := tracker.Filter{Q: req.Params.Q}
-	if v := req.Params.Kind; v != nil {
-		k := string(*v)
-		f.Kind = &k
-	}
-	if v := req.Params.Status; v != nil {
-		st := string(*v)
-		f.Status = &st
-	}
-	if v := req.Params.Priority; v != nil {
-		p := string(*v)
-		f.Priority = &p
-	}
-	if v := req.Params.Area; v != nil {
-		a := string(*v)
-		f.Area = &a
-	}
-	file, err := s.tracker.Export(ctx, actor, f)
-	if e, ok := trackerRefusal(err); ok {
-		return ExportTrackerItems400JSONResponse(e), nil
-	} else if err != nil {
+	p := req.Params
+	file, e, ok, err := s.exportFor(ctx, actor, exportFilter(p.Kind, statusParam(p.Status), p.Priority, p.Area, p.Q))
+	if err != nil {
 		return nil, err
+	} else if !ok {
+		return ExportTrackerItems400JSONResponse(e), nil
 	}
-	return ExportTrackerItems200JSONResponse(exportFileOut(file)), nil
+	return ExportTrackerItems200JSONResponse(file), nil
 }
 
 func (s *Server) ImportTrackerItems(ctx context.Context, req ImportTrackerItemsRequestObject) (ImportTrackerItemsResponseObject, error) {
@@ -103,14 +139,43 @@ func (s *Server) ImportTrackerItems(ctx context.Context, req ImportTrackerItemsR
 	if !ok {
 		return ImportTrackerItems403Response{}, nil
 	}
-	if req.Body == nil {
-		return ImportTrackerItems400JSONResponse{Message: "Choose the file to import."}, nil
-	}
-	res, err := s.tracker.Import(ctx, actor, exportFileIn(TrackerExportFile(*req.Body)))
-	if e, ok := trackerRefusal(err); ok {
-		return ImportTrackerItems400JSONResponse(e), nil
-	} else if err != nil {
+	res, e, ok, err := s.importFor(ctx, actor, (*TrackerExportFile)(req.Body))
+	if err != nil {
 		return nil, err
+	} else if !ok {
+		return ImportTrackerItems400JSONResponse(e), nil
 	}
-	return ImportTrackerItems200JSONResponse{Added: res.Added, Updated: res.Updated, Unchanged: res.Unchanged}, nil
+	return ImportTrackerItems200JSONResponse(res), nil
+}
+
+// The agent routes (a tracker API key): the same export and import. The history and the audit
+// log name the key.
+
+func (s *Server) AgentExportTrackerItems(ctx context.Context, req AgentExportTrackerItemsRequestObject) (AgentExportTrackerItemsResponseObject, error) {
+	actor, ok := s.trackerKeyActor(ctx)
+	if !ok {
+		return nil, errNoTrackerKey
+	}
+	p := req.Params
+	file, e, ok, err := s.exportFor(ctx, actor, exportFilter(p.Kind, statusParam(p.Status), p.Priority, p.Area, p.Q))
+	if err != nil {
+		return nil, err
+	} else if !ok {
+		return AgentExportTrackerItems400JSONResponse(e), nil
+	}
+	return AgentExportTrackerItems200JSONResponse(file), nil
+}
+
+func (s *Server) AgentImportTrackerItems(ctx context.Context, req AgentImportTrackerItemsRequestObject) (AgentImportTrackerItemsResponseObject, error) {
+	actor, ok := s.trackerKeyActor(ctx)
+	if !ok {
+		return nil, errNoTrackerKey
+	}
+	res, e, ok, err := s.importFor(ctx, actor, (*TrackerExportFile)(req.Body))
+	if err != nil {
+		return nil, err
+	} else if !ok {
+		return AgentImportTrackerItems400JSONResponse(e), nil
+	}
+	return AgentImportTrackerItems200JSONResponse(res), nil
 }

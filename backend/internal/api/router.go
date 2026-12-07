@@ -133,6 +133,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/tracker/items/{number}", si.AgentGetTrackerItem)
 			r.Post("/tracker/items/{number}/comments", si.AgentAddTrackerComment)
 			r.Put("/tracker/items/{number}/status", si.AgentSetTrackerStatus)
+			r.Get("/tracker/export", si.AgentExportTrackerItems)
+			r.Post("/tracker/import", si.AgentImportTrackerItems)
 		})
 
 		// Tenant-scoped public reads: 404 in platform context. The harbor map +

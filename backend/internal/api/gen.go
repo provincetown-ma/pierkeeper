@@ -3055,6 +3055,48 @@ func (e ListMyInboxParamsKind) Valid() bool {
 	}
 }
 
+// Defines values for AgentExportTrackerItemsParamsStatus.
+const (
+	AgentExportTrackerItemsParamsStatusBacklog    AgentExportTrackerItemsParamsStatus = "backlog"
+	AgentExportTrackerItemsParamsStatusClosed     AgentExportTrackerItemsParamsStatus = "closed"
+	AgentExportTrackerItemsParamsStatusDone       AgentExportTrackerItemsParamsStatus = "done"
+	AgentExportTrackerItemsParamsStatusDuplicate  AgentExportTrackerItemsParamsStatus = "duplicate"
+	AgentExportTrackerItemsParamsStatusInProgress AgentExportTrackerItemsParamsStatus = "in_progress"
+	AgentExportTrackerItemsParamsStatusInReview   AgentExportTrackerItemsParamsStatus = "in_review"
+	AgentExportTrackerItemsParamsStatusOpen       AgentExportTrackerItemsParamsStatus = "open"
+	AgentExportTrackerItemsParamsStatusReady      AgentExportTrackerItemsParamsStatus = "ready"
+	AgentExportTrackerItemsParamsStatusRefinement AgentExportTrackerItemsParamsStatus = "refinement"
+	AgentExportTrackerItemsParamsStatusWillNotDo  AgentExportTrackerItemsParamsStatus = "will_not_do"
+)
+
+// Valid indicates whether the value is a known member of the AgentExportTrackerItemsParamsStatus enum.
+func (e AgentExportTrackerItemsParamsStatus) Valid() bool {
+	switch e {
+	case AgentExportTrackerItemsParamsStatusBacklog:
+		return true
+	case AgentExportTrackerItemsParamsStatusClosed:
+		return true
+	case AgentExportTrackerItemsParamsStatusDone:
+		return true
+	case AgentExportTrackerItemsParamsStatusDuplicate:
+		return true
+	case AgentExportTrackerItemsParamsStatusInProgress:
+		return true
+	case AgentExportTrackerItemsParamsStatusInReview:
+		return true
+	case AgentExportTrackerItemsParamsStatusOpen:
+		return true
+	case AgentExportTrackerItemsParamsStatusReady:
+		return true
+	case AgentExportTrackerItemsParamsStatusRefinement:
+		return true
+	case AgentExportTrackerItemsParamsStatusWillNotDo:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentListTrackerItemsParamsStatus.
 const (
 	AgentListTrackerItemsParamsStatusAll        AgentListTrackerItemsParamsStatus = "all"
@@ -7862,6 +7904,20 @@ type GetPublicWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
+// AgentExportTrackerItemsParams defines parameters for AgentExportTrackerItems.
+type AgentExportTrackerItemsParams struct {
+	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Status A status, or open (not done and not closed) or closed. No status exports every item.
+	Status   *AgentExportTrackerItemsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Priority *TrackerPriority                     `form:"priority,omitempty" json:"priority,omitempty"`
+	Area     *TrackerArea                         `form:"area,omitempty" json:"area,omitempty"`
+	Q        *string                              `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// AgentExportTrackerItemsParamsStatus defines parameters for AgentExportTrackerItems.
+type AgentExportTrackerItemsParamsStatus string
+
 // AgentListTrackerItemsParams defines parameters for AgentListTrackerItems.
 type AgentListTrackerItemsParams struct {
 	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
@@ -8222,6 +8278,9 @@ type ValidateMooringJSONRequestBody = ValidateRequest
 
 // CreatePurchaseJSONRequestBody defines body for CreatePurchase for application/json ContentType.
 type CreatePurchaseJSONRequestBody = PurchaseRequest
+
+// AgentImportTrackerItemsJSONRequestBody defines body for AgentImportTrackerItems for application/json ContentType.
+type AgentImportTrackerItemsJSONRequestBody = TrackerExportFile
 
 // AgentAddTrackerCommentJSONRequestBody defines body for AgentAddTrackerComment for application/json ContentType.
 type AgentAddTrackerCommentJSONRequestBody = TrackerCommentInput
@@ -9065,6 +9124,12 @@ type ServerInterface interface {
 	// GetTenant Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
+	// AgentExportTrackerItems Agent API: the export file of the items that the filter shows, as /admin/tracker/export gives it (#333)
+	// (GET /tracker/export)
+	AgentExportTrackerItems(w http.ResponseWriter, r *http.Request, params AgentExportTrackerItemsParams)
+	// AgentImportTrackerItems Agent API: import an export file, as /admin/tracker/import does (#333). The history names the key.
+	// (POST /tracker/import)
+	AgentImportTrackerItems(w http.ResponseWriter, r *http.Request)
 	// AgentListTrackerItems Agent API (#305): the tracker items, top first (P1, P2, P3, no priority, then the lowest number)
 	// (GET /tracker/items)
 	AgentListTrackerItems(w http.ResponseWriter, r *http.Request, params AgentListTrackerItemsParams)
@@ -10741,6 +10806,18 @@ func (_ Unimplemented) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 // GetTenant Public identity/theme of the resolved tenant
 // (GET /tenant)
 func (_ Unimplemented) GetTenant(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AgentExportTrackerItems Agent API: the export file of the items that the filter shows, as /admin/tracker/export gives it (#333)
+// (GET /tracker/export)
+func (_ Unimplemented) AgentExportTrackerItems(w http.ResponseWriter, r *http.Request, params AgentExportTrackerItemsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AgentImportTrackerItems Agent API: import an export file, as /admin/tracker/import does (#333). The history names the key.
+// (POST /tracker/import)
+func (_ Unimplemented) AgentImportTrackerItems(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -17358,6 +17435,105 @@ func (siw *ServerInterfaceWrapper) GetTenant(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// AgentExportTrackerItems operation middleware
+func (siw *ServerInterfaceWrapper) AgentExportTrackerItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AgentExportTrackerItemsParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "priority" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "priority", r.URL.Query(), &params.Priority, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "priority"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "priority", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "area" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "area", r.URL.Query(), &params.Area, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "area"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "area", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AgentExportTrackerItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AgentImportTrackerItems operation middleware
+func (siw *ServerInterfaceWrapper) AgentImportTrackerItems(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AgentImportTrackerItems(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AgentListTrackerItems operation middleware
 func (siw *ServerInterfaceWrapper) AgentListTrackerItems(w http.ResponseWriter, r *http.Request) {
 
@@ -18366,6 +18542,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/tracker/items/{number}/status", wrapper.AgentSetTrackerStatus)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/tracker/export", wrapper.AgentExportTrackerItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/tracker/import", wrapper.AgentImportTrackerItems)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants", wrapper.ListTenants)
@@ -31544,6 +31726,106 @@ func (response GetTenant404Response) VisitGetTenantResponse(w http.ResponseWrite
 	return nil
 }
 
+type AgentExportTrackerItemsRequestObject struct {
+	Params AgentExportTrackerItemsParams
+}
+
+type AgentExportTrackerItemsResponseObject interface {
+	VisitAgentExportTrackerItemsResponse(w http.ResponseWriter) error
+}
+
+type AgentExportTrackerItems200JSONResponse TrackerExportFile
+
+func (response AgentExportTrackerItems200JSONResponse) VisitAgentExportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentExportTrackerItems400JSONResponse ErrorResponse
+
+func (response AgentExportTrackerItems400JSONResponse) VisitAgentExportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentExportTrackerItems401JSONResponse ErrorResponse
+
+func (response AgentExportTrackerItems401JSONResponse) VisitAgentExportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentImportTrackerItemsRequestObject struct {
+	Body *AgentImportTrackerItemsJSONRequestBody
+}
+
+type AgentImportTrackerItemsResponseObject interface {
+	VisitAgentImportTrackerItemsResponse(w http.ResponseWriter) error
+}
+
+type AgentImportTrackerItems200JSONResponse TrackerImportResult
+
+func (response AgentImportTrackerItems200JSONResponse) VisitAgentImportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentImportTrackerItems400JSONResponse ErrorResponse
+
+func (response AgentImportTrackerItems400JSONResponse) VisitAgentImportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentImportTrackerItems401JSONResponse ErrorResponse
+
+func (response AgentImportTrackerItems401JSONResponse) VisitAgentImportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AgentListTrackerItemsRequestObject struct {
 	Params AgentListTrackerItemsParams
 }
@@ -33379,6 +33661,12 @@ type StrictServerInterface interface {
 	// GetTenant Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
+	// AgentExportTrackerItems Agent API: the export file of the items that the filter shows, as /admin/tracker/export gives it (#333)
+	// (GET /tracker/export)
+	AgentExportTrackerItems(ctx context.Context, request AgentExportTrackerItemsRequestObject) (AgentExportTrackerItemsResponseObject, error)
+	// AgentImportTrackerItems Agent API: import an export file, as /admin/tracker/import does (#333). The history names the key.
+	// (POST /tracker/import)
+	AgentImportTrackerItems(ctx context.Context, request AgentImportTrackerItemsRequestObject) (AgentImportTrackerItemsResponseObject, error)
 	// AgentListTrackerItems Agent API (#305): the tracker items, top first (P1, P2, P3, no priority, then the lowest number)
 	// (GET /tracker/items)
 	AgentListTrackerItems(ctx context.Context, request AgentListTrackerItemsRequestObject) (AgentListTrackerItemsResponseObject, error)
@@ -41180,6 +41468,63 @@ func (sh *strictHandler) GetTenant(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTenantResponseObject); ok {
 		if err := validResponse.VisitGetTenantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AgentExportTrackerItems operation middleware
+func (sh *strictHandler) AgentExportTrackerItems(w http.ResponseWriter, r *http.Request, params AgentExportTrackerItemsParams) {
+	var request AgentExportTrackerItemsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AgentExportTrackerItems(ctx, request.(AgentExportTrackerItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AgentExportTrackerItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AgentExportTrackerItemsResponseObject); ok {
+		if err := validResponse.VisitAgentExportTrackerItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AgentImportTrackerItems operation middleware
+func (sh *strictHandler) AgentImportTrackerItems(w http.ResponseWriter, r *http.Request) {
+	var request AgentImportTrackerItemsRequestObject
+
+	var body AgentImportTrackerItemsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AgentImportTrackerItems(ctx, request.(AgentImportTrackerItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AgentImportTrackerItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AgentImportTrackerItemsResponseObject); ok {
+		if err := validResponse.VisitAgentImportTrackerItemsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
