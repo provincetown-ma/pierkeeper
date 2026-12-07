@@ -656,6 +656,11 @@ describe("GitHub mirror (#353)", () => {
     authorLogin: "arel", url: "https://github.com/arelplane/harbormaster/pull/411",
     linkedIssueNumbers: [353], createdAt: "2026-12-07T12:40:00Z", updatedAt: "2026-12-07T12:50:00Z",
   };
+  const prOther = {
+    number: 412, title: "Other branch PR", state: "open" as const, draft: true, headRef: "exp", baseRef: "develop",
+    authorLogin: "pete", url: "https://github.com/arelplane/harbormaster/pull/412",
+    linkedIssueNumbers: [], createdAt: "2026-12-07T12:45:00Z", updatedAt: "2026-12-07T12:55:00Z",
+  };
   const ghItem = item({
     id: "gh1", number: 50, kind: "feature", title: "Tracker mirror", status: "ready", priority: "P1",
     areas: ["platform"], source: "github", githubIssueNumber: 353, githubState: "open",
@@ -672,7 +677,7 @@ describe("GitHub mirror (#353)", () => {
         configured: true, webhookConfigured: true, repo: "arelplane/harbormaster",
         lastSyncedAt: "2026-12-07T13:00:00Z", issuesSynced: 2, prsSynced: 2,
       })),
-      http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json([prStaging, prMaster])),
+      http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json([prStaging, prMaster, prOther])),
       http.get(`${API}/admin/tracker/items`, ({ request }) => {
         const q = new URL(request.url).searchParams;
         queries.push(q.toString());
@@ -695,6 +700,7 @@ describe("GitHub mirror (#353)", () => {
     const prSection = await screen.findByRole("region", { name: "Open pull requests" });
     expect(within(prSection).getByText("Waiting for staging")).toBeInTheDocument();
     expect(within(prSection).getByText("Waiting for master")).toBeInTheDocument();
+    expect(within(prSection).getByText("Into develop")).toBeInTheDocument();
     expect(within(prSection).getByRole("link", { name: "#410 Mirror PR" })).toHaveAttribute("href", prStaging.url);
     expect(within(prSection).getByRole("link", { name: "#411 Release to master" })).toHaveAttribute("href", prMaster.url);
 
@@ -714,6 +720,8 @@ describe("GitHub mirror (#353)", () => {
 
     await user.selectOptions(screen.getByLabelText("Source"), "github");
     await waitFor(() => expect(queries.at(-1)).toBe("status=open&source=github"));
+    await user.selectOptions(screen.getByLabelText("Source"), "all");
+    await waitFor(() => expect(queries.at(-1)).toBe("status=open"));
 
     await user.click(screen.getByRole("button", { name: "Sync GitHub" }));
     await waitFor(() => expect(synced).toBe(true));

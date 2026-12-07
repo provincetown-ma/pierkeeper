@@ -3,6 +3,8 @@ package tracker
 import (
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/rsa"
@@ -219,5 +221,113 @@ func TestExtractLinkedIssues(t *testing.T) {
 	)
 	if wantRel := []int32{353, 354}; !slices.Equal(release, wantRel) {
 		t.Fatalf("release PR ExtractLinkedIssues = %v, want %v", release, wantRel)
+	}
+	if empty := ExtractLinkedIssues("arelplane/harbormaster", 402, "Cleanup", "Resolves https://github.com/other/repo/issues/9", "feat/x", "staging"); len(empty) != 0 {
+		t.Fatalf("expected empty linked issues, got %v", empty)
+	}
+}
+
+func TestGitHubAppClientErrorPaths(t *testing.T) {
+	_, pkcs1PEM, _ := generateTestKeys(t)
+
+	// Key validation and repo format failures.
+	if _, err := NewGitHubAppClient("1", "2", "not-pem", "arelplane/harbormaster"); err == nil {
+		t.Fatal("expected invalid PEM error")
+	}
+	if _, err := NewGitHubAppClient("1", "2", pkcs1PEM, "invalidrepo"); err == nil {
+		t.Fatal("expected invalid repo error")
+	}
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecDER, err := x509.MarshalPKCS8PrivateKey(ecKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ecPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: ecDER}))
+	if _, err := NewGitHubAppClient("1", "2", ecPEM, "arelplane/harbormaster"); err == nil {
+		t.Fatal("expected non-RSA key error")
+	}
+
+	// VerifyGitHubSignature missing prefix and bad hex.
+	if VerifyGitHubSignature("sec", []byte("x"), "deadbeef") {
+		t.Fatal("missing sha256= prefix accepted")
+	}
+	if VerifyGitHubSignature("sec", []byte("x"), "sha256=zzzz") {
+		t.Fatal("invalid hex accepted")
+	}
+
+	// Server error cases + ReplaceStatusLabel idempotency & 404 delete.
+	var mode string
+	var addCalled atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/app/installations/2/access_tokens":
+			if mode == "token-fail" {
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte("boom"))
+				return
+			}
+			if mode == "token-empty" {
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"token":"","expires_at":"2030-01-01T00:00:00Z"}`))
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"token":"ghs_ok","expires_at":"2030-01-01T00:00:00Z"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte("rate limited"))
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/pulls":
+			w.WriteHeader(http.StatusBadGateway)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/7/labels":
+			_ = json.NewEncoder(w).Encode([]map[string]string{
+				{"name": "status: ready"},
+				{"name": "status: backlog"},
+			})
+		case r.Method == http.MethodDelete && r.URL.Path == "/repos/arelplane/harbormaster/issues/7/labels/status: backlog":
+			w.WriteHeader(http.StatusNotFound) // 404 on label delete is ignored
+		case r.Method == http.MethodPost && r.URL.Path == "/repos/arelplane/harbormaster/issues/7/labels":
+			addCalled.Store(true)
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	ctx := context.Background()
+	c1, err := NewGitHubAppClient("1", "2", pkcs1PEM, "arelplane/harbormaster")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1.SetAPIBase(srv.URL)
+
+	mode = "token-fail"
+	if _, err := c1.ListIssues(ctx); err == nil {
+		t.Fatal("expected token 500 error")
+	}
+	mode = "token-empty"
+	if _, err := c1.ListIssues(ctx); err == nil {
+		t.Fatal("expected empty token error")
+	}
+
+	mode = "ok"
+	if _, err := c1.ListIssues(ctx); err == nil {
+		t.Fatal("expected ListIssues 403 error")
+	}
+	if _, err := c1.ListPullRequests(ctx); err == nil {
+		t.Fatal("expected ListPullRequests 502 error")
+	}
+	if err := c1.ReplaceStatusLabel(ctx, 7, "", "status: ready"); err != nil {
+		t.Fatalf("ReplaceStatusLabel idempotent + 404 delete: %v", err)
+	}
+	if addCalled.Load() {
+		t.Fatal("POST labels should not fire when newLabel already exists")
+	}
+	if _, _, err := c1.doJSON(ctx, http.MethodGet, "https://evil.example/steal", nil, nil); err == nil {
+		t.Fatal("expected unexpected URL refusal")
 	}
 }

@@ -17,18 +17,26 @@ import (
 )
 
 type fakeGitHubClient struct {
-	repo      string
-	issues    []tracker.GitHubIssue
-	prs       []tracker.GitHubPullRequest
-	labelErr  error
-	labelOps  []string
+	repo          string
+	issues        []tracker.GitHubIssue
+	prs           []tracker.GitHubPullRequest
+	listIssuesErr error
+	listPRsErr    error
+	labelErr      error
+	labelOps      []string
 }
 
 func (f *fakeGitHubClient) Repo() string { return f.repo }
 func (f *fakeGitHubClient) ListIssues(_ context.Context) ([]tracker.GitHubIssue, error) {
+	if f.listIssuesErr != nil {
+		return nil, f.listIssuesErr
+	}
 	return f.issues, nil
 }
 func (f *fakeGitHubClient) ListPullRequests(_ context.Context) ([]tracker.GitHubPullRequest, error) {
+	if f.listPRsErr != nil {
+		return nil, f.listPRsErr
+	}
 	return f.prs, nil
 }
 func (f *fakeGitHubClient) ReplaceStatusLabel(_ context.Context, issueNumber int32, oldLabel, newLabel string) error {
@@ -143,12 +151,46 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 	e.srv.SetGitHubWebhookSecret("gh-webhook-secret")
 
 	// Status reports configured before first sync, then sync loads issues & PRs.
+	var statusBefore struct {
+		Configured        bool    `json:"configured"`
+		WebhookConfigured bool    `json:"webhookConfigured"`
+		Repo              string  `json:"repo"`
+		LastSyncedAt      *string `json:"lastSyncedAt"`
+		IssuesSynced      int     `json:"issuesSynced"`
+		PRsSynced         int     `json:"prsSynced"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/github/status"), 200, &statusBefore)
+	if !statusBefore.Configured || !statusBefore.WebhookConfigured || statusBefore.Repo != "arelplane/harbormaster" || statusBefore.LastSyncedAt != nil {
+		t.Fatalf("statusBefore = %+v", statusBefore)
+	}
+
+	// Sync returns 502 when GitHub fails to list issues or PRs.
+	fakeGH.listIssuesErr = errors.New("github issues down")
+	if r := ops.post("/api/v1/admin/tracker/github/sync", obj()); r.StatusCode != 502 {
+		t.Fatalf("sync on listIssuesErr: %d, want 502", r.StatusCode)
+	}
+	fakeGH.listIssuesErr = nil
+	fakeGH.listPRsErr = errors.New("github prs down")
+	if r := ops.post("/api/v1/admin/tracker/github/sync", obj()); r.StatusCode != 502 {
+		t.Fatalf("sync on listPRsErr: %d, want 502", r.StatusCode)
+	}
+	fakeGH.listPRsErr = nil
+
 	var syncRes struct {
 		IssuesAdded, IssuesUpdated, PRsSynced int
 	}
 	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &syncRes)
 	if syncRes.IssuesAdded != 1 || syncRes.IssuesUpdated != 1 || syncRes.PRsSynced != 2 {
 		t.Fatalf("syncRes = %+v, want added=1 updated=1 prs=2", syncRes)
+	}
+	var statusAfter struct {
+		LastSyncedAt *string `json:"lastSyncedAt"`
+		IssuesSynced int     `json:"issuesSynced"`
+		PRsSynced    int     `json:"prsSynced"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/github/status"), 200, &statusAfter)
+	if statusAfter.LastSyncedAt == nil || statusAfter.IssuesSynced != 2 || statusAfter.PRsSynced != 2 {
+		t.Fatalf("statusAfter = %+v", statusAfter)
 	}
 
 	// Source filtering: open by default, github vs other.
@@ -260,6 +302,103 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 	decodeStatus(t, ops.get("/api/v1/admin/tracker/github/pull-requests?state=open"), 200, &stillOpenPRs)
 	if len(stillOpenPRs) != 1 || stillOpenPRs[0].Number != 411 {
 		t.Fatalf("open PRs after merge = %+v, want only #411", stillOpenPRs)
+	}
+
+	// PR listing with state=all and invalid state=bogus; source=all and invalid source=bogus.
+	var allPRs []struct{ Number int }
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/github/pull-requests?state=all"), 200, &allPRs)
+	if len(allPRs) != 2 {
+		t.Fatalf("all PRs = %+v, want 2", allPRs)
+	}
+	if r := ops.get("/api/v1/admin/tracker/github/pull-requests?state=bogus"); r.StatusCode != 400 {
+		t.Fatalf("invalid PR state: %d, want 400", r.StatusCode)
+	}
+	var allItems []summaryOut
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?status=all&source=all"), 200, &allItems)
+	if len(allItems) != 3 {
+		t.Fatalf("all items = %d, want 3", len(allItems))
+	}
+	if r := ops.get("/api/v1/admin/tracker/items?source=bogus"); r.StatusCode != 400 {
+		t.Fatalf("invalid source filter: %d, want 400", r.StatusCode)
+	}
+
+	// Column move error cases, local idea column move, and agent API integration.
+	if r := ops.put("/api/v1/admin/tracker/items/99999/column", obj("status", "ready")); r.StatusCode != 404 {
+		t.Fatalf("missing item column move: %d, want 404", r.StatusCode)
+	}
+	if r := ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", ghTrackerNum), obj("status", "will_not_do")); r.StatusCode != 400 {
+		t.Fatalf("non-board column move: %d, want 400", r.StatusCode)
+	}
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", localIdea.Number), obj("status", "ready")), 200, &checkAfterFail)
+	if checkAfterFail.Status != "ready" {
+		t.Fatalf("local idea column = %q, want ready", checkAfterFail.Status)
+	}
+
+	// Agent API: create a key, filter by source=github, and move GitHub item status through SetStatus.
+	var createdKey struct {
+		Token string `json:"token"`
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", "Codex")), 201, &createdKey)
+	agentReq := func(method, path string, body []byte) *http.Response {
+		var rdr *bytes.Reader
+		if body != nil {
+			rdr = bytes.NewReader(body)
+		} else {
+			rdr = bytes.NewReader(nil)
+		}
+		req, err := http.NewRequest(method, "http://"+e.addr+path, rdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+createdKey.Token)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	var agentGH []summaryOut
+	decodeStatus(t, agentReq(http.MethodGet, "/api/v1/tracker/items?source=github", nil), 200, &agentGH)
+	if len(agentGH) != 1 || agentGH[0].Number != ghTrackerNum {
+		t.Fatalf("agent source=github = %+v", agentGH)
+	}
+	decodeStatus(t, agentReq(http.MethodPut, fmt.Sprintf("/api/v1/tracker/items/%d/status", ghTrackerNum), []byte(`{"status":"done"}`)), 200, &checkAfterFail)
+	if checkAfterFail.Status != "done" {
+		t.Fatalf("agent SetStatus on github item = %q, want done", checkAfterFail.Status)
+	}
+
+	// 503 when GitHub client is unset on a GitHub item column move.
+	e.tracker.SetGitHub(nil)
+	if r := ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", ghTrackerNum), obj("status", "ready")); r.StatusCode != 503 {
+		t.Fatalf("unconfigured github column move: %d, want 503", r.StatusCode)
+	}
+
+	// Remaining webhook branches: ping, unknown event, malformed JSON, other repo ignored, deleted issue.
+	pingBody := []byte(`{"zen":"keep it short"}`)
+	if code := postHook("ping", pingBody, signGitHubPayload("gh-webhook-secret", pingBody)); code != 200 {
+		t.Fatalf("ping webhook: %d, want 200", code)
+	}
+	if code := postHook("push", pingBody, signGitHubPayload("gh-webhook-secret", pingBody)); code != 200 {
+		t.Fatalf("unknown event webhook: %d, want 200", code)
+	}
+	badJSON := []byte(`{not-json`)
+	if code := postHook("issues", badJSON, signGitHubPayload("gh-webhook-secret", badJSON)); code != 200 {
+		t.Fatalf("malformed signed issues webhook: %d, want 200", code)
+	}
+	otherRepo := []byte(`{"action":"opened","repository":{"full_name":"other/repo"},"issue":{"number":999,"title":"Ignored","state":"open"}}`)
+	if code := postHook("issues", otherRepo, signGitHubPayload("gh-webhook-secret", otherRepo)); code != 200 {
+		t.Fatalf("other repo webhook: %d, want 200", code)
+	}
+	delHook := []byte(`{"action":"deleted","repository":{"full_name":"arelplane/harbormaster"},"issue":{"number":353,"title":"Tracker mirror","state":"open"}}`)
+	if code := postHook("issues", delHook, signGitHubPayload("gh-webhook-secret", delHook)); code != 200 {
+		t.Fatalf("deleted issues webhook: %d, want 200", code)
+	}
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", ghTrackerNum)), 200, &checkAfterFail)
+	if checkAfterFail.GithubState == nil || *checkAfterFail.GithubState != "closed" {
+		t.Fatalf("after deleted webhook githubState = %v, want closed", checkAfterFail.GithubState)
 	}
 }
 
