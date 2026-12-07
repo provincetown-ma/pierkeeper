@@ -110,8 +110,22 @@ func (q *Queries) GetTrackerAttachment(ctx context.Context, arg GetTrackerAttach
 	return i, err
 }
 
+const getTrackerInstanceID = `-- name: GetTrackerInstanceID :one
+
+SELECT id FROM tracker_instance
+`
+
+// ---------- export and import between instances (#333) ----------
+func (q *Queries) GetTrackerInstanceID(ctx context.Context) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getTrackerInstanceID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getTrackerItemByNumber = `-- name: GetTrackerItemByNumber :one
-SELECT i.id, i.number, i.kind, i.title, i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened, i.steps_to_recreate, i.status, i.duplicate_of_id, i.priority, i.areas, i.verified, i.partly_built, i.tenant_id, i.page_url, i.reporter_identity_id, i.reporter_name, i.source, i.github_issue_number, i.created_at, i.updated_at, i.closed_at, t.slug AS municipality_slug, t.name AS municipality_name, d.number AS duplicate_of_number
+SELECT i.id, i.number, i.kind, i.title, i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened, i.steps_to_recreate, i.status, i.duplicate_of_id, i.priority, i.areas, i.verified, i.partly_built, i.tenant_id, i.page_url, i.reporter_identity_id, i.reporter_name, i.source, i.github_issue_number, i.created_at, i.updated_at, i.closed_at, i.origin_key, t.slug AS municipality_slug, t.name AS municipality_name, d.number AS duplicate_of_number,
+  d.origin_key AS duplicate_of_origin_key
 FROM tracker_items i
 LEFT JOIN tenants t ON t.id = i.tenant_id
 LEFT JOIN tracker_items d ON d.id = i.duplicate_of_id
@@ -143,9 +157,11 @@ type GetTrackerItemByNumberRow struct {
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	ClosedAt               pgtype.Timestamptz `json:"closed_at"`
+	OriginKey              *string            `json:"origin_key"`
 	MunicipalitySlug       *string            `json:"municipality_slug"`
 	MunicipalityName       *string            `json:"municipality_name"`
 	DuplicateOfNumber      *int32             `json:"duplicate_of_number"`
+	DuplicateOfOriginKey   *string            `json:"duplicate_of_origin_key"`
 }
 
 func (q *Queries) GetTrackerItemByNumber(ctx context.Context, number int32) (GetTrackerItemByNumberRow, error) {
@@ -176,9 +192,11 @@ func (q *Queries) GetTrackerItemByNumber(ctx context.Context, number int32) (Get
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.OriginKey,
 		&i.MunicipalitySlug,
 		&i.MunicipalityName,
 		&i.DuplicateOfNumber,
+		&i.DuplicateOfOriginKey,
 	)
 	return i, err
 }
@@ -205,6 +223,17 @@ func (q *Queries) GetTrackerItemNumberByID(ctx context.Context, id uuid.UUID) (i
 	return number, err
 }
 
+const getTrackerTenantIDBySlug = `-- name: GetTrackerTenantIDBySlug :one
+SELECT id FROM tenants WHERE slug = $1
+`
+
+func (q *Queries) GetTrackerTenantIDBySlug(ctx context.Context, slug string) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, getTrackerTenantIDBySlug, slug)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getTrackerTenantName = `-- name: GetTrackerTenantName :one
 SELECT name FROM tenants WHERE id = $1
 `
@@ -214,6 +243,124 @@ func (q *Queries) GetTrackerTenantName(ctx context.Context, id uuid.UUID) (strin
 	var name string
 	err := row.Scan(&name)
 	return name, err
+}
+
+const insertImportedTrackerComment = `-- name: InsertImportedTrackerComment :one
+INSERT INTO tracker_comments (item_id, author_name, body, created_at, edited_at, origin_key)
+VALUES ($1, $2, $3, $5::timestamptz, $6, $4)
+ON CONFLICT (origin_key) DO NOTHING
+RETURNING id
+`
+
+type InsertImportedTrackerCommentParams struct {
+	ItemID     uuid.UUID          `json:"item_id"`
+	AuthorName string             `json:"author_name"`
+	Body       string             `json:"body"`
+	OriginKey  *string            `json:"origin_key"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	EditedAt   pgtype.Timestamptz `json:"edited_at"`
+}
+
+// A comment from a file. A comment that the item already has (the same key) is skipped.
+func (q *Queries) InsertImportedTrackerComment(ctx context.Context, arg InsertImportedTrackerCommentParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertImportedTrackerComment,
+		arg.ItemID,
+		arg.AuthorName,
+		arg.Body,
+		arg.OriginKey,
+		arg.CreatedAt,
+		arg.EditedAt,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const insertImportedTrackerItem = `-- name: InsertImportedTrackerItem :one
+INSERT INTO tracker_items (kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened,
+  steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url,
+  reporter_name, source, github_issue_number, origin_key, created_at, updated_at, closed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $14, $15, $9, $10, $11,
+  $16, $12, $13, 'import', $17, $18,
+  $19::timestamptz, now(),
+  CASE WHEN $8 IN ('done', 'will_not_do', 'duplicate') THEN now() END)
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key
+`
+
+type InsertImportedTrackerItemParams struct {
+	Kind                   string             `json:"kind"`
+	Title                  string             `json:"title"`
+	WhatItDoes             string             `json:"what_it_does"`
+	HowItDoesIt            string             `json:"how_it_does_it"`
+	WhatHappened           string             `json:"what_happened"`
+	WhatShouldHaveHappened string             `json:"what_should_have_happened"`
+	StepsToRecreate        string             `json:"steps_to_recreate"`
+	Status                 string             `json:"status"`
+	Areas                  []string           `json:"areas"`
+	Verified               bool               `json:"verified"`
+	PartlyBuilt            bool               `json:"partly_built"`
+	PageUrl                string             `json:"page_url"`
+	ReporterName           string             `json:"reporter_name"`
+	DuplicateOfID          pgtype.UUID        `json:"duplicate_of_id"`
+	Priority               *string            `json:"priority"`
+	TenantID               pgtype.UUID        `json:"tenant_id"`
+	GithubIssueNumber      *int32             `json:"github_issue_number"`
+	OriginKey              *string            `json:"origin_key"`
+	CreatedAt              pgtype.Timestamptz `json:"created_at"`
+}
+
+// An item from a file: it keeps its status, its labels, its reporter and the time it was filed.
+func (q *Queries) InsertImportedTrackerItem(ctx context.Context, arg InsertImportedTrackerItemParams) (TrackerItem, error) {
+	row := q.db.QueryRow(ctx, insertImportedTrackerItem,
+		arg.Kind,
+		arg.Title,
+		arg.WhatItDoes,
+		arg.HowItDoesIt,
+		arg.WhatHappened,
+		arg.WhatShouldHaveHappened,
+		arg.StepsToRecreate,
+		arg.Status,
+		arg.Areas,
+		arg.Verified,
+		arg.PartlyBuilt,
+		arg.PageUrl,
+		arg.ReporterName,
+		arg.DuplicateOfID,
+		arg.Priority,
+		arg.TenantID,
+		arg.GithubIssueNumber,
+		arg.OriginKey,
+		arg.CreatedAt,
+	)
+	var i TrackerItem
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.Kind,
+		&i.Title,
+		&i.WhatItDoes,
+		&i.HowItDoesIt,
+		&i.WhatHappened,
+		&i.WhatShouldHaveHappened,
+		&i.StepsToRecreate,
+		&i.Status,
+		&i.DuplicateOfID,
+		&i.Priority,
+		&i.Areas,
+		&i.Verified,
+		&i.PartlyBuilt,
+		&i.TenantID,
+		&i.PageUrl,
+		&i.ReporterIdentityID,
+		&i.ReporterName,
+		&i.Source,
+		&i.GithubIssueNumber,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.OriginKey,
+	)
+	return i, err
 }
 
 const insertTrackerAPIKey = `-- name: InsertTrackerAPIKey :one
@@ -305,7 +452,7 @@ const insertTrackerComment = `-- name: InsertTrackerComment :one
 
 INSERT INTO tracker_comments (item_id, author_identity_id, author_name, body)
 VALUES ($1, $4, $2, $3)
-RETURNING id, item_id, author_identity_id, author_name, body, created_at, edited_at
+RETURNING id, item_id, author_identity_id, author_name, body, created_at, edited_at, origin_key
 `
 
 type InsertTrackerCommentParams struct {
@@ -332,6 +479,7 @@ func (q *Queries) InsertTrackerComment(ctx context.Context, arg InsertTrackerCom
 		&i.Body,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.OriginKey,
 	)
 	return i, err
 }
@@ -341,7 +489,7 @@ INSERT INTO tracker_items (kind, title, what_it_does, how_it_does_it, what_happe
   steps_to_recreate, priority, areas, tenant_id, page_url, reporter_identity_id, reporter_name)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $11, $8, $12, $9,
   $13, $10)
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key
 `
 
 type InsertTrackerItemParams struct {
@@ -402,6 +550,7 @@ func (q *Queries) InsertTrackerItem(ctx context.Context, arg InsertTrackerItemPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.OriginKey,
 	)
 	return i, err
 }
@@ -426,6 +575,33 @@ func (q *Queries) InsertTrackerItemEvent(ctx context.Context, arg InsertTrackerI
 		arg.Kind,
 		arg.Changes,
 		arg.ActorIdentityID,
+	)
+	return err
+}
+
+const insertTrackerItemEventAt = `-- name: InsertTrackerItemEventAt :exec
+INSERT INTO tracker_item_events (item_id, actor_identity_id, actor_name, kind, changes, created_at)
+VALUES ($1, $5, $2, $3, $4, $6::timestamptz)
+`
+
+type InsertTrackerItemEventAtParams struct {
+	ItemID          uuid.UUID          `json:"item_id"`
+	ActorName       string             `json:"actor_name"`
+	Kind            string             `json:"kind"`
+	Changes         []byte             `json:"changes"`
+	ActorIdentityID pgtype.UUID        `json:"actor_identity_id"`
+	At              pgtype.Timestamptz `json:"at"`
+}
+
+// An event at a given time: the "imported" event of an item sits at the time that it was filed.
+func (q *Queries) InsertTrackerItemEventAt(ctx context.Context, arg InsertTrackerItemEventAtParams) error {
+	_, err := q.db.Exec(ctx, insertTrackerItemEventAt,
+		arg.ItemID,
+		arg.ActorName,
+		arg.Kind,
+		arg.Changes,
+		arg.ActorIdentityID,
+		arg.At,
 	)
 	return err
 }
@@ -530,7 +706,7 @@ func (q *Queries) ListTrackerAttachments(ctx context.Context, itemID uuid.UUID) 
 }
 
 const listTrackerComments = `-- name: ListTrackerComments :many
-SELECT id, item_id, author_identity_id, author_name, body, created_at, edited_at FROM tracker_comments WHERE item_id = $1 ORDER BY created_at, id
+SELECT id, item_id, author_identity_id, author_name, body, created_at, edited_at, origin_key FROM tracker_comments WHERE item_id = $1 ORDER BY created_at, id
 `
 
 func (q *Queries) ListTrackerComments(ctx context.Context, itemID uuid.UUID) ([]TrackerComment, error) {
@@ -550,6 +726,7 @@ func (q *Queries) ListTrackerComments(ctx context.Context, itemID uuid.UUID) ([]
 			&i.Body,
 			&i.CreatedAt,
 			&i.EditedAt,
+			&i.OriginKey,
 		); err != nil {
 			return nil, err
 		}
@@ -660,7 +837,7 @@ func (q *Queries) ListTrackerItemLinks(ctx context.Context, itemID uuid.UUID) ([
 const listTrackerItems = `-- name: ListTrackerItems :many
 
 SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.verified, i.partly_built,
-  i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at
+  i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at, i.github_issue_number
 FROM tracker_items i
 WHERE ($1::text IS NULL OR i.kind = $1::text)
   AND ($2::text IS NULL OR i.status = $2::text)
@@ -686,20 +863,21 @@ type ListTrackerItemsParams struct {
 }
 
 type ListTrackerItemsRow struct {
-	ID           uuid.UUID          `json:"id"`
-	Number       int32              `json:"number"`
-	Kind         string             `json:"kind"`
-	Title        string             `json:"title"`
-	Status       string             `json:"status"`
-	Priority     *string            `json:"priority"`
-	Areas        []string           `json:"areas"`
-	Verified     bool               `json:"verified"`
-	PartlyBuilt  bool               `json:"partly_built"`
-	ReporterName string             `json:"reporter_name"`
-	Source       string             `json:"source"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	ClosedAt     pgtype.Timestamptz `json:"closed_at"`
+	ID                uuid.UUID          `json:"id"`
+	Number            int32              `json:"number"`
+	Kind              string             `json:"kind"`
+	Title             string             `json:"title"`
+	Status            string             `json:"status"`
+	Priority          *string            `json:"priority"`
+	Areas             []string           `json:"areas"`
+	Verified          bool               `json:"verified"`
+	PartlyBuilt       bool               `json:"partly_built"`
+	ReporterName      string             `json:"reporter_name"`
+	Source            string             `json:"source"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
+	GithubIssueNumber *int32             `json:"github_issue_number"`
 }
 
 // The tracker of the platform console (#301). Platform tables with no RLS: the service uses
@@ -737,6 +915,7 @@ func (q *Queries) ListTrackerItems(ctx context.Context, arg ListTrackerItemsPara
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ClosedAt,
+			&i.GithubIssueNumber,
 		); err != nil {
 			return nil, err
 		}
@@ -749,7 +928,7 @@ func (q *Queries) ListTrackerItems(ctx context.Context, arg ListTrackerItemsPara
 }
 
 const lockTrackerComment = `-- name: LockTrackerComment :one
-SELECT id, item_id, author_identity_id, author_name, body, created_at, edited_at FROM tracker_comments WHERE id = $1 AND item_id = $2 FOR UPDATE
+SELECT id, item_id, author_identity_id, author_name, body, created_at, edited_at, origin_key FROM tracker_comments WHERE id = $1 AND item_id = $2 FOR UPDATE
 `
 
 type LockTrackerCommentParams struct {
@@ -768,12 +947,50 @@ func (q *Queries) LockTrackerComment(ctx context.Context, arg LockTrackerComment
 		&i.Body,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.OriginKey,
+	)
+	return i, err
+}
+
+const lockTrackerItemByGithubIssue = `-- name: LockTrackerItemByGithubIssue :one
+SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key FROM tracker_items WHERE github_issue_number = $1 FOR UPDATE
+`
+
+func (q *Queries) LockTrackerItemByGithubIssue(ctx context.Context, githubIssueNumber *int32) (TrackerItem, error) {
+	row := q.db.QueryRow(ctx, lockTrackerItemByGithubIssue, githubIssueNumber)
+	var i TrackerItem
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.Kind,
+		&i.Title,
+		&i.WhatItDoes,
+		&i.HowItDoesIt,
+		&i.WhatHappened,
+		&i.WhatShouldHaveHappened,
+		&i.StepsToRecreate,
+		&i.Status,
+		&i.DuplicateOfID,
+		&i.Priority,
+		&i.Areas,
+		&i.Verified,
+		&i.PartlyBuilt,
+		&i.TenantID,
+		&i.PageUrl,
+		&i.ReporterIdentityID,
+		&i.ReporterName,
+		&i.Source,
+		&i.GithubIssueNumber,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.OriginKey,
 	)
 	return i, err
 }
 
 const lockTrackerItemByNumber = `-- name: LockTrackerItemByNumber :one
-SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at FROM tracker_items WHERE number = $1 FOR UPDATE
+SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key FROM tracker_items WHERE number = $1 FOR UPDATE
 `
 
 func (q *Queries) LockTrackerItemByNumber(ctx context.Context, number int32) (TrackerItem, error) {
@@ -804,6 +1021,44 @@ func (q *Queries) LockTrackerItemByNumber(ctx context.Context, number int32) (Tr
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.OriginKey,
+	)
+	return i, err
+}
+
+const lockTrackerItemByOriginKey = `-- name: LockTrackerItemByOriginKey :one
+SELECT id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key FROM tracker_items WHERE origin_key = $1 FOR UPDATE
+`
+
+func (q *Queries) LockTrackerItemByOriginKey(ctx context.Context, originKey *string) (TrackerItem, error) {
+	row := q.db.QueryRow(ctx, lockTrackerItemByOriginKey, originKey)
+	var i TrackerItem
+	err := row.Scan(
+		&i.ID,
+		&i.Number,
+		&i.Kind,
+		&i.Title,
+		&i.WhatItDoes,
+		&i.HowItDoesIt,
+		&i.WhatHappened,
+		&i.WhatShouldHaveHappened,
+		&i.StepsToRecreate,
+		&i.Status,
+		&i.DuplicateOfID,
+		&i.Priority,
+		&i.Areas,
+		&i.Verified,
+		&i.PartlyBuilt,
+		&i.TenantID,
+		&i.PageUrl,
+		&i.ReporterIdentityID,
+		&i.ReporterName,
+		&i.Source,
+		&i.GithubIssueNumber,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ClosedAt,
+		&i.OriginKey,
 	)
 	return i, err
 }
@@ -838,6 +1093,24 @@ func (q *Queries) RevokeTrackerAPIKey(ctx context.Context, arg RevokeTrackerAPIK
 	return i, err
 }
 
+const setTrackerItemOrigin = `-- name: SetTrackerItemOrigin :exec
+UPDATE tracker_items SET origin_key = COALESCE(origin_key, $2),
+  github_issue_number = COALESCE(github_issue_number, $3)
+WHERE id = $1
+`
+
+type SetTrackerItemOriginParams struct {
+	ID                uuid.UUID `json:"id"`
+	OriginKey         *string   `json:"origin_key"`
+	GithubIssueNumber *int32    `json:"github_issue_number"`
+}
+
+// An updated item learns its origin key, and its GitHub issue when it has none.
+func (q *Queries) SetTrackerItemOrigin(ctx context.Context, arg SetTrackerItemOriginParams) error {
+	_, err := q.db.Exec(ctx, setTrackerItemOrigin, arg.ID, arg.OriginKey, arg.GithubIssueNumber)
+	return err
+}
+
 const touchTrackerItem = `-- name: TouchTrackerItem :exec
 UPDATE tracker_items SET updated_at = now() WHERE id = $1
 `
@@ -845,6 +1118,17 @@ UPDATE tracker_items SET updated_at = now() WHERE id = $1
 func (q *Queries) TouchTrackerItem(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, touchTrackerItem, id)
 	return err
+}
+
+const trackerCommentExists = `-- name: TrackerCommentExists :one
+SELECT EXISTS (SELECT 1 FROM tracker_comments WHERE id = $1)
+`
+
+func (q *Queries) TrackerCommentExists(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, trackerCommentExists, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const trackerCommentOnItem = `-- name: TrackerCommentOnItem :one
@@ -905,7 +1189,7 @@ func (q *Queries) TrackerTenantExists(ctx context.Context, id uuid.UUID) (bool, 
 }
 
 const updateTrackerComment = `-- name: UpdateTrackerComment :one
-UPDATE tracker_comments SET body = $2, edited_at = now() WHERE id = $1 RETURNING id, item_id, author_identity_id, author_name, body, created_at, edited_at
+UPDATE tracker_comments SET body = $2, edited_at = now() WHERE id = $1 RETURNING id, item_id, author_identity_id, author_name, body, created_at, edited_at, origin_key
 `
 
 type UpdateTrackerCommentParams struct {
@@ -924,6 +1208,7 @@ func (q *Queries) UpdateTrackerComment(ctx context.Context, arg UpdateTrackerCom
 		&i.Body,
 		&i.CreatedAt,
 		&i.EditedAt,
+		&i.OriginKey,
 	)
 	return i, err
 }
@@ -935,7 +1220,7 @@ UPDATE tracker_items SET kind = $2, title = $3, what_it_does = $4, how_it_does_i
   tenant_id = $16, page_url = $13, updated_at = now(),
   closed_at = CASE WHEN $9 IN ('done', 'will_not_do', 'duplicate') THEN COALESCE(closed_at, now()) ELSE NULL END
 WHERE id = $1
-RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at
+RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key
 `
 
 type UpdateTrackerItemParams struct {
@@ -1003,6 +1288,7 @@ func (q *Queries) UpdateTrackerItem(ctx context.Context, arg UpdateTrackerItemPa
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.ClosedAt,
+		&i.OriginKey,
 	)
 	return i, err
 }
