@@ -8,6 +8,7 @@
 
 - ~~Auth + roles (self-hosted sessions).~~ **Done** — see "Auth (built)" above.
 - Tenant theming end-to-end (ownership-visibility policy is **done** — see Geospatial).
+- The Tideline look (#338 to #349): the plan is `docs/superpowers/plans/2026-12-07-tideline-rollout.md`.
 - ~~Geospatial domain (PostGIS): harbor boundary, restricted areas, moorings, approved
   waters, authoritative validation.~~ **Done** — see "Geospatial / maps" above.
 - ~~Moorings UX (map view, ownership display, admin editor, apply flow).~~ **Done** —
