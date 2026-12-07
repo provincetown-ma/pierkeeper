@@ -116,6 +116,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Post("/webhooks/stripe", server.handleStripeWebhook)
 		r.Post("/webhooks/stripe-v2", server.handleStripeV2Webhook)
 
+		// GitHub App webhook for the tracker mirror (#353). Signature-verified with
+		// GITHUB_WEBHOOK_SECRET; CSRF-exempt and host-exempt via /webhooks/.
+		r.Post("/webhooks/github", server.handleGitHubWebhook)
+
 		// Browser error reports: public, tenant optional, no CSRF token (an error can occur
 		// before the token loads; auth.CSRF exempts the path). Rate-limited per client
 		// address and body-capped; it only logs and counts.
@@ -308,8 +312,13 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/tracker/items", si.CreateTrackerItem)
 			r.Get("/admin/tracker/items/{number}", si.GetTrackerItem)
 			r.Put("/admin/tracker/items/{number}", si.UpdateTrackerItem)
+			r.Put("/admin/tracker/items/{number}/column", si.MoveTrackerItemColumn)
 			r.Post("/admin/tracker/items/{number}/links", si.AddTrackerItemLink)
 			r.Delete("/admin/tracker/items/{number}/links/{linkId}", si.RemoveTrackerItemLink)
+			// GitHub mirror (#353).
+			r.Get("/admin/tracker/github/status", si.GetTrackerGithubStatus)
+			r.Post("/admin/tracker/github/sync", si.SyncTrackerGithub)
+			r.Get("/admin/tracker/github/pull-requests", si.ListTrackerGithubPullRequests)
 			// The files of an item and of its comments (#304).
 			r.Post("/admin/tracker/items/{number}/attachments", server.handleAddTrackerAttachment) // multipart
 			r.Delete("/admin/tracker/items/{number}/attachments/{attachmentId}", si.RemoveTrackerAttachment)

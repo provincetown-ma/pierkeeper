@@ -22,9 +22,10 @@ const PTOWN = "33333333-3333-3333-3333-333333333333";
 
 const item = (over: Partial<TrackerItem> = {}): TrackerItem => ({
   id: "i1", number: 12, kind: "bug", title: "The map is blank", status: "backlog", areas: ["maps"], verified: false,
-  partlyBuilt: false, reporterName: "ops@x.test", source: "console", createdAt: "2026-12-05T10:00:00Z",
-  updatedAt: "2026-12-05T11:00:00Z", whatItDoes: "", howItDoesIt: "", whatHappened: "The map shows nothing.",
-  whatShouldHaveHappened: "The moorings show.", stepsToRecreate: "Open the map.", pageUrl: "", links: [], attachments: [], ...over,
+  partlyBuilt: false, reporterName: "ops@x.test", source: "console", assignees: [], pullRequests: [],
+  createdAt: "2026-12-05T10:00:00Z", updatedAt: "2026-12-05T11:00:00Z", whatItDoes: "", howItDoesIt: "",
+  whatHappened: "The map shows nothing.", whatShouldHaveHappened: "The moorings show.",
+  stepsToRecreate: "Open the map.", pageUrl: "", links: [], attachments: [], ...over,
 });
 
 beforeEach(() => {
@@ -33,6 +34,10 @@ beforeEach(() => {
     http.get(`${API}/admin/tenants`, () => HttpResponse.json([{ id: PTOWN, slug: "ptown", name: "Provincetown", primaryColor: "#000" }])),
     http.get(`${API}/admin/tracker/items/:number/timeline`, () => HttpResponse.json([])),
     http.get(`${API}/admin/tracker/email-settings`, () => HttpResponse.json({ emailsEnabled: true })),
+    http.get(`${API}/admin/tracker/github/status`, () => HttpResponse.json({
+      configured: false, webhookConfigured: false, repo: "arelplane/harbormaster", issuesSynced: 0, prsSynced: 0,
+    })),
+    http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json([])),
   );
 });
 
@@ -637,5 +642,117 @@ describe("export and import (#333)", () => {
     renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
     const timeline = await screen.findByRole("list", { name: "Timeline" });
     expect(await within(timeline).findByText(/imported this item from/)).toHaveTextContent("staging.pierkeeper.com item 4");
+  });
+});
+
+describe("GitHub mirror (#353)", () => {
+  const prStaging = {
+    number: 410, title: "Mirror PR", state: "open" as const, draft: false, headRef: "feat/353", baseRef: "staging",
+    authorLogin: "petergene", url: "https://github.com/arelplane/harbormaster/pull/410",
+    linkedIssueNumbers: [353], createdAt: "2026-12-07T12:00:00Z", updatedAt: "2026-12-07T12:30:00Z",
+  };
+  const prMaster = {
+    number: 411, title: "Release to master", state: "open" as const, draft: false, headRef: "staging", baseRef: "master",
+    authorLogin: "arel", url: "https://github.com/arelplane/harbormaster/pull/411",
+    linkedIssueNumbers: [353], createdAt: "2026-12-07T12:40:00Z", updatedAt: "2026-12-07T12:50:00Z",
+  };
+  const prOther = {
+    number: 412, title: "Other branch PR", state: "open" as const, draft: true, headRef: "exp", baseRef: "develop",
+    authorLogin: "pete", url: "https://github.com/arelplane/harbormaster/pull/412",
+    linkedIssueNumbers: [], createdAt: "2026-12-07T12:45:00Z", updatedAt: "2026-12-07T12:55:00Z",
+  };
+  const ghItem = item({
+    id: "gh1", number: 50, kind: "feature", title: "Tracker mirror", status: "ready", priority: "P1",
+    areas: ["platform"], source: "github", githubIssueNumber: 353, githubState: "open",
+    githubUrl: "https://github.com/arelplane/harbormaster/issues/353",
+    assignees: ["petergene"], pullRequests: [prStaging, prMaster], reporterName: "petergene",
+  });
+
+  it("shows GitHub items, open pull requests by branch, source filter, sync, board view and column move", async () => {
+    const queries: string[] = [];
+    let synced = false;
+    let movedTo: string | null = null;
+    server.use(
+      http.get(`${API}/admin/tracker/github/status`, () => HttpResponse.json({
+        configured: true, webhookConfigured: true, repo: "arelplane/harbormaster",
+        lastSyncedAt: "2026-12-07T13:00:00Z", issuesSynced: 2, prsSynced: 2,
+      })),
+      http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json([prStaging, prMaster, prOther])),
+      http.get(`${API}/admin/tracker/items`, ({ request }) => {
+        const q = new URL(request.url).searchParams;
+        queries.push(q.toString());
+        if (q.get("source") === "other") return HttpResponse.json([item()]);
+        return HttpResponse.json([ghItem]);
+      }),
+      http.post(`${API}/admin/tracker/github/sync`, () => {
+        synced = true;
+        return HttpResponse.json({ issuesAdded: 1, issuesUpdated: 1, prsSynced: 2, syncedAt: "2026-12-07T13:05:00Z" });
+      }),
+      http.put(`${API}/admin/tracker/items/50/column`, async ({ request }) => {
+        const body = (await request.json()) as { status: string };
+        movedTo = body.status;
+        return HttpResponse.json({ ...ghItem, status: body.status });
+      }),
+    );
+
+    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+
+    const prSection = await screen.findByRole("region", { name: "Open pull requests" });
+    expect(within(prSection).getByText("Waiting for staging")).toBeInTheDocument();
+    expect(within(prSection).getByText("Waiting for master")).toBeInTheDocument();
+    expect(within(prSection).getByText("Into develop")).toBeInTheDocument();
+    expect(within(prSection).getByRole("link", { name: "#410 Mirror PR" })).toHaveAttribute("href", prStaging.url);
+    expect(within(prSection).getByRole("link", { name: "#411 Release to master" })).toHaveAttribute("href", prMaster.url);
+
+    const list = await screen.findByRole("list", { name: "Tracker items" });
+    expect(within(list).getByText("Tracker mirror")).toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: "GitHub #353" })).toHaveAttribute("href", ghItem.githubUrl);
+    expect(within(list).getByText("Open on GitHub")).toBeInTheDocument();
+    expect(within(list).getByText("Assigned to petergene")).toBeInTheDocument();
+    expect(within(list).getByRole("link", { name: /PR #411.*staging → master/ })).toHaveAttribute("href", prMaster.url);
+
+    await user.selectOptions(screen.getByLabelText("Column for #50"), "in_progress");
+    await waitFor(() => expect(movedTo).toBe("in_progress"));
+
+    await user.selectOptions(screen.getByLabelText("Source"), "other");
+    await waitFor(() => expect(queries.at(-1)).toBe("status=open&source=other"));
+    expect(await within(list).findByText("The map is blank")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Source"), "github");
+    await waitFor(() => expect(queries.at(-1)).toBe("status=open&source=github"));
+    await user.selectOptions(screen.getByLabelText("Source"), "all");
+    await waitFor(() => expect(queries.at(-1)).toBe("status=open"));
+
+    await user.click(screen.getByRole("button", { name: "Sync GitHub" }));
+    await waitFor(() => expect(synced).toBe(true));
+
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    const board = await screen.findByLabelText("Tracker board");
+    expect(within(board).getByRole("region", { name: "Ready" })).toBeInTheDocument();
+    expect(within(board).getByRole("region", { name: "In progress" })).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("shows GitHub mirror item detail and moves its board column", async () => {
+    let movedTo: string | null = null;
+    server.use(
+      http.get(`${API}/admin/tracker/items/50`, () => HttpResponse.json(ghItem)),
+      http.put(`${API}/admin/tracker/items/50/column`, async ({ request }) => {
+        const body = (await request.json()) as { status: string };
+        movedTo = body.status;
+        return HttpResponse.json({ ...ghItem, status: body.status });
+      }),
+    );
+
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/50", path: "/admin/tracker/:number", apex: true });
+    expect(await screen.findByRole("link", { name: /Open issue #353 on GitHub/ })).toHaveAttribute("href", ghItem.githubUrl);
+    expect(screen.queryByRole("form", { name: "Edit the item" })).toBeNull();
+    expect(screen.getByRole("region", { name: "Pull requests" })).toHaveTextContent("#410 Mirror PR");
+
+    const form = screen.getByRole("form", { name: "Move board column" });
+    await user.selectOptions(within(form).getByLabelText("Board column"), "in_review");
+    await user.click(within(form).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(movedTo).toBe("in_review"));
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 });

@@ -1,0 +1,478 @@
+package tracker
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+)
+
+// BoardColumns are the six columns of the tracker board (mapped to GitHub status: labels).
+var BoardColumns = []string{"backlog", "refinement", "ready", "in_progress", "in_review", "done"}
+
+var statusToLabel = map[string]string{
+	"backlog":     "status: backlog",
+	"refinement":  "status: refinement",
+	"ready":       "status: ready",
+	"in_progress": "status: in progress",
+	"in_review":   "status: in review",
+	"done":        "status: done",
+}
+
+// StatusToGitHubLabel returns the GitHub "status: ..." label for a board column.
+func StatusToGitHubLabel(status string) string { return statusToLabel[status] }
+
+// GitHubSyncResult summarizes a full GitHub mirror sync.
+type GitHubSyncResult struct {
+	IssuesAdded   int32
+	IssuesUpdated int32
+	PRsSynced     int32
+	SyncedAt      time.Time
+}
+
+// GitHubStatus reports whether the GitHub App and webhook are configured and the last sync.
+type GitHubStatus struct {
+	Configured        bool
+	WebhookConfigured bool
+	Repo              string
+	LastSyncedAt      *time.Time
+	IssuesSynced      int32
+	PRsSynced         int32
+}
+
+// SetGitHub attaches the GitHub App client used for sync and column label updates.
+func (s *Service) SetGitHub(c GitHubClient) {
+	s.gh = c
+	if c != nil {
+		s.githubRepo = c.Repo()
+	}
+}
+
+// SetGitHubRepo sets the expected "owner/name" repository for webhook filtering when no App client is configured.
+func (s *Service) SetGitHubRepo(repo string) {
+	s.githubRepo = strings.TrimSpace(repo)
+}
+
+func (s *Service) effectiveRepo() string {
+	if s.gh != nil && s.gh.Repo() != "" {
+		return s.gh.Repo()
+	}
+	if s.githubRepo != "" {
+		return s.githubRepo
+	}
+	return "arelplane/harbormaster"
+}
+
+// GitHubStatus returns the mirror configuration and last sync metadata.
+func (s *Service) GitHubStatus(ctx context.Context, webhookConfigured bool) (GitHubStatus, error) {
+	st, err := s.store.Queries().GetTrackerGitHubSyncState(ctx)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return GitHubStatus{}, err
+	}
+	repo := s.effectiveRepo()
+	if st.Repo != "" {
+		repo = st.Repo
+	}
+	out := GitHubStatus{
+		Configured:        s.gh != nil,
+		WebhookConfigured: webhookConfigured,
+		Repo:              repo,
+		IssuesSynced:      st.IssuesSynced,
+		PRsSynced:         st.PrsSynced,
+	}
+	if st.LastSyncedAt.Valid {
+		t := st.LastSyncedAt.Time
+		out.LastSyncedAt = &t
+	}
+	return out, nil
+}
+
+// ListGitHubPullRequests returns mirrored pull requests filtered by state and base branch.
+func (s *Service) ListGitHubPullRequests(ctx context.Context, state, baseRef *string) ([]gen.TrackerGithubPullRequest, error) {
+	p := gen.ListTrackerGitHubPullRequestsParams{}
+	if v := trimmed(state); v != nil {
+		switch *v {
+		case "open", "merged", "closed":
+			p.State = v
+		case "all":
+		default:
+			return nil, bad("state", "Choose open, merged, closed or all.")
+		}
+	} else {
+		open := "open"
+		p.State = &open
+	}
+	if v := trimmed(baseRef); v != nil {
+		p.BaseRef = v
+	}
+	return s.store.Queries().ListTrackerGitHubPullRequests(ctx, p)
+}
+
+// SyncGitHub loads every issue and pull request from GitHub into the tracker.
+func (s *Service) SyncGitHub(ctx context.Context, a Actor) (GitHubSyncResult, error) {
+	if s.gh == nil {
+		return GitHubSyncResult{}, &Refusal{Status: http.StatusServiceUnavailable, Message: "GitHub is not configured on this server."}
+	}
+	issues, err := s.gh.ListIssues(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "tracker: github list issues", "err", err)
+		return GitHubSyncResult{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not be reached. Please try again."}
+	}
+	prs, err := s.gh.ListPullRequests(ctx)
+	if err != nil {
+		slog.ErrorContext(ctx, "tracker: github list pull requests", "err", err)
+		return GitHubSyncResult{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not be reached. Please try again."}
+	}
+
+	repo := s.effectiveRepo()
+	now := time.Now().UTC()
+	var res GitHubSyncResult
+	res.SyncedAt = now
+
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		for _, is := range issues {
+			added, err := s.upsertGitHubIssue(ctx, q, repo, is)
+			if err != nil {
+				return err
+			}
+			if added {
+				res.IssuesAdded++
+			} else {
+				res.IssuesUpdated++
+			}
+		}
+		for _, pr := range prs {
+			if err := s.upsertGitHubPR(ctx, q, repo, pr); err != nil {
+				return err
+			}
+			res.PRsSynced++
+		}
+		if _, err := q.UpdateTrackerGitHubSyncState(ctx, gen.UpdateTrackerGitHubSyncStateParams{
+			Repo:         repo,
+			LastSyncedAt: pgtype.Timestamptz{Time: now, Valid: true},
+			IssuesSynced: int32(len(issues)),
+			PrsSynced:    int32(len(prs)),
+		}); err != nil {
+			return err
+		}
+		return audit(ctx, q, a, "tracker.github.sync", map[string]any{
+			"repo": repo, "added": res.IssuesAdded, "updated": res.IssuesUpdated, "prs": res.PRsSynced,
+		})
+	})
+	return res, err
+}
+
+// MoveColumn moves an item to one of the six board columns, updating the GitHub label when the item is from GitHub.
+func (s *Service) MoveColumn(ctx context.Context, a Actor, number int32, column string) (Item, error) {
+	column = strings.TrimSpace(column)
+	if !slices.Contains(BoardColumns, column) {
+		return Item{}, bad("status", "Choose one of the six columns of the board.")
+	}
+	cur, err := s.store.Queries().GetTrackerItemByNumber(ctx, number)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Item{}, ErrNotFound
+	} else if err != nil {
+		return Item{}, err
+	}
+	if cur.Source == "github" && cur.GithubIssueNumber != nil && cur.Status != column {
+		if s.gh == nil {
+			return Item{}, &Refusal{Status: http.StatusServiceUnavailable, Message: "GitHub is not configured on this server."}
+		}
+		if err := s.gh.ReplaceStatusLabel(ctx, *cur.GithubIssueNumber, StatusToGitHubLabel(cur.Status), StatusToGitHubLabel(column)); err != nil {
+			slog.ErrorContext(ctx, "tracker: github replace status label", "issue", *cur.GithubIssueNumber, "err", err)
+			return Item{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not update the status label. Please try again."}
+		}
+	}
+
+	var out Item
+	err = s.store.WithTx(ctx, func(q *gen.Queries) error {
+		locked, err := q.LockTrackerItemByNumber(ctx, number)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		if locked.Status != column {
+			if _, err := q.UpdateTrackerItemColumn(ctx, gen.UpdateTrackerItemColumnParams{ID: locked.ID, Status: column}); err != nil {
+				return err
+			}
+			if err := audit(ctx, q, a, "tracker.item.update", map[string]any{
+				"item": locked.ID, "number": locked.Number,
+				"changes": map[string]any{"status": map[string]any{"from": locked.Status, "to": column}},
+			}); err != nil {
+				return err
+			}
+			if err := event(ctx, q, a, locked.ID, "changed", []Change{{Field: "status", From: locked.Status, To: column}}); err != nil {
+				return err
+			}
+		}
+		out, err = s.read(ctx, q, number)
+		return err
+	})
+	return out, err
+}
+
+// HandleGitHubIssueWebhook processes a verified GitHub "issues" webhook delivery.
+func (s *Service) HandleGitHubIssueWebhook(ctx context.Context, repoFullName, action string, is GitHubIssue) error {
+	expected := s.effectiveRepo()
+	if repoFullName != "" && !strings.EqualFold(repoFullName, expected) {
+		return nil
+	}
+	if is.Number <= 0 || is.PullRequest != nil {
+		return nil
+	}
+	ghActor := Actor{Email: "GitHub"}
+	return s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if action == "deleted" {
+			row, err := q.CloseDeletedGitHubTrackerItem(ctx, &is.Number)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			return audit(ctx, q, ghActor, "tracker.github.webhook", map[string]any{
+				"event": "issues", "action": action, "issue": is.Number, "number": row.Number,
+			})
+		}
+		added, err := s.upsertGitHubIssue(ctx, q, expected, is)
+		if err != nil {
+			return err
+		}
+		return audit(ctx, q, ghActor, "tracker.github.webhook", map[string]any{
+			"event": "issues", "action": action, "issue": is.Number, "added": added,
+		})
+	})
+}
+
+// HandleGitHubPRWebhook processes a verified GitHub "pull_request" webhook delivery.
+func (s *Service) HandleGitHubPRWebhook(ctx context.Context, repoFullName, action string, pr GitHubPullRequest) error {
+	expected := s.effectiveRepo()
+	if repoFullName != "" && !strings.EqualFold(repoFullName, expected) {
+		return nil
+	}
+	if pr.Number <= 0 {
+		return nil
+	}
+	ghActor := Actor{Email: "GitHub"}
+	return s.store.WithTx(ctx, func(q *gen.Queries) error {
+		if err := s.upsertGitHubPR(ctx, q, expected, pr); err != nil {
+			return err
+		}
+		return audit(ctx, q, ghActor, "tracker.github.webhook", map[string]any{
+			"event": "pull_request", "action": action, "pr": pr.Number,
+		})
+	})
+}
+
+func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, status string, priority *string, areas []string, verified bool, state string, assignees []string, url, reporter string, createdAt, updatedAt time.Time, closedAt pgtype.Timestamptz) {
+	kind = "feature"
+	status = "backlog"
+	areas = []string{}
+	for _, l := range is.Labels {
+		name := strings.TrimSpace(l.Name)
+		switch {
+		case name == "bug":
+			kind = "bug"
+		case name == "verified":
+			verified = true
+		case githubColumns[name] != "":
+			status = githubColumns[name]
+		case slices.Contains(Priorities, name):
+			p := name
+			priority = &p
+		case slices.Contains(Areas, name) && !slices.Contains(areas, name):
+			areas = append(areas, name)
+		}
+	}
+	// Keep areas in canonical repository order.
+	orderedAreas := make([]string, 0, len(areas))
+	for _, a := range Areas {
+		if slices.Contains(areas, a) {
+			orderedAreas = append(orderedAreas, a)
+		}
+	}
+	areas = orderedAreas
+
+	title = cut(strings.TrimSpace(is.Title), MaxTitle)
+	if title == "" {
+		title = fmt.Sprintf("GitHub issue %d", is.Number)
+	}
+	state = strings.ToLower(strings.TrimSpace(is.State))
+	if state != "closed" {
+		state = "open"
+	}
+	assignees = make([]string, 0, len(is.Assignees))
+	for _, a := range is.Assignees {
+		login := strings.TrimSpace(a.Login)
+		if login != "" && !slices.Contains(assignees, login) {
+			assignees = append(assignees, login)
+		}
+	}
+	url = strings.TrimSpace(is.HTMLURL)
+	if url == "" {
+		url = fmt.Sprintf("https://github.com/%s/issues/%d", repo, is.Number)
+	}
+	reporter = strings.TrimSpace(is.User.Login)
+	if reporter == "" {
+		reporter = "unknown"
+	}
+	now := time.Now().UTC()
+	createdAt = is.CreatedAt.UTC()
+	if createdAt.IsZero() {
+		createdAt = now
+	}
+	updatedAt = is.UpdatedAt.UTC()
+	if updatedAt.IsZero() {
+		updatedAt = createdAt
+	}
+	if state == "closed" {
+		ct := updatedAt
+		if is.ClosedAt != nil && !is.ClosedAt.IsZero() {
+			ct = is.ClosedAt.UTC()
+		}
+		closedAt = pgtype.Timestamptz{Time: ct, Valid: true}
+	}
+	return
+}
+
+func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo string, is GitHubIssue) (bool, error) {
+	kind, title, status, priority, areas, verified, state, assignees, htmlURL, reporter, createdAt, updatedAt, closedAt := mapGitHubIssueFields(repo, is)
+	originKey := GitHubItemKey(repo, is.Number)
+
+	cur, err := q.LockTrackerItemByGithubIssue(ctx, &is.Number)
+	if errors.Is(err, pgx.ErrNoRows) {
+		cur, err = q.LockTrackerItemByOriginKey(ctx, &originKey)
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return false, err
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		row, err := q.InsertGitHubTrackerItem(ctx, gen.InsertGitHubTrackerItemParams{
+			Kind:              kind,
+			Title:             title,
+			Status:            status,
+			Areas:             areas,
+			Verified:          verified,
+			PartlyBuilt:       false,
+			ReporterName:      reporter,
+			GithubIssueNumber: &is.Number,
+			OriginKey:         &originKey,
+			GithubAssignees:   assignees,
+			GithubUrl:         htmlURL,
+			Priority:          priority,
+			GithubState:       &state,
+			CreatedAt:         pgtype.Timestamptz{Time: createdAt, Valid: true},
+			UpdatedAt:         pgtype.Timestamptz{Time: updatedAt, Valid: true},
+			ClosedAt:          closedAt,
+		})
+		if err != nil {
+			return false, err
+		}
+		b, err := json.Marshal([]Change{{Field: "source", To: fmt.Sprintf("GitHub %s#%d", repo, is.Number)}})
+		if err != nil {
+			return false, err
+		}
+		if err := q.InsertTrackerItemEventAt(ctx, gen.InsertTrackerItemEventAtParams{
+			ItemID:    row.ID,
+			ActorName: "GitHub",
+			Kind:      "imported",
+			Changes:   b,
+			At:        row.CreatedAt,
+		}); err != nil {
+			return false, err
+		}
+		return true, nil
+	}
+
+	if _, err := q.UpdateGitHubTrackerItem(ctx, gen.UpdateGitHubTrackerItemParams{
+		ID:              cur.ID,
+		Kind:            kind,
+		Title:           title,
+		Status:          status,
+		Areas:           areas,
+		Verified:        verified,
+		PartlyBuilt:     cur.PartlyBuilt,
+		ReporterName:    reporter,
+		GithubAssignees: assignees,
+		GithubUrl:       htmlURL,
+		Priority:        priority,
+		OriginKey:       &originKey,
+		GithubState:     &state,
+		UpdatedAt:       pgtype.Timestamptz{Time: updatedAt, Valid: true},
+		ClosedAt:        closedAt,
+	}); err != nil {
+		return false, err
+	}
+	if cur.Status != status {
+		if err := event(ctx, q, Actor{Email: "GitHub"}, cur.ID, "changed", []Change{{
+			Field: "status", From: cur.Status, To: status,
+		}}); err != nil {
+			return false, err
+		}
+	}
+	return false, nil
+}
+
+func (s *Service) upsertGitHubPR(ctx context.Context, q *gen.Queries, repo string, pr GitHubPullRequest) error {
+	state := strings.ToLower(strings.TrimSpace(pr.State))
+	if pr.MergedAt != nil && !pr.MergedAt.IsZero() {
+		state = "merged"
+	} else if state != "closed" {
+		state = "open"
+	}
+	body := ""
+	if pr.Body != nil {
+		body = *pr.Body
+	}
+	title := strings.TrimSpace(pr.Title)
+	if title == "" {
+		title = fmt.Sprintf("Pull request #%d", pr.Number)
+	}
+	htmlURL := strings.TrimSpace(pr.HTMLURL)
+	if htmlURL == "" {
+		htmlURL = fmt.Sprintf("https://github.com/%s/pull/%d", repo, pr.Number)
+	}
+	now := time.Now().UTC()
+	createdAt := pr.CreatedAt.UTC()
+	if createdAt.IsZero() {
+		createdAt = now
+	}
+	updatedAt := pr.UpdatedAt.UTC()
+	if updatedAt.IsZero() {
+		updatedAt = createdAt
+	}
+	var mergedAt, closedAt pgtype.Timestamptz
+	if pr.MergedAt != nil && !pr.MergedAt.IsZero() {
+		mergedAt = pgtype.Timestamptz{Time: pr.MergedAt.UTC(), Valid: true}
+	}
+	if pr.ClosedAt != nil && !pr.ClosedAt.IsZero() {
+		closedAt = pgtype.Timestamptz{Time: pr.ClosedAt.UTC(), Valid: true}
+	}
+	linked := ExtractLinkedIssues(repo, pr.Number, title, body, pr.Head.Ref, pr.Base.Ref)
+	_, err := q.UpsertTrackerGitHubPullRequest(ctx, gen.UpsertTrackerGitHubPullRequestParams{
+		Number:             pr.Number,
+		Title:              title,
+		State:              state,
+		Draft:              pr.Draft,
+		HeadRef:            pr.Head.Ref,
+		BaseRef:            pr.Base.Ref,
+		AuthorLogin:        strings.TrimSpace(pr.User.Login),
+		Url:                htmlURL,
+		LinkedIssueNumbers: linked,
+		CreatedAt:          pgtype.Timestamptz{Time: createdAt, Valid: true},
+		UpdatedAt:          pgtype.Timestamptz{Time: updatedAt, Valid: true},
+		MergedAt:           mergedAt,
+		ClosedAt:           closedAt,
+	})
+	return err
+}

@@ -1,29 +1,45 @@
 import type { components } from "@harbor/core";
 
-// Shared parts of the tracker (#301): the lists of values, their words, and the badges.
+// Shared parts of the tracker (#301, #353): the lists of values, their words, and the badges.
 
 export type TrackerItem = components["schemas"]["TrackerItem"];
 export type TrackerSummary = components["schemas"]["TrackerItemSummary"];
 export type TrackerKind = components["schemas"]["TrackerKind"];
 export type TrackerStatus = components["schemas"]["TrackerStatus"];
+export type TrackerBoardColumn = components["schemas"]["TrackerBoardColumn"];
 export type TrackerPriority = components["schemas"]["TrackerPriority"];
 export type TrackerArea = components["schemas"]["TrackerArea"];
+export type TrackerSourceFilter = components["schemas"]["TrackerSourceFilter"];
+export type TrackerGitHubState = components["schemas"]["TrackerGitHubState"];
+export type TrackerGitHubPullRequest = components["schemas"]["TrackerGitHubPullRequest"];
+export type TrackerGitHubStatus = components["schemas"]["TrackerGitHubStatus"];
 
 export const KINDS: { value: TrackerKind; label: string }[] = [
   { value: "bug", label: "Bug" },
   { value: "feature", label: "Feature" },
 ];
 
-/** The columns of the board, then the two ways to close an item without the work. */
-export const STATUSES: { value: TrackerStatus; label: string }[] = [
+/** The six columns of the board. */
+export const BOARD_COLUMNS: { value: TrackerBoardColumn; label: string }[] = [
   { value: "backlog", label: "Backlog" },
   { value: "refinement", label: "Refinement" },
   { value: "ready", label: "Ready" },
   { value: "in_progress", label: "In progress" },
   { value: "in_review", label: "In review" },
   { value: "done", label: "Done" },
+];
+
+/** The columns of the board, then the two ways to close an item without the work. */
+export const STATUSES: { value: TrackerStatus; label: string }[] = [
+  ...BOARD_COLUMNS,
   { value: "will_not_do", label: "Will not do" },
   { value: "duplicate", label: "Duplicate" },
+];
+
+export const SOURCES: { value: TrackerSourceFilter; label: string }[] = [
+  { value: "all", label: "All items" },
+  { value: "github", label: "GitHub issues" },
+  { value: "other", label: "Ideas and feedback" },
 ];
 
 export const PRIORITIES: { value: TrackerPriority; label: string }[] = [
@@ -37,6 +53,7 @@ export const AREAS: TrackerArea[] = ["security", "data", "billing", "permits", "
 
 export const statusLabel = (s: TrackerStatus) => STATUSES.find((x) => x.value === s)?.label ?? s;
 export const kindLabel = (k: TrackerKind) => KINDS.find((x) => x.value === k)?.label ?? k;
+export const isBoardColumn = (s: TrackerStatus): s is TrackerBoardColumn => BOARD_COLUMNS.some((c) => c.value === s);
 
 // Badge colors follow the design system: a 100-tint ground with 800 text, and always a word.
 const STATUS_CLASS: Record<TrackerStatus, string> = {
@@ -63,6 +80,30 @@ export function KindBadge({ kind }: { kind: TrackerKind }) {
 export function PriorityBadge({ priority }: { priority?: TrackerPriority }) {
   if (!priority) return null;
   return <span className={`${badge} ${priority === "P1" ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-800"}`}>{priority}</span>;
+}
+
+export function GitHubStateBadge({ state }: { state?: TrackerGitHubState }) {
+  if (!state) return null;
+  const open = state === "open";
+  return <span className={`${badge} ${open ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600"}`}>{open ? "Open on GitHub" : "Closed on GitHub"}</span>;
+}
+
+export function PullRequestBadge({ pr }: { pr: TrackerGitHubPullRequest }) {
+  const branch = pr.headRef === "staging" && pr.baseRef === "master" ? "staging → master" : `→ ${pr.baseRef}`;
+  const stateLabel = pr.state === "merged" ? "merged" : pr.state === "closed" ? "closed" : pr.draft ? "draft" : "open";
+  const cls = pr.state === "merged"
+    ? "border-violet-200 bg-violet-50 text-violet-800"
+    : pr.state === "open"
+      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+      : "border-slate-200 bg-slate-100 text-slate-600";
+  return (
+    <a href={pr.url} target="_blank" rel="noreferrer"
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap hover:underline ${cls}`}>
+      <span>PR #{pr.number}</span>
+      <span>{branch}</span>
+      <span>· {stateLabel}</span>
+    </a>
+  );
 }
 
 export function AreaBadges({ areas, verified, partlyBuilt }: { areas: TrackerArea[]; verified?: boolean; partlyBuilt?: boolean }) {

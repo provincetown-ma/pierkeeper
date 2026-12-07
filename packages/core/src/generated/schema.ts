@@ -1153,6 +1153,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tracker/items/{number}/column": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Move a tracker item to another column of the board; updates the GitHub status label when the item is from GitHub (super-admin only) */
+        put: operations["moveTrackerItemColumn"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tracker/items/{number}/links": {
         parameters: {
             query?: never;
@@ -1370,6 +1387,57 @@ export interface paths {
         put?: never;
         /** Revoke an API key; it stops at once (super-admin only) */
         post: operations["revokeTrackerApiKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/github/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether the GitHub mirror is configured and when it last synced (super-admin only) */
+        get: operations["getTrackerGithubStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/github/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Load every GitHub issue and pull request into the tracker (super-admin only) */
+        post: operations["syncTrackerGithub"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/github/pull-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Pull requests of the repository, grouped by target branch (super-admin only) */
+        get: operations["listTrackerGithubPullRequests"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5903,10 +5971,71 @@ export interface components {
         /** @enum {string} */
         TrackerArea: "security" | "data" | "billing" | "permits" | "maps" | "messaging" | "vessels" | "inventory" | "accounts" | "mobile" | "platform";
         /**
-         * @description console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305).
+         * @description console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305). github: mirrored from GitHub (#353).
          * @enum {string}
          */
-        TrackerSource: "console" | "feedback" | "import";
+        TrackerSource: "console" | "feedback" | "import" | "github";
+        /**
+         * @description One of the six columns of the board.
+         * @enum {string}
+         */
+        TrackerBoardColumn: "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done";
+        /**
+         * @description all: every item. github: only GitHub issues. other: ideas and feedback.
+         * @enum {string}
+         */
+        TrackerSourceFilter: "all" | "github" | "other";
+        /**
+         * @description Whether the GitHub issue is open or closed.
+         * @enum {string}
+         */
+        TrackerGitHubState: "open" | "closed";
+        /** @enum {string} */
+        TrackerGitHubPullRequestState: "open" | "merged" | "closed";
+        TrackerGitHubPullRequest: {
+            /** Format: int32 */
+            number: number;
+            title: string;
+            state: components["schemas"]["TrackerGitHubPullRequestState"];
+            draft: boolean;
+            headRef: string;
+            baseRef: string;
+            authorLogin: string;
+            url: string;
+            linkedIssueNumbers: number[];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            mergedAt?: string;
+            /** Format: date-time */
+            closedAt?: string;
+        };
+        TrackerGitHubStatus: {
+            configured: boolean;
+            webhookConfigured: boolean;
+            repo: string;
+            /** Format: date-time */
+            lastSyncedAt?: string;
+            /** Format: int32 */
+            issuesSynced: number;
+            /** Format: int32 */
+            prsSynced: number;
+        };
+        TrackerGitHubSyncResult: {
+            /** Format: int32 */
+            issuesAdded: number;
+            /** Format: int32 */
+            issuesUpdated: number;
+            /** Format: int32 */
+            prsSynced: number;
+            /** Format: date-time */
+            syncedAt: string;
+        };
+        TrackerMoveColumnInput: {
+            status: components["schemas"]["TrackerBoardColumn"];
+        };
         TrackerItemSummary: {
             /** Format: uuid */
             id: string;
@@ -5924,13 +6053,19 @@ export interface components {
             source: components["schemas"]["TrackerSource"];
             /**
              * Format: int32
-             * @description The GitHub issue that an import copied (#334).
+             * @description The GitHub issue that an import or mirror links to (#334, #353).
              */
             githubIssueNumber?: number;
+            githubState?: components["schemas"]["TrackerGitHubState"];
+            githubUrl?: string;
+            assignees: string[];
+            pullRequests: components["schemas"]["TrackerGitHubPullRequest"][];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
+            /** Format: date-time */
+            closedAt?: string;
         };
         TrackerLink: {
             /** Format: uuid */
@@ -11142,6 +11277,7 @@ export interface operations {
                 status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
+                source?: components["schemas"]["TrackerSourceFilter"];
                 /** @description Matches the number, the title and the text. */
                 q?: string;
             };
@@ -11328,6 +11464,80 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    moveTrackerItemColumn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerMoveColumnInput"];
+            };
+        };
+        responses: {
+            /** @description the updated item */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description invalid column or closed status */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub could not update the label */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -12055,6 +12265,140 @@ export interface operations {
             };
         };
     };
+    getTrackerGithubStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerGitHubStatus"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    syncTrackerGithub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description synced */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerGitHubSyncResult"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub request failed */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listTrackerGithubPullRequests: {
+        parameters: {
+            query?: {
+                /** @description A PR state (open, merged, closed) or all. Default is open. */
+                state?: "open" | "all" | "merged" | "closed";
+                /** @description Target branch name (for example staging or master). */
+                base?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description ok */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerGitHubPullRequest"][];
+                };
+            };
+            /** @description invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     agentListTrackerItems: {
         parameters: {
             query?: {
@@ -12063,6 +12407,7 @@ export interface operations {
                 status?: "open" | "closed" | "all" | "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
+                source?: components["schemas"]["TrackerSourceFilter"];
                 /** @description Matches the number, the title and the text. */
                 q?: string;
             };

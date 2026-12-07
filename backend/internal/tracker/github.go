@@ -11,14 +11,19 @@ import (
 	"time"
 )
 
-// GitHubIssue is the part of a GitHub issue that the import reads (the REST API).
+// GitHubIssue is the part of a GitHub issue that the import and the mirror read (the REST API).
 type GitHubIssue struct {
 	Number      int32           `json:"number"`
 	Title       string          `json:"title"`
 	Body        *string         `json:"body"`
+	State       string          `json:"state"`
 	User        GitHubUser      `json:"user"`
+	Assignees   []GitHubUser    `json:"assignees"`
 	Labels      []GitHubLabel   `json:"labels"`
+	HTMLURL     string          `json:"html_url"`
 	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	ClosedAt    *time.Time      `json:"closed_at"`
 	PullRequest *map[string]any `json:"pull_request,omitempty"`
 }
 

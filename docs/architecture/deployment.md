@@ -23,7 +23,9 @@ nothing.
    + `HARBOR_APP_DB_PASSWORD` (the `harbor_app` role), the bucket keys (`ACCESS_KEY_ID` /
    `SECRET_ACCESS_KEY` on `web`, `WAL_ARCHIVE_KEY` / `WAL_ARCHIVE_SECRET` on the production
    `harbor-db`), `POSTMARK_API_TOKEN`, `POSTMARK_WEBHOOK_SECRET`, `ANTHROPIC_API_KEY`, `STRIPE_SECRET_KEY`,
-   `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`. `STRIPE_PUBLISHABLE_KEY` is not secret.
+   `STRIPE_WEBHOOK_SECRET` and `STRIPE_V2_WEBHOOK_SECRET`, `GITHUB_APP_PRIVATE_KEY`, and
+   `GITHUB_WEBHOOK_SECRET`. `STRIPE_PUBLISHABLE_KEY`, `GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
+   and `GITHUB_REPO` are not secret.
 2. **Audit before you rotate** (read-only): the deployment list (who triggered each), the
    `web` deploy logs (`logRefusals` lines), the database (`pg_roles`, `identities WHERE
    is_platform_admin`, new identities, new `tenants` rows, `platform_audit_log`,
@@ -232,6 +234,10 @@ slice adds its checklist entries there in the same change (convention #12 applie
   `INSURANCE_EXTRACTION_DAILY_CAP` (see "Insurance certificate reading"),
   `FEEDBACK_PER_HOUR` (how many messages one person can send with the feedback button in one
   hour; 100 when not set, in every environment),
+  **`GITHUB_APP_ID`**, **`GITHUB_APP_INSTALLATION_ID`**, **`GITHUB_APP_PRIVATE_KEY`**,
+  **`GITHUB_WEBHOOK_SECRET`**, and `GITHUB_REPO` (defaults to `arelplane/harbormaster`; see
+  "GitHub mirror of the tracker" in `platform-console.md`; unset webhook secret → 503 on
+  `/api/v1/webhooks/github`),
   **`ENVIRONMENT_BANNER`** (names this deployment in a red bar on every page; EMPTY in
   production. The server injects it as the first element in `<body>` (`webui.injectBanner`), a
   normal block that pushes the app down, and sets `--env-banner-h`, which `AppLayout` subtracts
