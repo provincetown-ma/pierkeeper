@@ -75,6 +75,7 @@ grant harbor_app tracker_api_keys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_attachments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_comments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_email_opt_outs DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_instance DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_events DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_links DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_items DELETE,INSERT,SELECT,UPDATE
@@ -1293,9 +1294,12 @@ table tracker_comments column created_at timestamp with time zone not null defau
 table tracker_comments column edited_at timestamp with time zone
 table tracker_comments column id uuid not null default gen_random_uuid()
 table tracker_comments column item_id uuid not null
+table tracker_comments column origin_key text
 table tracker_comments constraint tracker_comments_author_identity_id_fkey FOREIGN KEY (author_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table tracker_comments constraint tracker_comments_body_check CHECK (body <> ''::text AND length(body) <= 20000)
 table tracker_comments constraint tracker_comments_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
+table tracker_comments constraint tracker_comments_origin_key_check CHECK (origin_key IS NULL OR origin_key <> ''::text AND length(origin_key) <= 200)
+table tracker_comments constraint tracker_comments_origin_key_key UNIQUE (origin_key)
 table tracker_comments constraint tracker_comments_pkey PRIMARY KEY (id)
 table tracker_comments index tracker_comments_item CREATE INDEX tracker_comments_item ON public.tracker_comments USING btree (item_id, created_at)
 table tracker_comments rls=false forced=false
@@ -1304,6 +1308,12 @@ table tracker_email_opt_outs column identity_id uuid not null
 table tracker_email_opt_outs constraint tracker_email_opt_outs_identity_id_fkey FOREIGN KEY (identity_id) REFERENCES identities(id) ON DELETE CASCADE
 table tracker_email_opt_outs constraint tracker_email_opt_outs_pkey PRIMARY KEY (identity_id)
 table tracker_email_opt_outs rls=false forced=false
+table tracker_instance column id uuid not null default gen_random_uuid()
+table tracker_instance column one boolean not null default true
+table tracker_instance constraint tracker_instance_one_check CHECK (one)
+table tracker_instance constraint tracker_instance_one_key UNIQUE (one)
+table tracker_instance constraint tracker_instance_pkey PRIMARY KEY (id)
+table tracker_instance rls=false forced=false
 table tracker_item_events column actor_identity_id uuid
 table tracker_item_events column actor_name text not null
 table tracker_item_events column changes jsonb not null default '[]'::jsonb
@@ -1314,7 +1324,7 @@ table tracker_item_events column kind text not null
 table tracker_item_events constraint tracker_item_events_actor_identity_id_fkey FOREIGN KEY (actor_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table tracker_item_events constraint tracker_item_events_changes_check CHECK (jsonb_typeof(changes) = 'array'::text)
 table tracker_item_events constraint tracker_item_events_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
-table tracker_item_events constraint tracker_item_events_kind_check CHECK (kind = ANY (ARRAY['created'::text, 'changed'::text, 'link_added'::text, 'link_removed'::text, 'file_added'::text, 'file_removed'::text]))
+table tracker_item_events constraint tracker_item_events_kind_check CHECK (kind = ANY (ARRAY['created'::text, 'changed'::text, 'link_added'::text, 'link_removed'::text, 'file_added'::text, 'file_removed'::text, 'imported'::text]))
 table tracker_item_events constraint tracker_item_events_pkey PRIMARY KEY (id)
 table tracker_item_events index tracker_item_events_item CREATE INDEX tracker_item_events_item ON public.tracker_item_events USING btree (item_id, created_at)
 table tracker_item_events rls=false forced=false
@@ -1339,6 +1349,7 @@ table tracker_items column how_it_does_it text not null default ''::text
 table tracker_items column id uuid not null default gen_random_uuid()
 table tracker_items column kind text not null
 table tracker_items column number integer not null default nextval('tracker_item_number_seq'::regclass)
+table tracker_items column origin_key text
 table tracker_items column page_url text not null default ''::text
 table tracker_items column partly_built boolean not null default false
 table tracker_items column priority text
@@ -1361,6 +1372,8 @@ table tracker_items constraint tracker_items_github_issue_number_key UNIQUE (git
 table tracker_items constraint tracker_items_kind_check CHECK (kind = ANY (ARRAY['bug'::text, 'feature'::text]))
 table tracker_items constraint tracker_items_not_own_duplicate CHECK (duplicate_of_id IS NULL OR duplicate_of_id <> id)
 table tracker_items constraint tracker_items_number_key UNIQUE (number)
+table tracker_items constraint tracker_items_origin_key_check CHECK (origin_key IS NULL OR origin_key <> ''::text AND length(origin_key) <= 200)
+table tracker_items constraint tracker_items_origin_key_key UNIQUE (origin_key)
 table tracker_items constraint tracker_items_pkey PRIMARY KEY (id)
 table tracker_items constraint tracker_items_priority_check CHECK (priority = ANY (ARRAY['P1'::text, 'P2'::text, 'P3'::text]))
 table tracker_items constraint tracker_items_reporter_identity_id_fkey FOREIGN KEY (reporter_identity_id) REFERENCES identities(id) ON DELETE SET NULL

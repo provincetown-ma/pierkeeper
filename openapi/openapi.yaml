@@ -1211,6 +1211,39 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+  /admin/tracker/export:
+    get:
+      operationId: exportTrackerItems
+      summary: "A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only)"
+      parameters:
+        - { in: query, name: kind, required: false, schema: { $ref: "#/components/schemas/TrackerKind" } }
+        - in: query
+          name: status
+          required: false
+          description: "A status, or open (not done and not closed) or closed. No status exports every item."
+          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
+        - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
+        - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
+        - { in: query, name: q, required: false, schema: { type: string, maxLength: 200 } }
+      responses:
+        "200": { description: the file, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerExportFile" } } } }
+        "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/tracker/import:
+    post:
+      operationId: importTrackerItems
+      summary: "Add the items of an export file, or update the items that an earlier import added (#333) (super-admin only)"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TrackerExportFile" }
+      responses:
+        "200": { description: what the import did, content: { application/json: { schema: { $ref: "#/components/schemas/TrackerImportResult" } } } }
+        "400": { description: "the file is not correct; nothing changed", content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
   /admin/tracker/api-keys:
     get:
       operationId: listTrackerApiKeys
@@ -5079,13 +5112,78 @@ components:
       required: [id, type, at, actorName, changes, mine]
       properties:
         id: { type: string, format: uuid }
-        type: { type: string, enum: [comment, created, changed, link_added, link_removed, file_added, file_removed] }
+        type: { type: string, enum: [comment, created, changed, link_added, link_removed, file_added, file_removed, imported], description: "imported: an import added the item (#333); its change 'source' says where it came from." }
         at: { type: string, format: date-time }
         actorName: { type: string, description: "Who wrote the comment or made the change (an email)." }
         body: { type: string, description: "A comment: its text." }
         editedAt: { type: string, format: date-time, description: "A comment: the time of the last edit. Absent when never edited." }
         mine: { type: boolean, description: "A comment of the super user who asks: they can edit it." }
         changes: { type: array, items: { $ref: "#/components/schemas/TrackerChange" }, description: "A change: each field with its value before and after. Empty for a comment or the filing." }
+    TrackerExportFile:
+      type: object
+      description: "The file of a tracker export (#333). The import of the GitHub issues (#334) writes the same file."
+      required: [format, version, instance, exportedAt, items]
+      properties:
+        format: { type: string, description: "Always pierkeeper-tracker." }
+        version: { type: integer, description: "Always 1." }
+        instance: { $ref: "#/components/schemas/TrackerExportInstance" }
+        exportedAt: { type: string, format: date-time }
+        items: { type: array, items: { $ref: "#/components/schemas/TrackerExportItem" } }
+    TrackerExportInstance:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, description: "The id of the instance that made the file." }
+        name: { type: string, description: "Its name for people, for example staging.pierkeeper.com." }
+    TrackerExportItem:
+      type: object
+      required: [key, number, kind, title, status, areas, verified, partlyBuilt, reporterName, createdAt, links, comments]
+      properties:
+        key: { type: string, maxLength: 200, description: "The item in the instance that made it first, for example <instance id>#12 or github:arelplane/harbormaster#305." }
+        label: { type: string, description: "Where the item comes from, for the history, for example staging.pierkeeper.com item 12." }
+        number: { type: integer, format: int32, description: "The number of the item in the instance that made the file." }
+        kind: { type: string }
+        title: { type: string }
+        whatItDoes: { type: string }
+        howItDoesIt: { type: string }
+        whatHappened: { type: string }
+        whatShouldHaveHappened: { type: string }
+        stepsToRecreate: { type: string }
+        status: { type: string }
+        duplicateOf: { type: string, description: "The key of the other item, for the status duplicate." }
+        priority: { type: string }
+        areas: { type: array, items: { type: string } }
+        verified: { type: boolean }
+        partlyBuilt: { type: boolean }
+        municipalitySlug: { type: string, description: "An import leaves the municipality out when this instance does not have it." }
+        pageUrl: { type: string }
+        reporterName: { type: string }
+        githubIssueNumber: { type: integer, format: int32 }
+        createdAt: { type: string, format: date-time }
+        links: { type: array, items: { $ref: "#/components/schemas/TrackerExportLink" } }
+        comments: { type: array, items: { $ref: "#/components/schemas/TrackerExportComment" } }
+    TrackerExportLink:
+      type: object
+      required: [kind, url]
+      properties:
+        kind: { type: string }
+        url: { type: string }
+    TrackerExportComment:
+      type: object
+      required: [key, authorName, body, createdAt]
+      properties:
+        key: { type: string, maxLength: 200, description: "The comment in the instance that made it first. An import skips a comment that the item has already." }
+        authorName: { type: string }
+        body: { type: string }
+        createdAt: { type: string, format: date-time }
+        editedAt: { type: string, format: date-time }
+    TrackerImportResult:
+      type: object
+      required: [added, updated, unchanged]
+      properties:
+        added: { type: array, items: { type: integer, format: int32 }, description: "The numbers here of the new items." }
+        updated: { type: array, items: { type: integer, format: int32 } }
+        unchanged: { type: array, items: { type: integer, format: int32 } }
     TrackerApiKey:
       type: object
       required: [id, name, hint, createdByName, createdAt]

@@ -2423,6 +2423,7 @@ const (
 	Created     TrackerTimelineEntryType = "created"
 	FileAdded   TrackerTimelineEntryType = "file_added"
 	FileRemoved TrackerTimelineEntryType = "file_removed"
+	Imported    TrackerTimelineEntryType = "imported"
 	LinkAdded   TrackerTimelineEntryType = "link_added"
 	LinkRemoved TrackerTimelineEntryType = "link_removed"
 )
@@ -2439,6 +2440,8 @@ func (e TrackerTimelineEntryType) Valid() bool {
 	case FileAdded:
 		return true
 	case FileRemoved:
+		return true
+	case Imported:
 		return true
 	case LinkAdded:
 		return true
@@ -2902,6 +2905,48 @@ func (e SearchPlatformPeopleParamsFilter) Valid() bool {
 	case SuperUsers:
 		return true
 	case Unverified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExportTrackerItemsParamsStatus.
+const (
+	ExportTrackerItemsParamsStatusBacklog    ExportTrackerItemsParamsStatus = "backlog"
+	ExportTrackerItemsParamsStatusClosed     ExportTrackerItemsParamsStatus = "closed"
+	ExportTrackerItemsParamsStatusDone       ExportTrackerItemsParamsStatus = "done"
+	ExportTrackerItemsParamsStatusDuplicate  ExportTrackerItemsParamsStatus = "duplicate"
+	ExportTrackerItemsParamsStatusInProgress ExportTrackerItemsParamsStatus = "in_progress"
+	ExportTrackerItemsParamsStatusInReview   ExportTrackerItemsParamsStatus = "in_review"
+	ExportTrackerItemsParamsStatusOpen       ExportTrackerItemsParamsStatus = "open"
+	ExportTrackerItemsParamsStatusReady      ExportTrackerItemsParamsStatus = "ready"
+	ExportTrackerItemsParamsStatusRefinement ExportTrackerItemsParamsStatus = "refinement"
+	ExportTrackerItemsParamsStatusWillNotDo  ExportTrackerItemsParamsStatus = "will_not_do"
+)
+
+// Valid indicates whether the value is a known member of the ExportTrackerItemsParamsStatus enum.
+func (e ExportTrackerItemsParamsStatus) Valid() bool {
+	switch e {
+	case ExportTrackerItemsParamsStatusBacklog:
+		return true
+	case ExportTrackerItemsParamsStatusClosed:
+		return true
+	case ExportTrackerItemsParamsStatusDone:
+		return true
+	case ExportTrackerItemsParamsStatusDuplicate:
+		return true
+	case ExportTrackerItemsParamsStatusInProgress:
+		return true
+	case ExportTrackerItemsParamsStatusInReview:
+		return true
+	case ExportTrackerItemsParamsStatusOpen:
+		return true
+	case ExportTrackerItemsParamsStatusReady:
+		return true
+	case ExportTrackerItemsParamsStatusRefinement:
+		return true
+	case ExportTrackerItemsParamsStatusWillNotDo:
 		return true
 	default:
 		return false
@@ -6761,6 +6806,90 @@ type TrackerEmailSettings struct {
 	EmailsEnabled bool `json:"emailsEnabled"`
 }
 
+// TrackerExportComment defines model for TrackerExportComment.
+type TrackerExportComment struct {
+	AuthorName string     `json:"authorName"`
+	Body       string     `json:"body"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	EditedAt   *time.Time `json:"editedAt,omitempty"`
+
+	// Key The comment in the instance that made it first. An import skips a comment that the item has already.
+	Key string `json:"key"`
+}
+
+// TrackerExportFile The file of a tracker export (#333). The import of the GitHub issues (#334) writes the same file.
+type TrackerExportFile struct {
+	ExportedAt time.Time `json:"exportedAt"`
+
+	// Format Always pierkeeper-tracker.
+	Format   string                `json:"format"`
+	Instance TrackerExportInstance `json:"instance"`
+	Items    []TrackerExportItem   `json:"items"`
+
+	// Version Always 1.
+	Version int `json:"version"`
+}
+
+// TrackerExportInstance defines model for TrackerExportInstance.
+type TrackerExportInstance struct {
+	// Id The id of the instance that made the file.
+	Id string `json:"id"`
+
+	// Name Its name for people, for example staging.pierkeeper.com.
+	Name string `json:"name"`
+}
+
+// TrackerExportItem defines model for TrackerExportItem.
+type TrackerExportItem struct {
+	Areas     []string               `json:"areas"`
+	Comments  []TrackerExportComment `json:"comments"`
+	CreatedAt time.Time              `json:"createdAt"`
+
+	// DuplicateOf The key of the other item, for the status duplicate.
+	DuplicateOf       *string `json:"duplicateOf,omitempty"`
+	GithubIssueNumber *int32  `json:"githubIssueNumber,omitempty"`
+	HowItDoesIt       *string `json:"howItDoesIt,omitempty"`
+
+	// Key The item in the instance that made it first, for example <instance id>#12 or github:arelplane/harbormaster#305.
+	Key  string `json:"key"`
+	Kind string `json:"kind"`
+
+	// Label Where the item comes from, for the history, for example staging.pierkeeper.com item 12.
+	Label *string             `json:"label,omitempty"`
+	Links []TrackerExportLink `json:"links"`
+
+	// MunicipalitySlug An import leaves the municipality out when this instance does not have it.
+	MunicipalitySlug *string `json:"municipalitySlug,omitempty"`
+
+	// Number The number of the item in the instance that made the file.
+	Number                 int32   `json:"number"`
+	PageUrl                *string `json:"pageUrl,omitempty"`
+	PartlyBuilt            bool    `json:"partlyBuilt"`
+	Priority               *string `json:"priority,omitempty"`
+	ReporterName           string  `json:"reporterName"`
+	Status                 string  `json:"status"`
+	StepsToRecreate        *string `json:"stepsToRecreate,omitempty"`
+	Title                  string  `json:"title"`
+	Verified               bool    `json:"verified"`
+	WhatHappened           *string `json:"whatHappened,omitempty"`
+	WhatItDoes             *string `json:"whatItDoes,omitempty"`
+	WhatShouldHaveHappened *string `json:"whatShouldHaveHappened,omitempty"`
+}
+
+// TrackerExportLink defines model for TrackerExportLink.
+type TrackerExportLink struct {
+	Kind string `json:"kind"`
+	Url  string `json:"url"`
+}
+
+// TrackerImportResult defines model for TrackerImportResult.
+type TrackerImportResult struct {
+	// Added The numbers here of the new items.
+	Added     []int32 `json:"added"`
+	Unchanged []int32 `json:"unchanged"`
+	Updated   []int32 `json:"updated"`
+}
+
 // TrackerItem defines model for TrackerItem.
 type TrackerItem struct {
 	Areas []TrackerArea `json:"areas"`
@@ -6944,11 +7073,13 @@ type TrackerTimelineEntry struct {
 	Id       openapi_types.UUID `json:"id"`
 
 	// Mine A comment of the super user who asks: they can edit it.
-	Mine bool                     `json:"mine"`
+	Mine bool `json:"mine"`
+
+	// Type imported: an import added the item (#333); its change 'source' says where it came from.
 	Type TrackerTimelineEntryType `json:"type"`
 }
 
-// TrackerTimelineEntryType defines model for TrackerTimelineEntry.Type.
+// TrackerTimelineEntryType imported: an import added the item (#333); its change 'source' says where it came from.
 type TrackerTimelineEntryType string
 
 // TransitionRequest defines model for TransitionRequest.
@@ -7559,6 +7690,20 @@ type SearchTownsParams struct {
 	Q string `form:"q" json:"q"`
 }
 
+// ExportTrackerItemsParams defines parameters for ExportTrackerItems.
+type ExportTrackerItemsParams struct {
+	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Status A status, or open (not done and not closed) or closed. No status exports every item.
+	Status   *ExportTrackerItemsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Priority *TrackerPriority                `form:"priority,omitempty" json:"priority,omitempty"`
+	Area     *TrackerArea                    `form:"area,omitempty" json:"area,omitempty"`
+	Q        *string                         `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// ExportTrackerItemsParamsStatus defines parameters for ExportTrackerItems.
+type ExportTrackerItemsParamsStatus string
+
 // ListTrackerItemsParams defines parameters for ListTrackerItems.
 type ListTrackerItemsParams struct {
 	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
@@ -7957,6 +8102,9 @@ type CreateTrackerApiKeyJSONRequestBody = TrackerApiKeyInput
 
 // UpdateTrackerEmailSettingsJSONRequestBody defines body for UpdateTrackerEmailSettings for application/json ContentType.
 type UpdateTrackerEmailSettingsJSONRequestBody = TrackerEmailSettings
+
+// ImportTrackerItemsJSONRequestBody defines body for ImportTrackerItems for application/json ContentType.
+type ImportTrackerItemsJSONRequestBody = TrackerExportFile
 
 // CreateTrackerItemJSONRequestBody defines body for CreateTrackerItem for application/json ContentType.
 type CreateTrackerItemJSONRequestBody = TrackerItemInput
@@ -8566,6 +8714,12 @@ type ServerInterface interface {
 	// UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account (super-admin only)
 	// (PUT /admin/tracker/email-settings)
 	UpdateTrackerEmailSettings(w http.ResponseWriter, r *http.Request)
+	// ExportTrackerItems A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only)
+	// (GET /admin/tracker/export)
+	ExportTrackerItems(w http.ResponseWriter, r *http.Request, params ExportTrackerItemsParams)
+	// ImportTrackerItems Add the items of an export file, or update the items that an earlier import added (#333) (super-admin only)
+	// (POST /admin/tracker/import)
+	ImportTrackerItems(w http.ResponseWriter, r *http.Request)
 	// ListTrackerItems The tracker items, filtered and searched, last changed first (super-admin only)
 	// (GET /admin/tracker/items)
 	ListTrackerItems(w http.ResponseWriter, r *http.Request, params ListTrackerItemsParams)
@@ -9896,6 +10050,18 @@ func (_ Unimplemented) GetTrackerEmailSettings(w http.ResponseWriter, r *http.Re
 // UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account (super-admin only)
 // (PUT /admin/tracker/email-settings)
 func (_ Unimplemented) UpdateTrackerEmailSettings(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ExportTrackerItems A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only)
+// (GET /admin/tracker/export)
+func (_ Unimplemented) ExportTrackerItems(w http.ResponseWriter, r *http.Request, params ExportTrackerItemsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ImportTrackerItems Add the items of an export file, or update the items that an earlier import added (#333) (super-admin only)
+// (POST /admin/tracker/import)
+func (_ Unimplemented) ImportTrackerItems(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14338,6 +14504,105 @@ func (siw *ServerInterfaceWrapper) UpdateTrackerEmailSettings(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// ExportTrackerItems operation middleware
+func (siw *ServerInterfaceWrapper) ExportTrackerItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ExportTrackerItemsParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "priority" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "priority", r.URL.Query(), &params.Priority, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "priority"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "priority", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "area" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "area", r.URL.Query(), &params.Area, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "area"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "area", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportTrackerItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ImportTrackerItems operation middleware
+func (siw *ServerInterfaceWrapper) ImportTrackerItems(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ImportTrackerItems(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTrackerItems operation middleware
 func (siw *ServerInterfaceWrapper) ListTrackerItems(w http.ResponseWriter, r *http.Request) {
 
@@ -18071,6 +18336,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/tracker/email-settings", wrapper.UpdateTrackerEmailSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tracker/export", wrapper.ExportTrackerItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/import", wrapper.ImportTrackerItems)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tracker/api-keys", wrapper.ListTrackerApiKeys)
@@ -26189,6 +26460,110 @@ func (response UpdateTrackerEmailSettings403Response) VisitUpdateTrackerEmailSet
 	return nil
 }
 
+type ExportTrackerItemsRequestObject struct {
+	Params ExportTrackerItemsParams
+}
+
+type ExportTrackerItemsResponseObject interface {
+	VisitExportTrackerItemsResponse(w http.ResponseWriter) error
+}
+
+type ExportTrackerItems200JSONResponse TrackerExportFile
+
+func (response ExportTrackerItems200JSONResponse) VisitExportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportTrackerItems400JSONResponse ErrorResponse
+
+func (response ExportTrackerItems400JSONResponse) VisitExportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportTrackerItems401Response struct {
+}
+
+func (response ExportTrackerItems401Response) VisitExportTrackerItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ExportTrackerItems403Response struct {
+}
+
+func (response ExportTrackerItems403Response) VisitExportTrackerItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ImportTrackerItemsRequestObject struct {
+	Body *ImportTrackerItemsJSONRequestBody
+}
+
+type ImportTrackerItemsResponseObject interface {
+	VisitImportTrackerItemsResponse(w http.ResponseWriter) error
+}
+
+type ImportTrackerItems200JSONResponse TrackerImportResult
+
+func (response ImportTrackerItems200JSONResponse) VisitImportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportTrackerItems400JSONResponse ErrorResponse
+
+func (response ImportTrackerItems400JSONResponse) VisitImportTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ImportTrackerItems401Response struct {
+}
+
+func (response ImportTrackerItems401Response) VisitImportTrackerItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ImportTrackerItems403Response struct {
+}
+
+func (response ImportTrackerItems403Response) VisitImportTrackerItemsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type ListTrackerItemsRequestObject struct {
 	Params ListTrackerItemsParams
 }
@@ -32653,6 +33028,12 @@ type StrictServerInterface interface {
 	// UpdateTrackerEmailSettings Turn the tracker emails on or off for your own account (super-admin only)
 	// (PUT /admin/tracker/email-settings)
 	UpdateTrackerEmailSettings(ctx context.Context, request UpdateTrackerEmailSettingsRequestObject) (UpdateTrackerEmailSettingsResponseObject, error)
+	// ExportTrackerItems A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only)
+	// (GET /admin/tracker/export)
+	ExportTrackerItems(ctx context.Context, request ExportTrackerItemsRequestObject) (ExportTrackerItemsResponseObject, error)
+	// ImportTrackerItems Add the items of an export file, or update the items that an earlier import added (#333) (super-admin only)
+	// (POST /admin/tracker/import)
+	ImportTrackerItems(ctx context.Context, request ImportTrackerItemsRequestObject) (ImportTrackerItemsResponseObject, error)
 	// ListTrackerItems The tracker items, filtered and searched, last changed first (super-admin only)
 	// (GET /admin/tracker/items)
 	ListTrackerItems(ctx context.Context, request ListTrackerItemsRequestObject) (ListTrackerItemsResponseObject, error)
@@ -37586,6 +37967,63 @@ func (sh *strictHandler) UpdateTrackerEmailSettings(w http.ResponseWriter, r *ht
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateTrackerEmailSettingsResponseObject); ok {
 		if err := validResponse.VisitUpdateTrackerEmailSettingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportTrackerItems operation middleware
+func (sh *strictHandler) ExportTrackerItems(w http.ResponseWriter, r *http.Request, params ExportTrackerItemsParams) {
+	var request ExportTrackerItemsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ExportTrackerItems(ctx, request.(ExportTrackerItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportTrackerItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportTrackerItemsResponseObject); ok {
+		if err := validResponse.VisitExportTrackerItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ImportTrackerItems operation middleware
+func (sh *strictHandler) ImportTrackerItems(w http.ResponseWriter, r *http.Request) {
+	var request ImportTrackerItemsRequestObject
+
+	var body ImportTrackerItemsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ImportTrackerItems(ctx, request.(ImportTrackerItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ImportTrackerItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ImportTrackerItemsResponseObject); ok {
+		if err := validResponse.VisitImportTrackerItemsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

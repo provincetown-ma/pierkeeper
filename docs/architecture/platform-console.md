@@ -259,5 +259,20 @@ creation (`internal/platform`).
     no other route. The actor is "<name of the key> (API key)": the history, the comments and the
     emails show that name. Each change writes its usual audit row with `detail.apiKey`. Audit of
     the keys: `tracker.apikey.create`, `tracker.apikey.revoke`.
+  - **Export and import between instances (#333, migration 0122).** The tracker list has the
+    buttons Export and Import (`tracker/Transfer.tsx`). `GET /admin/tracker/export` (the filters
+    of the list) gives a JSON file (`format` `pierkeeper-tracker`, `version` 1) with the items,
+    their links and their comments. An item that duplicates a different item brings that item.
+    `POST /admin/tracker/import` takes the same file. A release exports its items from staging
+    and imports the file into production; the two instances share no database and no
+    credentials. `tracker_instance` holds one row, the id of the instance. Each item and comment
+    in a file has a `key`: `<instance id>#<number>`, `<instance id>/comment/<id>`, or the
+    `origin_key` that it came with. An import matches an item by its own key, by `origin_key`,
+    then by `github_issue_number`. It updates the item it finds (history `changed`) and else adds
+    one with a new number (`source` `import`, history `imported` with the place it came from, at
+    the time it was filed). It adds only the comments and links that the item does not have. One
+    item that is not correct refuses the whole file (400, field `file`, the item named). An
+    import sends no email. Audit: `tracker.export`, `tracker.import` (the numbers added, updated
+    and unchanged).
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.

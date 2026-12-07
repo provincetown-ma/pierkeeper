@@ -568,3 +568,74 @@ describe("the files (#304)", () => {
     expect(within(add).queryByRole("list", { name: "Files to attach" })).toBeNull();
   });
 });
+
+describe("export and import (#333)", () => {
+  const file = { format: "pierkeeper-tracker", version: 1, instance: { id: "inst", name: "staging.pierkeeper.com" }, exportedAt: "2026-12-07T10:00:00Z", items: [] };
+
+  it("exports the items of the filter as a file", async () => {
+    const queries: string[] = [];
+    server.use(
+      http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([])),
+      http.get(`${API}/admin/tracker/export`, ({ request }) => {
+        queries.push(new URL(request.url).searchParams.toString());
+        return HttpResponse.json({ ...file, items: [{ key: "inst#1" }, { key: "inst#2" }] });
+      }),
+    );
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker?kind=bug", path: "/admin/tracker", apex: true });
+    await user.click(await screen.findByRole("button", { name: "Export" }));
+    expect(await screen.findByText("Exported 2 items.")).toBeInTheDocument();
+    expect(queries).toEqual(["kind=bug&status=open"]);
+    expect(click).toHaveBeenCalled();
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe("tracker-staging.pierkeeper.com-2026-12-07.json");
+    create.mockRestore();
+    revoke.mockRestore();
+    click.mockRestore();
+  });
+
+  it("imports a file, shows the result and reads the list again, or says why nothing changed", async () => {
+    let lists = 0;
+    let sent: unknown = null;
+    let refuse = false;
+    server.use(
+      http.get(`${API}/admin/tracker/items`, () => {
+        lists++;
+        return HttpResponse.json([]);
+      }),
+      http.post(`${API}/admin/tracker/import`, async ({ request }) => {
+        sent = await request.json();
+        if (refuse) return HttpResponse.json({ message: 'Item "x" (y): Choose bug or feature.', field: "file" }, { status: 400 });
+        return HttpResponse.json({ added: [20, 21], updated: [4], unchanged: [] });
+      }),
+    );
+    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    await screen.findByText("No items match.");
+    const input = screen.getByLabelText("Import file");
+    await user.upload(input, new File([JSON.stringify(file)], "tracker.json", { type: "application/json" }));
+    expect(await screen.findByText("Import done: 2 added, 1 updated, 0 with no change.")).toBeInTheDocument();
+    expect(sent).toEqual(file);
+    await waitFor(() => expect(lists).toBe(2));
+
+    refuse = true;
+    await user.upload(input, new File([JSON.stringify(file)], "tracker.json", { type: "application/json" }));
+    expect(await screen.findByText(/Nothing was imported\. Item "x" \(y\): Choose bug or feature\./)).toBeInTheDocument();
+
+    await user.upload(input, new File(["not json"], "notes.json", { type: "application/json" }));
+    expect(await screen.findByText(/The file is not a tracker export\./)).toBeInTheDocument();
+  });
+
+  it("shows where an imported item came from in its history", async () => {
+    server.use(
+      http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item({ source: "import" }))),
+      http.get(`${API}/admin/tracker/items/12/timeline`, () => HttpResponse.json([
+        { id: "e1", type: "imported", at: "2026-12-05T10:00:00Z", actorName: "ops@x.test", mine: false, changes: [{ field: "source", from: "", to: "staging.pierkeeper.com item 4" }] },
+      ])),
+      http.get(`${API}/admin/tracker/items/12/attachments`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const timeline = await screen.findByRole("list", { name: "Timeline" });
+    expect(await within(timeline).findByText(/imported this item from/)).toHaveTextContent("staging.pierkeeper.com item 4");
+  });
+});

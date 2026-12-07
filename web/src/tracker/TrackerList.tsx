@@ -8,6 +8,7 @@ import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
 import { Button } from "../ui/Button";
 import { EmailSetting } from "./EmailSetting";
+import { TransferButtons } from "./Transfer";
 import { AREAS, AreaBadges, KINDS, KindBadge, PRIORITIES, PriorityBadge, STATUSES, StatusBadge, selectClass, type TrackerSummary } from "./shared";
 
 // The tracker (#301): the bugs and feature requests about PierKeeper. Super users only.
@@ -26,16 +27,22 @@ export default function TrackerList() {
   const value = (k: FilterKey) => (k === "status" ? status : params.get(k) ?? "");
   const [search, setSearch] = useState(params.get("q") ?? "");
   const [rows, setRows] = useState<TrackerSummary[] | null>(null);
+  const [reload, setReload] = useState(0); // an import adds items: read the list again
   const query = params.toString();
 
-  useEffect(() => {
-    let live = true;
-    // The address is not checked here: the server refuses an unknown value with a 400.
+  // The address is not checked here: the server refuses an unknown value with a 400.
+  const filterQuery = () => {
     const q: Record<string, string> = {};
     for (const k of FILTERS) {
       const v = value(k);
       if (v && !(k === "status" && v === "all")) q[k] = v;
     }
+    return q;
+  };
+
+  useEffect(() => {
+    let live = true;
+    const q = filterQuery();
     setRows(null);
     void api.GET("/admin/tracker/items", { params: { query: q as ListQuery } }).then(({ data }) => {
       if (live) setRows(data ?? []);
@@ -45,7 +52,7 @@ export default function TrackerList() {
     };
     // The address is the only input.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query]);
+  }, [query, reload]);
 
   const setFilter = (k: FilterKey, v: string) => {
     const next = new URLSearchParams(params);
@@ -71,6 +78,7 @@ export default function TrackerList() {
         <Filter label="Area" value={value("area")} onChange={(v) => setFilter("area", v)} options={AREAS.map((a) => ({ value: a, label: a }))} any="Any area" />
         <Button type="button" onClick={() => navigate("/admin/tracker/new")}>New item</Button>
         <Button type="button" variant="secondary" onClick={() => navigate("/admin/tracker/api-keys")}>API keys</Button>
+        <TransferButtons query={filterQuery() as ListQuery} onImported={() => setReload((n) => n + 1)} />
       </div>
 
       <EmailSetting />

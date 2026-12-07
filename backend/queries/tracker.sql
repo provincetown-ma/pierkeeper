@@ -21,7 +21,8 @@ ORDER BY i.updated_at DESC, i.number DESC
 LIMIT 1000;
 
 -- name: GetTrackerItemByNumber :one
-SELECT i.*, t.slug AS municipality_slug, t.name AS municipality_name, d.number AS duplicate_of_number
+SELECT i.*, t.slug AS municipality_slug, t.name AS municipality_name, d.number AS duplicate_of_number,
+  d.origin_key AS duplicate_of_origin_key
 FROM tracker_items i
 LEFT JOIN tenants t ON t.id = i.tenant_id
 LEFT JOIN tracker_items d ON d.id = i.duplicate_of_id
@@ -162,3 +163,49 @@ DELETE FROM tracker_attachments WHERE id = $1 AND item_id = $2 RETURNING *;
 
 -- name: TrackerCommentOnItem :one
 SELECT EXISTS (SELECT 1 FROM tracker_comments WHERE id = $1 AND item_id = $2);
+
+-- ---------- export and import between instances (#333) ----------
+
+-- name: GetTrackerInstanceID :one
+SELECT id FROM tracker_instance;
+
+-- name: LockTrackerItemByOriginKey :one
+SELECT * FROM tracker_items WHERE origin_key = $1 FOR UPDATE;
+
+-- name: LockTrackerItemByGithubIssue :one
+SELECT * FROM tracker_items WHERE github_issue_number = $1 FOR UPDATE;
+
+-- name: GetTrackerTenantIDBySlug :one
+SELECT id FROM tenants WHERE slug = $1;
+
+-- name: InsertImportedTrackerItem :one
+-- An item from a file: it keeps its status, its labels, its reporter and the time it was filed.
+INSERT INTO tracker_items (kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened,
+  steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url,
+  reporter_name, source, github_issue_number, origin_key, created_at, updated_at, closed_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, sqlc.narg('duplicate_of_id'), sqlc.narg('priority'), $9, $10, $11,
+  sqlc.narg('tenant_id'), $12, $13, 'import', sqlc.narg('github_issue_number'), sqlc.narg('origin_key'),
+  sqlc.arg('created_at')::timestamptz, now(),
+  CASE WHEN $8 IN ('done', 'will_not_do', 'duplicate') THEN now() END)
+RETURNING *;
+
+-- name: SetTrackerItemOrigin :exec
+-- An updated item learns its origin key, and its GitHub issue when it has none.
+UPDATE tracker_items SET origin_key = COALESCE(origin_key, sqlc.narg('origin_key')),
+  github_issue_number = COALESCE(github_issue_number, sqlc.narg('github_issue_number'))
+WHERE id = $1;
+
+-- name: InsertImportedTrackerComment :one
+-- A comment from a file. A comment that the item already has (the same key) is skipped.
+INSERT INTO tracker_comments (item_id, author_name, body, created_at, edited_at, origin_key)
+VALUES ($1, $2, $3, sqlc.arg('created_at')::timestamptz, sqlc.narg('edited_at'), $4)
+ON CONFLICT (origin_key) DO NOTHING
+RETURNING id;
+
+-- name: TrackerCommentExists :one
+SELECT EXISTS (SELECT 1 FROM tracker_comments WHERE id = $1);
+
+-- name: InsertTrackerItemEventAt :exec
+-- An event at a given time: the "imported" event of an item sits at the time that it was filed.
+INSERT INTO tracker_item_events (item_id, actor_identity_id, actor_name, kind, changes, created_at)
+VALUES ($1, sqlc.narg('actor_identity_id'), $2, $3, $4, sqlc.arg('at')::timestamptz);

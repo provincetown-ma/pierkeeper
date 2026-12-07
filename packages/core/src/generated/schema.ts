@@ -1307,6 +1307,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tracker/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** A file with the items that the filter of the list shows, with their links and comments (#333) (super-admin only) */
+        get: operations["exportTrackerItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Add the items of an export file, or update the items that an earlier import added (#333) (super-admin only) */
+        post: operations["importTrackerItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tracker/api-keys": {
         parameters: {
             query?: never;
@@ -5965,8 +5999,11 @@ export interface components {
         TrackerTimelineEntry: {
             /** Format: uuid */
             id: string;
-            /** @enum {string} */
-            type: "comment" | "created" | "changed" | "link_added" | "link_removed" | "file_added" | "file_removed";
+            /**
+             * @description imported: an import added the item (#333); its change 'source' says where it came from.
+             * @enum {string}
+             */
+            type: "comment" | "created" | "changed" | "link_added" | "link_removed" | "file_added" | "file_removed" | "imported";
             /** Format: date-time */
             at: string;
             /** @description Who wrote the comment or made the change (an email). */
@@ -5982,6 +6019,78 @@ export interface components {
             mine: boolean;
             /** @description A change: each field with its value before and after. Empty for a comment or the filing. */
             changes: components["schemas"]["TrackerChange"][];
+        };
+        /** @description The file of a tracker export (#333). The import of the GitHub issues (#334) writes the same file. */
+        TrackerExportFile: {
+            /** @description Always pierkeeper-tracker. */
+            format: string;
+            /** @description Always 1. */
+            version: number;
+            instance: components["schemas"]["TrackerExportInstance"];
+            /** Format: date-time */
+            exportedAt: string;
+            items: components["schemas"]["TrackerExportItem"][];
+        };
+        TrackerExportInstance: {
+            /** @description The id of the instance that made the file. */
+            id: string;
+            /** @description Its name for people, for example staging.pierkeeper.com. */
+            name: string;
+        };
+        TrackerExportItem: {
+            /** @description The item in the instance that made it first, for example <instance id>#12 or github:arelplane/harbormaster#305. */
+            key: string;
+            /** @description Where the item comes from, for the history, for example staging.pierkeeper.com item 12. */
+            label?: string;
+            /**
+             * Format: int32
+             * @description The number of the item in the instance that made the file.
+             */
+            number: number;
+            kind: string;
+            title: string;
+            whatItDoes?: string;
+            howItDoesIt?: string;
+            whatHappened?: string;
+            whatShouldHaveHappened?: string;
+            stepsToRecreate?: string;
+            status: string;
+            /** @description The key of the other item, for the status duplicate. */
+            duplicateOf?: string;
+            priority?: string;
+            areas: string[];
+            verified: boolean;
+            partlyBuilt: boolean;
+            /** @description An import leaves the municipality out when this instance does not have it. */
+            municipalitySlug?: string;
+            pageUrl?: string;
+            reporterName: string;
+            /** Format: int32 */
+            githubIssueNumber?: number;
+            /** Format: date-time */
+            createdAt: string;
+            links: components["schemas"]["TrackerExportLink"][];
+            comments: components["schemas"]["TrackerExportComment"][];
+        };
+        TrackerExportLink: {
+            kind: string;
+            url: string;
+        };
+        TrackerExportComment: {
+            /** @description The comment in the instance that made it first. An import skips a comment that the item has already. */
+            key: string;
+            authorName: string;
+            body: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            editedAt?: string;
+        };
+        TrackerImportResult: {
+            /** @description The numbers here of the new items. */
+            added: number[];
+            updated: number[];
+            unchanged: number[];
         };
         TrackerApiKey: {
             /** Format: uuid */
@@ -11662,6 +11771,103 @@ export interface operations {
                 };
             };
             /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    exportTrackerItems: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["TrackerKind"];
+                /** @description A status, or open (not done and not closed) or closed. No status exports every item. */
+                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
+                priority?: components["schemas"]["TrackerPriority"];
+                area?: components["schemas"]["TrackerArea"];
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the file */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerExportFile"];
+                };
+            };
+            /** @description invalid filter */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    importTrackerItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerExportFile"];
+            };
+        };
+        responses: {
+            /** @description what the import did */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerImportResult"];
+                };
+            };
+            /** @description the file is not correct; nothing changed */
             400: {
                 headers: {
                     [name: string]: unknown;

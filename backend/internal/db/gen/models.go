@@ -880,11 +880,17 @@ type TrackerComment struct {
 	Body             string             `json:"body"`
 	CreatedAt        pgtype.Timestamptz `json:"created_at"`
 	EditedAt         pgtype.Timestamptz `json:"edited_at"`
+	OriginKey        *string            `json:"origin_key"`
 }
 
 type TrackerEmailOptOut struct {
 	IdentityID uuid.UUID          `json:"identity_id"`
 	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type TrackerInstance struct {
+	ID  uuid.UUID `json:"id"`
+	One bool      `json:"one"`
 }
 
 type TrackerItem struct {
@@ -912,6 +918,7 @@ type TrackerItem struct {
 	CreatedAt              pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt              pgtype.Timestamptz `json:"updated_at"`
 	ClosedAt               pgtype.Timestamptz `json:"closed_at"`
+	OriginKey              *string            `json:"origin_key"`
 }
 
 type TrackerItemEvent struct {

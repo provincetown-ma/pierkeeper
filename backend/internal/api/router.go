@@ -319,6 +319,9 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/tracker/email-settings", si.GetTrackerEmailSettings)
 			r.Put("/admin/tracker/email-settings", si.UpdateTrackerEmailSettings)
 			// The API keys of the agents (#305).
+			// Export and import between instances (#333).
+			r.Get("/admin/tracker/export", si.ExportTrackerItems)
+			r.Post("/admin/tracker/import", si.ImportTrackerItems)
 			r.Get("/admin/tracker/api-keys", si.ListTrackerApiKeys)
 			r.Post("/admin/tracker/api-keys", si.CreateTrackerApiKey)
 			r.Post("/admin/tracker/api-keys/{id}/revoke", si.RevokeTrackerApiKey)

@@ -60,6 +60,7 @@ function ChangeLine({ c }: { c: Change }) {
 function EventEntry({ e }: { e: Entry }) {
   let what: ReactNode;
   if (e.type === "created") what = "filed this item";
+  else if (e.type === "imported") what = <>imported this item from <span className="font-medium">{e.changes[0]?.to}</span></>;
   else if (e.type === "link_added") what = <>added the link <a className="break-all underline" href={e.changes[0]?.to} target="_blank" rel="noreferrer">{e.changes[0]?.to.replace("https://github.com/", "")}</a></>;
   else if (e.type === "link_removed") what = <>removed the link <span className="break-all">{e.changes[0]?.from.replace("https://github.com/", "")}</span></>;
   else if (e.type === "file_added") what = <>added the file <span className="break-all font-medium">{e.changes[0]?.to}</span></>;

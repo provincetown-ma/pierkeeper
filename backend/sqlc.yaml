@@ -121,6 +121,7 @@ sql:
       - "migrations/0119_tracker_comments.up.sql"
       - "migrations/0120_tracker_attachments.up.sql"
       - "migrations/0121_tracker_api_keys.up.sql"
+      - "migrations/0122_tracker_import.up.sql"
     queries: "queries"
     gen:
       go:
