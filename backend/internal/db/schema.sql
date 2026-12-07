@@ -72,6 +72,7 @@ grant harbor_app tenant_vessel_usage DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenants DELETE,INSERT,SELECT,UPDATE
 grant harbor_app towns SELECT
 grant harbor_app tracker_api_keys DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tracker_attachments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_comments DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_email_opt_outs DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tracker_item_events DELETE,INSERT,SELECT,UPDATE
@@ -1264,6 +1265,27 @@ table tracker_api_keys constraint tracker_api_keys_token_hash_check CHECK (lengt
 table tracker_api_keys constraint tracker_api_keys_token_hash_key UNIQUE (token_hash)
 table tracker_api_keys index tracker_api_keys_created CREATE INDEX tracker_api_keys_created ON public.tracker_api_keys USING btree (created_at DESC)
 table tracker_api_keys rls=false forced=false
+table tracker_attachments column comment_id uuid
+table tracker_attachments column content_type text not null
+table tracker_attachments column created_at timestamp with time zone not null default now()
+table tracker_attachments column filename text not null
+table tracker_attachments column id uuid not null default gen_random_uuid()
+table tracker_attachments column item_id uuid not null
+table tracker_attachments column size_bytes bigint not null
+table tracker_attachments column storage_key text not null
+table tracker_attachments column uploader_identity_id uuid
+table tracker_attachments column uploader_name text not null
+table tracker_attachments constraint tracker_attachments_comment_id_fkey FOREIGN KEY (comment_id) REFERENCES tracker_comments(id) ON DELETE CASCADE
+table tracker_attachments constraint tracker_attachments_content_type_check CHECK (content_type = ANY (ARRAY['application/pdf'::text, 'image/png'::text, 'image/jpeg'::text, 'text/plain; charset=utf-8'::text]))
+table tracker_attachments constraint tracker_attachments_filename_check CHECK (filename <> ''::text AND length(filename) <= 255)
+table tracker_attachments constraint tracker_attachments_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
+table tracker_attachments constraint tracker_attachments_pkey PRIMARY KEY (id)
+table tracker_attachments constraint tracker_attachments_size_bytes_check CHECK (size_bytes > 0 AND size_bytes <= 26214400)
+table tracker_attachments constraint tracker_attachments_storage_key_check CHECK (storage_key ~~ 'tracker/%'::text)
+table tracker_attachments constraint tracker_attachments_storage_key_key UNIQUE (storage_key)
+table tracker_attachments constraint tracker_attachments_uploader_identity_id_fkey FOREIGN KEY (uploader_identity_id) REFERENCES identities(id) ON DELETE SET NULL
+table tracker_attachments index tracker_attachments_item CREATE INDEX tracker_attachments_item ON public.tracker_attachments USING btree (item_id, created_at)
+table tracker_attachments rls=false forced=false
 table tracker_comments column author_identity_id uuid
 table tracker_comments column author_name text not null
 table tracker_comments column body text not null
@@ -1292,7 +1314,7 @@ table tracker_item_events column kind text not null
 table tracker_item_events constraint tracker_item_events_actor_identity_id_fkey FOREIGN KEY (actor_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table tracker_item_events constraint tracker_item_events_changes_check CHECK (jsonb_typeof(changes) = 'array'::text)
 table tracker_item_events constraint tracker_item_events_item_id_fkey FOREIGN KEY (item_id) REFERENCES tracker_items(id) ON DELETE CASCADE
-table tracker_item_events constraint tracker_item_events_kind_check CHECK (kind = ANY (ARRAY['created'::text, 'changed'::text, 'link_added'::text, 'link_removed'::text]))
+table tracker_item_events constraint tracker_item_events_kind_check CHECK (kind = ANY (ARRAY['created'::text, 'changed'::text, 'link_added'::text, 'link_removed'::text, 'file_added'::text, 'file_removed'::text]))
 table tracker_item_events constraint tracker_item_events_pkey PRIMARY KEY (id)
 table tracker_item_events index tracker_item_events_item CREATE INDEX tracker_item_events_item ON public.tracker_item_events USING btree (item_id, created_at)
 table tracker_item_events rls=false forced=false

@@ -143,3 +143,22 @@ FROM identities i
 WHERE k.token_hash = $1 AND k.revoked_at IS NULL
   AND i.id = k.created_by_identity_id AND i.is_platform_admin AND i.status = 'active'
 RETURNING k.id, k.name;
+-- ---------- attachments (#304) ----------
+
+-- name: ListTrackerAttachments :many
+SELECT * FROM tracker_attachments WHERE item_id = $1 ORDER BY created_at, id;
+
+-- name: InsertTrackerAttachment :one
+INSERT INTO tracker_attachments (item_id, comment_id, storage_key, filename, content_type, size_bytes,
+  uploader_identity_id, uploader_name)
+VALUES ($1, sqlc.narg('comment_id'), $2, $3, $4, $5, sqlc.narg('uploader_identity_id'), $6)
+RETURNING *;
+
+-- name: GetTrackerAttachment :one
+SELECT * FROM tracker_attachments WHERE id = $1 AND item_id = $2;
+
+-- name: DeleteTrackerAttachment :one
+DELETE FROM tracker_attachments WHERE id = $1 AND item_id = $2 RETURNING *;
+
+-- name: TrackerCommentOnItem :one
+SELECT EXISTS (SELECT 1 FROM tracker_comments WHERE id = $1 AND item_id = $2);

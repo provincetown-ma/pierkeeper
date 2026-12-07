@@ -22,6 +22,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
 // ErrNotFound: no item (or no link on the item) with that number or id.
@@ -103,18 +104,20 @@ type Filter struct {
 	Kind, Status, Priority, Area, Q *string
 }
 
-// Item is one item with its links.
+// Item is one item with its links and its files (#304).
 type Item struct {
 	gen.GetTrackerItemByNumberRow
-	Links []gen.TrackerItemLink
+	Links       []gen.TrackerItemLink
+	Attachments []gen.TrackerAttachment
 }
 
 // Service is the tracker.
 type Service struct {
 	store           *db.Store
-	mailer          auth.Mailer // nil: no tracker emails (a test server)
-	baseURL         string      // the platform root, for the links in the emails
-	feedbackPerHour int         // 0 is FeedbackPerHour (feedback.go)
+	mailer          auth.Mailer   // nil: no tracker emails (a test server)
+	baseURL         string        // the platform root, for the links in the emails
+	blob            storage.Store // nil: no files (a test server built without a bucket)
+	feedbackPerHour int           // 0 is FeedbackPerHour (feedback.go)
 }
 
 func NewService(store *db.Store) *Service { return &Service{store: store} }
@@ -183,7 +186,11 @@ func (s *Service) read(ctx context.Context, q *gen.Queries, number int32) (Item,
 	if err != nil {
 		return Item{}, err
 	}
-	return Item{GetTrackerItemByNumberRow: row, Links: links}, nil
+	files, err := q.ListTrackerAttachments(ctx, row.ID)
+	if err != nil {
+		return Item{}, err
+	}
+	return Item{GetTrackerItemByNumberRow: row, Links: links, Attachments: files}, nil
 }
 
 // ---------- writing ----------

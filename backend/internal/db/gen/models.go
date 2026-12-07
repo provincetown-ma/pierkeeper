@@ -859,6 +859,19 @@ type TrackerApiKey struct {
 	RevokedByName       *string            `json:"revoked_by_name"`
 }
 
+type TrackerAttachment struct {
+	ID                 uuid.UUID          `json:"id"`
+	ItemID             uuid.UUID          `json:"item_id"`
+	CommentID          pgtype.UUID        `json:"comment_id"`
+	StorageKey         string             `json:"storage_key"`
+	Filename           string             `json:"filename"`
+	ContentType        string             `json:"content_type"`
+	SizeBytes          int64              `json:"size_bytes"`
+	UploaderIdentityID pgtype.UUID        `json:"uploader_identity_id"`
+	UploaderName       string             `json:"uploader_name"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+}
+
 type TrackerComment struct {
 	ID               uuid.UUID          `json:"id"`
 	ItemID           uuid.UUID          `json:"item_id"`

@@ -2278,6 +2278,30 @@ func (e TrackerArea) Valid() bool {
 	}
 }
 
+// Defines values for TrackerAttachmentContentType.
+const (
+	Applicationpdf TrackerAttachmentContentType = "application/pdf"
+	Imagejpeg      TrackerAttachmentContentType = "image/jpeg"
+	Imagepng       TrackerAttachmentContentType = "image/png"
+	Textplain      TrackerAttachmentContentType = "text/plain"
+)
+
+// Valid indicates whether the value is a known member of the TrackerAttachmentContentType enum.
+func (e TrackerAttachmentContentType) Valid() bool {
+	switch e {
+	case Applicationpdf:
+		return true
+	case Imagejpeg:
+		return true
+	case Imagepng:
+		return true
+	case Textplain:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TrackerKind.
 const (
 	Bug     TrackerKind = "bug"
@@ -2397,6 +2421,8 @@ const (
 	Changed     TrackerTimelineEntryType = "changed"
 	Comment     TrackerTimelineEntryType = "comment"
 	Created     TrackerTimelineEntryType = "created"
+	FileAdded   TrackerTimelineEntryType = "file_added"
+	FileRemoved TrackerTimelineEntryType = "file_removed"
 	LinkAdded   TrackerTimelineEntryType = "link_added"
 	LinkRemoved TrackerTimelineEntryType = "link_removed"
 )
@@ -2409,6 +2435,10 @@ func (e TrackerTimelineEntryType) Valid() bool {
 	case Comment:
 		return true
 	case Created:
+		return true
+	case FileAdded:
+		return true
+	case FileRemoved:
 		return true
 	case LinkAdded:
 		return true
@@ -6688,6 +6718,25 @@ type TrackerApiKeyInput struct {
 // TrackerArea defines model for TrackerArea.
 type TrackerArea string
 
+// TrackerAttachment defines model for TrackerAttachment.
+type TrackerAttachment struct {
+	// CommentId The comment that the file goes with. Absent: a file of the item.
+	CommentId *openapi_types.UUID `json:"commentId,omitempty"`
+
+	// ContentType The type that the server found in the file.
+	ContentType TrackerAttachmentContentType `json:"contentType"`
+	CreatedAt   time.Time                    `json:"createdAt"`
+	Filename    string                       `json:"filename"`
+	Id          openapi_types.UUID           `json:"id"`
+	SizeBytes   int64                        `json:"sizeBytes"`
+
+	// UploaderName Who added the file (an email).
+	UploaderName string `json:"uploaderName"`
+}
+
+// TrackerAttachmentContentType The type that the server found in the file.
+type TrackerAttachmentContentType string
+
 // TrackerChange defines model for TrackerChange.
 type TrackerChange struct {
 	// Field The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link.
@@ -6714,9 +6763,12 @@ type TrackerEmailSettings struct {
 
 // TrackerItem defines model for TrackerItem.
 type TrackerItem struct {
-	Areas     []TrackerArea `json:"areas"`
-	ClosedAt  *time.Time    `json:"closedAt,omitempty"`
-	CreatedAt time.Time     `json:"createdAt"`
+	Areas []TrackerArea `json:"areas"`
+
+	// Attachments The files of the item and of its comments, oldest first.
+	Attachments []TrackerAttachment `json:"attachments"`
+	ClosedAt    *time.Time          `json:"closedAt,omitempty"`
+	CreatedAt   time.Time           `json:"createdAt"`
 
 	// DuplicateOf The number of the item that this item duplicates.
 	DuplicateOf       *int32 `json:"duplicateOf,omitempty"`
@@ -7523,6 +7575,15 @@ type ListTrackerItemsParams struct {
 // ListTrackerItemsParamsStatus defines parameters for ListTrackerItems.
 type ListTrackerItemsParamsStatus string
 
+// AddTrackerAttachmentMultipartBody defines parameters for AddTrackerAttachment.
+type AddTrackerAttachmentMultipartBody struct {
+	// CommentId The comment that the file goes with. Absent: a file of the item.
+	CommentId *openapi_types.UUID `json:"commentId,omitempty"`
+
+	// File PDF, PNG, JPEG or text, at most 25 MB. The server checks the real type.
+	File openapi_types.File `json:"file"`
+}
+
 // ListAdminsParams defines parameters for ListAdmins.
 type ListAdminsParams struct {
 	TenantSlug *string `form:"tenantSlug,omitempty" json:"tenantSlug,omitempty"`
@@ -7902,6 +7963,9 @@ type CreateTrackerItemJSONRequestBody = TrackerItemInput
 
 // UpdateTrackerItemJSONRequestBody defines body for UpdateTrackerItem for application/json ContentType.
 type UpdateTrackerItemJSONRequestBody = TrackerItemUpdate
+
+// AddTrackerAttachmentMultipartRequestBody defines body for AddTrackerAttachment for multipart/form-data ContentType.
+type AddTrackerAttachmentMultipartRequestBody AddTrackerAttachmentMultipartBody
 
 // AddTrackerCommentJSONRequestBody defines body for AddTrackerComment for application/json ContentType.
 type AddTrackerCommentJSONRequestBody = TrackerCommentInput
@@ -8514,6 +8578,15 @@ type ServerInterface interface {
 	// UpdateTrackerItem Save a tracker item, its status, priority and areas (super-admin only)
 	// (PUT /admin/tracker/items/{number})
 	UpdateTrackerItem(w http.ResponseWriter, r *http.Request, number int32)
+	// AddTrackerAttachment Attach one file to a tracker item or to one of its comments (super-admin only; hand-mounted multipart)
+	// (POST /admin/tracker/items/{number}/attachments)
+	AddTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32)
+	// RemoveTrackerAttachment Remove a file from a tracker item or a comment (super-admin only)
+	// (DELETE /admin/tracker/items/{number}/attachments/{attachmentId})
+	RemoveTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32, attachmentId openapi_types.UUID)
+	// DownloadTrackerAttachment The file itself (super-admin only; hand-mounted stream)
+	// (GET /admin/tracker/items/{number}/attachments/{attachmentId}/file)
+	DownloadTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32, attachmentId openapi_types.UUID)
 	// AddTrackerComment Add a comment to a tracker item; the other super users get an email (super-admin only)
 	// (POST /admin/tracker/items/{number}/comments)
 	AddTrackerComment(w http.ResponseWriter, r *http.Request, number int32)
@@ -9847,6 +9920,24 @@ func (_ Unimplemented) GetTrackerItem(w http.ResponseWriter, r *http.Request, nu
 // UpdateTrackerItem Save a tracker item, its status, priority and areas (super-admin only)
 // (PUT /admin/tracker/items/{number})
 func (_ Unimplemented) UpdateTrackerItem(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AddTrackerAttachment Attach one file to a tracker item or to one of its comments (super-admin only; hand-mounted multipart)
+// (POST /admin/tracker/items/{number}/attachments)
+func (_ Unimplemented) AddTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RemoveTrackerAttachment Remove a file from a tracker item or a comment (super-admin only)
+// (DELETE /admin/tracker/items/{number}/attachments/{attachmentId})
+func (_ Unimplemented) RemoveTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32, attachmentId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// DownloadTrackerAttachment The file itself (super-admin only; hand-mounted stream)
+// (GET /admin/tracker/items/{number}/attachments/{attachmentId}/file)
+func (_ Unimplemented) DownloadTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32, attachmentId openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14398,6 +14489,102 @@ func (siw *ServerInterfaceWrapper) UpdateTrackerItem(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// AddTrackerAttachment operation middleware
+func (siw *ServerInterfaceWrapper) AddTrackerAttachment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddTrackerAttachment(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveTrackerAttachment operation middleware
+func (siw *ServerInterfaceWrapper) RemoveTrackerAttachment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "attachmentId" -------------
+	var attachmentId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "attachmentId", chi.URLParam(r, "attachmentId"), &attachmentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attachmentId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveTrackerAttachment(w, r, number, attachmentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DownloadTrackerAttachment operation middleware
+func (siw *ServerInterfaceWrapper) DownloadTrackerAttachment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "attachmentId" -------------
+	var attachmentId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "attachmentId", chi.URLParam(r, "attachmentId"), &attachmentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "attachmentId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DownloadTrackerAttachment(w, r, number, attachmentId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AddTrackerComment operation middleware
 func (siw *ServerInterfaceWrapper) AddTrackerComment(w http.ResponseWriter, r *http.Request) {
 
@@ -17860,6 +18047,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Delete(options.BaseURL+"/admin/tracker/items/{number}/links/{linkId}", wrapper.RemoveTrackerItemLink)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/items/{number}/attachments", wrapper.AddTrackerAttachment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/tracker/items/{number}/attachments/{attachmentId}", wrapper.RemoveTrackerAttachment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tracker/items/{number}/attachments/{attachmentId}/file", wrapper.DownloadTrackerAttachment)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tracker/items/{number}/timeline", wrapper.GetTrackerTimeline)
@@ -26204,6 +26400,181 @@ func (response UpdateTrackerItem404Response) VisitUpdateTrackerItemResponse(w ht
 	return nil
 }
 
+type AddTrackerAttachmentRequestObject struct {
+	Number int32 `json:"number"`
+	Body   *multipart.Reader
+}
+
+type AddTrackerAttachmentResponseObject interface {
+	VisitAddTrackerAttachmentResponse(w http.ResponseWriter) error
+}
+
+type AddTrackerAttachment201JSONResponse TrackerItem
+
+func (response AddTrackerAttachment201JSONResponse) VisitAddTrackerAttachmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTrackerAttachment400JSONResponse ErrorResponse
+
+func (response AddTrackerAttachment400JSONResponse) VisitAddTrackerAttachmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddTrackerAttachment401Response struct {
+}
+
+func (response AddTrackerAttachment401Response) VisitAddTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type AddTrackerAttachment403Response struct {
+}
+
+func (response AddTrackerAttachment403Response) VisitAddTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type AddTrackerAttachment404Response struct {
+}
+
+func (response AddTrackerAttachment404Response) VisitAddTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type AddTrackerAttachment413JSONResponse ErrorResponse
+
+func (response AddTrackerAttachment413JSONResponse) VisitAddTrackerAttachmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveTrackerAttachmentRequestObject struct {
+	Number       int32              `json:"number"`
+	AttachmentId openapi_types.UUID `json:"attachmentId"`
+}
+
+type RemoveTrackerAttachmentResponseObject interface {
+	VisitRemoveTrackerAttachmentResponse(w http.ResponseWriter) error
+}
+
+type RemoveTrackerAttachment200JSONResponse TrackerItem
+
+func (response RemoveTrackerAttachment200JSONResponse) VisitRemoveTrackerAttachmentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveTrackerAttachment401Response struct {
+}
+
+func (response RemoveTrackerAttachment401Response) VisitRemoveTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RemoveTrackerAttachment403Response struct {
+}
+
+func (response RemoveTrackerAttachment403Response) VisitRemoveTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RemoveTrackerAttachment404Response struct {
+}
+
+func (response RemoveTrackerAttachment404Response) VisitRemoveTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type DownloadTrackerAttachmentRequestObject struct {
+	Number       int32              `json:"number"`
+	AttachmentId openapi_types.UUID `json:"attachmentId"`
+}
+
+type DownloadTrackerAttachmentResponseObject interface {
+	VisitDownloadTrackerAttachmentResponse(w http.ResponseWriter) error
+}
+
+type DownloadTrackerAttachment200ApplicationoctetStreamResponse struct {
+	Body          io.Reader
+	ContentLength int64
+}
+
+func (response DownloadTrackerAttachment200ApplicationoctetStreamResponse) VisitDownloadTrackerAttachmentResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/octet-stream")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type DownloadTrackerAttachment401Response struct {
+}
+
+func (response DownloadTrackerAttachment401Response) VisitDownloadTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type DownloadTrackerAttachment403Response struct {
+}
+
+func (response DownloadTrackerAttachment403Response) VisitDownloadTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type DownloadTrackerAttachment404Response struct {
+}
+
+func (response DownloadTrackerAttachment404Response) VisitDownloadTrackerAttachmentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type AddTrackerCommentRequestObject struct {
 	Number int32 `json:"number"`
 	Body   *AddTrackerCommentJSONRequestBody
@@ -32294,6 +32665,15 @@ type StrictServerInterface interface {
 	// UpdateTrackerItem Save a tracker item, its status, priority and areas (super-admin only)
 	// (PUT /admin/tracker/items/{number})
 	UpdateTrackerItem(ctx context.Context, request UpdateTrackerItemRequestObject) (UpdateTrackerItemResponseObject, error)
+	// AddTrackerAttachment Attach one file to a tracker item or to one of its comments (super-admin only; hand-mounted multipart)
+	// (POST /admin/tracker/items/{number}/attachments)
+	AddTrackerAttachment(ctx context.Context, request AddTrackerAttachmentRequestObject) (AddTrackerAttachmentResponseObject, error)
+	// RemoveTrackerAttachment Remove a file from a tracker item or a comment (super-admin only)
+	// (DELETE /admin/tracker/items/{number}/attachments/{attachmentId})
+	RemoveTrackerAttachment(ctx context.Context, request RemoveTrackerAttachmentRequestObject) (RemoveTrackerAttachmentResponseObject, error)
+	// DownloadTrackerAttachment The file itself (super-admin only; hand-mounted stream)
+	// (GET /admin/tracker/items/{number}/attachments/{attachmentId}/file)
+	DownloadTrackerAttachment(ctx context.Context, request DownloadTrackerAttachmentRequestObject) (DownloadTrackerAttachmentResponseObject, error)
 	// AddTrackerComment Add a comment to a tracker item; the other super users get an email (super-admin only)
 	// (POST /admin/tracker/items/{number}/comments)
 	AddTrackerComment(ctx context.Context, request AddTrackerCommentRequestObject) (AddTrackerCommentResponseObject, error)
@@ -37322,6 +37702,93 @@ func (sh *strictHandler) UpdateTrackerItem(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateTrackerItemResponseObject); ok {
 		if err := validResponse.VisitUpdateTrackerItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddTrackerAttachment operation middleware
+func (sh *strictHandler) AddTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32) {
+	var request AddTrackerAttachmentRequestObject
+
+	request.Number = number
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AddTrackerAttachment(ctx, request.(AddTrackerAttachmentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddTrackerAttachment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddTrackerAttachmentResponseObject); ok {
+		if err := validResponse.VisitAddTrackerAttachmentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveTrackerAttachment operation middleware
+func (sh *strictHandler) RemoveTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32, attachmentId openapi_types.UUID) {
+	var request RemoveTrackerAttachmentRequestObject
+
+	request.Number = number
+	request.AttachmentId = attachmentId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RemoveTrackerAttachment(ctx, request.(RemoveTrackerAttachmentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveTrackerAttachment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveTrackerAttachmentResponseObject); ok {
+		if err := validResponse.VisitRemoveTrackerAttachmentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DownloadTrackerAttachment operation middleware
+func (sh *strictHandler) DownloadTrackerAttachment(w http.ResponseWriter, r *http.Request, number int32, attachmentId openapi_types.UUID) {
+	var request DownloadTrackerAttachmentRequestObject
+
+	request.Number = number
+	request.AttachmentId = attachmentId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.DownloadTrackerAttachment(ctx, request.(DownloadTrackerAttachmentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DownloadTrackerAttachment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DownloadTrackerAttachmentResponseObject); ok {
+		if err := validResponse.VisitDownloadTrackerAttachmentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

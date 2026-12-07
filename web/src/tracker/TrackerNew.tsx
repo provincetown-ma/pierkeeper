@@ -7,9 +7,11 @@ import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
+import { FilePicker, uploadFiles } from "./Attachments";
 import { ItemFields, draftBody, draftErrors, emptyDraft, useMunicipalities, type ItemDraft } from "./ItemFields";
 
-// File a new tracker item (#301). After the save, the page opens the new item.
+// File a new tracker item (#301), with its files (#304). After the save, the page sends the
+// files and opens the new item.
 export default function TrackerNew() {
   usePageTitle("New tracker item");
   const navigate = useNavigate();
@@ -17,6 +19,7 @@ export default function TrackerNew() {
   const fe = useFormErrors();
   const municipalities = useMunicipalities();
   const [draft, setDraft] = useState<ItemDraft>(() => emptyDraft());
+  const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
@@ -28,19 +31,22 @@ export default function TrackerNew() {
       return;
     }
     setBusy(true);
-    await apiCall(() => api.POST("/admin/tracker/items", { body: draftBody(draft) }), {
+    const res = await apiCall(() => api.POST("/admin/tracker/items", { body: draftBody(draft) }), {
       flash,
-      onSuccess: (item) => {
-        if (!item) return;
-        flash.success(`Item ${item.number} filed.`);
-        navigate(`/admin/tracker/${item.number}`);
-      },
       onError: (_status, err) => {
         const field = serverField(err);
         if (field) fe.setFieldError(field, serverMessage(err) ?? "Check this field.");
         return false;
       },
     });
+    const item = res.data;
+    if (res.response.ok && item) {
+      // The item exists: send its files, then open it. A refused file does not undo the item.
+      const { errors } = await uploadFiles(item.number, files);
+      if (errors.length) flash.error(`Item ${item.number} filed, but a file was not attached. ${errors.join(" ")}`);
+      else flash.success(`Item ${item.number} filed.`);
+      navigate(`/admin/tracker/${item.number}`);
+    }
     setBusy(false);
   }
 
@@ -49,6 +55,7 @@ export default function TrackerNew() {
       <form onSubmit={submit} aria-label="New tracker item" className="rounded-xl border bg-white p-5">
         <ItemFields draft={draft} errors={fe.errors} municipalities={municipalities}
           onChange={(next, field) => { fe.clearField(field); setDraft(next); }} />
+        <FilePicker files={files} onChange={setFiles} />
         <div className="flex gap-2">
           <Button disabled={busy}>{busy ? "Filing…" : "File the item"}</Button>
           <Button type="button" variant="secondary" onClick={() => navigate("/admin/tracker")}>Cancel</Button>

@@ -12,6 +12,33 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const deleteTrackerAttachment = `-- name: DeleteTrackerAttachment :one
+DELETE FROM tracker_attachments WHERE id = $1 AND item_id = $2 RETURNING id, item_id, comment_id, storage_key, filename, content_type, size_bytes, uploader_identity_id, uploader_name, created_at
+`
+
+type DeleteTrackerAttachmentParams struct {
+	ID     uuid.UUID `json:"id"`
+	ItemID uuid.UUID `json:"item_id"`
+}
+
+func (q *Queries) DeleteTrackerAttachment(ctx context.Context, arg DeleteTrackerAttachmentParams) (TrackerAttachment, error) {
+	row := q.db.QueryRow(ctx, deleteTrackerAttachment, arg.ID, arg.ItemID)
+	var i TrackerAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.CommentID,
+		&i.StorageKey,
+		&i.Filename,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.UploaderIdentityID,
+		&i.UploaderName,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const deleteTrackerItemLink = `-- name: DeleteTrackerItemLink :one
 DELETE FROM tracker_item_links WHERE id = $1 AND item_id = $2 RETURNING id, item_id, kind, url, created_at
 `
@@ -52,6 +79,33 @@ func (q *Queries) GetTrackerAPIKey(ctx context.Context, id uuid.UUID) (TrackerAp
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.RevokedByName,
+	)
+	return i, err
+}
+
+const getTrackerAttachment = `-- name: GetTrackerAttachment :one
+SELECT id, item_id, comment_id, storage_key, filename, content_type, size_bytes, uploader_identity_id, uploader_name, created_at FROM tracker_attachments WHERE id = $1 AND item_id = $2
+`
+
+type GetTrackerAttachmentParams struct {
+	ID     uuid.UUID `json:"id"`
+	ItemID uuid.UUID `json:"item_id"`
+}
+
+func (q *Queries) GetTrackerAttachment(ctx context.Context, arg GetTrackerAttachmentParams) (TrackerAttachment, error) {
+	row := q.db.QueryRow(ctx, getTrackerAttachment, arg.ID, arg.ItemID)
+	var i TrackerAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.CommentID,
+		&i.StorageKey,
+		&i.Filename,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.UploaderIdentityID,
+		&i.UploaderName,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -198,6 +252,51 @@ func (q *Queries) InsertTrackerAPIKey(ctx context.Context, arg InsertTrackerAPIK
 		&i.LastUsedAt,
 		&i.RevokedAt,
 		&i.RevokedByName,
+	)
+	return i, err
+}
+
+const insertTrackerAttachment = `-- name: InsertTrackerAttachment :one
+INSERT INTO tracker_attachments (item_id, comment_id, storage_key, filename, content_type, size_bytes,
+  uploader_identity_id, uploader_name)
+VALUES ($1, $7, $2, $3, $4, $5, $8, $6)
+RETURNING id, item_id, comment_id, storage_key, filename, content_type, size_bytes, uploader_identity_id, uploader_name, created_at
+`
+
+type InsertTrackerAttachmentParams struct {
+	ItemID             uuid.UUID   `json:"item_id"`
+	StorageKey         string      `json:"storage_key"`
+	Filename           string      `json:"filename"`
+	ContentType        string      `json:"content_type"`
+	SizeBytes          int64       `json:"size_bytes"`
+	UploaderName       string      `json:"uploader_name"`
+	CommentID          pgtype.UUID `json:"comment_id"`
+	UploaderIdentityID pgtype.UUID `json:"uploader_identity_id"`
+}
+
+func (q *Queries) InsertTrackerAttachment(ctx context.Context, arg InsertTrackerAttachmentParams) (TrackerAttachment, error) {
+	row := q.db.QueryRow(ctx, insertTrackerAttachment,
+		arg.ItemID,
+		arg.StorageKey,
+		arg.Filename,
+		arg.ContentType,
+		arg.SizeBytes,
+		arg.UploaderName,
+		arg.CommentID,
+		arg.UploaderIdentityID,
+	)
+	var i TrackerAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.ItemID,
+		&i.CommentID,
+		&i.StorageKey,
+		&i.Filename,
+		&i.ContentType,
+		&i.SizeBytes,
+		&i.UploaderIdentityID,
+		&i.UploaderName,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -382,6 +481,43 @@ func (q *Queries) ListTrackerAPIKeys(ctx context.Context) ([]TrackerApiKey, erro
 			&i.LastUsedAt,
 			&i.RevokedAt,
 			&i.RevokedByName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTrackerAttachments = `-- name: ListTrackerAttachments :many
+
+SELECT id, item_id, comment_id, storage_key, filename, content_type, size_bytes, uploader_identity_id, uploader_name, created_at FROM tracker_attachments WHERE item_id = $1 ORDER BY created_at, id
+`
+
+// ---------- attachments (#304) ----------
+func (q *Queries) ListTrackerAttachments(ctx context.Context, itemID uuid.UUID) ([]TrackerAttachment, error) {
+	rows, err := q.db.Query(ctx, listTrackerAttachments, itemID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TrackerAttachment
+	for rows.Next() {
+		var i TrackerAttachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.ItemID,
+			&i.CommentID,
+			&i.StorageKey,
+			&i.Filename,
+			&i.ContentType,
+			&i.SizeBytes,
+			&i.UploaderIdentityID,
+			&i.UploaderName,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -709,6 +845,22 @@ UPDATE tracker_items SET updated_at = now() WHERE id = $1
 func (q *Queries) TouchTrackerItem(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, touchTrackerItem, id)
 	return err
+}
+
+const trackerCommentOnItem = `-- name: TrackerCommentOnItem :one
+SELECT EXISTS (SELECT 1 FROM tracker_comments WHERE id = $1 AND item_id = $2)
+`
+
+type TrackerCommentOnItemParams struct {
+	ID     uuid.UUID `json:"id"`
+	ItemID uuid.UUID `json:"item_id"`
+}
+
+func (q *Queries) TrackerCommentOnItem(ctx context.Context, arg TrackerCommentOnItemParams) (bool, error) {
+	row := q.db.QueryRow(ctx, trackerCommentOnItem, arg.ID, arg.ItemID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const trackerEmailsEnabled = `-- name: TrackerEmailsEnabled :one
