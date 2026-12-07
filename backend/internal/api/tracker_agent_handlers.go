@@ -16,8 +16,8 @@ import (
 
 // The tracker, part 4 (#305): the API keys, and the agent API under /api/v1/tracker/. The
 // agent API reads only the key in the Authorization header, never the session, so it needs no
-// CSRF token (auth.CSRF exempts the path). A key lists items, reads an item, adds a comment and
-// changes the status. It gives no other access.
+// CSRF token (auth.CSRF exempts the path). A key lists items, reads an item, adds a comment,
+// changes the status, and exports and imports a file (#333). It gives no other access.
 
 type trackerKeyCtx struct{}
 

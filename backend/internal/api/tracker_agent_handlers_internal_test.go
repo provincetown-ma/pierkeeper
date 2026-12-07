@@ -44,6 +44,12 @@ func TestTrackerAgentHandlersGuard(t *testing.T) {
 	if _, err := s.AgentSetTrackerStatus(ctx, AgentSetTrackerStatusRequestObject{Number: 1}); err == nil {
 		t.Fatal("agent status without a key: no error")
 	}
+	if _, err := s.AgentExportTrackerItems(ctx, AgentExportTrackerItemsRequestObject{}); err == nil {
+		t.Fatal("agent export without a key: no error")
+	}
+	if _, err := s.AgentImportTrackerItems(ctx, AgentImportTrackerItemsRequestObject{}); err == nil {
+		t.Fatal("agent import without a key: no error")
+	}
 
 	// A database that cannot be reached: nothing listens on port 1.
 	pool, err := pgxpool.New(ctx, "postgres://nobody@127.0.0.1:1/none?connect_timeout=1")
@@ -81,6 +87,14 @@ func TestTrackerAgentHandlersGuard(t *testing.T) {
 	}
 	if _, err := s.AgentListTrackerItems(kctx, AgentListTrackerItemsRequestObject{}); err == nil {
 		t.Fatal("agent list with no database: no error")
+	}
+	if r, _ := s.AgentImportTrackerItems(kctx, AgentImportTrackerItemsRequestObject{}); r == nil {
+		t.Fatal("agent import with no body: no answer")
+	} else if e, ok := r.(AgentImportTrackerItems400JSONResponse); !ok || e.Message == "" {
+		t.Fatalf("agent import with no body: %#v", r)
+	}
+	if _, err := s.AgentExportTrackerItems(kctx, AgentExportTrackerItemsRequestObject{}); err == nil {
+		t.Fatal("agent export with no database: no error")
 	}
 	if _, err := s.AgentGetTrackerItem(kctx, AgentGetTrackerItemRequestObject{Number: 1}); err == nil {
 		t.Fatal("agent read with no database: no error")

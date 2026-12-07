@@ -253,7 +253,9 @@ creation (`internal/platform`).
     item), `GET /api/v1/tracker/items/{number}` (the item and its timeline),
     `POST /api/v1/tracker/items/{number}/comments`, `PUT /api/v1/tracker/items/{number}/status`
     (`status`, `duplicateOf` for a duplicate, and an optional `verified`; every other field
-    stays). The key goes in `Authorization: Bearer pkt_…`. `requireTrackerKey` (in
+    stays), and `GET /api/v1/tracker/export` and `POST /api/v1/tracker/import` (the same file
+    and the same rules as the console's export and import, #333, so an agent can run a release
+    copy or the GitHub import). The key goes in `Authorization: Bearer pkt_…`. `requireTrackerKey` (in
     `api/tracker_agent_handlers.go`) answers 401 without a key that works and 404 in a town.
     The routes never read the session, so `auth.CSRF` exempts `/api/v1/tracker/`. The key opens
     no other route. The actor is "<name of the key> (API key)": the history, the comments and the
