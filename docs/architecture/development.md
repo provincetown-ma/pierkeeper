@@ -144,7 +144,7 @@ platform console) to that list. Each file runs in one project only.
   (`adminMenuLink` in `nav/AppLayout.test.tsx`).
 - **Node 26** (`.nvmrc`; `engines` `>=26.0.0` in the root `package.json`), the newest
   release; it becomes the LTS line on 2026-10-28. CI, the smoke tests and the Docker image
-  (`node:26-alpine`) run it. Node 22 and 24 are in maintenance. jsdom 30 and undici 8 need
+  (`node:26-alpine`) run it. Node 22 and 24 are in maintenance. jsdom 30/31 and undici 8 need
   Node ^22.22.2, ^24.15 or 26+, so an odd-numbered Node (23, 25) cannot run the web tests:
   undici 8 needs zstd, which Node 23.6 lacks, and every test worker fails to start.
 - **The runtime image is Debian 13** (`debian:13-slim`) with GDAL 3.10 from Debian. It has no
@@ -158,7 +158,7 @@ platform console) to that list. Each file runs in one project only.
   ignore rule works only after it is promoted. Until then a job can still fail on the staging
   head; promote a later commit that has no failed check (found 2026-10-26).
 - **Stripe at API `2026-09-30.endive`** (2026-10-26): stripe-go v87, `@stripe/stripe-js` 10,
-  `@stripe/react-stripe-js` 7. We never used `payment_method_types` (removed in endive).
+  `@stripe/react-stripe-js` 8. We never used `payment_method_types` (removed in endive).
   Checkout now narrows with endive's **`allowed_payment_method_types`** (a closed list,
   `allowedMethodsFor`: card → `card`, `link`; bank → `us_bank_account`) instead of the open
   `excluded_payment_method_types` denylist. A live check on staging's connected account
@@ -168,7 +168,7 @@ platform console) to that list. Each file runs in one project only.
   started before this deploy and whose Stripe response was lost cannot be resumed (its
   idempotency key now carries a different request); its session expires within 24 hours,
   and the expiry webhook fails the attempt through `metadata.paymentId`.
-- **pnpm 11.5.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
+- **pnpm 11.29.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 
 The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gate:
