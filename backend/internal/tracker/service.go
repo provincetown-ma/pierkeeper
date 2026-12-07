@@ -46,6 +46,9 @@ func bad(field, msg string) error {
 type Actor struct {
 	ID    uuid.UUID
 	Email string
+	// KeyID is the API key that an agent used (#305), else uuid.Nil. ID is then uuid.Nil and
+	// Email is the name that the history shows.
+	KeyID uuid.UUID
 }
 
 // The values of each list, in the order that the pages show them. The database checks the
@@ -91,6 +94,9 @@ type Update struct {
 	DuplicateOf *int32
 	Verified    bool
 	PartlyBuilt bool
+	// statusOnly (SetStatus, #305): keep the fields, the priority, the areas and partly built
+	// of the locked row. keepVerified also keeps its verified mark.
+	statusOnly, keepVerified bool
 }
 
 // Filter narrows the list. Each value is optional. Status is a status, "open" or "closed".
@@ -227,8 +233,10 @@ func (s *Service) Create(ctx context.Context, a Actor, f Fields) (Item, error) {
 
 // Update saves the detail page. A save that changes nothing writes nothing.
 func (s *Service) Update(ctx context.Context, a Actor, number int32, u Update) (Item, error) {
-	if err := s.clean(ctx, &u.Fields); err != nil {
-		return Item{}, err
+	if !u.statusOnly {
+		if err := s.clean(ctx, &u.Fields); err != nil {
+			return Item{}, err
+		}
 	}
 	if !slices.Contains(Statuses, u.Status) {
 		return Item{}, bad("status", "Choose one of the statuses.")
@@ -240,6 +248,18 @@ func (s *Service) Update(ctx context.Context, a Actor, number int32, u Update) (
 			return ErrNotFound
 		} else if err != nil {
 			return err
+		}
+		if u.statusOnly {
+			u.Fields = Fields{
+				Kind: cur.Kind, Title: cur.Title, WhatItDoes: cur.WhatItDoes, HowItDoesIt: cur.HowItDoesIt,
+				WhatHappened: cur.WhatHappened, WhatShouldHaveHappened: cur.WhatShouldHaveHappened,
+				StepsToRecreate: cur.StepsToRecreate, Priority: cur.Priority, Areas: cur.Areas,
+				TenantID: idOf(cur.TenantID), PageURL: cur.PageUrl,
+			}
+			u.PartlyBuilt = cur.PartlyBuilt
+			if u.keepVerified {
+				u.Verified = cur.Verified
+			}
 		}
 		dup := pgtype.UUID{}
 		if u.Status == "duplicate" {
@@ -489,6 +509,9 @@ func diff(cur gen.TrackerItem, next gen.UpdateTrackerItemParams) map[string]any 
 // ---------- helpers ----------
 
 func audit(ctx context.Context, q *gen.Queries, a Actor, action string, detail map[string]any) error {
+	if a.KeyID != uuid.Nil {
+		detail["apiKey"] = a.KeyID
+	}
 	b, err := json.Marshal(detail)
 	if err != nil {
 		return err

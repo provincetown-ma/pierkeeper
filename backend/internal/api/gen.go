@@ -3010,6 +3010,51 @@ func (e ListMyInboxParamsKind) Valid() bool {
 	}
 }
 
+// Defines values for AgentListTrackerItemsParamsStatus.
+const (
+	AgentListTrackerItemsParamsStatusAll        AgentListTrackerItemsParamsStatus = "all"
+	AgentListTrackerItemsParamsStatusBacklog    AgentListTrackerItemsParamsStatus = "backlog"
+	AgentListTrackerItemsParamsStatusClosed     AgentListTrackerItemsParamsStatus = "closed"
+	AgentListTrackerItemsParamsStatusDone       AgentListTrackerItemsParamsStatus = "done"
+	AgentListTrackerItemsParamsStatusDuplicate  AgentListTrackerItemsParamsStatus = "duplicate"
+	AgentListTrackerItemsParamsStatusInProgress AgentListTrackerItemsParamsStatus = "in_progress"
+	AgentListTrackerItemsParamsStatusInReview   AgentListTrackerItemsParamsStatus = "in_review"
+	AgentListTrackerItemsParamsStatusOpen       AgentListTrackerItemsParamsStatus = "open"
+	AgentListTrackerItemsParamsStatusReady      AgentListTrackerItemsParamsStatus = "ready"
+	AgentListTrackerItemsParamsStatusRefinement AgentListTrackerItemsParamsStatus = "refinement"
+	AgentListTrackerItemsParamsStatusWillNotDo  AgentListTrackerItemsParamsStatus = "will_not_do"
+)
+
+// Valid indicates whether the value is a known member of the AgentListTrackerItemsParamsStatus enum.
+func (e AgentListTrackerItemsParamsStatus) Valid() bool {
+	switch e {
+	case AgentListTrackerItemsParamsStatusAll:
+		return true
+	case AgentListTrackerItemsParamsStatusBacklog:
+		return true
+	case AgentListTrackerItemsParamsStatusClosed:
+		return true
+	case AgentListTrackerItemsParamsStatusDone:
+		return true
+	case AgentListTrackerItemsParamsStatusDuplicate:
+		return true
+	case AgentListTrackerItemsParamsStatusInProgress:
+		return true
+	case AgentListTrackerItemsParamsStatusInReview:
+		return true
+	case AgentListTrackerItemsParamsStatusOpen:
+		return true
+	case AgentListTrackerItemsParamsStatusReady:
+		return true
+	case AgentListTrackerItemsParamsStatusRefinement:
+		return true
+	case AgentListTrackerItemsParamsStatusWillNotDo:
+		return true
+	default:
+		return false
+	}
+}
+
 // AccountLine defines model for AccountLine.
 type AccountLine struct {
 	AmountCents int       `json:"amountCents"`
@@ -6631,6 +6676,45 @@ type TownRef struct {
 	Website *string `json:"website,omitempty"`
 }
 
+// TrackerAgentItem defines model for TrackerAgentItem.
+type TrackerAgentItem struct {
+	Item     TrackerItem            `json:"item"`
+	Timeline []TrackerTimelineEntry `json:"timeline"`
+}
+
+// TrackerApiKey defines model for TrackerApiKey.
+type TrackerApiKey struct {
+	CreatedAt     time.Time `json:"createdAt"`
+	CreatedByName string    `json:"createdByName"`
+
+	// Hint The last 4 characters of the key, to tell keys apart.
+	Hint string             `json:"hint"`
+	Id   openapi_types.UUID `json:"id"`
+
+	// LastUsedAt Absent when the key was never used.
+	LastUsedAt *time.Time `json:"lastUsedAt,omitempty"`
+
+	// Name The name that the super user gave, for example the name of the agent.
+	Name string `json:"name"`
+
+	// RevokedAt Absent while the key works.
+	RevokedAt     *time.Time `json:"revokedAt,omitempty"`
+	RevokedByName *string    `json:"revokedByName,omitempty"`
+}
+
+// TrackerApiKeyCreated defines model for TrackerApiKeyCreated.
+type TrackerApiKeyCreated struct {
+	Key TrackerApiKey `json:"key"`
+
+	// Token The key itself. The server keeps only its hash, so this is the only time it shows.
+	Token string `json:"token"`
+}
+
+// TrackerApiKeyInput defines model for TrackerApiKeyInput.
+type TrackerApiKeyInput struct {
+	Name string `json:"name"`
+}
+
 // TrackerArea defines model for TrackerArea.
 type TrackerArea string
 
@@ -6830,6 +6914,18 @@ type TrackerSource string
 
 // TrackerStatus The columns of the board, then the two ways to close an item without the work.
 type TrackerStatus string
+
+// TrackerStatusInput defines model for TrackerStatusInput.
+type TrackerStatusInput struct {
+	// DuplicateOf The number of the other item. Required for the status duplicate.
+	DuplicateOf *int32 `json:"duplicateOf,omitempty"`
+
+	// Status The columns of the board, then the two ways to close an item without the work.
+	Status TrackerStatus `json:"status"`
+
+	// Verified Absent: the verified mark stays as it is.
+	Verified *bool `json:"verified,omitempty"`
+}
 
 // TrackerTimelineEntry One entry of the timeline of an item: a comment, or a change in its history.
 type TrackerTimelineEntry struct {
@@ -7618,6 +7714,22 @@ type GetPublicWaitlistParams struct {
 	PermitTypeId openapi_types.UUID `form:"permitTypeId" json:"permitTypeId"`
 }
 
+// AgentListTrackerItemsParams defines parameters for AgentListTrackerItems.
+type AgentListTrackerItemsParams struct {
+	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Status A status, or open (not done and not closed) or closed. The default is open.
+	Status   *AgentListTrackerItemsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Priority *TrackerPriority                   `form:"priority,omitempty" json:"priority,omitempty"`
+	Area     *TrackerArea                       `form:"area,omitempty" json:"area,omitempty"`
+
+	// Q Matches the number, the title and the text.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+}
+
+// AgentListTrackerItemsParamsStatus defines parameters for AgentListTrackerItems.
+type AgentListTrackerItemsParamsStatus string
+
 // ApproveApplicationJSONRequestBody defines body for ApproveApplication for application/json ContentType.
 type ApproveApplicationJSONRequestBody = TransitionRequest
 
@@ -7840,6 +7952,9 @@ type SetTenantLocationJSONRequestBody = Location
 // SetTenantTownJSONRequestBody defines body for SetTenantTown for application/json ContentType.
 type SetTenantTownJSONRequestBody = SetMunicipalityTownRequest
 
+// CreateTrackerApiKeyJSONRequestBody defines body for CreateTrackerApiKey for application/json ContentType.
+type CreateTrackerApiKeyJSONRequestBody = TrackerApiKeyInput
+
 // UpdateTrackerEmailSettingsJSONRequestBody defines body for UpdateTrackerEmailSettings for application/json ContentType.
 type UpdateTrackerEmailSettingsJSONRequestBody = TrackerEmailSettings
 
@@ -7956,6 +8071,12 @@ type ValidateMooringJSONRequestBody = ValidateRequest
 
 // CreatePurchaseJSONRequestBody defines body for CreatePurchase for application/json ContentType.
 type CreatePurchaseJSONRequestBody = PurchaseRequest
+
+// AgentAddTrackerCommentJSONRequestBody defines body for AgentAddTrackerComment for application/json ContentType.
+type AgentAddTrackerCommentJSONRequestBody = TrackerCommentInput
+
+// AgentSetTrackerStatusJSONRequestBody defines body for AgentSetTrackerStatus for application/json ContentType.
+type AgentSetTrackerStatusJSONRequestBody = TrackerStatusInput
 
 // CreateVesselJSONRequestBody defines body for CreateVessel for application/json ContentType.
 type CreateVesselJSONRequestBody = VesselInput
@@ -8430,6 +8551,15 @@ type ServerInterface interface {
 	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
 	// (GET /admin/towns)
 	SearchTowns(w http.ResponseWriter, r *http.Request, params SearchTownsParams)
+	// ListTrackerApiKeys The API keys of the tracker, the keys that work first (super-admin only)
+	// (GET /admin/tracker/api-keys)
+	ListTrackerApiKeys(w http.ResponseWriter, r *http.Request)
+	// CreateTrackerApiKey Create an API key for an agent; the answer is the only time the key shows (super-admin only)
+	// (POST /admin/tracker/api-keys)
+	CreateTrackerApiKey(w http.ResponseWriter, r *http.Request)
+	// RevokeTrackerApiKey Revoke an API key; it stops at once (super-admin only)
+	// (POST /admin/tracker/api-keys/{id}/revoke)
+	RevokeTrackerApiKey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetTrackerEmailSettings Whether you get the tracker emails (new items and new comments) (super-admin only)
 	// (GET /admin/tracker/email-settings)
 	GetTrackerEmailSettings(w http.ResponseWriter, r *http.Request)
@@ -8778,6 +8908,18 @@ type ServerInterface interface {
 	// GetTenant Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(w http.ResponseWriter, r *http.Request)
+	// AgentListTrackerItems Agent API (#305): the tracker items, top first (P1, P2, P3, no priority, then the lowest number)
+	// (GET /tracker/items)
+	AgentListTrackerItems(w http.ResponseWriter, r *http.Request, params AgentListTrackerItemsParams)
+	// AgentGetTrackerItem Agent API (#305): one tracker item, with its links, its comments and its history
+	// (GET /tracker/items/{number})
+	AgentGetTrackerItem(w http.ResponseWriter, r *http.Request, number int32)
+	// AgentAddTrackerComment Agent API (#305): add a comment; the super users get the email of a new comment
+	// (POST /tracker/items/{number}/comments)
+	AgentAddTrackerComment(w http.ResponseWriter, r *http.Request, number int32)
+	// AgentSetTrackerStatus Agent API (#305): move an item to a status, and optionally set the verified mark
+	// (PUT /tracker/items/{number}/status)
+	AgentSetTrackerStatus(w http.ResponseWriter, r *http.Request, number int32)
 	// ListVesselTypes The tenant's active vessel types with their field schemas (public; tenant required; auth optional)
 	// (GET /vessel-types)
 	ListVesselTypes(w http.ResponseWriter, r *http.Request)
@@ -9727,6 +9869,24 @@ func (_ Unimplemented) SearchTowns(w http.ResponseWriter, r *http.Request, param
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
+// ListTrackerApiKeys The API keys of the tracker, the keys that work first (super-admin only)
+// (GET /admin/tracker/api-keys)
+func (_ Unimplemented) ListTrackerApiKeys(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateTrackerApiKey Create an API key for an agent; the answer is the only time the key shows (super-admin only)
+// (POST /admin/tracker/api-keys)
+func (_ Unimplemented) CreateTrackerApiKey(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// RevokeTrackerApiKey Revoke an API key; it stops at once (super-admin only)
+// (POST /admin/tracker/api-keys/{id}/revoke)
+func (_ Unimplemented) RevokeTrackerApiKey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
 // GetTrackerEmailSettings Whether you get the tracker emails (new items and new comments) (super-admin only)
 // (GET /admin/tracker/email-settings)
 func (_ Unimplemented) GetTrackerEmailSettings(w http.ResponseWriter, r *http.Request) {
@@ -10412,6 +10572,30 @@ func (_ Unimplemented) CreatePurchase(w http.ResponseWriter, r *http.Request) {
 // GetTenant Public identity/theme of the resolved tenant
 // (GET /tenant)
 func (_ Unimplemented) GetTenant(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AgentListTrackerItems Agent API (#305): the tracker items, top first (P1, P2, P3, no priority, then the lowest number)
+// (GET /tracker/items)
+func (_ Unimplemented) AgentListTrackerItems(w http.ResponseWriter, r *http.Request, params AgentListTrackerItemsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AgentGetTrackerItem Agent API (#305): one tracker item, with its links, its comments and its history
+// (GET /tracker/items/{number})
+func (_ Unimplemented) AgentGetTrackerItem(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AgentAddTrackerComment Agent API (#305): add a comment; the super users get the email of a new comment
+// (POST /tracker/items/{number}/comments)
+func (_ Unimplemented) AgentAddTrackerComment(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// AgentSetTrackerStatus Agent API (#305): move an item to a status, and optionally set the verified mark
+// (PUT /tracker/items/{number}/status)
+func (_ Unimplemented) AgentSetTrackerStatus(w http.ResponseWriter, r *http.Request, number int32) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14072,6 +14256,60 @@ func (siw *ServerInterfaceWrapper) SearchTowns(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListTrackerApiKeys operation middleware
+func (siw *ServerInterfaceWrapper) ListTrackerApiKeys(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListTrackerApiKeys(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTrackerApiKey operation middleware
+func (siw *ServerInterfaceWrapper) CreateTrackerApiKey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTrackerApiKey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RevokeTrackerApiKey operation middleware
+func (siw *ServerInterfaceWrapper) RevokeTrackerApiKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", chi.URLParam(r, "id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RevokeTrackerApiKey(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTrackerEmailSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetTrackerEmailSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -16852,6 +17090,169 @@ func (siw *ServerInterfaceWrapper) GetTenant(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// AgentListTrackerItems operation middleware
+func (siw *ServerInterfaceWrapper) AgentListTrackerItems(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params AgentListTrackerItemsParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "priority" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "priority", r.URL.Query(), &params.Priority, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "priority"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "priority", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "area" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "area", r.URL.Query(), &params.Area, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "area"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "area", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AgentListTrackerItems(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AgentGetTrackerItem operation middleware
+func (siw *ServerInterfaceWrapper) AgentGetTrackerItem(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AgentGetTrackerItem(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AgentAddTrackerComment operation middleware
+func (siw *ServerInterfaceWrapper) AgentAddTrackerComment(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AgentAddTrackerComment(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AgentSetTrackerStatus operation middleware
+func (siw *ServerInterfaceWrapper) AgentSetTrackerStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AgentSetTrackerStatus(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListVesselTypes operation middleware
 func (siw *ServerInterfaceWrapper) ListVesselTypes(w http.ResponseWriter, r *http.Request) {
 
@@ -17670,6 +18071,27 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/tracker/email-settings", wrapper.UpdateTrackerEmailSettings)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tracker/api-keys", wrapper.ListTrackerApiKeys)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/api-keys", wrapper.CreateTrackerApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/api-keys/{id}/revoke", wrapper.RevokeTrackerApiKey)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/tracker/items", wrapper.AgentListTrackerItems)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/tracker/items/{number}", wrapper.AgentGetTrackerItem)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/tracker/items/{number}/comments", wrapper.AgentAddTrackerComment)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/tracker/items/{number}/status", wrapper.AgentSetTrackerStatus)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tenants", wrapper.ListTenants)
@@ -25543,6 +25965,141 @@ func (response SearchTowns403Response) VisitSearchTownsResponse(w http.ResponseW
 	return nil
 }
 
+type ListTrackerApiKeysRequestObject struct {
+}
+
+type ListTrackerApiKeysResponseObject interface {
+	VisitListTrackerApiKeysResponse(w http.ResponseWriter) error
+}
+
+type ListTrackerApiKeys200JSONResponse []TrackerApiKey
+
+func (response ListTrackerApiKeys200JSONResponse) VisitListTrackerApiKeysResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListTrackerApiKeys401Response struct {
+}
+
+func (response ListTrackerApiKeys401Response) VisitListTrackerApiKeysResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListTrackerApiKeys403Response struct {
+}
+
+func (response ListTrackerApiKeys403Response) VisitListTrackerApiKeysResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateTrackerApiKeyRequestObject struct {
+	Body *CreateTrackerApiKeyJSONRequestBody
+}
+
+type CreateTrackerApiKeyResponseObject interface {
+	VisitCreateTrackerApiKeyResponse(w http.ResponseWriter) error
+}
+
+type CreateTrackerApiKey201JSONResponse TrackerApiKeyCreated
+
+func (response CreateTrackerApiKey201JSONResponse) VisitCreateTrackerApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrackerApiKey400JSONResponse ErrorResponse
+
+func (response CreateTrackerApiKey400JSONResponse) VisitCreateTrackerApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrackerApiKey401Response struct {
+}
+
+func (response CreateTrackerApiKey401Response) VisitCreateTrackerApiKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateTrackerApiKey403Response struct {
+}
+
+func (response CreateTrackerApiKey403Response) VisitCreateTrackerApiKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RevokeTrackerApiKeyRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type RevokeTrackerApiKeyResponseObject interface {
+	VisitRevokeTrackerApiKeyResponse(w http.ResponseWriter) error
+}
+
+type RevokeTrackerApiKey200JSONResponse TrackerApiKey
+
+func (response RevokeTrackerApiKey200JSONResponse) VisitRevokeTrackerApiKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RevokeTrackerApiKey401Response struct {
+}
+
+func (response RevokeTrackerApiKey401Response) VisitRevokeTrackerApiKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type RevokeTrackerApiKey403Response struct {
+}
+
+func (response RevokeTrackerApiKey403Response) VisitRevokeTrackerApiKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type RevokeTrackerApiKey404Response struct {
+}
+
+func (response RevokeTrackerApiKey404Response) VisitRevokeTrackerApiKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type GetTrackerEmailSettingsRequestObject struct {
 }
 
@@ -30609,6 +31166,218 @@ func (response GetTenant404Response) VisitGetTenantResponse(w http.ResponseWrite
 	return nil
 }
 
+type AgentListTrackerItemsRequestObject struct {
+	Params AgentListTrackerItemsParams
+}
+
+type AgentListTrackerItemsResponseObject interface {
+	VisitAgentListTrackerItemsResponse(w http.ResponseWriter) error
+}
+
+type AgentListTrackerItems200JSONResponse []TrackerItemSummary
+
+func (response AgentListTrackerItems200JSONResponse) VisitAgentListTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentListTrackerItems400JSONResponse ErrorResponse
+
+func (response AgentListTrackerItems400JSONResponse) VisitAgentListTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentListTrackerItems401JSONResponse ErrorResponse
+
+func (response AgentListTrackerItems401JSONResponse) VisitAgentListTrackerItemsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentGetTrackerItemRequestObject struct {
+	Number int32 `json:"number"`
+}
+
+type AgentGetTrackerItemResponseObject interface {
+	VisitAgentGetTrackerItemResponse(w http.ResponseWriter) error
+}
+
+type AgentGetTrackerItem200JSONResponse TrackerAgentItem
+
+func (response AgentGetTrackerItem200JSONResponse) VisitAgentGetTrackerItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentGetTrackerItem401JSONResponse ErrorResponse
+
+func (response AgentGetTrackerItem401JSONResponse) VisitAgentGetTrackerItemResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentGetTrackerItem404Response struct {
+}
+
+func (response AgentGetTrackerItem404Response) VisitAgentGetTrackerItemResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type AgentAddTrackerCommentRequestObject struct {
+	Number int32 `json:"number"`
+	Body   *AgentAddTrackerCommentJSONRequestBody
+}
+
+type AgentAddTrackerCommentResponseObject interface {
+	VisitAgentAddTrackerCommentResponse(w http.ResponseWriter) error
+}
+
+type AgentAddTrackerComment201JSONResponse []TrackerTimelineEntry
+
+func (response AgentAddTrackerComment201JSONResponse) VisitAgentAddTrackerCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentAddTrackerComment400JSONResponse ErrorResponse
+
+func (response AgentAddTrackerComment400JSONResponse) VisitAgentAddTrackerCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentAddTrackerComment401JSONResponse ErrorResponse
+
+func (response AgentAddTrackerComment401JSONResponse) VisitAgentAddTrackerCommentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentAddTrackerComment404Response struct {
+}
+
+func (response AgentAddTrackerComment404Response) VisitAgentAddTrackerCommentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type AgentSetTrackerStatusRequestObject struct {
+	Number int32 `json:"number"`
+	Body   *AgentSetTrackerStatusJSONRequestBody
+}
+
+type AgentSetTrackerStatusResponseObject interface {
+	VisitAgentSetTrackerStatusResponse(w http.ResponseWriter) error
+}
+
+type AgentSetTrackerStatus200JSONResponse TrackerItem
+
+func (response AgentSetTrackerStatus200JSONResponse) VisitAgentSetTrackerStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentSetTrackerStatus400JSONResponse ErrorResponse
+
+func (response AgentSetTrackerStatus400JSONResponse) VisitAgentSetTrackerStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentSetTrackerStatus401JSONResponse ErrorResponse
+
+func (response AgentSetTrackerStatus401JSONResponse) VisitAgentSetTrackerStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AgentSetTrackerStatus404Response struct {
+}
+
+func (response AgentSetTrackerStatus404Response) VisitAgentSetTrackerStatusResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type ListVesselTypesRequestObject struct {
 }
 
@@ -31869,6 +32638,15 @@ type StrictServerInterface interface {
 	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
 	// (GET /admin/towns)
 	SearchTowns(ctx context.Context, request SearchTownsRequestObject) (SearchTownsResponseObject, error)
+	// ListTrackerApiKeys The API keys of the tracker, the keys that work first (super-admin only)
+	// (GET /admin/tracker/api-keys)
+	ListTrackerApiKeys(ctx context.Context, request ListTrackerApiKeysRequestObject) (ListTrackerApiKeysResponseObject, error)
+	// CreateTrackerApiKey Create an API key for an agent; the answer is the only time the key shows (super-admin only)
+	// (POST /admin/tracker/api-keys)
+	CreateTrackerApiKey(ctx context.Context, request CreateTrackerApiKeyRequestObject) (CreateTrackerApiKeyResponseObject, error)
+	// RevokeTrackerApiKey Revoke an API key; it stops at once (super-admin only)
+	// (POST /admin/tracker/api-keys/{id}/revoke)
+	RevokeTrackerApiKey(ctx context.Context, request RevokeTrackerApiKeyRequestObject) (RevokeTrackerApiKeyResponseObject, error)
 	// GetTrackerEmailSettings Whether you get the tracker emails (new items and new comments) (super-admin only)
 	// (GET /admin/tracker/email-settings)
 	GetTrackerEmailSettings(ctx context.Context, request GetTrackerEmailSettingsRequestObject) (GetTrackerEmailSettingsResponseObject, error)
@@ -32217,6 +32995,18 @@ type StrictServerInterface interface {
 	// GetTenant Public identity/theme of the resolved tenant
 	// (GET /tenant)
 	GetTenant(ctx context.Context, request GetTenantRequestObject) (GetTenantResponseObject, error)
+	// AgentListTrackerItems Agent API (#305): the tracker items, top first (P1, P2, P3, no priority, then the lowest number)
+	// (GET /tracker/items)
+	AgentListTrackerItems(ctx context.Context, request AgentListTrackerItemsRequestObject) (AgentListTrackerItemsResponseObject, error)
+	// AgentGetTrackerItem Agent API (#305): one tracker item, with its links, its comments and its history
+	// (GET /tracker/items/{number})
+	AgentGetTrackerItem(ctx context.Context, request AgentGetTrackerItemRequestObject) (AgentGetTrackerItemResponseObject, error)
+	// AgentAddTrackerComment Agent API (#305): add a comment; the super users get the email of a new comment
+	// (POST /tracker/items/{number}/comments)
+	AgentAddTrackerComment(ctx context.Context, request AgentAddTrackerCommentRequestObject) (AgentAddTrackerCommentResponseObject, error)
+	// AgentSetTrackerStatus Agent API (#305): move an item to a status, and optionally set the verified mark
+	// (PUT /tracker/items/{number}/status)
+	AgentSetTrackerStatus(ctx context.Context, request AgentSetTrackerStatusRequestObject) (AgentSetTrackerStatusResponseObject, error)
 	// ListVesselTypes The tenant's active vessel types with their field schemas (public; tenant required; auth optional)
 	// (GET /vessel-types)
 	ListVesselTypes(ctx context.Context, request ListVesselTypesRequestObject) (ListVesselTypesResponseObject, error)
@@ -36667,6 +37457,87 @@ func (sh *strictHandler) SearchTowns(w http.ResponseWriter, r *http.Request, par
 	}
 }
 
+// ListTrackerApiKeys operation middleware
+func (sh *strictHandler) ListTrackerApiKeys(w http.ResponseWriter, r *http.Request) {
+	var request ListTrackerApiKeysRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListTrackerApiKeys(ctx, request.(ListTrackerApiKeysRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListTrackerApiKeys")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListTrackerApiKeysResponseObject); ok {
+		if err := validResponse.VisitListTrackerApiKeysResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTrackerApiKey operation middleware
+func (sh *strictHandler) CreateTrackerApiKey(w http.ResponseWriter, r *http.Request) {
+	var request CreateTrackerApiKeyRequestObject
+
+	var body CreateTrackerApiKeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTrackerApiKey(ctx, request.(CreateTrackerApiKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTrackerApiKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTrackerApiKeyResponseObject); ok {
+		if err := validResponse.VisitCreateTrackerApiKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RevokeTrackerApiKey operation middleware
+func (sh *strictHandler) RevokeTrackerApiKey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request RevokeTrackerApiKeyRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.RevokeTrackerApiKey(ctx, request.(RevokeTrackerApiKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RevokeTrackerApiKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RevokeTrackerApiKeyResponseObject); ok {
+		if err := validResponse.VisitRevokeTrackerApiKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetTrackerEmailSettings operation middleware
 func (sh *strictHandler) GetTrackerEmailSettings(w http.ResponseWriter, r *http.Request) {
 	var request GetTrackerEmailSettingsRequestObject
@@ -39868,6 +40739,124 @@ func (sh *strictHandler) GetTenant(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTenantResponseObject); ok {
 		if err := validResponse.VisitGetTenantResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AgentListTrackerItems operation middleware
+func (sh *strictHandler) AgentListTrackerItems(w http.ResponseWriter, r *http.Request, params AgentListTrackerItemsParams) {
+	var request AgentListTrackerItemsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AgentListTrackerItems(ctx, request.(AgentListTrackerItemsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AgentListTrackerItems")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AgentListTrackerItemsResponseObject); ok {
+		if err := validResponse.VisitAgentListTrackerItemsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AgentGetTrackerItem operation middleware
+func (sh *strictHandler) AgentGetTrackerItem(w http.ResponseWriter, r *http.Request, number int32) {
+	var request AgentGetTrackerItemRequestObject
+
+	request.Number = number
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AgentGetTrackerItem(ctx, request.(AgentGetTrackerItemRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AgentGetTrackerItem")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AgentGetTrackerItemResponseObject); ok {
+		if err := validResponse.VisitAgentGetTrackerItemResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AgentAddTrackerComment operation middleware
+func (sh *strictHandler) AgentAddTrackerComment(w http.ResponseWriter, r *http.Request, number int32) {
+	var request AgentAddTrackerCommentRequestObject
+
+	request.Number = number
+
+	var body AgentAddTrackerCommentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AgentAddTrackerComment(ctx, request.(AgentAddTrackerCommentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AgentAddTrackerComment")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AgentAddTrackerCommentResponseObject); ok {
+		if err := validResponse.VisitAgentAddTrackerCommentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AgentSetTrackerStatus operation middleware
+func (sh *strictHandler) AgentSetTrackerStatus(w http.ResponseWriter, r *http.Request, number int32) {
+	var request AgentSetTrackerStatusRequestObject
+
+	request.Number = number
+
+	var body AgentSetTrackerStatusJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.AgentSetTrackerStatus(ctx, request.(AgentSetTrackerStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AgentSetTrackerStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AgentSetTrackerStatusResponseObject); ok {
+		if err := validResponse.VisitAgentSetTrackerStatusResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

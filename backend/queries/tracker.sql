@@ -114,6 +114,35 @@ WHERE i.is_platform_admin AND i.status = 'active' AND COALESCE(i.email, '') <> '
   AND NOT EXISTS (SELECT 1 FROM tracker_email_opt_outs o WHERE o.identity_id = i.id)
 ORDER BY i.email;
 
+-- ---------- the API keys of the agents (#305) ----------
+
+-- name: InsertTrackerAPIKey :one
+INSERT INTO tracker_api_keys (name, token_hash, hint, created_by_identity_id, created_by_name)
+VALUES ($1, $2, $3, sqlc.narg('created_by_identity_id'), $4)
+RETURNING *;
+
+-- name: ListTrackerAPIKeys :many
+-- The keys that work first, then the revoked keys; the newest first in each group.
+SELECT * FROM tracker_api_keys ORDER BY (revoked_at IS NOT NULL), created_at DESC, id
+LIMIT 500;
+
+-- name: RevokeTrackerAPIKey :one
+-- A key that is already revoked keeps its first revocation (no row).
+UPDATE tracker_api_keys SET revoked_at = now(), revoked_by_name = $2
+WHERE id = $1 AND revoked_at IS NULL
+RETURNING *;
+
+-- name: GetTrackerAPIKey :one
+SELECT * FROM tracker_api_keys WHERE id = $1;
+
+-- name: UseTrackerAPIKey :one
+-- The key that works for this hash. It records the time of the use. A key works only while
+-- the super user who made it is an active super user.
+UPDATE tracker_api_keys k SET last_used_at = now()
+FROM identities i
+WHERE k.token_hash = $1 AND k.revoked_at IS NULL
+  AND i.id = k.created_by_identity_id AND i.is_platform_admin AND i.status = 'active'
+RETURNING k.id, k.name;
 -- ---------- attachments (#304) ----------
 
 -- name: ListTrackerAttachments :many

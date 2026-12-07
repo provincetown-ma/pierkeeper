@@ -846,6 +846,19 @@ type TownsImport struct {
 	ImportedAt pgtype.Timestamptz `json:"imported_at"`
 }
 
+type TrackerApiKey struct {
+	ID                  uuid.UUID          `json:"id"`
+	Name                string             `json:"name"`
+	TokenHash           string             `json:"token_hash"`
+	Hint                string             `json:"hint"`
+	CreatedByIdentityID pgtype.UUID        `json:"created_by_identity_id"`
+	CreatedByName       string             `json:"created_by_name"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	LastUsedAt          pgtype.Timestamptz `json:"last_used_at"`
+	RevokedAt           pgtype.Timestamptz `json:"revoked_at"`
+	RevokedByName       *string            `json:"revoked_by_name"`
+}
+
 type TrackerAttachment struct {
 	ID                 uuid.UUID          `json:"id"`
 	ItemID             uuid.UUID          `json:"item_id"`

@@ -241,5 +241,23 @@ creation (`internal/platform`).
     in one hour (`FEEDBACK_PER_HOUR` changes it): an advisory lock on the
     person, then a count; one more is a 429 that says why. Audit: `tracker.item.create` with `source` `feedback` and the sender as the actor. The
     person sees the flash "Thank you. We got your message." and never sees the tracker.
+  - **API keys for agents (#305, migration 0121).** A super user creates a key on
+    `/admin/tracker/api-keys` (the "API keys" button on the tracker list,
+    `tracker/TrackerApiKeys.tsx`). The page shows the key one time; `tracker_api_keys` keeps
+    only its SHA-256 hash (`auth.HashToken`) and its last 4 characters. A key starts with `pkt_`.
+    `GET/POST /admin/tracker/api-keys` and `POST /admin/tracker/api-keys/{id}/revoke`
+    (`RequireSuperAdmin`). A revoked key stops at once. A key works only while the super user
+    who made it is an active super user.
+  - **The agent API (#305).** `GET /api/v1/tracker/items` (top first: P1, P2, P3, no priority,
+    then the lowest number; open items when there is no `status`; `status=all` lists every
+    item), `GET /api/v1/tracker/items/{number}` (the item and its timeline),
+    `POST /api/v1/tracker/items/{number}/comments`, `PUT /api/v1/tracker/items/{number}/status`
+    (`status`, `duplicateOf` for a duplicate, and an optional `verified`; every other field
+    stays). The key goes in `Authorization: Bearer pkt_…`. `requireTrackerKey` (in
+    `api/tracker_agent_handlers.go`) answers 401 without a key that works and 404 in a town.
+    The routes never read the session, so `auth.CSRF` exempts `/api/v1/tracker/`. The key opens
+    no other route. The actor is "<name of the key> (API key)": the history, the comments and the
+    emails show that name. Each change writes its usual audit row with `detail.apiKey`. Audit of
+    the keys: `tracker.apikey.create`, `tracker.apikey.revoke`.
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.
