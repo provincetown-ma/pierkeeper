@@ -314,7 +314,7 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 		t.Fatalf("invalid PR state: %d, want 400", r.StatusCode)
 	}
 	var allItems []summaryOut
-	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?status=all&source=all"), 200, &allItems)
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?source=all"), 200, &allItems)
 	if len(allItems) != 3 {
 		t.Fatalf("all items = %d, want 3", len(allItems))
 	}
