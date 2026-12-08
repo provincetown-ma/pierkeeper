@@ -227,7 +227,10 @@ export default function TrackerList() {
           {rows?.length === 0 && pulls.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">No items match.</li>}
         </ul>
       ) : (
-        <div aria-label="Tracker board" className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        // Below xl, each column keeps a minimum width of 15rem and the board scrolls sideways, so a
+        // phone shows one column at a time and never stacks the columns. From xl, seven columns fit.
+        <div aria-label="Tracker board"
+          className="grid min-w-0 snap-x snap-proximity auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain pb-2 xl:snap-none xl:auto-cols-auto xl:grid-flow-row xl:grid-cols-7 xl:overflow-visible xl:pb-0">
           {BOARD_COLUMNS.map((col) => {
             const colItems = rows?.filter((r) => r.status === col.value) ?? [];
             const colPulls = col.value === "in_progress" && rows !== null ? pulls : [];
@@ -244,7 +247,7 @@ export default function TrackerList() {
                   if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropColumn(null);
                 }}
                 onDrop={(e) => { e.preventDefault(); dropOn(col.value); }}
-                className={`flex min-w-0 flex-col rounded-xl border p-2.5 ${dropping ? "border-slate-400 bg-slate-200" : "bg-slate-100"}`}>
+                className={`flex min-w-0 snap-start flex-col rounded-xl border p-2.5 ${dropping ? "border-slate-400 bg-slate-200" : "bg-slate-100"}`}>
                 <header className="mb-2 flex items-center justify-between px-1">
                   <h2 className="text-xs font-semibold tracking-wide text-slate-700 uppercase">{col.label}</h2>
                   <span className="rounded-full bg-white px-2 py-0.5 text-xs font-medium text-slate-600">{colItems.length + colPulls.length}</span>
