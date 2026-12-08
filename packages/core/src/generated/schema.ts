@@ -358,8 +358,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * Every New England town as GeoJSON, for the map of the region (public; the root and any town)
-         * @description A FeatureCollection of the simplified boundary (display_geom) of every town, from the Census county subdivisions (internal/towns). Each feature's id is the geoid. Its properties are geoid, name and state, and website when the town has one. A town that a municipality links also has slug, municipality (the municipality's name) and color (its brand color). The server keeps the body in memory for one minute and sends Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the generated Go server), so it can send the cached bytes gzip-compressed.
+         * Every visible New England town as GeoJSON, for the map of the region (public; the root and any town)
+         * @description A FeatureCollection of the simplified boundary (display_geom) of every visible town, from the Census county subdivisions (internal/towns). Hidden unlinked towns are excluded. Each feature's id is the geoid. Its properties are geoid, name and state, and website when the town has one. A town that a municipality links also has slug, municipality (the municipality's name) and color (its brand color). The server keeps the body in memory for one minute and sends Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the generated Go server), so it can send the cached bytes gzip-compressed.
          */
         get: operations["listTowns"];
         put?: never;
@@ -1700,6 +1700,43 @@ export interface paths {
         /** Search the New England towns by name and state, at most 20 (super-admin only) */
         get: operations["searchTowns"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/towns/geojson": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every New England town as GeoJSON, including hidden towns (super-admin only)
+         * @description Same FeatureCollection shape as GET /towns, but includes hidden towns with hidden=true. Sends Cache-Control private, no-store. Hand-mounted (handleAdminTowns; excluded from the generated Go server).
+         */
+        get: operations["listAdminTownsGeoJSON"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/towns/{geoid}/hidden": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Hide or show an unlinked town on the public map (super-admin only) */
+        put: operations["setTownHidden"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8185,13 +8222,15 @@ export interface components {
             primaryColor?: string | null;
             logoUrl?: string | null;
             location?: components["schemas"]["Location"];
+            /** @description Census geoid of the town to link when creating the municipality */
+            townGeoid?: string | null;
         };
         UpdateMunicipalityRequest: {
             name?: string;
             primaryColor?: string;
             logoUrl?: string;
         };
-        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, slug?, municipality?, color? */
+        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, hidden?, slug?, municipality?, color? */
         TownCollection: {
             [key: string]: unknown;
         };
@@ -8203,8 +8242,14 @@ export interface components {
             state: string;
             /** @description the town's own site */
             website?: string | null;
+            /** @description whether the town is hidden from the public map */
+            hidden?: boolean;
             /** @description the slug of the municipality linked to this town, if one is */
             municipalitySlug?: string | null;
+        };
+        SetTownHiddenRequest: {
+            /** @description true to hide the town from the public map; false to show it */
+            hidden: boolean;
         };
         SetMunicipalityTownRequest: {
             /** @description the town to link; null removes the link */
@@ -13006,12 +13051,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description slug already in use */
+            /** @description slug already in use or town already linked */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };
@@ -13314,6 +13361,107 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listAdminTownsGeoJSON: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description towns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownCollection"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    setTownHidden: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                geoid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTownHiddenRequest"];
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownRef"];
+                };
+            };
+            /** @description invalid town id */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description town not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description linked town cannot be hidden */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

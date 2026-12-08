@@ -1232,6 +1232,7 @@ table tenants rls=false forced=false
 table towns column display_geom geometry(MultiPolygon,4326) not null
 table towns column geoid text not null
 table towns column geom geometry(MultiPolygon,4326) not null
+table towns column hidden boolean not null default false
 table towns column name text not null
 table towns column state text not null
 table towns column updated_at timestamp with time zone not null default now()

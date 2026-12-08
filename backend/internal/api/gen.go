@@ -4429,6 +4429,9 @@ type CreateMunicipalityRequest struct {
 
 	// Slug lowercase letters, digits and hyphens; not a reserved word; at most 80 characters (the address of the town, /<slug>); immutable after creation
 	Slug string `json:"slug"`
+
+	// TownGeoid Census geoid of the town to link when creating the municipality
+	TownGeoid *string `json:"townGeoid,omitempty"`
 }
 
 // CreatePersonConflict A 409 from createPerson. It is an ErrorResponse that may carry the id of the record that already exists.
@@ -6720,6 +6723,12 @@ type SetSuperUserRequest struct {
 	SuperUser     bool                `json:"superUser"`
 }
 
+// SetTownHiddenRequest defines model for SetTownHiddenRequest.
+type SetTownHiddenRequest struct {
+	// Hidden true to hide the town from the public map; false to show it
+	Hidden bool `json:"hidden"`
+}
+
 // SettingsInput defines model for SettingsInput.
 type SettingsInput struct {
 	CenterLat              *float32 `json:"centerLat,omitempty"`
@@ -6877,6 +6886,9 @@ type TokenRequest struct {
 type TownRef struct {
 	// Geoid the Census county-subdivision id (10 digits)
 	Geoid string `json:"geoid"`
+
+	// Hidden whether the town is hidden from the public map
+	Hidden *bool `json:"hidden,omitempty"`
 
 	// MunicipalitySlug the slug of the municipality linked to this town, if one is
 	MunicipalitySlug *string `json:"municipalitySlug,omitempty"`
@@ -8392,6 +8404,9 @@ type SetTenantLocationJSONRequestBody = Location
 // SetTenantTownJSONRequestBody defines body for SetTenantTown for application/json ContentType.
 type SetTenantTownJSONRequestBody = SetMunicipalityTownRequest
 
+// SetTownHiddenJSONRequestBody defines body for SetTownHidden for application/json ContentType.
+type SetTownHiddenJSONRequestBody = SetTownHiddenRequest
+
 // CreateTrackerApiKeyJSONRequestBody defines body for CreateTrackerApiKey for application/json ContentType.
 type CreateTrackerApiKeyJSONRequestBody = TrackerApiKeyInput
 
@@ -9003,6 +9018,9 @@ type ServerInterface interface {
 	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
 	// (GET /admin/towns)
 	SearchTowns(w http.ResponseWriter, r *http.Request, params SearchTownsParams)
+	// SetTownHidden Hide or show an unlinked town on the public map (super-admin only)
+	// (PUT /admin/towns/{geoid}/hidden)
+	SetTownHidden(w http.ResponseWriter, r *http.Request, geoid string)
 	// ListTrackerApiKeys The API keys of the tracker, the keys that work first (super-admin only)
 	// (GET /admin/tracker/api-keys)
 	ListTrackerApiKeys(w http.ResponseWriter, r *http.Request)
@@ -10351,6 +10369,12 @@ func (_ Unimplemented) SetTenantTown(w http.ResponseWriter, r *http.Request, id 
 // SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
 // (GET /admin/towns)
 func (_ Unimplemented) SearchTowns(w http.ResponseWriter, r *http.Request, params SearchTownsParams) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// SetTownHidden Hide or show an unlinked town on the public map (super-admin only)
+// (PUT /admin/towns/{geoid}/hidden)
+func (_ Unimplemented) SetTownHidden(w http.ResponseWriter, r *http.Request, geoid string) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -14807,6 +14831,32 @@ func (siw *ServerInterfaceWrapper) SearchTowns(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// SetTownHidden operation middleware
+func (siw *ServerInterfaceWrapper) SetTownHidden(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "geoid" -------------
+	var geoid string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "geoid", chi.URLParam(r, "geoid"), &geoid, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "geoid", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetTownHidden(w, r, geoid)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTrackerApiKeys operation middleware
 func (siw *ServerInterfaceWrapper) ListTrackerApiKeys(w http.ResponseWriter, r *http.Request) {
 
@@ -19111,6 +19161,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/towns", wrapper.SearchTowns)
+	})
+	r.Group(func(r chi.Router) {
+		r.Put(options.BaseURL+"/admin/towns/{geoid}/hidden", wrapper.SetTownHidden)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/map", wrapper.GetMap)
@@ -26629,12 +26682,18 @@ func (response CreateTenant403Response) VisitCreateTenantResponse(w http.Respons
 	return nil
 }
 
-type CreateTenant409Response struct {
-}
+type CreateTenant409JSONResponse ErrorResponse
 
-func (response CreateTenant409Response) VisitCreateTenantResponse(w http.ResponseWriter) error {
+func (response CreateTenant409JSONResponse) VisitCreateTenantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(409)
-	return nil
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type GetTenantBySlugRequestObject struct {
@@ -26958,6 +27017,87 @@ type SearchTowns403Response struct {
 func (response SearchTowns403Response) VisitSearchTownsResponse(w http.ResponseWriter) error {
 	w.WriteHeader(403)
 	return nil
+}
+
+type SetTownHiddenRequestObject struct {
+	Geoid string `json:"geoid"`
+	Body  *SetTownHiddenJSONRequestBody
+}
+
+type SetTownHiddenResponseObject interface {
+	VisitSetTownHiddenResponse(w http.ResponseWriter) error
+}
+
+type SetTownHidden200JSONResponse TownRef
+
+func (response SetTownHidden200JSONResponse) VisitSetTownHiddenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTownHidden400JSONResponse ErrorResponse
+
+func (response SetTownHidden400JSONResponse) VisitSetTownHiddenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTownHidden401Response struct {
+}
+
+func (response SetTownHidden401Response) VisitSetTownHiddenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type SetTownHidden403Response struct {
+}
+
+func (response SetTownHidden403Response) VisitSetTownHiddenResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type SetTownHidden404JSONResponse ErrorResponse
+
+func (response SetTownHidden404JSONResponse) VisitSetTownHiddenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetTownHidden409JSONResponse ErrorResponse
+
+func (response SetTownHidden409JSONResponse) VisitSetTownHiddenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListTrackerApiKeysRequestObject struct {
@@ -34290,6 +34430,9 @@ type StrictServerInterface interface {
 	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
 	// (GET /admin/towns)
 	SearchTowns(ctx context.Context, request SearchTownsRequestObject) (SearchTownsResponseObject, error)
+	// SetTownHidden Hide or show an unlinked town on the public map (super-admin only)
+	// (PUT /admin/towns/{geoid}/hidden)
+	SetTownHidden(ctx context.Context, request SetTownHiddenRequestObject) (SetTownHiddenResponseObject, error)
 	// ListTrackerApiKeys The API keys of the tracker, the keys that work first (super-admin only)
 	// (GET /admin/tracker/api-keys)
 	ListTrackerApiKeys(ctx context.Context, request ListTrackerApiKeysRequestObject) (ListTrackerApiKeysResponseObject, error)
@@ -39135,6 +39278,39 @@ func (sh *strictHandler) SearchTowns(w http.ResponseWriter, r *http.Request, par
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SearchTownsResponseObject); ok {
 		if err := validResponse.VisitSearchTownsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetTownHidden operation middleware
+func (sh *strictHandler) SetTownHidden(w http.ResponseWriter, r *http.Request, geoid string) {
+	var request SetTownHiddenRequestObject
+
+	request.Geoid = geoid
+
+	var body SetTownHiddenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.SetTownHidden(ctx, request.(SetTownHiddenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetTownHidden")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetTownHiddenResponseObject); ok {
+		if err := validResponse.VisitSetTownHiddenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

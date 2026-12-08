@@ -185,4 +185,24 @@ describe("ChartControls", () => {
     const link = screen.getByRole("link", { name: "About PierKeeper" });
     expect(link.parentElement).toHaveClass("bottom-6", "left-4");
   });
+
+  it("labels hidden towns in the search dropdown", () => {
+    renderControls({
+      towns: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            id: "2500170605",
+            geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+            properties: { geoid: "2500170605", name: "Truro", state: "MA", hidden: true },
+          },
+        ],
+      },
+    });
+    const input = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    fireEvent.change(input, { target: { value: "Truro" } });
+    const option = screen.getByRole("option", { name: /Truro/i });
+    expect(option).toHaveTextContent("Hidden");
+  });
 });

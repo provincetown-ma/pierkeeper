@@ -224,4 +224,67 @@ describe("TownSheet", () => {
     expect(region).toHaveClass("absolute", "pointer-events-auto");
     expect(region).not.toHaveClass("fixed");
   });
+
+  it("shows super-user curation buttons on unlinked listed and hidden towns, and hides them otherwise", async () => {
+    const user = userEvent.setup();
+    const onAddToPierKeeper = vi.fn();
+    const onSetHidden = vi.fn();
+
+    const { rerender } = renderTownSheet({
+      town: { geoid: "2500170605", name: "Truro", state: "MA" },
+      superAdmin: false,
+      onAddToPierKeeper,
+      onSetHidden,
+      onClose: vi.fn(),
+    });
+    expect(screen.queryByRole("button", { name: "Add this to Pierkeeper" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide from Pierkeeper" })).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ geoid: "2500170605", name: "Truro", state: "MA" }}
+          superAdmin
+          onAddToPierKeeper={onAddToPierKeeper}
+          onSetHidden={onSetHidden}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Add this to Pierkeeper" }));
+    expect(onAddToPierKeeper).toHaveBeenCalledWith(expect.objectContaining({ geoid: "2500170605" }));
+    await user.click(screen.getByRole("button", { name: "Hide from Pierkeeper" }));
+    expect(onSetHidden).toHaveBeenCalledWith(expect.objectContaining({ geoid: "2500170605" }), true);
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ geoid: "2500170605", name: "Truro", state: "MA", hidden: true }}
+          superAdmin
+          onAddToPierKeeper={onAddToPierKeeper}
+          onSetHidden={onSetHidden}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Hidden from Pierkeeper")).toBeVisible();
+    expect(screen.getByText("This town is hidden from the public map.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show in Pierkeeper" }));
+    expect(onSetHidden).toHaveBeenCalledWith(expect.objectContaining({ geoid: "2500170605" }), false);
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={ACTIVE_TOWN}
+          harborData={SAMPLE_HARBOR_DATA}
+          superAdmin
+          onAddToPierKeeper={onAddToPierKeeper}
+          onSetHidden={onSetHidden}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Add this to Pierkeeper" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide from Pierkeeper" })).not.toBeInTheDocument();
+  });
 });

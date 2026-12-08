@@ -29,6 +29,7 @@ var (
 	ErrNotFound    = errors.New("not found")
 	ErrConflict    = errors.New("slug already in use")
 	ErrInvalidSlug = errors.New("invalid slug")
+	ErrInvalidName = errors.New("invalid name")
 )
 
 // Actor is the super-admin performing a mutation (recorded in the audit trail).
@@ -134,29 +135,77 @@ func (s *Service) SetLocation(ctx context.Context, actor Actor, tenantID uuid.UU
 type CreateParams struct {
 	Slug, Name, PrimaryColor string
 	LogoURL                  *string
+	TownGeoid                *string
 }
 
 // Create adds a municipality. The slug is the address of the town (/<slug>), so Create
 // refuses a slug that is invalid or that the router reserves for its own paths.
 func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.Tenant, error) {
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		return gen.Tenant{}, ErrInvalidName
+	}
 	sl := strings.ToLower(strings.TrimSpace(p.Slug))
 	// A valid slug, not a reserved word, and at most 80 characters (the resolver looks up no
 	// longer segment).
 	if !tenancy.TownShaped(sl) {
 		return gen.Tenant{}, ErrInvalidSlug
 	}
+	var geoid *string
+	if p.TownGeoid != nil {
+		if g := strings.TrimSpace(*p.TownGeoid); g != "" {
+			if !geoidRe.MatchString(g) {
+				return gen.Tenant{}, ErrTownNotFound
+			}
+			geoid = &g
+		}
+	}
 	var out gen.Tenant
 	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		var town gen.GetTownRow
+		if geoid != nil {
+			var err error
+			town, err = q.GetTown(ctx, *geoid)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrTownNotFound
+			}
+			if err != nil {
+				return err
+			}
+			if town.MunicipalitySlug != nil {
+				return ErrTownTaken
+			}
+		}
 		t, e := q.CreateTenant(ctx, gen.CreateTenantParams{
-			Slug: sl, Name: strings.TrimSpace(p.Name), PrimaryColor: p.PrimaryColor, LogoUrl: p.LogoURL,
+			Slug: sl, Name: name, PrimaryColor: p.PrimaryColor, LogoUrl: p.LogoURL,
 		})
 		if e != nil {
 			return e
 		}
 		out = t
-		return audit(ctx, q, actor, "tenant.create", &t.ID, map[string]any{"slug": sl, "name": t.Name})
+		detail := map[string]any{"slug": sl, "name": t.Name}
+		if geoid != nil {
+			if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: t.ID, TownGeoid: geoid}); err != nil {
+				return err
+			}
+			if town.Hidden {
+				if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: *geoid, Hidden: false}); err != nil {
+					return err
+				}
+			}
+			out, e = q.GetTenantByID(ctx, t.ID)
+			if e != nil {
+				return e
+			}
+			detail["townGeoid"] = *geoid
+			detail["town"] = town.Name + ", " + town.State
+		}
+		return audit(ctx, q, actor, "tenant.create", &t.ID, detail)
 	})
 	if pgerr.IsUniqueViolation(err) {
+		if pgerr.IsConstraint(err, "tenants_town_geoid_key") {
+			return gen.Tenant{}, ErrTownTaken
+		}
 		return gen.Tenant{}, ErrConflict
 	}
 	if err != nil {

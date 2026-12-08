@@ -204,6 +204,7 @@ export function ChartControls({
                   const state = readProp(feature, "state");
                   const municipality = readProp(feature, "municipality");
                   const isActive = Boolean(readProp(feature, "slug"));
+                  const isHidden = feature.properties?.hidden === true;
                   const selected = index === activeIndex;
                   const sublabel =
                     municipality && municipality !== name
@@ -240,13 +241,18 @@ export function ChartControls({
                           style={
                             isActive
                               ? { backgroundColor: TIDELINE_COLORS.abyss }
-                              : {
-                                  backgroundColor: TIDELINE_COLORS.paper,
-                                  border: `1.5px solid ${TIDELINE_COLORS.slate}`,
-                                }
+                              : isHidden
+                                ? {
+                                    backgroundColor: TIDELINE_COLORS.fog,
+                                    border: `1.5px solid ${TIDELINE_COLORS.muted}`,
+                                  }
+                                : {
+                                    backgroundColor: TIDELINE_COLORS.paper,
+                                    border: `1.5px solid ${TIDELINE_COLORS.slate}`,
+                                  }
                           }
                         />
-                        <span>{isActive ? "Runs on PierKeeper" : "Listed harbor"}</span>
+                        <span>{isActive ? "Runs on PierKeeper" : isHidden ? "Hidden" : "Listed harbor"}</span>
                       </span>
                     </button>
                   );
