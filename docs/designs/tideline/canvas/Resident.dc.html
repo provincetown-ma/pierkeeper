@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tideline · resident phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#EDF0EF}
+a{color:#0D1B1E}a:hover{color:#A8146A}
+.r-root{--fog:#EDF0EF;--paper:#FBFCFB;--sea:#F6F9F9;--ink:#0D1B1E;--ink2:#3F5157;--ink3:#5F7075;--line:#D9E0E0;--line2:#C6D0D1;--mag:#C8197C;--magt:#A8146A;width:390px;height:844px;position:relative;overflow:hidden;background:var(--fog);color:var(--ink);font-family:'Geist',ui-sans-serif,system-ui,sans-serif;font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;box-sizing:border-box}
+.r-root *{box-sizing:border-box}
+.r-root button{font:inherit;color:inherit;cursor:pointer}
+.r-root :focus-visible{outline:2px solid var(--mag);outline-offset:2px}
+.r-top{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 0;flex:none}
+.r-brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:16px;letter-spacing:-.01em}
+.r-av{width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-size:13px;font-weight:600}
+.r-seg{margin:16px 20px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:3px;flex:none}
+.r-seg button{border:0;background:transparent;height:40px;border-radius:11px;font-size:14.5px;color:var(--ink2);font-weight:500}
+.r-seg button.is-on{background:var(--ink);color:var(--paper)}
+.r-scroll{flex:1;overflow:auto;padding:16px 20px 28px;display:flex;flex-direction:column;gap:14px}
+.r-map{position:relative;width:100%;border-radius:22px;overflow:hidden;background:var(--sea);border:1px solid var(--line)}
+.r-map svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.r-dot{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#A9B6B9}
+.r-mine{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;display:grid;place-items:center}
+.r-mine i{position:absolute;inset:0;border-radius:50%;border:1px solid rgba(13,27,30,.25);background:rgba(13,27,30,.04)}
+.r-mine b{width:13px;height:13px;border-radius:50%;background:var(--ink);box-shadow:0 0 0 3px var(--sea),0 0 0 4.5px var(--ink);position:relative}
+.r-maplabel{position:absolute;left:14px;bottom:12px;background:rgba(251,252,251,.92);border-radius:12px;padding:8px 12px}
+.r-code{font-family:'Geist Mono',monospace;font-size:26px;font-weight:600;letter-spacing:-.03em;line-height:1}
+.r-codesub{font-size:12px;color:var(--ink2);margin-top:3px}
+.r-open{position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border:0;background:transparent;padding:0;display:grid;place-items:center}
+.r-open span{width:14px;height:14px;border-radius:50%;background:var(--paper);box-shadow:inset 0 0 0 2px var(--ink);transition:transform .15s}
+.r-open:hover span{transform:scale(1.2)}
+.r-open.is-sel span{background:var(--mag);box-shadow:0 0 0 3px var(--sea),0 0 0 5px var(--mag)}
+.r-open.is-asked span{background:var(--mag);box-shadow:none}
+.r-card{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:16px}
+.r-eyebrow{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--magt);font-weight:500}
+.r-eyebrow i{width:7px;height:7px;border-radius:50%;background:var(--mag);display:inline-block}
+.r-eyebrow.is-calm{color:var(--ink2)}
+.r-eyebrow.is-calm i{background:var(--ink)}
+.r-title{font-size:21px;font-weight:600;letter-spacing:-.02em;margin-top:6px;line-height:1.2}
+.r-sub{color:var(--ink2);font-size:14px;margin-top:4px}
+.r-big{display:block;width:100%;margin-top:14px;height:50px;border:0;border-radius:14px;background:var(--ink);color:var(--paper)!important;font-size:16px;font-weight:600}
+.r-big:hover{background:#22383E}
+.r-big[disabled]{opacity:.45;cursor:not-allowed}
+.r-rows{background:var(--paper);border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.r-row{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:10px 16px;border:0;background:transparent;text-align:left;border-bottom:1px solid var(--line)}
+.r-row:last-child{border-bottom:0}
+.r-row:hover{background:var(--fog)}
+.r-row-main{flex:1;min-width:0}
+.r-row-t{font-weight:600;font-size:15px}
+.r-row-s{color:var(--ink2);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.r-badge{min-width:22px;height:22px;border-radius:11px;background:var(--mag);color:#fff;font-size:12px;font-weight:600;display:grid;place-items:center;padding:0 6px}
+.r-chev{color:var(--ink3);font-size:18px}
+.r-thumb{width:42px;height:42px;border-radius:12px;background:linear-gradient(160deg,#6E8C93,#1F3539);flex:none;display:grid;place-items:center}
+.r-h{font-size:12.5px;color:var(--ink3);font-weight:500;margin:6px 4px -4px}
+.r-story{display:flex;flex-direction:column;gap:0;padding:4px 4px 0}
+.r-ev{display:grid;grid-template-columns:52px 1fr;gap:10px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px}
+.r-ev:last-child{border-bottom:0}
+.r-ev span{font-family:'Geist Mono',monospace;font-size:11.5px;color:var(--ink3);padding-top:2px}
+.r-chips{display:flex;gap:8px}
+.r-chip{height:38px;padding:0 14px;border-radius:19px;border:1px solid var(--line2);background:var(--paper);font-size:14px}
+.r-chip.is-on{background:var(--ink);color:var(--paper)!important;border-color:var(--ink)}
+.r-list{background:var(--paper);border:1px solid var(--line);border-radius:20px;overflow:hidden}
+.r-li{display:grid;grid-template-columns:62px 1fr auto;gap:10px;align-items:center;width:100%;min-height:58px;padding:8px 16px;border:0;border-bottom:1px solid var(--line);background:transparent;text-align:left}
+.r-li:last-child{border-bottom:0}
+.r-li:hover{background:var(--fog)}
+.r-li.is-sel{background:rgba(200,25,124,.07)}
+.r-li-c{font-family:'Geist Mono',monospace;font-weight:600;font-size:15px}
+.r-li-s{font-size:13px;color:var(--ink2)}
+.r-li-p{font-family:'Geist Mono',monospace;font-size:13px}
+.r-li-p.is-mag{color:var(--magt);font-weight:600}
+.r-racks{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;grid-template-columns:repeat(8,34px);gap:5px}
+.r-cell{height:34px;border-radius:8px;border:0;background:var(--ink);color:var(--paper)!important;font-family:'Geist Mono',monospace;font-size:10px;padding:0}
+.r-cell.is-open{background:var(--paper);color:var(--ink)!important;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.r-cell.is-sel{background:var(--mag);color:#fff!important;box-shadow:none}
+.r-cell[disabled]{cursor:default}
+.r-scrim{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(13,27,30,.32);border:0;z-index:10;animation:r-fade .2s ease-out}
+.r-sheet{position:absolute;left:0;right:0;bottom:0;z-index:11;background:var(--paper);border-radius:26px 26px 0 0;padding:10px 20px 26px;max-height:88%;overflow:auto;animation:r-up .26s cubic-bezier(.2,.8,.2,1)}
+.r-grab{width:38px;height:5px;border-radius:3px;background:var(--line2);margin:0 auto 14px}
+.r-sheet-h{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.r-x{width:36px;height:36px;border-radius:50%;border:0;background:var(--fog);font-size:18px;color:var(--ink2)!important;flex:none}
+.r-method{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;border:1px solid var(--line2);background:var(--paper);border-radius:16px;padding:14px;margin-top:10px}
+.r-method.is-on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.r-radio{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink2);flex:none;margin-top:1px;display:grid;place-items:center}
+.r-method.is-on .r-radio{box-shadow:inset 0 0 0 6px var(--ink)}
+.r-m-main{flex:1}
+.r-m-t{font-weight:600}
+.r-m-s{font-size:13px;color:var(--ink2)}
+.r-m-p{font-family:'Geist Mono',monospace;font-size:14px;font-weight:600}
+.r-fine{font-size:12.5px;color:var(--ink3);margin-top:12px}
+.r-done{text-align:center;padding:18px 6px 4px}
+.r-check{width:56px;height:56px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center;margin:0 auto 12px}
+.r-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
+.r-fact span{display:block;font-size:12px;color:var(--ink3)}
+.r-fact b{font-weight:600}
+.r-fit{display:flex;align-items:center;gap:8px;margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--fog);font-size:14px}
+.r-msgs{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.r-msg{max-width:84%;padding:10px 13px;border-radius:5px 18px 18px 18px;background:var(--fog);font-size:14.5px}
+.r-msg.is-you{align-self:flex-end;background:var(--ink);color:var(--paper);border-radius:18px 5px 18px 18px}
+.r-msg-m{font-size:11.5px;color:var(--ink3);margin-top:-6px;font-family:'Geist Mono',monospace}
+.r-msg-m.is-you{align-self:flex-end}
+.r-photo{width:180px;height:120px;border-radius:12px;margin-top:8px;background:linear-gradient(165deg,#7B969C 0%,#3B565B 55%,#152A2E 100%);display:flex;align-items:flex-end;padding:8px;color:rgba(255,255,255,.88);font-size:11px;font-family:'Geist Mono',monospace}
+.r-compose{display:flex;gap:8px;margin-top:16px}
+.r-compose input{flex:1;height:46px;border-radius:23px;border:1px solid var(--line2);background:var(--fog);padding:0 16px;font:inherit;font-size:15px;color:var(--ink)}
+.r-compose input:focus{outline:2px solid var(--ink);outline-offset:-1px;background:var(--paper)}
+.r-send{height:46px;padding:0 18px;border-radius:23px;border:0;background:var(--ink);color:var(--paper)!important;font-weight:600}
+.r-send[disabled]{opacity:.4;cursor:not-allowed}
+@keyframes r-up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes r-fade{from{opacity:0}to{opacity:1}}
+</style>
+</helmet>
+<div class="r-root">
+  <header class="r-top">
+    <span class="r-brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="#0D1B1E" stroke-width="1.6"></circle><path d="M3.5 13.2c2.2-1.8 4.2-1.8 6.3 0s4.2 1.8 6.3 0 3.4-1.4 4.4-.6" fill="none" stroke="#C8197C" stroke-width="1.8" stroke-linecap="round"></path></svg>
+      Port Sable
+    </span>
+    <span class="r-av" title="Maria Chen">MC</span>
+  </header>
+  <div class="r-seg" role="tablist" aria-label="View">
+    <button class="{{tabMine}}" role="tab" aria-selected="{{isMine}}" onClick="{{goMine}}">Mine</button>
+    <button class="{{tabFind}}" role="tab" aria-selected="{{isFind}}" onClick="{{goFind}}">Find a place</button>
+  </div>
+
+  <div class="r-scroll">
+    <sc-if value="{{isMine}}" hint-placeholder-val="{{yes}}"><div style="display: flex; flex-direction: column; gap: 14px;">
+      <div class="r-map" style="aspect-ratio: 400 / 252;">
+        <svg viewBox="536 286 400 252" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <rect x="0" y="0" width="1000" height="1000" fill="#F6F9F9"></rect>
+          <path d="M1000,0 L1000,330 C988.3,331.3 950.3,332.7 930,338 C909.7,343.3 895.3,353.7 878,362 C860.7,370.3 844.3,384.7 826,388 C807.7,391.3 787.3,380.3 768,382 C748.7,383.7 729.7,392.0 710,398 C690.3,404.0 670.0,412.7 650,418 C630.0,423.3 610.0,425.3 590,430 C570.0,434.7 548.3,440.0 530,446 C511.7,452.0 495.0,458.0 480,466 L0,1000 L0,0 Z" fill="#E7F0F3"></path>
+          <path d="M1000,0 L1000,230 C988.3,231.7 950.8,233.7 930,240 C909.2,246.3 893.0,258.3 875,268 C857.0,277.7 840.3,294.7 822,298 C803.7,301.3 784.0,286.8 765,288 C746.0,289.2 727.2,298.5 708,305 C688.8,311.5 669.7,321.8 650,327 C630.3,332.2 610.3,332.2 590,336 C569.7,339.8 548.0,344.7 528,350 L0,1000 L0,0 Z" fill="#D2E4EB"></path>
+          <path d="M1000,0 L1000,165 C988.3,166.7 951.7,168.3 930,175 C908.3,181.7 889.2,195.0 870,205 C850.8,215.0 833.3,232.2 815,235 C796.7,237.8 778.3,221.2 760,222 C741.7,222.8 723.3,233.3 705,240 C686.7,246.7 669.2,257.3 650,262 C630.8,266.7 610.0,264.7 590,268 C570.0,271.3 550.0,276.7 530,282 L0,1000 L0,0 Z" fill="#E8EAE4"></path>
+          <path d="M985,1000 C980.8,980.0 966.7,923.3 960,880 C953.3,836.7 950.0,786.7 945,740 C940.0,693.3 936.7,645.0 930,600 C923.3,555.0 916.7,509.2 905,470 C893.3,430.8 884.2,389.7 860,365 C835.8,340.3 795.0,332.5 760,322 C725.0,311.5 668.3,305.3 650,302" fill="none" stroke="#8A9DA2" stroke-width="1" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"></path>
+          <rect x="619" y="252" width="13" height="62" fill="#C7CDC6" stroke="#7A8F95" stroke-width="1" vector-effect="non-scaling-stroke"></rect>
+        </svg>
+        <sc-for list="{{near}}" as="n" hint-placeholder-count="14"><span class="r-dot" style="left: {{n.x}}%; top: {{n.y}}%;"></span></sc-for>
+        <span class="r-mine" style="left: 50%; top: 50%;"><i></i><b></b></span>
+        <div class="r-maplabel">
+          <div class="r-code">A-07</div>
+          <div class="r-codesub">Field A · Inner · 4.6 m at low water</div>
+        </div>
+      </div>
+
+      <div class="r-card">
+        <sc-if value="{{notPaid}}" hint-placeholder-val="{{yes}}"><div>
+          <div class="r-eyebrow"><i></i>Next</div>
+          <div class="r-title">Renew A-07 for 2027</div>
+          <div class="r-sub">$550.00 · due Nov 30 · Apr 1, 2027 to Mar 31, 2028</div>
+          <button class="r-big" onClick="{{openPay}}">Pay $550</button>
+        </div></sc-if>
+        <sc-if value="{{paid}}" hint-placeholder-val="{{no}}"><div>
+          <div class="r-eyebrow is-calm"><i></i>All set</div>
+          <div class="r-title">A-07 is yours through Mar 31, 2028</div>
+          <div class="r-sub">{{paidLine}}</div>
+        </div></sc-if>
+      </div>
+
+      <div class="r-rows">
+        <button class="r-row" onClick="{{openBoat}}">
+          <span class="r-thumb"><svg width="22" height="16" viewBox="0 0 22 16" aria-hidden="true"><path d="M10 1v10M10 1l7 9h-7M3 11h16l-2.5 4h-11z" fill="none" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"></path></svg></span>
+          <span class="r-row-main"><span class="r-row-t" style="display: block;">Kestrel</span><span class="r-row-s" style="display: block;">Catboat · 22 ft · insured to Jan 12, 2027</span></span>
+          <span class="r-chev">›</span>
+        </button>
+        <button class="r-row" onClick="{{openThread}}">
+          <span class="r-thumb" style="background: #0D1B1E;"><span style="color: #FBFCFB; font-size: 12px; font-weight: 600;">HM</span></span>
+          <span class="r-row-main"><span class="r-row-t" style="display: block;">The harbormaster</span><span class="r-row-s" style="display: block;">{{lastMsg}}</span></span>
+          <sc-if value="{{unread}}" hint-placeholder-val="{{yes}}"><span class="r-badge">1</span></sc-if>
+          <span class="r-chev">›</span>
+        </button>
+      </div>
+
+      <div class="r-h">Story</div>
+      <div class="r-story">
+        <sc-for list="{{story}}" as="e" hint-placeholder-count="4"><div class="r-ev"><span>{{e.d}}</span>{{e.t}}</div></sc-for>
+      </div>
+    </div></sc-if>
+
+    <sc-if value="{{isFind}}" hint-placeholder-val="{{no}}"><div style="display: flex; flex-direction: column; gap: 14px;">
+      <div class="r-chips" role="group" aria-label="Kind of place">
+        <button class="r-chip {{chipMoor}}" onClick="{{kindMoor}}" aria-pressed="{{isMoor}}">Moorings · 6 open</button>
+        <button class="r-chip {{chipRack}}" onClick="{{kindRack}}" aria-pressed="{{isRack}}">Kayak racks · 5 open</button>
+      </div>
+
+      <sc-if value="{{isMoor}}" hint-placeholder-val="{{yes}}"><div style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="r-map" style="aspect-ratio: 660 / 470;">
+          <svg viewBox="300 330 660 470" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <rect x="0" y="0" width="1000" height="1000" fill="#F6F9F9"></rect>
+            <path d="M1000,0 L1000,330 C988.3,331.3 950.3,332.7 930,338 C909.7,343.3 895.3,353.7 878,362 C860.7,370.3 844.3,384.7 826,388 C807.7,391.3 787.3,380.3 768,382 C748.7,383.7 729.7,392.0 710,398 C690.3,404.0 670.0,412.7 650,418 C630.0,423.3 610.0,425.3 590,430 C570.0,434.7 548.3,440.0 530,446 C511.7,452.0 495.0,458.0 480,466 C465.0,474.0 452.0,482.3 440,494 C428.0,505.7 417.0,518.7 408,536 C399.0,553.3 392.0,576.0 386,598 C380.0,620.0 376.3,643.3 372,668 C367.7,692.7 365.7,720.3 360,746 C354.3,771.7 347.0,797.0 338,822 C329.0,847.0 317.3,873.0 306,896 C294.7,919.0 279.7,942.7 270,960 C260.3,977.3 251.7,993.3 248,1000 L0,1000 L0,0 Z" fill="#E7F0F3"></path>
+            <path d="M1000,0 L1000,230 C988.3,231.7 950.8,233.7 930,240 C909.2,246.3 893.0,258.3 875,268 C857.0,277.7 840.3,294.7 822,298 C803.7,301.3 784.0,286.8 765,288 C746.0,289.2 727.2,298.5 708,305 C688.8,311.5 669.7,321.8 650,327 C630.3,332.2 610.3,332.2 590,336 C569.7,339.8 548.0,344.7 528,350 C508.0,355.3 488.3,361.3 470,368 C451.7,374.7 434.3,380.0 418,390 C401.7,400.0 385.3,411.7 372,428 C358.7,444.3 347.0,466.7 338,488 C329.0,509.3 323.7,532.3 318,556 C312.3,579.7 309.0,604.7 304,630 C299.0,655.3 295.3,682.0 288,708 C280.7,734.0 271.0,760.3 260,786 C249.0,811.7 236.0,837.7 222,862 C208.0,886.3 189.7,909.0 176,932 C162.3,955.0 146.0,988.7 140,1000 L0,1000 L0,0 Z" fill="#D2E4EB"></path>
+            <path d="M1000,0 L1000,165 C988.3,166.7 951.7,168.3 930,175 C908.3,181.7 889.2,195.0 870,205 C850.8,215.0 833.3,232.2 815,235 C796.7,237.8 778.3,221.2 760,222 C741.7,222.8 723.3,233.3 705,240 C686.7,246.7 669.2,257.3 650,262 C630.8,266.7 610.0,264.7 590,268 C570.0,271.3 550.0,276.7 530,282 C510.0,287.3 490.0,293.3 470,300 C450.0,306.7 429.2,312.0 410,322 C390.8,332.0 371.7,343.7 355,360 C338.3,376.3 322.5,398.3 310,420 C297.5,441.7 288.0,465.8 280,490 C272.0,514.2 267.8,539.2 262,565 C256.2,590.8 252.8,618.3 245,645 C237.2,671.7 226.7,698.3 215,725 C203.3,751.7 190.0,779.2 175,805 C160.0,830.8 142.5,855.8 125,880 C107.5,904.2 85.8,930.0 70,950 C54.2,970.0 36.7,991.7 30,1000 L0,1000 L0,0 Z" fill="#E8EAE4"></path>
+            <ellipse cx="680" cy="448" rx="186" ry="112" fill="none" stroke="#95A9AE" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"></ellipse>
+            <ellipse cx="442" cy="655" rx="106" ry="156" fill="none" stroke="#95A9AE" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"></ellipse>
+            <ellipse cx="760" cy="700" rx="152" ry="90" fill="none" stroke="#95A9AE" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"></ellipse>
+          </svg>
+          <sc-for list="{{allHeld}}" as="n" hint-placeholder-count="40"><span class="r-dot" style="left: {{n.x}}%; top: {{n.y}}%; width: 6px; height: 6px; margin: -3px 0 0 -3px;"></span></sc-for>
+          <span class="r-dot" style="left: 66.06%; top: 17.45%; width: 10px; height: 10px; margin: -5px 0 0 -5px; background: #0D1B1E;"></span>
+          <sc-for list="{{opens}}" as="o" hint-placeholder-count="6">
+            <button class="r-open {{o.cls}}" style="left: {{o.x}}%; top: {{o.y}}%;" onClick="{{o.pick}}" aria-label="{{o.aria}}"><span></span></button>
+          </sc-for>
+        </div>
+        <div class="r-list">
+          <sc-for list="{{opens}}" as="o" hint-placeholder-count="6">
+            <button class="r-li {{o.rowCls}}" onClick="{{o.pick}}"><span class="r-li-c">{{o.id}}</span><span><span class="r-li-s" style="display: block;">{{o.line}}</span></span><span class="r-li-p {{o.pcls}}">{{o.price}}</span></button>
+          </sc-for>
+        </div>
+      </div></sc-if>
+
+      <sc-if value="{{isRack}}" hint-placeholder-val="{{no}}"><div style="display: flex; flex-direction: column; gap: 14px;">
+        <div class="r-map" style="height: 196px; background: #E8EAE4;">
+          <div class="r-racks">
+            <sc-for list="{{cells}}" as="c" hint-placeholder-count="24">
+              <button class="r-cell {{c.cls}}" onClick="{{c.pick}}" disabled="{{c.held}}" aria-label="{{c.aria}}">{{c.code}}</button>
+            </sc-for>
+          </div>
+          <div class="r-maplabel" style="padding: 6px 10px;"><div class="r-codesub" style="margin: 0;">Town Beach · by the town dock</div></div>
+        </div>
+        <div class="r-list">
+          <sc-for list="{{rackOpens}}" as="o" hint-placeholder-count="5">
+            <button class="r-li {{o.rowCls}}" onClick="{{o.pick}}"><span class="r-li-c">{{o.code}}</span><span class="r-li-s">{{o.line}}</span><span class="r-li-p {{o.pcls}}">{{o.price}}</span></button>
+          </sc-for>
+        </div>
+      </div></sc-if>
+    </div></sc-if>
+  </div>
+
+  <sc-if value="{{hasSheet}}" hint-placeholder-val="{{no}}"><div>
+    <button class="r-scrim" onClick="{{closeSheet}}" aria-label="Close"></button>
+    <div class="r-sheet" role="dialog" aria-label="{{sheetLabel}}">
+      <div class="r-grab"></div>
+
+      <sc-if value="{{sheetPay}}" hint-placeholder-val="{{no}}"><div>
+        <sc-if value="{{notPaid}}" hint-placeholder-val="{{yes}}"><div>
+          <div class="r-sheet-h"><div><div class="r-title" style="margin: 0;">Renew A-07</div><div class="r-sub">Apr 1, 2027 to Mar 31, 2028 · Kestrel, 22 ft</div></div><button class="r-x" onClick="{{closeSheet}}" aria-label="Close">×</button></div>
+          <button class="r-method {{mBank}}" onClick="{{pickBank}}"><span class="r-radio"></span><span class="r-m-main"><span class="r-m-t" style="display: block;">Bank account</span><span class="r-m-s" style="display: block;">No fee · clears in up to 4 business days</span></span><span class="r-m-p">$550.00</span></button>
+          <button class="r-method {{mCard}}" onClick="{{pickCard}}"><span class="r-radio"></span><span class="r-m-main"><span class="r-m-t" style="display: block;">Card</span><span class="r-m-s" style="display: block;">$16.74 card fee · paid at once</span></span><span class="r-m-p">$566.74</span></button>
+          <button class="r-big" onClick="{{pay}}">{{payLabel}}</button>
+          <p class="r-fine">Money goes straight to the Town of Port Sable.</p>
+        </div></sc-if>
+        <sc-if value="{{paid}}" hint-placeholder-val="{{no}}"><div class="r-done">
+          <div class="r-check"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#FBFCFB" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></div>
+          <div class="r-title" style="margin: 0;">Paid</div>
+          <div class="r-sub">{{paidLine}}</div>
+          <button class="r-big" onClick="{{closeSheet}}">Done</button>
+        </div></sc-if>
+      </div></sc-if>
+
+      <sc-if value="{{sheetApply}}" hint-placeholder-val="{{no}}"><div>
+        <sc-if value="{{notAsked}}" hint-placeholder-val="{{yes}}"><div>
+          <div class="r-sheet-h"><div><div class="r-code" style="font-size: 34px;">{{pick.id}}</div><div class="r-sub">{{pick.where}}</div></div><button class="r-x" onClick="{{closeSheet}}" aria-label="Close">×</button></div>
+          <div class="r-fit"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#0D1B1E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>{{pick.fit}}</div>
+          <div class="r-facts">
+            <div class="r-fact"><span>Estimated fee</span><b>{{pick.fee}}</b></div>
+            <div class="r-fact"><span>You pay</span><b>When approved</b></div>
+          </div>
+          <p class="r-fine">{{pick.note}}</p>
+          <button class="r-big" onClick="{{ask}}">Ask for {{pick.id}}</button>
+        </div></sc-if>
+        <sc-if value="{{justAsked}}" hint-placeholder-val="{{no}}"><div class="r-done">
+          <div class="r-check"><svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#FBFCFB" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></div>
+          <div class="r-title" style="margin: 0;">Asked for {{pick.id}}</div>
+          <div class="r-sub">Reference {{pick.ref}}. The harbormaster usually decides within 3 days. You get an email, and it shows under Mine.</div>
+          <button class="r-big" onClick="{{closeSheet}}">Done</button>
+        </div></sc-if>
+      </div></sc-if>
+
+      <sc-if value="{{sheetThread}}" hint-placeholder-val="{{no}}"><div>
+        <div class="r-sheet-h"><div><div class="r-title" style="margin: 0;">The harbormaster</div><div class="r-sub">About A-07 and Kestrel</div></div><button class="r-x" onClick="{{closeSheet}}" aria-label="Close">×</button></div>
+        <div class="r-msgs">
+          <div class="r-msg">Morning patrol: the pennant on A-07 is chafed at the chock. Can you swap it before Sunday’s blow?<div class="r-photo">pennant · A-07</div></div>
+          <div class="r-msg-m">Yesterday 7:58 · R. Keane</div>
+          <sc-for list="{{msgs}}" as="mm" hint-placeholder-count="1"><div class="r-msg is-you">{{mm}}</div></sc-for>
+          <sc-if value="{{hasMsgs}}" hint-placeholder-val="{{no}}"><div class="r-msg-m is-you">Now · sent by email and in the app</div></sc-if>
+        </div>
+        <div class="r-compose">
+          <input value="{{draft}}" onChange="{{setDraft}}" onKeyDown="{{draftKey}}" placeholder="Reply to the harbormaster" aria-label="Reply to the harbormaster">
+          <button class="r-send" onClick="{{send}}" disabled="{{noDraft}}">Send</button>
+        </div>
+      </div></sc-if>
+
+      <sc-if value="{{sheetBoat}}" hint-placeholder-val="{{no}}"><div>
+        <div class="r-sheet-h"><div><div class="r-title" style="margin: 0;">Kestrel</div><div class="r-sub">Catboat · 22 ft · on A-07</div></div><button class="r-x" onClick="{{closeSheet}}" aria-label="Close">×</button></div>
+        <div class="r-photo" style="width: 100%; height: 150px; margin-top: 14px;">Kestrel · your profile photo</div>
+        <div class="r-facts">
+          <div class="r-fact"><span>Length</span><b>22 ft</b></div>
+          <div class="r-fact"><span>Draft</span><b>2.3 ft</b></div>
+          <div class="r-fact"><span>Hull ID</span><b>CTB 21447 C626</b></div>
+          <div class="r-fact"><span>Insurance</span><b>Boat US · to Jan 12, 2027</b></div>
+        </div>
+        <p class="r-fine">Kestrel and its papers go with you to any town on PierKeeper.</p>
+      </div></sc-if>
+    </div>
+  </div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'mine', kind: 'moor', sheet: null, method: 'bank', paid: false, pick: null, asked: {}, justAsked: false, msgs: [], draft: '', read: false };
+  }
+
+  D() {
+    if (this._D) return this._D;
+    const pts = [[579,390],[620,397],[647,362],[709,381],[769,379],[674,419],[775,436],[529,444],[577,441],[624,439],[718,450],[832,454],[567,494],[605,483],[659,487],[743,485],[791,481],[691,525],[768,520],[450,540],[390,557],[498,575],[369,609],[437,613],[478,621],[440,659],[519,629],[489,679],[371,715],[428,703],[514,714],[407,770],[493,751],[732,636],[773,633],[818,646],[640,688],[709,668],[787,702],[860,676],[667,733],[740,705],[828,709],[865,726],[718,748]];
+    const opens = [
+      { id: 'A-09', x: 811, y: 406, d: 3.9, f: 'A', name: 'Inner' },
+      { id: 'A-20', x: 621, y: 521, d: 4.5, f: 'A', name: 'Inner' },
+      { id: 'B-07', x: 369, y: 658, d: 2.8, f: 'B', name: 'West cove' },
+      { id: 'B-15', x: 454, y: 777, d: 4.3, f: 'B', name: 'West cove' },
+      { id: 'C-13', x: 767, y: 763, d: 10.7, f: 'C', name: 'Outer' },
+      { id: 'C-14', x: 818, y: 753, d: 10.7, f: 'C', name: 'Outer' }
+    ];
+    this._D = { pts, opens, openRacks: [3, 9, 14, 18, 22] };
+    return this._D;
+  }
+
+  renderVals() {
+    const S = this.state, D = this.D(), self = this;
+    const isMine = S.tab === 'mine', isFind = !isMine;
+    const near = D.pts.filter((p) => p[0] > 540 && p[0] < 932 && p[1] > 290 && p[1] < 534 && !(p[0] === 736 && p[1] === 412)).map((p) => ({ x: ((p[0] - 536) / 4).toFixed(2), y: ((p[1] - 286) / 2.52).toFixed(2) }));
+    const allHeld = D.pts.filter((p) => !(p[0] === 736 && p[1] === 412)).map((p) => ({ x: ((p[0] - 300) / 6.6).toFixed(2), y: ((p[1] - 330) / 4.7).toFixed(2) }));
+    const pickPlace = (o) => self.setState({ pick: o, sheet: 'apply', justAsked: false });
+    const opens = D.opens.map((o) => {
+      const fits = Math.round(o.d * 8);
+      const asked = !!S.asked[o.id];
+      const item = { id: o.id, where: 'Field ' + o.f + ' · ' + o.name + ' · ' + o.d + ' m at low water', fit: 'Kestrel fits · 22 ft, this mooring takes up to ' + fits + ' ft', fee: '$550 a year', note: 'You keep A-07. If you get ' + o.id + ', you choose which one to give back.', ref: '2026-01' + (51 + D.opens.indexOf(o)) };
+      return {
+        id: o.id, x: ((o.x - 300) / 6.6).toFixed(2), y: ((o.y - 330) / 4.7).toFixed(2),
+        cls: asked ? 'is-asked' : (S.pick && S.pick.id === o.id && S.sheet === 'apply') ? 'is-sel' : '',
+        rowCls: asked ? 'is-sel' : '',
+        line: 'Field ' + o.f + ' · ' + o.d + ' m · up to ' + fits + ' ft',
+        price: asked ? 'Asked' : '$550/yr', pcls: asked ? 'is-mag' : '',
+        aria: o.id + ', open, ' + o.d + ' meters',
+        pick: () => pickPlace(item)
+      };
+    });
+    const cells = Array.from({ length: 24 }, (_, i) => {
+      const code = String(i + 1).padStart(3, '0'), open = D.openRacks.indexOf(i) >= 0;
+      const item = { id: code, where: 'Town Beach racks · by the town dock', fit: 'Takes a kayak or a paddleboard up to 14 ft', fee: '$80 a season', note: 'Racks are first come, first served. Slot ' + code + ' is held for you once approved.', ref: '2026-01' + (60 + i) };
+      const asked = !!S.asked[code];
+      return { code, held: !open, cls: asked ? 'is-sel' : open ? 'is-open' : '', aria: 'Slot ' + code + (open ? ', open' : ', held'), pick: () => open ? pickPlace(item) : null, item, asked };
+    });
+    const rackOpens = cells.filter((c) => !c.held).map((c) => ({ code: c.code, line: 'Kayak or paddleboard', price: c.asked ? 'Asked' : '$80', pcls: c.asked ? 'is-mag' : '', rowCls: c.asked ? 'is-sel' : '', pick: c.pick }));
+
+    const story = [];
+    Object.keys(S.asked).forEach((k) => story.push({ d: 'Now', t: 'You asked for ' + k + ' · waiting for the harbormaster' }));
+    if (S.paid) story.push({ d: 'Now', t: 'Paid $' + (S.method === 'bank' ? '550.00 by bank · clearing' : '566.74 by Visa •••• 4242') });
+    if (S.msgs.length) story.push({ d: 'Now', t: 'You replied to the harbormaster' });
+    story.push({ d: 'Oct 24', t: 'The harbormaster wrote about your pennant' });
+    story.push({ d: 'Oct 20', t: 'Renewal for 2027 opened' });
+    story.push({ d: 'Mar 2', t: 'Paid $525.00 by Visa •••• 4242' });
+    story.push({ d: 'Mar 2', t: 'Renewed A-07 for 2026' });
+
+    const paidLine = S.method === 'bank' ? 'Paid $550.00 by bank. It clears by Oct 30. Nothing else to do.' : 'Paid $566.74 by Visa •••• 4242. Nothing else to do.';
+    const sheet = S.sheet;
+    const sendMsg = () => { if (!S.draft.trim()) return; self.setState({ msgs: S.msgs.concat([S.draft.trim()]), draft: '' }); };
+    return {
+      yes: true, no: false,
+      isMine, isFind, tabMine: isMine ? 'is-on' : '', tabFind: isFind ? 'is-on' : '',
+      goMine: () => self.setState({ tab: 'mine' }), goFind: () => self.setState({ tab: 'find' }),
+      near, allHeld, opens, cells, rackOpens, story,
+      isMoor: S.kind === 'moor', isRack: S.kind === 'rack', chipMoor: S.kind === 'moor' ? 'is-on' : '', chipRack: S.kind === 'rack' ? 'is-on' : '',
+      kindMoor: () => self.setState({ kind: 'moor' }), kindRack: () => self.setState({ kind: 'rack' }),
+      paid: S.paid, notPaid: !S.paid, paidLine,
+      openPay: () => self.setState({ sheet: 'pay' }),
+      openBoat: () => self.setState({ sheet: 'boat' }),
+      openThread: () => self.setState({ sheet: 'thread', read: true }),
+      unread: !S.read, lastMsg: S.msgs.length ? 'You: ' + S.msgs[S.msgs.length - 1] : 'Your pennant on A-07 is chafed at the chock…',
+      hasSheet: !!sheet, sheetPay: sheet === 'pay', sheetApply: sheet === 'apply', sheetThread: sheet === 'thread', sheetBoat: sheet === 'boat',
+      sheetLabel: sheet === 'pay' ? 'Renew A-07' : sheet === 'apply' ? 'Ask for a place' : sheet === 'thread' ? 'Messages' : 'Kestrel',
+      closeSheet: () => self.setState({ sheet: null, justAsked: false }),
+      mBank: S.method === 'bank' ? 'is-on' : '', mCard: S.method === 'card' ? 'is-on' : '',
+      pickBank: () => self.setState({ method: 'bank' }), pickCard: () => self.setState({ method: 'card' }),
+      payLabel: S.method === 'bank' ? 'Pay $550.00 from your bank' : 'Pay $566.74 by card',
+      pay: () => self.setState({ paid: true }),
+      pick: S.pick || { id: '', where: '', fit: '', fee: '', note: '', ref: '' },
+      notAsked: !S.justAsked, justAsked: S.justAsked,
+      ask: () => { const a = Object.assign({}, S.asked); a[S.pick.id] = true; self.setState({ asked: a, justAsked: true }); },
+      msgs: S.msgs, hasMsgs: S.msgs.length > 0, draft: S.draft, noDraft: !S.draft.trim(),
+      setDraft: (e) => self.setState({ draft: e.target.value }),
+      draftKey: (e) => { if (e.key === 'Enter') { e.preventDefault(); sendMsg(); } },
+      send: sendMsg
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tideline · a mooring offer</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#EDF0EF}
+a{color:#0D1B1E}a:hover{color:#A8146A}
+.o-root{--fog:#EDF0EF;--paper:#FBFCFB;--sea:#F6F9F9;--ink:#0D1B1E;--ink2:#3F5157;--ink3:#5F7075;--line:#D9E0E0;--line2:#C6D0D1;--mag:#C8197C;--magt:#A8146A;width:390px;height:844px;position:relative;overflow:hidden;background:var(--fog);color:var(--ink);font-family:'Geist',ui-sans-serif,system-ui,sans-serif;font-size:15px;line-height:1.45;-webkit-font-smoothing:antialiased;display:flex;flex-direction:column;box-sizing:border-box}
+.o-root *{box-sizing:border-box}
+.o-root button{font:inherit;color:inherit;cursor:pointer}
+.o-root :focus-visible{outline:2px solid var(--mag);outline-offset:2px}
+.o-top{display:flex;align-items:center;justify-content:space-between;padding:22px 20px 0;flex:none}
+.o-brand{display:flex;align-items:center;gap:9px;font-weight:600;font-size:16px;letter-spacing:-.01em}
+.o-av{width:36px;height:36px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-size:13px;font-weight:600}
+.o-scroll{flex:1;overflow:auto;padding:16px 20px 28px;display:flex;flex-direction:column;gap:14px}
+.o-eyebrow{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--magt);font-weight:500}
+.o-eyebrow i{width:7px;height:7px;border-radius:50%;background:var(--mag);display:inline-block}
+.o-hello{font-size:27px;font-weight:600;letter-spacing:-.03em;line-height:1.12;margin:6px 0 0}
+.o-lede{color:var(--ink2);font-size:14.5px;margin:8px 0 0}
+.o-map{position:relative;width:100%;aspect-ratio:400 / 230;border-radius:22px;overflow:hidden;background:var(--sea);border:1px solid var(--line)}
+.o-map svg{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.o-dot{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:#A9B6B9}
+.o-spot{position:absolute;width:56px;height:56px;margin:-28px 0 0 -28px;display:grid;place-items:center}
+.o-spot i{position:absolute;inset:0;border-radius:50%;border:1.5px dashed var(--mag);background:rgba(200,25,124,.06)}
+.o-spot b{width:14px;height:14px;border-radius:50%;background:var(--mag);box-shadow:0 0 0 3px var(--sea);animation:o-ping 2.2s ease-out infinite}
+.o-maplabel{position:absolute;left:14px;bottom:12px;background:rgba(251,252,251,.94);border-radius:12px;padding:8px 12px}
+.o-code{font-family:'Geist Mono',monospace;font-size:26px;font-weight:600;letter-spacing:-.03em;line-height:1}
+.o-codesub{font-size:12px;color:var(--ink2);margin-top:3px}
+.o-card{background:var(--paper);border:1px solid var(--line);border-radius:20px;padding:16px}
+.o-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 14px}
+.o-fact span{display:block;font-size:12px;color:var(--ink3)}
+.o-fact b{font-weight:600;font-size:15px}
+.o-fit{display:flex;align-items:flex-start;gap:10px;margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--fog);font-size:14px}
+.o-fit svg{flex:none;margin-top:2px}
+.o-clock{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:relative;margin-top:14px}
+.o-clock::before{content:'';position:absolute;left:10%;right:10%;top:5px;height:1px;background:var(--line2)}
+.o-step{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;position:relative}
+.o-sdot{width:11px;height:11px;border-radius:50%;background:var(--paper);box-shadow:inset 0 0 0 1.5px #9AAAAE;position:relative;z-index:1}
+.o-step.is-done .o-sdot{background:var(--ink);box-shadow:none}
+.o-step.is-now .o-sdot{background:var(--mag);box-shadow:0 0 0 3px rgba(200,25,124,.2)}
+.o-sl{font-size:11.5px;font-weight:600}
+.o-sd{font-size:10.5px;color:var(--ink3);font-family:'Geist Mono',monospace}
+.o-big{display:block;width:100%;height:52px;border:0;border-radius:14px;background:var(--ink);color:var(--paper)!important;font-size:16px;font-weight:600}
+.o-big:hover{background:#22383E}
+.o-ghost{display:block;width:100%;height:50px;border:1px solid var(--line2);border-radius:14px;background:var(--paper);font-size:15px;font-weight:500}
+.o-ghost:hover{border-color:var(--ink3)}
+.o-quiet{display:block;width:100%;border:0;background:transparent;font-size:14px;color:var(--ink2)!important;padding:10px 0;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.o-note{font-size:12.5px;color:var(--ink3);margin:0;text-align:center}
+.o-h{font-size:12.5px;color:var(--ink3);font-weight:500;margin:0 0 10px}
+.o-scrim{position:absolute;left:0;top:0;right:0;bottom:0;background:rgba(13,27,30,.32);border:0;z-index:10;animation:o-fade .2s ease-out}
+.o-sheet{position:absolute;left:0;right:0;bottom:0;z-index:11;background:var(--paper);border-radius:26px 26px 0 0;padding:10px 20px 26px;max-height:90%;overflow:auto;animation:o-up .26s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;gap:12px}
+.o-grab{width:38px;height:5px;border-radius:3px;background:var(--line2);margin:0 auto 4px}
+.o-title{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.o-sub{color:var(--ink2);font-size:14px;margin:0}
+.o-method{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;border:1px solid var(--line2);background:var(--paper);border-radius:16px;padding:14px}
+.o-method.is-on{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+.o-radio{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 1.5px var(--ink2);flex:none;margin-top:1px}
+.o-method.is-on .o-radio{box-shadow:inset 0 0 0 6px var(--ink)}
+.o-m-main{flex:1}
+.o-m-t{font-weight:600;display:block}
+.o-m-s{font-size:13px;color:var(--ink2);display:block}
+.o-m-p{font-family:'Geist Mono',monospace;font-size:14px;font-weight:600}
+.o-done{text-align:center;padding:30px 4px 10px;display:flex;flex-direction:column;gap:10px;align-items:center}
+.o-check{width:60px;height:60px;border-radius:50%;background:var(--ink);display:grid;place-items:center}
+.o-list{display:flex;flex-direction:column;gap:0;width:100%;text-align:left;background:var(--paper);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.o-li{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.o-li:last-child{border-bottom:0}
+.o-li i{width:10px;height:10px;border-radius:50%;margin-top:6px;display:block;box-shadow:inset 0 0 0 1.5px var(--ink2)}
+.o-li i.is-done{background:var(--ink);box-shadow:none}
+.o-li span b{display:block;font-weight:600}
+.o-li span em{font-style:normal;font-size:13px;color:var(--ink2)}
+.o-warn{border-radius:14px;background:rgba(200,25,124,.07);padding:12px 14px;font-size:14px;color:var(--ink)}
+@keyframes o-ping{0%{box-shadow:0 0 0 3px #F6F9F9,0 0 0 3px rgba(200,25,124,.45)}70%{box-shadow:0 0 0 3px #F6F9F9,0 0 0 14px rgba(200,25,124,0)}100%{box-shadow:0 0 0 3px #F6F9F9,0 0 0 3px rgba(200,25,124,0)}}
+@keyframes o-up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@keyframes o-fade{from{opacity:0}to{opacity:1}}
+</style>
+</helmet>
+<div class="o-root">
+  <header class="o-top">
+    <span class="o-brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10.5" fill="none" stroke="#0D1B1E" stroke-width="1.6"></circle><path d="M3.5 13.2c2.2-1.8 4.2-1.8 6.3 0s4.2 1.8 6.3 0 3.4-1.4 4.4-.6" fill="none" stroke="#C8197C" stroke-width="1.8" stroke-linecap="round"></path></svg>
+      Chatham
+    </span>
+    <span class="o-av" title="Iris Tate">IT</span>
+  </header>
+
+  <div class="o-scroll">
+    <sc-if value="{{isOpen}}" hint-placeholder-val="{{yes}}"><div style="display: flex; flex-direction: column; gap: 14px;">
+      <div>
+        <div class="o-eyebrow"><i></i>Offer · answer by Feb 21</div>
+        <h1 class="o-hello">After 11 years on the list, a mooring is yours if you want it.</h1>
+        <p class="o-lede">You are #18 on the Stage Harbor list, and this is the first open spot that fits your boat.</p>
+      </div>
+
+      <div class="o-map">
+        <svg viewBox="560 330 400 230" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <rect x="0" y="0" width="1000" height="1000" fill="#F6F9F9"></rect>
+          <path d="M1000,0 L1000,330 C988.3,331.3 950.3,332.7 930,338 C909.7,343.3 895.3,353.7 878,362 C860.7,370.3 844.3,384.7 826,388 C807.7,391.3 787.3,380.3 768,382 C748.7,383.7 729.7,392.0 710,398 C690.3,404.0 670.0,412.7 650,418 C630.0,423.3 610.0,425.3 590,430 C570.0,434.7 548.3,440.0 530,446 L0,1000 L0,0 Z" fill="#E7F0F3"></path>
+          <path d="M1000,0 L1000,230 C988.3,231.7 950.8,233.7 930,240 C909.2,246.3 893.0,258.3 875,268 C857.0,277.7 840.3,294.7 822,298 C803.7,301.3 784.0,286.8 765,288 C746.0,289.2 727.2,298.5 708,305 C688.8,311.5 669.7,321.8 650,327 C630.3,332.2 610.3,332.2 590,336 C569.7,339.8 548.0,344.7 528,350 L0,1000 L0,0 Z" fill="#D2E4EB"></path>
+          <ellipse cx="760" cy="455" rx="170" ry="95" fill="none" stroke="#95A9AE" stroke-width="1" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"></ellipse>
+        </svg>
+        <sc-for list="{{dots}}" as="d" hint-placeholder-count="18"><span class="o-dot" style="left: {{d.x}}%; top: {{d.y}}%;"></span></sc-for>
+        <span class="o-spot" style="left: 52%; top: 54%;"><i></i><b></b></span>
+        <div class="o-maplabel"><div class="o-code">SH-680</div><div class="o-codesub">Stage Harbor · sample position</div></div>
+      </div>
+
+      <div class="o-card">
+        <div class="o-facts">
+          <div class="o-fact"><span>Takes boats up to</span><b>31 ft</b></div>
+          <div class="o-fact"><span>Water at low tide</span><b>4.3 ft</b></div>
+          <div class="o-fact"><span>Fee for 2027</span><b>$750</b></div>
+          <div class="o-fact"><span>You pay</span><b>When you accept</b></div>
+        </div>
+        <div class="o-fit">
+          <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#0D1B1E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+          <span>You told us you plan a 30 ft boat with a 3.4 ft draft. That fits. Add the boat any time before May 15.</span>
+        </div>
+      </div>
+
+      <button class="o-big" onClick="{{openAccept}}">Accept SH-680</button>
+      <button class="o-ghost" onClick="{{openPass}}">Not this year · keep my place</button>
+      <button class="o-quiet" onClick="{{openLeave}}">Take me off the Stage Harbor list</button>
+
+      <div class="o-card">
+        <h2 class="o-h">If we don’t hear from you</h2>
+        <div class="o-clock">
+          <div class="o-step is-done"><span class="o-sdot"></span><span class="o-sl">Email</span><span class="o-sd">Feb 7</span></div>
+          <div class="o-step is-now"><span class="o-sdot"></span><span class="o-sl">Reminder</span><span class="o-sd">Feb 11</span></div>
+          <div class="o-step"><span class="o-sdot"></span><span class="o-sl">Call</span><span class="o-sd">Feb 14</span></div>
+          <div class="o-step"><span class="o-sdot"></span><span class="o-sl">Letter</span><span class="o-sd">Feb 17</span></div>
+          <div class="o-step"><span class="o-sdot"></span><span class="o-sl">Ends</span><span class="o-sd">Feb 21</span></div>
+        </div>
+        <p class="o-note" style="margin-top: 14px; text-align: left;">Passing keeps your place. Not answering at all takes you off the list, so please tell us either way.</p>
+      </div>
+      <p class="o-note">Accepting also takes you off the Mill Pond list, where you are #49.</p>
+    </div></sc-if>
+
+    <sc-if value="{{isAccepted}}" hint-placeholder-val="{{no}}"><div class="o-done">
+      <span class="o-check"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#FBFCFB" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>
+      <h1 class="o-hello" style="text-align: center;">SH-680 is yours.</h1>
+      <p class="o-lede" style="text-align: center; margin: 0;">Permit SH-680-27 · {{paidLine}}</p>
+      <h2 class="o-h" style="align-self: flex-start; margin-top: 14px;">What happens next</h2>
+      <div class="o-list">
+        <div class="o-li"><i class="is-done"></i><span><b>Permit issued</b><em>The harbormaster has it now. A copy is in your email.</em></span></div>
+        <div class="o-li"><i></i><span><b>Add your boat by May 15</b><em>It must be 31 ft or shorter. You can add it from your phone.</em></span></div>
+        <div class="o-li"><i></i><span><b>Have tackle set by May 15</b><em>Use a licensed mooring installer. They tell us when it is in.</em></span></div>
+        <div class="o-li"><i class="is-done"></i><span><b>Off the Mill Pond list</b><em>You had place #49 there.</em></span></div>
+      </div>
+      <button class="o-ghost" onClick="{{reset}}" style="margin-top: 8px;">Start the demo again</button>
+    </div></sc-if>
+
+    <sc-if value="{{isPassed}}" hint-placeholder-val="{{no}}"><div class="o-done">
+      <span class="o-check" style="background: #FBFCFB; box-shadow: inset 0 0 0 2px #0D1B1E;"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="#0D1B1E" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path></svg></span>
+      <h1 class="o-hello" style="text-align: center;">You keep #18.</h1>
+      <p class="o-lede" style="text-align: center; margin: 0;">SH-680 goes to the next person in line. The next open spot that fits a 30 ft boat comes to you first, this season or next.</p>
+      <button class="o-ghost" onClick="{{reset}}" style="margin-top: 18px;">Start the demo again</button>
+    </div></sc-if>
+
+    <sc-if value="{{isLeft}}" hint-placeholder-val="{{no}}"><div class="o-done">
+      <h1 class="o-hello" style="text-align: center;">You left the Stage Harbor list.</h1>
+      <p class="o-lede" style="text-align: center; margin: 0;">You are still #49 on Mill Pond. A confirmation is in your email.</p>
+      <button class="o-ghost" onClick="{{reset}}" style="margin-top: 18px;">Start the demo again</button>
+    </div></sc-if>
+  </div>
+
+  <sc-if value="{{hasSheet}}" hint-placeholder-val="{{no}}"><div>
+    <button class="o-scrim" onClick="{{close}}" aria-label="Close"></button>
+    <div class="o-sheet" role="dialog" aria-label="{{sheetLabel}}">
+      <div class="o-grab"></div>
+      <sc-if value="{{sheetAccept}}" hint-placeholder-val="{{no}}"><div style="display: flex; flex-direction: column; gap: 12px;">
+        <h2 class="o-title">Accept SH-680</h2>
+        <p class="o-sub">Stage Harbor · season 2027 · $750</p>
+        <button class="o-method {{mBank}}" onClick="{{pickBank}}"><span class="o-radio"></span><span class="o-m-main"><span class="o-m-t">Bank account</span><span class="o-m-s">No fee · clears in up to 4 business days</span></span><span class="o-m-p">$750.00</span></button>
+        <button class="o-method {{mCard}}" onClick="{{pickCard}}"><span class="o-radio"></span><span class="o-m-main"><span class="o-m-t">Card</span><span class="o-m-s">$22.71 card fee · paid at once</span></span><span class="o-m-p">$772.71</span></button>
+        <button class="o-method {{mLater}}" onClick="{{pickLater}}"><span class="o-radio"></span><span class="o-m-main"><span class="o-m-t">Accept now, pay within 30 days</span><span class="o-m-s">The spot is held for you. We send one invoice.</span></span><span class="o-m-p">$0 now</span></button>
+        <button class="o-big" onClick="{{accept}}">{{acceptLabel}}</button>
+        <p class="o-note">This takes you off the Mill Pond list (#49).</p>
+      </div></sc-if>
+      <sc-if value="{{sheetPass}}" hint-placeholder-val="{{no}}"><div style="display: flex; flex-direction: column; gap: 12px;">
+        <h2 class="o-title">Pass on SH-680?</h2>
+        <p class="o-sub">You keep #18 on Stage Harbor. Nothing changes on Mill Pond. You will not get another offer this season unless a spot is left over at the end.</p>
+        <button class="o-big" onClick="{{pass}}">Pass and keep my place</button>
+        <button class="o-ghost" onClick="{{close}}">Go back</button>
+      </div></sc-if>
+      <sc-if value="{{sheetLeave}}" hint-placeholder-val="{{no}}"><div style="display: flex; flex-direction: column; gap: 12px;">
+        <h2 class="o-title">Leave the Stage Harbor list?</h2>
+        <div class="o-warn">You lose place #18, after 11 years. If you join again, you start at the end of the list.</div>
+        <button class="o-big" onClick="{{leave}}">Leave the list</button>
+        <button class="o-ghost" onClick="{{close}}">Keep my place</button>
+      </div></sc-if>
+    </div>
+  </div></sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { view: 'open', sheet: null, method: 'bank' };
+  }
+  renderVals() {
+    const S = this.state, self = this;
+    const pts = [[620,397],[647,362],[709,381],[769,379],[674,419],[736,412],[775,436],[811,406],[577,441],[624,439],[718,450],[832,454],[605,483],[659,487],[743,485],[791,481],[691,525],[768,520],[870,470],[900,430]];
+    const dots = pts.filter((p) => !(p[0] === 769 && p[1] === 450)).map((p) => ({ x: ((p[0] - 560) / 4).toFixed(2), y: ((p[1] - 330) / 2.3).toFixed(2) }));
+    const labels = { bank: 'Pay $750.00 from your bank', card: 'Pay $772.71 by card', later: 'Accept · pay within 30 days' };
+    const paid = { bank: 'paid $750.00 by bank, clearing by Feb 13', card: 'paid $772.71 by card', later: '$750.00 due by Mar 11' };
+    return {
+      yes: true, no: false, dots,
+      isOpen: S.view === 'open', isAccepted: S.view === 'accepted', isPassed: S.view === 'passed', isLeft: S.view === 'left',
+      hasSheet: !!S.sheet, sheetAccept: S.sheet === 'accept', sheetPass: S.sheet === 'pass', sheetLeave: S.sheet === 'leave',
+      sheetLabel: S.sheet === 'accept' ? 'Accept SH-680' : S.sheet === 'pass' ? 'Pass on SH-680' : 'Leave the list',
+      openAccept: () => self.setState({ sheet: 'accept' }), openPass: () => self.setState({ sheet: 'pass' }), openLeave: () => self.setState({ sheet: 'leave' }),
+      close: () => self.setState({ sheet: null }),
+      mBank: S.method === 'bank' ? 'is-on' : '', mCard: S.method === 'card' ? 'is-on' : '', mLater: S.method === 'later' ? 'is-on' : '',
+      pickBank: () => self.setState({ method: 'bank' }), pickCard: () => self.setState({ method: 'card' }), pickLater: () => self.setState({ method: 'later' }),
+      acceptLabel: labels[S.method], paidLine: paid[S.method],
+      accept: () => self.setState({ view: 'accepted', sheet: null }),
+      pass: () => self.setState({ view: 'passed', sheet: null }),
+      leave: () => self.setState({ view: 'left', sheet: null }),
+      reset: () => self.setState({ view: 'open', sheet: null, method: 'bank' })
+    };
+  }
+}
+</script>
+</body>
+</html>
