@@ -136,6 +136,11 @@ platform console) to that list. Each file runs in one project only.
   now refused. After a Go upgrade, run `go fix ./...` twice (the second pass inlines the
   helpers the first pass marked with `//go:fix inline`), then `make generate` to check that
   the generated code did not change.
+- **oapi-codegen 2.9.0** (since December 8, 2026; `go:generate` in `backend/internal/api/doc.go`,
+  `scripts/check.sh` and CI name the version). Since 2.9.0, a nullable optional field gets no
+  `omitempty`, so the API would send `"field": null` where it leaves the field out. A `json`
+  template in `backend/oapi-codegen.yaml` (`struct-tags`) keeps the old rule: every optional
+  field has `omitempty`. Do not remove the template without a change to the API contract.
 - **TypeScript 7** (the native compiler) in `web`, `packages/core`, `e2e` and the root: about
   7 times faster (`web` type-checks in 1.5 s; TypeScript 5 took 11 s). TypeScript 7 ships no
   compiler API, so `tools/codegen` alone uses `@typescript/typescript6` under the name

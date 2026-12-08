@@ -36,7 +36,7 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 for tool in oapi-codegen sqlc; do
   if ! command -v "$tool" >/dev/null; then
     echo "check: $tool is missing. Install the pinned versions:" >&2
-    echo "  go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.2" >&2
+    echo "  go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0" >&2
     echo "  go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1" >&2
     exit 1
   fi
