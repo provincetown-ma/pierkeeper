@@ -272,7 +272,7 @@ func TestTrackerImportE2E(t *testing.T) {
 	}
 }
 
-// TestTrackerGitHubImportE2E imports a file from the command github-to-tracker (#334): each
+// TestTrackerGitHubImportE2E imports a file built with tracker.FromGitHub (#334): each
 // open issue becomes an item with its column, priority, areas and comments, and keeps its
 // GitHub issue number; the agent list shows that number; a second import makes no copy.
 func TestTrackerGitHubImportE2E(t *testing.T) {

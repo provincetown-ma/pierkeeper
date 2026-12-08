@@ -196,12 +196,9 @@ reviewable work, **not** evidence that the feature has been approved for product
     `master` to **done** and close it, with a comment naming the commit. Check with
     `git log origin/master..origin/staging`: an issue whose commits are not listed there is
     on production.
-  - The commands: `gh project item-list 3 --owner arelplane --limit 300 --format json`
-    lists the items and their `status` (without `--limit`, it lists only 30);
-    `gh project item-edit --id <item> --project-id <project>
-    --field-id <Status field> --single-select-option-id <option>` moves one;
-    `gh project field-list 3 --owner arelplane` gives the ids. The function `board_move` in
-    `docs/process/lifecycle.md`, "Work a column", does these steps for one issue.
+  - Move work by its column in the tracker, or by the `status: <column>` label on GitHub;
+    both stay the same. Do not use "HMDB Kanban". Use `board_move` and `gh issue list` in
+    `docs/process/lifecycle.md`, "The commands".
 - Keep staging and production operationally separate: their databases, buckets,
   credentials, Stripe modes, and deployment variables must never be treated as
   interchangeable. See "Deployment (Railway)" below for the environment contract.

@@ -229,8 +229,9 @@ The full text, with the reasons and every command: `docs/process/git-and-release
 
 The full text: `docs/process/issues.md`.
 
-- The backlog is **GitHub Issues** (`arelplane/harbormaster`) on the board **"HMDB Kanban"**
-  (https://github.com/orgs/arelplane/projects/3). Write issues in plain words.
+- The **tracker** (`/admin/tracker`) is the board for all work and takes in ideas and feedback.
+  **GitHub Issues** (`arelplane/harbormaster`) hold the full text of the work. People and agents
+  build and merge on GitHub. Do not use "HMDB Kanban". Write issues in plain words.
 - **A feature issue holds only two things:** what the feature does, and how it does it.
 - **A bug report holds only three things:** what happened, what should have happened, and
   the steps to recreate it.
@@ -238,22 +239,24 @@ The full text: `docs/process/issues.md`.
   criteria, no background. Keep each comment to a few lines.
 - **One issue is one block of work.** Break a large idea into smaller issues before the work
   starts.
-- **Move the issue on the board when its work moves:** to **in progress** at the start, to
-  **in review** on staging, to **done** on production.
-- **Columns** (the board's `Status` field): **backlog** (an idea that needs a person to add
-  context) → **refinement** (enough context for an agent to check it against the code and
-  break it up) → **ready** (clear, short and one block of work) → **in progress**
-  (in work) → **in review** (deployed to staging) → **done** (deployed to production).
-- **Build only from ready.** Keep at most 3 issues in **in progress** (the board's limit).
-- **in review** = deployed to staging, not to production. The issue stays open.
-  **done** = deployed to production. Only then close the issue.
+- **Move work by its column in the tracker, or by the `status: <column>` label on GitHub; both stay the same:**
+  move to **in progress** at the start, to **in review** on staging, and to **done** on production.
+- **Columns** (`status: <column>` label on GitHub and column in the tracker): **backlog**
+  (an idea that needs a person to add context) → **refinement** (enough context for an agent
+  to check it against the code and break it up) → **ready** (clear, short and one block of work) →
+  **in progress** (at most 3) → **in review** (deployed to staging, issue stays open) →
+  **done** (deployed to production, close the issue).
+- **Build only from ready.** Keep at most 3 issues in **in progress**.
 - **Labels:** exactly one priority label (`P1` needed to launch, `P2` soon after launch, `P3`
   nice to have) on each issue in **backlog**, **refinement** or **ready**, one or more area
   labels, and `verified` when the verification on staging passes. Remove the priority label
-  when the work reaches **in review**. Do not use the board's own Priority field.
+  when the work reaches **in review**.
 - **Sorted by priority.** Take work from the top of **ready**.
 - **Triage first.** Check the request against the code on `staging` before you file or start
   it.
+- **Agent tracker access:** an agent reads ideas and feedback from the tracker with `TRACKER_API_KEY`
+  (one key for each person and each tool, in each instance, named like "Pete, Claude Code").
+  Commands: `docs/process/lifecycle.md`, "The commands".
 - Write **`Fixes #12`** in the commit message.
 
 ## How to write (Simplified Technical English)
