@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { http, HttpResponse } from "msw";
+import { server } from "../test/server";
 import { ChartSearch } from "./ChartSearch";
 
 const TOWNS: GeoJSON.FeatureCollection = {
@@ -51,7 +53,7 @@ describe("ChartSearch", () => {
     expect(input).toHaveAttribute("placeholder", "Search a harbor, town, or mooring");
 
     fireEvent.change(input, { target: { value: "ME" } });
-    const listbox = screen.getByRole("listbox", { name: "Matching harbors and towns" });
+    const listbox = screen.getByRole("listbox", { name: "Matching towns, harbors, and moorings" });
     expect(within(listbox).getByRole("option", { name: /Camden/i })).toBeInTheDocument();
     expect(within(listbox).queryByRole("option", { name: /Truro/i })).not.toBeInTheDocument();
 
@@ -131,7 +133,7 @@ describe("ChartSearch", () => {
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
   });
 
-  it("shows empty-match text and labels hidden towns", () => {
+  it("shows empty-match text and labels hidden towns", async () => {
     render(
       <ChartSearch
         towns={{
@@ -151,7 +153,8 @@ describe("ChartSearch", () => {
 
     const input = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
     fireEvent.change(input, { target: { value: "Atlantis" } });
-    expect(screen.getByText("No harbors or towns match that search.")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Searching…");
+    expect(await screen.findByText("No harbors, towns, or moorings match that search.")).toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: "Truro" } });
     expect(screen.getByRole("option", { name: /Truro/i })).toHaveTextContent("Hidden");
@@ -344,5 +347,121 @@ describe("ChartSearch", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Outside" }));
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+  });
+
+  it("searches harbors and moorings across authorities and supports click and keyboard pick", async () => {
+    const onSelectTown = vi.fn();
+    const onSelectHarbor = vi.fn();
+    const onSelectMooring = vi.fn();
+    server.use(
+      http.get("*/api/v1/chart/search", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q");
+        if (q === "town") {
+          return HttpResponse.json({
+            harbors: [
+              {
+                id: "h-1",
+                name: "Provincetown Town Basin",
+                tenantSlug: "provincetown",
+                tenantName: "Provincetown Harbor",
+                state: "MA",
+                lng: -70.18,
+                lat: 42.05,
+              },
+            ],
+            moorings: [
+              {
+                id: "m-1",
+                label: "TOWN-101",
+                status: "available",
+                tenantSlug: "provincetown",
+                tenantName: "Provincetown Harbor",
+                state: "MA",
+                lng: -70.181,
+                lat: 42.049,
+              },
+              {
+                id: "m-2",
+                label: "TOWN-102",
+                status: null,
+                tenantSlug: "gloucester",
+                tenantName: "Gloucester Harbor",
+                state: null,
+                lng: -70.66,
+                lat: 42.61,
+              },
+            ],
+          });
+        }
+        return HttpResponse.json({ harbors: [], moorings: [] });
+      }),
+    );
+
+    render(
+      <ChartSearch
+        towns={TOWNS}
+        onSelectTown={onSelectTown}
+        onSelectHarbor={onSelectHarbor}
+        onSelectMooring={onSelectMooring}
+      />,
+    );
+
+    const input = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    fireEvent.change(input, { target: { value: "town" } });
+
+    const harborsGroup = await screen.findByRole("group", { name: "Harbors" });
+    const harborOption = within(harborsGroup).getByRole("option", { name: /Provincetown Town Basin/i });
+    expect(harborOption).toHaveTextContent("Provincetown Harbor, MA");
+    expect(harborOption).toHaveTextContent("Harbor");
+
+    const mooringsGroup = screen.getByRole("group", { name: "Moorings" });
+    const mooringOptions = within(mooringsGroup).getAllByRole("option");
+    expect(mooringOptions[0]).toHaveTextContent("TOWN-101");
+    expect(mooringOptions[0]).toHaveTextContent("Available");
+    expect(mooringOptions[1]).toHaveTextContent("TOWN-102");
+    expect(mooringOptions[1]).toHaveTextContent("Gloucester Harbor");
+    expect(mooringOptions[1]).toHaveTextContent("Mooring");
+
+    // ArrowDown crosses from Towns -> Harbors -> Moorings; Enter selects the highlighted harbor.
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option")[0]).toHaveTextContent("Provincetown");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(harborOption).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(mooringOptions[0]).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "ArrowUp" });
+    expect(harborOption).toHaveAttribute("aria-selected", "true");
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    expect(onSelectHarbor).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "h-1", tenantSlug: "provincetown", name: "Provincetown Town Basin" }),
+    );
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "town" } });
+    const mooringRow = await screen.findByRole("option", { name: /TOWN-101/i });
+    fireEvent.click(mooringRow);
+    expect(onSelectMooring).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "m-1", tenantSlug: "provincetown", label: "TOWN-101" }),
+    );
+    expect(onSelectTown).not.toHaveBeenCalled();
+  });
+
+  it("shows an error message when remote search fails, both alone and below matching towns", async () => {
+    server.use(http.get("*/api/v1/chart/search", () => new HttpResponse(null, { status: 500 })));
+
+    render(<ChartSearch towns={TOWNS} onSelectTown={vi.fn()} />);
+    const input = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+
+    fireEvent.change(input, { target: { value: "Atlantis" } });
+    await waitFor(() =>
+      expect(screen.getByText("Could not search harbors and moorings.")).toBeInTheDocument(),
+    );
+
+    fireEvent.change(input, { target: { value: "Camden" } });
+    expect(screen.getByRole("option", { name: /Camden/i })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("Could not search harbors and moorings.")).toBeInTheDocument(),
+    );
   });
 });

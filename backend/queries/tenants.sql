@@ -15,3 +15,9 @@ LIMIT 1;
 
 -- name: SlugAliasExists :one
 SELECT EXISTS(SELECT 1 FROM tenant_slug_aliases WHERE slug = $1) AS exists;
+
+-- name: ListSearchableTenants :many
+SELECT m.id, m.slug, m.name, t.state
+FROM tenants m
+LEFT JOIN towns t ON t.geoid = m.town_geoid
+ORDER BY m.name, m.slug;

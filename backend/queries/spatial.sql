@@ -484,3 +484,28 @@ RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json
 DELETE FROM waterfront_structures
 WHERE id = $1
 RETURNING id, name, structure_group, kind;
+
+-- ---------- public chart search ----------
+
+-- name: SearchPublicHarbors :many
+SELECT id, name,
+       ST_X(ST_PointOnSurface(geom))::double precision AS lng,
+       ST_Y(ST_PointOnSurface(geom))::double precision AS lat
+FROM harbors
+WHERE NOT ST_IsEmpty(geom)
+  AND name ILIKE '%' || sqlc.arg(pattern)::text || '%' ESCAPE '\'
+ORDER BY CASE WHEN lower(name) LIKE lower(sqlc.arg(pattern)::text) || '%' ESCAPE '\' THEN 0 ELSE 1 END,
+         lower(name), id
+LIMIT sqlc.arg(max_rows);
+
+-- name: SearchPublicMoorings :many
+SELECT id, label, status,
+       ST_X(geom)::double precision AS lng,
+       ST_Y(geom)::double precision AS lat
+FROM moorings
+WHERE status NOT IN ('expired', 'removed', 'derelict')
+  AND label <> ''
+  AND label ILIKE '%' || sqlc.arg(pattern)::text || '%' ESCAPE '\'
+ORDER BY CASE WHEN lower(label) LIKE lower(sqlc.arg(pattern)::text) || '%' ESCAPE '\' THEN 0 ELSE 1 END,
+         lower(label), id
+LIMIT sqlc.arg(max_rows);

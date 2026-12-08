@@ -5,6 +5,7 @@ import Harbor from "./Harbor";
 import { AppLayout } from "../nav/AppLayout";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { defaultMe, server, loggedOutMeHandler } from "../test/server";
+import { stubLocation } from "../test/stubLocation";
 import { FOCUS_ZOOM } from "../map/startView";
 
 // The tests of ?mooring= mount the real HarborMap on the fake MapLibre (convention #17).
@@ -460,5 +461,119 @@ describe("Harbor map page, ?mooring=", () => {
     // The Kayak rack radio shows that the page has settled; no card opened meanwhile.
     expect(await screen.findByRole("radio", { name: /Kayak rack/ })).toBeInTheDocument();
     expect(mapMock.popups).toHaveLength(0);
+  });
+
+  it("handles in-town harbor/mooring picks locally and switches context for another town", async () => {
+    const { assign } = stubLocation();
+    server.use(
+      http.get("*/api/v1/towns", () =>
+        HttpResponse.json({
+          type: "FeatureCollection",
+          features: [
+            {
+              type: "Feature",
+              id: "2500155500",
+              geometry: { type: "Point", coordinates: [-70.2, 42.0] },
+              properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", municipality: "Provincetown Harbor" },
+            },
+          ],
+        }),
+      ),
+      http.get("*/api/v1/chart/search", ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q");
+        if (q === "MacMillan") {
+          return HttpResponse.json({
+            harbors: [
+              {
+                id: "h-1",
+                name: "MacMillan Harbor",
+                tenantSlug: "provincetown",
+                tenantName: "Provincetown Harbor",
+                state: "MA",
+                lng: -70.185,
+                lat: 42.045,
+              },
+            ],
+            moorings: [],
+          });
+        }
+        if (q === "A-7") {
+          return HttpResponse.json({
+            harbors: [],
+            moorings: [
+              {
+                id: "m-7",
+                label: "A-7",
+                status: "assigned",
+                tenantSlug: "provincetown",
+                tenantName: "Provincetown Harbor",
+                state: "MA",
+                lng: -70.18,
+                lat: 42.05,
+              },
+            ],
+          });
+        }
+        return HttpResponse.json({
+          harbors: [],
+          moorings: [
+            {
+              id: "m-glou",
+              label: "GL-1",
+              status: "available",
+              tenantSlug: "gloucester",
+              tenantName: "Gloucester Harbor",
+              state: "MA",
+              lng: -70.66,
+              lat: 42.61,
+            },
+          ],
+        });
+      }),
+      http.get("*/gloucester/api/v1/tenant", () =>
+        HttpResponse.json({ slug: "gloucester", name: "Gloucester Harbor", theme: { primaryColor: "#16a34a" } }),
+      ),
+      http.get("*/gloucester/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
+    );
+
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Harbor />} />
+        </Route>
+      </Routes>,
+    );
+    await screen.findByRole("radio", { name: /Kayak rack/ });
+    const map = mapMock.last();
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+
+    // Pick a harbor in the current town: flies smoothly without leaving /provincetown/.
+    await user.type(search, "MacMillan");
+    await user.click(await within(bar).findByRole("option", { name: /MacMillan Harbor/i }));
+    await waitFor(() =>
+      expect(map.eases.some((e) => e.center?.[0] === -70.185 && (e as { zoom?: number }).zoom === 14)).toBe(true),
+    );
+    expect(window.location.pathname).toBe("/provincetown/");
+
+    // Pick a mooring in the current town: jumps to it and opens its popup.
+    await user.type(search, "A-7");
+    await user.click(await within(bar).findByRole("option", { name: /A-7/i }));
+    await waitFor(() => expect(mapMock.popups.some((p) => p.html.includes("A-7"))).toBe(true));
+
+    // Re-pick the same mooring: flies camera to FOCUS_ZOOM.
+    await user.type(search, "A-7");
+    await user.click(await within(bar).findByRole("option", { name: /A-7/i }));
+    await waitFor(() =>
+      expect(map.eases.some((e) => e.center?.[0] === -70.18 && (e as { zoom?: number }).zoom === FOCUS_ZOOM)).toBe(true),
+    );
+
+    // Pick a mooring in another town: switches tenant context.
+    await user.type(search, "GL-1");
+    await user.click(await within(bar).findByRole("option", { name: /GL-1/i }));
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledWith("/gloucester/?mooring=m-glou&lng=-70.66&lat=42.61"),
+    );
   });
 });

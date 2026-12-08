@@ -152,6 +152,7 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     harborData,
     loadingHarbor,
     flyTo,
+    flyToLocation,
     selectTownFromMap,
     selectTownFromSearch,
     clearSelection,

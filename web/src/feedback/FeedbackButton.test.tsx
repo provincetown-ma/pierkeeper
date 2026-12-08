@@ -108,7 +108,9 @@ describe("FeedbackButton", () => {
     expect(body).toMatchObject({ kind: "idea", message: "Show the tide.", pageUrl: window.location.href });
     expect(typeof body!.screenWidth).toBe("number");
     expect(typeof body!.browser).toBe("string");
-    expect(screen.getByRole("button", { name: "Feedback" })).toBeTruthy();
+    const feedbackBtn = screen.getByRole("button", { name: "Feedback" });
+    expect(feedbackBtn).toBeTruthy();
+    expect(feedbackBtn).toHaveAttribute("data-feedback-button", "true");
   });
 
   it("keeps the message when the server refuses the 101st in one hour", async () => {

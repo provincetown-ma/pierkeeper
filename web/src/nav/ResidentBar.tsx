@@ -27,7 +27,7 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
   const { me, loading, logout } = useAuth();
   const { pathname, search } = useLocation();
   const { towns } = useFrameTowns();
-  const { selectTown } = useChartSearch();
+  const { selectTown, selectHarbor, selectMooring } = useChartSearch();
   const memberships = useViewerMemberships(floating);
   // The sign-in pages stay at the root. The links keep ?next= set to this page without a page load.
   const here = currentBasePath() + pathname + search;
@@ -99,6 +99,8 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
           <ChartSearch
             towns={towns}
             onSelectTown={selectTown}
+            onSelectHarbor={selectHarbor}
+            onSelectMooring={selectMooring}
             memberships={me ? memberships?.municipalities : undefined}
             className="min-w-0 flex-1 lg:max-w-md"
           />

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 
@@ -430,5 +430,87 @@ describe("the landing page over the one map", () => {
     expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
     expect(map.eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
     expect(membershipsCalls).toBe(0);
+  });
+
+  it("navigates to a harbor and mooring picked from chart search on /explore", async () => {
+    server.use(
+      http.get(`${ROOT}/chart/search`, ({ request }) => {
+        const q = new URL(request.url).searchParams.get("q");
+        if (q === "MacMillan") {
+          return HttpResponse.json({
+            harbors: [
+              {
+                id: "h-pt",
+                name: "MacMillan Harbor",
+                tenantSlug: "provincetown",
+                tenantName: "Provincetown Harbor",
+                state: "MA",
+                lng: -70.18,
+                lat: 42.05,
+              },
+            ],
+            moorings: [],
+          });
+        }
+        return HttpResponse.json({
+          harbors: [],
+          moorings: [
+            {
+              id: "m-101",
+              label: "M-101",
+              status: "available",
+              tenantSlug: "provincetown",
+              tenantName: "Provincetown Harbor",
+              state: "MA",
+              lng: -70.181,
+              lat: 42.049,
+            },
+          ],
+        });
+      }),
+      http.get(`${TOWN}/map`, () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: {
+            type: "FeatureCollection",
+            features: [
+              {
+                type: "Feature",
+                geometry: { type: "Point", coordinates: [-70.181, 42.049] },
+                properties: { id: "m-101", label: "M-101", status: "available" },
+              },
+            ],
+          },
+        }),
+      ),
+    );
+
+    const { user } = start("/explore");
+    const map = await theMap();
+    await waitFor(() => expect(map.getSource("towns")?.data).toEqual(towns));
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.type(search, "MacMillan");
+
+    await user.click(await within(bar).findByRole("option", { name: /MacMillan Harbor/i }));
+    await waitFor(() => expect(currentSlug()).toBe("provincetown"));
+    expect(window.location.pathname).toBe("/provincetown/");
+    expect(window.location.search).toBe("?lng=-70.18&lat=42.05");
+
+    // Reopen /explore and pick a mooring across towns.
+    cleanup();
+    mapMock.reset();
+    const second = start("/explore");
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    const bar2 = screen.getByRole("navigation", { name: "Main" });
+    await second.user.type(within(bar2).getByRole("combobox", { name: "Search harbors, towns, or moorings" }), "M-101");
+    await second.user.click(await within(bar2).findByRole("option", { name: /M-101/i }));
+    await waitFor(() => expect(currentSlug()).toBe("provincetown"));
+    expect(window.location.pathname).toBe("/provincetown/");
+    expect(window.location.search).toBe("?mooring=m-101&lng=-70.181&lat=42.049");
+    await waitFor(() => expect(mapMock.popups.some((p) => p.html.includes("M-101"))).toBe(true));
   });
 });

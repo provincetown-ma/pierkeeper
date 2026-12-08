@@ -1209,6 +1209,109 @@ func (q *Queries) RenderSonarTile(ctx context.Context, arg RenderSonarTileParams
 	return png, err
 }
 
+const searchPublicHarbors = `-- name: SearchPublicHarbors :many
+
+SELECT id, name,
+       ST_X(ST_PointOnSurface(geom))::double precision AS lng,
+       ST_Y(ST_PointOnSurface(geom))::double precision AS lat
+FROM harbors
+WHERE NOT ST_IsEmpty(geom)
+  AND name ILIKE '%' || $1::text || '%' ESCAPE '\'
+ORDER BY CASE WHEN lower(name) LIKE lower($1::text) || '%' ESCAPE '\' THEN 0 ELSE 1 END,
+         lower(name), id
+LIMIT $2
+`
+
+type SearchPublicHarborsParams struct {
+	Pattern string `json:"pattern"`
+	MaxRows int32  `json:"max_rows"`
+}
+
+type SearchPublicHarborsRow struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Lng  float64   `json:"lng"`
+	Lat  float64   `json:"lat"`
+}
+
+// ---------- public chart search ----------
+func (q *Queries) SearchPublicHarbors(ctx context.Context, arg SearchPublicHarborsParams) ([]SearchPublicHarborsRow, error) {
+	rows, err := q.db.Query(ctx, searchPublicHarbors, arg.Pattern, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchPublicHarborsRow
+	for rows.Next() {
+		var i SearchPublicHarborsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Lng,
+			&i.Lat,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchPublicMoorings = `-- name: SearchPublicMoorings :many
+SELECT id, label, status,
+       ST_X(geom)::double precision AS lng,
+       ST_Y(geom)::double precision AS lat
+FROM moorings
+WHERE status NOT IN ('expired', 'removed', 'derelict')
+  AND label <> ''
+  AND label ILIKE '%' || $1::text || '%' ESCAPE '\'
+ORDER BY CASE WHEN lower(label) LIKE lower($1::text) || '%' ESCAPE '\' THEN 0 ELSE 1 END,
+         lower(label), id
+LIMIT $2
+`
+
+type SearchPublicMooringsParams struct {
+	Pattern string `json:"pattern"`
+	MaxRows int32  `json:"max_rows"`
+}
+
+type SearchPublicMooringsRow struct {
+	ID     uuid.UUID `json:"id"`
+	Label  string    `json:"label"`
+	Status string    `json:"status"`
+	Lng    float64   `json:"lng"`
+	Lat    float64   `json:"lat"`
+}
+
+func (q *Queries) SearchPublicMoorings(ctx context.Context, arg SearchPublicMooringsParams) ([]SearchPublicMooringsRow, error) {
+	rows, err := q.db.Query(ctx, searchPublicMoorings, arg.Pattern, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchPublicMooringsRow
+	for rows.Next() {
+		var i SearchPublicMooringsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Label,
+			&i.Status,
+			&i.Lng,
+			&i.Lat,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setDepthIngestTimeout = `-- name: SetDepthIngestTimeout :exec
 
 SET LOCAL statement_timeout = '120s'

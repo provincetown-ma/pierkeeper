@@ -27,8 +27,16 @@ export function useBaseMap(opts: {
   interactive?: boolean;
   compact?: boolean;
   baseStyle?: "chart" | "osm";
+  controlsPosition?: "top-right" | "bottom-right";
 }): { mapRef: RefObject<maplibregl.Map | null>; ready: boolean; is3D: boolean } {
-  const { containerRef, start, interactive = true, compact = false, baseStyle = "osm" } = opts;
+  const {
+    containerRef,
+    start,
+    interactive = true,
+    compact = false,
+    baseStyle = "osm",
+    controlsPosition = "top-right",
+  } = opts;
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
   const [is3D, setIs3D] = useState(false);
@@ -85,9 +93,9 @@ export function useBaseMap(opts: {
       );
     };
     if (interactive) {
-      map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+      map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), controlsPosition);
     }
-    const view3d = interactive ? addView3DToggle(map, (next) => setIs3D(next)) : null;
+    const view3d = interactive ? addView3DToggle(map, (next) => setIs3D(next), controlsPosition) : null;
     map.addControl(new maplibregl.AttributionControl({ compact }), "bottom-right");
     map.once("style.load", () => {
       // Measure the container again. A container that had no size when the map was made (the
@@ -95,7 +103,10 @@ export function useBaseMap(opts: {
       // is never resized, because MapLibre skips that first check: the permit page's locator
       // drew at 400 px in a 672 px box.
       map.resize();
-      addBaseMapSelector(map, isChart ? { defaultBase: "chart" } : undefined);
+      addBaseMapSelector(map, {
+        ...(isChart ? { defaultBase: "chart" } : {}),
+        position: controlsPosition,
+      });
       if (isChart) updateGraticule();
       setReady(true);
     });

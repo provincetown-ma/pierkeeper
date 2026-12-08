@@ -662,4 +662,47 @@ describe("Region (the map of the towns at the root)", () => {
     );
     expect(mapMock.last().eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
   });
+
+  it("navigates to the authority and mooring when selecting a mooring from chart search", async () => {
+    const { assign } = stubLocation();
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.get("*/api/v1/chart/search", () =>
+        HttpResponse.json({
+          harbors: [],
+          moorings: [
+            {
+              id: "m-101",
+              label: "M-101",
+              status: "available",
+              tenantSlug: "provincetown",
+              tenantName: "Provincetown Harbor",
+              state: "MA",
+              lng: -70.181,
+              lat: 42.049,
+            },
+          ],
+        }),
+      ),
+      http.get("*/provincetown/api/v1/tenant", () => HttpResponse.json(defaultTenant)),
+      http.get("*/provincetown/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
+      memberships({ provincetown: true }),
+    );
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Region />} />
+        </Route>
+      </Routes>,
+      { apex: true },
+    );
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.type(search, "M-101");
+    await user.click(await within(bar).findByRole("option", { name: /M-101/i }));
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/?mooring=m-101&lng=-70.181&lat=42.049"));
+  });
 });
