@@ -697,3 +697,17 @@ turns features on with props and never adds a source, a layer, a marker or a con
   as `null` and is not asked again until the page loads again. That town draws no harbor. The
   other towns, the towns layer and the click on the town (to `/<slug>/`) work as before. The
   page shows no message. A failed inventory read gives the harbor without its inventory.
+
+### Tideline chart tiles (issue #342)
+
+- **The archives.** `scripts/chart/build.sh` builds two PMTiles files for New England:
+  `protomaps-new-england.pmtiles` (base map vectors) and `shoals-new-england.pmtiles` (NOAA
+  `DEPARE` and Natural Earth shoals).
+- **The endpoint.** `GET /tiles/{file}` and `HEAD /tiles/{file}` (`api/chart_tiles.go`) sit
+  outside `/api/v1` and accept only those two file names. The server returns `404` for every
+  other name.
+- **External hosting.** When `CHART_TILES_BASE_URL` is set, the server returns a `302` redirect
+  to `<CHART_TILES_BASE_URL>/{file}` with a 5-minute cache header.
+- **Object storage.** When `CHART_TILES_BASE_URL` is empty, the server reads `chart-tiles/{file}`
+  from `storage.RangeStore` (`storage/store.go`). The server supports `HEAD`, full `GET`, and
+  single HTTP `Range` requests (`206 Partial Content` or `416 Range Not Satisfiable`).

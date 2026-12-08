@@ -106,6 +106,8 @@ export type HarborMapProps = {
   drift?: boolean;
   // Called once the map is ready to draw (the style is loaded).
   onStyleReady?: () => void;
+  // Base map style ("osm" by default, or "chart" for the Tideline nautical chart).
+  baseStyle?: "chart" | "osm";
 };
 
 // HarborMap draws EVERY map in the app (docs/superpowers/specs/2026-10-23-one-harbor-map-design.md).
@@ -141,7 +143,7 @@ export function HarborMap(props: HarborMapProps) {
   const curPrefixRef = useRef(curPrefix);
   curPrefixRef.current = curPrefix;
 
-  const { mapRef, ready } = useBaseMap({ containerRef, start, interactive, compact: size !== "full" });
+  const { mapRef, ready } = useBaseMap({ containerRef, start, interactive, compact: size !== "full", baseStyle: props.baseStyle });
 
   const locked = props.locked === true;
   useEffect(() => {

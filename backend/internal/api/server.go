@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/arelenglish/harbor_master/backend/internal/workloadid"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/alexedwards/scs/v2"
@@ -32,6 +33,7 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/ratelimit"
 	"github.com/arelenglish/harbor_master/backend/internal/sales"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
+	"github.com/arelenglish/harbor_master/backend/internal/storage"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/tracker"
 	"github.com/arelenglish/harbor_master/backend/internal/vessels"
@@ -89,6 +91,8 @@ type Server struct {
 	compliance          *compliance.Service // the platform console's compliance section (#266)
 	tracker             *tracker.Service    // the platform console's tracker (#301)
 	githubWebhookSecret string              // verifies POST /api/v1/webhooks/github (#353)
+	storage             storage.Store
+	chartTilesBaseURL   string
 }
 
 func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionManager, spatialsvc *spatial.Service, appsvc *applications.Service, platformsvc *platform.Service, permitsvc *permits.Service, billingsvc *billing.Service, vesselsvc *vessels.Service, profilesvc *profile.Service, ingestsvc *ingest.Service, documentsvc *documents.Service, financesvc *finance.Service, postmarkWebhookSecret, stripeWebhookSecret string, stripeV2WebhookSecrets ...string) *Server {
@@ -179,3 +183,9 @@ func (s *Server) SetPeoplePhotos(p *people.PhotoService) { s.people = p }
 
 // SetGitHubWebhookSecret sets the shared secret for POST /api/v1/webhooks/github (#353).
 func (s *Server) SetGitHubWebhookSecret(secret string) { s.githubWebhookSecret = secret }
+
+// SetChartTiles configures the object store and optional external base URL for /tiles/{file}.
+func (s *Server) SetChartTiles(store storage.Store, baseURL string) {
+	s.storage = store
+	s.chartTilesBaseURL = strings.TrimSpace(baseURL)
+}

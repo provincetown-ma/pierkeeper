@@ -76,6 +76,10 @@ type Config struct {
 	// a PR environment when the variable is not set.
 	StorageDeleteDisabled bool
 
+	// ChartTilesBaseURL sets an external base URL for Tideline chart PMTiles files, such as
+	// https://tiles.pierkeeper.com. When empty, the server reads chart-tiles/* from storage.
+	ChartTilesBaseURL string
+
 	// Insurance certificate reading (Claude). The SDK reads its OWN credential from the
 	// environment (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, or the Workload Identity
 	// Federation variables); the config never holds the key. AnthropicModel is the model
@@ -142,6 +146,7 @@ func Load() Config {
 		StagingDir:  env("INGEST_STAGING_DIR", os.TempDir()+"/harbor-ingest"),
 
 		StorageDeleteDisabled: env("STORAGE_DELETE_DISABLED", "") == "true",
+		ChartTilesBaseURL:     env("CHART_TILES_BASE_URL", ""),
 
 		AnthropicModel:              env("ANTHROPIC_MODEL", "claude-opus-5-5"),
 		InsuranceExtractionDailyCap: envInt("INSURANCE_EXTRACTION_DAILY_CAP", 200),

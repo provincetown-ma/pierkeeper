@@ -8,6 +8,8 @@ import type { MapData } from "./useMapData";
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
 import { HarborMap } from "./HarborMap";
+import { chartStyle } from "./basemap";
+import { TIDELINE_COLORS } from "../tideline/tokens";
 import { layerId } from "./harborLayers";
 import { mooringStatusFilter } from "./layerToggles";
 import { DepthReadout } from "./DepthOverlays";
@@ -161,6 +163,122 @@ describe("HarborMap base maps", () => {
       read.mockRestore();
       write.mockRestore();
     }
+  });
+});
+
+describe("HarborMap baseStyle='chart'", () => {
+  const towns: GeoJSON.FeatureCollection = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [-70.2, 42.05] },
+        properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", color: "#0369a1" },
+      },
+    ],
+  };
+
+  it("registers pmtiles and loads chartStyle with Tideline palette layers and graticule", () => {
+    render(<HarborMap size="full" baseStyle="chart" data={withSurvey({ hasSonarSurvey: true })} brand="#0f172a" />);
+    const map = mapMock.last();
+
+    expect(mapMock.protocols.has("pmtiles")).toBe(true);
+    expect(typeof mapMock.protocols.get("pmtiles")).toBe("function");
+    expect(map.options.style).toBe(chartStyle);
+    expect(map.getSource("protomaps")).toBeTruthy();
+    expect(map.getSource("shoals")).toBeTruthy();
+    expect(map.getSource("graticule")).toBeTruthy();
+
+    expect((map.getLayer("chart-background")?.paint as Record<string, unknown>)["background-color"]).toBe(TIDELINE_COLORS.deep);
+    expect((map.getLayer("chart-shoals")?.paint as Record<string, unknown>)["fill-color"]).toBe(TIDELINE_COLORS.shoal);
+    expect((map.getLayer("chart-land")?.paint as Record<string, unknown>)["fill-color"]).toBe(TIDELINE_COLORS.land);
+    expect((map.getLayer("chart-graticule-lines")?.paint as Record<string, unknown>)["line-color"]).toBe(TIDELINE_COLORS.line);
+    expect((map.getLayer("chart-graticule-labels")?.paint as Record<string, unknown>)["text-color"]).toBe(TIDELINE_COLORS.muted);
+    expect((map.getLayer("chart-place-labels")?.paint as Record<string, unknown>)["text-color"]).toBe(TIDELINE_COLORS.slate);
+    expect(map.getLayer("chart-shoreline")).toBeTruthy();
+    expect(map.getLayer("chart-water-inland")).toBeTruthy();
+    expect(map.getLayer("chart-water-labels")).toBeTruthy();
+
+    expect(chosenBaseMap()).toBe("chart");
+    for (const id of ["osm", "satellite", "massgis-2025", "massgis-2023", "us-naip"]) {
+      expect(map.layout.get(id)?.visibility).toBe("none");
+    }
+  });
+
+  it("updates the graticule source on moveend", () => {
+    render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={{ center: [-70.5, 42.3], zoom: 7 }} />);
+    const map = mapMock.last();
+
+    const initialLabels = ((map.getSource("graticule")?.data as GeoJSON.FeatureCollection).features)
+      .filter((f) => f.properties?.kind === "label")
+      .map((f) => String(f.properties?.label));
+    expect(initialLabels.some((l) => l.includes("′"))).toBe(false);
+
+    act(() => {
+      map.jumpTo({ center: [-70.18, 42.05], zoom: 12 });
+      map.fire("moveend");
+    });
+
+    const zoomedLabels = ((map.getSource("graticule")?.data as GeoJSON.FeatureCollection).features)
+      .filter((f) => f.properties?.kind === "label")
+      .map((f) => String(f.properties?.label));
+    expect(zoomedLabels.length).toBeGreaterThan(0);
+    expect(zoomedLabels.some((l) => l.includes("′"))).toBe(true);
+  });
+
+  it("toggles across all 6 base maps while preserving depth-raster, sonar-raster, towns-fill, and moorings-pt", () => {
+    render(<HarborMap size="full" baseStyle="chart" data={withSurvey({ hasSonarSurvey: true })} brand="#0f172a" towns={towns} />);
+    const map = mapMock.last();
+
+    expect(baseMapItems().map((item) => item.textContent)).toEqual([
+      "Nautical chart",
+      "Streets · OpenStreetMap",
+      "Satellite · Esri",
+      "MassGIS 2025",
+      "MassGIS 2023",
+      "US NAIP",
+    ]);
+
+    const depth = map.getLayer(layerId("", "depth-raster"));
+    const sonar = map.getLayer(layerId("", "sonar-raster"));
+    const townsFill = map.getLayer("towns-fill");
+    const moorings = map.getLayer(layerId("", "moorings-pt"));
+    expect(depth).toBeTruthy();
+    expect(sonar).toBeTruthy();
+    expect(townsFill).toBeTruthy();
+    expect(moorings).toBeTruthy();
+
+    // Raster toggle layers sit underneath towns and harbor overlays.
+    expect(map.addedLayers.indexOf("osm")).toBeLessThan(map.addedLayers.indexOf("towns-fill"));
+    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "sonar-raster")));
+    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "depth-raster")));
+    expect(map.addedLayers.indexOf("us-naip")).toBeLessThan(map.addedLayers.indexOf(layerId("", "moorings-pt")));
+
+    const rasterIds = ["osm", "satellite", "massgis-2025", "massgis-2023", "us-naip"];
+    for (const selected of [...rasterIds, "chart"]) {
+      chooseBaseMap(selected);
+      expect(chosenBaseMap()).toBe(selected);
+      for (const id of rasterIds) {
+        expect(map.layout.get(id)?.visibility).toBe(selected === id ? "visible" : "none");
+      }
+      expect(map.getLayer(layerId("", "depth-raster"))).toBe(depth);
+      expect(map.getLayer(layerId("", "sonar-raster"))).toBe(sonar);
+      expect(map.getLayer("towns-fill")).toBe(townsFill);
+      expect(map.getLayer(layerId("", "moorings-pt"))).toBe(moorings);
+    }
+  });
+
+  it("uses a separate preference key and falls back to chart when unknown", () => {
+    localStorage.setItem("harbor-basemap-chart", "retired-provider");
+    const { unmount } = render(<HarborMap size="panel" baseStyle="chart" data={noSurvey} brand="#0f172a" />);
+    expect(chosenBaseMap()).toBe("chart");
+    chooseBaseMap("osm");
+    expect(localStorage.getItem("harbor-basemap-chart")).toBe("osm");
+    unmount();
+
+    // OSM mode ignores the chart preference key.
+    render(<HarborMap size="panel" data={noSurvey} brand="#0f172a" />);
+    expect(chosenBaseMap()).toBe("osm");
   });
 });
 

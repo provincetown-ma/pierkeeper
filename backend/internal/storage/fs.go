@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -44,4 +45,46 @@ func (s *fsStore) Delete(_ context.Context, key string) error {
 		return nil
 	}
 	return err
+}
+
+func (s *fsStore) Stat(_ context.Context, key string) (ObjectInfo, error) {
+	fi, err := os.Stat(s.path(key))
+	if err != nil {
+		return ObjectInfo{}, err
+	}
+	return ObjectInfo{
+		Size:    fi.Size(),
+		ETag:    fmt.Sprintf(`"%x-%x"`, fi.Size(), fi.ModTime().UnixNano()),
+		ModTime: fi.ModTime(),
+	}, nil
+}
+
+type rangeReadCloser struct {
+	r io.Reader
+	c io.Closer
+}
+
+func (rc *rangeReadCloser) Read(p []byte) (int, error) { return rc.r.Read(p) }
+func (rc *rangeReadCloser) Close() error               { return rc.c.Close() }
+
+func (s *fsStore) GetRange(_ context.Context, key string, start, end int64) (io.ReadCloser, error) {
+	if start < 0 || end < start {
+		return nil, fmt.Errorf("storage: invalid byte range %d-%d", start, end)
+	}
+	length := end - start + 1
+	if length <= 0 {
+		return nil, fmt.Errorf("storage: invalid byte range %d-%d", start, end)
+	}
+	f, err := os.Open(s.path(key))
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return &rangeReadCloser{
+		r: io.LimitReader(f, length),
+		c: f,
+	}, nil
 }
