@@ -14,7 +14,8 @@ vi.mock("../map/LocationPicker", () => ({
 import App from "../App";
 import { ContextShell } from "./ContextShell";
 import { ContextLink } from "./ContextLink";
-import { currentSlug, syncContextFromLocation } from "./context";
+import { canonicalHref, currentSlug, syncContextFromLocation } from "./context";
+import { goNext } from "../auth/safeNext";
 import { mapMock } from "../test/maplibreMock";
 import { server, defaultMe, defaultTenant } from "../test/server";
 import { appHost } from "../lib/appBase";
@@ -149,6 +150,39 @@ describe("cross-context moves without a document load", () => {
     expect(await screen.findByRole("heading", { name: "My permits & applications" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/provincetown/applications");
     expect(currentSlug()).toBe("provincetown");
+    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("syncs an alias slug in ?next to the canonical slug without a document load", async () => {
+    rootSignedIn = false;
+    const ALIAS = `${ORIGIN}/ptown/api/v1`;
+    server.use(
+      http.post(`${ROOT}/auth/login`, () => {
+        rootSignedIn = true;
+        return HttpResponse.json({});
+      }),
+      http.get(`${ALIAS}/tenant`, () => HttpResponse.json(defaultTenant)),
+      http.get(`${ALIAS}/auth/me`, () => HttpResponse.json(townMe)),
+      http.get(`${ALIAS}/me/action-items`, () => HttpResponse.json({ items: [], count: 0 })),
+      http.get(`${ALIAS}/me/inbox/count`, () => HttpResponse.json({ unread: 0, capped: false })),
+      http.get(`${ALIAS}/me/account`, () => HttpResponse.json({ balanceCents: 0, overdueCents: 0, currency: "usd" })),
+      http.get(`${ALIAS}/applications/mine`, () => HttpResponse.json([])),
+      http.get(`${ALIAS}/permits/mine`, () => HttpResponse.json([])),
+      http.get(`${ALIAS}/charges/mine`, () => HttpResponse.json([])),
+    );
+    const { assign, replace, user } = start("/login?next=%2Fptown%2Fapplications%3Fx%3D1");
+    await user.type(await screen.findByLabelText(/email/i), "sam@x.test");
+    await user.type(screen.getByLabelText(/password/i), "supersecret12");
+    await user.click(screen.getByRole("button", { name: /sign in/i }));
+    expect(await screen.findByRole("heading", { name: "My permits & applications" })).toBeInTheDocument();
+    expect(window.location.pathname + window.location.search).toBe("/provincetown/applications?x=1");
+    expect(currentSlug()).toBe("provincetown");
+    expect(canonicalHref("/ptown/some/path?x=1")).toBe("/provincetown/some/path?x=1");
+
+    const nav = vi.fn();
+    goNext(nav, "/ptown/invoices?y=2");
+    expect(nav).toHaveBeenCalledWith("/invoices?y=2", undefined);
     expect(assign).not.toHaveBeenCalled();
     expect(replace).not.toHaveBeenCalled();
   });

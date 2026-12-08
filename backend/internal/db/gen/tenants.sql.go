@@ -36,3 +36,47 @@ func (q *Queries) GetTenantBySlug(ctx context.Context, slug string) (GetTenantBy
 	)
 	return i, err
 }
+
+const getTenantBySlugOrAlias = `-- name: GetTenantBySlugOrAlias :one
+SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+FROM tenants t
+WHERE t.slug = $1
+UNION ALL
+SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+FROM tenant_slug_aliases a
+JOIN tenants t ON t.id = a.tenant_id
+WHERE a.slug = $1
+LIMIT 1
+`
+
+type GetTenantBySlugOrAliasRow struct {
+	ID           uuid.UUID `json:"id"`
+	Slug         string    `json:"slug"`
+	Name         string    `json:"name"`
+	PrimaryColor string    `json:"primary_color"`
+	LogoUrl      *string   `json:"logo_url"`
+}
+
+func (q *Queries) GetTenantBySlugOrAlias(ctx context.Context, slug string) (GetTenantBySlugOrAliasRow, error) {
+	row := q.db.QueryRow(ctx, getTenantBySlugOrAlias, slug)
+	var i GetTenantBySlugOrAliasRow
+	err := row.Scan(
+		&i.ID,
+		&i.Slug,
+		&i.Name,
+		&i.PrimaryColor,
+		&i.LogoUrl,
+	)
+	return i, err
+}
+
+const slugAliasExists = `-- name: SlugAliasExists :one
+SELECT EXISTS(SELECT 1 FROM tenant_slug_aliases WHERE slug = $1) AS exists
+`
+
+func (q *Queries) SlugAliasExists(ctx context.Context, slug string) (bool, error) {
+	row := q.db.QueryRow(ctx, slugAliasExists, slug)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

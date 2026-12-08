@@ -12,10 +12,10 @@ TRUNCATE seed_tenants;
 
 WITH added AS (
   INSERT INTO tenants (slug, name, primary_color) VALUES
-    ('provincetown', 'Provincetown Harbor', '#0ea5e9'),
-    ('gloucester', 'Gloucester Harbor', '#16a34a'),
-    ('truro', 'Truro Harbor', '#d97706'),
-    ('wellfleet', 'Wellfleet Harbor', '#7c3aed')
+    ('provincetown-ma', 'Provincetown Harbor', '#0ea5e9'),
+    ('gloucester-ma', 'Gloucester Harbor', '#16a34a'),
+    ('truro-ma', 'Truro Harbor', '#d97706'),
+    ('wellfleet-ma', 'Wellfleet Harbor', '#7c3aed')
   ON CONFLICT (slug) DO NOTHING
   RETURNING id, slug
 )
@@ -34,10 +34,10 @@ ON CONFLICT (id) DO NOTHING;
 -- does not write to (internal/previewdb sets it on staging). The link is the only change to it.
 UPDATE tenants t SET town_geoid = v.geoid
 FROM (VALUES
-  ('provincetown', '2500155500'),
-  ('gloucester', '2500926150'),
-  ('truro', '2500170605'),
-  ('wellfleet', '2500174385')
+  ('provincetown-ma', '2500155500'),
+  ('gloucester-ma', '2500926150'),
+  ('truro-ma', '2500170605'),
+  ('wellfleet-ma', '2500174385')
 ) AS v (slug, geoid)
 WHERE t.slug = v.slug
   AND (t.id IN (SELECT id FROM seed_tenants)
@@ -225,87 +225,87 @@ WHERE NOT EXISTS (SELECT 1 FROM profile_fields pf WHERE pf.tenant_id = t.id);
 
 -- Provincetown (~ -70.182, 42.049)
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM seed_tenants WHERE slug='provincetown'
+SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM seed_tenants WHERE slug='provincetown-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
 SELECT t.id, 'Main Harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.192 42.040,-70.172 42.040,-70.172 42.058,-70.192 42.058,-70.192 42.040))',4326))
-FROM seed_tenants t WHERE t.slug='provincetown'
+FROM seed_tenants t WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM harbors h WHERE h.tenant_id=t.id);
 
 INSERT INTO restricted_areas (tenant_id, name, geom)
 SELECT t.id, 'Navigation channel', ST_GeomFromText('POLYGON((-70.186 42.050,-70.183 42.050,-70.183 42.053,-70.186 42.053,-70.186 42.050))',4326)
-FROM seed_tenants t WHERE t.slug='provincetown'
+FROM seed_tenants t WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM restricted_areas r WHERE r.tenant_id=t.id);
 
 INSERT INTO mooring_fields (tenant_id, name, geom)
 SELECT t.id, 'Seasonal transient zone', ST_GeomFromText('POLYGON((-70.179 42.052,-70.176 42.052,-70.176 42.055,-70.179 42.055,-70.179 42.052))',4326)
-FROM seed_tenants t WHERE t.slug='provincetown'
+FROM seed_tenants t WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM mooring_fields c WHERE c.tenant_id=t.id);
 
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.1805 42.0485)',4326), 'assigned',
        (SELECT id FROM users u WHERE u.tenant_id=t.id ORDER BY u.created_at LIMIT 1), 'PT-1'
-FROM seed_tenants t WHERE t.slug='provincetown'
+FROM seed_tenants t WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM moorings m WHERE m.tenant_id=t.id);
 INSERT INTO moorings (tenant_id, geom, status, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.1782 42.0500)',4326), 'available', 'PT-2'
-FROM seed_tenants t WHERE t.slug='provincetown'
+FROM seed_tenants t WHERE t.slug='provincetown-ma'
   AND (SELECT count(*) FROM moorings m WHERE m.tenant_id=t.id) < 2;
 INSERT INTO moorings (tenant_id, geom, status, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.1840 42.0470)',4326), 'available', 'PT-3'
-FROM seed_tenants t WHERE t.slug='provincetown'
+FROM seed_tenants t WHERE t.slug='provincetown-ma'
   AND (SELECT count(*) FROM moorings m WHERE m.tenant_id=t.id) < 3;
 
 -- Gloucester (~ -70.667, 42.607)
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.667, 42.607, 14 FROM seed_tenants WHERE slug='gloucester'
+SELECT id, 15, 'occupancy_only', -70.667, 42.607, 14 FROM seed_tenants WHERE slug='gloucester-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
 SELECT t.id, 'Main Harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.677 42.598,-70.657 42.598,-70.657 42.616,-70.677 42.616,-70.677 42.598))',4326))
-FROM seed_tenants t WHERE t.slug='gloucester'
+FROM seed_tenants t WHERE t.slug='gloucester-ma'
   AND NOT EXISTS (SELECT 1 FROM harbors h WHERE h.tenant_id=t.id);
 
 INSERT INTO restricted_areas (tenant_id, name, geom)
 SELECT t.id, 'Ferry approach', ST_GeomFromText('POLYGON((-70.670 42.606,-70.667 42.606,-70.667 42.609,-70.670 42.609,-70.670 42.606))',4326)
-FROM seed_tenants t WHERE t.slug='gloucester'
+FROM seed_tenants t WHERE t.slug='gloucester-ma'
   AND NOT EXISTS (SELECT 1 FROM restricted_areas r WHERE r.tenant_id=t.id);
 
 INSERT INTO mooring_fields (tenant_id, name, geom)
 SELECT t.id, 'Inner harbor transient', ST_GeomFromText('POLYGON((-70.664 42.608,-70.661 42.608,-70.661 42.611,-70.664 42.611,-70.664 42.608))',4326)
-FROM seed_tenants t WHERE t.slug='gloucester'
+FROM seed_tenants t WHERE t.slug='gloucester-ma'
   AND NOT EXISTS (SELECT 1 FROM mooring_fields c WHERE c.tenant_id=t.id);
 
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.6650 42.6050)',4326), 'assigned',
        (SELECT id FROM users u WHERE u.tenant_id=t.id ORDER BY u.created_at LIMIT 1), 'GL-1'
-FROM seed_tenants t WHERE t.slug='gloucester'
+FROM seed_tenants t WHERE t.slug='gloucester-ma'
   AND NOT EXISTS (SELECT 1 FROM moorings m WHERE m.tenant_id=t.id);
 INSERT INTO moorings (tenant_id, geom, status, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.6620 42.6070)',4326), 'available', 'GL-2'
-FROM seed_tenants t WHERE t.slug='gloucester'
+FROM seed_tenants t WHERE t.slug='gloucester-ma'
   AND (SELECT count(*) FROM moorings m WHERE m.tenant_id=t.id) < 2;
 
 -- Truro: Pamet Harbor (~ -70.0732, 41.9916). A narrow tidal basin: the map opens closer
 -- (zoom 16), and the 5 moorings stand in one line along the basin.
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.0732, 41.9916, 16 FROM seed_tenants WHERE slug='truro'
+SELECT id, 15, 'occupancy_only', -70.0732, 41.9916, 16 FROM seed_tenants WHERE slug='truro-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
 SELECT t.id, 'Pamet Harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.0729 41.9902,-70.0724 41.9902,-70.0726 41.9910,-70.0728 41.9917,-70.0725 41.9922,-70.0712 41.99258,-70.0712 41.99272,-70.0739 41.99272,-70.0736 41.9920,-70.0737 41.9915,-70.0733 41.9910,-70.0729 41.9902))',4326))
-FROM seed_tenants t WHERE t.slug='truro'
+FROM seed_tenants t WHERE t.slug='truro-ma'
   AND NOT EXISTS (SELECT 1 FROM harbors h WHERE h.tenant_id=t.id);
 
 INSERT INTO restricted_areas (tenant_id, name, geom)
 SELECT t.id, 'Boat ramp approach', ST_GeomFromText('POLYGON((-70.0732 41.9909,-70.0728 41.9909,-70.0728 41.9913,-70.0732 41.9913,-70.0732 41.9909))',4326)
-FROM seed_tenants t WHERE t.slug='truro'
+FROM seed_tenants t WHERE t.slug='truro-ma'
   AND NOT EXISTS (SELECT 1 FROM restricted_areas r WHERE r.tenant_id=t.id);
 
 INSERT INTO mooring_fields (tenant_id, name, geom)
 SELECT t.id, 'Pamet basin moorings', ST_GeomFromText('POLYGON((-70.0735 41.9916,-70.0729 41.9916,-70.0728 41.9921,-70.0726 41.9925,-70.0714 41.9926,-70.0714 41.9927,-70.0737 41.9927,-70.0735 41.9920,-70.0735 41.9916))',4326)
-FROM seed_tenants t WHERE t.slug='truro'
+FROM seed_tenants t WHERE t.slug='truro-ma'
   AND NOT EXISTS (SELECT 1 FROM mooring_fields c WHERE c.tenant_id=t.id);
 
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label)
@@ -320,28 +320,28 @@ CROSS JOIN (VALUES
   ('TR-4', -70.0728, 41.99262, 'expired'),
   ('TR-5', -70.0720, 41.99262, 'derelict')
 ) AS v (label, lng, lat, status)
-WHERE t.slug='truro'
+WHERE t.slug='truro-ma'
   AND NOT EXISTS (SELECT 1 FROM moorings m WHERE m.tenant_id=t.id);
 
 -- Wellfleet: Wellfleet Harbor, off Mayo Beach (~ -70.0370, 41.9274). Open water: the 9
 -- moorings stand in 3 rows, and the channel to the town pier is the restricted area.
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.0370, 41.9274, 15 FROM seed_tenants WHERE slug='wellfleet'
+SELECT id, 15, 'occupancy_only', -70.0370, 41.9274, 15 FROM seed_tenants WHERE slug='wellfleet-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
 SELECT t.id, 'Wellfleet Harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.0404 41.9263,-70.0330 41.9262,-70.0325 41.9272,-70.0330 41.9285,-70.0400 41.9287,-70.0415 41.9280,-70.0414 41.9271,-70.0404 41.9263))',4326))
-FROM seed_tenants t WHERE t.slug='wellfleet'
+FROM seed_tenants t WHERE t.slug='wellfleet-ma'
   AND NOT EXISTS (SELECT 1 FROM harbors h WHERE h.tenant_id=t.id);
 
 INSERT INTO restricted_areas (tenant_id, name, geom)
 SELECT t.id, 'Town pier channel', ST_GeomFromText('POLYGON((-70.0350 41.9264,-70.0332 41.9264,-70.0332 41.9283,-70.0350 41.9283,-70.0350 41.9264))',4326)
-FROM seed_tenants t WHERE t.slug='wellfleet'
+FROM seed_tenants t WHERE t.slug='wellfleet-ma'
   AND NOT EXISTS (SELECT 1 FROM restricted_areas r WHERE r.tenant_id=t.id);
 
 INSERT INTO mooring_fields (tenant_id, name, geom)
 SELECT t.id, 'Mayo Beach mooring field', ST_GeomFromText('POLYGON((-70.0410 41.9270,-70.0358 41.9270,-70.0358 41.9284,-70.0400 41.9284,-70.0410 41.9279,-70.0410 41.9270))',4326)
-FROM seed_tenants t WHERE t.slug='wellfleet'
+FROM seed_tenants t WHERE t.slug='wellfleet-ma'
   AND NOT EXISTS (SELECT 1 FROM mooring_fields c WHERE c.tenant_id=t.id);
 
 INSERT INTO moorings (tenant_id, geom, status, owner_user_id, label)
@@ -360,5 +360,5 @@ CROSS JOIN (VALUES
   ('WF-8', -70.0377, 41.9281, 'available'),
   ('WF-9', -70.0362, 41.9281, 'inactive')
 ) AS v (label, lng, lat, status)
-WHERE t.slug='wellfleet'
+WHERE t.slug='wellfleet-ma'
   AND NOT EXISTS (SELECT 1 FROM moorings m WHERE m.tenant_id=t.id);

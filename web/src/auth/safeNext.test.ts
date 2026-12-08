@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { authPageHref, goNext, leavesRootRouter, rootAuthHref, safeNext } from "./safeNext";
+import { rememberCanonicalSlug } from "../tenant/context";
 import { stubLocation } from "../test/stubLocation";
 
 describe("safeNext", () => {
@@ -60,5 +61,18 @@ describe("goNext", () => {
     expect(assign).toHaveBeenCalledWith("/gloucester/apply?x=1");
     expect(replace).toHaveBeenCalledWith("/towns");
     expect(nav).not.toHaveBeenCalled();
+  });
+
+  it("rewrites remembered alias slugs to the canonical slug", () => {
+    const { assign } = stubLocation();
+    const nav = vi.fn();
+    rememberCanonicalSlug("ptown", "provincetown");
+    goNext(nav, "/ptown/invoices/inv-9?x=1");
+    expect(nav).toHaveBeenCalledWith("/invoices/inv-9?x=1", undefined);
+    expect(assign).not.toHaveBeenCalled();
+
+    rememberCanonicalSlug("glou", "gloucester-ma");
+    goNext(nav, "/glou/apply?x=2");
+    expect(assign).toHaveBeenCalledWith("/gloucester-ma/apply?x=2");
   });
 });

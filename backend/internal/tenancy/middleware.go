@@ -16,6 +16,11 @@ func Middleware(r Resolver, platformHost string) func(http.Handler) http.Handler
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			t, err := r.Resolve(req.Context(), req)
+			var redir *SlugRedirectError
+			if errors.As(err, &redir) {
+				http.Redirect(w, req, redir.Location, http.StatusPermanentRedirect)
+				return
+			}
 			if errors.Is(err, ErrNoSuchMunicipality) {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusNotFound)

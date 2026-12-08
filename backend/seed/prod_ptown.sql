@@ -1,16 +1,16 @@
 -- Production seed: Provincetown demo tenant only. Run as the superuser
 -- (DATABASE_URL) via `railway connect harbor-db < backend/seed/prod_ptown.sql`.
--- Idempotent. The town is served at /provincetown on the platform host. Invoke with:
+-- Idempotent. The town is served at /provincetown-ma on the platform host. Invoke with:
 --   psql "$DSN" -f backend/seed/prod_ptown.sql
 
 INSERT INTO tenants (slug, name, primary_color) VALUES
-  ('provincetown', 'Provincetown Harbor', '#0ea5e9')
+  ('provincetown-ma', 'Provincetown Harbor', '#0ea5e9')
 ON CONFLICT (slug) DO NOTHING;
 
 -- Built-in Mooring permit type (idempotent). Required so the mooring apply flow works
 -- (permit_applications.permit_type_id is NOT NULL); new tenants get this via the console.
 INSERT INTO gl_codes (tenant_id, code, description)
-SELECT t.id, '4000-MOORING', 'Mooring fees' FROM tenants t WHERE t.slug='provincetown'
+SELECT t.id, '4000-MOORING', 'Mooring fees' FROM tenants t WHERE t.slug='provincetown-ma'
 ON CONFLICT (tenant_id, code) DO NOTHING;
 
 -- requires_vessel: a mooring application collects vessel name/type/LOA. Migration 0066
@@ -19,7 +19,7 @@ INSERT INTO permit_types (tenant_id, name, slug, description, price_cents, gl_co
 SELECT t.id, 'Mooring permit', 'mooring-permit', '', 0, g.id, true, 'seasonal', 'mooring', true
 FROM tenants t
 JOIN gl_codes g ON g.tenant_id = t.id AND g.code = '4000-MOORING'
-WHERE t.slug='provincetown'
+WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM permit_types p WHERE p.tenant_id=t.id AND p.spatial_mode='mooring');
 
 -- Built-in vessel types + field schemas (idempotent). Mirrors internal/vessels
@@ -128,7 +128,7 @@ DECLARE
     );
     fi int;
 BEGIN
-    FOR t IN SELECT id FROM tenants WHERE slug='provincetown' LOOP
+    FOR t IN SELECT id FROM tenants WHERE slug='provincetown-ma' LOOP
         IF EXISTS (SELECT 1 FROM vessel_types vt WHERE vt.tenant_id = t.id) THEN
             CONTINUE;
         END IF;
@@ -166,34 +166,34 @@ CROSS JOIN (VALUES
   ('phone',            'Phone',            'text',    'optional', 2),
   ('seasonal_address', 'Seasonal address', 'address', 'optional', 3)
 ) AS v(field_key, label, field_type, requirement, position)
-WHERE t.slug='provincetown'
+WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM profile_fields pf WHERE pf.tenant_id = t.id);
 
 -- Provincetown harbor geometry (~ -70.182, 42.049). Idempotent guards mirror seed.sql.
 INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM tenants WHERE slug='provincetown'
+SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM tenants WHERE slug='provincetown-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
 SELECT t.id, 'Main Harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.192 42.040,-70.172 42.040,-70.172 42.058,-70.192 42.058,-70.192 42.040))',4326))
-FROM tenants t WHERE t.slug='provincetown'
+FROM tenants t WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM harbors h WHERE h.tenant_id=t.id);
 
 INSERT INTO restricted_areas (tenant_id, name, geom)
 SELECT t.id, 'Navigation channel', ST_GeomFromText('POLYGON((-70.186 42.050,-70.183 42.050,-70.183 42.053,-70.186 42.053,-70.186 42.050))',4326)
-FROM tenants t WHERE t.slug='provincetown'
+FROM tenants t WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM restricted_areas r WHERE r.tenant_id=t.id);
 
 INSERT INTO mooring_fields (tenant_id, name, geom)
 SELECT t.id, 'Seasonal transient zone', ST_GeomFromText('POLYGON((-70.179 42.052,-70.176 42.052,-70.176 42.055,-70.179 42.055,-70.179 42.052))',4326)
-FROM tenants t WHERE t.slug='provincetown'
+FROM tenants t WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM mooring_fields c WHERE c.tenant_id=t.id);
 
 INSERT INTO moorings (tenant_id, geom, status, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.1782 42.0500)',4326), 'available', 'PT-2'
-FROM tenants t WHERE t.slug='provincetown'
+FROM tenants t WHERE t.slug='provincetown-ma'
   AND NOT EXISTS (SELECT 1 FROM moorings m WHERE m.tenant_id=t.id);
 INSERT INTO moorings (tenant_id, geom, status, label)
 SELECT t.id, ST_GeomFromText('POINT(-70.1840 42.0470)',4326), 'available', 'PT-3'
-FROM tenants t WHERE t.slug='provincetown'
+FROM tenants t WHERE t.slug='provincetown-ma'
   AND (SELECT count(*) FROM moorings m WHERE m.tenant_id=t.id) < 2;

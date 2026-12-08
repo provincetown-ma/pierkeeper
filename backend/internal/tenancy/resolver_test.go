@@ -201,3 +201,64 @@ func TestPagePath(t *testing.T) {
 		}
 	}
 }
+
+func TestPathResolverRedirectsAliasSlug(t *testing.T) {
+	ptown := &Tenant{ID: uuid.New(), Slug: "provincetown-ma", Name: "Provincetown"}
+	lookup := &fakeSlugs{bySlug: map[string]*Tenant{
+		"provincetown-ma": ptown,
+		"provincetown":    ptown,
+	}}
+	r := NewPathResolver(lookup, time.Minute)
+
+	cases := []struct {
+		name         string
+		target       string
+		wantLocation string
+	}{
+		{"bare alias", "http://harbor.app/provincetown", "/provincetown-ma"},
+		{"bare alias with slash", "http://harbor.app/provincetown/", "/provincetown-ma/"},
+		{"sub-path and query", "http://harbor.app/provincetown/some/path?x=1&y=2", "/provincetown-ma/some/path?x=1&y=2"},
+		{"escaped sub-path", "http://harbor.app/provincetown/files/a%2Fb?x=1", "/provincetown-ma/files/a%2Fb?x=1"},
+		{"percent-encoded alias", "http://harbor.app/%70rovincetown/some/path?x=1", "/provincetown-ma/some/path?x=1"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			req := httptest.NewRequest("GET", c.target, nil)
+			got, err := r.Resolve(context.Background(), req)
+			var redir *SlugRedirectError
+			if !errors.As(err, &redir) || got != nil {
+				t.Fatalf("Resolve = (%v, %v), want *SlugRedirectError", got, err)
+			}
+			if redir.CanonicalSlug != "provincetown-ma" || redir.Location != c.wantLocation {
+				t.Fatalf("redirect = %+v, want slug=provincetown-ma location=%q", redir, c.wantLocation)
+			}
+		})
+	}
+}
+
+func TestPathResolverCacheHoldsOver1700Entries(t *testing.T) {
+	if maxCacheEntries < 4096 {
+		t.Fatalf("maxCacheEntries = %d, want >= 4096", maxCacheEntries)
+	}
+	lookup := &fakeSlugs{bySlug: map[string]*Tenant{}}
+	r := NewPathResolver(lookup, time.Minute)
+	const count = 1750
+	for i := range count {
+		req := httptest.NewRequest("GET", fmt.Sprintf("http://harbor.app/town-%d/apply", i), nil)
+		if _, err := r.Resolve(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lookup.calls != count || len(r.cache) != count {
+		t.Fatalf("after warm-up: calls=%d len(cache)=%d, want %d", lookup.calls, len(r.cache), count)
+	}
+	for i := range count {
+		req := httptest.NewRequest("GET", fmt.Sprintf("http://harbor.app/town-%d/apply", i), nil)
+		if _, err := r.Resolve(context.Background(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if lookup.calls != count {
+		t.Fatalf("cached reads made %d extra lookup calls", lookup.calls-count)
+	}
+}

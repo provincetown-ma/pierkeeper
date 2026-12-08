@@ -20,11 +20,21 @@ type Resolver interface {
 // API (`/<unknown>/api/...`). The middleware answers it with 404 JSON.
 var ErrNoSuchMunicipality = errors.New("no such municipality")
 
+// SlugRedirectError says the request used a prior slug alias instead of the canonical slug.
+type SlugRedirectError struct {
+	CanonicalSlug string
+	Location      string
+}
+
+func (e *SlugRedirectError) Error() string {
+	return "redirect to canonical slug " + e.CanonicalSlug
+}
+
 const (
 	// maxSlugLen is the longest first segment that can be a town. A longer segment is never looked up.
 	maxSlugLen = 80
 	// maxCacheEntries is the most slugs the resolver keeps in its cache.
-	maxCacheEntries = 1024
+	maxCacheEntries = 4096
 )
 
 // SlugLookup abstracts the DB lookup so the resolver is unit-testable.
@@ -103,6 +113,12 @@ func (p *PathResolver) Resolve(ctx context.Context, r *http.Request) (*Tenant, e
 		}
 		return nil, nil // an unknown page path: the SPA decides what to show
 	}
+	if t.Slug != first {
+		return nil, &SlugRedirectError{
+			CanonicalSlug: t.Slug,
+			Location:      canonicalRedirectLocation(r, t.Slug),
+		}
+	}
 	r.URL.Path = rest
 	if rp := r.URL.RawPath; rp != "" {
 		if strings.HasPrefix(rp, "/"+first+"/") || rp == "/"+first {
@@ -112,6 +128,21 @@ func (p *PathResolver) Resolve(ctx context.Context, r *http.Request) (*Tenant, e
 		}
 	}
 	return t, nil
+}
+
+// canonicalRedirectLocation builds the target path with the canonical slug, the escaped suffix,
+// and any query string.
+func canonicalRedirectLocation(r *http.Request, canonicalSlug string) string {
+	trimmed := strings.TrimPrefix(r.URL.EscapedPath(), "/")
+	suffix := ""
+	if i := strings.IndexByte(trimmed, '/'); i >= 0 {
+		suffix = trimmed[i:]
+	}
+	loc := "/" + canonicalSlug + suffix
+	if r.URL.RawQuery != "" {
+		loc += "?" + r.URL.RawQuery
+	}
+	return loc
 }
 
 // cached looks up a slug through the bounded cache.

@@ -65,6 +65,7 @@ grant harbor_app sessions DELETE,INSERT,SELECT,UPDATE
 grant harbor_app sonar_raster_tiles DELETE,INSERT,SELECT,UPDATE
 grant harbor_app sonar_surveys DELETE,INSERT,SELECT,UPDATE
 grant harbor_app survey_vector_features DELETE,INSERT,SELECT,UPDATE
+grant harbor_app tenant_slug_aliases DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_stripe_account_creation_intents DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_stripe_accounts DELETE,INSERT,SELECT,UPDATE
 grant harbor_app tenant_vessel_registrations DELETE,INSERT,SELECT,UPDATE
@@ -1207,6 +1208,14 @@ table survey_vector_features index idx_survey_vector_features_geom CREATE INDEX 
 table survey_vector_features index idx_survey_vector_features_kind CREATE INDEX idx_survey_vector_features_kind ON public.survey_vector_features USING btree (tenant_id, kind)
 table survey_vector_features policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table survey_vector_features rls=true forced=true
+table tenant_slug_aliases column created_at timestamp with time zone not null default now()
+table tenant_slug_aliases column slug text not null
+table tenant_slug_aliases column tenant_id uuid not null
+table tenant_slug_aliases constraint tenant_slug_aliases_pkey PRIMARY KEY (slug)
+table tenant_slug_aliases constraint tenant_slug_aliases_slug_check CHECK (slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'::text AND char_length(slug) <= 80)
+table tenant_slug_aliases constraint tenant_slug_aliases_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table tenant_slug_aliases index idx_tenant_slug_aliases_tenant_id CREATE INDEX idx_tenant_slug_aliases_tenant_id ON public.tenant_slug_aliases USING btree (tenant_id)
+table tenant_slug_aliases rls=false forced=false
 table tenant_stripe_account_creation_intents column attempt_id uuid not null default gen_random_uuid()
 table tenant_stripe_account_creation_intents column contact_email text not null
 table tenant_stripe_account_creation_intents column created_at timestamp with time zone not null default now()

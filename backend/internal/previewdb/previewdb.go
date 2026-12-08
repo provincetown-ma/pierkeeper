@@ -5,8 +5,8 @@
 // and it inherits staging's variables. The deploy runs /migrate before /server. After the
 // migrations, /migrate calls Seed: in a PR environment it loads the demo seed (seed.sql,
 // the same data as local development) into the empty database and adds the reviewers'
-// accounts. The preview serves its demo towns at /provincetown, /gloucester, /truro and
-// /wellfleet on its own host. That host is its platform host.
+// accounts. The preview serves its demo towns at /provincetown-ma, /gloucester-ma, /truro-ma and
+// /wellfleet-ma on its own host. That host is its platform host.
 //
 // A preview never reads or writes another environment's database. Seed does nothing
 // outside a PR environment, and it refuses a target that is not a Railway private host or
@@ -99,8 +99,8 @@ func IsStaging(envName string) bool {
 // municipality. stagingLink: Seed links them to their Census towns, so they show as towns
 // that can be clicked on the map. stagingFill: Seed gives them demo moorings.
 const (
-	stagingLink = "provincetown,wellfleet"
-	stagingFill = "wellfleet"
+	stagingLink = "provincetown-ma,wellfleet-ma"
+	stagingFill = "wellfleet-ma"
 )
 
 // fillMooringsSQL gives a municipality ($1 is its slug) nine demo moorings, in three rows

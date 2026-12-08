@@ -808,6 +808,12 @@ type Tenant struct {
 	TownGeoid    *string            `json:"town_geoid"`
 }
 
+type TenantSlugAlias struct {
+	Slug      string             `json:"slug"`
+	TenantID  uuid.UUID          `json:"tenant_id"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
 type TenantStripeAccount struct {
 	TenantID              uuid.UUID          `json:"tenant_id"`
 	StripeAccountID       string             `json:"stripe_account_id"`

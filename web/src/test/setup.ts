@@ -3,7 +3,7 @@ import { cleanup, configure } from "@testing-library/react";
 import { server } from "./server";
 import { testState } from "./testState";
 import { restoreLocation } from "./stubLocation";
-import { syncContextFromLocation } from "../tenant/context";
+import { resetCanonicalSlugs, syncContextFromLocation } from "../tenant/context";
 import { resetTownCache } from "../tenant/townCache";
 
 // ── findBy* budget ─────────────────────────────────────────────────────────
@@ -102,6 +102,7 @@ afterEach(() => {
   server.resetHandlers();
   cleanup();
   resetTownCache();
+  resetCanonicalSlugs();
   // After the unmount, so a page never sees the real location while a stub is expected.
   restoreLocation();
   if (window.location.pathname !== START_PATH) window.history.replaceState(null, "", START_PATH);
