@@ -24,7 +24,7 @@ func importTowns(t *testing.T, e *env) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := towns.Sync(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz"); err != nil {
+	if _, err := towns.SyncPair(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz", "three-towns-display.geojson.gz"); err != nil {
 		t.Fatalf("import the towns: %v", err)
 	}
 	return pool

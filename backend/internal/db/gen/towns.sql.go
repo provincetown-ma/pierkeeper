@@ -216,15 +216,17 @@ func (q *Queries) TownsFeatureCollection(ctx context.Context) (string, error) {
 
 const upsertTowns = `-- name: UpsertTowns :exec
 INSERT INTO towns (geoid, name, state, geom, display_geom)
-SELECT u.geoid, u.name, u.state, g.geom, ST_Multi(ST_SimplifyPreserveTopology(g.geom, 0.001))
+SELECT u.geoid, u.name, u.state, g.geom, g.display_geom
 FROM (
   SELECT unnest($1::text[]) AS geoid,
          unnest($2::text[]) AS name,
          unnest($3::text[]) AS state,
-         unnest($4::text[]) AS geom_json
+         unnest($4::text[]) AS geom_json,
+         unnest($5::text[]) AS display_geom_json
 ) AS u
 CROSS JOIN LATERAL (
-  SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326)), 3)) AS geom
+  SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326)), 3)) AS geom,
+         ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.display_geom_json), 4326)), 3)) AS display_geom
 ) AS g
 ON CONFLICT (geoid) DO UPDATE SET
   name = EXCLUDED.name, state = EXCLUDED.state, geom = EXCLUDED.geom,
@@ -232,21 +234,23 @@ ON CONFLICT (geoid) DO UPDATE SET
 `
 
 type UpsertTownsParams struct {
-	Geoids []string `json:"geoids"`
-	Names  []string `json:"names"`
-	States []string `json:"states"`
-	Geoms  []string `json:"geoms"`
+	Geoids       []string `json:"geoids"`
+	Names        []string `json:"names"`
+	States       []string `json:"states"`
+	Geoms        []string `json:"geoms"`
+	DisplayGeoms []string `json:"display_geoms"`
 }
 
-// One batch of the import. The four arrays have one entry per town, in the same order.
-// sqlc does not know unnest() with several arrays, so the subquery zips four unnest() calls.
-// The upsert never changes website.
+// Imports one batch of towns. All five arrays contain one item per town in matching order.
+// sqlc cannot zip unnest() calls directly, so the subquery unnests all five arrays together.
+// The upsert stores the supplied display geometry and preserves each town website.
 func (q *Queries) UpsertTowns(ctx context.Context, arg UpsertTownsParams) error {
 	_, err := q.db.Exec(ctx, upsertTowns,
 		arg.Geoids,
 		arg.Names,
 		arg.States,
 		arg.Geoms,
+		arg.DisplayGeoms,
 	)
 	return err
 }
