@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { useRef, useState } from "react";
+import { act, fireEvent } from "@testing-library/react";
 import { useCornerObstacle } from "../lib/cornerInset";
 import { http, HttpResponse } from "msw";
 import { Routes, Route } from "react-router";
@@ -117,5 +118,216 @@ describe("FeedbackButton", () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = rect;
     }
+  });
+});
+
+function makePngFile(name = "shot.png", sizeBytes = 32): File {
+  const bytes = new Uint8Array(sizeBytes);
+  bytes.set([0x89, 0x50, 0x4e, 0x47], 0);
+  return new File([bytes], name, { type: "image/png" });
+}
+
+function dispatchPaste(files: File[]) {
+  const event = new Event("paste", { bubbles: true, cancelable: true }) as unknown as ClipboardEvent;
+  const items = files.map((file) => ({
+    kind: "file",
+    type: file.type,
+    getAsFile: () => file,
+  }));
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      items,
+      files,
+    },
+  });
+  act(() => {
+    window.dispatchEvent(event);
+  });
+}
+
+describe("FeedbackButton images and annotator", () => {
+  const ctxCalls: string[] = [];
+  const origGetContext = HTMLCanvasElement.prototype.getContext;
+  const origToBlob = HTMLCanvasElement.prototype.toBlob;
+
+  beforeEach(() => {
+    ctxCalls.length = 0;
+    const mockCtx = {
+      clearRect: () => ctxCalls.push("clearRect"),
+      drawImage: () => ctxCalls.push("drawImage"),
+      fillRect: () => ctxCalls.push("fillRect"),
+      strokeRect: () => ctxCalls.push("strokeRect"),
+      beginPath: () => ctxCalls.push("beginPath"),
+      moveTo: () => ctxCalls.push("moveTo"),
+      lineTo: () => ctxCalls.push("lineTo"),
+      arc: () => ctxCalls.push("arc"),
+      fill: () => ctxCalls.push("fill"),
+      stroke: () => ctxCalls.push("stroke"),
+      save: () => {},
+      restore: () => {},
+      strokeStyle: "",
+      fillStyle: "",
+      lineWidth: 1,
+      lineCap: "butt",
+      lineJoin: "miter",
+    } as unknown as CanvasRenderingContext2D;
+    HTMLCanvasElement.prototype.getContext = vi.fn(() => mockCtx) as unknown as typeof origGetContext;
+    HTMLCanvasElement.prototype.toBlob = vi.fn((cb: BlobCallback) => {
+      cb(new Blob(["flattened-png"], { type: "image/png" }));
+    });
+  });
+
+  afterEach(() => {
+    HTMLCanvasElement.prototype.getContext = origGetContext;
+    HTMLCanvasElement.prototype.toBlob = origToBlob;
+  });
+
+  it("pastes a screenshot, draws with tools, reopens to edit, and submits multipart feedback", async () => {
+    // jsdom files do not survive formData() parsing here (tracker.test.tsx), so read the raw body.
+    let contentType = "";
+    let raw: string | null = null;
+    server.use(http.post(`${API}/feedback`, async ({ request }) => {
+      contentType = request.headers.get("content-type") ?? "";
+      raw = await request.text();
+      return new HttpResponse(null, { status: 204 });
+    }));
+
+    const { user } = app();
+    await user.click(await screen.findByRole("button", { name: "Feedback" }));
+    const dialog = screen.getByRole("dialog", { name: "Send feedback" });
+
+    // Pasting plain text with no files leaves normal paste alone.
+    dispatchPaste([]);
+    expect(within(dialog).queryByRole("heading", { name: "Annotate image" })).toBeNull();
+
+    // Pasting a PNG attaches it and opens the drawing tool immediately.
+    dispatchPaste([makePngFile("image.png")]);
+    expect(await within(dialog).findByRole("heading", { name: "Annotate image" })).toBeTruthy();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    const canvas = within(dialog).getByLabelText("Drawing canvas");
+    canvas.getBoundingClientRect = () => ({
+      left: 0, top: 0, width: 400, height: 300, right: 400, bottom: 300, x: 0, y: 0, toJSON: () => ({}),
+    } as DOMRect);
+
+    // Draw with Pen, Arrow, and Rectangle using different colors and thickness.
+    fireEvent.pointerDown(canvas, { pointerId: 1, pointerType: "mouse", button: 0, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(canvas, { pointerId: 1, pointerType: "mouse", clientX: 60, clientY: 60 });
+    fireEvent.pointerUp(canvas, { pointerId: 1, pointerType: "mouse" });
+
+    await user.click(within(dialog).getByRole("button", { name: "Arrow" }));
+    await user.click(within(dialog).getByRole("button", { name: "Blue" }));
+    await user.click(within(dialog).getByRole("button", { name: "Thick" }));
+    fireEvent.pointerDown(canvas, { pointerId: 2, pointerType: "touch", clientX: 30, clientY: 30 });
+    fireEvent.pointerMove(canvas, { pointerId: 2, pointerType: "touch", clientX: 120, clientY: 90 });
+    fireEvent.pointerUp(canvas, { pointerId: 2, pointerType: "touch" });
+
+    await user.click(within(dialog).getByRole("button", { name: "Rectangle" }));
+    fireEvent.pointerDown(canvas, { pointerId: 3, pointerType: "mouse", button: 0, clientX: 50, clientY: 50 });
+    fireEvent.pointerMove(canvas, { pointerId: 3, pointerType: "mouse", clientX: 150, clientY: 140 });
+    fireEvent.pointerUp(canvas, { pointerId: 3, pointerType: "mouse" });
+
+    expect(ctxCalls).toContain("stroke");
+    expect(ctxCalls).toContain("strokeRect");
+
+    // Undo removes the last stroke, Clear removes all, and drawing one more enables Done.
+    const undoBtn = within(dialog).getByRole("button", { name: "Undo" }) as HTMLButtonElement;
+    const clearBtn = within(dialog).getByRole("button", { name: "Clear" }) as HTMLButtonElement;
+    expect(undoBtn.disabled).toBe(false);
+    await user.click(undoBtn);
+    await user.click(clearBtn);
+    expect(undoBtn.disabled).toBe(true);
+    expect(clearBtn.disabled).toBe(true);
+
+    await user.click(within(dialog).getByRole("button", { name: "Pen" }));
+    fireEvent.pointerDown(canvas, { pointerId: 4, pointerType: "mouse", button: 0, clientX: 40, clientY: 40 });
+    fireEvent.pointerUp(canvas, { pointerId: 4, pointerType: "mouse" });
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+
+    // Back in the form: thumbnail is visible and Edit reopens with existing stroke.
+    expect(await within(dialog).findByRole("heading", { name: "Send feedback" })).toBeTruthy();
+    const list = within(dialog).getByRole("list", { name: "Attached images" });
+    expect(within(list).getByAltText("screenshot-1.png")).toBeTruthy();
+
+    await user.click(within(list).getByRole("button", { name: /Edit screenshot-1\.png/ }));
+    expect(await within(dialog).findByRole("heading", { name: "Annotate image" })).toBeTruthy();
+    expect((within(dialog).getByRole("button", { name: "Undo" }) as HTMLButtonElement).disabled).toBe(false);
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(await within(dialog).findByRole("heading", { name: "Send feedback" })).toBeTruthy();
+
+    await user.type(within(dialog).getByLabelText("Your message"), "See the arrow on the button.");
+    await user.click(within(dialog).getByRole("button", { name: "Send" }));
+
+    expect(await screen.findByText("Thank you. We got your message.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(contentType).toContain("multipart/form-data");
+    expect(raw).not.toBeNull();
+    const body = raw as unknown as string;
+    expect(body).toMatch(/name="kind"\r\n\r\nproblem/);
+    expect(body).toMatch(/name="message"\r\n\r\nSee the arrow on the button\./);
+    expect(body.match(/name="images"; filename="[^"]+"\r\nContent-Type: image\/png/g)).toHaveLength(1);
+    // The drawing was flattened through the canvas export (jsdom does not serialize blob bytes).
+    expect(HTMLCanvasElement.prototype.toBlob).toHaveBeenCalled();
+  });
+
+  it("validates image types, sizes, and count, and supports file picker add and remove", async () => {
+    const { user } = app();
+    await user.click(await screen.findByRole("button", { name: "Feedback" }));
+    const dialog = screen.getByRole("dialog", { name: "Send feedback" });
+    const fileInput = within(dialog).getByLabelText("Add image") as HTMLInputElement;
+
+    // Non-PNG/JPEG and >10 MB files show inline errors without attaching.
+    const gif = new File(["GIF89a"], "anim.gif", { type: "image/gif" });
+    fireEvent.change(fileInput, { target: { files: [gif] } });
+    expect(within(dialog).getByText("Attach PNG or JPEG images only.")).toBeTruthy();
+
+    const oversized = makePngFile("huge.png", 10 * 1024 * 1024 + 1);
+    fireEvent.change(fileInput, { target: { files: [oversized] } });
+    expect(within(dialog).getByText("huge.png is larger than 10 MB.")).toBeTruthy();
+
+    // Selecting 1 valid JPEG opens the annotator; Done returns to the list.
+    const jpg = new File([new Uint8Array([0xff, 0xd8, 0xff])], "dock.jpg", { type: "image/jpeg" });
+    fireEvent.change(fileInput, { target: { files: [jpg] } });
+    expect(await within(dialog).findByRole("heading", { name: "Annotate image" })).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: "Done" }));
+    expect(await within(dialog).findByAltText("dock.jpg")).toBeTruthy();
+
+    // Adding 5 more at once hits the 5-image cap.
+    fireEvent.change(within(dialog).getByLabelText("Add image"), {
+      target: { files: [makePngFile("a.png"), makePngFile("b.png"), makePngFile("c.png"), makePngFile("d.png"), makePngFile("e.png")] },
+    });
+    expect(within(dialog).getByText("Attach at most 5 images.")).toBeTruthy();
+    const list = within(dialog).getByRole("list", { name: "Attached images" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(5);
+
+    // Removing one image drops the count to 4 and clears the error.
+    await user.click(within(list).getByRole("button", { name: /Remove dock\.jpg/ }));
+    expect(within(list).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(dialog).queryByText("Attach at most 5 images.")).toBeNull();
+  });
+
+  it("shows server image field errors and keeps draft on 429", async () => {
+    let attempts = 0;
+    server.use(http.post(`${API}/feedback`, () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return HttpResponse.json({ message: "Attach PNG or JPEG images only.", field: "images" }, { status: 400 });
+      }
+      return HttpResponse.json({ message: "You sent 100 messages in the last hour. Send this message later." }, { status: 429 });
+    }));
+
+    const { user } = app();
+    await user.click(await screen.findByRole("button", { name: "Feedback" }));
+    const dialog = screen.getByRole("dialog", { name: "Send feedback" });
+    dispatchPaste([makePngFile("shot.png")]);
+    await user.click(await within(dialog).findByRole("button", { name: "Done" }));
+    await user.type(within(dialog).getByLabelText("Your message"), "Broken chart.");
+
+    await user.click(within(dialog).getByRole("button", { name: "Send" }));
+    expect(await within(dialog).findByText("Attach PNG or JPEG images only.")).toBeTruthy();
+
+    await user.click(within(dialog).getByRole("button", { name: "Send" }));
+    expect(await screen.findByText("You sent 100 messages in the last hour. Send this message later.")).toBeTruthy();
+    expect(within(dialog).getByRole("list", { name: "Attached images" })).toBeTruthy();
   });
 });

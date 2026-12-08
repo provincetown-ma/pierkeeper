@@ -252,22 +252,29 @@ creation (`internal/platform`).
     then sends the files; a refused file does not undo the item or the comment, and the flash
     names the file. `AttachmentList` shows an image as a small picture that opens full size,
     and another file as a link, each with "Remove".
-  - **Feedback button (#25).** `feedback/FeedbackButton.tsx`, in `nav/AppLayout.tsx`: a small
+  - **Feedback button (#25, #434).** `feedback/FeedbackButton.tsx`, in `nav/AppLayout.tsx`: a small
     "Feedback" button in the lower right corner of every page, for a signed-in person only (a
-    resident, a town admin or a super user). It opens a `Dialog` with "A problem" or "An idea"
-    and one message box (at most 5000 characters). `POST /api/v1/feedback` (`auth.RequireAuth`,
-    the root or a town) sends the message, `window.location.href`, the browser and the size of
-    the window. `tracker.Service.SendFeedback` (`tracker/feedback.go`, queries in
-    `queries/tracker_feedback.sql`) files a backlog item with `source` `feedback`: a problem is a
-    bug (the text in `what_happened`), an idea is a feature (the text in `what_it_does`). The
-    title is the first line of the message, at most 80 characters. The text ends with "Sent
-    with the feedback button." and the browser and the window. The municipality comes from the
-    resolved path (`tenancy.FromContext`), never from the body. The server drops the query, the
-    fragment and any user name from the page address, because a query can hold a token. The
-    reporter is the sender's email, else the display name. A person can send at most 100 messages
-    in one hour (`FEEDBACK_PER_HOUR` changes it): an advisory lock on the
-    person, then a count; one more is a 429 that says why. Audit: `tracker.item.create` with `source` `feedback` and the sender as the actor. The
-    person sees the flash "Thank you. We got your message." and never sees the tracker.
+    resident, a town admin or a super user). It opens a `Dialog` with "A problem" or "An idea",
+    one message box (at most 5000 characters), clipboard paste, and an "Add image" button. A
+    person can attach up to 5 PNG or JPEG images, each at most 10 MB. Pasting or adding one image
+    opens `feedback/ImageAnnotator.tsx`, which lets the person draw with a pen, arrow, or
+    rectangle, choose a color and thickness, undo, clear, and save a flattened PNG.
+    `POST /api/v1/feedback` (`auth.RequireAuth`, hand-mounted in `api/feedback_handlers.go`)
+    accepts JSON or `multipart/form-data` up to 55 MB and sends the message, `window.location.href`,
+    the browser, the size of the window, and any images. `tracker.Service.SendFeedback`
+    (`tracker/feedback.go`, queries in `queries/tracker_feedback.sql`) files a backlog item with
+    `source` `feedback`: a problem is a bug (the text in `what_happened`), an idea is a feature
+    (the text in `what_it_does`). The title is the first line of the message, at most 80
+    characters. The text ends with "Sent with the feedback button." and the browser and the window.
+    The municipality comes from the resolved path (`tenancy.FromContext`), never from the body. The
+    server drops the query, the fragment and any user name from the page address, because a query
+    can hold a token. The reporter is the sender's email, else the display name. A person can send
+    at most 100 messages in one hour (`FEEDBACK_PER_HOUR` changes it). When images are present, the
+    server checks the real PNG or JPEG bytes and the hourly limit before uploading blobs under
+    `tracker/`, writes `tracker_attachments` rows in the item transaction, and deletes uploaded
+    blobs if the transaction fails. Audit: `tracker.item.create` with `source` `feedback` and the
+    sender as the actor. The person sees the flash "Thank you. We got your message." and never sees
+    the tracker.
   - **API keys for agents (#305, migration 0121).** A super user creates a key on
     `/console/tracker/api-keys` (the "API keys" button on the tracker list,
     `tracker/TrackerApiKeys.tsx`). The page shows the key one time; `tracker_api_keys` keeps

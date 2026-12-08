@@ -2,7 +2,9 @@ import { uploadForm, type UploadOptions } from "./uploadForm";
 import { absoluteUrl } from "./appBase";
 import { csrfToken_, signalUnauthorized } from "../auth/csrf";
 
-export type PostFormResult = { ok: true; body: unknown; status: number } | { ok: false; message: string; status: number };
+export type PostFormResult =
+  | { ok: true; body: unknown; status: number }
+  | { ok: false; message: string; field?: string; status: number };
 
 /**
  * postForm POSTs a multipart form to one of the hand-mounted routes (the openapi-fetch client
@@ -29,13 +31,18 @@ export async function postForm(path: string, fd: FormData, options?: UploadOptio
   if (res.status === 401) signalUnauthorized(path);
   if (!res.ok) {
     let message = "The upload failed. Try again.";
+    let field: string | undefined;
     try {
-      const body = (await res.json()) as { message?: string };
+      const body = (await res.json()) as { message?: string; field?: string };
       if (body.message) message = body.message;
+      if (typeof body.field === "string" && body.field.trim()) field = body.field;
     } catch {
       // a plain-text body keeps the generic line
     }
-    return { ok: false, message, status: res.status };
+    return { ok: false, message, field, status: res.status };
+  }
+  if (res.status === 204) {
+    return { ok: true, body: undefined, status: res.status };
   }
   try {
     return { ok: true, body: await res.json(), status: res.status };

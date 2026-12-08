@@ -12,6 +12,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -765,16 +766,16 @@ func (e ConversationLastFromRole) Valid() bool {
 
 // Defines values for FeedbackInputKind.
 const (
-	Idea    FeedbackInputKind = "idea"
-	Problem FeedbackInputKind = "problem"
+	FeedbackInputKindIdea    FeedbackInputKind = "idea"
+	FeedbackInputKindProblem FeedbackInputKind = "problem"
 )
 
 // Valid indicates whether the value is a known member of the FeedbackInputKind enum.
 func (e FeedbackInputKind) Valid() bool {
 	switch e {
-	case Idea:
+	case FeedbackInputKindIdea:
 		return true
-	case Problem:
+	case FeedbackInputKindProblem:
 		return true
 	default:
 		return false
@@ -3196,6 +3197,24 @@ func (e ListAdminsParamsRole) Valid() bool {
 	case ListAdminsParamsRoleAll:
 		return true
 	case ListAdminsParamsRoleUser:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SendFeedbackMultipartBodyKind.
+const (
+	SendFeedbackMultipartBodyKindIdea    SendFeedbackMultipartBodyKind = "idea"
+	SendFeedbackMultipartBodyKindProblem SendFeedbackMultipartBodyKind = "problem"
+)
+
+// Valid indicates whether the value is a known member of the SendFeedbackMultipartBodyKind enum.
+func (e SendFeedbackMultipartBodyKind) Valid() bool {
+	switch e {
+	case SendFeedbackMultipartBodyKindIdea:
+		return true
+	case SendFeedbackMultipartBodyKindProblem:
 		return true
 	default:
 		return false
@@ -8213,6 +8232,33 @@ type GetCheckoutStatusParams struct {
 	Session string `form:"session" json:"session"`
 }
 
+// SendFeedbackMultipartBody defines parameters for SendFeedback.
+type SendFeedbackMultipartBody struct {
+	// Browser navigator.userAgent
+	Browser *string `json:"browser,omitempty"`
+
+	// Images Up to 5 PNG or JPEG images, at most 10 MB each. The server checks the real image type.
+	Images *[]openapi_types.File `json:"images,omitempty"`
+
+	// Kind problem files a bug, idea files a feature request
+	Kind SendFeedbackMultipartBodyKind `json:"kind"`
+
+	// Message what the person wants to say
+	Message string `json:"message"`
+
+	// PageUrl the full address of the page (the server drops the query and the fragment)
+	PageUrl string `json:"pageUrl"`
+
+	// ScreenHeight the height of the window in CSS pixels
+	ScreenHeight *int `json:"screenHeight,omitempty"`
+
+	// ScreenWidth the width of the window in CSS pixels
+	ScreenWidth *int `json:"screenWidth,omitempty"`
+}
+
+// SendFeedbackMultipartBodyKind defines parameters for SendFeedback.
+type SendFeedbackMultipartBodyKind string
+
 // ExtractInsuranceMultipartBody defines parameters for ExtractInsurance.
 type ExtractInsuranceMultipartBody struct {
 	// File A PDF, JPEG, PNG or WebP of the certificate (10 MB at most); the type is detected from the bytes.
@@ -8659,6 +8705,9 @@ type ReportClientErrorJSONRequestBody = ClientErrorReport
 
 // SendFeedbackJSONRequestBody defines body for SendFeedback for application/json ContentType.
 type SendFeedbackJSONRequestBody = FeedbackInput
+
+// SendFeedbackMultipartRequestBody defines body for SendFeedback for multipart/form-data ContentType.
+type SendFeedbackMultipartRequestBody SendFeedbackMultipartBody
 
 // CreateInsuranceJSONRequestBody defines body for CreateInsurance for application/json ContentType.
 type CreateInsuranceJSONRequestBody = InsurancePolicyInput
@@ -31936,7 +31985,8 @@ func (response ReportClientError429JSONResponse) VisitReportClientErrorResponse(
 }
 
 type SendFeedbackRequestObject struct {
-	Body *SendFeedbackJSONRequestBody
+	JSONBody      *SendFeedbackJSONRequestBody
+	MultipartBody *multipart.Reader
 }
 
 type SendFeedbackResponseObject interface {
@@ -31971,6 +32021,20 @@ type SendFeedback401Response struct {
 func (response SendFeedback401Response) VisitSendFeedbackResponse(w http.ResponseWriter) error {
 	w.WriteHeader(401)
 	return nil
+}
+
+type SendFeedback413JSONResponse ErrorResponse
+
+func (response SendFeedback413JSONResponse) VisitSendFeedbackResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type SendFeedback429JSONResponse ErrorResponse
@@ -42574,12 +42638,24 @@ func (sh *strictHandler) ReportClientError(w http.ResponseWriter, r *http.Reques
 func (sh *strictHandler) SendFeedback(w http.ResponseWriter, r *http.Request) {
 	var request SendFeedbackRequestObject
 
-	var body SendFeedbackJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+
+		var body SendFeedbackJSONRequestBody
+		if err := runtime.BindJSONBody(r, &body); err != nil {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+		request.JSONBody = &body
+
 	}
-	request.Body = &body
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		if reader, err := r.MultipartReader(); err != nil {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+			return
+		} else {
+			request.MultipartBody = reader
+		}
+	}
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
 		return sh.ssi.SendFeedback(ctx, request.(SendFeedbackRequestObject))

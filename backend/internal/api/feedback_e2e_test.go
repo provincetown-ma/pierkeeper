@@ -1,7 +1,14 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/textproto"
 	"strconv"
 	"strings"
 	"testing"
@@ -163,5 +170,261 @@ func TestFeedbackE2E(t *testing.T) {
 	decodeStatus(t, res.post("/api/v1/feedback", obj("kind", "idea", "message", "Third", "pageUrl", "https://pierkeeper.com/ptown/")), 429, &tooMany)
 	if !strings.Contains(tooMany.Message, "2 messages in the last hour") {
 		t.Fatalf("429 message under a limit of 2: %q", tooMany.Message)
+	}
+}
+
+type feedbackUploadFile struct {
+	filename    string
+	contentType string
+	data        []byte
+}
+
+func postFeedbackMultipart(c *client, fields map[string]string, files []feedbackUploadFile) *http.Response {
+	c.t.Helper()
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		if err := mw.WriteField(k, v); err != nil {
+			c.t.Fatalf("write field %s: %v", k, err)
+		}
+	}
+	for _, f := range files {
+		h := make(textproto.MIMEHeader)
+		h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="images"; filename="%s"`, f.filename))
+		if f.contentType != "" {
+			h.Set("Content-Type", f.contentType)
+		}
+		fw, err := mw.CreatePart(h)
+		if err != nil {
+			c.t.Fatalf("create part: %v", err)
+		}
+		if _, err := fw.Write(f.data); err != nil {
+			c.t.Fatalf("write part: %v", err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		c.t.Fatalf("close multipart: %v", err)
+	}
+	req, _ := http.NewRequest(http.MethodPost, c.base+"/api/v1/feedback", &buf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	if c.csrf != "" {
+		req.Header.Set("X-CSRF-Token", c.csrf)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("post feedback multipart: %v", err)
+	}
+	return resp
+}
+
+type countingFeedbackBlob struct {
+	inner   trackerBlobStore
+	puts    int
+	deletes []string
+	failOn  int
+}
+
+type trackerBlobStore interface {
+	Put(context.Context, string, io.Reader, int64) error
+	Get(context.Context, string) (io.ReadCloser, error)
+	Delete(context.Context, string) error
+}
+
+func (b *countingFeedbackBlob) Put(ctx context.Context, key string, r io.Reader, size int64) error {
+	b.puts++
+	if b.failOn > 0 && b.puts == b.failOn {
+		return errors.New("put failed")
+	}
+	return b.inner.Put(ctx, key, r, size)
+}
+
+func (b *countingFeedbackBlob) Get(ctx context.Context, key string) (io.ReadCloser, error) {
+	return b.inner.Get(ctx, key)
+}
+
+func (b *countingFeedbackBlob) Delete(ctx context.Context, key string) error {
+	b.deletes = append(b.deletes, key)
+	return b.inner.Delete(ctx, key)
+}
+
+// TestFeedbackImagesE2E drives multipart feedback submissions with PNG and JPEG attachments,
+// server-side type/size/count checks, rate limiting before storage writes, and blob cleanup.
+func TestFeedbackImagesE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("super user login: %d", r.StatusCode)
+	}
+
+	res := e.anon(t, "ptown")
+	if r := res.post("/api/v1/auth/register", obj("email", "shots@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+
+	jpegBytes := append([]byte("\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"), make([]byte, 32)...)
+
+	// Multipart with PNG + JPEG images attaches both to the new tracker item.
+	fields := map[string]string{
+		"kind":         "problem",
+		"message":      "Button overlaps the map legend.",
+		"pageUrl":      "https://pierkeeper.com/ptown/map?debug=1",
+		"browser":      "Mozilla/5.0",
+		"screenWidth":  "390",
+		"screenHeight": "844",
+	}
+	r := postFeedbackMultipart(res, fields, []feedbackUploadFile{
+		{filename: "annotated.png", contentType: "image/png", data: trackerPNG},
+		{filename: "photo.jpg", contentType: "application/octet-stream", data: jpegBytes},
+	})
+	r.Body.Close()
+	if r.StatusCode != 204 {
+		t.Fatalf("multipart with 2 images: %d, want 204", r.StatusCode)
+	}
+
+	var rows []trackerItemJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?q=overlaps"), 200, &rows)
+	if len(rows) != 1 {
+		t.Fatalf("items matching overlaps: %d, want 1", len(rows))
+	}
+	var item trackerItemFilesJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", rows[0].Number)), 200, &item)
+	if len(item.Attachments) != 2 {
+		t.Fatalf("attachments: %+v, want 2", item.Attachments)
+	}
+	byName := map[string]trackerFileJSON{}
+	for _, a := range item.Attachments {
+		byName[a.Filename] = a
+	}
+	pngAtt, ok := byName["annotated.png"]
+	if !ok || pngAtt.ContentType != "image/png" || pngAtt.CommentId != nil || pngAtt.UploaderName != "shots@x.test" {
+		t.Fatalf("png attachment: %+v", byName)
+	}
+	jpgAtt, ok := byName["photo.jpg"]
+	if !ok || jpgAtt.ContentType != "image/jpeg" || jpgAtt.CommentId != nil {
+		t.Fatalf("jpeg attachment: %+v", byName)
+	}
+	fileResp := ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d/attachments/%s/file", item.Number, pngAtt.Id))
+	gotBytes, _ := io.ReadAll(fileResp.Body)
+	fileResp.Body.Close()
+	if fileResp.StatusCode != 200 || !bytes.Equal(gotBytes, trackerPNG) {
+		t.Fatalf("download PNG: status=%d len=%d", fileResp.StatusCode, len(gotBytes))
+	}
+
+	// Multipart with zero images also succeeds.
+	r = postFeedbackMultipart(res, map[string]string{
+		"kind": "idea", "message": "Add tide chart", "pageUrl": "https://pierkeeper.com/ptown/",
+	}, nil)
+	r.Body.Close()
+	if r.StatusCode != 204 {
+		t.Fatalf("multipart with 0 images: %d, want 204", r.StatusCode)
+	}
+
+	// Validation refusals name the field.
+	tooBigImage := append(append([]byte{}, trackerPNG...), make([]byte, tracker.MaxFeedbackImageBytes)...)
+	for _, tc := range []struct {
+		name   string
+		fields map[string]string
+		files  []feedbackUploadFile
+		code   int
+		field  string
+	}{
+		{"bad width", map[string]string{"kind": "idea", "message": "x", "pageUrl": "https://pierkeeper.com/", "screenWidth": "wide"}, nil, 400, "screenWidth"},
+		{"bad height", map[string]string{"kind": "idea", "message": "x", "pageUrl": "https://pierkeeper.com/", "screenHeight": "tall"}, nil, 400, "screenHeight"},
+		{"html file", fields, []feedbackUploadFile{{filename: "evil.png", contentType: "image/png", data: []byte("<html><script>alert(1)</script></html>")}}, 400, "images"},
+		{"pdf file", fields, []feedbackUploadFile{{filename: "doc.pdf", contentType: "application/pdf", data: []byte("%PDF-1.4 body")}}, 400, "images"},
+		{"empty file", fields, []feedbackUploadFile{{filename: "empty.png", contentType: "image/png", data: nil}}, 400, "images"},
+		{"over 10 MB", fields, []feedbackUploadFile{{filename: "big.png", contentType: "image/png", data: tooBigImage}}, 400, "images"},
+		{"6 images", fields, []feedbackUploadFile{
+			{filename: "1.png", contentType: "image/png", data: trackerPNG},
+			{filename: "2.png", contentType: "image/png", data: trackerPNG},
+			{filename: "3.png", contentType: "image/png", data: trackerPNG},
+			{filename: "4.png", contentType: "image/png", data: trackerPNG},
+			{filename: "5.png", contentType: "image/png", data: trackerPNG},
+			{filename: "6.png", contentType: "image/png", data: trackerPNG},
+		}, 400, "images"},
+	} {
+		resp := postFeedbackMultipart(res, tc.fields, tc.files)
+		var bad struct{ Message, Field string }
+		decodeStatus(t, resp, tc.code, &bad)
+		if bad.Field != tc.field || bad.Message == "" {
+			t.Fatalf("%s: got %+v, want field %q", tc.name, bad, tc.field)
+		}
+	}
+
+	// Over 55 MB total request body fails with 413 on images.
+	bigPart := make([]byte, 12<<20)
+	copy(bigPart, trackerPNG)
+	resp413 := postFeedbackMultipart(res, fields, []feedbackUploadFile{
+		{filename: "1.png", contentType: "image/png", data: bigPart},
+		{filename: "2.png", contentType: "image/png", data: bigPart},
+		{filename: "3.png", contentType: "image/png", data: bigPart},
+		{filename: "4.png", contentType: "image/png", data: bigPart},
+		{filename: "5.png", contentType: "image/png", data: bigPart},
+	})
+	var bad413 struct{ Message, Field string }
+	decodeStatus(t, resp413, 413, &bad413)
+	if bad413.Field != "images" || bad413.Message == "" {
+		t.Fatalf("413 body: %+v", bad413)
+	}
+
+	// Unsupported content type and malformed JSON return 400.
+	reqText, _ := http.NewRequest(http.MethodPost, res.base+"/api/v1/feedback", strings.NewReader("hello"))
+	reqText.Header.Set("Content-Type", "text/plain")
+	reqText.Header.Set("X-CSRF-Token", res.csrf)
+	respText, err := res.http.Do(reqText)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respText.Body.Close()
+	if respText.StatusCode != 400 {
+		t.Fatalf("text/plain feedback: %d, want 400", respText.StatusCode)
+	}
+	reqBadJSON, _ := http.NewRequest(http.MethodPost, res.base+"/api/v1/feedback", strings.NewReader("{bad"))
+	reqBadJSON.Header.Set("Content-Type", "application/json")
+	reqBadJSON.Header.Set("X-CSRF-Token", res.csrf)
+	respBadJSON, err := res.http.Do(reqBadJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respBadJSON.Body.Close()
+	if respBadJSON.StatusCode != 400 {
+		t.Fatalf("bad JSON feedback: %d, want 400", respBadJSON.StatusCode)
+	}
+
+	// Rate limit check runs before any object-storage write, and failed multi-image Put deletes prior blobs.
+	spy := &countingFeedbackBlob{inner: e.blob}
+	limited := tracker.NewService(e.store)
+	limited.SetBlob(spy)
+	limited.SetFeedbackPerHour(2)
+	e.srv.SetTracker(limited)
+
+	// Resident already sent 2 messages above, so the next multipart request fails with 429 and 0 Puts.
+	var tooMany struct{ Message string }
+	decodeStatus(t, postFeedbackMultipart(res, fields, []feedbackUploadFile{
+		{filename: "blocked.png", contentType: "image/png", data: trackerPNG},
+	}), 429, &tooMany)
+	if spy.puts != 0 {
+		t.Fatalf("rate-limited request wrote %d blobs, want 0", spy.puts)
+	}
+
+	// If the second Put fails for an unthrottled user, the first uploaded blob is cleaned up.
+	spy.failOn = 2
+	var err500 struct{ Message string }
+	decodeStatus(t, postFeedbackMultipart(ops, fields, []feedbackUploadFile{
+		{filename: "one.png", contentType: "image/png", data: trackerPNG},
+		{filename: "two.png", contentType: "image/png", data: trackerPNG},
+	}), 500, &err500)
+	if len(spy.deletes) != 1 {
+		t.Fatalf("deleted blobs after partial put failure: %v, want 1", spy.deletes)
 	}
 }
