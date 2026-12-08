@@ -47,7 +47,7 @@ func (s *Server) buildDetail(ctx context.Context, t gen.Tenant) (MunicipalityDet
 		if err != nil {
 			return MunicipalityDetail{}, err
 		}
-		ref := townRef(row.Geoid, row.Name, row.State, row.Website, row.Hidden, row.MunicipalitySlug)
+		ref := townRef(row.Geoid, row.Name, row.State, row.SuggestedSlug, row.Website, row.Hidden, row.MunicipalitySlug)
 		town = &ref
 	}
 	return MunicipalityDetail{

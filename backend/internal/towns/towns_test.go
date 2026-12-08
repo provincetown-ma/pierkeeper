@@ -9,6 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 	"github.com/arelenglish/harbor_master/backend/internal/towns"
 )
 
@@ -30,6 +31,10 @@ const square = `{"type":"Polygon","coordinates":[[[-70.2,42.0],[-70.1,42.0],[-70
 
 func feature(geoid, name, state string) string {
 	return `{"type":"Feature","properties":{"geoid":"` + geoid + `","name":"` + name + `","state":"` + state + `"},"geometry":` + square + `}`
+}
+
+func featureWithKind(geoid, name, state, lsad, namelsad string) string {
+	return `{"type":"Feature","properties":{"geoid":"` + geoid + `","name":"` + name + `","state":"` + state + `","lsad":"` + lsad + `","namelsad":"` + namelsad + `"},"geometry":` + square + `}`
 }
 
 func collection(features ...string) string {
@@ -62,23 +67,115 @@ func TestEmbeddedFile(t *testing.T) {
 	}
 	states := map[string]int{}
 	byGeoid := map[string]towns.Town{}
+	slugs := map[string]string{}
 	for _, tw := range f.Towns {
 		if len(tw.DisplayGeometry) == 0 {
 			t.Fatalf("%s (%s) has empty DisplayGeometry", tw.Name, tw.Geoid)
 		}
 		states[tw.State]++
 		byGeoid[tw.Geoid] = tw
+		if !tenancy.TownShaped(tw.SuggestedSlug) {
+			t.Fatalf("%s (%s, %s): suggested slug %q is not town-shaped", tw.Geoid, tw.Name, tw.State, tw.SuggestedSlug)
+		}
+		if prev, dup := slugs[tw.SuggestedSlug]; dup {
+			t.Fatalf("duplicate suggested slug %q for %s and %s", tw.SuggestedSlug, prev, tw.Geoid)
+		}
+		slugs[tw.SuggestedSlug] = tw.Geoid
 	}
 	if len(states) != 6 {
 		t.Fatalf("states %v, want the six New England states", states)
 	}
-	for geoid, name := range map[string]string{"2500155500": "Provincetown", "2500926150": "Gloucester"} {
-		if tw := byGeoid[geoid]; tw.Name != name || tw.State != "MA" {
-			t.Fatalf("%s = %+v, want %s, MA", geoid, tw, name)
+	for geoid, want := range map[string]struct {
+		name, state, slug string
+	}{
+		"2500155500": {"Provincetown", "MA", "provincetown-ma"},
+		"2500926150": {"Gloucester", "MA", "gloucester-ma"},
+		"3300334500": {"Hart's Location", "NH", "harts-location-nh"},
+		"5002303175": {"Barre", "VT", "barre-city-vt"},
+		"5002303250": {"Barre", "VT", "barre-town-vt"},
+		"3300704100": {"Beans", "NH", "beans-grant-nh"},
+		"3300704260": {"Beans", "NH", "beans-purchase-nh"},
+		"2301739422": {"Lincoln", "ME", "lincoln-plantation-me"},
+		"2301939475": {"Lincoln", "ME", "lincoln-town-me"},
+		"5001948850": {"Newport", "VT", "newport-city-vt"},
+		"5001948925": {"Newport", "VT", "newport-town-vt"},
+		"2300357936": {"Penobscot Indian Island", "ME", "penobscot-indian-island-reservation-me-2300357936"},
+		"2301957936": {"Penobscot Indian Island", "ME", "penobscot-indian-island-reservation-me-2301957936"},
+		"2300761840": {"Rangeley", "ME", "rangeley-town-me"},
+		"2300761875": {"Rangeley", "ME", "rangeley-plantation-me"},
+		"5002161225": {"Rutland", "VT", "rutland-city-vt"},
+		"5002161300": {"Rutland", "VT", "rutland-town-vt"},
+		"5001161675": {"St. Albans", "VT", "st-albans-city-vt"},
+		"5001161750": {"St. Albans", "VT", "st-albans-town-vt"},
+		"2301178190": {"Unity", "ME", "unity-ut-me"},
+		"2302778255": {"Unity", "ME", "unity-town-me"},
+		"3300780740": {"Wentworth", "NH", "wentworth-location-nh"},
+		"3300980500": {"Wentworth", "NH", "wentworth-town-nh"},
+	} {
+		tw, ok := byGeoid[geoid]
+		if !ok || tw.Name != want.name || tw.State != want.state || tw.SuggestedSlug != want.slug {
+			t.Fatalf("%s = %+v, want %+v", geoid, tw, want)
 		}
 	}
 	if len(f.SHA256) != 64 {
 		t.Fatalf("sha256 %q", f.SHA256)
+	}
+}
+
+// TestSuggestedSlugCollisionTiersAndTruncation checks Tier 1/2/3 fallbacks and the 80-char limit.
+func TestSuggestedSlugCollisionTiersAndTruncation(t *testing.T) {
+	longName := strings.Repeat("Longtown ", 9) + "North"
+	fsys := fstest.MapFS{
+		"towns.geojson.gz": {
+			Data: gz(t, collection(
+				featureWithKind("2500100001", "Truro", "MA", "43", "Truro town"),
+				featureWithKind("5002100001", "Rutland", "VT", "25", "Rutland city"),
+				featureWithKind("5002100002", "Rutland", "VT", "43", "Rutland town"),
+				featureWithKind("2300300001", "Penobscot Indian Island", "ME", "86", "Penobscot Indian Island Reservation"),
+				featureWithKind("2301900002", "Penobscot Indian Island", "ME", "86", "Penobscot Indian Island Reservation"),
+				feature("3300100001", "NoKind", "NH"),
+				feature("3300100002", "NoKind", "NH"),
+				// Tier 2 would collide with a Tier 1 town named "Foo City", so Tier 3 must take over.
+				featureWithKind("2500100002", "Foo City", "MA", "43", "Foo City town"),
+				featureWithKind("2500100003", "Foo", "MA", "25", "Foo city"),
+				featureWithKind("2500100004", "Foo", "MA", "43", "Foo town"),
+				featureWithKind("2300100001", longName, "ME", "43", longName+" town"),
+				featureWithKind("2300100002", longName, "ME", "43", longName+" town"),
+			)),
+		},
+	}
+	f, err := towns.Read(fsys, "towns.geojson.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]string, len(f.Towns))
+	for _, tw := range f.Towns {
+		if !tenancy.TownShaped(tw.SuggestedSlug) {
+			t.Fatalf("%s: %q is not town-shaped", tw.Geoid, tw.SuggestedSlug)
+		}
+		got[tw.Geoid] = tw.SuggestedSlug
+	}
+	want := map[string]string{
+		"2500100001": "truro-ma",
+		"5002100001": "rutland-city-vt",
+		"5002100002": "rutland-town-vt",
+		"2300300001": "penobscot-indian-island-reservation-me-2300300001",
+		"2301900002": "penobscot-indian-island-reservation-me-2301900002",
+		"3300100001": "nokind-nh-3300100001",
+		"3300100002": "nokind-nh-3300100002",
+		"2500100002": "foo-city-ma",
+		"2500100003": "foo-city-ma-2500100003",
+		"2500100004": "foo-town-ma",
+	}
+	for geoid, w := range want {
+		if got[geoid] != w {
+			t.Errorf("%s: got %q, want %q", geoid, got[geoid], w)
+		}
+	}
+	for _, geoid := range []string{"2300100001", "2300100002"} {
+		if len(got[geoid]) > 80 || !strings.HasSuffix(got[geoid], "-"+geoid) {
+			t.Errorf("%s: got %q (len %d), want len <= 80 with suffix -%s", geoid, got[geoid], len(got[geoid]), geoid)
+		}
 	}
 }
 

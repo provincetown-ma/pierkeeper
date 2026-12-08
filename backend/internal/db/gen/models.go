@@ -842,14 +842,16 @@ type TenantVesselUsage struct {
 }
 
 type Town struct {
-	Geoid       string             `json:"geoid"`
-	Name        string             `json:"name"`
-	State       string             `json:"state"`
-	Geom        interface{}        `json:"geom"`
-	DisplayGeom interface{}        `json:"display_geom"`
-	Website     *string            `json:"website"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	Hidden      bool               `json:"hidden"`
+	Geoid         string             `json:"geoid"`
+	Name          string             `json:"name"`
+	State         string             `json:"state"`
+	Geom          interface{}        `json:"geom"`
+	DisplayGeom   interface{}        `json:"display_geom"`
+	Website       *string            `json:"website"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	Hidden        bool               `json:"hidden"`
+	CensusKind    string             `json:"census_kind"`
+	SuggestedSlug string             `json:"suggested_slug"`
 }
 
 type TownsImport struct {

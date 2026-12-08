@@ -268,9 +268,9 @@ paths:
       description: >
         A FeatureCollection of the simplified boundary (display_geom) of every visible town, from the
         Census county subdivisions (internal/towns). Hidden unlinked towns are excluded. Each feature's
-        id is the geoid. Its properties are geoid, name and state, and website when the town has one. A
-        town that a municipality links also has slug, municipality (the municipality's name) and color
-        (its brand color). The server keeps the body in memory for one minute and sends
+        id is the geoid. Its properties are geoid, name, state and suggestedSlug, and website when the town
+        has one. A town that a municipality links also has slug, municipality (the municipality's name)
+        and color (its brand color). The server keeps the body in memory for one minute and sends
         Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the
         generated Go server), so it can send the cached bytes gzip-compressed.
       responses:
@@ -6958,14 +6958,15 @@ components:
     TownCollection:
       type: object
       additionalProperties: true
-      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, hidden?, slug?, municipality?, color?"
+      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, website?, hidden?, slug?, municipality?, color?"
     TownRef:
       type: object
-      required: [geoid, name, state]
+      required: [geoid, name, state, suggestedSlug]
       properties:
         geoid: { type: string, description: "the Census county-subdivision id (10 digits)" }
         name: { type: string }
         state: { type: string, description: "CT, RI, MA, NH, VT or ME" }
+        suggestedSlug: { type: string, description: "unique suggested slug for activating the town (for example provincetown-ma)" }
         website: { type: string, nullable: true, description: "the town's own site" }
         hidden: { type: boolean, description: "whether the town is hidden from the public map" }
         municipalitySlug: { type: string, nullable: true, description: "the slug of the municipality linked to this town, if one is" }

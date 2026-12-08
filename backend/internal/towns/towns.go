@@ -24,6 +24,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // FileName is the name of the embedded 10 m boundary file.
@@ -38,19 +39,41 @@ const DisplayFileName = "new-england-display.geojson.gz"
 var Data embed.FS
 
 const (
-	maxJSON  = 64 << 20 // the decompressed file is about 6 MB
-	maxTowns = 10000    // New England has about 1,600
+	maxJSON     = 64 << 20 // the decompressed file is about 6 MB
+	maxTowns    = 10000    // New England has about 1,600
+	maxSlugLen  = 80       // matches tenancy.maxSlugLen and towns_suggested_slug_check
 )
 
-var geoidRe = regexp.MustCompile(`^[0-9]{10}$`)
+var (
+	geoidRe   = regexp.MustCompile(`^[0-9]{10}$`)
+	nonSlugRe = regexp.MustCompile(`[^a-z0-9]+`)
+)
 
 var newEngland = map[string]bool{"CT": true, "RI": true, "MA": true, "NH": true, "VT": true, "ME": true}
+
+// lsadKinds maps Census LSAD codes in New England TIGER/Line county subdivisions to kind names.
+var lsadKinds = map[string]string{
+	"25": "city",
+	"31": "gore",
+	"32": "grant",
+	"36": "location",
+	"39": "plantation",
+	"42": "purchase",
+	"43": "town",
+	"44": "township",
+	"46": "UT",
+	"86": "Reservation",
+}
 
 // Town is one town of the data file.
 type Town struct {
 	Geoid           string
 	Name            string
 	State           string
+	LSAD            string
+	NameLSAD        string
+	CensusKind      string
+	SuggestedSlug   string
 	Geometry        json.RawMessage // a GeoJSON Polygon or MultiPolygon in WGS 84 (10 m)
 	DisplayGeometry json.RawMessage // a topology-safe display Polygon or MultiPolygon in WGS 84 (25 m)
 }
@@ -78,9 +101,11 @@ func Read(fsys fs.FS, name string) (File, error) {
 		Type     string `json:"type"`
 		Features []struct {
 			Properties struct {
-				Geoid string `json:"geoid"`
-				Name  string `json:"name"`
-				State string `json:"state"`
+				Geoid    string `json:"geoid"`
+				Name     string `json:"name"`
+				State    string `json:"state"`
+				LSAD     string `json:"lsad"`
+				NameLSAD string `json:"namelsad"`
 			} `json:"properties"`
 			Geometry json.RawMessage `json:"geometry"`
 		} `json:"features"`
@@ -117,7 +142,18 @@ func Read(fsys fs.FS, name string) (File, error) {
 			return File{}, fmt.Errorf("towns: %s: feature %d (%s): the geometry type %q is not Polygon or MultiPolygon", name, i, p.Geoid, g.Type)
 		}
 		seen[p.Geoid] = true
-		out.Towns = append(out.Towns, Town{Geoid: p.Geoid, Name: p.Name, State: p.State, Geometry: f.Geometry})
+		out.Towns = append(out.Towns, Town{
+			Geoid:      p.Geoid,
+			Name:       p.Name,
+			State:      p.State,
+			LSAD:       p.LSAD,
+			NameLSAD:   p.NameLSAD,
+			CensusKind: deriveCensusKind(p.Name, p.NameLSAD, p.LSAD),
+			Geometry:   f.Geometry,
+		})
+	}
+	if err := assignSuggestedSlugs(out.Towns); err != nil {
+		return File{}, fmt.Errorf("towns: %s: %w", name, err)
 	}
 	return out, nil
 }
@@ -158,6 +194,123 @@ func ReadPair(fsys fs.FS, name, displayName string) (File, error) {
 	return geomFile, nil
 }
 
+// slugifyPart normalizes one slug segment: lowercases, strips apostrophes, and turns non-alphanumeric runs into hyphens.
+func slugifyPart(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = strings.ReplaceAll(s, "'", "")
+	s = strings.ReplaceAll(s, "\u2019", "")
+	s = nonSlugRe.ReplaceAllString(s, "-")
+	return strings.Trim(s, "-")
+}
+
+// joinSlug joins non-empty parts with hyphens and keeps the result within maxSlugLen while preserving the last part.
+func joinSlug(parts ...string) string {
+	kept := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p != "" {
+			kept = append(kept, p)
+		}
+	}
+	if len(kept) == 0 {
+		return ""
+	}
+	joined := strings.Join(kept, "-")
+	if len(joined) <= maxSlugLen {
+		return joined
+	}
+	last := kept[len(kept)-1]
+	if len(kept) == 1 || len(last)+1 >= maxSlugLen {
+		return strings.TrimRight(last[:min(len(last), maxSlugLen)], "-")
+	}
+	prefix := strings.Join(kept[:len(kept)-1], "-")
+	budget := maxSlugLen - 1 - len(last)
+	prefix = strings.TrimRight(prefix[:min(len(prefix), budget)], "-")
+	if prefix == "" {
+		return last
+	}
+	return prefix + "-" + last
+}
+
+// deriveCensusKind extracts the Census subdivision kind from namelsad, falling back to lsadKinds when name differs.
+func deriveCensusKind(name, namelsad, lsad string) string {
+	prefix := name + " "
+	if strings.HasPrefix(namelsad, prefix) {
+		if kind := strings.TrimSpace(namelsad[len(prefix):]); kind != "" {
+			return kind
+		}
+	}
+	return lsadKinds[lsad]
+}
+
+// assignSuggestedSlugs assigns a unique, town-shaped SuggestedSlug to every town in list.
+// Tier 1 uses name-st; Tier 2 uses name-kind-st on state collisions; Tier 3 appends the 10-digit geoid.
+func assignSuggestedSlugs(list []Town) error {
+	nameParts := make([]string, len(list))
+	stateParts := make([]string, len(list))
+	t1 := make([]string, len(list))
+	t1Count := make(map[string]int, len(list))
+
+	for i, tw := range list {
+		nameParts[i] = slugifyPart(tw.Name)
+		if nameParts[i] == "" {
+			nameParts[i] = tw.Geoid
+		}
+		stateParts[i] = slugifyPart(tw.State)
+		t1[i] = joinSlug(nameParts[i], stateParts[i])
+		t1Count[t1[i]]++
+	}
+
+	used := make(map[string]bool, len(list))
+	for i := range list {
+		if t1Count[t1[i]] == 1 && tenancy.TownShaped(t1[i]) {
+			list[i].SuggestedSlug = t1[i]
+			used[t1[i]] = true
+		}
+	}
+
+	t2 := make([]string, len(list))
+	t2Count := make(map[string]int)
+	for i, tw := range list {
+		if list[i].SuggestedSlug != "" {
+			continue
+		}
+		if kindPart := slugifyPart(tw.CensusKind); kindPart != "" {
+			t2[i] = joinSlug(nameParts[i], kindPart, stateParts[i])
+			t2Count[t2[i]]++
+		}
+	}
+
+	for i := range list {
+		if list[i].SuggestedSlug != "" {
+			continue
+		}
+		if t2[i] != "" && t2Count[t2[i]] == 1 && !used[t2[i]] && tenancy.TownShaped(t2[i]) {
+			list[i].SuggestedSlug = t2[i]
+			used[t2[i]] = true
+		}
+	}
+
+	for i, tw := range list {
+		if list[i].SuggestedSlug != "" {
+			continue
+		}
+		base := t1[i]
+		if t2[i] != "" {
+			base = t2[i]
+		}
+		s := joinSlug(base, tw.Geoid)
+		if !tenancy.TownShaped(s) {
+			return fmt.Errorf("suggested slug %q for %s (%s) is not town-shaped", s, tw.Name, tw.Geoid)
+		}
+		if used[s] {
+			return fmt.Errorf("duplicate suggested slug %q for %s (%s)", s, tw.Name, tw.Geoid)
+		}
+		list[i].SuggestedSlug = s
+		used[s] = true
+	}
+	return nil
+}
+
 // Beginner starts a transaction: *pgx.Conn and *pgxpool.Pool both do.
 type Beginner interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
@@ -187,11 +340,13 @@ func syncFile(ctx context.Context, db Beginner, f File, label string) (Result, e
 		for start := 0; start < len(f.Towns); start += batchSize {
 			batch := f.Towns[start:min(start+batchSize, len(f.Towns))]
 			p := gen.UpsertTownsParams{
-				Geoids:       make([]string, 0, len(batch)),
-				Names:        make([]string, 0, len(batch)),
-				States:       make([]string, 0, len(batch)),
-				Geoms:        make([]string, 0, len(batch)),
-				DisplayGeoms: make([]string, 0, len(batch)),
+				Geoids:         make([]string, 0, len(batch)),
+				Names:          make([]string, 0, len(batch)),
+				States:         make([]string, 0, len(batch)),
+				CensusKinds:    make([]string, 0, len(batch)),
+				SuggestedSlugs: make([]string, 0, len(batch)),
+				Geoms:          make([]string, 0, len(batch)),
+				DisplayGeoms:   make([]string, 0, len(batch)),
 			}
 			for _, t := range batch {
 				display := t.DisplayGeometry
@@ -201,6 +356,8 @@ func syncFile(ctx context.Context, db Beginner, f File, label string) (Result, e
 				p.Geoids = append(p.Geoids, t.Geoid)
 				p.Names = append(p.Names, t.Name)
 				p.States = append(p.States, t.State)
+				p.CensusKinds = append(p.CensusKinds, t.CensusKind)
+				p.SuggestedSlugs = append(p.SuggestedSlugs, t.SuggestedSlug)
 				p.Geoms = append(p.Geoms, string(t.Geometry))
 				p.DisplayGeoms = append(p.DisplayGeoms, string(display))
 			}

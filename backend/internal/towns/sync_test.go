@@ -47,15 +47,18 @@ func TestSyncImportsANewFile(t *testing.T) {
 	if !res.Changed || res.Towns != 3 || len(res.SHA256) != 64 {
 		t.Fatalf("result %+v", res)
 	}
-	var names string
+	var names, slugs, kinds string
 	var differs bool
-	if err := pool.QueryRow(ctx, `SELECT string_agg(name, ',' ORDER BY name),
+	if err := pool.QueryRow(ctx, `SELECT
+		string_agg(name, ',' ORDER BY name),
+		string_agg(suggested_slug, ',' ORDER BY name),
+		string_agg(census_kind, ',' ORDER BY name),
 		bool_and(NOT ST_Equals(display_geom, geom)) FROM towns`).
-		Scan(&names, &differs); err != nil {
+		Scan(&names, &slugs, &kinds, &differs); err != nil {
 		t.Fatal(err)
 	}
-	if names != "Provincetown,Truro,Wellfleet" || !differs {
-		t.Fatalf("towns %q; display_geom differs from 10 m geom: %v", names, differs)
+	if names != "Provincetown,Truro,Wellfleet" || slugs != "provincetown-ma,truro-ma,wellfleet-ma" || kinds != "town,town,town" || !differs {
+		t.Fatalf("towns %q slugs %q kinds %q; display_geom differs from 10 m geom: %v", names, slugs, kinds, differs)
 	}
 	displayFile, err := towns.Read(os.DirFS("testdata"), displayFixture)
 	if err != nil {
@@ -227,15 +230,17 @@ func TestSyncKeepsWebsitesAndLinks(t *testing.T) {
 	if err != nil || !res.Changed || res.SHA256 == first.SHA256 {
 		t.Fatalf("SyncPair of a new file: %+v %v", res, err)
 	}
-	var truro, website, link string
+	var truro, truroSlug, truroKind, website, link string
 	if err := pool.QueryRow(ctx, `SELECT
 		(SELECT name FROM towns WHERE geoid = '2500170605'),
+		(SELECT suggested_slug FROM towns WHERE geoid = '2500170605'),
+		(SELECT census_kind FROM towns WHERE geoid = '2500170605'),
 		(SELECT website FROM towns WHERE geoid = '2500155500'),
-		(SELECT town_geoid FROM tenants WHERE slug = 'provincetown')`).Scan(&truro, &website, &link); err != nil {
+		(SELECT town_geoid FROM tenants WHERE slug = 'provincetown')`).Scan(&truro, &truroSlug, &truroKind, &website, &link); err != nil {
 		t.Fatal(err)
 	}
-	if truro != "Truro Town" || website != "https://www.provincetown-ma.gov" || link != "2500155500" {
-		t.Fatalf("truro %q, website %q, link %q", truro, website, link)
+	if truro != "Truro Town" || truroSlug != "truro-town-ma" || truroKind != "town" || website != "https://www.provincetown-ma.gov" || link != "2500155500" {
+		t.Fatalf("truro %q slug %q kind %q, website %q, link %q", truro, truroSlug, truroKind, website, link)
 	}
 }
 
@@ -247,16 +252,21 @@ func TestSyncURLImportsTheEmbeddedFile(t *testing.T) {
 	if err != nil || !res.Changed || res.Towns < 1500 {
 		t.Fatalf("SyncURL: %+v %v", res, err)
 	}
-	var n int
+	var n, distinctSlugs int
 	var ptown, gloucester bool
-	if err := pool.QueryRow(ctx, `SELECT count(*),
+	var rutlandSlug, penobscotSlug string
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(DISTINCT suggested_slug),
 		bool_or(geoid = '2500155500' AND ST_Contains(geom, `+ptownHarbor+`)),
-		bool_or(geoid = '2500926150' AND ST_Contains(geom, ST_SetSRID(ST_MakePoint(-70.67, 42.59), 4326)))
-		FROM towns`).Scan(&n, &ptown, &gloucester); err != nil {
+		bool_or(geoid = '2500926150' AND ST_Contains(geom, ST_SetSRID(ST_MakePoint(-70.67, 42.59), 4326))),
+		COALESCE(max(suggested_slug) FILTER (WHERE geoid = '5002161225'), ''),
+		COALESCE(max(suggested_slug) FILTER (WHERE geoid = '2300357936'), '')
+		FROM towns`).Scan(&n, &distinctSlugs, &ptown, &gloucester, &rutlandSlug, &penobscotSlug); err != nil {
 		t.Fatal(err)
 	}
-	if n != res.Towns || !ptown || !gloucester {
-		t.Fatalf("%d towns (want %d); Provincetown harbor %v; Gloucester harbor %v", n, res.Towns, ptown, gloucester)
+	if n != res.Towns || distinctSlugs != n || !ptown || !gloucester ||
+		rutlandSlug != "rutland-city-vt" || penobscotSlug != "penobscot-indian-island-reservation-me-2300357936" {
+		t.Fatalf("%d towns (%d slugs, want %d); ptown %v; gloucester %v; rutland %q; penobscot %q",
+			n, distinctSlugs, res.Towns, ptown, gloucester, rutlandSlug, penobscotSlug)
 	}
 
 	var displayOverlaps, geomOverlaps int

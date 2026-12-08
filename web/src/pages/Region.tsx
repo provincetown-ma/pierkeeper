@@ -47,6 +47,7 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
     geoid,
     name,
     state: str("state"),
+    suggestedSlug: str("suggestedSlug"),
     slug: str("slug"),
     municipality: str("municipality"),
     color: str("color"),

@@ -80,7 +80,7 @@ func TestTownsGeoJSON(t *testing.T) {
 			}
 		}
 		p := b.props(t, "2500155500")
-		if p["name"] != "Provincetown" || p["state"] != "MA" || p["geoid"] != "2500155500" {
+		if p["name"] != "Provincetown" || p["state"] != "MA" || p["geoid"] != "2500155500" || p["suggestedSlug"] != "provincetown-ma" {
 			t.Fatalf("Provincetown: %v", p)
 		}
 		if _, linked := p["slug"]; linked {
@@ -127,6 +127,7 @@ type townRef struct {
 	Geoid            string  `json:"geoid"`
 	Name             string  `json:"name"`
 	State            string  `json:"state"`
+	SuggestedSlug    string  `json:"suggestedSlug"`
 	Website          *string `json:"website"`
 	Hidden           *bool   `json:"hidden"`
 	MunicipalitySlug *string `json:"municipalitySlug"`
@@ -159,7 +160,7 @@ func TestConsoleLinksATown(t *testing.T) {
 	// Search by "name, state". A short query is refused on the field q.
 	var found []townRef
 	decodeStatus(t, sa.get("/api/v1/admin/towns?q=Provincetown%2C+MA"), 200, &found)
-	if len(found) != 1 || found[0].Geoid != "2500155500" || found[0].MunicipalitySlug != nil {
+	if len(found) != 1 || found[0].Geoid != "2500155500" || found[0].SuggestedSlug != "provincetown-ma" || found[0].MunicipalitySlug != nil {
 		t.Fatalf("search: %+v", found)
 	}
 	var refusal refusalBody
@@ -173,7 +174,7 @@ func TestConsoleLinksATown(t *testing.T) {
 		Town *townRef `json:"town"`
 	}
 	decodeStatus(t, sa.put(ptown, obj("townGeoid", "2500155500", "website", "https://www.provincetown-ma.gov")), 200, &d)
-	if d.Town == nil || d.Town.Name != "Provincetown" || d.Town.Website == nil || *d.Town.Website != "https://www.provincetown-ma.gov" {
+	if d.Town == nil || d.Town.Name != "Provincetown" || d.Town.SuggestedSlug != "provincetown-ma" || d.Town.Website == nil || *d.Town.Website != "https://www.provincetown-ma.gov" {
 		t.Fatalf("detail town: %+v", d.Town)
 	}
 	// lastAudit returns the action and previousTownGeoid of the newest audit row of Provincetown.
@@ -304,8 +305,8 @@ func TestSuperUserTownCuration(t *testing.T) {
 	// 2. Hide Truro (2500170605) -> 200, audit town.hide, absent from GET /towns, present in admin geojson.
 	var ref townRef
 	decodeStatus(t, sa.put("/api/v1/admin/towns/2500170605/hidden", obj("hidden", true)), 200, &ref)
-	if ref.Hidden == nil || !*ref.Hidden {
-		t.Fatalf("expected hidden=true, got %+v", ref)
+	if ref.Hidden == nil || !*ref.Hidden || ref.SuggestedSlug != "truro-ma" {
+		t.Fatalf("expected hidden=true and suggestedSlug=truro-ma, got %+v", ref)
 	}
 	var action string
 	if err := pool.QueryRow(ctx, `SELECT action FROM platform_audit_log ORDER BY created_at DESC LIMIT 1`).Scan(&action); err != nil || action != "town.hide" {
@@ -339,8 +340,8 @@ func TestSuperUserTownCuration(t *testing.T) {
 	if len(adminGeo.Features) != 3 {
 		t.Fatalf("admin geojson features = %d, want 3", len(adminGeo.Features))
 	}
-	if p := adminGeo.props(t, "2500170605"); p["hidden"] != true {
-		t.Fatalf("admin geojson Truro props: %v, want hidden=true", p)
+	if p := adminGeo.props(t, "2500170605"); p["hidden"] != true || p["suggestedSlug"] != "truro-ma" {
+		t.Fatalf("admin geojson Truro props: %v, want hidden=true and suggestedSlug=truro-ma", p)
 	}
 
 	// 3. Unhide Truro -> 200, audit town.unhide, returns to GET /towns.
@@ -394,7 +395,7 @@ func TestSuperUserTownCuration(t *testing.T) {
 		"townGeoid", "2500170605",
 		"location", obj("centerLat", 42.0, "centerLng", -70.05, "zoom", 12),
 	)), 200, &created)
-	if created.Slug != "truro" || created.Town == nil || created.Town.Geoid != "2500170605" || created.Town.Hidden == nil || *created.Town.Hidden {
+	if created.Slug != "truro" || created.Town == nil || created.Town.Geoid != "2500170605" || created.Town.SuggestedSlug != "truro-ma" || created.Town.Hidden == nil || *created.Town.Hidden {
 		t.Fatalf("created tenant with town: %+v", created)
 	}
 	var auditTownGeoid string

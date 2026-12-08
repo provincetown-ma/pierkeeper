@@ -12,15 +12,17 @@ ON CONFLICT (id) DO UPDATE SET
   sha256 = EXCLUDED.sha256, town_count = EXCLUDED.town_count, imported_at = now();
 
 -- name: UpsertTowns :exec
--- Imports one batch of towns. All five arrays contain one item per town in matching order.
--- sqlc cannot zip unnest() calls directly, so the subquery unnests all five arrays together.
+-- Imports one batch of towns. All seven arrays contain one item per town in matching order.
+-- sqlc cannot zip unnest() calls directly, so the subquery unnests all seven arrays together.
 -- The upsert stores the supplied display geometry and preserves each town website.
-INSERT INTO towns (geoid, name, state, geom, display_geom)
-SELECT u.geoid, u.name, u.state, g.geom, g.display_geom
+INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, geom, display_geom)
+SELECT u.geoid, u.name, u.state, u.census_kind, u.suggested_slug, g.geom, g.display_geom
 FROM (
   SELECT unnest(sqlc.arg(geoids)::text[]) AS geoid,
          unnest(sqlc.arg(names)::text[]) AS name,
          unnest(sqlc.arg(states)::text[]) AS state,
+         unnest(sqlc.arg(census_kinds)::text[]) AS census_kind,
+         unnest(sqlc.arg(suggested_slugs)::text[]) AS suggested_slug,
          unnest(sqlc.arg(geoms)::text[]) AS geom_json,
          unnest(sqlc.arg(display_geoms)::text[]) AS display_geom_json
 ) AS u
@@ -29,7 +31,8 @@ CROSS JOIN LATERAL (
          ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.display_geom_json), 4326)), 3)) AS display_geom
 ) AS g
 ON CONFLICT (geoid) DO UPDATE SET
-  name = EXCLUDED.name, state = EXCLUDED.state, geom = EXCLUDED.geom,
+  name = EXCLUDED.name, state = EXCLUDED.state, census_kind = EXCLUDED.census_kind,
+  suggested_slug = EXCLUDED.suggested_slug, geom = EXCLUDED.geom,
   display_geom = EXCLUDED.display_geom, updated_at = now();
 
 -- name: TownsFeatureCollection :one
@@ -43,8 +46,8 @@ SELECT json_build_object(
     'id', t.geoid,
     'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
     'properties', json_strip_nulls(json_build_object(
-      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'website', t.website,
-      'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
+      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'suggestedSlug', t.suggested_slug,
+      'website', t.website, 'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
 FROM towns t
@@ -60,8 +63,8 @@ SELECT json_build_object(
     'id', t.geoid,
     'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
     'properties', json_strip_nulls(json_build_object(
-      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'website', t.website,
-      'hidden', CASE WHEN t.hidden THEN true END,
+      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'suggestedSlug', t.suggested_slug,
+      'website', t.website, 'hidden', CASE WHEN t.hidden THEN true END,
       'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
@@ -70,7 +73,7 @@ LEFT JOIN tenants m ON m.town_geoid = t.geoid;
 
 -- name: SearchTowns :many
 -- The console's town search. pattern is the query with LIKE's \ % _ escaped.
-SELECT t.geoid, t.name, t.state, t.website, t.hidden, m.slug AS municipality_slug
+SELECT t.geoid, t.name, t.state, t.suggested_slug, t.website, t.hidden, m.slug AS municipality_slug
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE (t.name || ' ' || t.state) ILIKE '%' || sqlc.arg(pattern)::text || '%'
@@ -78,7 +81,7 @@ ORDER BY t.name, t.state
 LIMIT 20;
 
 -- name: GetTown :one
-SELECT t.geoid, t.name, t.state, t.website, t.hidden, m.slug AS municipality_slug
+SELECT t.geoid, t.name, t.state, t.suggested_slug, t.website, t.hidden, m.slug AS municipality_slug
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE t.geoid = $1;

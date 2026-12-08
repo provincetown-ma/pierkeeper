@@ -359,7 +359,7 @@ export interface paths {
         };
         /**
          * Every visible New England town as GeoJSON, for the map of the region (public; the root and any town)
-         * @description A FeatureCollection of the simplified boundary (display_geom) of every visible town, from the Census county subdivisions (internal/towns). Hidden unlinked towns are excluded. Each feature's id is the geoid. Its properties are geoid, name and state, and website when the town has one. A town that a municipality links also has slug, municipality (the municipality's name) and color (its brand color). The server keeps the body in memory for one minute and sends Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the generated Go server), so it can send the cached bytes gzip-compressed.
+         * @description A FeatureCollection of the simplified boundary (display_geom) of every visible town, from the Census county subdivisions (internal/towns). Hidden unlinked towns are excluded. Each feature's id is the geoid. Its properties are geoid, name, state and suggestedSlug, and website when the town has one. A town that a municipality links also has slug, municipality (the municipality's name) and color (its brand color). The server keeps the body in memory for one minute and sends Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the generated Go server), so it can send the cached bytes gzip-compressed.
          */
         get: operations["listTowns"];
         put?: never;
@@ -8338,7 +8338,7 @@ export interface components {
             primaryColor?: string;
             logoUrl?: string;
         };
-        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, hidden?, slug?, municipality?, color? */
+        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, website?, hidden?, slug?, municipality?, color? */
         TownCollection: {
             [key: string]: unknown;
         };
@@ -8348,6 +8348,8 @@ export interface components {
             name: string;
             /** @description CT, RI, MA, NH, VT or ME */
             state: string;
+            /** @description unique suggested slug for activating the town (for example provincetown-ma) */
+            suggestedSlug: string;
             /** @description the town's own site */
             website?: string | null;
             /** @description whether the town is hidden from the public map */

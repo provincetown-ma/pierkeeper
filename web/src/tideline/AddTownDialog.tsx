@@ -30,7 +30,7 @@ export function AddTownDialog({ feature, town, onClose, onCreated }: AddTownDial
   const flash = useFlash();
   const fe = useFormErrors();
   const [name, setName] = useState(town.name);
-  const [slug, setSlug] = useState(() => suggestTownSlug(town.name, town.state));
+  const [slug, setSlug] = useState(() => suggestTownSlug(town.name, town.state, town.suggestedSlug));
   const [primaryColor, setPrimaryColor] = useState("#0369a1");
   const [busy, setBusy] = useState(false);
 
@@ -82,11 +82,14 @@ export function AddTownDialog({ feature, town, onClose, onCreated }: AddTownDial
             const field = serverField(body);
             const message = serverMessage(body);
             if (status === 409 && field === "slug") {
+              const suggested = town.suggestedSlug?.trim();
               const stateHint = town.state ? `-${town.state.toLowerCase()}` : "";
-              const suffixTip =
-                stateHint && !trimmedSlug.endsWith(stateHint)
-                  ? ` Try ${trimmedSlug}${stateHint}.`
-                  : "";
+              let suffixTip = "";
+              if (suggested && suggested !== trimmedSlug) {
+                suffixTip = ` Try ${suggested}.`;
+              } else if (stateHint && !trimmedSlug.endsWith(stateHint)) {
+                suffixTip = ` Try ${trimmedSlug}${stateHint}.`;
+              }
               fe.setFieldError("slug", `${message ?? "That slug is already in use."}${suffixTip}`);
               return true;
             }

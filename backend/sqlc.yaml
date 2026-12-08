@@ -128,6 +128,7 @@ sql:
       - "migrations/0126_tracker_email_kinds.up.sql"
       - "migrations/0127_waterfront_structures.up.sql"
       - "migrations/0129_superuser_actor_identity.up.sql"
+      - "migrations/0130_towns_suggested_slug.up.sql"
     queries: "queries"
     gen:
       go:

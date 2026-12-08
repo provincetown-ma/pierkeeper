@@ -562,18 +562,24 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **The data.** Table `towns` (migration 0108): every New England town from the Census
   TIGER/Line 2024 county subdivisions, 1,603 rows. Platform data like `tenants`: no
   `tenant_id`, no row-level security. Columns: `geoid` (10 digits, primary key), `name`,
-  `state`, `geom` (the 10 m polygon, water included: the files are not clipped at the shore),
-  `display_geom` (the pre-built 25 m topology-safe polygon for the region map), `website`
-  (set in the console), `hidden` (boolean, default `false`, migration 0125). Migrations 0109
-  and 0125 limit `harbor_app`: it reads the towns and updates only `website`, `hidden`, and
-  `updated_at`.
+  `state`, `census_kind` (the Census subdivision kind, migration 0130), `suggested_slug` (unique
+  slug up to 80 characters, migration 0130), `geom` (the 10 m polygon, water included: the files
+  are not clipped at the shore), `display_geom` (the pre-built 25 m topology-safe polygon for the
+  region map), `website` (set in the console), `hidden` (boolean, default `false`, migration 0125).
+  Migrations 0109, 0125, and 0130 limit `harbor_app`: it reads all columns and updates only
+  `website`, `hidden`, and `updated_at`.
+- **Suggested slugs (issue #309).** `internal/towns` computes a unique `suggested_slug` for each
+  town during import. Unique towns in a state use `name-st` (for example `provincetown-ma`). Towns
+  that share a name in one state use `name-kind-st` (for example `rutland-city-vt`). Towns that
+  collide on name, state, and kind append the 10-digit `geoid` (such as the two
+  `Penobscot Indian Island, ME` reservations). All slugs pass `tenancy.TownShaped`.
 - **The files.** `scripts/towns/build.sh` downloads the six states, drops rows with
-  `COUSUBFP = 00000`, cleans overlaps with `mapshaper` (`pnpm dlx mapshaper@0.7.96`, not a
-  project dependency), and writes two files: `backend/internal/towns/new-england.geojson.gz`
-  (10 m, 1,687,400 bytes, limit 5 MB) and `backend/internal/towns/new-england-display.geojson.gz`
-  (25 m, 933,750 bytes, limit 2 MB). Run it by hand for a new Census year, check the counts
-  it prints, build both three-town test fixtures again (the recipe is in the header of the
-  script), and commit all four files.
+  `COUSUBFP = 00000`, keeps `geoid`, `name`, `state`, `lsad`, and `namelsad`, cleans overlaps with
+  `mapshaper` (`pnpm dlx mapshaper@0.7.96`, not a project dependency), and writes two files:
+  `backend/internal/towns/new-england.geojson.gz` (10 m, limit 5 MB) and
+  `backend/internal/towns/new-england-display.geojson.gz` (25 m, limit 2 MB). Run it by hand for
+  a new Census year, check the counts it prints, build both three-town test fixtures again (the
+  recipe is in the header of the script), and commit all four files.
 - **The import.** `internal/towns` embeds both files. `/migrate` calls `towns.SyncURL` after the
   migrations and before the preview seed. It compares the combined SHA-256 of both files with
   `towns_import` and, when they differ, upserts every town in one transaction. It never changes
@@ -585,7 +591,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `provincetown` (2500155500) and `gloucester` (2500926150) when the towns are there.
 - **`GET /api/v1/towns`** (public; the root and any town): a GeoJSON FeatureCollection of
   `display_geom`. Hidden unlinked towns stay out of this response (`WHERE NOT t.hidden OR m.id IS NOT NULL`).
-  Properties: `geoid`, `name`, `state`, `website` when set, and for a linked
+  Properties: `geoid`, `name`, `state`, `suggestedSlug`, `website` when set, and for a linked
   town `slug`, `municipality` and `color`. Hand-mounted (`api/towns_handlers.go`). Each process
   keeps the body (about 3.5 MB raw, 848 KB gzip) and a gzip copy for up to one minute. Each replica has its own
   copy. The server sends gzip when the client accepts it (`gzip;q=0` is a refusal), adds
@@ -597,9 +603,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   When active, the map loads `GET /api/v1/admin/towns/geojson` (`RequireSuperAdmin`,
   `Cache-Control: private, no-store`), which includes hidden towns with `hidden: true`.
   In `TownSheet` for an unlinked town, super users see **Add this to Pierkeeper** (opens
-  `AddTownDialog` to call `POST /api/v1/admin/tenants` with `townGeoid` and initial `location`)
-  and **Hide from Pierkeeper** or **Show in Pierkeeper** (`PUT /api/v1/admin/towns/{geoid}/hidden`).
-  Linking a hidden town unhides it automatically.
+  `AddTownDialog` with `suggestedSlug` prefilled to call `POST /api/v1/admin/tenants` with
+  `townGeoid` and initial `location`) and **Hide from Pierkeeper** or **Show in Pierkeeper**
+  (`PUT /api/v1/admin/towns/{geoid}/hidden`). Linking a hidden town unhides it automatically.
 - **The map of the towns at the root** (issue #263). A signed-in person at `/` sees
   `web/src/pages/Region.tsx`: the one map (`useFrameMap`, `layers: "none"`), a start view on New
   England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once by the frame (`useFrameTowns`).

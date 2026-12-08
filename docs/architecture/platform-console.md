@@ -26,10 +26,14 @@ creation (`internal/platform`).
   `tenancy.Reserved` with a 400 on the `slug` field ("This slug is reserved or invalid.");
   duplicate slug → 409 (unique-violation), unknown id/slug → 404.
   `GET /admin/towns?q=` searches the New England towns by name and state (at least 2
-  characters, at most 20 rows, each with `hidden` and the slug of the municipality that uses it).
-  `GET /admin/towns/geojson` returns every New England town as GeoJSON including hidden towns.
+  characters, at most 20 rows, each with `suggestedSlug`, `hidden`, and the slug of the
+  municipality that uses it).
+  `GET /admin/towns/geojson` returns every New England town as GeoJSON including `suggestedSlug`
+  and hidden towns.
   `PUT /admin/towns/{geoid}/hidden` (`{ hidden }`) hides or shows an unlinked town on the public
-  map (linked town → 409 on `hidden`). Audited: `town.hide`, `town.unhide`.
+  map (linked town → 409 on `hidden`). Audited: `town.hide`, `town.unhide`. `TownRef` also
+  carries `suggestedSlug` (computed by `internal/towns` in `name-st` form, with Census kind or
+  GEOID suffixes on collisions).
   `PUT /admin/tenants/{id}/town` (`{ townGeoid, website }`) links the municipality to one town
   (null removes the link; another municipality's town → 409 on `townGeoid`; an unknown town →
   400 on `townGeoid`) and sets the town's website (absent or null keeps it, `""` clears it, else

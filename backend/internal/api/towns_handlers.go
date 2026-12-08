@@ -140,8 +140,16 @@ func (s *Server) handleAdminTowns(w http.ResponseWriter, r *http.Request) {
 	s.serveTownsGeoJSON(w, r, s.adminTownsCache, s.store.Queries().AdminTownsFeatureCollection, "private, no-store")
 }
 
-func townRef(geoid, name, state string, website *string, hidden bool, municipalitySlug *string) TownRef {
-	return TownRef{Geoid: geoid, Name: name, State: state, Website: website, Hidden: &hidden, MunicipalitySlug: municipalitySlug}
+func townRef(geoid, name, state, suggestedSlug string, website *string, hidden bool, municipalitySlug *string) TownRef {
+	return TownRef{
+		Geoid:            geoid,
+		Name:             name,
+		State:            state,
+		SuggestedSlug:    suggestedSlug,
+		Website:          website,
+		Hidden:           &hidden,
+		MunicipalitySlug: municipalitySlug,
+	}
 }
 
 // SearchTowns finds towns for the console's town field (super admin).
@@ -158,7 +166,7 @@ func (s *Server) SearchTowns(ctx context.Context, req SearchTownsRequestObject) 
 	}
 	out := make([]TownRef, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, townRef(r.Geoid, r.Name, r.State, r.Website, r.Hidden, r.MunicipalitySlug))
+		out = append(out, townRef(r.Geoid, r.Name, r.State, r.SuggestedSlug, r.Website, r.Hidden, r.MunicipalitySlug))
 	}
 	return SearchTowns200JSONResponse(out), nil
 }
@@ -187,7 +195,7 @@ func (s *Server) SetTownHidden(ctx context.Context, req SetTownHiddenRequestObje
 		return nil, err
 	}
 	s.clearTownsCaches()
-	return SetTownHidden200JSONResponse(townRef(row.Geoid, row.Name, row.State, row.Website, row.Hidden, row.MunicipalitySlug)), nil
+	return SetTownHidden200JSONResponse(townRef(row.Geoid, row.Name, row.State, row.SuggestedSlug, row.Website, row.Hidden, row.MunicipalitySlug)), nil
 }
 
 // SetTenantTown links a municipality to its town on the map, or removes the link, and sets
