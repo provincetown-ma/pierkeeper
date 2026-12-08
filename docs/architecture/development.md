@@ -210,7 +210,7 @@ platform console) to that list. Each file runs in one project only.
   started before this deploy and whose Stripe response was lost cannot be resumed (its
   idempotency key now carries a different request); its session expires within 24 hours,
   and the expiry webhook fails the attempt through `metadata.paymentId`.
-- **pnpm 11.29.0**, declared as `packageManager` in the root `package.json` (Dependabot reads
+- **pnpm 12.26.0** (since December 8, 2026), declared as `packageManager` in the root `package.json` (Dependabot reads
   it; without it Dependabot guessed pnpm 10).
 
 The **cross-tenant isolation test** (`internal/db/isolation_test.go`) is the gate:

@@ -163,7 +163,7 @@ jobs:
         with:
           node-version: 26
       - name: Install pnpm (the Dockerfile's pin)
-        run: npm install -g pnpm@11
+        run: npm install -g pnpm@12
       - run: pnpm install --frozen-lockfile
       - name: Type check (TypeScript 7; the app, then the Vite and Vitest configs)
         run: |
@@ -199,8 +199,8 @@ jobs:
           node-version: 26
       - name: Install the pinned generators
         run: |
-          npm install -g pnpm@11
-          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.1
+          npm install -g pnpm@12
+          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.8.2
           go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
       - run: pnpm install --frozen-lockfile
       - name: Regenerate and require no diff
@@ -319,5 +319,5 @@ jobs:
         if: needs.changes.outputs.web == 'true'
         # Development tools run in CI and on contributors' machines, so they are audited too.
         run: |
-          npm install -g pnpm@11
+          npm install -g pnpm@12
           pnpm audit --audit-level high

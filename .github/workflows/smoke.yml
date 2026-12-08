@@ -68,7 +68,7 @@ jobs:
       - name: Install
         if: steps.site.outputs.tenant != ''
         run: |
-          npm install -g pnpm@11
+          npm install -g pnpm@12
           pnpm install --frozen-lockfile --filter @harbor/e2e
           pnpm --filter @harbor/e2e exec playwright install --with-deps chromium
       - name: Wait for the new version to answer

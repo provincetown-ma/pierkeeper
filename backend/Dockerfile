@@ -5,7 +5,7 @@
 FROM node:26-alpine AS web
 # Install pnpm via npm (NOT corepack — corepack's signature verification is broken on
 # some Node builds: "Cannot find matching keyid"). Pin to match the lockfile writer.
-RUN npm install -g pnpm@11
+RUN npm install -g pnpm@12
 WORKDIR /app
 COPY pnpm-workspace.yaml package.json pnpm-lock.yaml ./
 COPY packages/core/package.json packages/core/

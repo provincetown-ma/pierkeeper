@@ -22,7 +22,7 @@ does. See `docs/superpowers/` for the specs and plans.
 - **Database:** PostgreSQL 16 + PostGIS (SRID 4326)
 - **Contract:** OpenAPI (spec-first) → Go types (oapi-codegen) + TS client (openapi-typescript/openapi-fetch)
 - **Frontend:** React 19 + Vite 8 + TypeScript 7 + React Router 8 + Tailwind
-- **Monorepo:** pnpm 11 workspaces (`web`, `packages/core`, `e2e`, `tools/codegen`)
+- **Monorepo:** pnpm 12 workspaces (`web`, `packages/core`, `e2e`, `tools/codegen`)
 - **Deploy:** Railway
 
 ## Prerequisites
