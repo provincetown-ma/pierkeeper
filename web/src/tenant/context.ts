@@ -37,6 +37,11 @@ export function syncContextFromLocation(): void {
 
 let shells = 0;
 
+// hasShell reports whether a ContextShell is currently mounted.
+export function hasShell(): boolean {
+  return shells > 0;
+}
+
 // registerShell is called by ContextShell. It returns the function that ends the registration.
 // Without a shell (the page tests, a page that has not mounted yet), switchContext falls back
 // to a document load.
@@ -72,6 +77,59 @@ export function switchContext(href: string, opts: { replace?: boolean } = {}): v
 // contextHref is the address of `path` (an app path such as "/apply") in a context.
 export function contextHref(slug: string | null, path = "/"): string {
   return slug ? `/${slug}${path}` : path;
+}
+
+const aliasToCanonical = new Map<string, string>();
+
+// rewritePathSlug replaces the leading `fromSlug` segment in `href` with `toSlug`, keeping the
+// sub-path, query string, and hash.
+export function rewritePathSlug(href: string, fromSlug: string, toSlug: string): string {
+  if (!fromSlug || !toSlug || fromSlug === toSlug) return href;
+  const qIdx = href.search(/[?#]/);
+  const path = qIdx >= 0 ? href.slice(0, qIdx) : href;
+  const tail = qIdx >= 0 ? href.slice(qIdx) : "";
+  const prefix = `/${fromSlug}`;
+  if (path === prefix) return `/${toSlug}${tail}`;
+  if (path.startsWith(`${prefix}/`)) return `/${toSlug}${path.slice(prefix.length)}${tail}`;
+  return href;
+}
+
+// rememberCanonicalSlug records that `aliasSlug` resolves to `canonicalSlug` in this session.
+export function rememberCanonicalSlug(aliasSlug: string, canonicalSlug: string): void {
+  if (!aliasSlug || !canonicalSlug || aliasSlug === canonicalSlug) return;
+  aliasToCanonical.set(aliasSlug, canonicalSlug);
+}
+
+// canonicalHref rewrites `href` to the canonical slug when its town is a known alias.
+export function canonicalHref(href: string): string {
+  const path = href.split(/[?#]/)[0];
+  const slug = tenantSlugFromPath(path);
+  if (!slug) return href;
+  const canonical = aliasToCanonical.get(slug);
+  return canonical ? rewritePathSlug(href, slug, canonical) : href;
+}
+
+// resetCanonicalSlugs clears the session alias map (tests).
+export function resetCanonicalSlugs(): void {
+  aliasToCanonical.clear();
+}
+
+// syncCanonicalSlug records an alias and replaces the browser URL when the page is on `fromSlug`.
+export function syncCanonicalSlug(fromSlug: string, canonicalSlug: string): boolean {
+  if (!fromSlug || !canonicalSlug || fromSlug === canonicalSlug) return false;
+  rememberCanonicalSlug(fromSlug, canonicalSlug);
+  if (typeof window === "undefined") return false;
+  if (tenantSlugFromPath(window.location.pathname) !== fromSlug) return false;
+  const currentHref = window.location.pathname + window.location.search + window.location.hash;
+  const nextHref = rewritePathSlug(currentHref, fromSlug, canonicalSlug);
+  if (nextHref === currentHref) return false;
+  if (shells === 0) {
+    window.history.replaceState(null, "", nextHref);
+    syncContextFromLocation();
+  } else {
+    switchContext(nextHref, { replace: true });
+  }
+  return true;
 }
 
 // The context of the router that renders a component. ContextShell provides it. Without a

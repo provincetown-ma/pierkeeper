@@ -37,3 +37,28 @@ func TestMiddlewareKeeps502ForAnyOtherError(t *testing.T) {
 		t.Fatalf("status = %d", rec.Code)
 	}
 }
+
+func TestMiddlewarePermanentRedirectsOnSlugAlias(t *testing.T) {
+	ptown := &Tenant{Slug: "provincetown-ma", Name: "Provincetown"}
+	r := NewPathResolver(&fakeSlugs{bySlug: map[string]*Tenant{"provincetown": ptown}}, 0)
+	h := Middleware(r, "")(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("the handler must not run on a redirect")
+	}))
+	for _, tc := range []struct {
+		method, target, wantLoc string
+	}{
+		{"GET", "/provincetown", "/provincetown-ma"},
+		{"GET", "/provincetown/", "/provincetown-ma/"},
+		{"GET", "/provincetown/some/path?x=1", "/provincetown-ma/some/path?x=1"},
+		{"POST", "/provincetown/some/path?x=1", "/provincetown-ma/some/path?x=1"},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.target, nil))
+		if rec.Code != http.StatusPermanentRedirect {
+			t.Fatalf("%s %s: status = %d, want 308", tc.method, tc.target, rec.Code)
+		}
+		if loc := rec.Header().Get("Location"); loc != tc.wantLoc {
+			t.Fatalf("%s %s: Location = %q, want %q", tc.method, tc.target, loc, tc.wantLoc)
+		}
+	}
+}

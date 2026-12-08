@@ -61,10 +61,10 @@ func (s *Service) Get(ctx context.Context, id uuid.UUID) (gen.Tenant, error) {
 	return t, err
 }
 
-// GetBySlug resolves a municipality by its (immutable) slug — used for slug-based
+// GetBySlug resolves a municipality by its slug or prior slug alias — used for slug-based
 // console URLs. Reuses the existing slug→id lookup, then loads the full row.
 func (s *Service) GetBySlug(ctx context.Context, slug string) (gen.Tenant, error) {
-	row, err := s.store.Queries().GetTenantBySlug(ctx, slug)
+	row, err := s.store.Queries().GetTenantBySlugOrAlias(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return gen.Tenant{}, ErrNotFound
 	}
@@ -175,6 +175,13 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 			if town.MunicipalitySlug != nil {
 				return ErrTownTaken
 			}
+		}
+		aliasTaken, err := q.SlugAliasExists(ctx, sl)
+		if err != nil {
+			return err
+		}
+		if aliasTaken {
+			return ErrConflict
 		}
 		t, e := q.CreateTenant(ctx, gen.CreateTenantParams{
 			Slug: sl, Name: name, PrimaryColor: p.PrimaryColor, LogoUrl: p.LogoURL,

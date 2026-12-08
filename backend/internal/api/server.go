@@ -115,7 +115,7 @@ func NewLookup(store *db.Store) *Lookup { return &Lookup{store: store} }
 // TenantForSlug is the PathResolver's lookup: a municipality by its slug, the first segment of
 // its URLs. Unknown returns (nil, nil). A database error surfaces, so the middleware answers 502.
 func (l *Lookup) TenantForSlug(ctx context.Context, slug string) (*tenancy.Tenant, error) {
-	row, err := l.store.Queries().GetTenantBySlug(ctx, slug)
+	row, err := l.store.Queries().GetTenantBySlugOrAlias(ctx, slug)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

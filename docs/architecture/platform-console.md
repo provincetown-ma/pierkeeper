@@ -19,12 +19,11 @@ creation (`internal/platform`).
   **immutable**), `PUT /admin/tenants/{id}/location` (sets the harbor
   map start view — center+zoom — in that tenant's `harbor_settings` via `WithTenantTx`,
   preserving radius/visibility). First-admin invite **reuses** `POST /admin/users`
-  with `tenantSlug`. `GET /admin/tenants/by-slug/{slug}` fetches detail by the (immutable)
-  slug so the console can use slug URLs. The slug is the town's address: the town serves at
+  with `tenantSlug`. `GET /admin/tenants/by-slug/{slug}` fetches detail by the slug or a prior slug alias so the console can use slug URLs. The slug is the town's address: the town serves at
   `<platform host>/<slug>`. The server validates the slug `^[a-z0-9-]+$`, at most 80
   characters (`tenancy.TownShaped`), and refuses a longer slug or a slug in
   `tenancy.Reserved` with a 400 on the `slug` field ("This slug is reserved or invalid.");
-  duplicate slug → 409 (unique-violation), unknown id/slug → 404.
+  duplicate slug or prior alias in `tenant_slug_aliases` → 409 (`slug` field), unknown id/slug → 404.
   `GET /admin/towns?q=` searches the New England towns by name and state (at least 2
   characters, at most 20 rows, each with `suggestedSlug`, `hidden`, and the slug of the
   municipality that uses it).

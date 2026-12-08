@@ -1,6 +1,6 @@
 import type { NavigateFunction } from "react-router";
 import { tenantSlugFromPath } from "../tenant/base";
-import { currentSlug, switchContext } from "../tenant/context";
+import { canonicalHref, currentSlug, switchContext } from "../tenant/context";
 
 // safeNext accepts only a same-app relative path (starts with a single "/"), guarding
 // against open redirects and protocol-relative ("//evil.com") targets; anything else →
@@ -21,13 +21,14 @@ export function leavesRootRouter(next: string): boolean {
 // switchContext, so the app does not load again. A page of this context is a router move.
 // With `replace`, the page that sent the person (a used set-password link) leaves the history.
 export function goNext(nav: NavigateFunction, next: string, opts?: { replace?: boolean }): void {
-  const slug = tenantSlugFromPath(next.split(/[?#]/)[0]);
+  const target = canonicalHref(next);
+  const slug = tenantSlugFromPath(target.split(/[?#]/)[0]);
   if (slug !== currentSlug()) {
-    switchContext(next, opts);
+    switchContext(target, opts);
     return;
   }
   // The router of this town adds the base path again, so it gets the path inside the town.
-  nav(slug ? next.slice(slug.length + 1) || "/" : next, opts);
+  nav(slug ? target.slice(slug.length + 1) || "/" : target, opts);
 }
 
 // rootAuthHref is the root sign-in page that a town sends its visitor to. The query stays, so a

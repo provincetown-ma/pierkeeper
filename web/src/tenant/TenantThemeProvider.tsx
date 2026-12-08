@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import type { Tenant } from "@harbor/core";
 import { clientFor } from "../auth/csrf";
-import { useContextSlug } from "./context";
+import { hasShell, syncCanonicalSlug, useContextSlug } from "./context";
 import { NoSuchMunicipality } from "./NoSuchMunicipality";
 import { cachedTenant, rememberTenant } from "./townCache";
 
@@ -37,7 +37,10 @@ export function TenantThemeProvider({ children, slug: slugProp }: { children: Re
     // The client of this town (auth/csrf.ts): "/<slug>/api/v1".
     clientFor(slug).GET("/tenant").then(({ data, response }) => {
       if (data) {
-        rememberTenant(slug, data);
+        rememberTenant(data.slug, data);
+        if (data.slug && data.slug !== slug && syncCanonicalSlug(slug, data.slug) && hasShell()) {
+          return;
+        }
         setTenant(data);
         document.documentElement.style.setProperty("--brand", data.theme.primaryColor);
         setState("ready");

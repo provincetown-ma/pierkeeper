@@ -42,7 +42,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 	defer conn.Close(ctx)
 
 	var slugs string
-	if err := conn.QueryRow(ctx, `SELECT string_agg(slug, ',' ORDER BY slug) FROM tenants`).Scan(&slugs); err != nil || slugs != "gloucester,provincetown,truro,wellfleet" {
+	if err := conn.QueryRow(ctx, `SELECT string_agg(slug, ',' ORDER BY slug) FROM tenants`).Scan(&slugs); err != nil || slugs != "gloucester-ma,provincetown-ma,truro-ma,wellfleet-ma" {
 		t.Fatalf("tenants = %q, %v", slugs, err)
 	}
 	checkDemoHarbors(ctx, t, conn)
@@ -60,7 +60,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 
 	// harbor_app reads provincetown's demo data through RLS.
 	var provincetown uuid.UUID
-	if err := conn.QueryRow(ctx, `SELECT id FROM tenants WHERE slug = 'provincetown'`).Scan(&provincetown); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT id FROM tenants WHERE slug = 'provincetown-ma'`).Scan(&provincetown); err != nil {
 		t.Fatal(err)
 	}
 	pool, err := pgxpool.New(ctx, testutil.AppDSN(t, target))
@@ -163,7 +163,7 @@ func TestSeedLinksTheDemoTowns(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT string_agg(slug || '=' || COALESCE(town_geoid, ''), ',' ORDER BY slug) FROM tenants`).Scan(&links); err != nil {
 		t.Fatal(err)
 	}
-	const want = "gloucester=,provincetown=2500155500,truro=2500170605,wellfleet=2500174385"
+	const want = "gloucester-ma=,provincetown-ma=2500155500,truro-ma=2500170605,wellfleet-ma=2500174385"
 	if links != want {
 		t.Fatalf("links %q, want %q (gloucester unlinked)", links, want)
 	}
@@ -180,13 +180,13 @@ type demoHarbor struct {
 }
 
 var demoHarbors = []demoHarbor{
-	{"provincetown", "#0ea5e9", -70.182, 42.049, 14, "Main Harbor", "Navigation channel", "Seasonal transient zone",
+	{"provincetown-ma", "#0ea5e9", -70.182, 42.049, 14, "Main Harbor", "Navigation channel", "Seasonal transient zone",
 		"assigned=1,available=2"},
-	{"gloucester", "#16a34a", -70.667, 42.607, 14, "Main Harbor", "Ferry approach", "Inner harbor transient",
+	{"gloucester-ma", "#16a34a", -70.667, 42.607, 14, "Main Harbor", "Ferry approach", "Inner harbor transient",
 		"assigned=1,available=1"},
-	{"truro", "#d97706", -70.0732, 41.9916, 16, "Pamet Harbor", "Boat ramp approach", "Pamet basin moorings",
+	{"truro-ma", "#d97706", -70.0732, 41.9916, 16, "Pamet Harbor", "Boat ramp approach", "Pamet basin moorings",
 		"assigned=2,available=1,derelict=1,expired=1"},
-	{"wellfleet", "#7c3aed", -70.0370, 41.9274, 15, "Wellfleet Harbor", "Town pier channel", "Mayo Beach mooring field",
+	{"wellfleet-ma", "#7c3aed", -70.0370, 41.9274, 15, "Wellfleet Harbor", "Town pier channel", "Mayo Beach mooring field",
 		"assigned=4,available=3,expired_reserved=1,inactive=1"},
 }
 
@@ -282,7 +282,7 @@ func TestSeedDemoTownsMatchTheTownsFile(t *testing.T) {
 		FROM tenants t JOIN towns w ON w.geoid = t.town_geoid`).Scan(&links); err != nil {
 		t.Fatal(err)
 	}
-	const want = "gloucester=Gloucester MA,provincetown=Provincetown MA,truro=Truro MA,wellfleet=Wellfleet MA"
+	const want = "gloucester-ma=Gloucester MA,provincetown-ma=Provincetown MA,truro-ma=Truro MA,wellfleet-ma=Wellfleet MA"
 	if links != want {
 		t.Fatalf("links %q, want %q", links, want)
 	}
@@ -295,7 +295,7 @@ func TestSeedDemoTownsMatchTheTownsFile(t *testing.T) {
 			UNION ALL SELECT tenant_id, geom FROM moorings
 		)
 		SELECT count(*) FROM g
-		JOIN tenants t ON t.id = g.tenant_id AND t.slug IN ('truro', 'wellfleet')
+		JOIN tenants t ON t.id = g.tenant_id AND t.slug IN ('truro-ma', 'wellfleet-ma')
 		JOIN towns w ON w.geoid = t.town_geoid
 		WHERE NOT ST_Within(g.geom, w.geom)`).Scan(&outside); err != nil {
 		t.Fatal(err)
@@ -327,9 +327,9 @@ func TestSeedAddsAMissingDemoTown(t *testing.T) {
 	old := cfg
 	old.SeedSQL = `
 		INSERT INTO tenants (slug, name, primary_color) VALUES
-			('provincetown', 'Changed by a reviewer', '#000000'), ('rockport', 'Rockport', '#111111');
+			('provincetown-ma', 'Changed by a reviewer', '#000000'), ('rockport', 'Rockport', '#111111');
 		INSERT INTO moorings (tenant_id, geom, status, label)
-		SELECT id, ST_GeomFromText('POINT(-70.18 42.05)', 4326), 'inactive', 'OLD-1' FROM tenants WHERE slug = 'provincetown';`
+		SELECT id, ST_GeomFromText('POINT(-70.18 42.05)', 4326), 'inactive', 'OLD-1' FROM tenants WHERE slug = 'provincetown-ma';`
 	if r, err := previewdb.Seed(ctx, old); err != nil || !r.Seeded {
 		t.Fatalf("old Seed = %+v, %v", r, err)
 	}
@@ -346,7 +346,7 @@ func TestSeedAddsAMissingDemoTown(t *testing.T) {
 			       ' permit_types=' || (SELECT count(*) FROM permit_types x WHERE x.tenant_id = t.id) ||
 			       ' vessel_types=' || (SELECT count(*) FROM vessel_types x WHERE x.tenant_id = t.id) ||
 			       ' profile_fields=' || (SELECT count(*) FROM profile_fields x WHERE x.tenant_id = t.id) AS row
-			FROM tenants t WHERE t.slug IN ('provincetown', 'rockport')) s`
+			FROM tenants t WHERE t.slug IN ('provincetown-ma', 'rockport')) s`
 	var before, after string
 	if err := pool.QueryRow(ctx, snapshot).Scan(&before); err != nil {
 		t.Fatal(err)
@@ -359,8 +359,8 @@ func TestSeedAddsAMissingDemoTown(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Seed: %v", err)
 	}
-	if !r.Seeded || strings.Join(r.Added, ",") != "gloucester,truro,wellfleet" || !strings.Contains(r.Reason, "truro") {
-		t.Fatalf("Seed = %+v, want gloucester, truro and wellfleet added", r)
+	if !r.Seeded || strings.Join(r.Added, ",") != "gloucester-ma,truro-ma,wellfleet-ma" || !strings.Contains(r.Reason, "truro-ma") {
+		t.Fatalf("Seed = %+v, want gloucester-ma, truro-ma and wellfleet-ma added", r)
 	}
 	if err := pool.QueryRow(ctx, snapshot).Scan(&after); err != nil {
 		t.Fatal(err)
@@ -376,12 +376,12 @@ func TestSeedAddsAMissingDemoTown(t *testing.T) {
 		       (SELECT count(*) FROM moorings m WHERE m.tenant_id = t.id) || ' harbors=' ||
 		       (SELECT count(*) FROM harbors h WHERE h.tenant_id = t.id) || ' vessel_types=' ||
 		       (SELECT count(*) FROM vessel_types v WHERE v.tenant_id = t.id), ',' ORDER BY t.slug)
-		FROM tenants t WHERE t.slug IN ('gloucester', 'truro', 'wellfleet')`).Scan(&added); err != nil {
+		FROM tenants t WHERE t.slug IN ('gloucester-ma', 'truro-ma', 'wellfleet-ma')`).Scan(&added); err != nil {
 		t.Fatal(err)
 	}
-	const want = "gloucester= moorings=2 harbors=1 vessel_types=7," +
-		"truro=2500170605 moorings=5 harbors=1 vessel_types=7," +
-		"wellfleet=2500174385 moorings=9 harbors=1 vessel_types=7"
+	const want = "gloucester-ma= moorings=2 harbors=1 vessel_types=7," +
+		"truro-ma=2500170605 moorings=5 harbors=1 vessel_types=7," +
+		"wellfleet-ma=2500174385 moorings=9 harbors=1 vessel_types=7"
 	if added != want {
 		t.Fatalf("added municipalities:\n got  %s\n want %s", added, want)
 	}
@@ -395,7 +395,7 @@ func TestSeedAddsAMissingDemoTown(t *testing.T) {
 		t.Fatalf("third Seed = %+v, %v; want a no-op", r, err)
 	}
 	var truro int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM moorings m JOIN tenants t ON t.id = m.tenant_id WHERE t.slug = 'truro'`).Scan(&truro); err != nil || truro != 4 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM moorings m JOIN tenants t ON t.id = m.tenant_id WHERE t.slug = 'truro-ma'`).Scan(&truro); err != nil || truro != 4 {
 		t.Fatalf("truro moorings after the third Seed = %d, %v; want 4", truro, err)
 	}
 }
@@ -430,13 +430,13 @@ func TestSeedAddsTheDemoTownsToStaging(t *testing.T) {
 	// with its own color, harbor and mooring field, and no mooring.
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO tenants (slug, name, primary_color) VALUES
-			('provincetown', 'Provincetown Harbor', '#0ea5e9'), ('wellfleet', 'Wellfleet', '#0de744');
+			('provincetown-ma', 'Provincetown Harbor', '#0ea5e9'), ('wellfleet-ma', 'Wellfleet', '#0de744');
 		INSERT INTO moorings (tenant_id, geom, status, label)
-		SELECT id, ST_GeomFromText('POINT(-70.18 42.05)', 4326), 'inactive', 'OLD-1' FROM tenants WHERE slug = 'provincetown';
+		SELECT id, ST_GeomFromText('POINT(-70.18 42.05)', 4326), 'inactive', 'OLD-1' FROM tenants WHERE slug = 'provincetown-ma';
 		INSERT INTO harbors (tenant_id, name, geom)
-		SELECT id, 'Hand-made harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.040 41.924,-70.024 41.924,-70.024 41.930,-70.040 41.930,-70.040 41.924))', 4326)) FROM tenants WHERE slug = 'wellfleet';
+		SELECT id, 'Hand-made harbor', ST_Multi(ST_GeomFromText('POLYGON((-70.040 41.924,-70.024 41.924,-70.024 41.930,-70.040 41.930,-70.040 41.924))', 4326)) FROM tenants WHERE slug = 'wellfleet-ma';
 		INSERT INTO mooring_fields (tenant_id, name, geom)
-		SELECT id, 'Hand-made field', ST_GeomFromText('POLYGON((-70.036 41.9265,-70.0316 41.9265,-70.0316 41.9294,-70.03424 41.9294,-70.036 41.9265))', 4326) FROM tenants WHERE slug = 'wellfleet';`); err != nil {
+		SELECT id, 'Hand-made field', ST_GeomFromText('POLYGON((-70.036 41.9265,-70.0316 41.9265,-70.0316 41.9294,-70.03424 41.9294,-70.036 41.9265))', 4326) FROM tenants WHERE slug = 'wellfleet-ma';`); err != nil {
 		t.Fatalf("set up staging: %v", err)
 	}
 
@@ -452,18 +452,18 @@ func TestSeedAddsTheDemoTownsToStaging(t *testing.T) {
 			       ' permit_types=' || (SELECT count(*) FROM permit_types x WHERE x.tenant_id = t.id) ||
 			       ' vessel_types=' || (SELECT count(*) FROM vessel_types x WHERE x.tenant_id = t.id) ||
 			       ' profile_fields=' || (SELECT count(*) FROM profile_fields x WHERE x.tenant_id = t.id) AS row
-			FROM tenants t WHERE t.slug IN ('provincetown', 'wellfleet')) s`
+			FROM tenants t WHERE t.slug IN ('provincetown-ma', 'wellfleet-ma')) s`
 	// The field has a slanted west side: the one point of the grid outside it (D-7) is left out.
-	const want = "provincetown Provincetown Harbor #0ea5e9 town=2500155500 harbors= fields= restricted=0 settings=0 moorings=OLD-1:inactive gl=0 permit_types=0 vessel_types=0 profile_fields=0;" +
-		"wellfleet Wellfleet #0de744 town=2500174385 harbors=Hand-made harbor fields=Hand-made field restricted=0 settings=0 " +
+	const want = "provincetown-ma Provincetown Harbor #0ea5e9 town=2500155500 harbors= fields= restricted=0 settings=0 moorings=OLD-1:inactive gl=0 permit_types=0 vessel_types=0 profile_fields=0;" +
+		"wellfleet-ma Wellfleet #0de744 town=2500174385 harbors=Hand-made harbor fields=Hand-made field restricted=0 settings=0 " +
 		"moorings=D-1:assigned,D-2:assigned,D-3:available,D-4:assigned,D-5:available,D-6:expired_reserved,D-8:available,D-9:inactive gl=0 permit_types=0 vessel_types=0 profile_fields=0"
 	for run := 1; run <= 2; run++ {
 		r, err := previewdb.Seed(ctx, cfg)
 		if err != nil {
 			t.Fatalf("run %d: Seed: %v", run, err)
 		}
-		if run == 1 && (!r.Seeded || strings.Join(r.Added, ",") != "gloucester,truro") {
-			t.Fatalf("run 1: Seed = %+v, want gloucester and truro added", r)
+		if run == 1 && (!r.Seeded || strings.Join(r.Added, ",") != "gloucester-ma,truro-ma") {
+			t.Fatalf("run 1: Seed = %+v, want gloucester-ma and truro-ma added", r)
 		}
 		if run == 2 && (r.Seeded || len(r.Added) != 0) {
 			t.Fatalf("run 2: Seed = %+v, want a no-op", r)
@@ -479,7 +479,7 @@ func TestSeedAddsTheDemoTownsToStaging(t *testing.T) {
 	// The demo moorings of Wellfleet are inside its own mooring field.
 	if err := pool.QueryRow(ctx, `
 		SELECT count(*) FROM moorings m JOIN tenants t ON t.id = m.tenant_id
-		WHERE t.slug = 'wellfleet' AND NOT EXISTS (
+		WHERE t.slug = 'wellfleet-ma' AND NOT EXISTS (
 			SELECT 1 FROM mooring_fields f WHERE f.tenant_id = t.id AND ST_Contains(f.geom, m.geom))`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("moorings outside the field = %d, %v", n, err)
 	}
@@ -488,7 +488,7 @@ func TestSeedAddsTheDemoTownsToStaging(t *testing.T) {
 	if err := pool.QueryRow(ctx, `
 		SELECT COALESCE(t.town_geoid, '') || ' moorings=' || (SELECT count(*) FROM moorings m WHERE m.tenant_id = t.id) ||
 		       ' identities=' || (SELECT count(*) FROM identities)
-		FROM tenants t WHERE t.slug = 'truro'`).Scan(&truro); err != nil {
+		FROM tenants t WHERE t.slug = 'truro-ma'`).Scan(&truro); err != nil {
 		t.Fatal(err)
 	}
 	if truro != "2500170605 moorings=5 identities=0" {

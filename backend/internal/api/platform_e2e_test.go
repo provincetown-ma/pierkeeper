@@ -373,3 +373,82 @@ func TestSuperUserGrantsHimselfAndAnotherPerson(t *testing.T) {
 		t.Fatal("the self-granted admin holds no permission")
 	}
 }
+
+// TestSlugAliasRedirectAndCollisionE2E checks 308 permanent redirects on a slug alias,
+// canonical follow-through, by-slug lookup, and slug collision refusals on create.
+func TestSlugAliasRedirectAndCollisionE2E(t *testing.T) {
+	e := setupAPI(t)
+	sa := e.superAdmin(t)
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, e.superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+
+	if _, err := pool.Exec(ctx, `INSERT INTO tenant_slug_aliases (slug, tenant_id) VALUES ('ptown-old', $1)`, e.tenantA); err != nil {
+		t.Fatal(err)
+	}
+
+	// Create refuses a slug in tenant_slug_aliases with 409 on field "slug".
+	for _, slug := range []string{"ptown-old", "ptown"} {
+		r := sa.post("/api/v1/admin/tenants", obj("name", "Collision", "slug", slug))
+		if r.StatusCode != 409 {
+			t.Fatalf("create %q: status = %d, want 409", slug, r.StatusCode)
+		}
+		var body struct {
+			Field *string `json:"field"`
+		}
+		decode(t, r, &body)
+		if body.Field == nil || *body.Field != "slug" {
+			t.Fatalf("create %q: field = %v, want slug", slug, body.Field)
+		}
+	}
+
+	// Non-redirecting client observes 308 Permanent Redirect with preserved path and query.
+	noRedir := e.client(t, "")
+	noRedir.http.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	for _, tc := range []struct {
+		method, path, wantLoc string
+	}{
+		{http.MethodGet, "/ptown-old", "/ptown"},
+		{http.MethodGet, "/ptown-old/", "/ptown/"},
+		{http.MethodGet, "/ptown-old/api/v1/tenant?x=1", "/ptown/api/v1/tenant?x=1"},
+		{http.MethodPost, "/ptown-old/api/v1/auth/login?x=1", "/ptown/api/v1/auth/login?x=1"},
+	} {
+		req, _ := http.NewRequest(tc.method, "http://harbor.app"+tc.path, nil)
+		resp, err := noRedir.http.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", tc.method, tc.path, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusPermanentRedirect {
+			t.Fatalf("%s %s: status = %d, want 308", tc.method, tc.path, resp.StatusCode)
+		}
+		if loc := resp.Header.Get("Location"); loc != tc.wantLoc {
+			t.Fatalf("%s %s: Location = %q, want %q", tc.method, tc.path, loc, tc.wantLoc)
+		}
+	}
+
+	// Following the redirect returns the canonical tenant payload.
+	resp := e.client(t, "ptown-old").get("/api/v1/tenant?x=1")
+	if resp.StatusCode != 200 {
+		t.Fatalf("followed GET /tenant: status = %d", resp.StatusCode)
+	}
+	var tenant struct {
+		Slug string `json:"slug"`
+	}
+	decode(t, resp, &tenant)
+	if tenant.Slug != "ptown" {
+		t.Fatalf("followed GET /tenant slug = %q, want ptown", tenant.Slug)
+	}
+
+	// Console by-slug lookup resolves the alias to the canonical municipality.
+	var detail municipalityDetail
+	decodeStatus(t, sa.get("/api/v1/admin/tenants/by-slug/ptown-old"), 200, &detail)
+	if detail.Id != e.tenantA.String() || detail.Slug != "ptown" {
+		t.Fatalf("by-slug on alias: %+v", detail)
+	}
+}

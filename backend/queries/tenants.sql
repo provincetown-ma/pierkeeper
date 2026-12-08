@@ -1,3 +1,17 @@
 -- name: GetTenantBySlug :one
 SELECT id, slug, name, primary_color, logo_url
 FROM tenants WHERE slug = $1;
+
+-- name: GetTenantBySlugOrAlias :one
+SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+FROM tenants t
+WHERE t.slug = $1
+UNION ALL
+SELECT t.id, t.slug, t.name, t.primary_color, t.logo_url
+FROM tenant_slug_aliases a
+JOIN tenants t ON t.id = a.tenant_id
+WHERE a.slug = $1
+LIMIT 1;
+
+-- name: SlugAliasExists :one
+SELECT EXISTS(SELECT 1 FROM tenant_slug_aliases WHERE slug = $1) AS exists;

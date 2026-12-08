@@ -1,11 +1,16 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  canonicalHref,
   contextHref,
   currentBasePath,
   currentSlug,
   registerShell,
+  rememberCanonicalSlug,
+  resetCanonicalSlugs,
+  rewritePathSlug,
   subscribeContext,
   switchContext,
+  syncCanonicalSlug,
   syncContextFromLocation,
 } from "./context";
 import { stubLocation } from "../test/stubLocation";
@@ -93,6 +98,58 @@ describe("switchContext without a shell", () => {
       expect(window.location.pathname).toBe("/gloucester/apply");
       expect(window.location.search).toBe("?x=1");
       expect(currentSlug()).toBe("gloucester");
+      expect(pop).toHaveBeenCalledTimes(1);
+    } finally {
+      end();
+    }
+  });
+});
+
+describe("canonical slug rewriting and sync", () => {
+  afterEach(() => {
+    resetCanonicalSlugs();
+  });
+
+  it("rewrites only matching leading slug segments while keeping path, query, and hash", () => {
+    expect(rewritePathSlug("/ptown", "ptown", "provincetown-ma")).toBe("/provincetown-ma");
+    expect(rewritePathSlug("/ptown/", "ptown", "provincetown-ma")).toBe("/provincetown-ma/");
+    expect(rewritePathSlug("/ptown/x?a=1#h", "ptown", "provincetown-ma")).toBe("/provincetown-ma/x?a=1#h");
+    expect(rewritePathSlug("/ptown-other/x", "ptown", "provincetown-ma")).toBe("/ptown-other/x");
+    expect(rewritePathSlug("/towns", "ptown", "provincetown-ma")).toBe("/towns");
+  });
+
+  it("remembers aliases for canonicalHref", () => {
+    rememberCanonicalSlug("ptown", "provincetown-ma");
+    expect(canonicalHref("/ptown/some/path?x=1#top")).toBe("/provincetown-ma/some/path?x=1#top");
+    expect(canonicalHref("/gloucester/apply")).toBe("/gloucester/apply");
+  });
+
+  it("syncCanonicalSlug updates location without reloading when no shell is mounted", () => {
+    window.history.replaceState(null, "", "/ptown/some/path?x=1#sec");
+    syncContextFromLocation();
+    const replaceSpy = vi.spyOn(window.history, "replaceState");
+    try {
+      expect(syncCanonicalSlug("ptown", "provincetown-ma")).toBe(true);
+      expect(replaceSpy).toHaveBeenCalledWith(null, "", "/provincetown-ma/some/path?x=1#sec");
+      expect(window.location.pathname + window.location.search + window.location.hash).toBe("/provincetown-ma/some/path?x=1#sec");
+      expect(currentSlug()).toBe("provincetown-ma");
+      expect(canonicalHref("/ptown/other")).toBe("/provincetown-ma/other");
+    } finally {
+      replaceSpy.mockRestore();
+    }
+  });
+
+  it("syncCanonicalSlug dispatches popstate when a shell is mounted", () => {
+    window.history.replaceState(null, "", "/ptown/apply?x=1");
+    syncContextFromLocation();
+    const end = registerShell();
+    try {
+      const pop = vi.fn();
+      window.addEventListener("popstate", pop);
+      expect(syncCanonicalSlug("ptown", "provincetown-ma")).toBe(true);
+      window.removeEventListener("popstate", pop);
+      expect(window.location.pathname + window.location.search).toBe("/provincetown-ma/apply?x=1");
+      expect(currentSlug()).toBe("provincetown-ma");
       expect(pop).toHaveBeenCalledTimes(1);
     } finally {
       end();

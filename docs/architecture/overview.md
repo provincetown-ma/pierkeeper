@@ -55,6 +55,7 @@ need; do not share the UI layer.
 ## Multi-tenancy mechanics (the spine)
 
 - Non-tenant-scoped (non-RLS) tables: `tenants` (read before a tenant exists),
+  `tenant_slug_aliases` (prior municipality slugs, migration 0131),
   **`identities`** (the global account), **`identity_auth_tokens`**,
   `platform_audit_log`, and the global identity-owned `documents` + `insurance_extractions`. The non-RLS identity tables are read via `store.Queries()`/`WithTx`; a
   cross-tenant `users` read (the chooser at the root) goes through the SECURITY DEFINER
@@ -74,9 +75,10 @@ need; do not share the UI layer.
   A town lives at `/<slug>`, and its API at `/<slug>/api/v1`. The root of the host is the
   platform context (no tenant): sign-in, the chooser and the console.
 - Resolution is injectable behind `tenancy.Resolver`. Today: `tenancy.PathResolver`. It reads
-  the first path segment, looks up a tenant with that slug, sets the tenant, and strips the
+  the first path segment, looks up a tenant with that slug or a `tenant_slug_aliases` match, sets the tenant, and strips the
   segment, so the router sees `/api/v1/...` and the page path. It caches each answer for 60
-  seconds, keeps at most 1024 entries, and ignores a segment longer than 80 characters.
+  seconds, keeps at most 4096 entries, and ignores a segment longer than 80 characters.
+  When the matched slug is an alias, the middleware answers `308 Permanent Redirect` to the canonical slug path and keeps the sub-path and query string.
   A future native app gets a different resolver, same interface.
 - **Reserved first segments.** `tenancy.Reserved` lists the segments that can never be a slug
   (`api`, `login`, `admin`, and others). `web/src/tenant/reserved.ts` holds the same list.
@@ -113,5 +115,6 @@ need; do not share the UI layer.
   link to another context (the chooser, the console's town address, the sign-in doors, "No
   such municipality"). A `ContextLink` is a real anchor: a modified click opens a new tab. A
   guard test in `web/src/lib/appBase.test.ts` refuses a plain `<a>` to a root-relative address.
+  `TenantThemeProvider` compares `data.slug` from `GET /tenant` with the path slug. When they differ, `syncCanonicalSlug` updates the browser address to the canonical slug and stores the alias so `goNext` rewrites later moves.
 - **No dev header override** — that would let the client influence tenant selection. Local
   development uses the towns' paths on `localhost:5173`.
