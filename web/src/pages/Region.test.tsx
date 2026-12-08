@@ -13,12 +13,14 @@ vi.mock("../lib/geoBounds", async (importOriginal) => {
 
 import Region from "./Region";
 import { mapMock } from "../test/maplibreMock";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
-import { defaultMe, server } from "../test/server";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { defaultMe, defaultTenant, server } from "../test/server";
 import { stubLocation } from "../test/stubLocation";
 import type { MembershipList } from "../auth/AuthProvider";
 import { activityBounds } from "../lib/geoBounds";
 import { loadRegionTown, resetRegionCache } from "../map/useRegionTowns";
+import { resetTownCache } from "../tenant/townCache";
+import { NEW_ENGLAND_REGIONS } from "../tideline/ChartControls";
 
 // framedFrom waits until Region computed its frame from the towns and from memberships with
 // these slugs, then lets React finish the effects of that render. It returns the frame.
@@ -40,7 +42,7 @@ const towns = {
   type: "FeatureCollection",
   features: [
     { type: "Feature", id: "2500155500", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", municipality: "Provincetown Harbor", color: "#0369a1" } },
-    { type: "Feature", id: "2500170605", geometry: { type: "Point", coordinates: [-70.05, 41.99] }, properties: { geoid: "2500170605", name: "Truro", state: "MA" } },
+    { type: "Feature", id: "2500170605", geometry: { type: "Point", coordinates: [-70.05, 41.99] }, properties: { geoid: "2500170605", name: "Truro", state: "MA", website: "https://www.truro-ma.gov" } },
   ],
 };
 
@@ -62,35 +64,108 @@ const memberships = (active: Record<string, boolean>) => http.get("*/api/v1/auth
 beforeEach(() => {
   vi.mocked(activityBounds).mockClear();
   resetRegionCache();
+  resetTownCache();
   mapMock.reset();
   localStorage.clear();
   server.use(memberships({}));
 });
 
 describe("Region (the map of the towns at the root)", () => {
-  it("draws every town on a map that frames New England, and links the list of municipalities", async () => {
+  it("draws every town on a chart map that frames New England, and links the list of municipalities", async () => {
     server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
     renderWithProviders(<Region />, { apex: true });
     expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
-    expect(screen.getByText("Click a colored town to open it. Zoom in to see its harbor.")).toBeInTheDocument();
+    expect(screen.getByText("Municipal harbors and moorings across New England")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "List of municipalities" })).toHaveAttribute("href", "/towns");
+    expect(screen.getByRole("region", { name: "Chart legend" })).toBeInTheDocument();
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
-    expect(mapMock.last().options.center).toEqual([-70.9, 43.2]);
-    expect(mapMock.last().options.zoom).toBe(6);
+    const map = mapMock.last();
+    expect(map.options.center).toEqual([-70.9, 43.2]);
+    expect(map.options.zoom).toBe(6);
+    expect(map.getLayer("chart-background")).toBeTruthy();
+    expect(map.getLayer("towns-dots")).toBeTruthy();
+    expect(map.getLayer("towns-selected-halo")).toBeTruthy();
     expect(document.title).toMatch(/^Map/);
   });
 
   // Without a ContextShell, switchContext falls back to a document load. The move without a load
   // is proved in tenant/ContextShell.moves.test.tsx.
-  it("opens a town that uses PierKeeper (a document load without a shell)", async () => {
+  it("opens TownSheet with live harbor counts on town click, and opens the town on Show the moorings", async () => {
     const { assign } = stubLocation();
-    server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
-    renderWithProviders(<Region />, { apex: true });
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: {
+            type: "FeatureCollection",
+            features: [
+              { type: "Feature", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { id: "m-1", status: "available" } },
+              { type: "Feature", geometry: { type: "Point", coordinates: [-70.21, 42.05] }, properties: { id: "m-2", status: "assigned" } },
+            ],
+          },
+        }),
+      ),
+      http.get("*/provincetown/api/v1/inventory/available", () => HttpResponse.json([])),
+      http.get("*/provincetown/api/v1/tenant", () => HttpResponse.json(defaultTenant)),
+      http.get("*/provincetown/api/v1/auth/me", () => new HttpResponse(null, { status: 401 })),
+    );
+    const { user } = renderWithProviders(<Region />, { apex: true });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     const map = mapMock.last();
-    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-dots" }, properties: towns.features[0].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+
+    const sheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
+    await waitFor(() => expect(within(sheet).getByText("2")).toBeInTheDocument());
+    expect(within(sheet).getByText("1")).toBeInTheDocument();
+    expect(within(sheet).getByText("0")).toBeInTheDocument();
+    expect(JSON.stringify(map.filters.get("towns-selected-halo"))).toContain("2500155500");
+
+    await user.click(within(sheet).getByRole("button", { name: "Show the moorings" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/"));
+  });
+
+  it("filters towns via search, opens TownSheet, and flies to the selected town", async () => {
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+      http.get("*/provincetown/api/v1/inventory/available", () => HttpResponse.json([])),
+    );
+    const { user } = renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+
+    const search = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.type(search, "Prov");
+    const option = screen.getByRole("option", { name: /Provincetown/i });
+    await user.click(option);
+
+    expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
+    const map = mapMock.last();
+    expect(map.eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
+
+    await user.click(screen.getByRole("button", { name: "Close town sheet" }));
+    expect(screen.queryByRole("region", { name: "Provincetown Harbor" })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
+  });
+
+  it("flies to a coastal region when a ChartControls region chip is clicked", async () => {
+    server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
+    const { user } = renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+
+    const capeCod = NEW_ENGLAND_REGIONS[0];
+    await user.click(await screen.findByRole("button", { name: capeCod.label }));
+    expect(mapMock.last().eases.at(-1)).toMatchObject({ center: capeCod.center, zoom: capeCod.zoom });
   });
 
   it("says so inline when the towns cannot be loaded", async () => {
@@ -207,13 +282,19 @@ describe("Region (the map of the towns at the root)", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("still shows the card of a town that does not use PierKeeper", async () => {
+  it("shows TownSheet with Listed harbor and external website link for a town that does not use PierKeeper", async () => {
     server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
     renderWithProviders(<Region />, { apex: true });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     const map = mapMock.last();
     map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[1].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
-    expect(mapMock.popups.at(-1)?.html).toContain("This town does not use PierKeeper yet.");
+    const sheet = await screen.findByRole("region", { name: "Truro" });
+    expect(within(sheet).getByText("Listed harbor")).toBeInTheDocument();
+    expect(within(sheet).getByText("This harbor is listed on the chart and does not run on PierKeeper yet.")).toBeInTheDocument();
+    const website = within(sheet).getByRole("link", { name: "Visit town website" });
+    expect(website).toHaveAttribute("href", "https://www.truro-ma.gov/");
+    expect(website).toHaveAttribute("target", "_blank");
+    expect(website).toHaveAttribute("rel", "noopener noreferrer");
   });
 });

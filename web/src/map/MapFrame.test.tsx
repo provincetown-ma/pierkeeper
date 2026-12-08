@@ -3,6 +3,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { Route, Routes, useNavigate } from "react-router";
+import { chartStyle } from "./basemap";
 
 // The one map across the pages: one MapLibre map, kept through a town switch and through a page
 // without a big map (docs/architecture/maps.md, "One map"). It runs the real ContextShell, the
@@ -297,5 +298,45 @@ describe("React StrictMode", () => {
     render(<StrictMode>{app()}</StrictMode>);
     await waitFor(() => expect(mapMock.maps.some((m) => !m.removed && m.getLayer("t:provincetown:moorings-pt"))).toBe(true));
     expect(mapMock.maps.filter((m) => !m.removed)).toHaveLength(1);
+  });
+});
+
+describe("MapFrame chart options forwarding", () => {
+  it("forwards baseStyle, showTownMarks, selectedTown, onSelectTown, and flyTo", async () => {
+    const onSelectTown = vi.fn();
+    function ChartPage() {
+      const slot = useFrameMap({
+        identity: "anon",
+        brand: "#0D1B1E",
+        layers: "none",
+        baseStyle: "chart",
+        showTownMarks: true,
+        selectedTown: "provincetown",
+        onSelectTown,
+        flyTo: { center: [-70.18, 41.78], zoom: 9.5, seq: 1 },
+        start: { center: [-70.9, 43.2], zoom: 6 },
+      });
+      return <div ref={slot} data-testid="chart-slot" />;
+    }
+    render(
+      <ContextShell>
+        <Routes>
+          <Route path="/" element={<ChartPage />} />
+        </Routes>
+      </ContextShell>,
+    );
+
+    await waitFor(() => expect(mapMock.maps).toHaveLength(1));
+    const map = frameMap();
+    expect(map.options.style).toBe(chartStyle);
+    await waitFor(() => expect(map.getLayer("towns-dots")).toBeTruthy());
+    expect(JSON.stringify(map.filters.get("towns-selected-halo") ?? map.getLayer("towns-selected-halo")?.filter)).toContain("provincetown");
+    expect(map.eases.some((e) => e.center?.[0] === -70.18 && (e as { zoom?: number }).zoom === 9.5)).toBe(true);
+
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: "towns-dots" }, properties: towns.features[0].properties },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    expect(onSelectTown).toHaveBeenCalledWith(towns.features[0]);
   });
 });

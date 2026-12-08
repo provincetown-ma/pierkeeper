@@ -14,7 +14,7 @@ import { layerId } from "./harborLayers";
 import { mooringStatusFilter } from "./layerToggles";
 import { DepthReadout } from "./DepthOverlays";
 import { mapMock, FakeAttributionControl, FakeNavigationControl } from "../test/maplibreMock";
-import { OTHER_TOWN_FADE } from "./featureStyles";
+import { OTHER_TOWN_FADE, TIDELINE_TOWN_MARKS } from "./featureStyles";
 
 // The DOM elements of the controls the last map added (the layer panel is one of them).
 const controlEls = () => mapMock.last().controls.map((c) => c.element).filter((e): e is HTMLElement => e != null);
@@ -961,5 +961,157 @@ describe("DepthReadout", () => {
   it("formats the depth in meters when unit is m", () => {
     render(<DepthReadout depthM={1.5} unit="m" />);
     expect(screen.getByText(/1\.5 m/)).toBeInTheDocument();
+  });
+});
+
+describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
+  const start = { center: [-70.9, 43.2] as [number, number], zoom: 6 };
+  const townsWithPolygons: GeoJSON.FeatureCollection = {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [-70.18, 42.05] },
+        properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", color: "#0369a1" },
+      },
+      {
+        type: "Feature",
+        geometry: {
+          type: "Polygon",
+          coordinates: [[[-70.1, 41.95], [-70.0, 41.95], [-70.0, 42.03], [-70.1, 42.03], [-70.1, 41.95]]],
+        },
+        properties: { geoid: "2500170605", name: "Truro", state: "MA", website: "https://www.truro-ma.gov/" },
+      },
+    ],
+  };
+
+  it("draws town-points, towns-selected-halo, and towns-dots with transparent towns-fill when showTownMarks is true", () => {
+    const { rerender } = render(
+      <HarborMap
+        size="full"
+        layers="none"
+        baseStyle="chart"
+        brand="#0f172a"
+        start={start}
+        towns={townsWithPolygons}
+        showTownMarks
+        selectedTown={null}
+      />,
+    );
+    const map = mapMock.last();
+
+    const fill = map.getLayer("towns-fill") as { paint: Record<string, unknown> };
+    expect(fill.paint["fill-opacity"]).toBe(0.01);
+
+    const pointsSrc = map.getSource("town-points")?.data as GeoJSON.FeatureCollection;
+    expect(pointsSrc.features).toHaveLength(2);
+    expect(pointsSrc.features[0].geometry).toEqual({ type: "Point", coordinates: [-70.18, 42.05] });
+    const truroPt = pointsSrc.features[1].geometry as GeoJSON.Point;
+    expect(truroPt.type).toBe("Point");
+    expect(truroPt.coordinates[0]).toBeCloseTo(-70.05, 5);
+    expect(truroPt.coordinates[1]).toBeCloseTo(41.99, 5);
+
+    const halo = map.getLayer("towns-selected-halo") as { type: string; paint: Record<string, unknown> };
+    const dots = map.getLayer("towns-dots") as { type: string; paint: Record<string, unknown> };
+    expect(halo.type).toBe("circle");
+    expect(halo.paint["circle-color"]).toBe(TIDELINE_TOWN_MARKS.selectedHalo);
+    expect(dots.type).toBe("circle");
+    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.activeFill);
+    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.listedFill);
+    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.selectedFill);
+
+    rerender(
+      <HarborMap
+        size="full"
+        layers="none"
+        baseStyle="chart"
+        brand="#0f172a"
+        start={start}
+        towns={townsWithPolygons}
+        showTownMarks
+        selectedTown="provincetown"
+      />,
+    );
+    expect(JSON.stringify(map.filters.get("towns-selected-halo"))).toContain("provincetown");
+    const lastColor = map.paintSets.filter((x) => x.id === "towns-dots" && x.prop === "circle-color").at(-1)?.value;
+    expect(JSON.stringify(lastColor)).toContain("provincetown");
+  });
+
+  it("calls onSelectTown instead of onTownClick or popup when clicking towns-dots or towns-fill", () => {
+    const selected: GeoJSON.Feature[] = [];
+    const opened: unknown[] = [];
+    render(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={start}
+        towns={townsWithPolygons}
+        showTownMarks
+        onTownClick={(t) => opened.push(t)}
+        onSelectTown={(f) => selected.push(f)}
+      />,
+    );
+    const map = mapMock.last();
+
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: "towns-dots" }, properties: townsWithPolygons.features[0].properties },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.18, lat: 42.05 } }));
+
+    map.queryRenderedFeatures = (() => [
+      { layer: { id: "towns-fill" }, properties: townsWithPolygons.features[1].properties },
+    ]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+
+    expect(selected).toEqual([townsWithPolygons.features[0], townsWithPolygons.features[1]]);
+    expect(opened).toEqual([]);
+    expect(mapMock.popups).toHaveLength(0);
+
+    // Pointer cursor shows over listed town dots too when onSelectTown is provided.
+    for (const h of map.handlers.filter((x) => x.event === "mousemove" && x.layer === "towns-dots")) {
+      act(() => h.fn({ features: [{ properties: townsWithPolygons.features[1].properties }] }));
+    }
+    expect(map.getCanvas().style.cursor).toBe("pointer");
+  });
+
+  it("calls map.easeTo once per flyTo seq change", () => {
+    const { rerender } = render(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={start}
+        flyTo={{ center: [-70.18, 41.78], zoom: 9.5, seq: 1 }}
+      />,
+    );
+    const map = mapMock.last();
+    expect(map.eases).toHaveLength(1);
+    expect(map.eases[0]).toMatchObject({ center: [-70.18, 41.78], zoom: 9.5 });
+
+    // Re-rendering with the same seq does not trigger another easeTo.
+    rerender(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={start}
+        flyTo={{ center: [-70.18, 41.78], zoom: 9.5, seq: 1 }}
+      />,
+    );
+    expect(map.eases).toHaveLength(1);
+
+    // Incrementing seq moves the camera again.
+    rerender(
+      <HarborMap
+        size="full"
+        layers="none"
+        brand="#0f172a"
+        start={start}
+        flyTo={{ center: [-69.15, 43.95], zoom: 8.5, seq: 2 }}
+      />,
+    );
+    expect(map.eases).toHaveLength(2);
+    expect(map.eases[1]).toMatchObject({ center: [-69.15, 43.95], zoom: 8.5 });
   });
 });

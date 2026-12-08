@@ -1,10 +1,37 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { http, HttpResponse } from "msw";
 
 // The landing page asks for the one map after the first paint; MapLibre cannot run in jsdom.
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
 import Landing from "./Landing";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { mapMock } from "../test/maplibreMock";
+import { resetRegionCache } from "../map/useRegionTowns";
+import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
+import { server } from "../test/server";
+
+const TOWNS: GeoJSON.FeatureCollection = {
+  type: "FeatureCollection",
+  features: [
+    {
+      type: "Feature",
+      id: "2500155500",
+      geometry: { type: "Point", coordinates: [-70.2, 42.05] },
+      properties: {
+        geoid: "2500155500",
+        name: "Provincetown",
+        state: "MA",
+        slug: "provincetown",
+        municipality: "Provincetown Harbor",
+      },
+    },
+  ],
+};
+
+beforeEach(() => {
+  mapMock.reset();
+  resetRegionCache();
+});
 
 describe("Landing", () => {
   it("lets a visitor explore the product views without entering the app", async () => {
@@ -68,5 +95,36 @@ describe("Landing", () => {
     expect(question.closest("details")).toHaveAttribute("open");
     await user.click(question);
     expect(question.closest("details")).not.toHaveAttribute("open");
+  });
+
+  it("renders Tideline ChartControls in explore mode on a chart base map and opens TownSheet on search selection", async () => {
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(TOWNS)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+      http.get("*/provincetown/api/v1/inventory/available", () => HttpResponse.json([])),
+    );
+
+    const { user } = renderWithProviders(<Landing explore />, { apex: true });
+    expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "About PierKeeper" })).toHaveAttribute("href", "/");
+    expect(screen.getByRole("region", { name: "Chart legend" })).toBeInTheDocument();
+
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(TOWNS));
+    expect(mapMock.last().getLayer("chart-background")).toBeTruthy();
+    expect(mapMock.last().getLayer("towns-dots")).toBeTruthy();
+
+    const search = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.type(search, "Prov");
+    await user.click(screen.getByRole("option", { name: /Provincetown/i }));
+
+    expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
+    expect(mapMock.last().eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
   });
 });
