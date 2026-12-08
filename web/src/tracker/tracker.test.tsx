@@ -844,3 +844,81 @@ describe("create and link GitHub issues (#354)", () => {
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 });
+
+describe("full-width responsive tracker layouts (#386)", () => {
+  it("renders the tracker list and board full width with responsive board columns", async () => {
+    server.use(http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([item()])));
+    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const list = await screen.findByRole("list", { name: "Tracker items" });
+    const shell = list.closest("main")!.firstElementChild as HTMLElement;
+    expect(shell).toHaveClass("max-w-none");
+    expect(shell).not.toHaveClass("max-w-6xl");
+
+    await user.click(screen.getByRole("button", { name: "Board" }));
+    const board = await screen.findByLabelText("Tracker board");
+    expect(board.closest("main")!.firstElementChild).toHaveClass("max-w-none");
+    expect(board).toHaveClass("sm:grid-cols-2", "lg:grid-cols-3", "xl:grid-cols-6");
+  });
+
+  it("renders a local tracker item full width in a responsive multi-column layout", async () => {
+    server.use(http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())));
+    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const layout = await screen.findByTestId("tracker-item-layout");
+    const shell = layout.closest("main")!.firstElementChild as HTMLElement;
+    expect(shell).toHaveClass("max-w-none");
+    expect(shell).not.toHaveClass("max-w-3xl");
+    expect(layout).toHaveClass("lg:grid-cols-12");
+    expect(within(layout).getByRole("form", { name: "Edit the item" })).toBeInTheDocument();
+    expect(within(layout).getByRole("region", { name: "GitHub issues" })).toBeInTheDocument();
+    expect(within(layout).getByRole("region", { name: "Files of the item" })).toBeInTheDocument();
+    expect(within(layout).getByRole("region", { name: "Links" })).toBeInTheDocument();
+    expect(within(layout).getByRole("region", { name: "Comments and history" })).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("renders a GitHub mirror tracker item full width in two columns", async () => {
+    const ghItem = item({
+      number: 77,
+      source: "github",
+      githubIssueNumber: 386,
+      githubState: "open",
+      githubUrl: "https://github.com/arelplane/harbormaster/issues/386",
+    });
+    server.use(
+      http.get(`${API}/admin/tracker/items/77`, () => HttpResponse.json(ghItem)),
+      http.get(`${API}/admin/tracker/items/77/timeline`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/77", path: "/admin/tracker/:number", apex: true });
+    const layout = await screen.findByTestId("tracker-item-layout");
+    expect(layout.closest("main")!.firstElementChild).toHaveClass("max-w-none");
+    expect(layout).toHaveClass("lg:grid-cols-12");
+    expect(within(layout).getByRole("region", { name: "GitHub issue" })).toBeInTheDocument();
+    expect(within(layout).getByRole("form", { name: "Move board column" })).toBeInTheDocument();
+    expect(within(layout).getByRole("region", { name: "Pull requests" })).toBeInTheDocument();
+    expect(within(layout).getByRole("region", { name: "Comments and history" })).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("renders the not-found tracker item state full width", async () => {
+    server.use(http.get(`${API}/admin/tracker/items/999`, () => HttpResponse.json({ message: "Not found" }, { status: 404 })));
+    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/999", path: "/admin/tracker/:number", apex: true });
+    const msg = await screen.findByText("There is no tracker item 999.");
+    expect(msg.closest("main")!.firstElementChild).toHaveClass("max-w-none");
+  });
+
+  it("renders the new item and API keys pages full width", async () => {
+    server.use(http.get(`${API}/admin/tracker/api-keys`, () => HttpResponse.json([])));
+    const { unmount } = renderWithProviders(<TrackerNew />, { route: "/admin/tracker/new", path: "/admin/tracker/new", apex: true });
+    const form = await screen.findByRole("form", { name: "New tracker item" });
+    const newShell = form.closest("main")!.firstElementChild as HTMLElement;
+    expect(newShell).toHaveClass("max-w-none");
+    expect(newShell).not.toHaveClass("max-w-3xl");
+    unmount();
+
+    renderWithProviders(<TrackerApiKeys />, { route: "/admin/tracker/api-keys", path: "/admin/tracker/api-keys", apex: true });
+    const keyForm = await screen.findByRole("form", { name: "New API key" });
+    const keysShell = keyForm.closest("main")!.firstElementChild as HTMLElement;
+    expect(keysShell).toHaveClass("max-w-none");
+    expect(keysShell).not.toHaveClass("max-w-3xl");
+  });
+});

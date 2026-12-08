@@ -182,7 +182,10 @@ creation (`internal/platform`).
     Logbook belongs to a municipality, and the tracker belongs to none.
   - Web: `tracker/TrackerList.tsx` (the filters live in the address; open items by default),
     `tracker/TrackerNew.tsx` (opens the new item after the save), `tracker/TrackerItemPage.tsx`
-    (one form saved in place with `SaveButton`, then a separate form for the links).
+    (one form saved in place with `SaveButton`, then separate forms for GitHub issues and links),
+    and `tracker/TrackerApiKeys.tsx` all use full-width responsive layouts (`max-w-none`).
+    `TrackerItemPage.tsx` arranges sections in two columns from `lg`, and three columns for
+    local items from `1800px`.
   - **Comments, history and emails (#303, migration 0119).** `tracker_comments`: the text (at
     most 20000 characters), the author (account and a name snapshot), `edited_at`. Only the
     author edits a comment (a 403 for anyone else), and nobody deletes one.

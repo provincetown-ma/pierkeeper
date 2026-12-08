@@ -54,15 +54,15 @@ export default function TrackerItemPage() {
 
   const back = { to: "/admin/tracker", label: "Tracker" };
   if (missing) {
-    return <PageShell title="Item not found" backLink={back}><p className="text-sm text-slate-600">There is no tracker item {number}.</p></PageShell>;
+    return <PageShell title="Item not found" backLink={back} maxWidth="max-w-none"><p className="text-sm text-slate-600">There is no tracker item {number}.</p></PageShell>;
   }
   if (!item) {
-    return <PageShell title="Tracker item" backLink={back}><p className="text-sm text-slate-500">Loading…</p></PageShell>;
+    return <PageShell title="Tracker item" backLink={back} maxWidth="max-w-none"><p className="text-sm text-slate-500">Loading…</p></PageShell>;
   }
   const isGitHub = item.source === "github";
 
   return (
-    <PageShell title={`#${item.number} ${item.title}`} backLink={back} maxWidth="max-w-3xl">
+    <PageShell title={`#${item.number} ${item.title}`} backLink={back} maxWidth="max-w-none">
       <div className="-mt-1 mb-4 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
         <KindBadge kind={item.kind} />
         <GitHubStateBadge state={item.githubState} />
@@ -81,28 +81,42 @@ export default function TrackerItemPage() {
         </p>
       )}
       {isGitHub ? (
-        <>
-          <GitHubSummary item={item} />
-          <GitHubColumnForm key={`${item.number}-${item.status}`} item={item} onMoved={setItem} />
-          <GitHubPullRequests item={item} />
-          {item.links.length > 0 && <Links item={item} onChanged={setItem} />}
-        </>
+        <div data-testid="tracker-item-layout" className="grid min-w-0 items-start gap-6 lg:grid-cols-12">
+          <div className="min-w-0 space-y-6 lg:col-span-6 xl:col-span-7">
+            <GitHubSummary item={item} />
+            <GitHubColumnForm key={`${item.number}-${item.status}`} item={item} onMoved={setItem} />
+            <GitHubPullRequests item={item} />
+            {item.links.length > 0 && <Links item={item} onChanged={setItem} />}
+          </div>
+          <div className="min-w-0 space-y-6 lg:col-span-6 xl:col-span-5">
+            <Timeline item={item} onItemChanged={setItem} />
+          </div>
+        </div>
       ) : (
-        <>
-          <ItemEditor key={item.number} item={item} onSaved={setItem} />
-          <GitHubIssues item={item} onChanged={setItem} />
-          <Files item={item} onChanged={setItem} />
-          <Links item={item} onChanged={setItem} />
-        </>
+        <div
+          data-testid="tracker-item-layout"
+          className="grid min-w-0 items-start gap-6 lg:grid-cols-12 lg:grid-rows-[auto_1fr] min-[1800px]:grid-rows-none"
+        >
+          <div className="min-w-0 space-y-6 lg:col-span-7 lg:row-span-2 min-[1800px]:col-span-5 min-[1800px]:row-span-1">
+            <ItemEditor key={item.number} item={item} onSaved={setItem} />
+          </div>
+          <div className="min-w-0 space-y-6 lg:col-span-5 lg:col-start-8 min-[1800px]:col-span-3 min-[1800px]:col-start-auto">
+            <GitHubIssues item={item} onChanged={setItem} />
+            <Files item={item} onChanged={setItem} />
+            <Links item={item} onChanged={setItem} />
+          </div>
+          <div className="min-w-0 space-y-6 lg:col-span-5 lg:col-start-8 min-[1800px]:col-span-4 min-[1800px]:col-start-auto">
+            <Timeline item={item} onItemChanged={setItem} />
+          </div>
+        </div>
       )}
-      <Timeline item={item} onItemChanged={setItem} />
     </PageShell>
   );
 }
 
 function GitHubSummary({ item }: { item: TrackerItem }) {
   return (
-    <section aria-label="GitHub issue" className="mb-6 rounded-xl border bg-white p-5 text-sm text-slate-700">
+    <section aria-label="GitHub issue" className="rounded-xl border bg-white p-5 text-sm text-slate-700">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p>The full text and discussion of this issue stay on GitHub.</p>
         {item.githubUrl && (
@@ -145,7 +159,7 @@ function GitHubColumnForm({ item, onMoved }: { item: TrackerItem; onMoved: (it: 
   }
 
   return (
-    <form onSubmit={submit} aria-label="Move board column" className="mb-6 rounded-xl border bg-white p-5">
+    <form onSubmit={submit} aria-label="Move board column" className="rounded-xl border bg-white p-5">
       <label className="mb-4 block max-w-xs">
         <span className="mb-1 block text-sm font-medium text-slate-700">Board column</span>
         <select className={selectClass} value={column} onChange={(e) => setColumn(e.target.value as TrackerBoardColumn)}>
@@ -159,7 +173,7 @@ function GitHubColumnForm({ item, onMoved }: { item: TrackerItem; onMoved: (it: 
 
 function GitHubPullRequests({ item }: { item: TrackerItem }) {
   return (
-    <section aria-label="Pull requests" className="mb-6 rounded-xl border bg-white p-5">
+    <section aria-label="Pull requests" className="rounded-xl border bg-white p-5">
       <h2 className="mb-2 font-semibold text-slate-700">GitHub pull requests</h2>
       {item.pullRequests.length === 0 ? (
         <p className="text-sm text-slate-500">No linked pull requests.</p>
@@ -246,7 +260,7 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
   }
 
   return (
-    <section aria-label="GitHub issues" className="mb-6 rounded-xl border bg-white p-5">
+    <section aria-label="GitHub issues" className="rounded-xl border bg-white p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-semibold text-slate-700">GitHub issues</h2>
@@ -291,7 +305,7 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
         </ul>
       )}
       <form onSubmit={linkIssue} aria-label="Link a GitHub issue" className="flex flex-wrap items-start gap-2">
-        <div className="min-w-48 flex-1">
+        <div className="min-w-0 flex-1">
           <TextField label="Existing GitHub issue number" inputMode="numeric" placeholder="353"
             value={issueNum} onChange={(e) => { setError(undefined); setIssueNum(e.target.value); }} error={error} />
         </div>
@@ -349,7 +363,7 @@ function ItemEditor({ item, onSaved }: { item: TrackerItem; onSaved: (it: Tracke
   }
 
   return (
-    <form onSubmit={submit} aria-label="Edit the item" className="mb-6 rounded-xl border bg-white p-5">
+    <form onSubmit={submit} aria-label="Edit the item" className="rounded-xl border bg-white p-5">
       <div className="grid gap-x-4 sm:grid-cols-2">
         <label className="mb-4 block">
           <span className="mb-1 block text-sm font-medium text-slate-700">Status</span>
@@ -420,7 +434,7 @@ function Links({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
   }
 
   return (
-    <section aria-label="Links" className="mb-6 rounded-xl border bg-white p-5">
+    <section aria-label="Links" className="rounded-xl border bg-white p-5">
       <h2 className="mb-2 font-semibold text-slate-700">Pull requests and commits</h2>
       {item.links.length === 0 ? (
         <p className="mb-3 text-sm text-slate-500">No links yet.</p>
@@ -438,7 +452,7 @@ function Links({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
         </ul>
       )}
       <form onSubmit={add} aria-label="Add a link" className="flex flex-wrap items-start gap-2">
-        <div className="min-w-64 flex-1">
+        <div className="min-w-0 flex-1">
           <TextField label="Address on github.com" type="url" maxLength={2000} placeholder="https://github.com/arelplane/harbormaster/pull/12"
             value={url} onChange={(e) => { setError(undefined); setUrl(e.target.value); }} error={error} />
         </div>
@@ -468,7 +482,7 @@ function Files({ item, onChanged }: { item: TrackerItem; onChanged: (it: Tracker
   }
 
   return (
-    <section aria-label="Files of the item" className="mb-6 rounded-xl border bg-white p-5">
+    <section aria-label="Files of the item" className="rounded-xl border bg-white p-5">
       <h2 className="mb-2 font-semibold text-slate-700">Files</h2>
       {own.length === 0 ? <p className="mb-3 text-sm text-slate-500">No files yet.</p> : (
         <div className="mb-3"><AttachmentList number={item.number} files={own} onChanged={onChanged} /></div>
