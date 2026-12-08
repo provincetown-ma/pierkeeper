@@ -321,14 +321,13 @@ export default function Region() {
       )}
       {addTarget && (
         <AddTownDialog
-          feature={addTarget.feature}
           town={addTarget.town}
           onClose={() => setAddTarget(null)}
           onCreated={(detail) => {
             setAddTarget(null);
             clearSelection();
             refreshTowns();
-            navigate(`/console/municipalities/${detail.slug}`);
+            navigate(`/console/authorities/${detail.slug}`);
           }}
         />
       )}

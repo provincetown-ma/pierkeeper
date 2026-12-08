@@ -108,7 +108,7 @@ describe("ChooseMunicipality for a super user", () => {
       route: "/towns",
       routes: [
         { path: "/towns", element: <ChooseMunicipality /> },
-        { path: "/console/municipalities", element: <h1>Console</h1> },
+        { path: "/console/authorities", element: <h1>Console</h1> },
       ],
     });
 

@@ -266,6 +266,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		r.Group(func(r chi.Router) {
 			r.Use(auth.RequireSuperAdmin)
 			r.Use(platformFeedActor) // console work in a town's Logbook reads as staff, not a resident
+			r.Get("/admin/authorities", si.ListAuthorityTowns)
+			r.Post("/admin/authorities/activate", si.ActivateAuthority)
 			r.Get("/admin/tenants", si.ListTenants)
 			r.Post("/admin/tenants", si.CreateTenant)
 			r.Get("/admin/tenants/by-slug/{slug}", si.GetTenantBySlug)

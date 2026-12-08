@@ -77,7 +77,7 @@ export const inventoryMenuEntry = (entry: string) => /^inventory:[a-z0-9][a-z0-9
 export const PLATFORM_GROUP: AdminNavGroup = {
   heading: "Platform",
   links: [
-    { to: "/console/municipalities", label: "Municipalities" },
+    { to: "/console/authorities", label: "Authority" },
     { to: "/console/platform/people", label: "Accounts" },
   ],
 };

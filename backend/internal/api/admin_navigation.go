@@ -24,7 +24,7 @@ var adminNavigationLinks = map[string]bool{
 	"/console/users": true, "/console/vessels": true, "/console/harbor": true,
 	"/console/finances": true, "/console/permit-types": true, "/console/products": true,
 	"/console/inventory": true, "/console/vessel-types": true, "/console/profile-fields": true,
-	"/console/municipalities": true, "/console/platform/people": true,
+	"/console/authorities": true, "/console/platform/people": true,
 	"/console/compliance": true, "/console/compliance/program": true, "/console/compliance/evidence": true,
 	"/console/compliance/providers": true, "/console/compliance/devices": true,
 	"/console/compliance/training": true, "/console/compliance/offboarding": true, "/console/compliance/incidents": true,
@@ -34,7 +34,10 @@ var adminNavigationLinks = map[string]bool{
 
 func normalizeAdminNavigationEntry(entry string) string {
 	if strings.HasPrefix(entry, "/admin/") {
-		return "/console/" + strings.TrimPrefix(entry, "/admin/")
+		entry = "/console/" + strings.TrimPrefix(entry, "/admin/")
+	}
+	if entry == "/console/municipalities" {
+		return "/console/authorities"
 	}
 	return entry
 }

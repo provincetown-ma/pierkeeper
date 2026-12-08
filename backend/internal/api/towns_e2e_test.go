@@ -231,24 +231,24 @@ func TestConsoleLinksATown(t *testing.T) {
 		t.Fatalf("unknown municipality: %d", r.StatusCode)
 	}
 
-	// Remove the link: the town keeps its website.
-	d.Town = nil
-	decodeStatus(t, sa.put(ptown, obj("townGeoid", nil)), 200, &d)
-	if d.Town != nil {
-		t.Fatalf("after the removal, town = %+v", d.Town)
+	// Removing the link via API is refused with 400 on townGeoid, while tenants.town_geoid
+	// remains nullable in Postgres for private marinas.
+	decodeStatus(t, sa.put(ptown, obj("townGeoid", nil)), 400, &refusal)
+	if refusal.Field != "townGeoid" {
+		t.Fatalf("nil townGeoid: %+v", refusal)
 	}
-	var website *string
-	if err := pool.QueryRow(ctx, `SELECT website FROM towns WHERE geoid = '2500155500'`).Scan(&website); err != nil || website == nil {
-		t.Fatalf("the town lost its website (%v)", err)
+	decodeStatus(t, sa.put(ptown, obj("townGeoid", "")), 400, &refusal)
+	if refusal.Field != "townGeoid" {
+		t.Fatalf("empty townGeoid: %+v", refusal)
 	}
-	if s := latestFeed(); !strings.Contains(s, "removed the link between the municipality and its town on the map") {
-		t.Fatalf("feed: %q", s)
-	}
-	if action, previous := lastAudit(); action != "tenant.town.remove" || previous == nil || *previous != "2500155500" {
-		t.Fatalf("removal audit: action %q, previousTownGeoid %v", action, previous)
+	var isNullable string
+	if err := pool.QueryRow(ctx, `SELECT is_nullable FROM information_schema.columns
+		WHERE table_schema = 'public' AND table_name = 'tenants' AND column_name = 'town_geoid'`).Scan(&isNullable); err != nil || isNullable != "YES" {
+		t.Fatalf("tenants.town_geoid is_nullable = %q (%v), want YES", isNullable, err)
 	}
 
-	// Link again with an empty website: that clears it.
+	// Empty website clears it without losing the town link.
+	d.Town = nil
 	decodeStatus(t, sa.put(ptown, obj("townGeoid", "2500155500", "website", "")), 200, &d)
 	if d.Town == nil || d.Town.Website != nil {
 		t.Fatalf("an empty website must clear it: %+v", d.Town)
@@ -423,5 +423,192 @@ func TestSuperUserTownCuration(t *testing.T) {
 	decodeStatus(t, sa.post("/api/v1/admin/tenants", obj("name", "Nowhere", "slug", "nowhere", "townGeoid", "2599999999")), 400, &refusal)
 	if refusal.Field != "townGeoid" {
 		t.Fatalf("unknown townGeoid: %+v", refusal)
+	}
+}
+
+type authorityTown struct {
+	Geoid         string  `json:"geoid"`
+	Name          string  `json:"name"`
+	State         string  `json:"state"`
+	SuggestedSlug string  `json:"suggestedSlug"`
+	Hidden        bool    `json:"hidden"`
+	Active        bool    `json:"active"`
+	AuthorityId   *string `json:"authorityId"`
+	AuthoritySlug *string `json:"authoritySlug"`
+	AuthorityName *string `json:"authorityName"`
+	PrimaryColor  *string `json:"primaryColor"`
+}
+
+// TestListAuthorityTownsAndActivate verifies GET /admin/authorities ordering and non-geometry
+// shape, and POST /admin/authorities/activate single-transaction Authority creation.
+func TestListAuthorityTownsAndActivate(t *testing.T) {
+	ctx := context.Background()
+	e := setupAPI(t)
+	pool := importTowns(t, e)
+	sa := e.superAdmin(t)
+
+	// Auth checks: anonymous -> 401, town admin -> 403.
+	anon := e.client(t, "")
+	anon.ensureCSRF()
+	if r := anon.get("/api/v1/admin/authorities"); r.StatusCode != 401 {
+		t.Fatalf("anon list authorities: %d", r.StatusCode)
+	}
+	if r := anon.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2500170605")); r.StatusCode != 401 {
+		t.Fatalf("anon activate authority: %d", r.StatusCode)
+	}
+	if r := sa.post("/api/v1/admin/users", obj("email", "admin@ptown.test", "tenantSlug", "ptown")); r.StatusCode != 200 {
+		t.Fatalf("seed tenant admin: %d", r.StatusCode)
+	}
+	ct := e.client(t, "ptown")
+	ct.ensureCSRF()
+	ct.post("/api/v1/auth/request-password-reset", obj("email", "admin@ptown.test"))
+	ct.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", "tenantadminpw12"))
+	ct.post("/api/v1/auth/login", obj("email", "admin@ptown.test", "password", "tenantadminpw12"))
+	if r := ct.get("/api/v1/admin/authorities"); r.StatusCode != 403 {
+		t.Fatalf("town admin list authorities: %d", r.StatusCode)
+	}
+	if r := ct.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2500170605")); r.StatusCode != 403 {
+		t.Fatalf("town admin activate authority: %d", r.StatusCode)
+	}
+
+	// Link Provincetown to ptown and hide Truro, leaving Wellfleet visible and unlinked.
+	if r := sa.put("/api/v1/admin/tenants/"+e.tenantA.String()+"/town", obj("townGeoid", "2500155500")); r.StatusCode != 200 {
+		t.Fatalf("link ptown: %d", r.StatusCode)
+	}
+	if r := sa.put("/api/v1/admin/towns/2500170605/hidden", obj("hidden", true)); r.StatusCode != 200 {
+		t.Fatalf("hide truro: %d", r.StatusCode)
+	}
+
+	// GET /admin/authorities orders active first (Provincetown), visible next (Wellfleet), hidden last (Truro),
+	// and returns no geometry fields.
+	r := sa.get("/api/v1/admin/authorities")
+	if r.StatusCode != 200 {
+		t.Fatalf("list authorities: %d", r.StatusCode)
+	}
+	var raw []map[string]any
+	decode(t, r, &raw)
+	if len(raw) != 3 {
+		t.Fatalf("got %d towns, want 3", len(raw))
+	}
+	for _, item := range raw {
+		for _, forbidden := range []string{"geometry", "geom", "display_geom", "displayGeom"} {
+			if _, ok := item[forbidden]; ok {
+				t.Fatalf("authority item unexpectedly contains %q: %v", forbidden, item)
+			}
+		}
+	}
+	b, _ := json.Marshal(raw)
+	var list []authorityTown
+	if err := json.Unmarshal(b, &list); err != nil {
+		t.Fatal(err)
+	}
+	if list[0].Geoid != "2500155500" || !list[0].Active || list[0].AuthoritySlug == nil || *list[0].AuthoritySlug != "ptown" {
+		t.Fatalf("first item should be active Provincetown: %+v", list[0])
+	}
+	if list[1].Geoid != "2500174385" || list[1].Active || list[1].Hidden {
+		t.Fatalf("second item should be visible Wellfleet: %+v", list[1])
+	}
+	if list[2].Geoid != "2500170605" || list[2].Active || !list[2].Hidden {
+		t.Fatalf("third item should be hidden Truro: %+v", list[2])
+	}
+
+	// Activate hidden Truro with optional color -> creates Authority, sets ST_Envelope start view,
+	// unhides Truro, and writes platform_audit_log + activity_feed in the same tx.
+	var activated struct {
+		Id           string `json:"id"`
+		Slug         string `json:"slug"`
+		Name         string `json:"name"`
+		PrimaryColor string `json:"primaryColor"`
+		Location     *struct {
+			CenterLat float64 `json:"centerLat"`
+			CenterLng float64 `json:"centerLng"`
+			Zoom      float64 `json:"zoom"`
+		} `json:"location"`
+		Town *townRef `json:"town"`
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2500170605", "primaryColor", "#123456")), 200, &activated)
+	if activated.Slug != "truro-ma" || activated.Name != "Truro" || activated.PrimaryColor != "#123456" {
+		t.Fatalf("activated detail: %+v", activated)
+	}
+	if activated.Location == nil || activated.Location.Zoom < 9 || activated.Location.Zoom > 15 {
+		t.Fatalf("activated location: %+v", activated.Location)
+	}
+	if activated.Town == nil || activated.Town.Geoid != "2500170605" || activated.Town.Hidden == nil || *activated.Town.Hidden {
+		t.Fatalf("activated town: %+v", activated.Town)
+	}
+
+	// Verify Truro is unhidden on the public map.
+	var pub townsBody
+	decodeStatus(t, anon.get("/api/v1/towns"), 200, &pub)
+	if p := pub.props(t, "2500170605"); p["slug"] != "truro-ma" || p["color"] != "#123456" {
+		t.Fatalf("Truro on public map after activate: %v", p)
+	}
+
+	// Verify platform_audit_log and activity_feed rows.
+	var auditAction, auditSlug string
+	if err := pool.QueryRow(ctx, `SELECT action, detail->>'slug' FROM platform_audit_log
+		WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`, activated.Id).Scan(&auditAction, &auditSlug); err != nil || auditAction != "tenant.activate" || auditSlug != "truro-ma" {
+		t.Fatalf("audit row = (%q, %q, %v), want (tenant.activate, truro-ma)", auditAction, auditSlug, err)
+	}
+	var feedKind, feedLink, feedSummary string
+	if err := pool.QueryRow(ctx, `SELECT kind, link, summary FROM activity_feed
+		WHERE tenant_id = $1 ORDER BY id DESC LIMIT 1`, activated.Id).Scan(&feedKind, &feedLink, &feedSummary); err != nil {
+		t.Fatal(err)
+	}
+	if feedKind != "setup.municipality" || feedLink != "/console/harbor" || !strings.Contains(feedSummary, "activated the Authority from Truro, MA") {
+		t.Fatalf("feed row = (%q, %q, %q)", feedKind, feedLink, feedSummary)
+	}
+
+	// Refusing activation when suggested_slug collides with a tenant_slug_aliases row.
+	if _, err := pool.Exec(ctx, `INSERT INTO tenant_slug_aliases (slug, tenant_id) VALUES ('wellfleet-ma', $1)`, e.tenantA); err != nil {
+		t.Fatal(err)
+	}
+	var aliasRefusal refusalBody
+	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2500174385")), 409, &aliasRefusal)
+	if aliasRefusal.Field != "townGeoid" {
+		t.Fatalf("alias collision activate: %+v", aliasRefusal)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM tenant_slug_aliases WHERE slug = 'wellfleet-ma'`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Activate Wellfleet without primaryColor -> defaults to #0ea5e9.
+	var wellfleet struct {
+		Slug         string `json:"slug"`
+		PrimaryColor string `json:"primaryColor"`
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2500174385")), 200, &wellfleet)
+	if wellfleet.Slug != "wellfleet-ma" || wellfleet.PrimaryColor != "#0ea5e9" {
+		t.Fatalf("wellfleet default color: %+v", wellfleet)
+	}
+
+	// Refusals: empty geoid -> 400, reserved suggested_slug -> 400, duplicate active town -> 409, unknown town -> 400, invalid color -> 400.
+	var refusal refusalBody
+	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "")), 400, &refusal)
+	if refusal.Field != "townGeoid" {
+		t.Fatalf("empty townGeoid activate: %+v", refusal)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, geom, display_geom)
+		SELECT '9999999999', 'Admin', 'MA', 'town', 'admin', geom, display_geom FROM towns WHERE geoid = '2500170605'`); err != nil {
+		t.Fatal(err)
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "9999999999")), 400, &refusal)
+	if refusal.Field != "townGeoid" {
+		t.Fatalf("reserved suggestedSlug activate: %+v", refusal)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM towns WHERE geoid = '9999999999'`); err != nil {
+		t.Fatal(err)
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2500170605")), 409, &refusal)
+	if refusal.Field != "townGeoid" {
+		t.Fatalf("duplicate activate: %+v", refusal)
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2599999999")), 400, &refusal)
+	if refusal.Field != "townGeoid" {
+		t.Fatalf("unknown town activate: %+v", refusal)
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/authorities/activate", obj("townGeoid", "2500155500", "primaryColor", "not-hex")), 400, &refusal)
+	if refusal.Field != "primaryColor" {
+		t.Fatalf("invalid color activate: %+v", refusal)
 	}
 }

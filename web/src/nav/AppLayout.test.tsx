@@ -139,7 +139,7 @@ describe("resident bar", () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", realm: "platform", isPlatformAdmin: true, displayName: "Ada Admin" })));
     renderWithProviders(<Routes><Route element={<AppLayout />}><Route path="/" element={<Page name="Map page" />} /></Route></Routes>, { apex: true, route: "/" });
     const bar = await screen.findByRole("navigation", { name: "Main" });
-    expect(await within(bar).findByRole("link", { name: "Platform admin" })).toHaveAttribute("href", "/console/municipalities");
+    expect(await within(bar).findByRole("link", { name: "Platform admin" })).toHaveAttribute("href", "/console/authorities");
     expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).toBeNull();
   });
 
@@ -419,9 +419,9 @@ describe("personal admin menu", () => {
     await user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0]).toContain("/console/sell");
-    expect(prefs.writes[0]).toContain("/console/municipalities");
+    expect(prefs.writes[0]).toContain("/console/authorities");
     expect(prefs.writes[0]).toContain("section:platform");
-    expect(within(menu).queryByRole("link", { name: "Municipalities" })).toBeNull();
+    expect(within(menu).queryByRole("link", { name: "Authority" })).toBeNull();
   });
 
   it("cancels unsaved layout edits and restores default sections only after saving", async () => {

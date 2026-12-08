@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"math"
 	"net/url"
 	"regexp"
 	"strings"
@@ -12,7 +13,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
+	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
 
 // The console links a municipality to its town on the map of New England. The towns are
@@ -21,13 +24,18 @@ import (
 var (
 	ErrTownNotFound   = errors.New("no town has that id")
 	ErrTownTaken      = errors.New("another municipality is linked to that town")
+	ErrTownRequired   = errors.New("a town is required")
+	ErrInvalidColor   = errors.New("invalid color")
 	ErrInvalidWebsite = errors.New("the website is not an http or https address")
 	ErrShortQuery     = errors.New("the search needs at least 2 characters")
 	ErrInvalidGeoid   = errors.New("invalid town geoid")
 	ErrTownLinked     = errors.New("a municipality is linked to that town")
 )
 
-var geoidRe = regexp.MustCompile(`^[0-9]{10}$`)
+var (
+	geoidRe = regexp.MustCompile(`^[0-9]{10}$`)
+	colorRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+)
 
 var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 
@@ -53,32 +61,166 @@ func (s *Service) Town(ctx context.Context, geoid string) (gen.GetTownRow, error
 	return t, err
 }
 
-// TownParams is a change to a municipality's town.
+// ListAuthorityTowns returns all New England towns with their Authority activation state.
+func (s *Service) ListAuthorityTowns(ctx context.Context) ([]gen.ListAuthorityTownsRow, error) {
+	return s.store.Queries().ListAuthorityTowns(ctx)
+}
+
+// ActivateTownParams identifies the town to activate and an optional brand color.
+type ActivateTownParams struct {
+	TownGeoid    string
+	PrimaryColor *string
+}
+
+// TownStartView computes a map center and zoom level from a town bounding box.
+func TownStartView(minLng, minLat, maxLng, maxLat float64) (centerLat, centerLng, zoom float64) {
+	centerLng = (minLng + maxLng) / 2
+	centerLat = (minLat + maxLat) / 2
+	lngSpan := math.Max(maxLng-minLng, 0.005)
+	latSpan := math.Max(maxLat-minLat, 0.005)
+	z := math.Min(math.Log2(360/lngSpan), math.Log2(180/latSpan)) + 0.5
+	z = math.Min(15, math.Max(9, z))
+	zoom = math.Round(z*10) / 10
+	return centerLat, centerLng, zoom
+}
+
+// ActivateTown creates an active Authority from an unlinked town in one transaction.
+// It sets the Authority slug from suggested_slug, sets the harbor start view from the town
+// boundary, unhides hidden towns, and writes both the platform audit log and the activity feed.
+func (s *Service) ActivateTown(ctx context.Context, actor Actor, p ActivateTownParams) (gen.Tenant, error) {
+	geoid := strings.TrimSpace(p.TownGeoid)
+	if geoid == "" {
+		return gen.Tenant{}, ErrTownRequired
+	}
+	if !geoidRe.MatchString(geoid) {
+		return gen.Tenant{}, ErrTownNotFound
+	}
+	color := "#0ea5e9"
+	if p.PrimaryColor != nil {
+		if trimmed := strings.TrimSpace(*p.PrimaryColor); trimmed != "" {
+			if !colorRe.MatchString(trimmed) {
+				return gen.Tenant{}, ErrInvalidColor
+			}
+			color = strings.ToLower(trimmed)
+		}
+	}
+
+	var out gen.Tenant
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		town, err := q.GetTownWithBounds(ctx, geoid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTownNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if town.MunicipalitySlug != nil {
+			return ErrTownTaken
+		}
+		if !tenancy.TownShaped(town.SuggestedSlug) {
+			return ErrInvalidSlug
+		}
+		aliasTaken, err := q.SlugAliasExists(ctx, town.SuggestedSlug)
+		if err != nil {
+			return err
+		}
+		if aliasTaken {
+			return ErrConflict
+		}
+		t, err := q.CreateTenant(ctx, gen.CreateTenantParams{
+			Slug: town.SuggestedSlug, Name: town.Name, PrimaryColor: color,
+		})
+		if err != nil {
+			return err
+		}
+		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: t.ID, TownGeoid: &geoid}); err != nil {
+			return err
+		}
+		if town.Hidden {
+			if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: geoid, Hidden: false}); err != nil {
+				return err
+			}
+		}
+		centerLat, centerLng, zoom := TownStartView(town.MinLng, town.MinLat, town.MaxLng, town.MaxLat)
+		if err := q.SetFeedTenant(ctx, t.ID.String()); err != nil {
+			return err
+		}
+		if err := q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
+			TenantID: t.ID, DefaultReservedRadiusM: 15.0, OwnershipVisibility: "occupancy_only",
+			CenterLng: &centerLng, CenterLat: &centerLat, DefaultZoom: zoom,
+			MooringSwingAllowanceM: 5.0, DepthSafetyMarginM: 0.5, DepthUnit: "ft",
+		}); err != nil {
+			return err
+		}
+		detail := map[string]any{
+			"slug":         t.Slug,
+			"name":         t.Name,
+			"townGeoid":    geoid,
+			"town":         town.Name + ", " + town.State,
+			"primaryColor": color,
+			"centerLat":    centerLat,
+			"centerLng":    centerLng,
+			"zoom":         zoom,
+		}
+		if err := insertPlatformAudit(ctx, q, actor, "tenant.activate", &t.ID, detail); err != nil {
+			return err
+		}
+		if err := feed.RecordActing(ctx, q, t.ID, feed.Event{
+			Kind:   "setup.municipality",
+			Link:   "/console/harbor",
+			Detail: map[string]any{"action": "tenant.activate", "detail": detail},
+		}, func(actorName string) string {
+			if actorName == feed.SystemName {
+				actorName = feed.Or(actor.Email, "A platform admin")
+			}
+			return actorName + " activated the Authority from " + town.Name + ", " + town.State
+		}); err != nil {
+			return err
+		}
+		out, err = q.GetTenantByID(ctx, t.ID)
+		return err
+	})
+	if pgerr.IsUniqueViolation(err) {
+		if pgerr.IsConstraint(err, "tenants_town_geoid_key") {
+			return gen.Tenant{}, ErrTownTaken
+		}
+		return gen.Tenant{}, ErrConflict
+	}
+	if err != nil {
+		return gen.Tenant{}, err
+	}
+	if err := s.seedTenantDefaults(ctx, out.ID); err != nil {
+		return gen.Tenant{}, err
+	}
+	return out, nil
+}
+
+// TownParams is a change to an Authority's town.
 type TownParams struct {
-	// TownGeoid is the Census id of the town. Nil or empty removes the link.
+	// TownGeoid is the Census id of the town. Must be a valid non-empty 10-digit geoid.
 	TownGeoid *string
-	// Website is the town's own site, stored on the town. Nil keeps it; "" clears it. The
-	// service ignores it when TownGeoid is nil or empty.
+	// Website is the town's own site, stored on the town. Nil keeps it; "" clears it.
 	Website *string
 }
 
-// SetTown links a municipality to its town on the map, or removes the link, and sets the
-// town's website. One town has at most one municipality. Audited: tenant.town or
-// tenant.town.remove. The detail names the previous town when the link removes or replaces
-// one (previousTownGeoid).
+// SetTown links an Authority to its town on the map and sets the town website.
+// One town has at most one Authority. Audited: tenant.town. The detail names the previous town
+// when the link replaces one (previousTownGeoid).
 func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p TownParams) (gen.Tenant, error) {
-	var geoid *string
-	if p.TownGeoid != nil {
-		if g := strings.TrimSpace(*p.TownGeoid); g != "" {
-			if !geoidRe.MatchString(g) {
-				return gen.Tenant{}, ErrTownNotFound
-			}
-			geoid = &g
-		}
+	if p.TownGeoid == nil {
+		return gen.Tenant{}, ErrTownRequired
 	}
-	setWebsite := geoid != nil && p.Website != nil
+	g := strings.TrimSpace(*p.TownGeoid)
+	if g == "" {
+		return gen.Tenant{}, ErrTownRequired
+	}
+	if !geoidRe.MatchString(g) {
+		return gen.Tenant{}, ErrTownNotFound
+	}
+	geoid := g
+
 	var website *string
-	if setWebsite {
+	if p.Website != nil {
 		w, err := normalizeWebsite(*p.Website)
 		if err != nil {
 			return gen.Tenant{}, err
@@ -95,36 +237,34 @@ func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p Town
 		if err != nil {
 			return err
 		}
-		action := "tenant.town.remove"
-		detail := map[string]any{"townGeoid": geoid}
-		// A removal, or a link that replaces another, records the town it leaves.
-		if t.TownGeoid != nil && (geoid == nil || *geoid != *t.TownGeoid) {
-			detail["previousTownGeoid"] = *t.TownGeoid
+		town, err := q.GetTown(ctx, geoid)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTownNotFound
 		}
-		if geoid != nil {
-			town, err := q.GetTown(ctx, *geoid)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return ErrTownNotFound
-			}
-			if err != nil {
-				return err
-			}
-			if town.MunicipalitySlug != nil && *town.MunicipalitySlug != t.Slug {
-				return ErrTownTaken
-			}
-			action = "tenant.town"
-			detail["town"] = town.Name + ", " + town.State
-		}
-		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: id, TownGeoid: geoid}); err != nil {
+		if err != nil {
 			return err
 		}
-		if geoid != nil {
-			if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: *geoid, Hidden: false}); err != nil {
+		if town.MunicipalitySlug != nil && *town.MunicipalitySlug != t.Slug {
+			return ErrTownTaken
+		}
+		detail := map[string]any{
+			"townGeoid": geoid,
+			"town":      town.Name + ", " + town.State,
+		}
+		// A link that replaces another records the town it leaves.
+		if t.TownGeoid != nil && *t.TownGeoid != geoid {
+			detail["previousTownGeoid"] = *t.TownGeoid
+		}
+		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: id, TownGeoid: &geoid}); err != nil {
+			return err
+		}
+		if town.Hidden {
+			if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: geoid, Hidden: false}); err != nil {
 				return err
 			}
 		}
-		if setWebsite {
-			if err := q.SetTownWebsite(ctx, gen.SetTownWebsiteParams{Geoid: *geoid, Website: website}); err != nil {
+		if p.Website != nil {
+			if err := q.SetTownWebsite(ctx, gen.SetTownWebsiteParams{Geoid: geoid, Website: website}); err != nil {
 				return err
 			}
 			detail["website"] = website
@@ -132,7 +272,7 @@ func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p Town
 		if out, err = q.GetTenantByID(ctx, id); err != nil {
 			return err
 		}
-		return audit(ctx, q, actor, action, &id, detail)
+		return audit(ctx, q, actor, "tenant.town", &id, detail)
 	})
 	if pgerr.IsUniqueViolation(err) {
 		return gen.Tenant{}, ErrTownTaken // two consoles linked the same town at the same time

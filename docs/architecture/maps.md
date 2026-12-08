@@ -603,8 +603,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   When active, the map loads `GET /api/v1/admin/towns/geojson` (`RequireSuperAdmin`,
   `Cache-Control: private, no-store`), which includes hidden towns with `hidden: true`.
   In `TownSheet` for an unlinked town, super users see **Add this to Pierkeeper** (opens
-  `AddTownDialog` with `suggestedSlug` prefilled to call `POST /api/v1/admin/tenants` with
-  `townGeoid` and initial `location`) and **Hide from Pierkeeper** or **Show in Pierkeeper**
+  `AddTownDialog` showing the town name, read-only `suggestedSlug` address, and optional brand
+  color picker to call `POST /api/v1/admin/authorities/activate`, then opens `/console/authorities/<slug>`)
+  and **Hide from Pierkeeper** or **Show in Pierkeeper**
   (`PUT /api/v1/admin/towns/{geoid}/hidden`). Linking a hidden town unhides it automatically.
 - **The map of the towns at the root** (issue #263). A signed-in person at `/` sees
   `web/src/pages/Region.tsx`: the one map (`useFrameMap`, `layers: "none"`), a start view on New

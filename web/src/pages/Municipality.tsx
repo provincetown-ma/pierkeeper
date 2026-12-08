@@ -20,7 +20,7 @@ type Detail = components["schemas"]["MunicipalityDetail"];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function Municipality() {
-  usePageTitle("Municipality");
+  usePageTitle("Authority");
   const { slug = "" } = useParams();
   const flash = useFlash();
   const fe = useFormErrors();
@@ -123,7 +123,7 @@ export default function Municipality() {
   if (!m) {
     return (
       <main className="grid place-items-center py-24 text-slate-400">
-        {notFound ? "Municipality not found." : "Loading…"}
+        {notFound ? "Authority not found." : "Loading…"}
       </main>
     );
   }
@@ -131,8 +131,8 @@ export default function Municipality() {
   return (
     <PageShell
       title={m.name}
-      backLink={{ to: "/console/municipalities", label: "Municipalities" }}
-      maxWidth="max-w-2xl"
+      backLink={{ to: "/console/authorities", label: "Authority" }}
+      maxWidth="max-w-none"
     >
       <div className="mt-2 mb-6 flex items-center gap-2">
         <span className="inline-block w-4 h-4 rounded-full" style={{ background: m.primaryColor }} />
@@ -170,13 +170,13 @@ export default function Municipality() {
           <Button type="submit">Save branding</Button>
         </form>
 
-        {/* Town on the map (the Census town this municipality is) */}
+        {/* Town on the map (the Census town this Authority is) */}
         <MunicipalityTown key={m.town?.geoid ?? "none"} m={m} onSaved={setM} />
 
         {/* Location */}
         <div className="rounded-xl border bg-white p-5 space-y-3">
           <h2 className="font-semibold text-slate-700">Harbor location</h2>
-          <p className="text-xs text-slate-400">Pan &amp; zoom so the pin sits over the harbor; this sets the map's starting view for this municipality.</p>
+          <p className="text-xs text-slate-400">Pan &amp; zoom so the pin sits over the harbor; this sets the map's starting view for this Authority.</p>
           <LocationPicker value={loc} onChange={setLoc} height={300} />
           <div className="flex items-center gap-3">
             <Button onClick={() => void saveLocation()} disabled={locSaving} className="disabled:opacity-60">

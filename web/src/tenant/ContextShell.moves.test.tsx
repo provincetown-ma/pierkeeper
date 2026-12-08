@@ -265,7 +265,7 @@ describe("cross-context moves without a document load", () => {
         HttpResponse.json({ id: "m1", slug: "provincetown", name: "Provincetown Harbor", primaryColor: "#0ea5e9", createdAt: "2026-01-01T00:00:00Z", admins: [] }),
       ),
     );
-    const { assign, replace, user } = start("/console/municipalities/provincetown");
+    const { assign, replace, user } = start("/console/authorities/provincetown");
     await user.click(await screen.findByRole("link", { name: `${appHost()}/provincetown` }));
     await inTown();
     expect(assign).not.toHaveBeenCalled();

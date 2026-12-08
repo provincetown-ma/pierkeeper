@@ -21,24 +21,29 @@ const detail = {
 };
 
 describe("Municipality", () => {
-  it("shows the town's address and no domains section", async () => {
-    server.use(http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)));
+  it("shows the Authority address, max-w-none layout, back link, and no Remove the link or Domains section", async () => {
+    server.use(http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json({ ...detail, town: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", municipalitySlug: "ptown" } })));
 
     renderWithProviders(<Municipality />, {
-      route: "/console/municipalities/ptown",
-      path: "/console/municipalities/:slug",
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
       apex: true,
     });
 
     expect(await screen.findByText(/Address:/)).toBeInTheDocument();
+    expect(document.title).toContain("Authority");
+    const back = screen.getByRole("link", { name: "← Authority" });
+    expect(back).toHaveAttribute("href", "/console/authorities");
+    expect(back.parentElement).toHaveClass("max-w-none");
     const link = screen.getByRole("link", { name: `${appHost()}/ptown` });
     expect(link).toHaveAttribute("href", "/ptown");
     expect(screen.queryByRole("heading", { name: "Domains" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove the link" })).not.toBeInTheDocument();
   });
 
   const ptown = { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma" };
 
-  it("links the municipality to its town, saves the town's website and removes the link", async () => {
+  it("links the Authority to its town and saves the town website", async () => {
     let current: Record<string, unknown> = { ...detail };
     const bodies: unknown[] = [];
     let searched = "";
@@ -52,18 +57,16 @@ describe("Municipality", () => {
         ]);
       }),
       http.put("*/api/v1/admin/tenants/m1/town", async ({ request }) => {
-        const body = (await request.json()) as { townGeoid: string | null; website?: string };
+        const body = (await request.json()) as { townGeoid: string; website?: string };
         bodies.push(body);
-        current = body.townGeoid
-          ? { ...detail, town: { ...ptown, website: body.website || null, municipalitySlug: "ptown" } }
-          : { ...detail };
+        current = { ...detail, town: { ...ptown, website: body.website || null, municipalitySlug: "ptown" } };
         return HttpResponse.json(current);
       }),
     );
 
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/console/municipalities/ptown",
-      path: "/console/municipalities/:slug",
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
       apex: true,
     });
 
@@ -72,7 +75,7 @@ describe("Municipality", () => {
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Truro, MA")).toBeInTheDocument();
     expect(searched).toBe("provincetown");
-    // Another municipality uses Truro: no link button for it.
+    // Another Authority uses Truro: no link button for it.
     expect(screen.getByText("Used by /truro")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Link Truro, MA" })).not.toBeInTheDocument();
 
@@ -84,10 +87,7 @@ describe("Municipality", () => {
     await user.click(screen.getByRole("button", { name: "Save website" }));
     expect(await screen.findByRole("button", { name: "Saved ✓" })).toBeInTheDocument();
     expect(bodies[1]).toEqual({ townGeoid: "2500155500", website: "https://www.provincetown-ma.gov" });
-
-    await user.click(screen.getByRole("button", { name: "Remove the link" }));
-    expect(await screen.findByText("No town is linked.")).toBeInTheDocument();
-    expect(bodies[2]).toEqual({ townGeoid: null });
+    expect(screen.queryByRole("button", { name: "Remove the link" })).not.toBeInTheDocument();
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
@@ -105,8 +105,8 @@ describe("Municipality", () => {
     );
 
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/console/municipalities/ptown",
-      path: "/console/municipalities/:slug",
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
       apex: true,
     });
 
@@ -134,8 +134,8 @@ describe("Municipality", () => {
       }),
     );
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/console/municipalities/ptown",
-      path: "/console/municipalities/:slug",
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
       apex: true,
     });
     await user.type(await screen.findByLabelText("Town name"), "provincetown");
@@ -153,8 +153,8 @@ describe("Municipality", () => {
       http.put("*/api/v1/admin/tenants/m1/town", () => HttpResponse.error()),
     );
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/console/municipalities/ptown",
-      path: "/console/municipalities/:slug",
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
       apex: true,
     });
     await user.type(await screen.findByLabelText("Town name"), "provincetown");
@@ -167,8 +167,8 @@ describe("Municipality", () => {
   it("does not count commas in the 2-letter check", async () => {
     server.use(http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)));
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/console/municipalities/ptown",
-      path: "/console/municipalities/:slug",
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
       apex: true,
     });
     await user.type(await screen.findByLabelText("Town name"), ", ,");
@@ -181,8 +181,8 @@ describe("Municipality", () => {
     const boss = { id: "a1", email: "boss@ptown.example", role: "admin", status: "active", emailVerified: true };
     const mount = () =>
       renderWithProviders(<Municipality />, {
-        route: "/console/municipalities/ptown",
-        path: "/console/municipalities/:slug",
+        route: "/console/authorities/ptown",
+        path: "/console/authorities/:slug",
         apex: true,
       });
 

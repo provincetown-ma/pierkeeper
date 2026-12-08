@@ -9,7 +9,8 @@ const staticSections = new Map(catalog.flatMap((group) =>
   group.links.map((link) => [menuDestination(link), group.heading] as const)));
 const markerSections = new Map(Object.entries(SECTION_MARKERS).map(([section, marker]) => [marker, section as AdminSection]));
 export function normalizeMenuEntry(value: string): string {
-  return value.startsWith("/admin/") ? `/console/${value.slice("/admin/".length)}` : value;
+  const entry = value.startsWith("/admin/") ? `/console/${value.slice("/admin/".length)}` : value;
+  return entry === "/console/municipalities" ? "/console/authorities" : entry;
 }
 
 export const knownMenuEntry = (value: string) => {

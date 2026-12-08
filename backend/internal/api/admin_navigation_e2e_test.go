@@ -130,7 +130,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 		t.Fatalf("audit=%d feed=%d, want one of each", audits, activities)
 	}
 	// A section layout persists headings, empty sections, and cross-section link placement.
-	sectionOrder := []string{"section:setup", "/console/activity", "section:work", "/console/issue", "/console/sell", "/console/permits?tab=queue", "/console/messages", "/console/accounting", "/console/users", "/console/vessels", "/console/harbor", "/console/finances", "/console/permit-types", "/console/products", "/console/inventory", "/console/vessel-types", "/console/profile-fields", "/console/municipalities", "section:platform"}
+	sectionOrder := []string{"section:setup", "/console/activity", "section:work", "/console/issue", "/console/sell", "/console/permits?tab=queue", "/console/messages", "/console/accounting", "/console/users", "/console/vessels", "/console/harbor", "/console/finances", "/console/permit-types", "/console/products", "/console/inventory", "/console/vessel-types", "/console/profile-fields", "/console/authorities", "section:platform"}
 	r = putJSON(admin, path, obj("order", sectionOrder))
 	if r.StatusCode != 200 {
 		t.Fatalf("section layout: %d", r.StatusCode)
@@ -163,7 +163,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 	}
 	r.Body.Close()
 	decode(t, second.get("/api/v1/auth/me"), &initial)
-	if !reflect.DeepEqual(initial.Order, []string{"/console/municipalities"}) {
+	if !reflect.DeepEqual(initial.Order, []string{"/console/authorities"}) {
 		t.Fatalf("global order: %v", initial.Order)
 	}
 }

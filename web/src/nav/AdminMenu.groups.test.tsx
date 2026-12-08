@@ -8,7 +8,7 @@ import { server, defaultMe } from "../test/server";
 describe("the admin menu groups", () => {
   it("shows Platform, Compliance and Tracker to a super user at the root, and no town group", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", realm: "platform", isPlatformAdmin: true })));
-    renderWithProviders(<AdminSidebar drawerOpen />, { apex: true, route: "/console/municipalities" });
+    renderWithProviders(<AdminSidebar drawerOpen />, { apex: true, route: "/console/authorities" });
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     expect(await within(menu).findByRole("heading", { name: "Platform" })).toBeInTheDocument();
     expect(within(menu).getByRole("heading", { name: "Compliance" })).toBeInTheDocument();
@@ -17,7 +17,7 @@ describe("the admin menu groups", () => {
     expect(within(menu).getByRole("link", { name: "Items" })).toHaveAttribute("href", "/console/tracker");
     const headings = within(menu).getAllByRole("heading").map((h) => h.textContent);
     expect(headings.slice(-3)).toEqual(["Platform", "Compliance", "Tracker"]);
-    expect(within(menu).getByRole("link", { name: "Municipalities" })).toBeInTheDocument();
+    expect(within(menu).getByRole("link", { name: "Authority" })).toBeInTheDocument();
     expect(within(menu).queryByRole("heading", { name: "Helm Station" })).toBeNull();
   });
 
