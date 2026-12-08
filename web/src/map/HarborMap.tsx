@@ -152,13 +152,13 @@ export function HarborMap(props: HarborMapProps) {
   const curPrefixRef = useRef(curPrefix);
   curPrefixRef.current = curPrefix;
 
-  const { mapRef, ready } = useBaseMap({ containerRef, start, interactive, compact: size !== "full", baseStyle: props.baseStyle });
+  const { mapRef, ready, is3D } = useBaseMap({ containerRef, start, interactive, compact: size !== "full", baseStyle: props.baseStyle });
 
   const locked = props.locked === true;
   useEffect(() => {
     const map = mapRef.current;
-    if (map && ready) setMapInput(map, !locked);
-  }, [mapRef, ready, locked]);
+    if (map && ready) setMapInput(map, interactive && !locked, is3D);
+  }, [mapRef, ready, interactive, locked, is3D]);
   useMapDrift({ mapRef, ready, enabled: props.drift === true });
   useEffect(() => {
     if (ready) propsRef.current.onStyleReady?.();
