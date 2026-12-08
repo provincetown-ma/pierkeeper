@@ -1573,7 +1573,10 @@
                 </h2>
                 <ul class="mt-1.5 space-y-0.5">
                   <li>
-                    <span class="block rounded-md bg-slate-100 px-3 py-1.5 font-medium text-slate-900">Items</span>
+                    <button type="button" data-nav-page="items" class="nav-page-btn w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Items</button>
+                  </li>
+                  <li>
+                    <button type="button" data-nav-page="progress" class="nav-page-btn w-full text-left rounded-md px-3 py-1.5 bg-slate-100 font-medium text-slate-900">Progress</button>
                   </li>
                 </ul>
               </div>
@@ -1585,7 +1588,7 @@
             <div class="mx-auto max-w-none">
               <!-- Title + GitHubSyncStatus -->
               <div class="mt-1 mb-1 flex flex-wrap items-start justify-between gap-3">
-                <h1 class="text-2xl font-bold text-[#0D1B1E]">Tracker</h1>
+                <h1 id="page-title" class="text-2xl font-bold text-[#0D1B1E]">Progress</h1>
                 <div class="relative shrink-0" id="gh-sync-wrap">
                   <button type="button" id="gh-sync-btn" aria-expanded="false" aria-haspopup="dialog"
                     class="inline-flex items-center gap-2 rounded-full border border-[#D9E0E0] bg-white px-3 py-1.5 text-sm font-medium text-[#3F5157] hover:bg-slate-50">
@@ -1618,8 +1621,8 @@
                 </div>
               </div>
 
-              <p class="mb-6 text-sm text-slate-500">
-                Every GitHub issue, pull request, idea and feedback item. Only super users see the tracker.
+              <p id="page-subtitle" class="mb-6 text-sm text-slate-500">
+                Launch burnup, live column aging, and daily flow across all tracker items.
               </p>
 
               <!-- Filter Bar + View Switch (matches TrackerList.tsx) -->
@@ -1651,7 +1654,7 @@
                   </select>
                 </label>
 
-                <label class="pk-filter-select block">
+                <label id="wrap-filter-status" class="pk-filter-select block">
                   <span class="mb-1 block text-sm font-medium text-slate-700">Status</span>
                   <select id="filter-status" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-400">
                     <option value="open">Open</option>
@@ -1697,11 +1700,10 @@
                   </select>
                 </label>
 
-                <div class="pk-filter-actions flex flex-wrap items-center gap-2 sm:ml-auto">
+                <div id="items-actions" class="pk-filter-actions flex flex-wrap items-center gap-2 sm:ml-auto">
                   <div class="flex rounded-lg border border-slate-300 bg-white p-0.5 text-sm" role="group" aria-label="View">
                     <button type="button" data-view="list" class="view-btn rounded-md px-2.5 py-1.5 font-medium">List</button>
                     <button type="button" data-view="board" class="view-btn rounded-md px-2.5 py-1.5 font-medium">Board</button>
-                    <button type="button" data-view="charts" class="view-btn rounded-md px-2.5 py-1.5 font-medium">Charts</button>
                   </div>
                   <button type="button" data-mockup-note="New item opens /console/tracker/new."
                     class="rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-slate-800">
@@ -1723,7 +1725,7 @@
               </div>
 
               <!-- Email settings (matches EmailSetting.tsx) -->
-              <fieldset class="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+              <fieldset id="email-fieldset" class="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
                 <legend class="sr-only">Tracker emails</legend>
                 <label class="flex items-center gap-2">
                   <input type="checkbox" checked class="email-opt accent-slate-900" data-label="emails about new items" />
@@ -2031,7 +2033,8 @@
       // ---- App State ----
       let state = {
         viewport: "full", // "full" | "desktop" | "phone"
-        view: "charts", // "list" | "board" | "charts"
+        page: "progress", // "items" | "progress"
+        view: "board", // "list" | "board"
         q: "",
         source: "all",
         kind: "",
@@ -2055,7 +2058,8 @@
       function resetAll() {
         state = {
           ...state,
-          view: "charts",
+          page: "progress",
+          view: "board",
           q: "",
           source: "all",
           kind: "",
@@ -2361,10 +2365,10 @@
         return `<a href="${pr.url}" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-emerald-800 hover:underline">PR #${pr.number} ${escHtml(branch)} · open</a>`;
       }
 
-      // ---- Compact Status Strip (shown above List & Board) ----
+      // ---- Compact Status Strip (shown above List & Board on Items page) ----
       function renderStatusStrip() {
         const el = document.getElementById("status-strip");
-        if (state.view === "charts") {
+        if (state.page === "progress") {
           el.classList.add("hidden");
           el.innerHTML = "";
           return;
@@ -2423,21 +2427,21 @@
                 <span>Ready to promote · ${pro.count}${pro.count > 0 ? ` (oldest ${pro.oldest}d)` : ""}</span>
               </button>
 
-              <button type="button" id="strip-open-charts"
+              <button type="button" id="strip-open-progress"
                 class="ml-1 font-medium text-[#0D1B1E] underline decoration-[#D9E0E0] underline-offset-4 hover:text-[#C8197C] hover:decoration-[#C8197C]">
-                Open charts →
+                Open progress →
               </button>
             </div>
           </div>
         `;
 
         document.getElementById("strip-burnup-btn").onclick = () => {
-          state.view = "charts";
+          state.page = "progress";
           state.burnupScope = "P1";
           render();
         };
-        document.getElementById("strip-open-charts").onclick = () => {
-          state.view = "charts";
+        document.getElementById("strip-open-progress").onclick = () => {
+          state.page = "progress";
           render();
         };
         el.querySelectorAll("[data-filter-col]").forEach((btn) => {
@@ -3255,6 +3259,7 @@
             applyBandHighlight();
           });
           card.addEventListener("click", () => {
+            state.page = "items";
             state.view = "board";
             state.status = col === "done" ? "done" : "open";
             syncFilterInputs();
@@ -3264,6 +3269,7 @@
 
         outlet.querySelectorAll(".stale-item-link").forEach((btn) => {
           btn.onclick = () => {
+            state.page = "items";
             state.view = "list";
             state.status = btn.dataset.viewItemCol;
             syncFilterInputs();
@@ -3293,6 +3299,23 @@
           btn.className = "vp-btn rounded-md px-2.5 py-1 text-xs font-medium " + (on ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-200/70");
         });
 
+        // Page header & left navigation highlight
+        const isProgress = state.page === "progress";
+        document.getElementById("page-title").textContent = isProgress ? "Progress" : "Tracker";
+        document.getElementById("page-subtitle").textContent = isProgress
+          ? "Launch burnup, live column aging, and daily flow across all tracker items."
+          : "Every GitHub issue, pull request, idea and feedback item. Only super users see the tracker.";
+
+        document.querySelectorAll(".nav-page-btn").forEach((btn) => {
+          const on = btn.dataset.navPage === state.page;
+          btn.className = "nav-page-btn w-full text-left rounded-md px-3 py-1.5 " + (on ? "bg-slate-100 font-medium text-slate-900" : "text-slate-700 hover:bg-slate-100");
+        });
+
+        // Show Items-only controls (Status filter, List/Board switch, New item/API/Export/Import, Email settings) only on Items
+        document.getElementById("wrap-filter-status").classList.toggle("hidden", isProgress);
+        document.getElementById("items-actions").classList.toggle("hidden", isProgress);
+        document.getElementById("email-fieldset").classList.toggle("hidden", isProgress);
+
         // View switch
         document.querySelectorAll(".view-btn").forEach((btn) => {
           const on = btn.dataset.view === state.view;
@@ -3310,12 +3333,19 @@
 
         renderStatusStrip();
         const outlet = document.getElementById("view-outlet");
-        if (state.view === "charts") renderChartsView(outlet);
+        if (isProgress) renderChartsView(outlet);
         else if (state.view === "board") renderBoardView(outlet);
         else renderListView(outlet);
       }
 
       // ---- Wire Static Listeners ----
+      document.querySelectorAll(".nav-page-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.page = btn.dataset.navPage;
+          state.sidebarOpen = false;
+          render();
+        };
+      });
       document.querySelectorAll(".vp-btn").forEach((btn) => {
         btn.onclick = () => {
           state.viewport = btn.dataset.vp;
@@ -3387,8 +3417,12 @@
       };
 
       const urlParams = new URLSearchParams(window.location.search);
+      const qPage = urlParams.get("page");
+      if (qPage === "items" || qPage === "progress") {
+        state.page = qPage;
+      }
       const qView = urlParams.get("view");
-      if (qView === "list" || qView === "board" || qView === "charts") {
+      if (qView === "list" || qView === "board") {
         state.view = qView;
       }
       if (urlParams.get("chrome") === "0") {
@@ -3408,7 +3442,7 @@
       if (typeof window !== "undefined") {
         let resizeTimer = null;
         window.addEventListener("resize", () => {
-          if (state.view !== "charts") return;
+          if (state.page !== "progress") return;
           if (resizeTimer) clearTimeout(resizeTimer);
           resizeTimer = setTimeout(() => render(), 120);
         });
