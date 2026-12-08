@@ -83,6 +83,12 @@ func PlanAllocation(lines []OwedLine, amountCents int) ([]AllocationStep, error)
 // caller's transaction (offline record-payment and card settlement both use it). The card
 // processing fee is never allocated here: it belongs to the payment that raised it.
 func AllocatePaymentTx(ctx context.Context, q *gen.Queries, invoiceID, paymentID uuid.UUID, amountCents int, method, reference string, recordedBy *uuid.UUID) error {
+	return AllocatePaymentWithIdentityTx(ctx, q, invoiceID, paymentID, amountCents, method, reference, recordedBy, nil)
+}
+
+// AllocatePaymentWithIdentityTx is AllocatePaymentTx with an optional global identity id for
+// staff-recorded payments (including a Superuser without a town user row).
+func AllocatePaymentWithIdentityTx(ctx context.Context, q *gen.Queries, invoiceID, paymentID uuid.UUID, amountCents int, method, reference string, recordedBy, recordedByIdentity *uuid.UUID) error {
 	rows, err := q.ListOwedLinesForAllocation(ctx, pgUUID(&invoiceID))
 	if err != nil {
 		return err
@@ -99,7 +105,7 @@ func AllocatePaymentTx(ctx context.Context, q *gen.Queries, invoiceID, paymentID
 		if !st.Split {
 			n, err := q.MarkChargePaidByPayment(ctx, gen.MarkChargePaidByPaymentParams{
 				ID: st.LineID, Method: method, Reference: reference,
-				RecordedBy: pgUUID(recordedBy), PaymentID: pgUUID(&paymentID),
+				RecordedBy: pgUUID(recordedBy), RecordedByIdentityID: pgUUID(recordedByIdentity), PaymentID: pgUUID(&paymentID),
 			})
 			if err != nil {
 				return err
@@ -111,7 +117,7 @@ func AllocatePaymentTx(ctx context.Context, q *gen.Queries, invoiceID, paymentID
 		}
 		if err := q.InsertPaidPortion(ctx, gen.InsertPaidPortionParams{
 			ID: st.LineID, PaidCents: int32(st.PaidCents), Method: method, Reference: reference,
-			RecordedBy: pgUUID(recordedBy), PaymentID: pgUUID(&paymentID),
+			RecordedBy: pgUUID(recordedBy), RecordedByIdentityID: pgUUID(recordedByIdentity), PaymentID: pgUUID(&paymentID),
 		}); err != nil {
 			return err
 		}

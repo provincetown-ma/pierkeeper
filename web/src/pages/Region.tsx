@@ -327,7 +327,7 @@ export default function Region() {
             setAddTarget(null);
             clearSelection();
             refreshTowns();
-            navigate(`/admin/municipalities/${detail.slug}`);
+            navigate(`/console/municipalities/${detail.slug}`);
           }}
         />
       )}

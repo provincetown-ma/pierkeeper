@@ -529,7 +529,7 @@ function ChargeRow({ charge, brand, onChange }: { charge: Charge; brand: string;
             {/* Whose charge this is, linked to that person's page. */}
             {charge.holderUserId && (
               <>
-                <Link to={`/admin/users/${charge.holderUserId}`} className="font-medium text-slate-600 hover:underline">
+                <Link to={`/console/users/${charge.holderUserId}`} className="font-medium text-slate-600 hover:underline">
                   {charge.holderName || charge.holderEmail}
                 </Link>
                 {" · "}

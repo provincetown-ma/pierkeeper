@@ -47,7 +47,7 @@ function loadHandler() {
 describe("AdminProfileFields", () => {
   it("renders the seeded fields; a built-in has no delete and a read-only label", async () => {
     server.use(loadHandler());
-    renderWithProviders(<AdminProfileFields />, { route: "/admin/profile-fields" });
+    renderWithProviders(<AdminProfileFields />, { route: "/console/profile-fields" });
 
     // Built-in fields render their label as read-only text (not an editable input).
     expect(await screen.findByText("Full name")).toBeInTheDocument();
@@ -70,7 +70,7 @@ describe("AdminProfileFields", () => {
       }),
     );
     const { user } = renderWithProviders(<AdminProfileFields />, {
-      route: "/admin/profile-fields",
+      route: "/console/profile-fields",
     });
 
     await screen.findByText("Full name");
@@ -97,7 +97,7 @@ describe("AdminProfileFields", () => {
       }),
     );
     const { user } = renderWithProviders(<AdminProfileFields />, {
-      route: "/admin/profile-fields",
+      route: "/console/profile-fields",
     });
 
     await screen.findByText("Full name");
@@ -123,7 +123,7 @@ describe("AdminProfileFields", () => {
       }),
     );
     const { user } = renderWithProviders(<AdminProfileFields />, {
-      route: "/admin/profile-fields",
+      route: "/console/profile-fields",
     });
 
     await screen.findByText("Full name");

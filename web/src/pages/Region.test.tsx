@@ -399,7 +399,7 @@ describe("Region (the map of the towns at the root)", () => {
       apex: true,
       routes: [
         { path: "/", element: <Region /> },
-        { path: "/admin/municipalities/:slug", element: <h1>Municipality Detail</h1> },
+        { path: "/console/municipalities/:slug", element: <h1>Municipality Detail</h1> },
       ],
     });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));

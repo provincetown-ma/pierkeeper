@@ -26,8 +26,8 @@ function app(route: string) {
         <Route path="/" element={<Page name="Map page" />} />
         <Route path="/applications" element={<Page name="My permits page" />} />
         <Route path="/account/vessels" element={<Page name="Vessels page" />} />
-        <Route path="/admin/permits" element={<Page name="Console page" />} />
-        <Route path="/admin/users" element={<Page name="Users page" />} />
+        <Route path="/console/permits" element={<Page name="Console page" />} />
+        <Route path="/console/users" element={<Page name="Users page" />} />
         <Route path="/permits/:key" element={<Page name="Record page" />} />
         <Route path="/welcome" element={<Page name="Marketing page" area="none" />} />
       </Route>
@@ -114,9 +114,7 @@ describe("resident bar", () => {
     expect(within(bar).queryByRole("link", { name: /See your payments/ })).toBeNull();
   });
 
-  it("shows a super user with no admin grant here the town as any person sees it", async () => {
-    // One session for every town: a super user is signed in here with no record. He has no
-    // Manage harbor button. The balance and the inbox answer empty, not 401.
+  it("gives a superuser standing town-admin access in a town without a local grant", async () => {
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true, displayName: "Ada Admin" })),
       http.get("*/api/v1/me/account", () => HttpResponse.json({ dueCents: 0, unbilledCents: 0 })),
@@ -125,7 +123,7 @@ describe("resident bar", () => {
     app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });
     expect(await within(bar).findByRole("button", { name: /Ada Admin/ })).toBeInTheDocument();
-    expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).toBeNull();
+    expect(within(bar).getByRole("link", { name: /Manage harbor/ })).toHaveAttribute("href", "/console/permits?tab=queue");
     expect(within(bar).queryByRole("link", { name: "Platform admin" })).toBeNull();
     expect(within(bar).queryByRole("link", { name: "Sign in" })).toBeNull();
   });
@@ -141,7 +139,7 @@ describe("resident bar", () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", realm: "platform", isPlatformAdmin: true, displayName: "Ada Admin" })));
     renderWithProviders(<Routes><Route element={<AppLayout />}><Route path="/" element={<Page name="Map page" />} /></Route></Routes>, { apex: true, route: "/" });
     const bar = await screen.findByRole("navigation", { name: "Main" });
-    expect(await within(bar).findByRole("link", { name: "Platform admin" })).toHaveAttribute("href", "/admin/municipalities");
+    expect(await within(bar).findByRole("link", { name: "Platform admin" })).toHaveAttribute("href", "/console/municipalities");
     expect(within(bar).queryByRole("link", { name: /Manage harbor/ })).toBeNull();
   });
 
@@ -177,14 +175,14 @@ describe("resident bar", () => {
     app("/");
     const bar = await screen.findByRole("navigation", { name: "Main" });
     const door = await within(bar).findByRole("link", { name: /Manage harbor/ });
-    expect(door).toHaveAttribute("href", "/admin/permits?tab=queue");
+    expect(door).toHaveAttribute("href", "/console/permits?tab=queue");
     await waitFor(() => expect(within(door).getByText("3")).toBeInTheDocument());
   });
 });
 
 describe("admin area", () => {
   it("replaces the resident bar with the admin bar and the admin menu", async () => {
-    app("/admin/users");
+    app("/console/users");
     const bar = await screen.findByRole("navigation", { name: "Admin" });
     expect(within(bar).getByText("Management Panel")).toBeInTheDocument();
     expect(within(bar).getByRole("link", { name: "← Exit admin" })).toHaveAttribute("href", "/");
@@ -195,11 +193,11 @@ describe("admin area", () => {
     expect(await within(menu).findByText("Helm Station")).toBeInTheDocument();
     expect(within(menu).getByText("Engine Room")).toBeInTheDocument();
     expect(within(menu).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
-    expect(within(menu).getByRole("link", { name: "Permits" })).toHaveAttribute("href", "/admin/permit-types");
-    expect(within(menu).getByRole("link", { name: "Harbor settings" })).toHaveAttribute("href", "/admin/harbor");
+    expect(within(menu).getByRole("link", { name: "Permits" })).toHaveAttribute("href", "/console/permit-types");
+    expect(within(menu).getByRole("link", { name: "Harbor settings" })).toHaveAttribute("href", "/console/harbor");
     // Issuing a permit in person is a top-level action: first in the menu, and in the bar.
-    expect(within(menu).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/admin/issue");
-    expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute("href", "/admin/issue");
+    expect(within(menu).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/console/issue");
+    expect(within(bar).getByRole("link", { name: "+ Issue a permit" })).toHaveAttribute("href", "/console/issue");
     await waitFor(() => expect(within(adminMenuLink(/Review Applications/)).getByText("3")).toBeInTheDocument());
     // A tenant admin who is not a platform admin has no Platform group.
     expect(within(menu).queryByText("Platform")).not.toBeInTheDocument();
@@ -207,15 +205,15 @@ describe("admin area", () => {
 
   it("shows Messages to every admin, without a permission, with the unread conversations", async () => {
     server.use(http.get("*/api/v1/admin/inbox/count", () => HttpResponse.json({ unread: 4 })));
-    app("/admin/users");
+    app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(await within(menu).findByRole("link", { name: /^Send Messages/ })).toHaveAttribute("href", "/admin/messages");
+    expect(await within(menu).findByRole("link", { name: /^Send Messages/ })).toHaveAttribute("href", "/console/messages");
     await waitFor(() => expect(within(adminMenuLink(/^Send Messages/)).getByLabelText("4 unread conversations")).toBeInTheDocument());
   });
 
   it("shows a capped unread count as 999+", async () => {
     server.use(http.get("*/api/v1/admin/inbox/count", () => HttpResponse.json({ unread: 1000, capped: true })));
-    app("/admin/users");
+    app("/console/users");
     await screen.findByRole("complementary", { name: "Admin pages" });
     await waitFor(() =>
       expect(within(adminMenuLink(/^Send Messages/)).getByLabelText("More than 999 unread conversations")).toHaveTextContent("999+"),
@@ -223,36 +221,36 @@ describe("admin area", () => {
   });
 
   it("offers Sell only to an admin with the sales.record permission", async () => {
-    app("/admin/users");
+    app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     // Wait for the real menu: before the person is known, Sell is absent for every admin.
-    expect(await within(menu).findByRole("link", { name: "Manage Products" })).toHaveAttribute("href", "/admin/products");
+    expect(await within(menu).findByRole("link", { name: "Manage Products" })).toHaveAttribute("href", "/console/products");
     expect(within(menu).queryByRole("link", { name: "Sell a Product" })).toBeNull();
     expect(screen.queryByRole("link", { name: "+ Sell a Product" })).toBeNull();
   });
 
   it("puts Sell beside Issue a permit, in the menu and the bar, with the permission", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["sales.record"] })));
-    app("/admin/users");
+    app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     const bar = screen.getByRole("navigation", { name: "Admin" });
-    expect(await within(menu).findByRole("link", { name: "Sell a Product" })).toHaveAttribute("href", "/admin/sell");
-    expect(within(bar).getByRole("link", { name: "+ Sell a Product" })).toHaveAttribute("href", "/admin/sell");
+    expect(await within(menu).findByRole("link", { name: "Sell a Product" })).toHaveAttribute("href", "/console/sell");
+    expect(within(bar).getByRole("link", { name: "+ Sell a Product" })).toHaveAttribute("href", "/console/sell");
     const work = within(menu).getAllByRole("link").map((l) => l.textContent);
     expect(work.indexOf("Sell a Product")).toBe(work.indexOf("Issue a permit") + 1);
   });
 
   it("lists Logbook first in Helm Station by default", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, permissions: ["sales.record"] })));
-    app("/admin/users");
+    app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
-    expect(await within(menu).findByRole("link", { name: "Logbook" })).toHaveAttribute("href", "/admin/activity");
+    expect(await within(menu).findByRole("link", { name: "Logbook" })).toHaveAttribute("href", "/console/activity");
     const work = within(menu).getAllByRole("link").map((l) => l.textContent);
     expect(work[0]).toBe("Logbook");
   });
 
   it("Exit admin returns to the resident area", async () => {
-    const { user } = app("/admin/users");
+    const { user } = app("/console/users");
     await user.click(await screen.findByRole("link", { name: "← Exit admin" }));
     expect(await screen.findByRole("heading", { name: "Map page" })).toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
@@ -277,24 +275,27 @@ describe("admin area", () => {
 });
 
 describe("navLinks", () => {
-  it("puts /admin paths in the admin area and everything else in the resident area", () => {
+  it("puts /console and legacy /admin paths in the admin area and everything else in the resident area", () => {
+    expect(navAreaForPath("/console/users")).toBe("admin");
+    expect(navAreaForPath("/console")).toBe("admin");
     expect(navAreaForPath("/admin/users")).toBe("admin");
     expect(navAreaForPath("/admin")).toBe("admin");
     expect(navAreaForPath("/administrator")).toBe("resident");
+    expect(navAreaForPath("/consoles")).toBe("resident");
     expect(navAreaForPath("/permits/P-1")).toBe("resident");
   });
 
   it("matches whole path segments and ignores the query", () => {
-    const permits = { to: "/admin/permits?tab=queue", label: "P", activeFor: ["/admin/applications/"] };
-    expect(isActive(permits, "/admin/permits")).toBe(true);
-    expect(isActive(permits, "/admin/permit-types")).toBe(false);
-    expect(isActive(permits, "/admin/applications/abc")).toBe(true);
+    const permits = { to: "/console/permits?tab=queue", label: "P", activeFor: ["/console/applications/"] };
+    expect(isActive(permits, "/console/permits")).toBe(true);
+    expect(isActive(permits, "/console/permit-types")).toBe(false);
+    expect(isActive(permits, "/console/applications/abc")).toBe(true);
     expect(isActive({ to: "/", label: "Map" }, "/apply")).toBe(false);
     // The one Permits entry is also current on the Locations pages, but not on the records.
-    const types = { to: "/admin/permit-types", label: "Permits", activeFor: ["/admin/inventory"] };
-    expect(isActive(types, "/admin/inventory")).toBe(true);
-    expect(isActive(types, "/admin/inventory/kayak-racks")).toBe(true);
-    expect(isActive(types, "/admin/inventory-records/abc")).toBe(false);
+    const types = { to: "/console/permit-types", label: "Permits", activeFor: ["/console/inventory"] };
+    expect(isActive(types, "/console/inventory")).toBe(true);
+    expect(isActive(types, "/console/inventory/kayak-racks")).toBe(true);
+    expect(isActive(types, "/console/inventory-records/abc")).toBe(false);
   });
 });
 
@@ -318,13 +319,14 @@ describe("personal admin menu", () => {
 
   it("keeps all headings visible during arrangement and moves a whole section persistently", async () => {
     const prefs = preferences([], true);
-    const first = app("/admin/users");
+    const first = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
-    // A town menu never holds Platform or Compliance, even for a super user who is also its admin.
-    expect(within(menu).queryByRole("heading", { name: "Platform" })).toBeNull();
-    expect(within(menu).queryByRole("heading", { name: "Compliance" })).toBeNull();
+    // A superuser sees Platform, Compliance and Tracker inside a town console too.
+    expect(within(menu).getByRole("heading", { name: "Platform" })).toBeInTheDocument();
+    expect(within(menu).getByRole("heading", { name: "Compliance" })).toBeInTheDocument();
+    expect(within(menu).getByRole("heading", { name: "Tracker" })).toBeInTheDocument();
     for (const section of ["Helm Station", "Manifest", "Engine Room"]) {
       expect(within(menu).getByRole("heading", { name: section })).toBeInTheDocument();
       expect(within(menu).getByRole("button", { name: `Move ${section} section` })).toBeInTheDocument();
@@ -339,7 +341,7 @@ describe("personal admin menu", () => {
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0][0]).toBe("section:setup");
     expect(within(menu).getAllByRole("link")[0]).toHaveTextContent("Harbor settings");
-    first.unmount(); app("/admin/users");
+    first.unmount(); app("/console/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
     await waitFor(() => expect(within(restored).getAllByRole("heading")[0]).toHaveTextContent("Engine Room"));
     expect(within(restored).queryByRole("heading", { name: "Your menu" })).toBeNull();
@@ -347,7 +349,7 @@ describe("personal admin menu", () => {
 
   it("moves links between sections without removing headings, and retains their origin description", async () => {
     const prefs = preferences();
-    const first = app("/admin/users");
+    const first = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     await first.user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
@@ -358,10 +360,10 @@ describe("personal admin menu", () => {
     expect(within(menu).getByRole("heading", { name: "Engine Room" })).toBeInTheDocument();
     await first.user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
-    expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", "/admin/products"]);
+    expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", "/console/products"]);
     expect(within(work).getByRole("link", { name: "Manage Products" })).toHaveAccessibleDescription("Engine Room section");
     expect(within(menu).getByRole("link", { name: "People" })).toHaveAttribute("aria-current", "page");
-    first.unmount(); app("/admin/users");
+    first.unmount(); app("/console/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(restored).findByRole("link", { name: "Manage Products" });
     expect(within(within(restored).getByRole("region", { name: "Helm Station" })).getAllByRole("link")[0]).toHaveTextContent("Manage Products");
@@ -369,7 +371,7 @@ describe("personal admin menu", () => {
 
   it("keeps an empty section as a drop target and permits reordering it", async () => {
     preferences();
-    const first = app("/admin/users");
+    const first = app("/console/users");
     const { user } = first;
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
@@ -386,7 +388,7 @@ describe("personal admin menu", () => {
     expect(within(menu).getAllByRole("heading").at(-1)).toHaveTextContent("Helm Station");
     await user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
-    first.unmount(); app("/admin/users");
+    first.unmount(); app("/console/users");
     const restored = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(restored).findByRole("link", { name: "People" });
     const empty = within(restored).getByRole("region", { name: "Helm Station" });
@@ -396,7 +398,7 @@ describe("personal admin menu", () => {
 
   it("reads legacy orders while retaining link order within each section", async () => {
     preferences(["/admin/products", "/admin/activity"]);
-    app("/admin/users");
+    app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "Manage Products" });
     expect(within(menu).getAllByRole("heading")[0]).toHaveTextContent("Engine Room");
@@ -406,7 +408,7 @@ describe("personal admin menu", () => {
 
   it("preserves hidden links and sections without granting navigation access", async () => {
     const prefs = preferences(["section:platform", "/admin/municipalities", "section:work", "/admin/sell", "section:setup", "/admin/products"]);
-    const { user } = app("/admin/users");
+    const { user } = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     expect(within(menu).queryByRole("link", { name: "Sell a Product" })).toBeNull();
@@ -416,15 +418,15 @@ describe("personal admin menu", () => {
     await user.keyboard("{Home}");
     await user.click(within(menu).getByRole("button", { name: "Save order" }));
     await within(menu).findByRole("button", { name: "Arrange menu" });
-    expect(prefs.writes[0]).toContain("/admin/sell");
-    expect(prefs.writes[0]).toContain("/admin/municipalities");
+    expect(prefs.writes[0]).toContain("/console/sell");
+    expect(prefs.writes[0]).toContain("/console/municipalities");
     expect(prefs.writes[0]).toContain("section:platform");
     expect(within(menu).queryByRole("link", { name: "Municipalities" })).toBeNull();
   });
 
   it("cancels unsaved layout edits and restores default sections only after saving", async () => {
-    const prefs = preferences(["section:setup", "/admin/products", "section:work", "section:platform"]);
-    const { user } = app("/admin/users");
+    const prefs = preferences(["section:setup", "/console/products", "section:work", "section:platform"]);
+    const { user } = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "Manage Products" });
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));
@@ -443,7 +445,7 @@ describe("personal admin menu", () => {
 
   it("keeps layout edits available when saving fails", async () => {
     const prefs = preferences(); prefs.fail();
-    const { user } = app("/admin/users");
+    const { user } = app("/console/users");
     const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     await within(menu).findByRole("link", { name: "People" });
     await user.click(within(menu).getByRole("button", { name: "Arrange menu" }));

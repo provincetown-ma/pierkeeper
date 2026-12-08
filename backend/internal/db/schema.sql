@@ -96,6 +96,7 @@ grant harbor_app vessels DELETE,INSERT,SELECT,UPDATE
 grant harbor_app waterfront_structures DELETE,INSERT,SELECT,UPDATE
 sequence activity_feed_id_seq
 sequence tracker_item_number_seq
+table activity_feed column actor_identity_id uuid
 table activity_feed column actor_kind text not null
 table activity_feed column actor_name text not null default ''::text
 table activity_feed column actor_user_id uuid
@@ -116,6 +117,7 @@ table activity_feed column summary text not null
 table activity_feed column tenant_id uuid not null
 table activity_feed column vessel_id uuid
 table activity_feed column vessel_name text not null default ''::text
+table activity_feed constraint activity_feed_actor_identity_id_fkey FOREIGN KEY (actor_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table activity_feed constraint activity_feed_actor_kind_check CHECK (actor_kind = ANY (ARRAY['resident'::text, 'staff'::text, 'system'::text]))
 table activity_feed constraint activity_feed_category_check CHECK (category = ANY (ARRAY['applications'::text, 'permits'::text, 'messages'::text, 'payments'::text, 'sales'::text, 'vessels'::text, 'people'::text, 'email'::text, 'setup'::text, 'system'::text]))
 table activity_feed constraint activity_feed_pkey PRIMARY KEY (id)
@@ -124,6 +126,7 @@ table activity_feed constraint activity_feed_tenant_id_actor_user_id_fkey FOREIG
 table activity_feed constraint activity_feed_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table activity_feed constraint activity_feed_tenant_id_subject_user_id_fkey FOREIGN KEY (tenant_id, subject_user_id) REFERENCES users(tenant_id, id) ON DELETE SET NULL (subject_user_id)
 table activity_feed index idx_activity_feed_actor CREATE INDEX idx_activity_feed_actor ON public.activity_feed USING btree (tenant_id, actor_user_id)
+table activity_feed index idx_activity_feed_actor_identity CREATE INDEX idx_activity_feed_actor_identity ON public.activity_feed USING btree (tenant_id, actor_identity_id)
 table activity_feed index idx_activity_feed_category CREATE INDEX idx_activity_feed_category ON public.activity_feed USING btree (tenant_id, category, id DESC)
 table activity_feed index idx_activity_feed_id CREATE INDEX idx_activity_feed_id ON public.activity_feed USING btree (tenant_id, id DESC)
 table activity_feed index idx_activity_feed_occurred CREATE INDEX idx_activity_feed_occurred ON public.activity_feed USING btree (tenant_id, occurred_at DESC)
@@ -134,16 +137,19 @@ table activity_feed policy tenant_isolation ALL PERMISSIVE roles=public using=(t
 table activity_feed rls=true forced=true
 table admin_audit_log column action text not null
 table admin_audit_log column actor_email text not null
+table admin_audit_log column actor_identity_id uuid
 table admin_audit_log column actor_user_id uuid
 table admin_audit_log column created_at timestamp with time zone not null default now()
 table admin_audit_log column detail jsonb not null default '{}'::jsonb
 table admin_audit_log column id uuid not null default gen_random_uuid()
 table admin_audit_log column target_user_id uuid
 table admin_audit_log column tenant_id uuid not null
+table admin_audit_log constraint admin_audit_log_actor_identity_id_fkey FOREIGN KEY (actor_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table admin_audit_log constraint admin_audit_log_actor_user_id_fkey FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
 table admin_audit_log constraint admin_audit_log_pkey PRIMARY KEY (id)
 table admin_audit_log constraint admin_audit_log_target_user_id_fkey FOREIGN KEY (target_user_id) REFERENCES users(id) ON DELETE SET NULL
 table admin_audit_log constraint admin_audit_log_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table admin_audit_log index idx_admin_audit_log_actor_identity CREATE INDEX idx_admin_audit_log_actor_identity ON public.admin_audit_log USING btree (tenant_id, actor_identity_id)
 table admin_audit_log index idx_admin_audit_log_tenant CREATE INDEX idx_admin_audit_log_tenant ON public.admin_audit_log USING btree (tenant_id, created_at DESC)
 table admin_audit_log policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table admin_audit_log rls=true forced=true
@@ -160,6 +166,7 @@ table application_message_reads index idx_application_message_reads_tenant CREAT
 table application_message_reads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table application_message_reads rls=true forced=true
 table application_messages column application_id uuid not null
+table application_messages column author_identity_id uuid
 table application_messages column author_role text not null
 table application_messages column author_user_id uuid
 table application_messages column body text not null
@@ -167,6 +174,7 @@ table application_messages column created_at timestamp with time zone not null d
 table application_messages column id uuid not null default gen_random_uuid()
 table application_messages column tenant_id uuid not null
 table application_messages constraint application_messages_application_id_fkey FOREIGN KEY (application_id) REFERENCES permit_applications(id) ON DELETE CASCADE
+table application_messages constraint application_messages_author_identity_id_fkey FOREIGN KEY (author_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table application_messages constraint application_messages_author_role_check CHECK (author_role = ANY (ARRAY['hm'::text, 'applicant'::text, 'system'::text]))
 table application_messages constraint application_messages_author_user_id_fkey FOREIGN KEY (author_user_id) REFERENCES users(id) ON DELETE SET NULL
 table application_messages constraint application_messages_pkey PRIMARY KEY (id)
@@ -224,12 +232,14 @@ table broadcasts column created_at timestamp with time zone not null default now
 table broadcasts column id uuid not null default gen_random_uuid()
 table broadcasts column recipient_count integer not null default 0
 table broadcasts column sender_email text not null
+table broadcasts column sender_identity_id uuid
 table broadcasts column sender_user_id uuid
 table broadcasts column subject text not null
 table broadcasts column tenant_id uuid not null
 table broadcasts constraint broadcasts_body_check CHECK (body <> ''::text)
 table broadcasts constraint broadcasts_channels_check CHECK (cardinality(channels) > 0 AND channels <@ ARRAY['email'::text, 'sms'::text, 'in_app'::text])
 table broadcasts constraint broadcasts_pkey PRIMARY KEY (id)
+table broadcasts constraint broadcasts_sender_identity_id_fkey FOREIGN KEY (sender_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table broadcasts constraint broadcasts_sender_user_id_fkey FOREIGN KEY (sender_user_id) REFERENCES users(id) ON DELETE SET NULL
 table broadcasts constraint broadcasts_subject_check CHECK (subject <> ''::text)
 table broadcasts constraint broadcasts_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -253,10 +263,12 @@ table charges column permit_id uuid
 table charges column product_id uuid
 table charges column quantity integer
 table charges column recorded_by uuid
+table charges column recorded_by_identity_id uuid
 table charges column reference text not null default ''::text
 table charges column refunded_at timestamp with time zone
 table charges column reraised_from uuid
 table charges column sale_id uuid
+table charges column sold_by_identity_id uuid
 table charges column sold_by_user_id uuid
 table charges column status text not null default 'owed'::text
 table charges column tenant_id uuid not null
@@ -273,8 +285,10 @@ table charges constraint charges_product_id_fkey FOREIGN KEY (product_id) REFERE
 table charges constraint charges_product_line_check CHECK (kind <> 'product'::text OR product_id IS NOT NULL AND quantity IS NOT NULL AND unit_price_cents IS NOT NULL)
 table charges constraint charges_quantity_check CHECK (quantity >= 1)
 table charges constraint charges_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
+table charges constraint charges_recorded_by_identity_id_fkey FOREIGN KEY (recorded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table charges constraint charges_reraised_from_fkey FOREIGN KEY (reraised_from) REFERENCES charges(id) ON DELETE SET NULL
 table charges constraint charges_sale_id_fkey FOREIGN KEY (sale_id) REFERENCES sales(id) ON DELETE SET NULL
+table charges constraint charges_sold_by_identity_id_fkey FOREIGN KEY (sold_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table charges constraint charges_sold_by_user_id_fkey FOREIGN KEY (sold_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 table charges constraint charges_status_check CHECK (status = ANY (ARRAY['owed'::text, 'paid'::text, 'void'::text, 'refunded'::text]))
 table charges constraint charges_tenant_holder_key FOREIGN KEY (tenant_id, holder_user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
@@ -732,6 +746,7 @@ table inventory_trait_defs index idx_inventory_trait_defs_tenant CREATE INDEX id
 table inventory_trait_defs policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table inventory_trait_defs rls=true forced=true
 table invoices column created_at timestamp with time zone not null default now()
+table invoices column created_by_identity_id uuid
 table invoices column created_by_user_id uuid
 table invoices column holder_user_id uuid not null
 table invoices column id uuid not null default gen_random_uuid()
@@ -741,6 +756,7 @@ table invoices column memo text not null default ''::text
 table invoices column paid_at timestamp with time zone
 table invoices column status text not null default 'open'::text
 table invoices column tenant_id uuid not null
+table invoices constraint invoices_created_by_identity_id_fkey FOREIGN KEY (created_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table invoices constraint invoices_created_by_user_id_fkey FOREIGN KEY (created_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 table invoices constraint invoices_holder_user_id_fkey FOREIGN KEY (holder_user_id) REFERENCES users(id) ON DELETE CASCADE
 table invoices constraint invoices_pkey PRIMARY KEY (id)
@@ -798,6 +814,7 @@ table payment_refunds column currency text not null
 table payment_refunds column id uuid not null default gen_random_uuid()
 table payment_refunds column payment_id uuid not null
 table payment_refunds column requested_by uuid
+table payment_refunds column requested_by_identity_id uuid
 table payment_refunds column source text not null
 table payment_refunds column status text not null default 'pending'::text
 table payment_refunds column stripe_refund_id text
@@ -806,6 +823,7 @@ table payment_refunds column updated_at timestamp with time zone not null defaul
 table payment_refunds constraint payment_refunds_amount_cents_check CHECK (amount_cents > 0)
 table payment_refunds constraint payment_refunds_currency_check CHECK (currency = lower(currency) AND currency <> ''::text)
 table payment_refunds constraint payment_refunds_pkey PRIMARY KEY (id)
+table payment_refunds constraint payment_refunds_requested_by_identity_id_fkey FOREIGN KEY (requested_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table payment_refunds constraint payment_refunds_source_check CHECK (source = ANY (ARRAY['admin'::text, 'dashboard'::text]))
 table payment_refunds constraint payment_refunds_status_check CHECK (status = ANY (ARRAY['pending'::text, 'requires_action'::text, 'succeeded'::text, 'failed'::text, 'canceled'::text]))
 table payment_refunds constraint payment_refunds_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
@@ -834,9 +852,11 @@ table payments column holder_user_id uuid not null
 table payments column id uuid not null default gen_random_uuid()
 table payments column method text not null
 table payments column recorded_by uuid
+table payments column recorded_by_identity_id uuid
 table payments column reference text not null default ''::text
 table payments column refunded_at timestamp with time zone
 table payments column refunded_by uuid
+table payments column refunded_by_identity_id uuid
 table payments column status text not null default 'pending'::text
 table payments column stripe_checkout_session_id text
 table payments column stripe_payment_intent_id text
@@ -850,7 +870,9 @@ table payments constraint payments_holder_user_id_fkey FOREIGN KEY (holder_user_
 table payments constraint payments_method_check CHECK (method = ANY (ARRAY['card'::text, 'us_bank_account'::text, 'cash'::text, 'check'::text, 'other'::text]))
 table payments constraint payments_pkey PRIMARY KEY (id)
 table payments constraint payments_recorded_by_fkey FOREIGN KEY (recorded_by) REFERENCES users(id) ON DELETE SET NULL
+table payments constraint payments_recorded_by_identity_id_fkey FOREIGN KEY (recorded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table payments constraint payments_refunded_by_fkey FOREIGN KEY (refunded_by) REFERENCES users(id) ON DELETE SET NULL
+table payments constraint payments_refunded_by_identity_id_fkey FOREIGN KEY (refunded_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table payments constraint payments_status_check CHECK (status = ANY (ARRAY['pending'::text, 'processing'::text, 'succeeded'::text, 'failed'::text, 'refunded'::text]))
 table payments constraint payments_tenant_checkout_holder_key FOREIGN KEY (tenant_id, checkout_invoice_id, holder_user_id) REFERENCES invoices(tenant_id, id, holder_user_id)
 table payments constraint payments_tenant_holder_key FOREIGN KEY (tenant_id, holder_user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
@@ -864,6 +886,7 @@ table payments index payments_stripe_intent_key CREATE UNIQUE INDEX payments_str
 table payments policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table payments rls=true forced=true
 table payments trigger payments_channel_from_method CREATE TRIGGER payments_channel_from_method BEFORE INSERT OR UPDATE OF method, channel ON payments FOR EACH ROW EXECUTE FUNCTION payments_channel_from_method()
+table permit_application_events column actor_identity_id uuid
 table permit_application_events column actor_kind text not null
 table permit_application_events column actor_user_id uuid
 table permit_application_events column application_id uuid not null
@@ -878,6 +901,7 @@ table permit_application_events constraint mooring_application_events_actor_user
 table permit_application_events constraint mooring_application_events_application_id_fkey FOREIGN KEY (application_id) REFERENCES permit_applications(id) ON DELETE CASCADE
 table permit_application_events constraint mooring_application_events_pkey PRIMARY KEY (id)
 table permit_application_events constraint mooring_application_events_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table permit_application_events constraint permit_application_events_actor_identity_id_fkey FOREIGN KEY (actor_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table permit_application_events index idx_application_events_app CREATE INDEX idx_application_events_app ON public.permit_application_events USING btree (application_id, created_at)
 table permit_application_events policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table permit_application_events rls=true forced=true
@@ -1121,6 +1145,7 @@ table sales column invoice_id uuid
 table sales column method text
 table sales column reference text not null default ''::text
 table sales column settlement text not null
+table sales column sold_by_identity_id uuid
 table sales column sold_by_user_id uuid
 table sales column tenant_id uuid not null
 table sales column total_cents integer not null
@@ -1128,6 +1153,7 @@ table sales constraint sales_invoice_id_fkey FOREIGN KEY (invoice_id) REFERENCES
 table sales constraint sales_method_check CHECK (method = ANY (ARRAY['cash'::text, 'check'::text]))
 table sales constraint sales_pkey PRIMARY KEY (id)
 table sales constraint sales_settlement_check CHECK (settlement = ANY (ARRAY['account'::text, 'paid'::text, 'pay_on_phone'::text, 'online'::text]))
+table sales constraint sales_sold_by_identity_id_fkey FOREIGN KEY (sold_by_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table sales constraint sales_sold_by_user_id_fkey FOREIGN KEY (sold_by_user_id) REFERENCES users(id) ON DELETE SET NULL
 table sales constraint sales_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
 table sales constraint sales_tenant_id_holder_user_id_fkey FOREIGN KEY (tenant_id, holder_user_id) REFERENCES users(tenant_id, id) ON DELETE CASCADE
@@ -1490,6 +1516,7 @@ table vessel_message_reads index idx_vessel_message_reads_thread CREATE INDEX id
 table vessel_message_reads policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
 table vessel_message_reads rls=true forced=true
 table vessel_messages column asks_reply boolean not null default false
+table vessel_messages column author_identity_id uuid
 table vessel_messages column author_name text not null default ''::text
 table vessel_messages column author_role text not null
 table vessel_messages column author_user_id uuid
@@ -1501,6 +1528,7 @@ table vessel_messages column id uuid not null default gen_random_uuid()
 table vessel_messages column tenant_id uuid not null
 table vessel_messages column thread_id uuid not null
 table vessel_messages constraint vessel_message_email_choice CHECK (email_status IS NULL OR email_requested IS TRUE)
+table vessel_messages constraint vessel_messages_author_identity_id_fkey FOREIGN KEY (author_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table vessel_messages constraint vessel_messages_author_role_check CHECK (author_role = ANY (ARRAY['staff'::text, 'owner'::text, 'system'::text]))
 table vessel_messages constraint vessel_messages_body_check CHECK (char_length(body) <= 5000)
 table vessel_messages constraint vessel_messages_email_status_check CHECK (email_status = ANY (ARRAY['pending'::text, 'sent'::text, 'failed'::text, 'unavailable'::text]))

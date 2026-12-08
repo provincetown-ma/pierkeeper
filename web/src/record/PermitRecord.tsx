@@ -137,7 +137,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
   }, [canMarkRead, readAppId, asAdmin, view?.activity?.length]);
 
   const back = asAdmin
-    ? { to: "/admin/permits?tab=queue", label: "Permits & applications" }
+    ? { to: "/console/permits?tab=queue", label: "Permits & applications" }
     : { to: "/applications", label: "My permits & applications" };
 
   if (!loaded) {
@@ -166,7 +166,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
           <p>
             This record belongs to {view.holderName || view.holderEmail}. Your personal pages show only your own permits.
           </p>
-          <Link to={`/admin/permits/${adminKey}`} className="inline-block font-medium hover:underline" style={{ color: brand }}>
+          <Link to={`/console/permits/${adminKey}`} className="inline-block font-medium hover:underline" style={{ color: brand }}>
             Open it in the admin view →
           </Link>
         </div>
@@ -182,7 +182,7 @@ export default function PermitRecord({ mode }: { mode: RecordMode }) {
       {/* An admin reading their own record can still open it as the harbormaster. */}
       {!asAdmin && isAdminHere && viewerIsHolder && view.applicationId && (
         <p className="mb-4 text-sm">
-          <Link to={`/admin/permits/${view.permitNumber || view.applicationId}`} className="hover:underline" style={{ color: brand }}>
+          <Link to={`/console/permits/${view.permitNumber || view.applicationId}`} className="hover:underline" style={{ color: brand }}>
             Open the admin view of this record →
           </Link>
         </p>

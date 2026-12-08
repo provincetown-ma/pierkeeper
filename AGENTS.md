@@ -46,7 +46,7 @@ Detail: `docs/process/git-and-release.md` (checks, promotion, hotfix, rollback).
 
 ## Issues and the board
 
-The tracker (`/admin/tracker`) and the `status: <column>` labels on GitHub
+The tracker (`/console/tracker`) and the `status: <column>` labels on GitHub
 (`arelplane/harbormaster`) are one board: **backlog → refinement → ready to build → in progress → staging review
 (on staging) → ready to promote (reviewed) → done (on production)**. A person decides what to work on. Build
 only from **ready to build**. The session that builds a change does not
@@ -114,8 +114,9 @@ The full text of each convention, with its reasons and examples, is in
    body. Handlers use `tenancy.FromContext`; they MUST NOT read the `Host` header or the URL path.
 5. **Two-layer scoping.** Queries run inside `db.Store.WithTenantTx`; Postgres RLS is the
    backstop. The app role `harbor_app` is never a superuser and never has BYPASSRLS, or RLS
-   is silently bypassed. A request never needs a town record: 401 means no session, and a super
-   user has no town admin power without a grant. A query shows an email from `identities`.
+   is silently bypassed. A request never needs a town record: 401 means no session. A
+   Superuser has standing town-admin access inside any town without a `users` row and
+   records `*_identity_id` for audit and activity trails. A query shows an email from `identities`.
 6. **Server is the source of truth** for spatial validation, authorization, and money.
 7. **Explicit state machines** for lifecycles (applications, payments). No boolean soup.
 8. **Security:** strict CORS, API key for programmatic access, validate and sanitize all

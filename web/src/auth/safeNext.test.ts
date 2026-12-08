@@ -13,7 +13,9 @@ describe("safeNext", () => {
 
 describe("leavesRootRouter", () => {
   it("is true only for a path that names a town", () => {
+    expect(leavesRootRouter("/provincetown/console")).toBe(true);
     expect(leavesRootRouter("/provincetown/admin")).toBe(true);
+    expect(leavesRootRouter("/console/municipalities")).toBe(false);
     expect(leavesRootRouter("/admin/municipalities")).toBe(false);
     expect(leavesRootRouter("/")).toBe(false);
   });

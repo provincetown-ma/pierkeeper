@@ -8,9 +8,19 @@ const catalog = [...ADMIN_GROUPS, PLATFORM_GROUP, COMPLIANCE_GROUP, TRACKER_GROU
 const staticSections = new Map(catalog.flatMap((group) =>
   group.links.map((link) => [menuDestination(link), group.heading] as const)));
 const markerSections = new Map(Object.entries(SECTION_MARKERS).map(([section, marker]) => [marker, section as AdminSection]));
-export const knownMenuEntry = (value: string) => staticSections.has(value) || inventoryMenuEntry(value) || markerSections.has(value);
+export function normalizeMenuEntry(value: string): string {
+  return value.startsWith("/admin/") ? `/console/${value.slice("/admin/".length)}` : value;
+}
 
-export const originalSection = (entry: string): AdminSection | undefined => inventoryMenuEntry(entry) ? "Manifest" : staticSections.get(entry);
+export const knownMenuEntry = (value: string) => {
+  const entry = normalizeMenuEntry(value);
+  return staticSections.has(entry) || inventoryMenuEntry(entry) || markerSections.has(entry);
+};
+
+export const originalSection = (value: string): AdminSection | undefined => {
+  const entry = normalizeMenuEntry(value);
+  return inventoryMenuEntry(entry) ? "Manifest" : staticSections.get(entry);
+};
 
 // Legacy flat orders retain each section's link order and the sections' first appearance.
 // Missing links append to their original section. Hidden links stay in the stored layout.
@@ -28,7 +38,8 @@ export function readMenuLayout(order: string[], groups: AdminNavGroup[] = catalo
     }
     return found;
   };
-  for (const entry of order) {
+  for (const rawEntry of order) {
+    const entry = normalizeMenuEntry(rawEntry);
     const heading = markerSections.get(entry);
     if (heading) { current = section(heading); continue; }
     // Other municipalities' entries stay hidden but retain their section placement.

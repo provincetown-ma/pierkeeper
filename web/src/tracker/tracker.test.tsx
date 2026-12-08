@@ -52,7 +52,7 @@ describe("the tracker list", () => {
       if (q.get("q") === "nothing") return HttpResponse.json([]);
       return HttpResponse.json([item({ priority: "P1", verified: true }), item({ id: "i2", number: 13, kind: "feature", title: "Export the permits", status: "ready", areas: ["permits", "platform"] })]);
     }));
-    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
     const list = await screen.findByRole("list", { name: "Tracker items" });
     const first = (await within(list).findByText("The map is blank")).closest("li")!;
     expect(within(first).getByText("#12")).toBeInTheDocument();
@@ -62,7 +62,7 @@ describe("the tracker list", () => {
     expect(within(first).getByText("maps")).toBeInTheDocument();
     expect(within(first).getByText("verified")).toBeInTheDocument();
     expect(within(first).getByText(/Filed by ops@x.test/)).toBeInTheDocument();
-    expect(within(first).getByRole("link")).toHaveAttribute("href", "/admin/tracker/12");
+    expect(within(first).getByRole("link")).toHaveAttribute("href", "/console/tracker/12");
     expect(queries[0]).toBe("status=open");
 
     await user.selectOptions(screen.getByLabelText("Kind"), "bug");
@@ -89,8 +89,8 @@ describe("a new item", () => {
       http.get(`${API}/admin/tracker/items/14`, () => HttpResponse.json(item({ number: 14, kind: "feature", title: "Export" }))),
     );
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/tracker/new", apex: true,
-      routes: [{ path: "/admin/tracker/new", element: <TrackerNew /> }, { path: "/admin/tracker/:number", element: <TrackerItemPage /> }],
+      route: "/console/tracker/new", apex: true,
+      routes: [{ path: "/console/tracker/new", element: <TrackerNew /> }, { path: "/console/tracker/:number", element: <TrackerItemPage /> }],
     });
     const form = await screen.findByRole("form", { name: "New tracker item" });
     // A feature asks for the feature template; the bug template is hidden.
@@ -116,7 +116,7 @@ describe("a new item", () => {
   it("files a bug with its three parts, and shows the server's field error", async () => {
     server.use(http.post(`${API}/admin/tracker/items`, () =>
       HttpResponse.json({ message: "Enter the full address of the page, starting with https://.", field: "pageUrl" }, { status: 400 })));
-    const { user } = renderWithProviders(<TrackerNew />, { route: "/admin/tracker/new", path: "/admin/tracker/new", apex: true });
+    const { user } = renderWithProviders(<TrackerNew />, { route: "/console/tracker/new", path: "/console/tracker/new", apex: true });
     const form = await screen.findByRole("form", { name: "New tracker item" });
     await user.click(within(form).getByLabelText("Bug"));
     expect(within(form).queryByLabelText(/^What it does/)).toBeNull();
@@ -141,7 +141,7 @@ describe("the item page", () => {
         return HttpResponse.json(current);
       }),
     );
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     expect(await screen.findByRole("heading", { name: "#12 The map is blank" })).toBeInTheDocument();
     const form = screen.getByRole("form", { name: "Edit the item" });
     expect(within(form).getByLabelText(/^What happened/)).toHaveValue("The map shows nothing.");
@@ -167,14 +167,14 @@ describe("the item page", () => {
         return HttpResponse.json(item({ status: "duplicate", duplicateOf: 7, closedAt: "2026-12-05T12:00:00Z" }));
       }),
     );
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const form = await screen.findByRole("form", { name: "Edit the item" });
     await user.selectOptions(within(form).getByLabelText("Status"), "duplicate");
     await user.click(within(form).getByRole("button", { name: "Save" }));
     expect(within(form).getByText("Enter the number of the item that this item duplicates.")).toBeInTheDocument();
     await user.type(within(form).getByLabelText(/^A duplicate of item/), "#7");
     await user.click(within(form).getByRole("button", { name: "Save" }));
-    expect(await screen.findByRole("link", { name: "item 7" })).toHaveAttribute("href", "/admin/tracker/7");
+    expect(await screen.findByRole("link", { name: "item 7" })).toHaveAttribute("href", "/console/tracker/7");
     expect(body).toMatchObject({ status: "duplicate", duplicateOf: 7 });
   });
 
@@ -195,7 +195,7 @@ describe("the item page", () => {
         return HttpResponse.json(current);
       }),
     );
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const links = await screen.findByRole("region", { name: "Links" });
     expect(within(links).getByText("No links yet.")).toBeInTheDocument();
     const add = within(links).getByRole("form", { name: "Add a link" });
@@ -215,7 +215,7 @@ describe("the item page", () => {
 
   it("says when the item does not exist", async () => {
     server.use(http.get(`${API}/admin/tracker/items/99`, () => new HttpResponse(null, { status: 404 })));
-    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/99", path: "/admin/tracker/:number", apex: true });
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/99", path: "/console/tracker/:number", apex: true });
     expect(await screen.findByRole("heading", { name: "Item not found" })).toBeInTheDocument();
     expect(screen.getByText("There is no tracker item 99.")).toBeInTheDocument();
   });
@@ -251,7 +251,7 @@ describe("the comments and the history (#303)", () => {
         return HttpResponse.json([filed, changed, linked, unlinked, annSays, mine("Fixed on staging.", "2026-12-05T12:10:00Z")]);
       }),
     );
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const section = await screen.findByRole("region", { name: "Comments and history" });
     const timeline = await within(section).findByRole("list", { name: "Timeline" });
     expect(within(timeline).getByText("filed this item")).toBeInTheDocument();
@@ -305,7 +305,7 @@ describe("the comments and the history (#303)", () => {
       http.post(`${API}/admin/tracker/items/12/comments`, () =>
         HttpResponse.json({ message: "Write a comment of at most 20000 characters.", field: "body" }, { status: 400 })),
     );
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const own = await screen.findByRole("article", { name: "Comment by ops@x.test" });
     await user.click(within(own).getByRole("button", { name: /Edit/ }));
     await user.type(within(own).getByLabelText(/^Your comment/), " more");
@@ -326,7 +326,7 @@ describe("the comments and the history (#303)", () => {
         HttpResponse.json({ message: "You can edit only your own comments." }, { status: 403 })),
       http.post(`${API}/admin/tracker/items/12/comments`, () => new HttpResponse(null, { status: 404 })),
     );
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const own = await screen.findByRole("article", { name: "Comment by ops@x.test" });
     await user.click(within(own).getByRole("button", { name: /Edit/ }));
     await user.type(within(own).getByLabelText(/^Your comment/), " more");
@@ -348,7 +348,7 @@ describe("the comments and the history (#303)", () => {
         { field: "duplicateOf", from: "", to: "7" }, { field: "areas", from: "maps", to: "maps, mobile" },
       ] }])),
     );
-    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const timeline = await screen.findByRole("list", { name: "Timeline" });
     expect(await within(timeline).findByText(/changed the kind/)).toHaveTextContent("from Bug to Feature");
     expect(within(timeline).getByText(/changed the verified label/)).toHaveTextContent("from off to on");
@@ -371,7 +371,7 @@ describe("the tracker emails (#303)", () => {
         return HttpResponse.json(current);
       }),
     );
-    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
     const items = await screen.findByLabelText("Email me when another super user files an item");
     const comments = screen.getByLabelText("Email me when another super user adds a comment");
     expect(items).toBeChecked();
@@ -453,7 +453,7 @@ describe("the tracker API keys (#305)", () => {
         return HttpResponse.json(keys.find((k) => k.id === revoked));
       }),
     );
-    const { user } = renderWithProviders(<TrackerApiKeys />, { route: "/admin/tracker/api-keys", path: "/admin/tracker/api-keys", apex: true });
+    const { user } = renderWithProviders(<TrackerApiKeys />, { route: "/console/tracker/api-keys", path: "/console/tracker/api-keys", apex: true });
     const list = await screen.findByRole("list", { name: "API keys" });
     expect(await within(list).findByText("Verifier")).toBeInTheDocument();
     expect(within(list).getByText("ends in wxyz")).toBeInTheDocument();
@@ -498,7 +498,7 @@ describe("the tracker API keys (#305)", () => {
 
   it("opens from the tracker list", async () => {
     server.use(http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([])));
-    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
     await user.click(await screen.findByRole("button", { name: "API keys" }));
     // The page leaves the list for the keys page.
     await waitFor(() => expect(screen.queryByRole("list", { name: "Tracker items" })).not.toBeInTheDocument());
@@ -530,8 +530,8 @@ describe("the files (#304)", () => {
       http.get(`${API}/admin/tracker/items/14`, () => HttpResponse.json(item({ number: 14, attachments: [shot] }))),
     );
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/tracker/new", apex: true,
-      routes: [{ path: "/admin/tracker/new", element: <TrackerNew /> }, { path: "/admin/tracker/:number", element: <TrackerItemPage /> }],
+      route: "/console/tracker/new", apex: true,
+      routes: [{ path: "/console/tracker/new", element: <TrackerNew /> }, { path: "/console/tracker/:number", element: <TrackerItemPage /> }],
     });
     const form = await screen.findByRole("form", { name: "New tracker item" });
     await user.click(within(form).getByLabelText("Bug"));
@@ -571,7 +571,7 @@ describe("the files (#304)", () => {
         return HttpResponse.json(current);
       }),
     );
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const files = await screen.findByRole("region", { name: "Files of the item" });
     // An image shows as a small picture that opens full size.
     const img = within(files).getByRole("img", { name: "screen.png" });
@@ -615,7 +615,7 @@ describe("the files (#304)", () => {
         return HttpResponse.json(current, { status: 201 });
       }),
     );
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const add = await screen.findByRole("form", { name: "Add a comment" });
     await user.type(within(add).getByLabelText(/^Add a comment/), "See the picture.");
     await user.upload(within(add).getByLabelText("Add file"), png());
@@ -641,7 +641,7 @@ describe("export and import (#333)", () => {
     const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
     const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker?kind=bug", path: "/admin/tracker", apex: true });
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker?kind=bug", path: "/console/tracker", apex: true });
     await user.click(await screen.findByRole("button", { name: "Export" }));
     expect(await screen.findByText("Exported 2 items.")).toBeInTheDocument();
     expect(queries).toEqual(["kind=bug&status=open"]);
@@ -667,7 +667,7 @@ describe("export and import (#333)", () => {
         return HttpResponse.json({ added: [20, 21], updated: [4], unchanged: [] });
       }),
     );
-    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
     await screen.findByText("No items match.");
     const input = screen.getByLabelText("Import file");
     await user.upload(input, new File([JSON.stringify(file)], "tracker.json", { type: "application/json" }));
@@ -691,7 +691,7 @@ describe("export and import (#333)", () => {
       ])),
       http.get(`${API}/admin/tracker/items/12/attachments`, () => HttpResponse.json([])),
     );
-    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const timeline = await screen.findByRole("list", { name: "Timeline" });
     expect(await within(timeline).findByText(/imported this item from/)).toHaveTextContent("staging.pierkeeper.com item 4");
   });
@@ -747,7 +747,7 @@ describe("GitHub mirror (#353)", () => {
       }),
     );
 
-    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
 
     // The open pull requests are rows of the list, by target branch: staging, master, then others.
     const list = await screen.findByRole("list", { name: "Tracker items" });
@@ -817,7 +817,7 @@ describe("GitHub mirror (#353)", () => {
       }),
     );
 
-    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker?view=board", path: "/admin/tracker", apex: true });
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker?view=board", path: "/console/tracker", apex: true });
 
     // The board takes the full width; the columns keep a minimum width and scroll sideways.
     const board = await screen.findByLabelText("Tracker board");
@@ -867,7 +867,7 @@ describe("GitHub mirror (#353)", () => {
       http.get(`${API}/admin/tracker/github/pull-requests`, () => HttpResponse.json([prStaging, prMaster])),
       http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([])),
     );
-    renderWithProviders(<TrackerList />, { route: "/admin/tracker?source=pulls&q=%23411", path: "/admin/tracker", apex: true });
+    renderWithProviders(<TrackerList />, { route: "/console/tracker?source=pulls&q=%23411", path: "/console/tracker", apex: true });
     const list = await screen.findByRole("list", { name: "Tracker items" });
     expect(await within(list).findByRole("article", { name: "Pull request #411" })).toBeInTheDocument();
     expect(within(list).queryByRole("article", { name: "Pull request #410" })).not.toBeInTheDocument();
@@ -885,7 +885,7 @@ describe("GitHub mirror (#353)", () => {
       }),
     );
 
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/50", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/50", path: "/console/tracker/:number", apex: true });
     expect(await screen.findByRole("link", { name: /Open issue #353 on GitHub/ })).toHaveAttribute("href", ghItem.githubUrl);
     expect(screen.queryByRole("form", { name: "Edit the item" })).toBeNull();
     expect(screen.getByRole("region", { name: "Pull requests" })).toHaveTextContent("#410 Mirror PR");
@@ -921,7 +921,7 @@ describe("GitHub sync indicator in the page header", () => {
 
   it("asks for a sync when the mirror was never synced, and shows the state when sync is off", async () => {
     server.use(http.get(`${API}/admin/tracker/github/status`, () => HttpResponse.json(base)));
-    const { user, unmount } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const { user, unmount } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
     const indicator = await screen.findByRole("button", { name: "GitHub sync: Not synced" });
     await user.click(indicator);
     expect(within(screen.getByRole("dialog", { name: "GitHub sync" })).getByText("Never")).toBeInTheDocument();
@@ -930,7 +930,7 @@ describe("GitHub sync indicator in the page header", () => {
     unmount();
 
     server.use(http.get(`${API}/admin/tracker/github/status`, () => HttpResponse.json({ ...base, configured: false })));
-    const second = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const second = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
     await second.user.click(await screen.findByRole("button", { name: "GitHub sync: GitHub off" }));
     const details = screen.getByRole("dialog", { name: "GitHub sync" });
     expect(within(details).getByText("GitHub sync is not configured.")).toBeInTheDocument();
@@ -989,13 +989,13 @@ describe("create and link GitHub issues (#354)", () => {
         HttpResponse.json({ ...idea, githubIssues: [linked510] })),
     );
 
-    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/15", path: "/admin/tracker/:number", apex: true });
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/15", path: "/console/tracker/:number", apex: true });
     const section = await screen.findByRole("region", { name: "GitHub issues" });
     expect(within(section).getByText("No GitHub issues linked yet.")).toBeInTheDocument();
 
     await user.click(within(section).getByRole("button", { name: "Create GitHub issue" }));
     expect(await within(section).findByRole("link", { name: "GitHub #510" })).toHaveAttribute("href", linked510.url);
-    expect(within(section).getByRole("link", { name: "Tracker #51" })).toHaveAttribute("href", "/admin/tracker/51");
+    expect(within(section).getByRole("link", { name: "Tracker #51" })).toHaveAttribute("href", "/console/tracker/51");
     expect(within(section).getByRole("link", { name: /PR #700/ })).toHaveAttribute("href", linked510.pullRequests[0].url);
 
     // Invalid input client validation, then server field error, then valid link, then unlink.
@@ -1029,7 +1029,7 @@ describe("create and link GitHub issues (#354)", () => {
 describe("full-width responsive tracker layouts (#386)", () => {
   it("renders the tracker list and board full width with responsive board columns", async () => {
     server.use(http.get(`${API}/admin/tracker/items`, () => HttpResponse.json([item()])));
-    const { user } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker", path: "/console/tracker", apex: true });
     const list = await screen.findByRole("list", { name: "Tracker items" });
     const shell = list.closest("main")!.firstElementChild as HTMLElement;
     expect(shell).toHaveClass("max-w-none");
@@ -1043,7 +1043,7 @@ describe("full-width responsive tracker layouts (#386)", () => {
 
   it("renders a local tracker item full width in a responsive multi-column layout", async () => {
     server.use(http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())));
-    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/12", path: "/admin/tracker/:number", apex: true });
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const layout = await screen.findByTestId("tracker-item-layout");
     const shell = layout.closest("main")!.firstElementChild as HTMLElement;
     expect(shell).toHaveClass("max-w-none");
@@ -1069,7 +1069,7 @@ describe("full-width responsive tracker layouts (#386)", () => {
       http.get(`${API}/admin/tracker/items/77`, () => HttpResponse.json(ghItem)),
       http.get(`${API}/admin/tracker/items/77/timeline`, () => HttpResponse.json([])),
     );
-    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/77", path: "/admin/tracker/:number", apex: true });
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/77", path: "/console/tracker/:number", apex: true });
     const layout = await screen.findByTestId("tracker-item-layout");
     expect(layout.closest("main")!.firstElementChild).toHaveClass("max-w-none");
     expect(layout).toHaveClass("lg:grid-cols-12");
@@ -1082,21 +1082,21 @@ describe("full-width responsive tracker layouts (#386)", () => {
 
   it("renders the not-found tracker item state full width", async () => {
     server.use(http.get(`${API}/admin/tracker/items/999`, () => HttpResponse.json({ message: "Not found" }, { status: 404 })));
-    renderWithProviders(<TrackerItemPage />, { route: "/admin/tracker/999", path: "/admin/tracker/:number", apex: true });
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/999", path: "/console/tracker/:number", apex: true });
     const msg = await screen.findByText("There is no tracker item 999.");
     expect(msg.closest("main")!.firstElementChild).toHaveClass("max-w-none");
   });
 
   it("renders the new item and API keys pages full width", async () => {
     server.use(http.get(`${API}/admin/tracker/api-keys`, () => HttpResponse.json([])));
-    const { unmount } = renderWithProviders(<TrackerNew />, { route: "/admin/tracker/new", path: "/admin/tracker/new", apex: true });
+    const { unmount } = renderWithProviders(<TrackerNew />, { route: "/console/tracker/new", path: "/console/tracker/new", apex: true });
     const form = await screen.findByRole("form", { name: "New tracker item" });
     const newShell = form.closest("main")!.firstElementChild as HTMLElement;
     expect(newShell).toHaveClass("max-w-none");
     expect(newShell).not.toHaveClass("max-w-3xl");
     unmount();
 
-    renderWithProviders(<TrackerApiKeys />, { route: "/admin/tracker/api-keys", path: "/admin/tracker/api-keys", apex: true });
+    renderWithProviders(<TrackerApiKeys />, { route: "/console/tracker/api-keys", path: "/console/tracker/api-keys", apex: true });
     const keyForm = await screen.findByRole("form", { name: "New API key" });
     const keysShell = keyForm.closest("main")!.firstElementChild as HTMLElement;
     expect(keysShell).toHaveClass("max-w-none");

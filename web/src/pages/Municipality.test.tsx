@@ -25,8 +25,8 @@ describe("Municipality", () => {
     server.use(http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)));
 
     renderWithProviders(<Municipality />, {
-      route: "/admin/municipalities/ptown",
-      path: "/admin/municipalities/:slug",
+      route: "/console/municipalities/ptown",
+      path: "/console/municipalities/:slug",
       apex: true,
     });
 
@@ -62,8 +62,8 @@ describe("Municipality", () => {
     );
 
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/admin/municipalities/ptown",
-      path: "/admin/municipalities/:slug",
+      route: "/console/municipalities/ptown",
+      path: "/console/municipalities/:slug",
       apex: true,
     });
 
@@ -105,8 +105,8 @@ describe("Municipality", () => {
     );
 
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/admin/municipalities/ptown",
-      path: "/admin/municipalities/:slug",
+      route: "/console/municipalities/ptown",
+      path: "/console/municipalities/:slug",
       apex: true,
     });
 
@@ -134,8 +134,8 @@ describe("Municipality", () => {
       }),
     );
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/admin/municipalities/ptown",
-      path: "/admin/municipalities/:slug",
+      route: "/console/municipalities/ptown",
+      path: "/console/municipalities/:slug",
       apex: true,
     });
     await user.type(await screen.findByLabelText("Town name"), "provincetown");
@@ -153,8 +153,8 @@ describe("Municipality", () => {
       http.put("*/api/v1/admin/tenants/m1/town", () => HttpResponse.error()),
     );
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/admin/municipalities/ptown",
-      path: "/admin/municipalities/:slug",
+      route: "/console/municipalities/ptown",
+      path: "/console/municipalities/:slug",
       apex: true,
     });
     await user.type(await screen.findByLabelText("Town name"), "provincetown");
@@ -167,8 +167,8 @@ describe("Municipality", () => {
   it("does not count commas in the 2-letter check", async () => {
     server.use(http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)));
     const { user } = renderWithProviders(<Municipality />, {
-      route: "/admin/municipalities/ptown",
-      path: "/admin/municipalities/:slug",
+      route: "/console/municipalities/ptown",
+      path: "/console/municipalities/:slug",
       apex: true,
     });
     await user.type(await screen.findByLabelText("Town name"), ", ,");
@@ -181,8 +181,8 @@ describe("Municipality", () => {
     const boss = { id: "a1", email: "boss@ptown.example", role: "admin", status: "active", emailVerified: true };
     const mount = () =>
       renderWithProviders(<Municipality />, {
-        route: "/admin/municipalities/ptown",
-        path: "/admin/municipalities/:slug",
+        route: "/console/municipalities/ptown",
+        path: "/console/municipalities/:slug",
         apex: true,
       });
 

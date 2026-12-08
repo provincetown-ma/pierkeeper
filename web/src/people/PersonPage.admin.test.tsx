@@ -65,8 +65,8 @@ function mountHandlers() {
     http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json(aProfile)),
   );
   renderWithProviders(<PersonPage mode="admin" />, {
-    route: `/admin/users/${USER_ID}`,
-    path: "/admin/users/:id",
+    route: `/console/users/${USER_ID}`,
+    path: "/console/users/:id",
   });
 }
 
@@ -107,7 +107,7 @@ describe("PersonPage — admin view", () => {
 
   it("says the page could not load when the network fails, instead of loading forever", async () => {
     server.use(http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.error()));
-    renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${USER_ID}`, path: "/admin/users/:id" });
+    renderWithProviders(<PersonPage mode="admin" />, { route: `/console/users/${USER_ID}`, path: "/console/users/:id" });
     expect(await screen.findByText("This page could not load. Check your connection and reload the page.")).toBeInTheDocument();
   });
 
@@ -195,9 +195,9 @@ describe("PersonPage — admin view", () => {
 
     // The record card links to the ADMIN record page (convention #20).
     const card = await screen.findByRole("link", { name: /Open Kayak rack 2026-0004/ });
-    expect(card).toHaveAttribute("href", "/admin/permits/a1");
+    expect(card).toHaveAttribute("href", "/console/permits/a1");
     // The invoice is the admin row, with its actions, linking to the admin invoice page.
-    expect(screen.getByRole("link", { name: "2026-0009" })).toHaveAttribute("href", "/admin/invoices/inv-9");
+    expect(screen.getByRole("link", { name: "2026-0009" })).toHaveAttribute("href", "/console/invoices/inv-9");
     expect(screen.getByRole("button", { name: "Record payment" })).toBeInTheDocument();
     // The header states the balance due.
     expect(screen.getAllByText("$45.00").length).toBeGreaterThan(0);
@@ -209,7 +209,7 @@ describe("PersonPage — admin view", () => {
     mountHandlers();
     // server.use prepends, so this override wins over mountHandlers' user read.
     server.use(http.get(`*/api/v1/admin/users/${USER_ID}`, () => HttpResponse.json({ ...adminUser, photoUpdatedAt: "2026-10-17T12:00:00Z" })));
-    renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${USER_ID}`, path: "/admin/users/:id" });
+    renderWithProviders(<PersonPage mode="admin" />, { route: `/console/users/${USER_ID}`, path: "/console/users/:id" });
     const img = await screen.findByRole("img", { name: "Photo of Cap Ahab" });
     expect(img.getAttribute("src")).toContain(`/api/v1/admin/users/${USER_ID}/photo/image?size=thumb&v=`);
     expect(screen.queryByRole("button", { name: /profile photo/ })).not.toBeInTheDocument();
@@ -270,7 +270,7 @@ describe("PersonPage — admin view, phone and email", () => {
         http.get(`*/api/v1/admin/users/${USER_ID}/insurance`, () => HttpResponse.json([])),
         http.get(`*/api/v1/admin/users/${USER_ID}/profile`, () => HttpResponse.json({ fields: [], values: {} })),
       );
-      renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${USER_ID}`, path: "/admin/users/:id" });
+      renderWithProviders(<PersonPage mode="admin" />, { route: `/console/users/${USER_ID}`, path: "/console/users/:id" });
     }
 
     it("shows the phone as a formatted tel link and says a person with no email cannot sign in", async () => {

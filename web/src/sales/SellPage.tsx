@@ -169,7 +169,7 @@ export default function SellPage() {
             <p className="text-sm text-slate-400">Loading…</p>
           ) : products.length === 0 ? (
             <p className="text-sm text-slate-500">
-              No products are on sale. <Link to="/admin/products" className="underline">Add products</Link>
+              No products are on sale. <Link to="/console/products" className="underline">Add products</Link>
             </p>
           ) : (
             <ProductQuantityList products={products} qty={qty} onChange={change} onSet={setQuantity} badField={err?.field} />
@@ -308,11 +308,11 @@ function SaleDone({ res, brand, onAnother }: { res: SaleResult; brand: string; o
           <button type="button" className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700" onClick={() => onAnother(false)}>
             New customer
           </button>
-          <Link to={`/admin/users/${res.customerUserId}`} className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700">
+          <Link to={`/console/users/${res.customerUserId}`} className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700">
             Open the customer
           </Link>
           {res.invoiceId && (
-            <Link to={`/admin/invoices/${res.invoiceId}`} className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700">
+            <Link to={`/console/invoices/${res.invoiceId}`} className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700">
               Open the invoice
             </Link>
           )}

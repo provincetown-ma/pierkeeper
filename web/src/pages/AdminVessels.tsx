@@ -47,7 +47,7 @@ export default function AdminVessels() {
     <PageShell title="All vessels" maxWidth="max-w-4xl">
       <div className="mt-4 space-y-4">
         <div className="flex justify-end">
-          <Link to="/admin/vessels/new" className="rounded-lg px-4 py-2 text-sm text-white font-medium" style={{ background: brand }}>Add vessel</Link>
+          <Link to="/console/vessels/new" className="rounded-lg px-4 py-2 text-sm text-white font-medium" style={{ background: brand }}>Add vessel</Link>
         </div>
         <input
           type="search"

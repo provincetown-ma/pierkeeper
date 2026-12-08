@@ -13,8 +13,8 @@ ON CONFLICT (tenant_id, vessel_id) DO UPDATE SET owner_user_id = EXCLUDED.owner_
 RETURNING id, tenant_id, vessel_id, owner_user_id, awaiting_owner, last_message_at, created_at;
 
 -- name: InsertVesselMessage :one
-INSERT INTO vessel_messages (tenant_id, thread_id, author_role, author_user_id, author_name, body, asks_reply)
-VALUES (sqlc.arg(tenant_id), sqlc.arg(thread_id), sqlc.arg(author_role), sqlc.narg(author_user_id),
+INSERT INTO vessel_messages (tenant_id, thread_id, author_role, author_user_id, author_identity_id, author_name, body, asks_reply)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(thread_id), sqlc.arg(author_role), sqlc.narg(author_user_id), sqlc.narg(author_identity_id),
         sqlc.arg(author_name), sqlc.arg(body), sqlc.arg(asks_reply))
 RETURNING id, created_at;
 

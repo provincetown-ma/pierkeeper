@@ -142,7 +142,7 @@ function toDraft(p: PermitType): Draft {
 
 export default function AdminPermitTypes() {
   const brand = useBrand();
-  const { key: routeSlug, returnToList } = useListDetail("/admin/permit-types", "slug");
+  const { key: routeSlug, returnToList } = useListDetail("/console/permit-types", "slug");
   const nav = useNavigate();
   const [list, setList] = useState<PermitType[]>([]);
   const [glCodes, setGlCodes] = useState<GLCode[]>([]);
@@ -497,7 +497,7 @@ export default function AdminPermitTypes() {
     }
     flash.success("Permit type deleted.");
     await load();
-    if (draft?.id === id) nav("/admin/permit-types");
+    if (draft?.id === id) nav("/console/permit-types");
   }
 
   return (
@@ -516,7 +516,7 @@ export default function AdminPermitTypes() {
               {list.map((p) => (
                 <RowLink
                   key={p.id}
-                  to={`/admin/permit-types/${p.slug}`}
+                  to={`/console/permit-types/${p.slug}`}
                   actions={
                     p.spatialMode === "mooring" ? null : (
                       <button onClick={() => void del(p.id)} className="text-sm text-red-600 hover:underline">delete</button>
@@ -558,7 +558,7 @@ export default function AdminPermitTypes() {
 
         {draft && (
           <div className="text-sm mb-3">
-            <Link to="/admin/permit-types" className="hover:underline" style={{ color: brand }}>Permits</Link>
+            <Link to="/console/permit-types" className="hover:underline" style={{ color: brand }}>Permits</Link>
             <span className="text-slate-400"> / </span>
             <span className="text-slate-500">{draft.name || "New permit"}</span>
           </div>
@@ -993,7 +993,7 @@ export default function AdminPermitTypes() {
                   // A new permit opened from the list is on the list URL already, so the URL
                   // does not change: close the form here.
                   if (!routeSlug) setDraft(null);
-                  nav("/admin/permit-types");
+                  nav("/console/permit-types");
                 }}
               >
                 Cancel

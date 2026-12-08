@@ -233,10 +233,12 @@ func validate(in SendInput, available func(string) bool) (SendInput, error) {
 // smsText is the text a person receives: the subject, then the message.
 func smsText(subject, body string) string { return subject + "\n\n" + body }
 
-// Sender is who a message is from: the staff membership (nil for a non-member) and the email.
+// Sender is who a message is from: the staff membership (nil for a non-member), their
+// global identity, and their email.
 type Sender struct {
-	MemberID *uuid.UUID
-	Email    string
+	MemberID   *uuid.UUID
+	IdentityID *uuid.UUID
+	Email      string
 }
 
 // Send records the message, its recipients and one pending delivery per recipient per
@@ -244,6 +246,10 @@ type Sender struct {
 // cannot reach a person (no phone for a text) is recorded as skipped, with the reason.
 func (s *Service) Send(ctx context.Context, tid uuid.UUID, actor *auth.Identity, in SendInput) (Broadcast, error) {
 	sender := Sender{Email: actor.Email}
+	if actor.IdentityID != uuid.Nil {
+		iid := actor.IdentityID
+		sender.IdentityID = &iid
+	}
 	if actor.MembershipID != uuid.Nil {
 		m := actor.MembershipID
 		sender.MemberID = &m
@@ -287,13 +293,17 @@ func (s *Service) send(ctx context.Context, tid uuid.UUID, sender Sender, actor 
 			return ErrNoRecipients
 		}
 		audJSON, _ := json.Marshal(aud)
-		var senderID pgtype.UUID
-		if sender.MemberID != nil {
+		var senderID, senderIdentityID pgtype.UUID
+		if sender.MemberID != nil && *sender.MemberID != uuid.Nil {
 			senderID = pgtype.UUID{Bytes: *sender.MemberID, Valid: true}
 		}
+		if sender.IdentityID != nil && *sender.IdentityID != uuid.Nil {
+			senderIdentityID = pgtype.UUID{Bytes: *sender.IdentityID, Valid: true}
+		}
 		b, e := q.InsertBroadcast(ctx, gen.InsertBroadcastParams{
-			TenantID: tid, SenderUserID: senderID, SenderEmail: sender.Email, Subject: in.Subject, Body: in.Body,
-			Channels: in.Channels, Audience: audJSON, AudienceSummary: aud.Summary(names), RecipientCount: int32(len(people)),
+			TenantID: tid, SenderUserID: senderID, SenderIdentityID: senderIdentityID, SenderEmail: sender.Email,
+			Subject: in.Subject, Body: in.Body, Channels: in.Channels, Audience: audJSON,
+			AudienceSummary: aud.Summary(names), RecipientCount: int32(len(people)),
 		})
 		if e != nil {
 			return e

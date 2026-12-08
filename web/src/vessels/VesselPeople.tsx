@@ -56,7 +56,7 @@ export function VesselPeople({ vessel, contact, insurance }: {
             {contact.loading && <p className="text-sm text-slate-500">Loading owner contacts…</p>}
             {contact.error && <div className="space-y-2 text-sm text-slate-700"><p>Owner contacts could not be loaded.</p><Button variant="secondary" size="sm" onClick={contact.retry}>Retry contacts</Button></div>}
             {vessel.ownerMemberId ? (
-              <Link className="text-sm underline" to={`/admin/users/${vessel.ownerMemberId}`}>Open person details</Link>
+              <Link className="text-sm underline" to={`/console/users/${vessel.ownerMemberId}`}>Open person details</Link>
             ) : <p className="text-sm text-slate-500">{vessel.userId ? "The owner has not applied or bought here yet." : "No owner contact is recorded."}</p>}
           </div>
         ) : <Link className="text-sm underline" to="/account/profile">Edit my profile</Link>}

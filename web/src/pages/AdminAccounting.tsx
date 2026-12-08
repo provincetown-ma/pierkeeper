@@ -106,7 +106,7 @@ function GLName({ code, description }: { code: string; description: string }) {
 
 function InvoiceLink({ l }: { l: ReportLine }) {
   if (!l.invoiceId) return <span className="text-slate-400">—</span>;
-  return <Link className="underline" to={`/admin/invoices/${l.invoiceId}`}>{l.invoiceReference}</Link>;
+  return <Link className="underline" to={`/console/invoices/${l.invoiceId}`}>{l.invoiceReference}</Link>;
 }
 
 function EarnedPanel() {
@@ -236,7 +236,7 @@ function EarnedPanel() {
                   <tr key={`${refund ? "r" : "p"}-${l.chargeId}`}>
                     <td className={`${cell} whitespace-nowrap`}>{formatMoment(l.at)}</td>
                     <td className={cell}>
-                      <Link className="underline" to={`/admin/users/${l.holderUserId}`}>{l.holderName || l.holderEmail}</Link>
+                      <Link className="underline" to={`/console/users/${l.holderUserId}`}>{l.holderName || l.holderEmail}</Link>
                     </td>
                     <td className={cell}>
                       {l.description}
@@ -317,7 +317,7 @@ function OwedPanel() {
             {report.byHolder.map((h) => (
               <tr key={h.holderUserId}>
                 <td className={cell}>
-                  <Link className="underline" to={`/admin/users/${h.holderUserId}`}>{h.name || h.email}</Link>
+                  <Link className="underline" to={`/console/users/${h.holderUserId}`}>{h.name || h.email}</Link>
                   {h.name && <div className="text-xs text-slate-500">{h.email}</div>}
                 </td>
                 <td className={cell}>{formatMoment(h.oldestAt)}</td>
@@ -333,7 +333,7 @@ function OwedPanel() {
                 <td className={`${cell} whitespace-nowrap`}>{formatMoment(l.at)}</td>
                 <td className={`${num} ${l.ageDays > 90 ? "text-amber-700 font-medium" : ""}`}>{l.ageDays}</td>
                 <td className={cell}>
-                  <Link className="underline" to={`/admin/users/${l.holderUserId}`}>{l.holderName || l.holderEmail}</Link>
+                  <Link className="underline" to={`/console/users/${l.holderUserId}`}>{l.holderName || l.holderEmail}</Link>
                 </td>
                 <td className={cell}>{l.description}</td>
                 <td className={`${cell} font-mono`}>{l.glCode}</td>

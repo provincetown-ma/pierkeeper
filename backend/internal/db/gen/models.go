@@ -10,47 +10,50 @@ import (
 )
 
 type ActivityFeed struct {
-	ID            int64              `json:"id"`
-	TenantID      uuid.UUID          `json:"tenant_id"`
-	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
-	RecordedAt    pgtype.Timestamptz `json:"recorded_at"`
-	Kind          string             `json:"kind"`
-	Category      string             `json:"category"`
-	Prominence    string             `json:"prominence"`
-	ActorKind     string             `json:"actor_kind"`
-	ActorUserID   pgtype.UUID        `json:"actor_user_id"`
-	ActorName     string             `json:"actor_name"`
-	SubjectUserID pgtype.UUID        `json:"subject_user_id"`
-	SubjectName   string             `json:"subject_name"`
-	VesselID      pgtype.UUID        `json:"vessel_id"`
-	VesselName    string             `json:"vessel_name"`
-	ApplicationID pgtype.UUID        `json:"application_id"`
-	PermitID      pgtype.UUID        `json:"permit_id"`
-	InvoiceID     pgtype.UUID        `json:"invoice_id"`
-	Summary       string             `json:"summary"`
-	Link          string             `json:"link"`
-	Detail        []byte             `json:"detail"`
+	ID              int64              `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	OccurredAt      pgtype.Timestamptz `json:"occurred_at"`
+	RecordedAt      pgtype.Timestamptz `json:"recorded_at"`
+	Kind            string             `json:"kind"`
+	Category        string             `json:"category"`
+	Prominence      string             `json:"prominence"`
+	ActorKind       string             `json:"actor_kind"`
+	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+	ActorName       string             `json:"actor_name"`
+	SubjectUserID   pgtype.UUID        `json:"subject_user_id"`
+	SubjectName     string             `json:"subject_name"`
+	VesselID        pgtype.UUID        `json:"vessel_id"`
+	VesselName      string             `json:"vessel_name"`
+	ApplicationID   pgtype.UUID        `json:"application_id"`
+	PermitID        pgtype.UUID        `json:"permit_id"`
+	InvoiceID       pgtype.UUID        `json:"invoice_id"`
+	Summary         string             `json:"summary"`
+	Link            string             `json:"link"`
+	Detail          []byte             `json:"detail"`
+	ActorIdentityID pgtype.UUID        `json:"actor_identity_id"`
 }
 
 type AdminAuditLog struct {
-	ID           uuid.UUID          `json:"id"`
-	TenantID     uuid.UUID          `json:"tenant_id"`
-	ActorUserID  pgtype.UUID        `json:"actor_user_id"`
-	ActorEmail   string             `json:"actor_email"`
-	Action       string             `json:"action"`
-	TargetUserID pgtype.UUID        `json:"target_user_id"`
-	Detail       []byte             `json:"detail"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+	ActorEmail      string             `json:"actor_email"`
+	Action          string             `json:"action"`
+	TargetUserID    pgtype.UUID        `json:"target_user_id"`
+	Detail          []byte             `json:"detail"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ActorIdentityID pgtype.UUID        `json:"actor_identity_id"`
 }
 
 type ApplicationMessage struct {
-	ID            uuid.UUID          `json:"id"`
-	TenantID      uuid.UUID          `json:"tenant_id"`
-	ApplicationID uuid.UUID          `json:"application_id"`
-	AuthorUserID  pgtype.UUID        `json:"author_user_id"`
-	AuthorRole    string             `json:"author_role"`
-	Body          string             `json:"body"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	ApplicationID    uuid.UUID          `json:"application_id"`
+	AuthorUserID     pgtype.UUID        `json:"author_user_id"`
+	AuthorRole       string             `json:"author_role"`
+	Body             string             `json:"body"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	AuthorIdentityID pgtype.UUID        `json:"author_identity_id"`
 }
 
 type ApplicationMessageRead struct {
@@ -61,17 +64,18 @@ type ApplicationMessageRead struct {
 }
 
 type Broadcast struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	SenderUserID    pgtype.UUID        `json:"sender_user_id"`
-	SenderEmail     string             `json:"sender_email"`
-	Subject         string             `json:"subject"`
-	Body            string             `json:"body"`
-	Channels        []string           `json:"channels"`
-	Audience        []byte             `json:"audience"`
-	AudienceSummary string             `json:"audience_summary"`
-	RecipientCount  int32              `json:"recipient_count"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	SenderUserID     pgtype.UUID        `json:"sender_user_id"`
+	SenderEmail      string             `json:"sender_email"`
+	Subject          string             `json:"subject"`
+	Body             string             `json:"body"`
+	Channels         []string           `json:"channels"`
+	Audience         []byte             `json:"audience"`
+	AudienceSummary  string             `json:"audience_summary"`
+	RecipientCount   int32              `json:"recipient_count"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	SenderIdentityID pgtype.UUID        `json:"sender_identity_id"`
 }
 
 type BroadcastDelivery struct {
@@ -100,31 +104,33 @@ type BroadcastRecipient struct {
 }
 
 type Charge struct {
-	ID             uuid.UUID          `json:"id"`
-	TenantID       uuid.UUID          `json:"tenant_id"`
-	HolderUserID   uuid.UUID          `json:"holder_user_id"`
-	Kind           string             `json:"kind"`
-	PermitID       pgtype.UUID        `json:"permit_id"`
-	ApplicationID  pgtype.UUID        `json:"application_id"`
-	Description    string             `json:"description"`
-	AmountCents    int32              `json:"amount_cents"`
-	GlCode         string             `json:"gl_code"`
-	Status         string             `json:"status"`
-	Method         string             `json:"method"`
-	Reference      string             `json:"reference"`
-	PaidAt         pgtype.Timestamptz `json:"paid_at"`
-	RecordedBy     pgtype.UUID        `json:"recorded_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	InvoiceID      pgtype.UUID        `json:"invoice_id"`
-	PaymentID      pgtype.UUID        `json:"payment_id"`
-	RefundedAt     pgtype.Timestamptz `json:"refunded_at"`
-	ReraisedFrom   pgtype.UUID        `json:"reraised_from"`
-	ProductID      pgtype.UUID        `json:"product_id"`
-	Quantity       *int32             `json:"quantity"`
-	UnitPriceCents *int32             `json:"unit_price_cents"`
-	SaleID         pgtype.UUID        `json:"sale_id"`
-	OnAccount      bool               `json:"on_account"`
-	SoldByUserID   pgtype.UUID        `json:"sold_by_user_id"`
+	ID                   uuid.UUID          `json:"id"`
+	TenantID             uuid.UUID          `json:"tenant_id"`
+	HolderUserID         uuid.UUID          `json:"holder_user_id"`
+	Kind                 string             `json:"kind"`
+	PermitID             pgtype.UUID        `json:"permit_id"`
+	ApplicationID        pgtype.UUID        `json:"application_id"`
+	Description          string             `json:"description"`
+	AmountCents          int32              `json:"amount_cents"`
+	GlCode               string             `json:"gl_code"`
+	Status               string             `json:"status"`
+	Method               string             `json:"method"`
+	Reference            string             `json:"reference"`
+	PaidAt               pgtype.Timestamptz `json:"paid_at"`
+	RecordedBy           pgtype.UUID        `json:"recorded_by"`
+	CreatedAt            pgtype.Timestamptz `json:"created_at"`
+	InvoiceID            pgtype.UUID        `json:"invoice_id"`
+	PaymentID            pgtype.UUID        `json:"payment_id"`
+	RefundedAt           pgtype.Timestamptz `json:"refunded_at"`
+	ReraisedFrom         pgtype.UUID        `json:"reraised_from"`
+	ProductID            pgtype.UUID        `json:"product_id"`
+	Quantity             *int32             `json:"quantity"`
+	UnitPriceCents       *int32             `json:"unit_price_cents"`
+	SaleID               pgtype.UUID        `json:"sale_id"`
+	OnAccount            bool               `json:"on_account"`
+	SoldByUserID         pgtype.UUID        `json:"sold_by_user_id"`
+	RecordedByIdentityID pgtype.UUID        `json:"recorded_by_identity_id"`
+	SoldByIdentityID     pgtype.UUID        `json:"sold_by_identity_id"`
 }
 
 type ComplianceDevice struct {
@@ -479,16 +485,17 @@ type InventoryTraitDef struct {
 }
 
 type Invoice struct {
-	ID              uuid.UUID          `json:"id"`
-	TenantID        uuid.UUID          `json:"tenant_id"`
-	InvoiceNumber   int32              `json:"invoice_number"`
-	HolderUserID    uuid.UUID          `json:"holder_user_id"`
-	Status          string             `json:"status"`
-	Memo            string             `json:"memo"`
-	CreatedByUserID pgtype.UUID        `json:"created_by_user_id"`
-	IssuedAt        pgtype.Timestamptz `json:"issued_at"`
-	PaidAt          pgtype.Timestamptz `json:"paid_at"`
-	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ID                  uuid.UUID          `json:"id"`
+	TenantID            uuid.UUID          `json:"tenant_id"`
+	InvoiceNumber       int32              `json:"invoice_number"`
+	HolderUserID        uuid.UUID          `json:"holder_user_id"`
+	Status              string             `json:"status"`
+	Memo                string             `json:"memo"`
+	CreatedByUserID     pgtype.UUID        `json:"created_by_user_id"`
+	IssuedAt            pgtype.Timestamptz `json:"issued_at"`
+	PaidAt              pgtype.Timestamptz `json:"paid_at"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	CreatedByIdentityID pgtype.UUID        `json:"created_by_identity_id"`
 }
 
 type Mooring struct {
@@ -548,20 +555,23 @@ type Payment struct {
 	CardLast4               *string            `json:"card_last4"`
 	Channel                 string             `json:"channel"`
 	AchFailedAt             pgtype.Timestamptz `json:"ach_failed_at"`
+	RecordedByIdentityID    pgtype.UUID        `json:"recorded_by_identity_id"`
+	RefundedByIdentityID    pgtype.UUID        `json:"refunded_by_identity_id"`
 }
 
 type PaymentRefund struct {
-	ID             uuid.UUID          `json:"id"`
-	TenantID       uuid.UUID          `json:"tenant_id"`
-	PaymentID      uuid.UUID          `json:"payment_id"`
-	StripeRefundID *string            `json:"stripe_refund_id"`
-	AmountCents    int32              `json:"amount_cents"`
-	Currency       string             `json:"currency"`
-	Status         string             `json:"status"`
-	Source         string             `json:"source"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID                    uuid.UUID          `json:"id"`
+	TenantID              uuid.UUID          `json:"tenant_id"`
+	PaymentID             uuid.UUID          `json:"payment_id"`
+	StripeRefundID        *string            `json:"stripe_refund_id"`
+	AmountCents           int32              `json:"amount_cents"`
+	Currency              string             `json:"currency"`
+	Status                string             `json:"status"`
+	Source                string             `json:"source"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt             pgtype.Timestamptz `json:"updated_at"`
+	RequestedByIdentityID pgtype.UUID        `json:"requested_by_identity_id"`
 }
 
 type Permit struct {
@@ -612,15 +622,16 @@ type PermitApplication struct {
 }
 
 type PermitApplicationEvent struct {
-	ID            uuid.UUID          `json:"id"`
-	TenantID      uuid.UUID          `json:"tenant_id"`
-	ApplicationID uuid.UUID          `json:"application_id"`
-	FromStatus    *string            `json:"from_status"`
-	ToStatus      string             `json:"to_status"`
-	ActorUserID   pgtype.UUID        `json:"actor_user_id"`
-	ActorKind     string             `json:"actor_kind"`
-	Note          string             `json:"note"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ID              uuid.UUID          `json:"id"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	ApplicationID   uuid.UUID          `json:"application_id"`
+	FromStatus      *string            `json:"from_status"`
+	ToStatus        string             `json:"to_status"`
+	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+	ActorKind       string             `json:"actor_kind"`
+	Note            string             `json:"note"`
+	CreatedAt       pgtype.Timestamptz `json:"created_at"`
+	ActorIdentityID pgtype.UUID        `json:"actor_identity_id"`
 }
 
 type PermitType struct {
@@ -740,16 +751,17 @@ type Root struct {
 }
 
 type Sale struct {
-	ID           uuid.UUID          `json:"id"`
-	TenantID     uuid.UUID          `json:"tenant_id"`
-	HolderUserID uuid.UUID          `json:"holder_user_id"`
-	SoldByUserID pgtype.UUID        `json:"sold_by_user_id"`
-	Settlement   string             `json:"settlement"`
-	Method       *string            `json:"method"`
-	Reference    string             `json:"reference"`
-	InvoiceID    pgtype.UUID        `json:"invoice_id"`
-	TotalCents   int32              `json:"total_cents"`
-	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	HolderUserID     uuid.UUID          `json:"holder_user_id"`
+	SoldByUserID     pgtype.UUID        `json:"sold_by_user_id"`
+	Settlement       string             `json:"settlement"`
+	Method           *string            `json:"method"`
+	Reference        string             `json:"reference"`
+	InvoiceID        pgtype.UUID        `json:"invoice_id"`
+	TotalCents       int32              `json:"total_cents"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	SoldByIdentityID pgtype.UUID        `json:"sold_by_identity_id"`
 }
 
 type Session struct {
@@ -1015,17 +1027,18 @@ type Vessel struct {
 }
 
 type VesselMessage struct {
-	ID             uuid.UUID          `json:"id"`
-	TenantID       uuid.UUID          `json:"tenant_id"`
-	ThreadID       uuid.UUID          `json:"thread_id"`
-	AuthorRole     string             `json:"author_role"`
-	AuthorUserID   pgtype.UUID        `json:"author_user_id"`
-	AuthorName     string             `json:"author_name"`
-	Body           string             `json:"body"`
-	AsksReply      bool               `json:"asks_reply"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	EmailRequested *bool              `json:"email_requested"`
-	EmailStatus    *string            `json:"email_status"`
+	ID               uuid.UUID          `json:"id"`
+	TenantID         uuid.UUID          `json:"tenant_id"`
+	ThreadID         uuid.UUID          `json:"thread_id"`
+	AuthorRole       string             `json:"author_role"`
+	AuthorUserID     pgtype.UUID        `json:"author_user_id"`
+	AuthorName       string             `json:"author_name"`
+	Body             string             `json:"body"`
+	AsksReply        bool               `json:"asks_reply"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	EmailRequested   *bool              `json:"email_requested"`
+	EmailStatus      *string            `json:"email_status"`
+	AuthorIdentityID pgtype.UUID        `json:"author_identity_id"`
 }
 
 type VesselMessagePhoto struct {

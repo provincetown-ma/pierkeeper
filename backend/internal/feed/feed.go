@@ -20,10 +20,11 @@ import (
 // Event is one interaction to record. Kind must be in the catalog (Kinds). A missing name is
 // filled from the membership when its user id is known. OccurredAt nil = now.
 type Event struct {
-	Kind          string
-	ActorKind     string // resident | staff | system
-	ActorUserID   *uuid.UUID
-	ActorName     string
+	Kind            string
+	ActorKind       string // resident | staff | system
+	ActorUserID     *uuid.UUID
+	ActorIdentityID *uuid.UUID
+	ActorName       string
 	SubjectUserID *uuid.UUID
 	SubjectName   string
 	VesselID      *uuid.UUID
@@ -78,6 +79,9 @@ func insert(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 	if e.ActorKind == ActorSystem && e.ActorName == "" {
 		e.ActorName = SystemName
 	}
+	if e.ActorKind != ActorSystem && e.ActorIdentityID == nil {
+		e.ActorIdentityID = CtxIdentityID(ctx)
+	}
 	var err error
 	if e.ActorName, err = fillName(ctx, q, e.ActorUserID, e.ActorName); err != nil {
 		return err
@@ -98,7 +102,7 @@ func insert(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event) error {
 	// Postgres refuses text that is not valid UTF-8 (SQLSTATE 22021).
 	_, err = q.InsertActivity(ctx, gen.InsertActivityParams{
 		TenantID: tid, OccurredAt: at, Kind: e.Kind, Category: k.Category, Prominence: k.Prominence,
-		ActorKind: e.ActorKind, ActorUserID: pgID(e.ActorUserID), ActorName: validText(e.ActorName),
+		ActorKind: e.ActorKind, ActorUserID: pgID(e.ActorUserID), ActorIdentityID: pgID(e.ActorIdentityID), ActorName: validText(e.ActorName),
 		SubjectUserID: pgID(e.SubjectUserID), SubjectName: validText(e.SubjectName),
 		VesselID: pgID(e.VesselID), VesselName: validText(e.VesselName),
 		ApplicationID: pgID(e.ApplicationID), PermitID: pgID(e.PermitID), InvoiceID: pgID(e.InvoiceID),

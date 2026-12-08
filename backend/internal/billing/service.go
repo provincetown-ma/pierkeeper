@@ -16,6 +16,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
@@ -176,12 +177,14 @@ func (s *Service) RecordPayment(ctx context.Context, tid, id uuid.UUID, method, 
 			payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
 				TenantID: tid, HolderUserID: c.HolderUserID, AmountCents: c.AmountCents,
 				Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
+				RecordedByIdentityID: pgUUID(feed.CtxIdentityID(ctx)),
 			})
 			if e != nil {
 				return e
 			}
 			updated, e := q.RecordChargePayment(ctx, gen.RecordChargePaymentParams{
-				ID: id, Method: method, Reference: reference, RecordedBy: pgUUID(&adminID), PaymentID: pgUUID(&payID),
+				ID: id, Method: method, Reference: reference, RecordedBy: pgUUID(&adminID),
+				RecordedByIdentityID: pgUUID(feed.CtxIdentityID(ctx)), PaymentID: pgUUID(&payID),
 			})
 			if e != nil {
 				return e
@@ -314,7 +317,7 @@ func uuidOr(u pgtype.UUID) uuid.UUID {
 // --- helpers ---
 
 func pgUUID(p *uuid.UUID) pgtype.UUID {
-	if p == nil {
+	if p == nil || *p == uuid.Nil {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: *p, Valid: true}

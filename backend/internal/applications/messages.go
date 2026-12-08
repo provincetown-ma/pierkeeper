@@ -11,6 +11,7 @@ import (
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/email"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 )
 
 // Author roles on a thread message (mirrors application_messages.author_role).
@@ -92,7 +93,7 @@ func (s *Service) PostAdminMessage(ctx context.Context, tenantID, appID, adminUs
 		authorName = adminDisplayName(ctx, q, adminUserID)
 		row, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
 			TenantID: tenantID, ApplicationID: appID, AuthorUserID: pgUUID(&adminUserID),
-			AuthorRole: authorHM, Body: body,
+			AuthorIdentityID: pgUUID(feed.CtxIdentityID(ctx)), AuthorRole: authorHM, Body: body,
 		})
 		if e != nil {
 			return e
@@ -138,7 +139,7 @@ func (s *Service) RequestInfo(ctx context.Context, tenantID, appID, adminUserID 
 		// The HM's request is recorded as a thread message.
 		row, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
 			TenantID: tenantID, ApplicationID: appID, AuthorUserID: pgUUID(&adminUserID),
-			AuthorRole: authorHM, Body: body,
+			AuthorIdentityID: pgUUID(feed.CtxIdentityID(ctx)), AuthorRole: authorHM, Body: body,
 		})
 		if e != nil {
 			return e
@@ -193,7 +194,7 @@ func (s *Service) PostApplicantMessage(ctx context.Context, tenantID, appID, use
 		authorName := messageAuthorName(authorApplicant, app.ApplicantName, &app.ApplicantEmail)
 		row, e := q.InsertApplicationMessage(ctx, gen.InsertApplicationMessageParams{
 			TenantID: tenantID, ApplicationID: appID, AuthorUserID: pgUUID(&userID),
-			AuthorRole: authorApplicant, Body: body,
+			AuthorIdentityID: pgUUID(feed.CtxIdentityID(ctx)), AuthorRole: authorApplicant, Body: body,
 		})
 		if e != nil {
 			return e
@@ -268,11 +269,15 @@ func (s *Service) ListMessagesForOwner(ctx context.Context, tenantID, appID, use
 }
 
 // adminDisplayName resolves an admin user's display name (or email) inside the caller's tx,
-// for stamping the message author name on the returned DTO; falls back to "Harbormaster".
+// for stamping the message author name on the returned DTO; falls back to the request actor's
+// name or "Harbormaster" (for a Superuser without a town user row).
 func adminDisplayName(ctx context.Context, q *gen.Queries, adminUserID uuid.UUID) string {
+	if adminUserID == uuid.Nil {
+		return feed.CtxName(ctx, "Harbormaster")
+	}
 	u, e := q.GetUserByID(ctx, adminUserID)
 	if e != nil {
-		return "Harbormaster"
+		return feed.CtxName(ctx, "Harbormaster")
 	}
 	return messageAuthorName(authorHM, u.DisplayName, &u.Email)
 }

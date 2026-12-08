@@ -75,19 +75,19 @@ function stubAssign() {
 describe("Login hands over to a town", () => {
   it("makes a document load to a next that names a town", async () => {
     const assign = stubAssign();
-    mountLogin("/login?next=%2Fprovincetown%2Fadmin");
+    mountLogin("/login?next=%2Fprovincetown%2Fconsole");
     await signIn();
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/admin"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/console"));
   });
 
   it("navigates in the router to a root next", async () => {
     const assign = stubAssign();
     server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({})));
     renderWithProviders(<></>, {
-      route: "/login?next=%2Fadmin%2Fmunicipalities",
+      route: "/login?next=%2Fconsole%2Fmunicipalities",
       routes: [
         { path: "/login", element: <Login /> },
-        { path: "/admin/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/console/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
       ],
     });
     await signIn();
@@ -106,7 +106,7 @@ describe("Login lands by role when the link names no page", () => {
       route: "/login",
       routes: [
         { path: "/login", element: <Login /> },
-        { path: "/admin/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/console/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
         { path: "/", element: <div>HOME PAGE</div> },
       ],
     });
@@ -142,7 +142,7 @@ describe("Login lands by role when the link names no page", () => {
       route: "/login",
       routes: [
         { path: "/login", element: <Login /> },
-        { path: "/admin/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/console/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
         { path: "/", element: <div>HOME PAGE</div> },
       ],
     });
@@ -339,11 +339,11 @@ describe("Test-user picker and the town in next", () => {
       }),
     );
     renderWithProviders(<></>, {
-      route: "/login?next=%2Fprovincetown%2Fadmin",
+      route: "/login?next=%2Fprovincetown%2Fconsole",
       routes: [{ path: "/login", element: <Login /> }],
     });
     await userEvent.click(await screen.findByRole("button", { name: "Sign in as Same name (member@example.test)" }));
-    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/admin"));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/console"));
     expect(hits).toEqual(["town", "select"]);
   });
 
@@ -357,10 +357,10 @@ describe("Test-user picker and the town in next", () => {
       http.post(`${TOWN}/auth/test-login/select`, () => { hits.push("town select"); return HttpResponse.json(defaultMe); }),
     );
     renderWithProviders(<></>, {
-      route: "/login?next=%2Fadmin%2Fmunicipalities",
+      route: "/login?next=%2Fconsole%2Fmunicipalities",
       routes: [
         { path: "/login", element: <Login /> },
-        { path: "/admin/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/console/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
       ],
     });
     await userEvent.click(await screen.findByRole("button", { name: "Sign in as Platform reviewer (platform@example.test)" }));

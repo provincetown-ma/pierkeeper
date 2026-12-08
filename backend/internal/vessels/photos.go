@@ -88,8 +88,9 @@ func photoVisibleTo(v Viewer, p Photo) bool {
 
 // Actor is the staff member acting (for the audit row); the feed actor comes from the ctx.
 type Actor struct {
-	UserID *uuid.UUID
-	Email  string
+	UserID     *uuid.UUID
+	IdentityID *uuid.UUID
+	Email      string
 }
 
 // PhotoUpload is one file to add.
@@ -479,7 +480,8 @@ func (s *Service) AddPhotoForTenant(ctx context.Context, tid uuid.UUID, actor Ac
 			return ErrTooManyPhotos
 		}
 		id, e := s.storeAndInsert(ctx, q, vesselID, u, gen.InsertVesselPhotoParams{
-			Source: SourceHarbormaster, TenantID: pgUUID(tid), UploaderUserID: toPgUUID(actor.UserID), SharedWithOwner: u.Shared,
+			Source: SourceHarbormaster, TenantID: pgUUID(tid), UploaderIdentityID: toPgUUID(actor.IdentityID),
+			UploaderUserID: toPgUUID(actor.UserID), SharedWithOwner: u.Shared,
 		})
 		if e != nil {
 			return e
@@ -561,7 +563,8 @@ func (s *Service) AddPhotosForTenant(ctx context.Context, tid uuid.UUID, actor A
 		for _, u := range uploads {
 			u.Shared = shared
 			id, e := s.storeAndInsert(ctx, q, vesselID, u, gen.InsertVesselPhotoParams{
-				Source: SourceHarbormaster, TenantID: pgUUID(tid), UploaderUserID: toPgUUID(actor.UserID), SharedWithOwner: shared,
+				Source: SourceHarbormaster, TenantID: pgUUID(tid), UploaderIdentityID: toPgUUID(actor.IdentityID),
+				UploaderUserID: toPgUUID(actor.UserID), SharedWithOwner: shared,
 			})
 			if e != nil {
 				return e
@@ -685,8 +688,8 @@ func (s *Service) auditVessel(ctx context.Context, q *gen.Queries, tid uuid.UUID
 		return err
 	}
 	if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-		TenantID: tid, ActorUserID: toPgUUID(actor.UserID), ActorEmail: actor.Email, Action: action,
-		TargetUserID: toPgUUID(v.OwnerMemberID), Detail: b,
+		TenantID: tid, ActorUserID: toPgUUID(actor.UserID), ActorIdentityID: toPgUUID(actor.IdentityID),
+		ActorEmail: actor.Email, Action: action, TargetUserID: toPgUUID(v.OwnerMemberID), Detail: b,
 	}); err != nil {
 		return err
 	}

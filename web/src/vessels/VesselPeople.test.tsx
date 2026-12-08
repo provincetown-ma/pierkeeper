@@ -21,7 +21,7 @@ function setup(record: object = vessel) {
     http.get("*/api/v1/admin/vessels/v1", () => HttpResponse.json(record)),
     http.get("*/api/v1/admin/vessels/v1/photos", () => HttpResponse.json([])),
   );
-  return renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+  return renderWithProviders(<VesselPage mode="admin" />, { route: "/console/vessels/v1", path: "/console/vessels/:id" });
 }
 
 afterEach(() => vi.useRealTimers());
@@ -41,7 +41,7 @@ describe("vessel contacts and linked insurance", () => {
     expect(await within(people).findByRole("link", { name: "555-0199" })).toHaveAttribute("href", "tel:555-0199");
     expect(within(people).getByRole("link", { name: "jane@example.test" })).toHaveAttribute("href", "mailto:jane@example.test");
     expect(within(people).getByText("1 Main St, Provincetown, MA, 02657")).toBeInTheDocument();
-    expect(within(people).getByRole("link", { name: "Open person details" })).toHaveAttribute("href", "/admin/users/m1");
+    expect(within(people).getByRole("link", { name: "Open person details" })).toHaveAttribute("href", "/console/users/m1");
     expect(within(people).getByText("Insurance agent · from the linked policy")).toBeInTheDocument();
     expect(within(people).getByRole("link", { name: "sam@example.test" })).toHaveAttribute("href", "mailto:sam@example.test");
     expect(within(people).queryByRole("link", { name: "Sam Agent" })).toBeNull();

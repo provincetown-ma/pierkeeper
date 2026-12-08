@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
+	"github.com/arelenglish/harbor_master/backend/internal/feed"
 	"github.com/arelenglish/harbor_master/backend/internal/pgerr"
 )
 
@@ -136,13 +137,19 @@ func invoiceStatusFor(lineStatuses []string) string {
 // and the manual-invoice flow both go through here so numbering lives in one place.
 // createdBy nil = system-generated. Returns the invoice id + display reference.
 func CreateInvoiceTx(ctx context.Context, q *gen.Queries, tenantID, holderID uuid.UUID, chargeIDs []uuid.UUID, memo string, createdBy *uuid.UUID) (uuid.UUID, string, error) {
+	return CreateInvoiceWithIdentityTx(ctx, q, tenantID, holderID, chargeIDs, memo, createdBy, nil)
+}
+
+// CreateInvoiceWithIdentityTx is CreateInvoiceTx with an optional global identity id for
+// staff-initiated invoices (including a Superuser without a town user row).
+func CreateInvoiceWithIdentityTx(ctx context.Context, q *gen.Queries, tenantID, holderID uuid.UUID, chargeIDs []uuid.UUID, memo string, createdBy, createdByIdentity *uuid.UUID) (uuid.UUID, string, error) {
 	n, err := q.NextInvoiceNumber(ctx)
 	if err != nil {
 		return uuid.Nil, "", err
 	}
 	row, err := q.CreateInvoice(ctx, gen.CreateInvoiceParams{
 		TenantID: tenantID, InvoiceNumber: n, HolderUserID: holderID,
-		Memo: memo, CreatedByUserID: pgUUID(createdBy),
+		Memo: memo, CreatedByUserID: pgUUID(createdBy), CreatedByIdentityID: pgUUID(createdByIdentity),
 	})
 	if err != nil {
 		return uuid.Nil, "", err
@@ -154,7 +161,7 @@ func CreateInvoiceTx(ctx context.Context, q *gen.Queries, tenantID, holderID uui
 			return uuid.Nil, "", err
 		}
 	}
-	if err := recordInvoiceCreated(ctx, q, tenantID, row.ID, createdBy); err != nil {
+	if err := recordInvoiceCreated(ctx, q, tenantID, row.ID, createdBy, createdByIdentity); err != nil {
 		return uuid.Nil, "", err
 	}
 	return row.ID, InvoiceReference(row.IssuedAt.Time, int(row.InvoiceNumber)), nil
@@ -414,7 +421,7 @@ func (s *Service) CreateManualInvoice(ctx context.Context, tid, holderID uuid.UU
 			}
 			chargeIDs = append(chargeIDs, cid)
 		}
-		id, _, e := CreateInvoiceTx(ctx, q, tid, holderID, chargeIDs, memo, &adminID)
+		id, _, e := CreateInvoiceWithIdentityTx(ctx, q, tid, holderID, chargeIDs, memo, &adminID, feed.CtxIdentityID(ctx))
 		if e != nil {
 			return e
 		}
@@ -520,6 +527,7 @@ func RecordInvoicePaymentTx(ctx context.Context, q *gen.Queries, tid, id uuid.UU
 	if owed == 0 {
 		return ErrNoOwedLines
 	}
+	recorderIdent := feed.CtxIdentityID(ctx)
 	if amountCents > 0 && amountCents != owed {
 		// A part-payment. Plan first, so a refused amount writes nothing.
 		if _, e := PlanAllocation(ownedLines(lines), amountCents); e != nil {
@@ -528,6 +536,7 @@ func RecordInvoicePaymentTx(ctx context.Context, q *gen.Queries, tid, id uuid.UU
 		payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
 			TenantID: tid, HolderUserID: inv.HolderUserID, AmountCents: int32(amountCents),
 			Method: method, Reference: reference, RecordedBy: pgUUID(recorder),
+			RecordedByIdentityID: pgUUID(recorderIdent),
 		})
 		if e != nil {
 			return e
@@ -535,7 +544,7 @@ func RecordInvoicePaymentTx(ctx context.Context, q *gen.Queries, tid, id uuid.UU
 		if e := q.SetPaymentAppliedCents(ctx, gen.SetPaymentAppliedCentsParams{ID: payID, AppliedCents: int32Ptr(amountCents)}); e != nil {
 			return e
 		}
-		if e := AllocatePaymentTx(ctx, q, id, payID, amountCents, method, reference, recorder); e != nil {
+		if e := AllocatePaymentWithIdentityTx(ctx, q, id, payID, amountCents, method, reference, recorder, recorderIdent); e != nil {
 			return e
 		}
 		if e := recordOfflinePayment(ctx, q, tid, inv.HolderUserID, id, adminID, amountCents, method, true); e != nil {
@@ -546,6 +555,7 @@ func RecordInvoicePaymentTx(ctx context.Context, q *gen.Queries, tid, id uuid.UU
 	payID, e := q.CreatePayment(ctx, gen.CreatePaymentParams{
 		TenantID: tid, HolderUserID: inv.HolderUserID, AmountCents: int32(owed),
 		Method: method, Reference: reference, RecordedBy: pgUUID(recorder),
+		RecordedByIdentityID: pgUUID(recorderIdent),
 	})
 	if e != nil {
 		return e
@@ -553,6 +563,7 @@ func RecordInvoicePaymentTx(ctx context.Context, q *gen.Queries, tid, id uuid.UU
 	updated, e := q.MarkInvoiceChargesPaid(ctx, gen.MarkInvoiceChargesPaidParams{
 		InvoiceID: pgUUID(&id), Method: method, Reference: reference,
 		PaymentID: pgUUID(&payID), RecordedBy: pgUUID(recorder),
+		RecordedByIdentityID: pgUUID(recorderIdent),
 	})
 	if e != nil {
 		return e

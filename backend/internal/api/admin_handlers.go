@@ -19,25 +19,23 @@ import (
 // For a super-admin, this is the base URL of the named town.
 // It returns ok=false when a super-admin gives no slug or an unknown slug.
 func (s *Server) targetTenant(ctx context.Context, id *auth.Identity, slug *string) (uuid.UUID, string, bool) {
-	if id.Role == auth.RoleAdmin {
+	// A Superuser who names another town by slug manages that town (even from inside a
+	// different town's /<slug>/console/municipalities/<other> view).
+	if id.IsPlatformAdmin && slug != nil && *slug != "" {
+		tid, err := s.auth.TenantIDBySlug(ctx, *slug)
+		if err != nil {
+			return uuid.Nil, "", false
+		}
+		base, err := s.auth.TenantBase(ctx, tid)
+		if err != nil {
+			return uuid.Nil, "", false
+		}
+		return tid, base, true
+	}
+	if id.IsAdminHere() {
 		return id.TenantID, baseFrom(ctx), true
 	}
-	// Only a super user names a town by its slug.
-	if !id.IsPlatformAdmin {
-		return uuid.Nil, "", false
-	}
-	if slug == nil || *slug == "" {
-		return uuid.Nil, "", false
-	}
-	tid, err := s.auth.TenantIDBySlug(ctx, *slug)
-	if err != nil {
-		return uuid.Nil, "", false
-	}
-	base, err := s.auth.TenantBase(ctx, tid)
-	if err != nil {
-		return uuid.Nil, "", false
-	}
-	return tid, base, true
+	return uuid.Nil, "", false
 }
 
 func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (ListAdminsResponseObject, error) {
@@ -53,9 +51,9 @@ func (s *Server) ListAdmins(ctx context.Context, req ListAdminsRequestObject) (L
 	if req.Params.Role != nil && string(*req.Params.Role) != "" {
 		role = string(*req.Params.Role)
 	}
-	// A super user who is not an admin of the town reads the admins only, so the customer
-	// data of the town stays closed to the console.
-	if id.Role != auth.RoleAdmin {
+	// A super user reading another town by slug from the platform console reads admins only,
+	// so that town's customer data stays closed to the cross-tenant view.
+	if req.Params.TenantSlug != nil && *req.Params.TenantSlug != "" && id.IsPlatformAdmin {
 		role = "admin"
 	}
 	rows, err := s.auth.ListTenantUsers(ctx, tid, role)
@@ -115,7 +113,7 @@ func (s *Server) GetAdminUser(ctx context.Context, req GetAdminUserRequestObject
 	if !ok {
 		return GetAdminUser401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return GetAdminUser403Response{}, nil
 	}
 	row, err := s.auth.GetAdminUser(ctx, id.TenantID, req.Id)
@@ -143,7 +141,7 @@ func (s *Server) DeactivateAdmin(ctx context.Context, req DeactivateAdminRequest
 	}
 	// Deactivation is scoped to a tenant admin's own municipality in this deliverable
 	// (cross-tenant deactivation belongs to the later platform console).
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return DeactivateAdmin403Response{}, nil
 	}
 	err := s.auth.BlockPerson(ctx, id, req.Id)
@@ -161,7 +159,7 @@ func (s *Server) ReactivateAdmin(ctx context.Context, req ReactivateAdminRequest
 	if !ok {
 		return ReactivateAdmin401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return ReactivateAdmin403Response{}, nil
 	}
 	if err := s.auth.UnblockPerson(ctx, id, req.Id); err != nil {
@@ -187,7 +185,7 @@ func (s *Server) GetAdminUserVessels(ctx context.Context, req GetAdminUserVessel
 	if !ok {
 		return GetAdminUserVessels401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return GetAdminUserVessels403Response{}, nil
 	}
 	identityID, ok := s.resolveMemberIdentity(ctx, id.TenantID, req.Id)
@@ -212,7 +210,7 @@ func (s *Server) GetAdminUserInsurance(ctx context.Context, req GetAdminUserInsu
 	if !ok {
 		return GetAdminUserInsurance401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return GetAdminUserInsurance403Response{}, nil
 	}
 	identityID, ok := s.resolveMemberIdentity(ctx, id.TenantID, req.Id)

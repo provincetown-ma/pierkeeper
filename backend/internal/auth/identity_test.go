@@ -3,49 +3,62 @@ package auth_test
 import (
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/arelenglish/harbor_master/backend/internal/auth"
 )
 
-// A platform super user has no admin power in a town. Only the admin role of the town record
-// gives it (account model, issue #263).
-func TestIsAdminHereReadsOnlyTheRole(t *testing.T) {
+// A platform superuser holds standing town-admin access when scoped to a town (TenantID != Nil),
+// and holds no town-admin power at the root apex (TenantID == Nil).
+func TestIsAdminHere(t *testing.T) {
+	town := uuid.New()
 	for _, c := range []struct {
+		name     string
 		role     string
 		platform bool
+		tenantID uuid.UUID
 		want     bool
 	}{
-		{"admin", false, true},
-		{"", true, false},
-		{"user", true, false},
-		{"admin", true, true},
-		{"", false, false},
+		{"town admin", "admin", false, town, true},
+		{"superuser at apex without tenant", "", true, uuid.Nil, false},
+		{"superuser with user role at apex", "user", true, uuid.Nil, false},
+		{"superuser in a town with no users row", "", true, town, true},
+		{"superuser in a town with user role", "user", true, town, true},
+		{"superuser with admin role in a town", "admin", true, town, true},
+		{"plain user in a town", "user", false, town, false},
+		{"anonymous", "", false, town, false},
 	} {
-		id := &auth.Identity{Role: c.role, IsPlatformAdmin: c.platform}
+		id := &auth.Identity{Role: c.role, IsPlatformAdmin: c.platform, TenantID: c.tenantID}
 		if got := id.IsAdminHere(); got != c.want {
-			t.Errorf("role %q platform %v: IsAdminHere = %v, want %v", c.role, c.platform, got, c.want)
+			t.Errorf("%s: IsAdminHere = %v, want %v", c.name, got, c.want)
 		}
 	}
 }
 
-func TestCanHasNoSuperUserShortcut(t *testing.T) {
+func TestCan(t *testing.T) {
+	town := uuid.New()
 	perm := auth.PermissionRecordSales
 	for _, c := range []struct {
 		name string
 		id   auth.Identity
 		want bool
 	}{
-		{"super user without a role", auth.Identity{IsPlatformAdmin: true}, false},
-		{"super user with a permission but no role", auth.Identity{IsPlatformAdmin: true, Permissions: []string{perm}}, false},
-		{"admin with the permission", auth.Identity{Role: auth.RoleAdmin, Permissions: []string{perm}}, true},
-		{"admin without the permission", auth.Identity{Role: auth.RoleAdmin}, false},
-		{"admin and super user without the permission", auth.Identity{Role: auth.RoleAdmin, IsPlatformAdmin: true}, false},
-		{"admin and super user with the permission", auth.Identity{Role: auth.RoleAdmin, IsPlatformAdmin: true, Permissions: []string{perm}}, true},
+		{"superuser at apex holds no town permission", auth.Identity{IsPlatformAdmin: true}, false},
+		{"superuser at apex with stale perm holds no town permission", auth.Identity{IsPlatformAdmin: true, Permissions: []string{perm}}, false},
+		{"superuser in town holds every permission", auth.Identity{IsPlatformAdmin: true, TenantID: town}, true},
+		{"admin with the permission", auth.Identity{Role: auth.RoleAdmin, TenantID: town, Permissions: []string{perm}}, true},
+		{"admin without the permission", auth.Identity{Role: auth.RoleAdmin, TenantID: town}, false},
+		{"admin and superuser in town without explicit list", auth.Identity{Role: auth.RoleAdmin, IsPlatformAdmin: true, TenantID: town}, true},
+		{"admin and superuser with the permission", auth.Identity{Role: auth.RoleAdmin, IsPlatformAdmin: true, TenantID: town, Permissions: []string{perm}}, true},
 	} {
 		if got := c.id.Can(perm); got != c.want {
 			t.Errorf("%s: Can = %v, want %v", c.name, got, c.want)
 		}
 	}
 	if got := (&auth.Identity{IsPlatformAdmin: true}).EffectivePermissions(); len(got) != 0 {
-		t.Errorf("a super user holds no permission in a town: %v", got)
+		t.Errorf("superuser at apex holds no town permissions: %v", got)
+	}
+	if got := (&auth.Identity{IsPlatformAdmin: true, TenantID: town}).EffectivePermissions(); len(got) != len(auth.Permissions) {
+		t.Errorf("superuser in town holds all %d permissions, got %v", len(auth.Permissions), got)
 	}
 }

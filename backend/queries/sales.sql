@@ -98,8 +98,8 @@ WHERE c.holder_user_id = $1 AND c.kind = 'product' AND c.on_account AND c.status
 ORDER BY c.created_at, c.id;
 
 -- name: CreateSale :exec
-INSERT INTO sales (id, tenant_id, holder_user_id, sold_by_user_id, settlement, method, reference, total_cents)
-VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(holder_user_id), sqlc.narg(sold_by_user_id), sqlc.arg(settlement),
+INSERT INTO sales (id, tenant_id, holder_user_id, sold_by_user_id, sold_by_identity_id, settlement, method, reference, total_cents)
+VALUES (sqlc.arg(id), sqlc.arg(tenant_id), sqlc.arg(holder_user_id), sqlc.narg(sold_by_user_id), sqlc.narg(sold_by_identity_id), sqlc.arg(settlement),
         sqlc.narg(method), sqlc.arg(reference), sqlc.arg(total_cents));
 
 -- name: SetSaleInvoice :exec
@@ -161,9 +161,9 @@ WHERE p.id = $1 AND i.status = 'paid';
 
 -- name: CreateProductCharge :one
 INSERT INTO charges (tenant_id, holder_user_id, kind, description, amount_cents, gl_code,
-                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id)
+                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id, sold_by_identity_id)
 VALUES (sqlc.arg(tenant_id), sqlc.arg(holder_user_id), 'product', sqlc.arg(description), sqlc.arg(amount_cents), sqlc.arg(gl_code),
-        sqlc.arg(product_id), sqlc.arg(quantity), sqlc.arg(unit_price_cents), sqlc.arg(sale_id), sqlc.arg(on_account), sqlc.narg(sold_by_user_id))
+        sqlc.arg(product_id), sqlc.arg(quantity), sqlc.arg(unit_price_cents), sqlc.arg(sale_id), sqlc.arg(on_account), sqlc.narg(sold_by_user_id), sqlc.narg(sold_by_identity_id))
 RETURNING id;
 
 -- name: ListUnbilledAccountLinesThrough :many

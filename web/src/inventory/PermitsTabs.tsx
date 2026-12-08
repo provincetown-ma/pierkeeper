@@ -11,7 +11,7 @@ export function PermitsTabs({ value, brand }: { value: "permits" | "locations"; 
         label="Permits and locations"
         brand={brand}
         value={value}
-        onChange={(k) => nav(k === "permits" ? "/admin/permit-types" : "/admin/inventory")}
+        onChange={(k) => nav(k === "permits" ? "/console/permit-types" : "/console/inventory")}
         tabs={[
           { key: "permits", label: "Permits" },
           { key: "locations", label: "Locations" },

@@ -39,7 +39,7 @@ function mountAdmin(opts: { me?: object; onPut?: (b: unknown) => void; onVoid?: 
       return new HttpResponse(null, { status: 204 });
     }),
   );
-  return renderWithProviders(<PersonPage mode="admin" />, { route: `/admin/users/${ID}`, path: "/admin/users/:id" });
+  return renderWithProviders(<PersonPage mode="admin" />, { route: `/console/users/${ID}`, path: "/console/users/:id" });
 }
 
 describe("Account section (admin person page)", () => {
@@ -69,7 +69,7 @@ describe("Account section (admin person page)", () => {
 
   it("offers Sell for this customer only with the sales.record permission", async () => {
     mountAdmin({ me: { ...defaultMe, permissions: ["sales.record"] } });
-    expect(await screen.findByRole("link", { name: "Sell" })).toHaveAttribute("href", `/admin/sell?customer=${ID}`);
+    expect(await screen.findByRole("link", { name: "Sell" })).toHaveAttribute("href", `/console/sell?customer=${ID}`);
   });
 
   it("hides Sell without the permission", async () => {

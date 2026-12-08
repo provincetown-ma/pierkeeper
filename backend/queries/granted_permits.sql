@@ -314,7 +314,7 @@ LIMIT 1;
 SELECT i.display_name AS approver_name
 FROM permit_application_events e
 LEFT JOIN users u ON u.id = e.actor_user_id
-LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identities i ON i.id = COALESCE(e.actor_identity_id, u.identity_id)
 WHERE e.application_id = $1 AND e.to_status = 'granted' AND e.actor_kind = 'admin'
 ORDER BY e.created_at DESC
 LIMIT 1;

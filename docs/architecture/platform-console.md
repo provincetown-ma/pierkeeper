@@ -9,11 +9,7 @@
 Super-admin management of municipalities, at the root of the platform host, — replaces the SQL bootstrap for tenant
 creation (`internal/platform`).
 
-- **Super-admin only.** Endpoints are guarded by `auth.RequireSuperAdmin` (platform realm),
-  in a router group that is a sibling of the town admin group. Tenant admins get 403. The
-  console gives no town admin access: a super user needs a town grant ("Add me as admin") to use
-  the town admin routes. The shared routes `/admin/navigation`, `/admin/roles` and `/admin/users`
-  (GET, POST) use `RequireStaffOrPlatform`; the handler names the town by the slug of a super user.
+- **Super-admin only.** Platform endpoints are guarded by `auth.RequireSuperAdmin` (any host). Inside a town, a Superuser also has standing town-admin access (`IsAdminHere()` and `Can(perm)`) without needing a `users` row, and mutations record `*_identity_id` (migration 0129). The unified console UI lives under `/console/*` and `/<slug>/console/*` (with `/admin/*` redirecting to `/console/*`), while API endpoints stay at `/api/v1/admin/*`. The shared routes `/admin/navigation`, `/admin/roles` and `/admin/users` (GET, POST) use `RequireStaffOrPlatform`; `targetTenant` checks `tenantSlug` first for Superusers so cross-town management works even from inside another town's console.
 - **Non-tenant tables, no RLS.** `tenants`/`platform_audit_log` are
   platform-level, so the service uses `store.Queries()` / new `store.WithTx` (plain tx) —
   **never** `WithTenantTx`. A municipality's *admins* live in the RLS'd `users` table, so
@@ -56,19 +52,18 @@ creation (`internal/platform`).
   the `role` filter says, so the console never reads customer data. A town cannot lose its last
   active admin: a block (`POST /admin/users/{id}/deactivate`) answers 409 `A town needs at least one
   admin.` (field `role`).
-- **Web (apex, `RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/admin/municipalities`,
-  list + create + sign-out) and `pages/Municipality.tsx` (`/admin/municipalities/{slug}`,
+- **Web (`RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/console/municipalities`,
+  list + create + sign-out) and `pages/Municipality.tsx` (`/console/municipalities/{slug}`,
   branding + **town on the map** (`pages/MunicipalityTown.tsx`: search, link, remove, the
-  town's website) + **harbor location** + admins; fetched by slug). The list and the detail page show
+  town's website) + **harbor location** + admins; fetched by slug). Both routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`, `Compliance`, and `Tracker` for Superusers everywhere. The list and the detail page show
   each town's address, `<platform host>/<slug>`, as a link to `/<slug>` (the **Address** line). Both screens use the
   reusable `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
   center+zoom). **Root
-  behavior:** logged-out → the marketing `Landing`; a signed-in super-admin is redirected to
-  `/admin/municipalities` (see `Root` in `App.tsx`). A town's root, `/<slug>`, is the map.
+  behavior:** logged-out → the marketing `Landing`; a signed-in person at `/` sees `Region`. At sign-in (`landingFor`), a super-admin goes to `/console/municipalities`. A town's root, `/<slug>`, is the map.
 - **MapLibre maps are created ONCE** (`map/useBaseMap.ts`, used only by `HarborMap`): the map is
   created the first time its start view is known, never again, and handlers read live values via
   refs — recreating a map on every edit/refetch reset the view to its start position.
-- **Super users (`/admin/platform/people`, #266).** Search accounts by email, name or phone (an account may have a phone and no email: the row shows the phone, and the name falls back to the phone); give
+- **Super users (`/console/platform/people`, #266).** Search accounts by email, name or phone (an account may have a phone and no email: the row shows the phone, and the name falls back to the phone); give
   or remove the super user role; block or unblock an account from the whole service ("Block from PierKeeper", "Unblock")
   (`internal/compliance`, `SetSuperUser`, `SetStatus`). Rules, checked in one transaction
   that locks the active super users: not your own role or account; not the last active super
@@ -82,7 +77,7 @@ creation (`internal/platform`).
   sends `replacementId`, and `replaceInProgram` names the new person and makes the change in
   the same transaction (audit `compliance.program.replace`). Without `replacementId`, the
   server answers 409 with the field `replacementId`. You never have to go to the Program page first.
-- **Accounts (`/admin/platform/people`, #315).** The page "Super users" became "Accounts" (the
+- **Accounts (`/console/platform/people`, #315).** The page "Super users" became "Accounts" (the
   menu link and the title). It lists every account, 50 to a page, with the search (email, name
   or phone) and one filter: super users, blocked, locked, no password, email not verified. The
   search, the filter and the page live in the address. `GET /admin/platform/people?q=&filter=&page=`
@@ -108,7 +103,7 @@ creation (`internal/platform`).
     "Access" (super user role, block). Each action has one line that says what it does.
   - The actions work on every account, other super users included. The reset of a second factor
     comes with multi-factor authentication (#11).
-- **Compliance (`/admin/compliance/*`, #266).** The company's security program (201 CMR
+- **Compliance (`/console/compliance/*`, #266).** The company's security program (201 CMR
   17.00), its own section in the left bar (`COMPLIANCE_GROUP`, marker `section:compliance`).
   Spec: `docs/superpowers/specs/2026-11-02-compliance-console-design.md`. Migration 0101
   adds the platform tables (no RLS) and sets Menantic Aviation LLC, Arel English
@@ -152,7 +147,7 @@ creation (`internal/platform`).
   stage, and `RunMonitoring` stores each finding but sends no email. The Overview does not
   change. The notice "You are now a PierKeeper super user" is not a compliance email and is
   always sent.
-- **Tracker (`/admin/tracker`, #301).** The bugs and the feature requests about PierKeeper itself,
+- **Tracker (`/console/tracker`, #301).** The bugs and the feature requests about PierKeeper itself,
   its own section in the left bar below Compliance (`TRACKER_GROUP`, marker `section:tracker`;
   `validAdminNavigation` accepts the sixth heading). Issues live in GitHub, and the tracker
   mirrors them (#353) while also holding console ideas and feedback. The later parts: comments,
@@ -271,7 +266,7 @@ creation (`internal/platform`).
     person, then a count; one more is a 429 that says why. Audit: `tracker.item.create` with `source` `feedback` and the sender as the actor. The
     person sees the flash "Thank you. We got your message." and never sees the tracker.
   - **API keys for agents (#305, migration 0121).** A super user creates a key on
-    `/admin/tracker/api-keys` (the "API keys" button on the tracker list,
+    `/console/tracker/api-keys` (the "API keys" button on the tracker list,
     `tracker/TrackerApiKeys.tsx`). The page shows the key one time; `tracker_api_keys` keeps
     only its SHA-256 hash (`auth.HashToken`) and its last 4 characters. A key starts with `pkt_`.
     Create one key for each person and each tool, in each instance, named like `"Pete, Claude Code"`,

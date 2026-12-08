@@ -89,8 +89,9 @@ type TypeTree struct {
 // Actor is the admin who makes a change, for the audit log. UserID is the membership id;
 // it is nil for a platform super-admin with no membership here.
 type Actor struct {
-	UserID *uuid.UUID
-	Email  string
+	UserID     *uuid.UUID
+	IdentityID *uuid.UUID
+	Email      string
 }
 
 // Service reads and changes the inventory tree. Every method runs in one WithTenantTx.
@@ -430,7 +431,7 @@ func nodeWithCounts(ctx context.Context, q *gen.Queries, id uuid.UUID) (Node, er
 // --- small conversions ---------------------------------------------------------------
 
 func uuidArg(id *uuid.UUID) pgtype.UUID {
-	if id == nil {
+	if id == nil || *id == uuid.Nil {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: *id, Valid: true}

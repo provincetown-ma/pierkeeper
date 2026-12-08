@@ -34,7 +34,7 @@ function row(id: number, over: Partial<ActivityItem> = {}): ActivityItem {
     subjectName: "Jane Doe",
     vesselName: "",
     summary: "Jane Doe applied for a Kayak rack permit",
-    link: "/admin/permits/app-1",
+    link: "/console/permits/app-1",
     detail: {},
     ...over,
   };
@@ -61,7 +61,7 @@ const FIRST: ActivityItem[] = [
     vesselId: BOAT,
     vesselName: "Sea Breeze",
     summary: "Jane Doe paid $50.00 by card for Sea Breeze",
-    link: "/admin/invoices/inv-1",
+    link: "/console/invoices/inv-1",
   }),
 ];
 
@@ -103,7 +103,7 @@ function mockFeed(opts: { live?: () => ActivityItem[]; nextBefore?: number; olde
 }
 
 function page() {
-  return renderWithProviders(<LogbookPage />, { route: "/admin/activity", path: "/admin/activity" });
+  return renderWithProviders(<LogbookPage />, { route: "/console/activity", path: "/console/activity" });
 }
 
 afterEach(() => {
@@ -133,8 +133,8 @@ describe("Logbook", () => {
     expect(screen.getByTestId("activity-3").className).toContain("text-sm");
 
     // Names link to the person; Open links to the record; the status says Live.
-    expect(within(screen.getByTestId("activity-2")).getByRole("link", { name: "Pat Lee" })).toHaveAttribute("href", `/admin/users/${PAT}`);
-    expect(within(screen.getByTestId("activity-1")).getByRole("link", { name: /^Open/ })).toHaveAttribute("href", "/admin/invoices/inv-1");
+    expect(within(screen.getByTestId("activity-2")).getByRole("link", { name: "Pat Lee" })).toHaveAttribute("href", `/console/users/${PAT}`);
+    expect(within(screen.getByTestId("activity-1")).getByRole("link", { name: /^Open/ })).toHaveAttribute("href", "/console/invoices/inv-1");
     expect(within(screen.getByTestId("activity-2")).queryByRole("link", { name: /^Open/ })).toBeNull();
     expect(screen.getByRole("status", { name: "Feed status" })).toHaveTextContent("Live");
     // The counts fill the chips.

@@ -94,7 +94,7 @@ export default function ComposeMessage() {
       onSuccess: (b) => {
         const sent = b as Broadcast;
         flash.success(`Message sent to ${sent.recipientCount} ${sent.recipientCount === 1 ? "person" : "people"}.`);
-        navigate(`/admin/messages/${sent.id}`);
+        navigate(`/console/messages/${sent.id}`);
       },
       onError: (_status, err) => {
         const field = serverField(err);
@@ -107,7 +107,7 @@ export default function ComposeMessage() {
   };
 
   return (
-    <PageShell title="New message" backLink={{ to: "/admin/messages", label: "Messages" }} maxWidth="max-w-3xl">
+    <PageShell title="New message" backLink={{ to: "/console/messages", label: "Messages" }} maxWidth="max-w-3xl">
       <div className="space-y-4">
         <Step n={1} title="Who receives it">
           <AudienceBuilder value={audience} onChange={setAudience} />

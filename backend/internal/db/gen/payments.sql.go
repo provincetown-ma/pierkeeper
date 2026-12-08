@@ -72,7 +72,7 @@ const createDashboardRefundAttempt = `-- name: CreateDashboardRefundAttempt :one
 INSERT INTO payment_refunds (tenant_id, payment_id, stripe_refund_id, amount_cents, currency, status, source)
 VALUES ($1, $2, $3,
         $4, $5, $6, 'dashboard')
-RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 `
 
 type CreateDashboardRefundAttemptParams struct {
@@ -85,15 +85,16 @@ type CreateDashboardRefundAttemptParams struct {
 }
 
 type CreateDashboardRefundAttemptRow struct {
-	ID             uuid.UUID          `json:"id"`
-	PaymentID      uuid.UUID          `json:"payment_id"`
-	StripeRefundID *string            `json:"stripe_refund_id"`
-	AmountCents    int32              `json:"amount_cents"`
-	Currency       string             `json:"currency"`
-	Status         string             `json:"status"`
-	Source         string             `json:"source"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                    uuid.UUID          `json:"id"`
+	PaymentID             uuid.UUID          `json:"payment_id"`
+	StripeRefundID        *string            `json:"stripe_refund_id"`
+	AmountCents           int32              `json:"amount_cents"`
+	Currency              string             `json:"currency"`
+	Status                string             `json:"status"`
+	Source                string             `json:"source"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	RequestedByIdentityID pgtype.UUID        `json:"requested_by_identity_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) CreateDashboardRefundAttempt(ctx context.Context, arg CreateDashboardRefundAttemptParams) (CreateDashboardRefundAttemptRow, error) {
@@ -115,6 +116,7 @@ func (q *Queries) CreateDashboardRefundAttempt(ctx context.Context, arg CreateDa
 		&i.Status,
 		&i.Source,
 		&i.RequestedBy,
+		&i.RequestedByIdentityID,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -154,29 +156,31 @@ func (q *Queries) CreateFeeCharge(ctx context.Context, arg CreateFeeChargeParams
 }
 
 const createPaymentRefundAttempt = `-- name: CreatePaymentRefundAttempt :one
-INSERT INTO payment_refunds (tenant_id, payment_id, amount_cents, currency, source, requested_by)
-VALUES ($1, $2, $3, $4, 'admin', $5)
-RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+INSERT INTO payment_refunds (tenant_id, payment_id, amount_cents, currency, source, requested_by, requested_by_identity_id)
+VALUES ($1, $2, $3, $4, 'admin', $5, $6)
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 `
 
 type CreatePaymentRefundAttemptParams struct {
-	TenantID    uuid.UUID   `json:"tenant_id"`
-	PaymentID   uuid.UUID   `json:"payment_id"`
-	AmountCents int32       `json:"amount_cents"`
-	Currency    string      `json:"currency"`
-	RequestedBy pgtype.UUID `json:"requested_by"`
+	TenantID              uuid.UUID   `json:"tenant_id"`
+	PaymentID             uuid.UUID   `json:"payment_id"`
+	AmountCents           int32       `json:"amount_cents"`
+	Currency              string      `json:"currency"`
+	RequestedBy           pgtype.UUID `json:"requested_by"`
+	RequestedByIdentityID pgtype.UUID `json:"requested_by_identity_id"`
 }
 
 type CreatePaymentRefundAttemptRow struct {
-	ID             uuid.UUID          `json:"id"`
-	PaymentID      uuid.UUID          `json:"payment_id"`
-	StripeRefundID *string            `json:"stripe_refund_id"`
-	AmountCents    int32              `json:"amount_cents"`
-	Currency       string             `json:"currency"`
-	Status         string             `json:"status"`
-	Source         string             `json:"source"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                    uuid.UUID          `json:"id"`
+	PaymentID             uuid.UUID          `json:"payment_id"`
+	StripeRefundID        *string            `json:"stripe_refund_id"`
+	AmountCents           int32              `json:"amount_cents"`
+	Currency              string             `json:"currency"`
+	Status                string             `json:"status"`
+	Source                string             `json:"source"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	RequestedByIdentityID pgtype.UUID        `json:"requested_by_identity_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 }
 
 // Commit this UUID before the Stripe call. It is the request idempotency key and lets
@@ -188,6 +192,7 @@ func (q *Queries) CreatePaymentRefundAttempt(ctx context.Context, arg CreatePaym
 		arg.AmountCents,
 		arg.Currency,
 		arg.RequestedBy,
+		arg.RequestedByIdentityID,
 	)
 	var i CreatePaymentRefundAttemptRow
 	err := row.Scan(
@@ -199,6 +204,7 @@ func (q *Queries) CreatePaymentRefundAttempt(ctx context.Context, arg CreatePaym
 		&i.Status,
 		&i.Source,
 		&i.RequestedBy,
+		&i.RequestedByIdentityID,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -287,22 +293,23 @@ func (q *Queries) GetFailedBankPaymentForEmail(ctx context.Context, id uuid.UUID
 }
 
 const getLivePaymentRefund = `-- name: GetLivePaymentRefund :one
-SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 FROM payment_refunds
 WHERE payment_id = $1 AND source = 'admin' AND status IN ('pending','requires_action')
 LIMIT 1
 `
 
 type GetLivePaymentRefundRow struct {
-	ID             uuid.UUID          `json:"id"`
-	PaymentID      uuid.UUID          `json:"payment_id"`
-	StripeRefundID *string            `json:"stripe_refund_id"`
-	AmountCents    int32              `json:"amount_cents"`
-	Currency       string             `json:"currency"`
-	Status         string             `json:"status"`
-	Source         string             `json:"source"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                    uuid.UUID          `json:"id"`
+	PaymentID             uuid.UUID          `json:"payment_id"`
+	StripeRefundID        *string            `json:"stripe_refund_id"`
+	AmountCents           int32              `json:"amount_cents"`
+	Currency              string             `json:"currency"`
+	Status                string             `json:"status"`
+	Source                string             `json:"source"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	RequestedByIdentityID pgtype.UUID        `json:"requested_by_identity_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) GetLivePaymentRefund(ctx context.Context, paymentID uuid.UUID) (GetLivePaymentRefundRow, error) {
@@ -317,6 +324,7 @@ func (q *Queries) GetLivePaymentRefund(ctx context.Context, paymentID uuid.UUID)
 		&i.Status,
 		&i.Source,
 		&i.RequestedBy,
+		&i.RequestedByIdentityID,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -533,20 +541,21 @@ func (q *Queries) GetPaymentForRefundEmail(ctx context.Context, id uuid.UUID) (G
 }
 
 const getPaymentRefundByID = `-- name: GetPaymentRefundByID :one
-SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 FROM payment_refunds WHERE id = $1
 `
 
 type GetPaymentRefundByIDRow struct {
-	ID             uuid.UUID          `json:"id"`
-	PaymentID      uuid.UUID          `json:"payment_id"`
-	StripeRefundID *string            `json:"stripe_refund_id"`
-	AmountCents    int32              `json:"amount_cents"`
-	Currency       string             `json:"currency"`
-	Status         string             `json:"status"`
-	Source         string             `json:"source"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                    uuid.UUID          `json:"id"`
+	PaymentID             uuid.UUID          `json:"payment_id"`
+	StripeRefundID        *string            `json:"stripe_refund_id"`
+	AmountCents           int32              `json:"amount_cents"`
+	Currency              string             `json:"currency"`
+	Status                string             `json:"status"`
+	Source                string             `json:"source"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	RequestedByIdentityID pgtype.UUID        `json:"requested_by_identity_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) GetPaymentRefundByID(ctx context.Context, id uuid.UUID) (GetPaymentRefundByIDRow, error) {
@@ -561,26 +570,28 @@ func (q *Queries) GetPaymentRefundByID(ctx context.Context, id uuid.UUID) (GetPa
 		&i.Status,
 		&i.Source,
 		&i.RequestedBy,
+		&i.RequestedByIdentityID,
 		&i.CreatedAt,
 	)
 	return i, err
 }
 
 const getPaymentRefundByStripeID = `-- name: GetPaymentRefundByStripeID :one
-SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 FROM payment_refunds WHERE stripe_refund_id = $1
 `
 
 type GetPaymentRefundByStripeIDRow struct {
-	ID             uuid.UUID          `json:"id"`
-	PaymentID      uuid.UUID          `json:"payment_id"`
-	StripeRefundID *string            `json:"stripe_refund_id"`
-	AmountCents    int32              `json:"amount_cents"`
-	Currency       string             `json:"currency"`
-	Status         string             `json:"status"`
-	Source         string             `json:"source"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                    uuid.UUID          `json:"id"`
+	PaymentID             uuid.UUID          `json:"payment_id"`
+	StripeRefundID        *string            `json:"stripe_refund_id"`
+	AmountCents           int32              `json:"amount_cents"`
+	Currency              string             `json:"currency"`
+	Status                string             `json:"status"`
+	Source                string             `json:"source"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	RequestedByIdentityID pgtype.UUID        `json:"requested_by_identity_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 }
 
 func (q *Queries) GetPaymentRefundByStripeID(ctx context.Context, stripeRefundID *string) (GetPaymentRefundByStripeIDRow, error) {
@@ -595,6 +606,7 @@ func (q *Queries) GetPaymentRefundByStripeID(ctx context.Context, stripeRefundID
 		&i.Status,
 		&i.Source,
 		&i.RequestedBy,
+		&i.RequestedByIdentityID,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -691,22 +703,23 @@ func (q *Queries) HasSucceededPaymentRefund(ctx context.Context, paymentID uuid.
 const insertPaidPortion = `-- name: InsertPaidPortion :exec
 INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
                      description, amount_cents, gl_code, status, method, reference, paid_at,
-                     recorded_by, payment_id, reraised_from,
-                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id)
+                     recorded_by, recorded_by_identity_id, payment_id, reraised_from,
+                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id, sold_by_identity_id)
 SELECT src.tenant_id, src.holder_user_id, src.kind, src.permit_id, src.application_id, src.invoice_id,
        src.description, $1, src.gl_code, 'paid', $2, $3, now(),
-       $4, $5, src.reraised_from,
-       src.product_id, src.quantity, src.unit_price_cents, src.sale_id, src.on_account, src.sold_by_user_id
-FROM charges src WHERE src.id = $6
+       $4, $5, $6, src.reraised_from,
+       src.product_id, src.quantity, src.unit_price_cents, src.sale_id, src.on_account, src.sold_by_user_id, src.sold_by_identity_id
+FROM charges src WHERE src.id = $7
 `
 
 type InsertPaidPortionParams struct {
-	PaidCents  int32       `json:"paid_cents"`
-	Method     string      `json:"method"`
-	Reference  string      `json:"reference"`
-	RecordedBy pgtype.UUID `json:"recorded_by"`
-	PaymentID  pgtype.UUID `json:"payment_id"`
-	ID         uuid.UUID   `json:"id"`
+	PaidCents            int32       `json:"paid_cents"`
+	Method               string      `json:"method"`
+	Reference            string      `json:"reference"`
+	RecordedBy           pgtype.UUID `json:"recorded_by"`
+	RecordedByIdentityID pgtype.UUID `json:"recorded_by_identity_id"`
+	PaymentID            pgtype.UUID `json:"payment_id"`
+	ID                   uuid.UUID   `json:"id"`
 }
 
 // The paid part of a split line: a copy of the owed line for the amount paid, settled by this
@@ -722,6 +735,7 @@ func (q *Queries) InsertPaidPortion(ctx context.Context, arg InsertPaidPortionPa
 		arg.Method,
 		arg.Reference,
 		arg.RecordedBy,
+		arg.RecordedByIdentityID,
 		arg.PaymentID,
 		arg.ID,
 	)
@@ -1102,9 +1116,9 @@ FROM payments p
 JOIN charges c ON c.payment_id = p.id
   OR (p.ach_failed_at IS NOT NULL AND c.invoice_id = p.checkout_invoice_id)
 LEFT JOIN users ru ON ru.id = p.recorded_by
-LEFT JOIN identities ri ON ri.id = ru.identity_id
+LEFT JOIN identities ri ON ri.id = COALESCE(p.recorded_by_identity_id, ru.identity_id)
 LEFT JOIN users fu ON fu.id = p.refunded_by
-LEFT JOIN identities fi ON fi.id = fu.identity_id
+LEFT JOIN identities fi ON fi.id = COALESCE(p.refunded_by_identity_id, fu.identity_id)
 WHERE (p.status IN ('succeeded', 'refunded', 'processing')
        OR (p.status = 'failed' AND p.ach_failed_at IS NOT NULL))
   AND (($1::uuid IS NOT NULL AND c.permit_id = $1)
@@ -1250,7 +1264,7 @@ SELECT r.id, r.payment_id, r.amount_cents, r.status, r.source, r.created_at, r.u
        i.display_name AS requested_by_name
 FROM payment_refunds r
 LEFT JOIN users u ON u.id = r.requested_by
-LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identities i ON i.id = COALESCE(r.requested_by_identity_id, u.identity_id)
 WHERE r.payment_id IN (
   SELECT c.payment_id FROM charges c
   WHERE c.payment_id IS NOT NULL
@@ -1369,16 +1383,17 @@ func (q *Queries) MarkBankPaymentFailed(ctx context.Context, id uuid.UUID) (int6
 
 const markChargePaidByPayment = `-- name: MarkChargePaidByPayment :execrows
 UPDATE charges SET status = 'paid', method = $1, reference = $2,
-  paid_at = now(), recorded_by = $3, payment_id = $4
-WHERE id = $5 AND status = 'owed'
+  paid_at = now(), recorded_by = $3, recorded_by_identity_id = $4, payment_id = $5
+WHERE id = $6 AND status = 'owed'
 `
 
 type MarkChargePaidByPaymentParams struct {
-	Method     string      `json:"method"`
-	Reference  string      `json:"reference"`
-	RecordedBy pgtype.UUID `json:"recorded_by"`
-	PaymentID  pgtype.UUID `json:"payment_id"`
-	ID         uuid.UUID   `json:"id"`
+	Method               string      `json:"method"`
+	Reference            string      `json:"reference"`
+	RecordedBy           pgtype.UUID `json:"recorded_by"`
+	RecordedByIdentityID pgtype.UUID `json:"recorded_by_identity_id"`
+	PaymentID            pgtype.UUID `json:"payment_id"`
+	ID                   uuid.UUID   `json:"id"`
 }
 
 func (q *Queries) MarkChargePaidByPayment(ctx context.Context, arg MarkChargePaidByPaymentParams) (int64, error) {
@@ -1386,6 +1401,7 @@ func (q *Queries) MarkChargePaidByPayment(ctx context.Context, arg MarkChargePai
 		arg.Method,
 		arg.Reference,
 		arg.RecordedBy,
+		arg.RecordedByIdentityID,
 		arg.PaymentID,
 		arg.ID,
 	)
@@ -1527,18 +1543,19 @@ func (q *Queries) MarkPaymentProcessing(ctx context.Context, arg MarkPaymentProc
 }
 
 const markPaymentRefunded = `-- name: MarkPaymentRefunded :execrows
-UPDATE payments SET status='refunded', refunded_at=now(), refunded_by=$2
+UPDATE payments SET status='refunded', refunded_at=now(), refunded_by=$2, refunded_by_identity_id=$3
 WHERE id=$1 AND status='succeeded'
 `
 
 type MarkPaymentRefundedParams struct {
-	ID         uuid.UUID   `json:"id"`
-	RefundedBy pgtype.UUID `json:"refunded_by"`
+	ID                   uuid.UUID   `json:"id"`
+	RefundedBy           pgtype.UUID `json:"refunded_by"`
+	RefundedByIdentityID pgtype.UUID `json:"refunded_by_identity_id"`
 }
 
 // Guarded to 'succeeded' so a re-delivered succeeded refund no-ops.
 func (q *Queries) MarkPaymentRefunded(ctx context.Context, arg MarkPaymentRefundedParams) (int64, error) {
-	result, err := q.db.Exec(ctx, markPaymentRefunded, arg.ID, arg.RefundedBy)
+	result, err := q.db.Exec(ctx, markPaymentRefunded, arg.ID, arg.RefundedBy, arg.RefundedByIdentityID)
 	if err != nil {
 		return 0, err
 	}
@@ -1669,10 +1686,10 @@ func (q *Queries) ReowePaymentCharges(ctx context.Context, paymentID pgtype.UUID
 const reraiseRefundedPermitFees = `-- name: ReraiseRefundedPermitFees :many
 INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
                      description, amount_cents, gl_code, reraised_from,
-                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id)
+                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id, sold_by_identity_id)
 SELECT c.tenant_id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id,
        c.description, c.amount_cents, c.gl_code, c.id,
-       c.product_id, c.quantity, c.unit_price_cents, c.sale_id, c.on_account, c.sold_by_user_id
+       c.product_id, c.quantity, c.unit_price_cents, c.sale_id, c.on_account, c.sold_by_user_id, c.sold_by_identity_id
 FROM charges c
 JOIN permits p ON p.id = c.permit_id
 WHERE c.payment_id = $1 AND c.status = 'refunded' AND c.kind <> 'convenience_fee'
@@ -1709,7 +1726,7 @@ func (q *Queries) ReraiseRefundedPermitFees(ctx context.Context, paymentID pgtyp
 }
 
 const restorePaymentAfterFailedRefund = `-- name: RestorePaymentAfterFailedRefund :execrows
-UPDATE payments SET status='succeeded', refunded_at=NULL, refunded_by=NULL
+UPDATE payments SET status='succeeded', refunded_at=NULL, refunded_by=NULL, refunded_by_identity_id=NULL
 WHERE id=$1 AND status='refunded'
 `
 
@@ -1793,7 +1810,7 @@ SET stripe_refund_id = COALESCE(stripe_refund_id, $1),
 WHERE id = $3
   AND (stripe_refund_id IS NULL OR stripe_refund_id = $1)
   AND amount_cents = $4 AND currency = $5
-RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 `
 
 type SetPaymentRefundResultParams struct {
@@ -1805,15 +1822,16 @@ type SetPaymentRefundResultParams struct {
 }
 
 type SetPaymentRefundResultRow struct {
-	ID             uuid.UUID          `json:"id"`
-	PaymentID      uuid.UUID          `json:"payment_id"`
-	StripeRefundID *string            `json:"stripe_refund_id"`
-	AmountCents    int32              `json:"amount_cents"`
-	Currency       string             `json:"currency"`
-	Status         string             `json:"status"`
-	Source         string             `json:"source"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                    uuid.UUID          `json:"id"`
+	PaymentID             uuid.UUID          `json:"payment_id"`
+	StripeRefundID        *string            `json:"stripe_refund_id"`
+	AmountCents           int32              `json:"amount_cents"`
+	Currency              string             `json:"currency"`
+	Status                string             `json:"status"`
+	Source                string             `json:"source"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	RequestedByIdentityID pgtype.UUID        `json:"requested_by_identity_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 }
 
 // A known Stripe id is immutable. The predicate prevents an event/API race from
@@ -1836,6 +1854,7 @@ func (q *Queries) SetPaymentRefundResult(ctx context.Context, arg SetPaymentRefu
 		&i.Status,
 		&i.Source,
 		&i.RequestedBy,
+		&i.RequestedByIdentityID,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -1850,7 +1869,7 @@ SET status = CASE
     END,
     updated_at = now()
 WHERE id = $2
-RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 `
 
 type SetPaymentRefundStatusParams struct {
@@ -1859,15 +1878,16 @@ type SetPaymentRefundStatusParams struct {
 }
 
 type SetPaymentRefundStatusRow struct {
-	ID             uuid.UUID          `json:"id"`
-	PaymentID      uuid.UUID          `json:"payment_id"`
-	StripeRefundID *string            `json:"stripe_refund_id"`
-	AmountCents    int32              `json:"amount_cents"`
-	Currency       string             `json:"currency"`
-	Status         string             `json:"status"`
-	Source         string             `json:"source"`
-	RequestedBy    pgtype.UUID        `json:"requested_by"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ID                    uuid.UUID          `json:"id"`
+	PaymentID             uuid.UUID          `json:"payment_id"`
+	StripeRefundID        *string            `json:"stripe_refund_id"`
+	AmountCents           int32              `json:"amount_cents"`
+	Currency              string             `json:"currency"`
+	Status                string             `json:"status"`
+	Source                string             `json:"source"`
+	RequestedBy           pgtype.UUID        `json:"requested_by"`
+	RequestedByIdentityID pgtype.UUID        `json:"requested_by_identity_id"`
+	CreatedAt             pgtype.Timestamptz `json:"created_at"`
 }
 
 // Used when Stripe definitively rejects a locally-created attempt before returning a
@@ -1884,6 +1904,7 @@ func (q *Queries) SetPaymentRefundStatus(ctx context.Context, arg SetPaymentRefu
 		&i.Status,
 		&i.Source,
 		&i.RequestedBy,
+		&i.RequestedByIdentityID,
 		&i.CreatedAt,
 	)
 	return i, err

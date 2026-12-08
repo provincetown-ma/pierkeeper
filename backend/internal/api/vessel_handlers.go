@@ -451,7 +451,7 @@ func (s *Server) ListAdminVessels(ctx context.Context, _ ListAdminVesselsRequest
 	if !ok {
 		return ListAdminVessels401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return ListAdminVessels403Response{}, nil
 	}
 	vs, err := s.vessels.ListForTenant(ctx, id.TenantID)

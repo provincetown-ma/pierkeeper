@@ -111,7 +111,7 @@ function toDraft(t: AdminVesselType): Draft {
 
 export default function AdminVesselTypes() {
   const brand = useBrand();
-  const { key: routeSlug, returnToList } = useListDetail("/admin/vessel-types", "slug");
+  const { key: routeSlug, returnToList } = useListDetail("/console/vessel-types", "slug");
   const nav = useNavigate();
   const [list, setList] = useState<AdminVesselType[]>([]);
   const [builtInFields, setBuiltInFields] = useState<BuiltInVesselField[]>([]);
@@ -349,7 +349,7 @@ export default function AdminVesselTypes() {
             {list.map((t) => (
               <RowLink
                 key={t.id}
-                to={`/admin/vessel-types/${t.slug}`}
+                to={`/console/vessel-types/${t.slug}`}
                 actions={
                   !t.builtIn ? (
                     <button onClick={() => void del(t.id, t.slug)} className="text-sm text-red-600 hover:underline">
@@ -385,7 +385,7 @@ export default function AdminVesselTypes() {
       {draft && (
         <form onSubmit={save} className="rounded-xl border bg-white p-5 space-y-5">
           <div className="text-sm mb-3">
-            <Link to="/admin/vessel-types" className="hover:underline" style={{ color: brand }}>
+            <Link to="/console/vessel-types" className="hover:underline" style={{ color: brand }}>
               Vessel types
             </Link>
             <span className="text-slate-400"> / </span>
@@ -613,7 +613,7 @@ export default function AdminVesselTypes() {
 
           <div className="flex gap-2 pt-2 border-t">
             <Button type="submit">{draft.id ? "Save changes" : "Create vessel type"}</Button>
-            <Button type="button" variant="secondary" onClick={() => nav("/admin/vessel-types")}>
+            <Button type="button" variant="secondary" onClick={() => nav("/console/vessel-types")}>
               Cancel
             </Button>
           </div>

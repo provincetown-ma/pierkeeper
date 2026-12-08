@@ -25,8 +25,8 @@ WHERE id = sqlc.arg(id) AND role = 'admin'
 RETURNING id;
 
 -- name: InsertAdminAudit :exec
-INSERT INTO admin_audit_log (tenant_id, actor_user_id, actor_email, action, target_user_id, detail)
-VALUES (sqlc.arg(tenant_id), sqlc.narg(actor_user_id), sqlc.arg(actor_email), sqlc.arg(action),
+INSERT INTO admin_audit_log (tenant_id, actor_user_id, actor_identity_id, actor_email, action, target_user_id, detail)
+VALUES (sqlc.arg(tenant_id), sqlc.narg(actor_user_id), sqlc.narg(actor_identity_id), sqlc.arg(actor_email), sqlc.arg(action),
         sqlc.narg(target_user_id), sqlc.arg(detail));
 
 -- name: ResolveAudience :many
@@ -66,8 +66,8 @@ WHERE u.id IN (SELECT id FROM matched) AND u.status = 'active' AND i.status = 'a
 ORDER BY lower(COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')), u.id;
 
 -- name: InsertBroadcast :one
-INSERT INTO broadcasts (tenant_id, sender_user_id, sender_email, subject, body, channels, audience, audience_summary, recipient_count)
-VALUES (sqlc.arg(tenant_id), sqlc.narg(sender_user_id), sqlc.arg(sender_email), sqlc.arg(subject), sqlc.arg(body),
+INSERT INTO broadcasts (tenant_id, sender_user_id, sender_identity_id, sender_email, subject, body, channels, audience, audience_summary, recipient_count)
+VALUES (sqlc.arg(tenant_id), sqlc.narg(sender_user_id), sqlc.narg(sender_identity_id), sqlc.arg(sender_email), sqlc.arg(subject), sqlc.arg(body),
         sqlc.arg(channels)::text[], sqlc.arg(audience), sqlc.arg(audience_summary), sqlc.arg(recipient_count))
 RETURNING id, created_at;
 

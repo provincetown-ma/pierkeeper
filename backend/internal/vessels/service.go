@@ -112,7 +112,7 @@ func policyFrom(id uuid.UUID, insured, provider, number string, eff, exp pgtype.
 // --- pgtype helpers (the spatial pkg's pgUUID/pgUUIDToStr are package-private) ---
 
 func toPgUUID(p *uuid.UUID) pgtype.UUID {
-	if p == nil {
+	if p == nil || *p == uuid.Nil {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: *p, Valid: true}

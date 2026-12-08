@@ -68,7 +68,7 @@ func (s *Server) GetProfileSchema(ctx context.Context, _ GetProfileSchemaRequest
 	if !ok {
 		return GetProfileSchema401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return GetProfileSchema403Response{}, nil
 	}
 	flds, builtIns, err := s.profile.GetSchema(ctx, id.TenantID)
@@ -86,7 +86,7 @@ func (s *Server) SaveProfileSchema(ctx context.Context, req SaveProfileSchemaReq
 	if !ok {
 		return SaveProfileSchema401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return SaveProfileSchema403Response{}, nil
 	}
 	if req.Body == nil {
@@ -180,7 +180,7 @@ func (s *Server) GetAdminUserProfile(ctx context.Context, req GetAdminUserProfil
 	if !ok {
 		return GetAdminUserProfile401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return GetAdminUserProfile403Response{}, nil
 	}
 	identityID, ok := s.resolveMemberIdentity(ctx, id.TenantID, req.Id)
@@ -204,7 +204,7 @@ func (s *Server) SaveAdminUserProfile(ctx context.Context, req SaveAdminUserProf
 	if !ok {
 		return SaveAdminUserProfile401Response{}, nil
 	}
-	if id.Role != auth.RoleAdmin {
+	if !id.IsAdminHere() {
 		return SaveAdminUserProfile403Response{}, nil
 	}
 	if req.Body == nil {

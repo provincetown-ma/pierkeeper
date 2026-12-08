@@ -14,7 +14,7 @@ export function InvoiceRow({ invoice, onChange }: { invoice: Invoice; onChange: 
     <li className="rounded-lg border bg-white p-3 text-sm space-y-2">
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
-          <Link to={`/admin/invoices/${invoice.id}`} className="font-mono font-medium hover:underline">
+          <Link to={`/console/invoices/${invoice.id}`} className="font-mono font-medium hover:underline">
             {invoice.reference}
           </Link>
           <InvoiceStatusBadge status={invoice.status} />

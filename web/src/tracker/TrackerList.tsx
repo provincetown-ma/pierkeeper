@@ -163,8 +163,8 @@ export default function TrackerList() {
               Board
             </button>
           </div>
-          <Button type="button" onClick={() => navigate("/admin/tracker/new")}>New item</Button>
-          <Button type="button" variant="secondary" onClick={() => navigate("/admin/tracker/api-keys")}>API keys</Button>
+          <Button type="button" onClick={() => navigate("/console/tracker/new")}>New item</Button>
+          <Button type="button" variant="secondary" onClick={() => navigate("/console/tracker/api-keys")}>API keys</Button>
           {!pullsOnly && <TransferButtons query={filterQuery() as ListQuery} onImported={() => setReload((n) => n + 1)} />}
         </div>
       </div>
@@ -179,7 +179,7 @@ export default function TrackerList() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="text-sm text-slate-400">#{it.number}</span>
-                    <Link to={`/admin/tracker/${it.number}`} className="font-medium text-slate-800 hover:underline">{it.title}</Link>
+                    <Link to={`/console/tracker/${it.number}`} className="font-medium text-slate-800 hover:underline">{it.title}</Link>
                     {it.githubUrl && (
                       <a href={it.githubUrl} target="_blank" rel="noreferrer" className="text-xs text-slate-600 underline">
                         GitHub #{it.githubIssueNumber}
@@ -208,7 +208,7 @@ export default function TrackerList() {
               </div>
             </li>
           ) : (
-            <RowLink key={it.id} to={`/admin/tracker/${it.number}`}>
+            <RowLink key={it.id} to={`/console/tracker/${it.number}`}>
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="text-sm text-slate-400">#{it.number}</span>
                 <span className="font-medium text-slate-800">{it.title}</span>
@@ -269,7 +269,7 @@ export default function TrackerList() {
                           </a>
                         )}
                       </div>
-                      <Link to={`/admin/tracker/${it.number}`} className="block break-words font-medium text-slate-800 hover:underline">
+                      <Link to={`/console/tracker/${it.number}`} className="block break-words font-medium text-slate-800 hover:underline">
                         {it.title}
                       </Link>
                       <div className="mt-1.5 flex flex-wrap gap-1">

@@ -64,8 +64,8 @@ UPDATE permit_applications SET status = $2, updated_at = now() WHERE id = $1;
 UPDATE permit_applications SET mooring_id = $2, updated_at = now() WHERE id = $1;
 
 -- name: InsertApplicationEvent :exec
-INSERT INTO permit_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_kind, note)
-VALUES ($1, $2, $3, $4, $5, $6, $7);
+INSERT INTO permit_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_identity_id, actor_kind, note)
+VALUES ($1, $2, $3, $4, $5, sqlc.narg(actor_identity_id), $6, $7);
 
 -- name: CountOpenApplications :one
 SELECT count(*)::int FROM permit_applications
@@ -147,30 +147,30 @@ WHERE a.id = $1;
 
 -- name: ListApplicationEvents :many
 -- The status/audit history for an application (tenant-scoped via RLS). actor_email/name are
--- NULL for system events (actor_user_id NULL).
+-- NULL for system events (actor_user_id and actor_identity_id both NULL).
 SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
        i.email AS actor_email, i.display_name AS actor_name
 FROM permit_application_events e
 LEFT JOIN users u ON u.id = e.actor_user_id
-LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identities i ON i.id = COALESCE(e.actor_identity_id, u.identity_id)
 WHERE e.application_id = $1
 ORDER BY e.created_at;
 
 -- name: InsertApplicationMessage :one
 -- A thread message on an application (tenant-scoped via RLS). author_user_id is NULL for a
--- system message; author_role is 'hm' | 'applicant' | 'system'.
-INSERT INTO application_messages (tenant_id, application_id, author_user_id, author_role, body)
-VALUES ($1, $2, sqlc.narg(author_user_id), $3, $4)
+-- system message or a Superuser reply; author_role is 'hm' | 'applicant' | 'system'.
+INSERT INTO application_messages (tenant_id, application_id, author_user_id, author_identity_id, author_role, body)
+VALUES ($1, $2, sqlc.narg(author_user_id), sqlc.narg(author_identity_id), $3, $4)
 RETURNING id, created_at;
 
 -- name: ListApplicationMessages :many
 -- The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
--- author_name/email are NULL for a system message (author_user_id NULL).
+-- author_name/email are NULL for a system message (author_user_id and author_identity_id both NULL).
 SELECT m.id, m.author_role, m.body, m.created_at,
        i.display_name AS author_name, i.email AS author_email
 FROM application_messages m
 LEFT JOIN users u ON u.id = m.author_user_id
-LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
 WHERE m.application_id = $1
 ORDER BY m.created_at;
 

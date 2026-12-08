@@ -97,7 +97,7 @@ export function ApplicantCard({
         </div>
       )}
 
-      <Link to={`/admin/users/${a.userId}`} className="inline-block text-sm hover:underline" style={{ color: brand }}>
+      <Link to={`/console/users/${a.userId}`} className="inline-block text-sm hover:underline" style={{ color: brand }}>
         View user →
       </Link>
     </Card>

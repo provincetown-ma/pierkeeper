@@ -139,8 +139,8 @@ function mountDetail(d: Record<string, unknown> = detail, record: Record<string,
     http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json(profileSchema)),
   );
   return renderWithProviders(<PermitRecord mode="admin" />, {
-    route: "/admin/applications/a1",
-    path: "/admin/applications/:id",
+    route: "/console/applications/a1",
+    path: "/console/applications/:id",
   });
 }
 
@@ -157,7 +157,7 @@ describe("PermitRecord — admin view", () => {
 
     // View-user link points at the applicant's user detail page.
     const viewUser = screen.getByRole("link", { name: /view user/i });
-    expect(viewUser).toHaveAttribute("href", "/admin/users/u1");
+    expect(viewUser).toHaveAttribute("href", "/console/users/u1");
 
     // Vessel + insurance, with the Expired pill.
     expect(screen.getByText("Acme Marine")).toBeInTheDocument();
@@ -313,8 +313,8 @@ describe("PermitRecord — admin view", () => {
       }),
     );
     const { user } = renderWithProviders(<PermitRecord mode="admin" />, {
-      route: "/admin/applications/a1",
-      path: "/admin/applications/:id",
+      route: "/console/applications/a1",
+      path: "/console/applications/:id",
     });
     await screen.findAllByText("Jane Boater");
 

@@ -8,13 +8,13 @@ const list = (municipalities: MembershipList["municipalities"], isPlatformAdmin 
 
 describe("landingFor (the landing at sign-in)", () => {
   it("sends a super admin to the platform console, also with town admin grants", () => {
-    expect(landingFor(list([], true))).toBe("/admin/municipalities");
-    expect(landingFor(list([town("provincetown", "admin")], true))).toBe("/admin/municipalities");
-    expect(landingFor(list([town("provincetown", "admin"), town("truro", "admin")], true))).toBe("/admin/municipalities");
+    expect(landingFor(list([], true))).toBe("/console/municipalities");
+    expect(landingFor(list([town("provincetown", "admin")], true))).toBe("/console/municipalities");
+    expect(landingFor(list([town("provincetown", "admin"), town("truro", "admin")], true))).toBe("/console/municipalities");
   });
 
   it("sends an admin of exactly one town to the queue of that town", () => {
-    expect(landingFor(list([town("provincetown", "admin"), town("truro", "user")]))).toBe("/provincetown/admin/permits?tab=queue");
+    expect(landingFor(list([town("provincetown", "admin"), town("truro", "user")]))).toBe("/provincetown/console/permits?tab=queue");
   });
 
   it("sends an admin of two or more towns to the list of municipalities", () => {

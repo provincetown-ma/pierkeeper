@@ -25,9 +25,9 @@ function setup(types: VesselType[] = [kayak, power], people = customers) {
     http.get("*/api/v1/admin/users/:id/insurance", ({ params }) => HttpResponse.json(params.id === "jane" ? [{ id: "jane-policy", insuredName: "Jane's policy" }] : [])),
     http.get("*/api/v1/admin/vessels", () => HttpResponse.json([saved])),
   );
-  return renderWithProviders(<AdminVesselCreate />, { route: "/admin/vessels/new", routes: [
-    { path: "/admin/vessels/new", element: <AdminVesselCreate /> },
-    { path: "/admin/vessels", element: <AdminVessels /> },
+  return renderWithProviders(<AdminVesselCreate />, { route: "/console/vessels/new", routes: [
+    { path: "/console/vessels/new", element: <AdminVesselCreate /> },
+    { path: "/console/vessels", element: <AdminVessels /> },
   ] });
 }
 async function choose(user: ReturnType<typeof setup>["user"], name = "Jane") {
@@ -48,7 +48,7 @@ describe("Add vessel for an existing customer", () => {
     await user.type(screen.getByLabelText(/Length \(ft\)/), "12");
     await user.click(screen.getByRole("button", { name: "Save vessel" }));
     expect(await screen.findByRole("heading", { name: "All vessels" })).toBeInTheDocument();
-    expect(await screen.findByRole("link", { name: /Counter Kayak/ })).toHaveAttribute("href", "/admin/vessels/v14");
+    expect(await screen.findByRole("link", { name: /Counter Kayak/ })).toHaveAttribute("href", "/console/vessels/v14");
     expect(posted).toMatchObject({ customerUserId: "jane", vesselTypeId: "kayak", name: "Counter Kayak", lengthFt: 12 });
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });

@@ -43,8 +43,7 @@ logs in once. A person is signed in or out. A person does not belong to a town.
 The account model (decided on 2026-11-09, issue #263):
 - A person is signed in or out. There is no town membership. The person has one account for
   the whole platform, created at the root.
-- Admin is a grant for one town. A super user has no town admin power without a grant. The
-  console gives the grant ("Add me as admin"), and it writes `platform.town_admin.grant`.
+- Admin is a grant for one town (`users.role = 'admin'`). A Superuser (`is_platform_admin = true`) has standing town-admin access inside every town without needing a `users` row, and records `*_identity_id` (with `*_user_id = NULL`) on mutations (Option A, migration 0129). The console can still create an explicit town admin grant ("Add me as admin"), which writes `platform.town_admin.grant`.
 - The internal record in `users` is created when the person first acts in a town: an
   application, a purchase, or a staff message about a vessel of the person.
 - A block follows who blocks (see "Blocking a person"). A town admin blocks in the towns where
@@ -113,11 +112,11 @@ Key mechanics (`backend/internal/auth`):
   When no town is listed, the page shows the public directory under "Pick a town to see its harbor."
   The page never says "member", "membership", "Boater" or "Platform admin" on a town. In the platform console,
   **← Exit admin** goes to `/towns`. The console lists "Towns you administer": a quick link to
-  `/<slug>/admin/permits?tab=queue` for each town where the super admin has an admin grant.
+  `/<slug>/console/permits?tab=queue` for each town where the super admin has an admin grant.
 - **The landing at sign-in (only there).** When the sign-in link has no `next`, the login page
   reads `GET /auth/memberships` and sends the person by role (`web/src/auth/landing.ts`): a
-  super admin to `/admin/municipalities` (with or without grants); an admin of one town to
-  `/<slug>/admin/permits?tab=queue`; an admin of two or more towns to `/towns`; a person with
+  super admin to `/console/municipalities` (with or without grants); an admin of one town to
+  `/<slug>/console/permits?tab=queue`; an admin of two or more towns to `/towns`; a person with
   activity in exactly one town to `/<slug>`; everyone else to `/`. When the read fails, the person goes to `/`. A `next`
   always wins. Opening `/` never redirects anyone: a signed-in person there sees the map of the
   towns (`web/src/pages/Region.tsx`), and a person who is not signed in sees the marketing page.
@@ -127,11 +126,11 @@ Key mechanics (`backend/internal/auth`):
   Migration 0110 added the `has_activity` column. Migration 0111 made a purchase, an invoice and
   a charge count too. It reads `permits`, `permit_applications`, `sales`, `invoices` and `charges`
   for the passed identity only.
-- Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = `Role == admin` in the town of the path; a super user passes only with that grant),
-  `RequireStaffOrPlatform` (a town admin or a super user; only `/admin/navigation`, `/admin/roles` and `/admin/users` GET and POST, where the handler decides the town),
-  `RequireSuperAdmin` (`IsPlatformAdmin`: the console routes, which are siblings of the admin group, not inside it). Authorization is server-side on every route.
-  The web follows the same rule with one helper, `isTownAdmin(me)` (`web/src/auth/permissions.ts`): `me.role === "admin"`. It drives `RequireAdmin`, `RequirePermission` and `can`, the "Manage harbor" button, the admin bar, the side menu, the notification bells, and the map and record pages that show owner details. `isPlatformAdmin` alone opens only the console (`RequireSuperAdmin`, the "Platform admin" link at the root). A super user with no grant who opens `/<slug>/admin/...` goes home, as any non-admin does. `AdminUsers` reads the town context (`useTenant()`), not `me.realm`.
-  A super user has no town admin access without a grant. At a town he is a signed-in person with no admin power (`/auth/me` returns `role: ""`, no permissions). `/auth/me` `realm` follows the request: `tenant` at a town path, `platform` at the root.
+- Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = `Role == admin || (IsPlatformAdmin && TenantID != uuid.Nil)`),
+  `RequireStaffOrPlatform` (a town admin or a super user; `/admin/navigation`, `/admin/roles` and `/admin/users` GET and POST, where the handler decides the town),
+  `RequireSuperAdmin` (`IsPlatformAdmin`: the platform console routes). Authorization is server-side on every route.
+  The web follows the same rule with one helper, `isTownAdmin(me)` (`web/src/auth/permissions.ts`): `me.role === "admin" || (me.isPlatformAdmin && me.realm !== "platform")`. It drives `RequireAdmin`, `RequirePermission` and `can`, the "Manage harbor" button, the console bar, the side menu, the notification bells, and the map and record pages that show owner details. All console browser pages live under `/console/*` (and `/<slug>/console/*`), with `/admin/*` redirecting to `/console/*`. `AdminUsers` reads the town context (`useTenant()`), not `me.realm`.
+  At a town without a `users` row, `/auth/me` returns `role: ""`, `isPlatformAdmin: true`, and `realm: "tenant"`; at the root, `realm: "platform"`.
   The web guards (`web/src/auth/guards.tsx`) redirect an unauthenticated visitor to
   **`/login?next=<intended path>`**; `Login` returns them there after sign-in (`safeNext` rejects
   open/protocol-relative redirects) — so an emailed deep link survives the login detour.
@@ -255,9 +254,8 @@ as `admin`; the super user may grant himself with **Add me as admin**; every gra
 user is audited as `platform.town_admin.grant`; see `platform-console.md`). Deactivating the last
 active admin of a town answers 409. That admin then
 manages other admins in their municipality via
-the "Manage admins" UI — a list (`/admin/users`) of clickable rows → a per-admin **view**
-(`/admin/users/:id`, `people/PersonPage.tsx` in admin mode). Admin-user endpoints (all tenant-admin only —
-`RoleAdmin` at the host, RLS-scoped): `GET/POST /admin/users` (list/create),
+the "Manage admins" UI — a list (`/console/users`) of clickable rows → a per-admin **view**
+(`/console/users/:id`, `people/PersonPage.tsx` in admin mode). Admin-user endpoints (API paths stay `/api/v1/admin/users`): `GET/POST /admin/users` (list/create),
 `GET /admin/users/{id}` (one admin), `POST /admin/users/{id}/{deactivate,reactivate}` (status
 toggle). (Tenant CRUD/branding + richer user admin =
 later platform-console deliverable.)
@@ -270,11 +268,7 @@ sensitive things that admin may do. `users.permissions text[]` holds them on the
 sales", see "Products and counter sales"). Add a new one there and gate its routes
 with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
 
-- **`Identity.Can(perm)`**: only an admin grant that holds the permission. A platform super user
-  holds none without a town grant. `resolveIdentity` loads `permissions` with the
-  town record (`GetMembership`). **`/auth/me` returns `permissions`** (the effective list);
-  the web reads it through `can(me, perm)` (`web/src/auth/permissions.ts`), hides a
-  `NavItem` with a `permission` it lacks, and guards pages with `<RequirePermission>`.
+- **`Identity.Can(perm)`**: a Superuser inside a town (`IsPlatformAdmin && TenantID != uuid.Nil`) holds every permission; a town admin holds the permissions granted in `users.permissions`. `resolveIdentity` loads `permissions` with the town record (`GetMembership`). **`/auth/me` returns `permissions`**; the web reads it through `can(me, perm)` (`web/src/auth/permissions.ts`), which grants every permission when `isTownAdmin(me) && me.isPlatformAdmin`. It hides a `NavItem` with a `permission` it lacks and guards pages with `<RequirePermission>`.
 - **A permission spreads only from a holder.** `PUT /admin/users/{id}/permissions
   {permissions}` (admin) replaces the set of an admin; the actor may add or remove only a
   permission they hold (else **403** `ErrorResponse`), the target must be an admin (a
@@ -298,7 +292,7 @@ with **`auth.RequirePermission(key)`** (401 anonymous, 403 otherwise).
   permissions** (`SetMemberRole` clears them), so they do not come back with a later
   promotion. Every change writes `admin_audit_log` (`action='member.role'`, `{from, to}`).
   The role is read on every request, so it applies on the next request of the person. **Web:**
-  each row of `/admin/users` has a **role dropdown** (disabled on your own row), and the
+  each row of `/console/users` has a **role dropdown** (disabled on your own row), and the
   filter reads All / Admins / **Customers**. Test: `api/member_role_e2e_test.go`.
 - **Web:** the admin person page (`PersonPage`, admin mode) shows a **Permissions** section
   for an admin (`people/MemberPermissions.tsx`): one checkbox per permission, saved
@@ -496,9 +490,8 @@ A block follows who blocks. A person is signed in or out. There is no town membe
 
 ## Creating a person (issue #15)
 
-A town admin adds a person with a name and a phone number, an email, or both:
-`POST /admin/people` (`createPerson`, behind `auth.RequireAdmin`). A customer gets 403 and an
-anonymous caller gets 401. A super user with no admin grant in the town gets 403.
+A town admin or Superuser (`RequireAdmin`, which now includes a Superuser inside a town) adds a person with a name and a phone number, an email, or both:
+`POST /admin/people` (`createPerson`). A customer gets 403 and an anonymous caller gets 401.
 
 - **One transaction** (`Service.CreatePerson`, `auth/person.go`): find the account by email or
   create it, create the town record (`EnsureTownRecordTx`), run the account hook for a new

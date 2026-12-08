@@ -22,16 +22,16 @@ describe("compliance overview", () => {
     server.use(http.get(`${API}/admin/compliance/overview`, () => HttpResponse.json({
       today: "2026-11-02",
       items: [
-        { key: "drill", area: "incidents", title: "Yearly incident drill", state: "missing", action: "Run a practice incident drill and record it.", link: "/admin/compliance/incidents" },
-        { key: "program.review", area: "program", title: "Yearly program review", state: "ok", action: "", link: "/admin/compliance/program", dueOn: "2027-11-02" },
+        { key: "drill", area: "incidents", title: "Yearly incident drill", state: "missing", action: "Run a practice incident drill and record it.", link: "/console/compliance/incidents" },
+        { key: "program.review", area: "program", title: "Yearly program review", state: "ok", action: "", link: "/console/compliance/program", dueOn: "2027-11-02" },
       ],
     })));
-    renderWithProviders(<ComplianceOverview />, { route: "/admin/compliance", path: "/admin/compliance", apex: true });
+    renderWithProviders(<ComplianceOverview />, { route: "/console/compliance", path: "/console/compliance", apex: true });
     expect(await screen.findByText("1 of 2 requirements need a super user.")).toBeInTheDocument();
     const drill = screen.getByText("Yearly incident drill", { selector: "div" }).closest("li")!;
     expect(within(drill).getByText("Not done")).toBeInTheDocument();
     expect(within(drill).getByText("Run a practice incident drill and record it.")).toBeInTheDocument();
-    expect(within(drill).getByRole("link", { name: /Open/ })).toHaveAttribute("href", "/admin/compliance/incidents");
+    expect(within(drill).getByRole("link", { name: /Open/ })).toHaveAttribute("href", "/console/compliance/incidents");
     const review = screen.getByText("Yearly program review", { selector: "div" }).closest("li")!;
     expect(within(review).getByText("OK")).toBeInTheDocument();
     expect(within(review).getByText("Due November 2, 2027")).toBeInTheDocument();
@@ -57,7 +57,7 @@ describe("super users", () => {
         return HttpResponse.json(full({ ...pete, superUser: promoted }));
       }),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     expect(await screen.findByText("Every account")).toBeInTheDocument();
     // You cannot remove your own role: the button is disabled.
     const me = (await screen.findByText("Olive Ops")).closest("li")!;
@@ -80,7 +80,7 @@ describe("super users", () => {
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
       http.get(`${API}/admin/platform/people`, ({ request }) => HttpResponse.json(pageOf(new URL(request.url).searchParams.get("q") ? [pat] : people))),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     await user.type(await screen.findByRole("searchbox", { name: "Email, name or phone" }), "pat");
     await user.click(screen.getByRole("button", { name: "Search" }));
     const row = (await screen.findByText("Pat Phone")).closest("li")!;
@@ -94,7 +94,7 @@ describe("super users", () => {
       http.put(`${API}/admin/platform/people/${PETE}/super-user`, () =>
         HttpResponse.json({ message: "This is the last super user. Make someone else a super user first." }, { status: 409 })),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
     await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
@@ -122,7 +122,7 @@ describe("super users who hold a program role", () => {
         return HttpResponse.json({ ...pete, superUser: false, programRole: undefined });
       }),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
     expect(within(row).getByText("Program backup")).toBeInTheDocument();
     await user.click(within(row).getByRole("button", { name: /^Manage/ }));
@@ -144,7 +144,7 @@ describe("super users who hold a program role", () => {
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
       http.get(`${API}/admin/platform/people`, () => page([olive, pete, sam])),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
     expect(within(row).queryByRole("button", { name: "Remove super user role" })).not.toBeInTheDocument();
     const manage = within(row).getByRole("button", { name: "Manage Pete Whinn" });
@@ -168,7 +168,7 @@ describe("super users who hold a program role", () => {
       http.put(`${API}/admin/platform/people/${PETE}/status`, () =>
         HttpResponse.json({ message: "Choose another active super user as the new backup.", field: "replacementId" }, { status: 409 })),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
     await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
@@ -183,7 +183,7 @@ describe("super users who hold a program role", () => {
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
       http.get(`${API}/admin/platform/people`, () => page([olive, pete])),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
     await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Remove super user role" }));
@@ -210,7 +210,7 @@ describe("program", () => {
         return HttpResponse.json({ ...program, emailsEnabled: body.enabled });
       }),
     );
-    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
     const section = (await screen.findByRole("heading", { name: "Compliance emails" })).closest("section")!;
     expect(within(section).getByRole("status")).toHaveTextContent("The compliance emails are off.");
     const entity = screen.getByLabelText("Legal entity that operates PierKeeper");
@@ -236,7 +236,7 @@ describe("program", () => {
         return HttpResponse.json({ ...program, ...saved });
       }),
     );
-    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
     const entity = await screen.findByLabelText("Legal entity that operates PierKeeper");
     expect(entity).toHaveValue("Menantic Aviation LLC");
     expect(screen.getByLabelText("Responsible person")).toHaveDisplayValue("Arel English");
@@ -255,7 +255,7 @@ describe("program", () => {
       http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
       http.put(`${API}/admin/compliance/program`, () => HttpResponse.json({ message: "The backup must be a different person.", field: "backupId" }, { status: 400 })),
     );
-    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
     await user.selectOptions(await screen.findByLabelText("Backup"), OPS);
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findAllByText("The backup must be a different person.")).not.toHaveLength(0);
@@ -270,7 +270,7 @@ describe("program", () => {
         return HttpResponse.json({ ...program, nextReviewOn: body.nextReviewOn, reviews: [{ id: "r1", reviewedOn: body.reviewedOn, reviewerEmail: "arel@x.test", answers: body.answers, notes: body.notes, nextReviewOn: body.nextReviewOn }] });
       }),
     );
-    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
     await user.click(await screen.findByRole("button", { name: "Record a review" }));
     const form = screen.getByRole("form", { name: "Record a review" });
     await user.click(within(form).getByLabelText("The program still describes how we work."));
@@ -303,7 +303,7 @@ describe("evidence", () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    const { user } = renderWithProviders(<EvidencePage />, { route: "/admin/compliance/evidence", path: "/admin/compliance/evidence", apex: true });
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
     expect(await screen.findByText("No evidence yet. Add the first entry above.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add evidence" }));
     const form = screen.getByRole("form", { name: "Add evidence" });
@@ -332,7 +332,7 @@ describe("evidence", () => {
       http.get(`${API}/admin/compliance/evidence`, () => HttpResponse.json([])),
       http.post(`${API}/admin/compliance/evidence`, () => HttpResponse.json({ message: "Upload a PDF, a PNG or JPEG image, or a text file.", field: "file" }, { status: 400 })),
     );
-    const { user } = renderWithProviders(<EvidencePage />, { route: "/admin/compliance/evidence", path: "/admin/compliance/evidence", apex: true });
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
     await user.click(await screen.findByRole("button", { name: "Add evidence" }));
     const form = screen.getByRole("form", { name: "Add evidence" });
     await user.selectOptions(within(form).getByLabelText("Requirement"), "17.04(5)");
@@ -362,7 +362,7 @@ describe("compliance forms: the other paths", () => {
         return HttpResponse.json(full(current));
       }),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     const row = (await screen.findByText("Pete Whinn")).closest("li")!;
     await user.click(within(row).getByRole("button", { name: /^Manage/ }));
     await user.click(within(row).getByRole("button", { name: "Block from PierKeeper" }));
@@ -384,7 +384,7 @@ describe("compliance forms: the other paths", () => {
       http.get(`${API}/auth/me`, () => HttpResponse.json(ops)),
       http.get(`${API}/admin/platform/people`, ({ request }) => HttpResponse.json(pageOf([]))),
     );
-    const { user } = renderWithProviders(<PlatformPeople />, { route: "/admin/platform/people", path: "/admin/platform/people", apex: true });
+    const { user } = renderWithProviders(<PlatformPeople />, { route: "/console/platform/people", path: "/console/platform/people", apex: true });
     expect(await screen.findByText("No account matches this filter.")).toBeInTheDocument();
     await user.type(screen.getByRole("searchbox", { name: "Email, name or phone" }), "nobody");
     await user.click(screen.getByRole("button", { name: "Search" }));
@@ -400,7 +400,7 @@ describe("compliance forms: the other paths", () => {
       http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
       http.post(`${API}/admin/compliance/reviews`, () => HttpResponse.json({ message: "Review the program at least once a year.", field: "nextReviewOn" }, { status: 400 })),
     );
-    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
     expect(await screen.findByText("No review recorded yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Record a review" }));
     const form = screen.getByRole("form", { name: "Record a review" });
@@ -421,7 +421,7 @@ describe("compliance forms: the other paths", () => {
         return HttpResponse.json({ message: "The file is larger than 25 MB." }, { status: 413 });
       }),
     );
-    const { user } = renderWithProviders(<EvidencePage />, { route: "/admin/compliance/evidence", path: "/admin/compliance/evidence", apex: true });
+    const { user } = renderWithProviders(<EvidencePage />, { route: "/console/compliance/evidence", path: "/console/compliance/evidence", apex: true });
     await user.click(await screen.findByRole("button", { name: "Add evidence" }));
     let form = screen.getByRole("form", { name: "Add evidence" });
     await user.click(within(form).getByRole("button", { name: "Cancel" }));
@@ -457,7 +457,7 @@ describe("program: legal applicability and incident contacts", () => {
         return HttpResponse.json({ ...program, ...saved });
       }),
     );
-    const { user } = renderWithProviders(<ProgramPage />, { route: "/admin/compliance/program", path: "/admin/compliance/program", apex: true });
+    const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
     await user.type(await screen.findByLabelText("Confirmed by (lawyer or firm)"), "Firm LLP");
     await user.type(screen.getByLabelText("Confirmed on"), "2026-11-01");
     await user.type(screen.getByLabelText("What applies, and the data it covers"), "Applies: license scans.");

@@ -129,7 +129,7 @@ export default function Municipalities() {
             {adminTowns.map((t) => (
               <li key={t.slug}>
                 <ContextLink
-                  href={`/${t.slug}/admin/permits?tab=queue`}
+                  href={`/${t.slug}/console/permits?tab=queue`}
                   className="inline-block rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm hover:bg-slate-50"
                 >
                   {t.name} admin queue
@@ -176,7 +176,7 @@ export default function Municipalities() {
         {rows.map((m) => (
           <RowLink
             key={m.id}
-            to={`/admin/municipalities/${m.slug}`}
+            to={`/console/municipalities/${m.slug}`}
             actions={
               <ContextLink href={`/${m.slug}`} className="text-xs text-slate-500 hover:underline">
                 {appHost()}/{m.slug}

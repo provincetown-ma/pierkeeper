@@ -216,7 +216,7 @@ func (s *Service) BillAccounts(ctx context.Context, tid uuid.UUID, actor Actor, 
 		}
 		memo := "Account purchases through " + day.Format("Jan 2, 2006")
 		for _, holder := range order {
-			id, _, e := billing.CreateInvoiceTx(ctx, q, tid, holder, byHolder[holder], memo, actor.UserID)
+			id, _, e := billing.CreateInvoiceWithIdentityTx(ctx, q, tid, holder, byHolder[holder], memo, actor.UserID, actor.IdentityID)
 			if e != nil {
 				return e
 			}

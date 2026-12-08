@@ -30,7 +30,7 @@ describe("providers (AC 10)", () => {
         return HttpResponse.json(rows[0]);
       }),
     );
-    const { user } = renderWithProviders(<ProvidersPage />, { route: "/admin/compliance/providers", path: "/admin/compliance/providers", apex: true });
+    const { user } = renderWithProviders(<ProvidersPage />, { route: "/console/compliance/providers", path: "/console/compliance/providers", apex: true });
     const card = (await screen.findByRole("heading", { name: "Railway" })).closest("li")!;
     expect(within(card).getByText("Action needed")).toBeInTheDocument();
     expect(within(card).getByText("Sign the DPA.")).toBeInTheDocument();
@@ -63,7 +63,7 @@ describe("providers (AC 10)", () => {
         return HttpResponse.json({ ...railway, id: "p2", name: "Acme" });
       }),
     );
-    const { user } = renderWithProviders(<ProvidersPage />, { route: "/admin/compliance/providers", path: "/admin/compliance/providers", apex: true });
+    const { user } = renderWithProviders(<ProvidersPage />, { route: "/console/compliance/providers", path: "/console/compliance/providers", apex: true });
     expect(await screen.findByText("No providers yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add a provider" }));
     const form = screen.getByRole("form", { name: "Add a provider" });
@@ -84,7 +84,7 @@ describe("providers (AC 10)", () => {
 
   it("closes the form on Cancel", async () => {
     server.use(http.get(`${API}/admin/compliance/providers`, () => HttpResponse.json([railway])));
-    const { user } = renderWithProviders(<ProvidersPage />, { route: "/admin/compliance/providers", path: "/admin/compliance/providers", apex: true });
+    const { user } = renderWithProviders(<ProvidersPage />, { route: "/console/compliance/providers", path: "/console/compliance/providers", apex: true });
     await user.click(await screen.findByRole("button", { name: /Edit/ }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form", { name: "Edit Railway" })).not.toBeInTheDocument();
@@ -113,7 +113,7 @@ describe("devices (AC 11)", () => {
         return HttpResponse.json(rows[0]);
       }),
     );
-    const { user } = renderWithProviders(<DevicesPage />, { route: "/admin/compliance/devices", path: "/admin/compliance/devices", apex: true });
+    const { user } = renderWithProviders(<DevicesPage />, { route: "/console/compliance/devices", path: "/console/compliance/devices", apex: true });
     const card = (await screen.findByRole("heading", { name: "Arel's Mac" })).closest("li")!;
     expect(within(card).getByText("Action needed")).toBeInTheDocument();
     expect(within(card).getByText(/Not done: the firewall is on/)).toBeInTheDocument();
@@ -141,7 +141,7 @@ describe("devices (AC 11)", () => {
         return HttpResponse.json({ ...mac, id: "d2", name: body.name });
       }),
     );
-    const { user } = renderWithProviders(<DevicesPage />, { route: "/admin/compliance/devices", path: "/admin/compliance/devices", apex: true });
+    const { user } = renderWithProviders(<DevicesPage />, { route: "/console/compliance/devices", path: "/console/compliance/devices", apex: true });
     expect(await screen.findByText("No computers recorded yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add a computer" }));
     const form = screen.getByRole("form", { name: "Add a computer" });
@@ -176,7 +176,7 @@ describe("devices (AC 11)", () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    const { user } = renderWithProviders(<DevicesPage />, { route: "/admin/compliance/devices", path: "/admin/compliance/devices", apex: true });
+    const { user } = renderWithProviders(<DevicesPage />, { route: "/console/compliance/devices", path: "/console/compliance/devices", apex: true });
     await user.click(await screen.findByRole("button", { name: /Check again/ }));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form", { name: "Check Arel's Mac" })).not.toBeInTheDocument();

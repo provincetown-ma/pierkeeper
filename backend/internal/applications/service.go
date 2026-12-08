@@ -1374,7 +1374,7 @@ func ptrOrNil(s string) *string {
 }
 
 func pgUUID(p *uuid.UUID) pgtype.UUID {
-	if p == nil {
+	if p == nil || *p == uuid.Nil {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: *p, Valid: true}

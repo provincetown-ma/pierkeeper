@@ -58,7 +58,7 @@ export default function AdminInventory() {
       flash,
       success: "Location created.",
       onSuccess: (root) => {
-        if (root) nav(`/admin/inventory/${root.slug || root.id}`);
+        if (root) nav(`/console/inventory/${root.slug || root.id}`);
       },
       onError: (_status, body) => {
         const f = serverField(body);
@@ -129,7 +129,7 @@ export default function AdminInventory() {
             <Button type="button" onClick={() => setCreating(true)}>
               New location
             </Button>
-            <Link to="/admin/inventory/import" className="rounded-lg border px-4 py-2 text-slate-600 hover:bg-slate-50">
+            <Link to="/console/inventory/import" className="rounded-lg border px-4 py-2 text-slate-600 hover:bg-slate-50">
               Import spots
             </Link>
           </div>
@@ -145,7 +145,7 @@ export default function AdminInventory() {
       ) : (
         <ul className="divide-y rounded-xl border bg-white">
           {roots.map((r) => (
-            <RowLink key={r.id} to={`/admin/inventory/${r.slug || r.id}`}>
+            <RowLink key={r.id} to={`/console/inventory/${r.slug || r.id}`}>
               <span className="font-medium" style={{ color: brand }}>
                 {r.name}
               </span>

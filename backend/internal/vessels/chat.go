@@ -241,10 +241,10 @@ func ownerMessageSentence(owner, vessel, body string, photos int) string {
 }
 
 // insertMessage writes the message, its photo links and the thread's new state.
-func insertMessage(ctx context.Context, q *gen.Queries, tid uuid.UUID, thread gen.VesselThread, role string, author *uuid.UUID, authorName, body string, asksReply bool, photoIDs []uuid.UUID) (gen.InsertVesselMessageRow, error) {
+func insertMessage(ctx context.Context, q *gen.Queries, tid uuid.UUID, thread gen.VesselThread, role string, author, authorIdentity *uuid.UUID, authorName, body string, asksReply bool, photoIDs []uuid.UUID) (gen.InsertVesselMessageRow, error) {
 	m, err := q.InsertVesselMessage(ctx, gen.InsertVesselMessageParams{
 		TenantID: tid, ThreadID: thread.ID, AuthorRole: role, AuthorUserID: toPgUUID(author),
-		AuthorName: authorName, Body: body, AsksReply: asksReply,
+		AuthorIdentityID: toPgUUID(authorIdentity), AuthorName: authorName, Body: body, AsksReply: asksReply,
 	})
 	if err != nil {
 		return m, err
@@ -339,7 +339,7 @@ func (s *Service) SendFromStaffWithDrafts(ctx context.Context, tid uuid.UUID, ac
 		if e != nil {
 			return e
 		}
-		m, e := insertMessage(ctx, q, tid, thread, AuthorStaff, memberID, name, body, asksReply, photoIDs)
+		m, e := insertMessage(ctx, q, tid, thread, AuthorStaff, memberID, actor.IdentityID, name, body, asksReply, photoIDs)
 		if e != nil {
 			return e
 		}
@@ -365,8 +365,8 @@ func (s *Service) SendFromStaffWithDrafts(ctx context.Context, tid uuid.UUID, ac
 			return e
 		}
 		if e := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-			TenantID: tid, ActorUserID: toPgUUID(actor.UserID), ActorEmail: actor.Email, Action: "vessel.message.send",
-			TargetUserID: toPgUUID(v.OwnerMemberID), Detail: b,
+			TenantID: tid, ActorUserID: toPgUUID(actor.UserID), ActorIdentityID: toPgUUID(actor.IdentityID),
+			ActorEmail: actor.Email, Action: "vessel.message.send", TargetUserID: toPgUUID(v.OwnerMemberID), Detail: b,
 		}); e != nil {
 			return e
 		}
@@ -374,7 +374,8 @@ func (s *Service) SendFromStaffWithDrafts(ctx context.Context, tid uuid.UUID, ac
 		vid := v.ID
 		fd := map[string]any{"messageId": m.ID, "photoIds": photoIDs, "asksReply": asksReply, "excerpt": feed.Excerpt(body, 140)}
 		if e := feed.Record(ctx, q, tid, feed.Event{
-			Kind: "vessel.message_from_staff", ActorKind: feed.ActorStaff, ActorUserID: memberID, ActorName: name,
+			Kind: "vessel.message_from_staff", ActorKind: feed.ActorStaff, ActorUserID: memberID,
+			ActorIdentityID: actor.IdentityID, ActorName: name,
 			SubjectUserID: v.OwnerMemberID, SubjectName: owner, VesselID: &vid, VesselName: v.Name,
 			Summary: staffMessageSentence(name, v.Name, owner, len(photoIDs), asksReply),
 			Link:    "/admin/vessels/" + vid.String(), Detail: fd,
@@ -447,7 +448,7 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		if e != nil {
 			return e
 		}
-		m, e := insertMessage(ctx, q, tid, thread, AuthorOwner, v.OwnerMemberID, owner, body, false, photoIDs)
+		m, e := insertMessage(ctx, q, tid, thread, AuthorOwner, v.OwnerMemberID, &identityID, owner, body, false, photoIDs)
 		if e != nil {
 			return e
 		}
@@ -456,7 +457,8 @@ func (s *Service) ReplyFromOwnerWithDrafts(ctx context.Context, tid, identityID,
 		}
 		vid := v.ID
 		if e := feed.Record(ctx, q, tid, feed.Event{
-			Kind: "vessel.message_from_owner", ActorKind: feed.ActorResident, ActorUserID: v.OwnerMemberID, ActorName: owner,
+			Kind: "vessel.message_from_owner", ActorKind: feed.ActorResident, ActorUserID: v.OwnerMemberID,
+			ActorIdentityID: &identityID, ActorName: owner,
 			SubjectUserID: v.OwnerMemberID, SubjectName: owner, VesselID: &vid, VesselName: v.Name,
 			Summary: ownerMessageSentence(owner, v.Name, body, len(photoIDs)),
 			Link:    "/admin/vessels/" + vid.String(),
@@ -513,7 +515,7 @@ func (s *Service) systemPhotosShared(ctx context.Context, q *gen.Queries, tid uu
 		return nil, err
 	}
 	body := photosSharedSentence(len(photoIDs))
-	m, err := insertMessage(ctx, q, tid, thread, AuthorSystem, memberID, name, body, false, photoIDs)
+	m, err := insertMessage(ctx, q, tid, thread, AuthorSystem, memberID, nil, name, body, false, photoIDs)
 	if err != nil {
 		return nil, err
 	}

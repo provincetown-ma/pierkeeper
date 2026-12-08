@@ -3,7 +3,7 @@
 export const RESERVED = new Set<string>([
   "api", "assets", "fonts", "oidc", "og-image.png", "tiles",
   "login", "register", "set-password", "reset", "verify-email",
-  "admin", "account", "applications", "permits", "invoices", "checkout",
+  "admin", "console", "account", "applications", "permits", "invoices", "checkout",
   "available", "apply", "inventory", "waitlists",
   "municipalities", "platform", "compliance",
   "www", "staging", "app", "harbor", "harbormaster", "harbors", "towns", "chart", "about",

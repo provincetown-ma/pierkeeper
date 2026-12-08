@@ -153,7 +153,14 @@ func (s *Server) SetPublicWaitlistDetails(ctx context.Context, req SetPublicWait
 		}
 		// Audit the action without copying public or private personal fields into logs.
 		detail, _ := json.Marshal(map[string]any{"applicationId": req.Id, "suppressed": req.Body.Suppressed, "redactedFields": req.Body.RedactedFields})
-		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{TenantID: t.ID, ActorUserID: pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil}, ActorEmail: actor.Email, Action: "waitlist.publication.updated", Detail: detail}); err != nil {
+		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
+			TenantID:        t.ID,
+			ActorUserID:     pgtype.UUID{Bytes: actor.MembershipID, Valid: actor.MembershipID != uuid.Nil},
+			ActorIdentityID: pgtype.UUID{Bytes: actor.IdentityID, Valid: actor.IdentityID != uuid.Nil},
+			ActorEmail:      actor.Email,
+			Action:          "waitlist.publication.updated",
+			Detail:          detail,
+		}); err != nil {
 			return err
 		}
 		return feed.RecordActing(ctx, q, t.ID, feed.Event{Kind: "waitlist.publication.updated", ApplicationID: &req.Id, Link: "/admin/permits/" + req.Id.String()}, func(name string) string { return name + " updated waitlist publication details" })

@@ -3,11 +3,11 @@
 
 -- name: InsertActivity :one
 INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind,
-    actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name,
+    actor_user_id, actor_identity_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name,
     application_id, permit_id, invoice_id, summary, link, detail)
 VALUES (sqlc.arg(tenant_id), COALESCE(sqlc.narg(occurred_at)::timestamptz, now()), sqlc.arg(kind),
     sqlc.arg(category), sqlc.arg(prominence), sqlc.arg(actor_kind), sqlc.narg(actor_user_id),
-    sqlc.arg(actor_name), sqlc.narg(subject_user_id), sqlc.arg(subject_name), sqlc.narg(vessel_id),
+    sqlc.narg(actor_identity_id), sqlc.arg(actor_name), sqlc.narg(subject_user_id), sqlc.arg(subject_name), sqlc.narg(vessel_id),
     sqlc.arg(vessel_name), sqlc.narg(application_id), sqlc.narg(permit_id), sqlc.narg(invoice_id),
     sqlc.arg(summary), sqlc.arg(link), sqlc.arg(detail))
 RETURNING id;

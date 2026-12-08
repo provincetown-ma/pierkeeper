@@ -362,6 +362,10 @@ func (s *Server) handleVesselPhotoImage(w http.ResponseWriter, r *http.Request) 
 // vesselActor is the admin who acts, for the audit log.
 func vesselActor(id *auth.Identity) vessels.Actor {
 	a := vessels.Actor{Email: id.Email}
+	if id.IdentityID != uuid.Nil {
+		iid := id.IdentityID
+		a.IdentityID = &iid
+	}
 	if id.MembershipID != uuid.Nil {
 		m := id.MembershipID
 		a.UserID = &m

@@ -12,8 +12,8 @@ function app(route: string) {
       <Route element={<AppLayout />}>
         <Route path="/" element={<h1>Map page</h1>} />
         <Route path="/invoices/:id" element={<h1>Invoice page</h1>} />
-        <Route path="/admin/users" element={<h1>Users page</h1>} />
-        <Route path="/admin/permits/:key" element={<h1>Admin record page</h1>} />
+        <Route path="/console/users" element={<h1>Users page</h1>} />
+        <Route path="/console/permits/:key" element={<h1>Admin record page</h1>} />
       </Route>
     </Routes>,
     { route },
@@ -75,13 +75,13 @@ describe("NotificationBell", () => {
       http.get("*/api/v1/admin/action-items", () =>
         HttpResponse.json({
           items: [
-            { kind: "review", title: "Review the Canoe rack application from Jane", detail: "Application 2026-0003", href: "/admin/permits/a3", at: "2026-09-01T10:00:00Z" },
+            { kind: "review", title: "Review the Canoe rack application from Jane", detail: "Application 2026-0003", href: "/console/permits/a3", at: "2026-09-01T10:00:00Z" },
           ],
           count: 1,
         }),
       ),
     );
-    const { user } = app("/admin/users");
+    const { user } = app("/console/users");
     const bar = await screen.findByRole("navigation", { name: "Admin" });
     const bell = await within(bar).findByRole("button", { name: "Notifications, 1 to do" });
     // The bell uses the ocean blue bar's light text and hover, not the old slate dark bar's.
@@ -90,7 +90,7 @@ describe("NotificationBell", () => {
     await user.click(bell);
     const list = screen.getByRole("region", { name: "Harbor action items" });
     const item = within(list).getByRole("link", { name: /Review the Canoe rack application/ });
-    expect(item).toHaveAttribute("href", "/admin/permits/a3");
+    expect(item).toHaveAttribute("href", "/console/permits/a3");
     await user.click(item);
     expect(await screen.findByRole("heading", { name: "Admin record page" })).toBeInTheDocument();
     // The admin area never reads the personal bell.

@@ -13,10 +13,10 @@ const FIRST = "00000000-0000-0000-0000-0000000000a1";
 const SECOND = "00000000-0000-0000-0000-0000000000a2";
 const root = (id: string, name: string) => ({ id, name, slug: name.toLowerCase().replaceAll(" ", "-"), active: true, openCount: 0, totalCount: 0 });
 const key = (id: string, slug = "provincetown") => inventoryMenuKey(slug, id);
-function mount(route = "/admin/users") {
+function mount(route = "/console/users") {
   return renderWithProviders(<Routes><Route element={<AppLayout />}>
-    <Route path="/admin/users" element={<h1>People page</h1>} />
-    <Route path="/admin/inventory-records/:rootId" element={<AdminInventoryRecords />} />
+    <Route path="/console/users" element={<h1>People page</h1>} />
+    <Route path="/console/inventory-records/:rootId" element={<AdminInventoryRecords />} />
   </Route></Routes>, { route });
 }
 function fixture(initial: string[] = []) {
@@ -48,7 +48,7 @@ async function menuReady() {
 describe("municipality inventory navigation", () => {
   it("matches every application default without changing the catalog", async () => {
     fixture(); mount(); const menu = await menuReady();
-    expect(within(menu).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Helm Station", "Manifest", "Engine Room"]);
+    expect(within(menu).getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Helm Station", "Manifest", "Engine Room", "Platform", "Compliance", "Tracker"]);
     const labels = (name: string) => within(within(menu).getByRole("region", { name })).getAllByRole("link").map((link) => link.querySelector("span")?.textContent);
     expect(labels("Helm Station")).toEqual(["Logbook", "Issue a permit", "Sell a Product", "Review Applications", "Send Messages"]);
     expect(labels("Manifest")).toEqual(["Kayak racks", "Accounting", "People", "Vessels"]);
@@ -78,7 +78,7 @@ describe("municipality inventory navigation", () => {
     await within(menu).findByRole("button", { name: "Arrange menu" });
     expect(prefs.writes[0].slice(0, 2)).toEqual(["section:work", key(FIRST)]);
     await act(async () => { await api.PATCH("/admin/inventory/nodes/{id}", { params: { path: { id: FIRST } }, body: { name: "Beach storage" } }); });
-    expect(await within(menu).findByRole("link", { name: "Beach storage" })).toHaveAttribute("href", `/admin/inventory-records/${FIRST}`);
+    expect(await within(menu).findByRole("link", { name: "Beach storage" })).toHaveAttribute("href", `/console/inventory-records/${FIRST}`);
     expect(within(within(menu).getByRole("region", { name: "Helm Station" })).getAllByRole("link")[0]).toHaveTextContent("Beach storage");
     await act(async () => { await api.POST("/admin/inventory", { body: { name: "Dock slips" } }); });
     expect(await within(within(menu).getByRole("region", { name: "Manifest" })).findByRole("link", { name: "Dock slips" })).toBeInTheDocument();
@@ -118,7 +118,7 @@ describe("municipality inventory navigation", () => {
     server.use(http.get("*/api/v1/admin/inventory", () => fail ? new HttpResponse(null, { status: 500 }) : HttpResponse.json([])));
     mount(); const menu = await screen.findByRole("complementary", { name: "Admin pages" });
     expect(await within(menu).findByRole("alert")).toHaveTextContent("Could not refresh the location links");
-    expect(within(menu).getByRole("link", { name: "Permits" })).toHaveAttribute("href", "/admin/permit-types");
+    expect(within(menu).getByRole("link", { name: "Permits" })).toHaveAttribute("href", "/console/permit-types");
     expect(within(menu).getByRole("button", { name: "Arrange menu" })).toBeDisabled();
     fail = false; act(() => window.dispatchEvent(new Event("focus"))); await menuReady();
     expect(within(menu).queryByRole("alert")).toBeNull();

@@ -22,6 +22,9 @@ import (
 // code records its own feed row (recordPermitFeed), also for a permit with no application.
 // detail adds facts to the row (for example, conditional on a grant).
 func recordAppEvent(ctx context.Context, q *gen.Queries, tid uuid.UUID, p gen.InsertApplicationEventParams, detail map[string]any) error {
+	if p.ActorKind != authorSystem && !p.ActorIdentityID.Valid {
+		p.ActorIdentityID = pgUUID(feed.CtxIdentityID(ctx))
+	}
 	if err := q.InsertApplicationEvent(ctx, p); err != nil {
 		return err
 	}
@@ -38,10 +41,14 @@ func recordAppEventFeed(ctx context.Context, q *gen.Queries, tid uuid.UUID, p ge
 	if err != nil {
 		return err
 	}
-	var actorID *uuid.UUID
+	var actorID, actorIdentID *uuid.UUID
 	if p.ActorUserID.Valid {
 		id := uuid.UUID(p.ActorUserID.Bytes)
 		actorID = &id
+	}
+	if p.ActorIdentityID.Valid {
+		id := uuid.UUID(p.ActorIdentityID.Bytes)
+		actorIdentID = &id
 	}
 	kind, actorName, err := eventActor(ctx, q, p.ActorKind, actorID)
 	if err != nil {
@@ -49,6 +56,7 @@ func recordAppEventFeed(ctx context.Context, q *gen.Queries, tid uuid.UUID, p ge
 	}
 	if kind == feed.ActorSystem {
 		actorID = nil
+		actorIdentID = nil
 	} else if actorID, err = feed.MemberHere(ctx, q, actorID); err != nil {
 		return err
 	}
@@ -60,7 +68,7 @@ func recordAppEventFeed(ctx context.Context, q *gen.Queries, tid uuid.UUID, p ge
 	}
 	maps.Copy(d, detail)
 	e := feed.Event{
-		Kind: fkind, ActorKind: kind, ActorUserID: actorID, ActorName: actorName,
+		Kind: fkind, ActorKind: kind, ActorUserID: actorID, ActorIdentityID: actorIdentID, ActorName: actorName,
 		SubjectUserID: feed.Member(app.UserID), SubjectName: app.SubjectName,
 		VesselID: app.VesselID, VesselName: app.VesselName,
 		ApplicationID: &app.ID, Summary: summary, Link: app.Link(), Detail: d,

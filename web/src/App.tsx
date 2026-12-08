@@ -85,6 +85,19 @@ function RedirectPermit() {
   return <Navigate to={`/permits/${id}`} replace />;
 }
 
+// ConsoleIndex sends /console to the town queue in a town, or the platform list at the root.
+function ConsoleIndex() {
+  const slug = useContextSlug();
+  return <Navigate to={slug ? "/console/permits?tab=queue" : "/console/municipalities"} replace />;
+}
+
+// RedirectAdminToConsole forwards legacy /admin and /admin/* URLs to /console/*, keeping query and hash.
+export function RedirectAdminToConsole() {
+  const { pathname, search, hash } = useLocation();
+  const rest = pathname === "/admin" || pathname === "/admin/" ? "" : pathname.slice("/admin".length);
+  return <Navigate to={`/console${rest}${search}${hash}`} replace />;
+}
+
 // In a town, sign-in is at the root: /provincetown/login goes to /login?next=/provincetown/.
 function ToRootAuth({ page }: { page: string }) {
   const { search } = useLocation();
@@ -127,8 +140,11 @@ export default function App() {
           <Route path="/reset" element={slug ? <ToRootAuth page="reset" /> : <RequestReset />} />
           <Route path="/verify-email" element={slug ? <ToRootAuth page="verify-email" /> : <VerifyEmail />} />
           <Route path="/unsubscribe" element={<TrackerUnsubscribe />} />
+          <Route path="/console" element={<ConsoleIndex />} />
+          <Route path="/admin" element={<RedirectAdminToConsole />} />
+          <Route path="/admin/*" element={<RedirectAdminToConsole />} />
           <Route
-            path="/admin/users"
+            path="/console/users"
             element={
               <RequireAdmin>
                 <AdminUsers />
@@ -136,7 +152,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/users/:id"
+            path="/console/users/:id"
             element={
               <RequireAdmin>
                 <PersonPage mode="admin" />
@@ -144,7 +160,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/messages"
+            path="/console/messages"
             element={
               <RequireAdmin>
                 <AdminMessages />
@@ -152,7 +168,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/messages/new"
+            path="/console/messages/new"
             element={
               <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
                 <ComposeMessage />
@@ -160,7 +176,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/messages/:id"
+            path="/console/messages/:id"
             element={
               <RequirePermission permission={PERMISSION_SEND_MESSAGES}>
                 <MessageDetail />
@@ -184,7 +200,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/accounting"
+            path="/console/accounting"
             element={
               <RequireAdmin>
                 <AdminAccounting />
@@ -192,16 +208,16 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/vessels"
+            path="/console/vessels"
             element={
               <RequireAdmin>
                 <AdminVessels />
               </RequireAdmin>
             }
           />
-          <Route path="/admin/vessels/new" element={<RequireAdmin><AdminVesselCreate /></RequireAdmin>} />
+          <Route path="/console/vessels/new" element={<RequireAdmin><AdminVesselCreate /></RequireAdmin>} />
           <Route
-            path="/admin/vessels/:id"
+            path="/console/vessels/:id"
             element={
               <RequireAdmin>
                 <VesselPage mode="admin" />
@@ -209,7 +225,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/permits"
+            path="/console/permits"
             element={
               <RequireAdmin>
                 <AdminConsole />
@@ -217,7 +233,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/issue"
+            path="/console/issue"
             element={
               <RequireAdmin>
                 <IssuePermitPage />
@@ -225,7 +241,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/sell"
+            path="/console/sell"
             element={
               <RequirePermission permission={PERMISSION_RECORD_SALES}>
                 <SellPage />
@@ -233,7 +249,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/activity"
+            path="/console/activity"
             element={
               <RequireAdmin>
                 <LogbookPage />
@@ -241,7 +257,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/products"
+            path="/console/products"
             element={
               <RequireAdmin>
                 <AdminProducts />
@@ -249,7 +265,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/harbor"
+            path="/console/harbor"
             element={
               <RequireAdmin>
                 <AdminHarbor />
@@ -257,7 +273,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/permit-types"
+            path="/console/permit-types"
             element={
               <RequireAdmin>
                 <AdminPermitTypes />
@@ -265,7 +281,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/permit-types/:slug"
+            path="/console/permit-types/:slug"
             element={
               <RequireAdmin>
                 <AdminPermitTypes />
@@ -273,7 +289,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/vessel-types"
+            path="/console/vessel-types"
             element={
               <RequireAdmin>
                 <AdminVesselTypes />
@@ -281,7 +297,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/vessel-types/:slug"
+            path="/console/vessel-types/:slug"
             element={
               <RequireAdmin>
                 <AdminVesselTypes />
@@ -289,16 +305,16 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/profile-fields"
+            path="/console/profile-fields"
             element={
               <RequireAdmin>
                 <AdminProfileFields />
               </RequireAdmin>
             }
           />
-          <Route path="/admin/inventory-records/:rootId" element={<RequireAdmin><AdminInventoryRecords /></RequireAdmin>} />
+          <Route path="/console/inventory-records/:rootId" element={<RequireAdmin><AdminInventoryRecords /></RequireAdmin>} />
           <Route
-            path="/admin/inventory"
+            path="/console/inventory"
             element={
               <RequireAdmin>
                 <AdminInventory />
@@ -306,7 +322,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/inventory/import"
+            path="/console/inventory/import"
             element={
               <RequireAdmin>
                 <AdminInventoryImport />
@@ -314,7 +330,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/inventory/:slug"
+            path="/console/inventory/:slug"
             element={
               <RequireAdmin>
                 <AdminInventoryTree />
@@ -322,7 +338,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/finances"
+            path="/console/finances"
             element={
               <RequireAdmin>
                 <AdminFinances />
@@ -409,18 +425,18 @@ export default function App() {
               </RequireAuth>
             }
           />
-          {/* The same record, from the admin side: always the admin record page. */}
+          {/* The same record, from the console side: always the admin record page. */}
           <Route
-            path="/admin/permits/:key"
+            path="/console/permits/:key"
             element={
               <RequireAdmin>
                 <PermitRecord mode="admin" />
               </RequireAdmin>
             }
           />
-          {/* The same invoice, from the admin side: read-only, no payment controls. */}
+          {/* The same invoice, from the console side: read-only, no payment controls. */}
           <Route
-            path="/admin/invoices/:id"
+            path="/console/invoices/:id"
             element={
               <RequireAdmin>
                 <InvoicePage mode="admin" />
@@ -430,9 +446,9 @@ export default function App() {
           {/* Legacy boater permit URL → the canonical show page (keeps old email CTAs working). */}
           <Route path="/account/permits/:id" element={<RedirectPermit />} />
           {/* Legacy queue URL → the console's Queue tab (keeps email/nav links + bookmarks working). */}
-          <Route path="/admin/applications" element={<Navigate to="/admin/permits?tab=queue" replace />} />
+          <Route path="/console/applications" element={<Navigate to="/console/permits?tab=queue" replace />} />
           <Route
-            path="/admin/applications/:id"
+            path="/console/applications/:id"
             element={
               <RequireAdmin>
                 <PermitRecord mode="admin" />
@@ -440,7 +456,7 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/municipalities"
+            path="/console/municipalities"
             element={
               <RequireSuperAdmin>
                 <Municipalities />
@@ -448,27 +464,27 @@ export default function App() {
             }
           />
           <Route
-            path="/admin/municipalities/:slug"
+            path="/console/municipalities/:slug"
             element={
               <RequireSuperAdmin>
                 <Municipality />
               </RequireSuperAdmin>
             }
           />
-          <Route path="/admin/platform/people" element={<RequireSuperAdmin><PlatformPeople /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance" element={<RequireSuperAdmin><ComplianceOverview /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance/program" element={<RequireSuperAdmin><ProgramPage /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance/evidence" element={<RequireSuperAdmin><EvidencePage /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance/providers" element={<RequireSuperAdmin><ProvidersPage /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance/devices" element={<RequireSuperAdmin><DevicesPage /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance/training" element={<RequireSuperAdmin><TrainingPage /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance/offboarding" element={<RequireSuperAdmin><OffboardingPage /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance/incidents" element={<RequireSuperAdmin><IncidentsPage /></RequireSuperAdmin>} />
-          <Route path="/admin/compliance/monitoring" element={<RequireSuperAdmin><MonitoringPage /></RequireSuperAdmin>} />
-          <Route path="/admin/tracker" element={<RequireSuperAdmin><TrackerList /></RequireSuperAdmin>} />
-          <Route path="/admin/tracker/new" element={<RequireSuperAdmin><TrackerNew /></RequireSuperAdmin>} />
-          <Route path="/admin/tracker/api-keys" element={<RequireSuperAdmin><TrackerApiKeys /></RequireSuperAdmin>} />
-          <Route path="/admin/tracker/:number" element={<RequireSuperAdmin><TrackerItemPage /></RequireSuperAdmin>} />
+          <Route path="/console/platform/people" element={<RequireSuperAdmin><PlatformPeople /></RequireSuperAdmin>} />
+          <Route path="/console/compliance" element={<RequireSuperAdmin><ComplianceOverview /></RequireSuperAdmin>} />
+          <Route path="/console/compliance/program" element={<RequireSuperAdmin><ProgramPage /></RequireSuperAdmin>} />
+          <Route path="/console/compliance/evidence" element={<RequireSuperAdmin><EvidencePage /></RequireSuperAdmin>} />
+          <Route path="/console/compliance/providers" element={<RequireSuperAdmin><ProvidersPage /></RequireSuperAdmin>} />
+          <Route path="/console/compliance/devices" element={<RequireSuperAdmin><DevicesPage /></RequireSuperAdmin>} />
+          <Route path="/console/compliance/training" element={<RequireSuperAdmin><TrainingPage /></RequireSuperAdmin>} />
+          <Route path="/console/compliance/offboarding" element={<RequireSuperAdmin><OffboardingPage /></RequireSuperAdmin>} />
+          <Route path="/console/compliance/incidents" element={<RequireSuperAdmin><IncidentsPage /></RequireSuperAdmin>} />
+          <Route path="/console/compliance/monitoring" element={<RequireSuperAdmin><MonitoringPage /></RequireSuperAdmin>} />
+          <Route path="/console/tracker" element={<RequireSuperAdmin><TrackerList /></RequireSuperAdmin>} />
+          <Route path="/console/tracker/new" element={<RequireSuperAdmin><TrackerNew /></RequireSuperAdmin>} />
+          <Route path="/console/tracker/api-keys" element={<RequireSuperAdmin><TrackerApiKeys /></RequireSuperAdmin>} />
+          <Route path="/console/tracker/:number" element={<RequireSuperAdmin><TrackerItemPage /></RequireSuperAdmin>} />
           </Route>
           </Routes>
         </AuthProvider>

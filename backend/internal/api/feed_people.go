@@ -58,8 +58,16 @@ func (s *Server) recordSignIn(ctx context.Context, id *auth.Identity, how string
 // recordSignInAt writes person.signed_in to the feed of the town tid.
 func (s *Server) recordSignInAt(ctx context.Context, tid uuid.UUID, id *auth.Identity, how string) {
 	kind, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
+	if id.IsAdminHere() {
+		kind = feed.ActorStaff
+	}
+	var iid *uuid.UUID
+	if id.IdentityID != uuid.Nil {
+		v := id.IdentityID
+		iid = &v
+	}
 	e := feed.Event{
-		Kind: "person.signed_in", ActorKind: kind, ActorUserID: mid, ActorName: name,
+		Kind: "person.signed_in", ActorKind: kind, ActorUserID: mid, ActorIdentityID: iid, ActorName: name,
 		SubjectUserID: mid, SubjectName: name, Summary: name + " signed in" + how,
 		Detail: map[string]any{"email": id.Email},
 	}
@@ -121,11 +129,16 @@ func (s *Server) recordClaimed(ctx context.Context, identityID uuid.UUID) {
 		return
 	}
 	_, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
+	var iid *uuid.UUID
+	if id.IdentityID != uuid.Nil {
+		v := id.IdentityID
+		iid = &v
+	}
 	e := feed.Event{
-		Kind: "person.claimed", ActorKind: feed.ActorResident, ActorUserID: mid, ActorName: name,
+		Kind: "person.claimed", ActorKind: feed.ActorResident, ActorUserID: mid, ActorIdentityID: iid, ActorName: name,
 		SubjectUserID: mid, SubjectName: name, Summary: name + " set a password and claimed their account",
 	}
-	if id.Role == auth.RoleAdmin {
+	if id.IsAdminHere() {
 		e.ActorKind = feed.ActorStaff
 	}
 	if mid != nil {

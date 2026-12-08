@@ -22,7 +22,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 		r.Body.Close()
 	}
 	login(admin, e.adminEmail, e.adminPass)
-	order := []string{"/admin/inventory", "/admin/activity", "/admin/permits?tab=queue"}
+	order := []string{"/console/inventory", "/console/activity", "/console/permits?tab=queue"}
 	var initial struct {
 		Order []string `json:"adminNavigationOrder"`
 	}
@@ -35,7 +35,13 @@ func TestAdminNavigationE2E(t *testing.T) {
 		t.Fatalf("save: %d", r.StatusCode)
 	}
 	r.Body.Close()
-	// A new authenticated session reads the persisted profile preference.
+	// Legacy /admin/* entries normalize to /console/* on save, and cross-prefix duplicates fail.
+	r = putJSON(admin, path, obj("order", []string{"/admin/inventory", "/admin/activity", "/admin/permits?tab=queue"}))
+	if r.StatusCode != 200 {
+		t.Fatalf("save legacy: %d", r.StatusCode)
+	}
+	r.Body.Close()
+	// A new authenticated session reads the normalized persisted profile preference.
 	second := e.client(t, host)
 	second.ensureCSRF()
 	login(second, e.adminEmail, e.adminPass)
@@ -43,8 +49,8 @@ func TestAdminNavigationE2E(t *testing.T) {
 	if !reflect.DeepEqual(initial.Order, order) {
 		t.Fatalf("new session: %v", initial.Order)
 	}
-	// Invalid destinations, duplicates, missing arrays, and oversized input do not alter it.
-	for _, bad := range []any{obj(), obj("order", nil), obj("order", []string{"https://evil.test"}), obj("order", []string{"/admin/users", "/admin/users"}), obj("order", make([]string, 20)), obj("order", []string{"section:work", "/admin/users"}), obj("order", []string{"/admin/users", "section:work", "section:setup", "section:platform"})} {
+	// Invalid destinations, duplicates (including /admin + /console), missing arrays, and oversized input do not alter it.
+	for _, bad := range []any{obj(), obj("order", nil), obj("order", []string{"https://evil.test"}), obj("order", []string{"/console/users", "/console/users"}), obj("order", []string{"/admin/users", "/console/users"}), obj("order", make([]string, 20)), obj("order", []string{"section:work", "/console/users"}), obj("order", []string{"/console/users", "section:work", "section:setup", "section:platform"})} {
 		r = putJSON(admin, path, bad)
 		if r.StatusCode != 400 {
 			t.Fatalf("invalid order %v: %d", bad, r.StatusCode)
@@ -80,7 +86,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(context.Background(), `UPDATE users SET role='admin' WHERE email='nav@ptown.test'`); err != nil {
 		t.Fatal(err)
 	}
-	r = putJSON(resident, path, obj("order", []string{"/admin/users"}))
+	r = putJSON(resident, path, obj("order", []string{"/console/users"}))
 	if r.StatusCode != 200 {
 		t.Fatalf("second admin save: %d", r.StatusCode)
 	}
@@ -90,7 +96,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 		t.Fatal("another admin changed this account's preference")
 	}
 	decode(t, resident.get("/api/v1/auth/me"), &other)
-	if !reflect.DeepEqual(other.Order, []string{"/admin/users"}) {
+	if !reflect.DeepEqual(other.Order, []string{"/console/users"}) {
 		t.Fatal("second admin preference missing")
 	}
 	anon := e.client(t, host)
@@ -124,7 +130,7 @@ func TestAdminNavigationE2E(t *testing.T) {
 		t.Fatalf("audit=%d feed=%d, want one of each", audits, activities)
 	}
 	// A section layout persists headings, empty sections, and cross-section link placement.
-	sectionOrder := []string{"section:setup", "/admin/activity", "section:work", "/admin/issue", "/admin/sell", "/admin/permits?tab=queue", "/admin/messages", "/admin/accounting", "/admin/users", "/admin/vessels", "/admin/harbor", "/admin/finances", "/admin/permit-types", "/admin/products", "/admin/inventory", "/admin/vessel-types", "/admin/profile-fields", "/admin/municipalities", "section:platform"}
+	sectionOrder := []string{"section:setup", "/console/activity", "section:work", "/console/issue", "/console/sell", "/console/permits?tab=queue", "/console/messages", "/console/accounting", "/console/users", "/console/vessels", "/console/harbor", "/console/finances", "/console/permit-types", "/console/products", "/console/inventory", "/console/vessel-types", "/console/profile-fields", "/console/municipalities", "section:platform"}
 	r = putJSON(admin, path, obj("order", sectionOrder))
 	if r.StatusCode != 200 {
 		t.Fatalf("section layout: %d", r.StatusCode)
@@ -151,13 +157,13 @@ func TestAdminNavigationE2E(t *testing.T) {
 	apex := e.client(t, "")
 	apex.ensureCSRF()
 	login(apex, e.adminEmail, e.adminPass)
-	r = putJSON(apex, path, obj("order", []string{"/admin/municipalities"}))
+	r = putJSON(apex, path, obj("order", []string{"/console/municipalities"}))
 	if r.StatusCode != 200 {
 		t.Fatalf("apex save: %d", r.StatusCode)
 	}
 	r.Body.Close()
 	decode(t, second.get("/api/v1/auth/me"), &initial)
-	if !reflect.DeepEqual(initial.Order, []string{"/admin/municipalities"}) {
+	if !reflect.DeepEqual(initial.Order, []string{"/console/municipalities"}) {
 		t.Fatalf("global order: %v", initial.Order)
 	}
 }

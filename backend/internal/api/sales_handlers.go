@@ -22,6 +22,10 @@ func salesActor(ctx context.Context) sales.Actor {
 		return sales.Actor{}
 	}
 	a := sales.Actor{Email: id.Email}
+	if id.IdentityID != uuid.Nil {
+		iid := id.IdentityID
+		a.IdentityID = &iid
+	}
 	if id.MembershipID != uuid.Nil {
 		m := id.MembershipID
 		a.UserID = &m

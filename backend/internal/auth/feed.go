@@ -23,6 +23,9 @@ func identityActor(ctx context.Context, q *gen.Queries, a *Identity) (kind strin
 		return feed.Acting(ctx, q)
 	}
 	kind, id, name = feed.Actor(a.Role, a.MembershipID, a.DisplayName, a.Email)
+	if a.IsAdminHere() {
+		kind = feed.ActorStaff
+	}
 	if id, err = feed.MemberHere(ctx, q, id); err != nil {
 		return "", nil, "", err
 	}
@@ -52,8 +55,13 @@ func recordMemberRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *
 	if err != nil {
 		return err
 	}
+	var actorIdentID *uuid.UUID
+	if actor != nil && actor.IdentityID != uuid.Nil {
+		iid := actor.IdentityID
+		actorIdentID = &iid
+	}
 	return feed.Record(ctx, q, tid, feed.Event{
-		Kind: kind, ActorKind: ak, ActorUserID: aid, ActorName: an,
+		Kind: kind, ActorKind: ak, ActorUserID: aid, ActorIdentityID: actorIdentID, ActorName: an,
 		SubjectUserID: subject, SubjectName: member,
 		Summary: summary(an, member), Link: "/admin/users/" + memberID.String(), Detail: detail,
 	})
@@ -63,12 +71,15 @@ func recordMemberRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *
 // so the audited sites make no second call.
 func auditMember(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor *Identity, action string, memberID uuid.UUID, detail map[string]any) error {
 	raw, _ := json.Marshal(detail)
-	var actorID pgtype.UUID
+	var actorID, actorIdentID pgtype.UUID
 	if actor.MembershipID != uuid.Nil {
 		actorID = pgtype.UUID{Bytes: actor.MembershipID, Valid: true}
 	}
+	if actor.IdentityID != uuid.Nil {
+		actorIdentID = pgtype.UUID{Bytes: actor.IdentityID, Valid: true}
+	}
 	if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-		TenantID: tid, ActorUserID: actorID, ActorEmail: actor.Email, Action: action,
+		TenantID: tid, ActorUserID: actorID, ActorIdentityID: actorIdentID, ActorEmail: actor.Email, Action: action,
 		TargetUserID: pgtype.UUID{Bytes: memberID, Valid: true}, Detail: raw,
 	}); err != nil {
 		return err

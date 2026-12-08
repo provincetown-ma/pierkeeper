@@ -700,7 +700,7 @@ func (s *Service) SettleCheckout(ctx context.Context, tid uuid.UUID, eventAccoun
 			if e := recordBankCleared(ctx, q, tid, p.ID); e != nil {
 				return e
 			}
-			refunded, e = s.reconcileRefundCoverageTx(ctx, q, tid, p.ID, p.AmountCents, nil)
+			refunded, e = s.reconcileRefundCoverageTx(ctx, q, tid, p.ID, p.AmountCents, nil, nil)
 			return e
 		}
 		if p.Status != "pending" {
@@ -1133,9 +1133,9 @@ func pgUUIDv(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: tr
 //go:fix inline
 func strPtr(s string) *string { return new(s) }
 
-// pgUUIDp maps an optional actor id to a nullable pg uuid (nil = system/no actor).
+// pgUUIDp maps an optional actor id to a nullable pg uuid (nil or uuid.Nil = system/no actor).
 func pgUUIDp(id *uuid.UUID) pgtype.UUID {
-	if id == nil {
+	if id == nil || *id == uuid.Nil {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: *id, Valid: true}

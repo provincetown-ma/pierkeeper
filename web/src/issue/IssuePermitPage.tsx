@@ -49,7 +49,7 @@ export default function IssuePermitPage() {
   // 2. Permit: the shared choice, plus the permit number.
   const c = usePermitChoice({ mode: "admin", customerId: customer?.id, presetMooringId: params.get("mooring"), presetVesselId: presetVessel });
   const returnTo = presetVessel && customer && !c.vesselsLoading && !c.vesselPresetError && c.customerVessels.some((v) => v.id === presetVessel)
-    ? `/admin/vessels/${encodeURIComponent(presetVessel)}` : undefined;
+    ? `/console/vessels/${encodeURIComponent(presetVessel)}` : undefined;
 
   function chooseCustomer(next: AdminUser | null) {
     setPresetVessel(null);
@@ -330,14 +330,14 @@ function IssueDone({ result, brand, onAnother, returnTo }: { result: { res: Issu
         {res.payment === "invoice" && res.invoiceId && <InvoiceWatch invoiceId={res.invoiceId} canResend={!res.newCustomer && !noEmail} />}
         <div className="mt-4 flex flex-wrap gap-2">
           {returnTo && <Link className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700" to={returnTo}>Back to vessel</Link>}
-          <Link to={`/admin/permits/${res.permitNumber || res.applicationId}`} className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: brand }}>
+          <Link to={`/console/permits/${res.permitNumber || res.applicationId}`} className="rounded-lg px-3 py-2 text-sm font-medium text-white" style={{ background: brand }}>
             Open the permit
           </Link>
-          <Link to={`/admin/users/${res.customerUserId}`} className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700">
+          <Link to={`/console/users/${res.customerUserId}`} className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700">
             Open the customer
           </Link>
           {res.invoiceId && res.payment !== "waived" && (
-            <Link to={`/admin/invoices/${res.invoiceId}`} className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700">
+            <Link to={`/console/invoices/${res.invoiceId}`} className="rounded-lg border bg-white px-3 py-2 text-sm text-slate-700">
               Open the invoice
             </Link>
           )}

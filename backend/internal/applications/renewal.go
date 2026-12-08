@@ -164,8 +164,9 @@ func (s *Service) RenewPermit(ctx context.Context, tenantID, holder, permitID uu
 				ApplicationID: uuid.UUID(p.ApplicationID.Bytes),
 				FromStatus:    nil,
 				ToStatus:      eventPermitRenewed,
-				ActorUserID:   pgUUID(&holder),
-				ActorKind:     "applicant",
+				ActorUserID:     pgUUID(&holder),
+				ActorIdentityID: pgUUID(feed.CtxIdentityID(ctx)),
+				ActorKind:       "applicant",
 				Note:          "permit renewed; new term ends " + newEnd.Format("2006-01-02"),
 			}); e != nil {
 				return e

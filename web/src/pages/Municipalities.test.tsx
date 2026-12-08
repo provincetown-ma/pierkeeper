@@ -27,8 +27,8 @@ describe("Municipalities", () => {
     server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
 
     const { user } = renderWithProviders(<Municipalities />, {
-      route: "/admin/municipalities",
-      path: "/admin/municipalities",
+      route: "/console/municipalities",
+      path: "/console/municipalities",
       apex: true,
     });
 
@@ -64,8 +64,8 @@ describe("Municipalities", () => {
     server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
 
     const { user } = renderWithProviders(<Municipalities />, {
-      route: "/admin/municipalities",
-      path: "/admin/municipalities",
+      route: "/console/municipalities",
+      path: "/console/municipalities",
       apex: true,
     });
 
@@ -85,23 +85,23 @@ describe("Municipalities", () => {
     server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
 
     renderWithProviders(<Municipalities />, {
-      route: "/admin/municipalities",
-      path: "/admin/municipalities",
+      route: "/console/municipalities",
+      path: "/console/municipalities",
       apex: true,
     });
 
     const nameEl = await screen.findByText("Provincetown Harbor");
     // RowLink wraps children in a React Router <Link> which renders as <a>.
     // The closest <a> from the name text should point to the detail path.
-    expect(nameEl.closest("a")).toHaveAttribute("href", `/admin/municipalities/${aMunicipality.slug}`);
+    expect(nameEl.closest("a")).toHaveAttribute("href", `/console/municipalities/${aMunicipality.slug}`);
   });
 
   it("flashes a duplicate error on a 409 conflict", async () => {
     server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
 
     const { user } = renderWithProviders(<Municipalities />, {
-      route: "/admin/municipalities",
-      path: "/admin/municipalities",
+      route: "/console/municipalities",
+      path: "/console/municipalities",
       apex: true,
     });
 
@@ -122,8 +122,8 @@ describe("Municipalities", () => {
     server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
 
     const { user } = renderWithProviders(<Municipalities />, {
-      route: "/admin/municipalities",
-      path: "/admin/municipalities",
+      route: "/console/municipalities",
+      path: "/console/municipalities",
       apex: true,
     });
 
@@ -149,8 +149,8 @@ describe("Municipalities", () => {
     server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
 
     renderWithProviders(<Municipalities />, {
-      route: "/admin/municipalities",
-      path: "/admin/municipalities",
+      route: "/console/municipalities",
+      path: "/console/municipalities",
       apex: true,
     });
 
@@ -173,10 +173,10 @@ describe("Municipalities", () => {
       ),
     );
 
-    renderWithProviders(<Municipalities />, { route: "/admin/municipalities", path: "/admin/municipalities", apex: true });
+    renderWithProviders(<Municipalities />, { route: "/console/municipalities", path: "/console/municipalities", apex: true });
 
     const link = await screen.findByRole("link", { name: "Provincetown Harbor admin queue" });
-    expect(link).toHaveAttribute("href", "/ptown/admin/permits?tab=queue");
+    expect(link).toHaveAttribute("href", "/ptown/console/permits?tab=queue");
     expect(screen.queryByRole("link", { name: /Truro Harbor/ })).toBeNull();
   });
 });

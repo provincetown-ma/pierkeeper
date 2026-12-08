@@ -112,6 +112,11 @@ func TestRouteMetaMatcher(t *testing.T) {
 		title string
 		ok    bool
 	}{
+		{"/console", "Console", true},
+		{"/admin", "Console", true},
+		{"/console/users", "Users", true},
+		{"/console/users/abc-123", "Users", true},
+		{"/console/users/abc/extra", "", false}, // too many segments
 		{"/admin/users", "Users", true},
 		{"/admin/users/abc-123", "Users", true},
 		{"/admin/users/abc/extra", "", false}, // too many segments
@@ -119,16 +124,16 @@ func TestRouteMetaMatcher(t *testing.T) {
 		{"/available", "What's available", true},
 		{"/waitlists", "Public waitlists", true},
 		{"/inventory/kayak-racks", "Places", true},
-		{"/admin/vessel-types", "Vessel types", true},
-		{"/admin/vessel-types/powerboat", "Vessel types", true},
-		{"/admin/inventory-records/abc-123", "Location records", true},
-		{"/admin/inventory", "Locations", true},
-		{"/admin/inventory/abc-123", "Locations", true},
-		{"/admin/inventory/kayak-racks", "Locations", true},
-		{"/admin/inventory/import", "Import spots", true},
-		{"/admin/sell", "Sell", true},
-		{"/admin/activity", "Logbook", true},
-		{"/admin/products", "Products", true},
+		{"/console/vessel-types", "Vessel types", true},
+		{"/console/vessel-types/powerboat", "Vessel types", true},
+		{"/console/inventory-records/abc-123", "Location records", true},
+		{"/console/inventory", "Locations", true},
+		{"/console/inventory/abc-123", "Locations", true},
+		{"/console/inventory/kayak-racks", "Locations", true},
+		{"/console/inventory/import", "Import spots", true},
+		{"/console/sell", "Sell", true},
+		{"/console/activity", "Logbook", true},
+		{"/console/products", "Products", true},
 		{"/towns", "Choose municipality", true},
 		{"/explore", "Map of the harbors", true},
 		{"/", "", false},     // root excluded

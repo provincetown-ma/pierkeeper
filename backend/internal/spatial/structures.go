@@ -55,8 +55,9 @@ func invalidField(field, msg string) *FieldError {
 
 // Actor identifies the admin performing a mutation, for the audit log.
 type Actor struct {
-	UserID *uuid.UUID
-	Email  string
+	UserID     *uuid.UUID
+	IdentityID *uuid.UUID
+	Email      string
 }
 
 // WaterfrontStructure is a physical waterfront structure part stored for a municipality.
@@ -190,11 +191,12 @@ func auditStructureMutation(ctx context.Context, q *gen.Queries, tid uuid.UUID, 
 		return err
 	}
 	return q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-		TenantID:    tid,
-		ActorUserID: pgUUID(actor.UserID),
-		ActorEmail:  actor.Email,
-		Action:      action,
-		Detail:      b,
+		TenantID:        tid,
+		ActorUserID:     pgUUID(actor.UserID),
+		ActorIdentityID: pgUUID(actor.IdentityID),
+		ActorEmail:      actor.Email,
+		Action:          action,
+		Detail:          b,
 	})
 }
 

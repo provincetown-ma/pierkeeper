@@ -37,13 +37,15 @@ func paidHow(method string) string {
 // recordPayment writes one feed row about a payment. staffID, when not nil, makes the actor
 // that staff member (a refund an admin asked for). summary makes the sentence from the
 // actor's name, the holder's name and the payment.
-func recordPayment(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, kind string, who payActor, staffID *uuid.UUID,
+func recordPayment(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, kind string, who payActor, staffID, staffIdentityID *uuid.UUID,
 	summary func(actor, holder string, p gen.FeedPaymentRow) string, detail map[string]any) error {
-	return feed.Guard(ctx, q, kind, func() error { return recordPaymentRow(ctx, q, tid, paymentID, kind, who, staffID, summary, detail) })
+	return feed.Guard(ctx, q, kind, func() error {
+		return recordPaymentRow(ctx, q, tid, paymentID, kind, who, staffID, staffIdentityID, summary, detail)
+	})
 }
 
 // recordPaymentRow is the body of recordPayment; recordPayment runs it inside a feed savepoint.
-func recordPaymentRow(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, kind string, who payActor, staffID *uuid.UUID,
+func recordPaymentRow(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, kind string, who payActor, staffID, staffIdentityID *uuid.UUID,
 	summary func(actor, holder string, p gen.FeedPaymentRow) string, detail map[string]any) error {
 	p, err := q.FeedPayment(ctx, paymentID)
 	if err != nil {
@@ -51,10 +53,11 @@ func recordPaymentRow(ctx context.Context, q *gen.Queries, tid, paymentID uuid.U
 	}
 	holder := feed.Or(p.HolderName, "a resident")
 	var actorKind, actorName string
-	var actorID *uuid.UUID
+	var actorID, actorIdentID *uuid.UUID
 	switch {
-	case staffID != nil && *staffID != uuid.Nil:
+	case (staffID != nil && *staffID != uuid.Nil) || (staffIdentityID != nil && *staffIdentityID != uuid.Nil):
 		actorKind = feed.ActorStaff
+		actorIdentID = staffIdentityID
 		if actorID, actorName, err = feed.MemberAndName(ctx, q, staffID, feed.CtxName(ctx, "Staff")); err != nil {
 			return err
 		}
@@ -74,7 +77,7 @@ func recordPaymentRow(ctx context.Context, q *gen.Queries, tid, paymentID uuid.U
 	}
 	maps.Copy(d, detail)
 	e := feed.Event{
-		Kind: kind, ActorKind: actorKind, ActorUserID: actorID, ActorName: actorName,
+		Kind: kind, ActorKind: actorKind, ActorUserID: actorID, ActorIdentityID: actorIdentID, ActorName: actorName,
 		SubjectUserID: feed.Member(p.HolderUserID), SubjectName: p.HolderName,
 		Summary: summary(actorName, holder, p), Detail: d,
 		Link: "/admin/users/" + p.HolderUserID.String(),
@@ -91,7 +94,7 @@ func money(c int32) string { return feed.Money(int(c)) }
 
 // recordPaymentStarted writes payment.started (minor): the holder opened an online payment.
 func recordPaymentStarted(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID) error {
-	return recordPayment(ctx, q, tid, paymentID, "payment.started", byHolder, nil,
+	return recordPayment(ctx, q, tid, paymentID, "payment.started", byHolder, nil, nil,
 		func(_, holder string, p gen.FeedPaymentRow) string {
 			return fmt.Sprintf("%s started an online payment of %s %s", holder, money(p.AmountCents), paidHow(p.Method))
 		}, nil)
@@ -100,7 +103,7 @@ func recordPaymentStarted(ctx context.Context, q *gen.Queries, tid, paymentID uu
 // recordCheckoutCancelled writes checkout.cancelled (minor): an online payment ended with
 // nothing paid (cancelled by the payer, or expired at Stripe).
 func recordCheckoutCancelled(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID) error {
-	return recordPayment(ctx, q, tid, paymentID, "checkout.cancelled", byRequest, nil,
+	return recordPayment(ctx, q, tid, paymentID, "checkout.cancelled", byRequest, nil, nil,
 		func(_, holder string, p gen.FeedPaymentRow) string {
 			return fmt.Sprintf("The online payment of %s by %s did not complete. Nothing was charged", money(p.AmountCents), holder)
 		}, nil)
@@ -109,7 +112,7 @@ func recordCheckoutCancelled(ctx context.Context, q *gen.Queries, tid, paymentID
 // recordOnlinePayment writes payment.received for a settled online payment. processing is
 // true for an authorized bank debit that has not cleared yet.
 func recordOnlinePayment(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, processing bool) error {
-	return recordPayment(ctx, q, tid, paymentID, "payment.received", byHolder, nil,
+	return recordPayment(ctx, q, tid, paymentID, "payment.received", byHolder, nil, nil,
 		func(_, holder string, p gen.FeedPaymentRow) string {
 			s := fmt.Sprintf("%s paid %s online %s", holder, money(p.AmountCents), paidHow(p.Method))
 			if p.AppliedCents != nil {
@@ -124,7 +127,7 @@ func recordOnlinePayment(ctx context.Context, q *gen.Queries, tid, paymentID uui
 
 // recordBankCleared writes payment.bank_cleared (the system, minor).
 func recordBankCleared(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID) error {
-	return recordPayment(ctx, q, tid, paymentID, "payment.bank_cleared", bySystem, nil,
+	return recordPayment(ctx, q, tid, paymentID, "payment.bank_cleared", bySystem, nil, nil,
 		func(_, holder string, p gen.FeedPaymentRow) string {
 			return fmt.Sprintf("The bank payment of %s by %s cleared", money(p.AmountCents), holder)
 		}, nil)
@@ -132,18 +135,18 @@ func recordBankCleared(ctx context.Context, q *gen.Queries, tid, paymentID uuid.
 
 // recordBankFailed writes payment.bank_failed: the bank returned a debit.
 func recordBankFailed(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID) error {
-	return recordPayment(ctx, q, tid, paymentID, "payment.bank_failed", bySystem, nil,
+	return recordPayment(ctx, q, tid, paymentID, "payment.bank_failed", bySystem, nil, nil,
 		func(_, holder string, p gen.FeedPaymentRow) string {
 			return fmt.Sprintf("The bank payment of %s by %s failed. The fee is due again", money(p.AmountCents), holder)
 		}, nil)
 }
 
-// recordRefundIssued writes refund.issued at the refund flip. adminID is the admin who asked
-// for it (nil: a refund from the Stripe dashboard, recorded as the system).
-func recordRefundIssued(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, adminID *uuid.UUID) error {
-	return recordPayment(ctx, q, tid, paymentID, "refund.issued", bySystem, adminID,
+// recordRefundIssued writes refund.issued at the refund flip. adminID/adminIdentityID is the
+// admin who asked for it (both nil: a refund from the Stripe dashboard, recorded as the system).
+func recordRefundIssued(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID, adminID, adminIdentityID *uuid.UUID) error {
+	return recordPayment(ctx, q, tid, paymentID, "refund.issued", bySystem, adminID, adminIdentityID,
 		func(actor, holder string, p gen.FeedPaymentRow) string {
-			if adminID != nil && *adminID != uuid.Nil {
+			if (adminID != nil && *adminID != uuid.Nil) || (adminIdentityID != nil && *adminIdentityID != uuid.Nil) {
 				return fmt.Sprintf("%s refunded %s to %s", actor, money(p.AmountCents), holder)
 			}
 			return fmt.Sprintf("Refunded %s to %s", money(p.AmountCents), holder)
@@ -152,7 +155,7 @@ func recordRefundIssued(ctx context.Context, q *gen.Queries, tid, paymentID uuid
 
 // recordRefundFailed writes refund.failed (minor).
 func recordRefundFailed(ctx context.Context, q *gen.Queries, tid, paymentID uuid.UUID) error {
-	return recordPayment(ctx, q, tid, paymentID, "refund.failed", bySystem, nil,
+	return recordPayment(ctx, q, tid, paymentID, "refund.failed", bySystem, nil, nil,
 		func(_, holder string, p gen.FeedPaymentRow) string {
 			return fmt.Sprintf("The refund of %s to %s failed. The payment stands", money(p.AmountCents), holder)
 		}, nil)

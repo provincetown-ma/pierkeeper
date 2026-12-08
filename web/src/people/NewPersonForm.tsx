@@ -156,7 +156,7 @@ export default function NewPersonForm({
       />
       {existingId && (
         <p className="-mt-2 mb-4 text-sm">
-          <Link to={`/admin/users/${existingId}`} className="font-medium underline">Open the page of this person</Link>
+          <Link to={`/console/users/${existingId}`} className="font-medium underline">Open the page of this person</Link>
         </p>
       )}
       {email.trim() && (

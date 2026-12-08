@@ -6,7 +6,7 @@ import { renderWithProviders, screen } from "../test/renderWithProviders";
 // /towns.
 describe("AdminBar in the platform console", () => {
   it("Exit admin goes to /towns", async () => {
-    renderWithProviders(<AdminBar drawerOpen={false} onToggleDrawer={() => {}} />, { apex: true, route: "/admin/municipalities" });
+    renderWithProviders(<AdminBar drawerOpen={false} onToggleDrawer={() => {}} />, { apex: true, route: "/console/municipalities" });
     expect(await screen.findByRole("link", { name: "← Exit admin" })).toHaveAttribute("href", "/towns");
   });
 });

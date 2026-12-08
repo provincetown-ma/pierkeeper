@@ -159,7 +159,7 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
     );
   }
 
-  const back = asAdmin ? { to: "/admin/users", label: "Users" } : undefined;
+  const back = asAdmin ? { to: "/console/users", label: "Users" } : undefined;
   if (notFound) {
     return (
       <PageShell title="User not found" backLink={back}>
@@ -234,16 +234,16 @@ export default function PersonPage({ mode }: { mode: "personal" | "admin" }) {
           a ? (
             a.status === "active" ? (
               <>
-                <Link to={`/admin/issue?customer=${a.id}`} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ background: brand }}>
+                <Link to={`/console/issue?customer=${a.id}`} className="rounded-lg px-3 py-1.5 text-sm font-medium text-white" style={{ background: brand }}>
                   Issue a permit
                 </Link>
                 {can(me, PERMISSION_RECORD_SALES) && (
-                  <Link to={`/admin/sell?customer=${a.id}`} className="rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <Link to={`/console/sell?customer=${a.id}`} className="rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
                     Sell
                   </Link>
                 )}
                 {can(me, PERMISSION_SEND_MESSAGES) && (
-                  <Link to={`/admin/messages/new?to=${a.id}`} className="rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  <Link to={`/console/messages/new?to=${a.id}`} className="rounded-lg border px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50">
                     Send a message
                   </Link>
                 )}

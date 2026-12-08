@@ -60,7 +60,7 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
       key: a.id,
       // The record's admin URL: its permit number once it has one, else the application id.
       // /admin/permits/:key always opens the admin record page, even for the admin's own permit.
-      href: `/admin/permits/${a.permitNumber || a.id}`,
+      href: `/console/permits/${a.permitNumber || a.id}`,
       applicationId: a.id,
       permitId: p?.id,
       who: a.applicantName || a.applicantEmail,
@@ -94,7 +94,7 @@ export function buildRecords(apps: QueueApp[], permits: Permit[]): HMRecord[] {
     const pendingNumber = p.status === "active" && !p.permitNumber;
     out.push({
       key: `permit-${p.id}`,
-      href: `/admin/permits/${p.permitNumber || p.id}`,
+      href: `/console/permits/${p.permitNumber || p.id}`,
       permitId: p.id,
       who: p.holderName || p.holderEmail || "—",
       holderUserId: p.holderUserId,

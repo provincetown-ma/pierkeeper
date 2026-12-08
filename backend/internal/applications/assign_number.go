@@ -56,8 +56,9 @@ func (s *Service) AssignPermitNumber(ctx context.Context, tenantID, permitID, ad
 				ApplicationID: uuid.UUID(row.ApplicationID.Bytes),
 				FromStatus:    nil,
 				ToStatus:      eventPermitNumberAssigned,
-				ActorUserID:   pgUUID(&admin),
-				ActorKind:     "admin",
+				ActorUserID:     pgUUID(&admin),
+				ActorIdentityID: pgUUID(feed.CtxIdentityID(ctx)),
+				ActorKind:       "admin",
 				Note:          "permit number assigned: " + number,
 			}); e != nil {
 				return e

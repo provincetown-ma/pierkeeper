@@ -11,6 +11,6 @@ describe("vesselPhotoUrl", () => {
 describe("vesselPagePath", () => {
   it("points into the viewer's own area", () => {
     expect(vesselPagePath("personal", "v1")).toBe("/account/vessels/v1");
-    expect(vesselPagePath("admin", "v1")).toBe("/admin/vessels/v1");
+    expect(vesselPagePath("admin", "v1")).toBe("/console/vessels/v1");
   });
 });

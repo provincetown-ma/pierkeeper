@@ -261,7 +261,7 @@ export function InventorySoldBy({
           <p className="text-xs text-slate-500">
             The permit is active and sells {node.kind === "group" ? `${node.name} and every spot in it` : node.name}. Its quantity comes from the locations. Change
             the billing period, the questions and the waitlist in{" "}
-            <Link to="/admin/permit-types" className="underline" style={{ color: brand }}>
+            <Link to="/console/permit-types" className="underline" style={{ color: brand }}>
               the permit settings
             </Link>
             .

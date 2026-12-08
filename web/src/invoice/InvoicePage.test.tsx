@@ -88,7 +88,7 @@ describe("InvoicePage", () => {
     );
     renderWithProviders(<InvoicePage mode="personal" />, { route: "/invoices/inv-1", path: "/invoices/:id" });
     expect(await screen.findByText(/This invoice belongs to Bo Boater/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open it in the admin view →" })).toHaveAttribute("href", "/admin/invoices/inv-1");
+    expect(screen.getByRole("link", { name: "Open it in the admin view →" })).toHaveAttribute("href", "/console/invoices/inv-1");
     expect(screen.queryByText("Dock slip permit")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /pay .* online/i })).not.toBeInTheDocument();
   });
@@ -107,11 +107,11 @@ describe("InvoicePage", () => {
         }),
       ),
     );
-    const { user } = renderWithProviders(<InvoicePage mode="admin" />, { route: "/admin/invoices/inv-1", path: "/admin/invoices/:id" });
+    const { user } = renderWithProviders(<InvoicePage mode="admin" />, { route: "/console/invoices/inv-1", path: "/console/invoices/:id" });
     expect(await screen.findByText("Dock slip permit")).toBeInTheDocument();
     expect(screen.getByText("Billed to Bo Boater")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /pay .* online/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Payments/ })).toHaveAttribute("href", "/admin/permits?tab=payments");
+    expect(screen.getByRole("link", { name: /Payments/ })).toHaveAttribute("href", "/console/permits?tab=payments");
     // The same actions as the Payments list, from the one shared component.
     expect(screen.getByRole("heading", { name: "Harbormaster actions" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Record payment" })).toBeInTheDocument();
