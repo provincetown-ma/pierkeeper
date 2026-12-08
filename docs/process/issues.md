@@ -84,27 +84,28 @@ short form in "What an issue holds" above, with no plan and no acceptance criter
 
 ### Issues and the project board
 
-The backlog lives in **GitHub Issues** (`arelplane/harbormaster`) on the project board
-**"HMDB Kanban"** (https://github.com/orgs/arelplane/projects/3). It replaced the shared
-feature note on 2026-10-24. A non-technical co-founder also works from this board, so write
-issues in plain words (Simplified Technical English, below).
+The **tracker** (`/admin/tracker`) is the board for all work and takes in ideas and feedback.
+**GitHub Issues** (`arelplane/harbormaster`) hold the full text of the work, and people and
+agents build and merge on GitHub. Do not use "HMDB Kanban". A non-technical co-founder also
+works from the tracker, so write issues in plain words (`AGENTS.md`, "How to write").
 
-- **Columns** are the board's `Status` field:
+- **Columns** are the column in the tracker and the `status: <column>` label on GitHub; both
+  stay the same:
   - **backlog**: an idea that needs a person to add context.
   - **refinement**: enough context that an agent can check it against the code, write it in
     the short form and break it into smaller issues.
   - **ready**: a clear issue in the short form, small enough for one block of work. Build
     only from here.
-  - **in progress**: work in progress. The board allows at most 3.
+  - **in progress**: work in progress. Keep at most 3.
   - **in review**: deployed to staging.
   - **done**: deployed to production.
   Who works each column, and how to work through all the issues in one column:
   [lifecycle.md](lifecycle.md), "Work a column".
   (There is no review column; staging is where work is reviewed.) An issue moves to
   **ready** only when it has the short form and is one block of work (see "What an issue
-  holds" above). Put each new issue on the board and set its status. The board adds a new issue by
-  itself, and it closes an issue that moves to **done** (and moves a closed issue to
-  **done**).
+  holds" above). Give each new GitHub issue a `status: <column>` label (default
+  `status: backlog`). The tracker mirrors it, and moving a column in either place keeps both
+  the same. Close the issue on GitHub when it deploys to production (`status: done`).
 - **The column says where the work is deployed. All contributors follow this rule:**
   - **in review** = deployed to the staging environment, NOT on production. The issue stays
     OPEN. Move it to **in review** as soon as the push to `staging` is deployed.
@@ -116,8 +117,7 @@ issues in plain words (Simplified Technical English, below).
     hits in its first season (for example renewal notices, moving its existing records in).
   - `P2` **Soon after launch**: real work for the harbormaster that has a workaround today.
   - `P3` **Nice to have**.
-  The board's own Priority field is an organization issue field and has no options, so do
-  not use it. Every issue in **backlog**, **refinement** or **ready** has exactly one priority
+  Every issue in **backlog**, **refinement** or **ready** has exactly one priority
   label; work in **in review** or **done** has none.
 - **Area labels** say what part of the product an issue touches (one or more): `security`,
   `data`, `billing`, `permits`, `maps`, `messaging`, `vessels`, `inventory`, `accounts`,

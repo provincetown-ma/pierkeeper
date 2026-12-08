@@ -2,8 +2,7 @@ package tracker
 
 // The tracker, export and import (#333): a file copies items from one instance to a different
 // instance. A release exports its items from the staging tracker and imports the file into the
-// production tracker. The two instances share no database and no credentials. The import of
-// the GitHub issues (#334) writes the same file.
+// production tracker. The two instances share no database and no credentials.
 
 import (
 	"context"
@@ -32,7 +31,7 @@ const (
 )
 
 // ExportFile is the file of an export, and the input of an import. The JSON names are the names
-// of the API (TrackerExportFile), so the command github-to-tracker (#334) writes the file.
+// of the API (TrackerExportFile).
 type ExportFile struct {
 	Format     string         `json:"format"`
 	Version    int            `json:"version"`

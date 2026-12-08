@@ -1,8 +1,7 @@
 package tracker
 
-// The import of the GitHub issues (#334): the command github-to-tracker reads the open issues
-// of a repository with `gh` and writes a tracker import file (#333). A super user imports the
-// file on the tracker page. The server needs no GitHub credentials.
+// GitHub issue types and FromGitHub conversion helpers (#334). The GitHub mirror (#353)
+// syncs issues directly, so these types and conversion helpers remain for mirror and import compatibility.
 
 import (
 	"fmt"

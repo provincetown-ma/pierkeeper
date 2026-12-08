@@ -245,6 +245,8 @@ creation (`internal/platform`).
     `/admin/tracker/api-keys` (the "API keys" button on the tracker list,
     `tracker/TrackerApiKeys.tsx`). The page shows the key one time; `tracker_api_keys` keeps
     only its SHA-256 hash (`auth.HashToken`) and its last 4 characters. A key starts with `pkt_`.
+    Create one key for each person and each tool, in each instance, named like `"Pete, Claude Code"`,
+    and store it in `TRACKER_API_KEY`.
     `GET/POST /admin/tracker/api-keys` and `POST /admin/tracker/api-keys/{id}/revoke`
     (`RequireSuperAdmin`). A revoked key stops at once. A key works only while the super user
     who made it is an active super user.
@@ -255,7 +257,7 @@ creation (`internal/platform`).
     (`status`, `duplicateOf` for a duplicate, and an optional `verified`; every other field
     stays), and `GET /api/v1/tracker/export` and `POST /api/v1/tracker/import` (the same file
     and the same rules as the console's export and import, #333, so an agent can run a release
-    copy or the GitHub import). The key goes in `Authorization: Bearer pkt_…`. `requireTrackerKey` (in
+    copy). The key goes in `Authorization: Bearer pkt_…`. `requireTrackerKey` (in
     `api/tracker_agent_handlers.go`) answers 401 without a key that works and 404 in a town.
     The routes never read the session, so `auth.CSRF` exempts `/api/v1/tracker/`. The key opens
     no other route. The actor is "<name of the key> (API key)": the history, the comments and the
@@ -276,26 +278,16 @@ creation (`internal/platform`).
     item that is not correct refuses the whole file (400, field `file`, the item named). An
     import sends no email. Audit: `tracker.export`, `tracker.import` (the numbers added, updated
     and unchanged).
-  - **The import of the GitHub issues (#334).** The command `backend/cmd/github-to-tracker`
-    uses `gh`, so the server needs no GitHub credentials. `tracker.FromGitHub`
-    (`tracker/github.go`) makes the item of each open issue: the column from the label
-    `status: <column>` (else backlog), the priority from `P1` to `P3`, the areas from the area
-    labels, a bug from the label `bug`, `verified` from the label `verified`, the text in the
-    first field, the author and the comments by GitHub login. The key is
-    `github:<owner>/<repo>#<number>`, so a second import makes no copy. The list items carry
-    `githubIssueNumber`. The steps:
-    1. `cd backend && go run ./cmd/github-to-tracker export > /tmp/issues.json`.
-    2. Import the file with the Import button of the tracker.
-    3. `TRACKER_API_KEY=pkt_… go run ./cmd/github-to-tracker comment -base https://staging.pierkeeper.com`
-       adds a comment with the link to the tracker item to each GitHub issue, once. Try
-       `-dry-run` first. The GitHub issue stays open until its work reaches `master`.
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.
 - **GitHub mirror of the tracker (#353, migration 0123):** every issue and pull request of the
   GitHub repository (`arelplane/harbormaster`, configurable via `GITHUB_REPO`) appears in the
   tracker alongside ideas and feedback (`source` `github`, with `github_state`, `github_assignees`,
   and `github_url` on `tracker_items`, plus `tracker_github_pull_requests` and
-  `tracker_github_sync_state`).
+  `tracker_github_sync_state`). The tracker is the board for all work while GitHub Issues hold
+  the full text. Move work in the tracker or by its `status: <column>` label on GitHub; both
+  stay the same. "HMDB Kanban" is no longer used, and `backend/cmd/github-to-tracker` (#334)
+  was removed in #335 because the mirror loads GitHub issues directly.
   - A GitHub App installation (`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
     `GITHUB_APP_PRIVATE_KEY`) signs short-lived JWTs to mint installation tokens (`tracker/github_client.go`).
   - `POST /admin/tracker/github/sync` loads every issue and pull request from GitHub and upgrades any
