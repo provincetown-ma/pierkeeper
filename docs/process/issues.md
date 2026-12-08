@@ -61,26 +61,27 @@ keeps the old text in the edit history of the issue.
 ## Move the issue as the work moves
 
 - Move the issue to **in progress** when you start it.
-- Move it to **in review** when the push deploys to staging. Add one comment that names the
-  commit.
+- Move it to **staging review** when the push deploys to staging. Add one comment that names
+  the commit.
+- Move it to **ready to promote** when verification on staging passes ([verifying.md](verifying.md)).
 - Move it to **done** when the work deploys to production.
 
 The detail is in "The board" below. The command is in [lifecycle.md](lifecycle.md),
 "The commands".
 
-## The `verified` label
+## Verification before promotion
 
 A session that did not build the change checks on staging that the build does what the
-issue says ([verifying.md](verifying.md)). It adds `verified` when every check passes.
-A promotion lists each issue that it moves to **done**. Each issue has `verified`, or the
-promotion says why not.
+issue says ([verifying.md](verifying.md)). It moves the issue to **ready to promote** when
+every check passes. A promotion lists each issue that it moves to **done**. Each issue is
+in **ready to promote**, or the promotion says why not.
 
 ## The board
 
-The text below moved from `AGENTS.md` on October 26, 2026. It has these changes: the column
-names that the board uses since October 26, 2026; issues in **ready** keep their priority
-label; and work starts from the top of **ready**. Since November 10, 2026 an issue has the
-short form in "What an issue holds" above, with no plan and no acceptance criteria.
+The text below moved from `AGENTS.md` on October 26, 2026. It has these updates: the seven
+column names of the board; issues in **ready to build** keep their priority label; and work
+starts from the top of **ready to build**. Since November 10, 2026 an issue has the short form
+in "What an issue holds" above, with no plan and no acceptance criteria.
 
 ### Issues and the project board
 
@@ -94,21 +95,23 @@ works from the tracker, so write issues in plain words (`AGENTS.md`, "How to wri
   - **backlog**: an idea that needs a person to add context.
   - **refinement**: enough context that an agent can check it against the code, write it in
     the short form and break it into smaller issues.
-  - **ready**: a clear issue in the short form, small enough for one block of work. Build
-    only from here.
+  - **ready to build**: a clear issue in the short form, small enough for one block of work.
+    Build only from here.
   - **in progress**: work in progress. Keep at most 3.
-  - **in review**: deployed to staging.
+  - **staging review**: deployed to staging; waiting for review.
+  - **ready to promote**: reviewed on staging; ready to promote to `master`.
   - **done**: deployed to production.
   Who works each column, and how to work through all the issues in one column:
   [lifecycle.md](lifecycle.md), "Work a column".
-  (There is no review column; staging is where work is reviewed.) An issue moves to
-  **ready** only when it has the short form and is one block of work (see "What an issue
-  holds" above). Give each new GitHub issue a `status: <column>` label (default
-  `status: backlog`). The tracker mirrors it, and moving a column in either place keeps both
-  the same. Close the issue on GitHub when it deploys to production (`status: done`).
+  An issue moves to **ready to build** only when it has the short form and is one block of
+  work (see "What an issue holds" above). Give each new GitHub issue a `status: <column>`
+  label (default `status: backlog`). The tracker mirrors it, and moving a column in either
+  place keeps both the same. Close the issue on GitHub when it deploys to production
+  (`status: done`).
 - **The column says where the work is deployed. All contributors follow this rule:**
-  - **in review** = deployed to the staging environment, NOT on production. The issue stays
-    OPEN. Move it to **in review** as soon as the push to `staging` is deployed.
+  - **staging review** and **ready to promote** = deployed to the staging environment, NOT on
+    production. The issue stays OPEN. Move it to **staging review** as soon as the push to
+    `staging` is deployed, then to **ready to promote** after review.
   - **done** = deployed to production (promoted to `master`). Only then close the issue.
   - Never put work that is only on staging in **done**. To check, compare the branches:
     `git log origin/master..origin/staging` lists the work that is not on production.
@@ -117,20 +120,20 @@ works from the tracker, so write issues in plain words (`AGENTS.md`, "How to wri
     hits in its first season (for example renewal notices, moving its existing records in).
   - `P2` **Soon after launch**: real work for the harbormaster that has a workaround today.
   - `P3` **Nice to have**.
-  Every issue in **backlog**, **refinement** or **ready** has exactly one priority
-  label; work in **in review** or **done** has none.
+  Every issue in **backlog**, **refinement** or **ready to build** has exactly one priority
+  label; work in **staging review**, **ready to promote**, or **done** has none.
 - **Area labels** say what part of the product an issue touches (one or more): `security`,
   `data`, `billing`, `permits`, `maps`, `messaging`, `vessels`, `inventory`, `accounts`,
   `mobile`, `platform` (the super-user console and the tracker). Add one to each new issue.
-- **The backlog, refinement and ready columns are sorted by priority** (P1 at the top, then P2,
-  then P3; inside a priority by issue number). Put a new issue in its place. Take work from
-  the top of **ready**. A view of the board can sort by a different field, so an agent
-  finds the top with the command in [lifecycle.md](lifecycle.md), "Work a column".
+- **The backlog, refinement and ready to build columns are sorted by priority** (P1 at the
+  top, then P2, then P3; inside a priority by issue number). Put a new issue in its place.
+  Take work from the top of **ready to build**. A view of the board can sort by a different
+  field, so an agent finds the top with the command in [lifecycle.md](lifecycle.md), "Work a column".
 - **Triage as you go.** When you create or pick up an issue, check the request against the
   code on `staging` before you file or start it. Then:
   - Already built → say in a comment what does it (the page or the feature name). If it
     is on production, close it (**done**). If it is only on staging, keep it open in
-    **in review**.
+    **staging review**.
   - Partly built → keep it open, add the `partly built` label, and rewrite the issue so that
     it describes only what is left.
   - Not built → **backlog** (or **refinement** when it has enough context), with a priority label, an area label, and any useful fact (for
@@ -141,5 +144,5 @@ works from the tracker, so write issues in plain words (`AGENTS.md`, "How to wri
   Write **`Fixes #12`** in the commit message:
   `master` is the default branch, so GitHub closes the issue only when the commit reaches
   `master`, which moves it to **done** at the right time. When the work deploys to
-  staging, move the issue to **in review** by hand. Say in the issue if a production step is still open
-  (for example a missing variable).
+  staging, move the issue to **staging review** by hand. Say in the issue if a production step
+  is still open (for example a missing variable).

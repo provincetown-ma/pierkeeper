@@ -18,16 +18,17 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
-// BoardColumns are the six columns of the tracker board (mapped to GitHub status: labels).
-var BoardColumns = []string{"backlog", "refinement", "ready", "in_progress", "in_review", "done"}
+// BoardColumns are the seven columns of the tracker board (mapped to GitHub status: labels).
+var BoardColumns = []string{"backlog", "refinement", "ready", "in_progress", "staging_review", "ready_to_promote", "done"}
 
 var statusToLabel = map[string]string{
-	"backlog":     "status: backlog",
-	"refinement":  "status: refinement",
-	"ready":       "status: ready",
-	"in_progress": "status: in progress",
-	"in_review":   "status: in review",
-	"done":        "status: done",
+	"backlog":          "status: backlog",
+	"refinement":       "status: refinement",
+	"ready":            "status: ready to build",
+	"in_progress":      "status: in progress",
+	"staging_review":   "status: staging review",
+	"ready_to_promote": "status: ready to promote",
+	"done":             "status: done",
 }
 
 // StatusToGitHubLabel returns the GitHub "status: ..." label for a board column.
@@ -183,11 +184,11 @@ func (s *Service) SyncGitHub(ctx context.Context, a Actor) (GitHubSyncResult, er
 	return res, err
 }
 
-// MoveColumn moves an item to one of the six board columns, updating the GitHub label when the item is from GitHub.
+// MoveColumn moves an item to one of the seven board columns, updating the GitHub label when the item is from GitHub.
 func (s *Service) MoveColumn(ctx context.Context, a Actor, number int32, column string) (Item, error) {
 	column = strings.TrimSpace(column)
 	if !slices.Contains(BoardColumns, column) {
-		return Item{}, bad("status", "Choose one of the six columns of the board.")
+		return Item{}, bad("status", "Choose one of the seven columns of the board.")
 	}
 	cur, err := s.store.Queries().GetTrackerItemByNumber(ctx, number)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -290,33 +291,7 @@ func (s *Service) HandleGitHubPRWebhook(ctx context.Context, repoFullName, actio
 }
 
 func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, status string, hasStatus bool, priority *string, areas []string, verified bool, state string, assignees []string, url, reporter string, createdAt, updatedAt time.Time, closedAt pgtype.Timestamptz) {
-	kind = "feature"
-	areas = []string{}
-	for _, l := range is.Labels {
-		name := strings.TrimSpace(l.Name)
-		switch {
-		case name == "bug":
-			kind = "bug"
-		case name == "verified":
-			verified = true
-		case githubColumns[name] != "":
-			status = githubColumns[name]
-			hasStatus = true
-		case slices.Contains(Priorities, name):
-			p := name
-			priority = &p
-		case slices.Contains(Areas, name) && !slices.Contains(areas, name):
-			areas = append(areas, name)
-		}
-	}
-	// Keep areas in canonical repository order.
-	orderedAreas := make([]string, 0, len(areas))
-	for _, a := range Areas {
-		if slices.Contains(areas, a) {
-			orderedAreas = append(orderedAreas, a)
-		}
-	}
-	areas = orderedAreas
+	kind, status, hasStatus, priority, areas, verified = parseGitHubIssueLabels(is.Labels)
 
 	title = cut(strings.TrimSpace(is.Title), MaxTitle)
 	if title == "" {

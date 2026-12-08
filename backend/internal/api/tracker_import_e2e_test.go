@@ -163,7 +163,7 @@ func TestTrackerImportE2E(t *testing.T) {
 
 	// A second import of a changed file updates the item and adds only the new comment.
 	file.Items[0]["title"] = "Export the permits"
-	file.Items[0]["status"] = "in_review"
+	file.Items[0]["status"] = "staging_review"
 	file.Items[0]["comments"] = append(file.Items[0]["comments"].([]any), map[string]any{
 		"key": self + "/comment/00000000-0000-0000-0000-000000000001", "authorName": "arel@harbor.app",
 		"body": "Built.", "createdAt": "2026-12-07T10:00:00Z"})
@@ -296,7 +296,7 @@ func TestTrackerGitHubImportE2E(t *testing.T) {
 		{Number: 305, Title: "Tracker API key for agents", Body: &body, User: tracker.GitHubUser{Login: "petergene"}, CreatedAt: at,
 			Labels: []tracker.GitHubLabel{{Name: "P1"}, {Name: "platform"}, {Name: "status: in progress"}}},
 		{Number: 25, Title: "Feedback button", User: tracker.GitHubUser{Login: "arel"}, CreatedAt: at,
-			Labels: []tracker.GitHubLabel{{Name: "status: in review"}, {Name: "verified"}}},
+			Labels: []tracker.GitHubLabel{{Name: "status: ready to promote"}}},
 	}, map[int32][]tracker.GitHubComment{
 		305: {{ID: 77, Body: "Refined.", User: tracker.GitHubUser{Login: "petergene"}, CreatedAt: at, UpdatedAt: at}},
 	}, at)
@@ -340,7 +340,7 @@ func TestTrackerGitHubImportE2E(t *testing.T) {
 		t.Fatalf("the history of issue 305: %+v", got.Timeline)
 	}
 	decodeStatus(t, agent.get(fmt.Sprintf("/api/v1/tracker/items/%d", byIssue[25])), 200, &got)
-	if got.Item.Status != "in_review" || !got.Item.Verified || got.Item.WhatItDoes != "(The GitHub issue has no text.)" {
+	if got.Item.Status != "ready_to_promote" || got.Item.WhatItDoes != "(The GitHub issue has no text.)" {
 		t.Fatalf("issue 25: %+v", got.Item)
 	}
 

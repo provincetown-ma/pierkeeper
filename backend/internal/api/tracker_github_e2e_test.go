@@ -176,7 +176,7 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 				Number: 353, Title: "Tracker mirror", State: "open",
 				User:      tracker.GitHubUser{Login: "petergene"},
 				Assignees: []tracker.GitHubUser{{Login: "petergene"}},
-				Labels:    []tracker.GitHubLabel{{Name: "P1"}, {Name: "platform"}, {Name: "status: ready"}},
+				Labels:    []tracker.GitHubLabel{{Name: "P1"}, {Name: "platform"}, {Name: "status: ready to build"}},
 				HTMLURL:   "https://github.com/arelplane/harbormaster/issues/353",
 				CreatedAt: now, UpdatedAt: now,
 			},
@@ -311,8 +311,15 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 	if checkAfterFail.Status != "in_progress" {
 		t.Fatalf("status after move = %q, want in_progress", checkAfterFail.Status)
 	}
-	if len(fakeGH.labelOps) < 2 || fakeGH.labelOps[len(fakeGH.labelOps)-1] != "353:status: ready->status: in progress" {
+	if len(fakeGH.labelOps) < 2 || fakeGH.labelOps[len(fakeGH.labelOps)-1] != "353:status: ready to build->status: in progress" {
 		t.Fatalf("labelOps = %v", fakeGH.labelOps)
+	}
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", ghTrackerNum), obj("status", "ready_to_promote")), 200, &checkAfterFail)
+	if checkAfterFail.Status != "ready_to_promote" {
+		t.Fatalf("status after ready_to_promote move = %q, want ready_to_promote", checkAfterFail.Status)
+	}
+	if fakeGH.labelOps[len(fakeGH.labelOps)-1] != "353:status: in progress->status: ready to promote" {
+		t.Fatalf("labelOps after ready_to_promote = %v", fakeGH.labelOps)
 	}
 
 	// Body edits are refused on GitHub items.
@@ -345,13 +352,22 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 		t.Fatalf("bad webhook signature: %d, want 401", code)
 	}
 	hookUpdatedAt := time.Now().UTC().Add(time.Minute).Format(time.RFC3339)
-	issueHook := []byte(fmt.Sprintf(`{"action":"labeled","repository":{"full_name":"arelplane/harbormaster"},"issue":{"number":353,"title":"Tracker mirror","state":"open","user":{"login":"petergene"},"assignees":[{"login":"petergene"},{"login":"arel"}],"labels":[{"name":"P1"},{"name":"platform"},{"name":"status: in review"}],"html_url":"https://github.com/arelplane/harbormaster/issues/353","created_at":"2026-12-07T12:00:00Z","updated_at":%q}}`, hookUpdatedAt))
+	issueHook := []byte(fmt.Sprintf(`{"action":"labeled","repository":{"full_name":"arelplane/harbormaster"},"issue":{"number":353,"title":"Tracker mirror","state":"open","user":{"login":"petergene"},"assignees":[{"login":"petergene"},{"login":"arel"}],"labels":[{"name":"P1"},{"name":"platform"},{"name":"status: staging review"}],"html_url":"https://github.com/arelplane/harbormaster/issues/353","created_at":"2026-12-07T12:00:00Z","updated_at":%q}}`, hookUpdatedAt))
 	if code := postHook("issues", issueHook, signGitHubPayload("gh-webhook-secret", issueHook)); code != 200 {
 		t.Fatalf("issues webhook: %d, want 200", code)
 	}
 	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", ghTrackerNum)), 200, &checkAfterFail)
-	if checkAfterFail.Status != "in_review" || len(checkAfterFail.Assignees) != 2 {
+	if checkAfterFail.Status != "staging_review" || len(checkAfterFail.Assignees) != 2 {
 		t.Fatalf("after webhook: %+v", checkAfterFail)
+	}
+	promoteHookUpdatedAt := time.Now().UTC().Add(2 * time.Minute).Format(time.RFC3339)
+	promoteHook := []byte(fmt.Sprintf(`{"action":"labeled","repository":{"full_name":"arelplane/harbormaster"},"issue":{"number":353,"title":"Tracker mirror","state":"open","user":{"login":"petergene"},"assignees":[{"login":"petergene"},{"login":"arel"}],"labels":[{"name":"P1"},{"name":"platform"},{"name":"status: ready to promote"}],"html_url":"https://github.com/arelplane/harbormaster/issues/353","created_at":"2026-12-07T12:00:00Z","updated_at":%q}}`, promoteHookUpdatedAt))
+	if code := postHook("issues", promoteHook, signGitHubPayload("gh-webhook-secret", promoteHook)); code != 200 {
+		t.Fatalf("promote webhook: %d, want 200", code)
+	}
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", ghTrackerNum)), 200, &checkAfterFail)
+	if checkAfterFail.Status != "ready_to_promote" {
+		t.Fatalf("after ready_to_promote webhook: %+v", checkAfterFail)
 	}
 
 	prHook := []byte(`{"action":"closed","repository":{"full_name":"arelplane/harbormaster"},"pull_request":{"number":410,"title":"Implement #353","state":"closed","draft":false,"user":{"login":"petergene"},"html_url":"https://github.com/arelplane/harbormaster/pull/410","head":{"ref":"feat/353"},"base":{"ref":"staging"},"created_at":"2026-12-07T12:00:00Z","updated_at":"2026-12-07T13:10:00Z","merged_at":"2026-12-07T13:10:00Z","closed_at":"2026-12-07T13:10:00Z"}}`)
@@ -1015,28 +1031,28 @@ func TestTrackerGitHubMoveAndWebhookOrderingE2E(t *testing.T) {
 			{
 				Number: 701, Title: "Move during in-order webhooks", State: "open",
 				User:   tracker.GitHubUser{Login: "petergene"},
-				Labels: []tracker.GitHubLabel{{Name: "status: ready"}, {Name: "platform"}},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready to build"}, {Name: "platform"}},
 				HTMLURL: "https://github.com/arelplane/harbormaster/issues/701",
 				CreatedAt: t0, UpdatedAt: t0,
 			},
 			{
 				Number: 702, Title: "Move during reverse webhooks", State: "open",
 				User:   tracker.GitHubUser{Login: "petergene"},
-				Labels: []tracker.GitHubLabel{{Name: "status: ready"}, {Name: "platform"}},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready to build"}, {Name: "platform"}},
 				HTMLURL: "https://github.com/arelplane/harbormaster/issues/702",
 				CreatedAt: t0, UpdatedAt: t0,
 			},
 			{
 				Number: 703, Title: "Move with post-commit in-order webhooks", State: "open",
 				User:   tracker.GitHubUser{Login: "petergene"},
-				Labels: []tracker.GitHubLabel{{Name: "status: ready"}, {Name: "platform"}},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready to build"}, {Name: "platform"}},
 				HTMLURL: "https://github.com/arelplane/harbormaster/issues/703",
 				CreatedAt: t0, UpdatedAt: t0,
 			},
 			{
 				Number: 704, Title: "Move with post-commit reverse webhooks", State: "open",
 				User:   tracker.GitHubUser{Login: "petergene"},
-				Labels: []tracker.GitHubLabel{{Name: "status: ready"}, {Name: "platform"}},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready to build"}, {Name: "platform"}},
 				HTMLURL: "https://github.com/arelplane/harbormaster/issues/704",
 				CreatedAt: t0, UpdatedAt: t0,
 			},

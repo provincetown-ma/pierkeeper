@@ -190,12 +190,13 @@ reviewable work, **not** evidence that the feature has been approved for product
 - **Every push moves the board** ("Issues and the project board" below). It is part of the
   push, not a follow-up:
   - After a push to `staging` deploys, move every issue the pushed commits work on to
-    **in review**, with a comment naming the commit. Say in the issue what production still
+    **staging review**, with a comment naming the commit. Say in the issue what production still
     needs, for example a missing variable.
-  - After a push to `master` deploys, move every issue in **in review** whose work is now in
-    `master` to **done** and close it, with a comment naming the commit. Check with
-    `git log origin/master..origin/staging`: an issue whose commits are not listed there is
-    on production.
+  - After verification on staging passes, move the issue to **ready to promote**.
+  - After a push to `master` deploys, move every issue in **staging review** or **ready to
+    promote** whose work is now in `master` to **done** and close it, with a comment naming the
+    commit. Check with `git log origin/master..origin/staging`: an issue whose commits are not
+    listed there is on production.
   - Move work by its column in the tracker, or by the `status: <column>` label on GitHub;
     both stay the same. Do not use "HMDB Kanban". Use `board_move` and `gh issue list` in
     `docs/process/lifecycle.md`, "The commands".

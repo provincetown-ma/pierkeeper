@@ -2304,12 +2304,13 @@ func (e TrackerAttachmentContentType) Valid() bool {
 
 // Defines values for TrackerBoardColumn.
 const (
-	TrackerBoardColumnBacklog    TrackerBoardColumn = "backlog"
-	TrackerBoardColumnDone       TrackerBoardColumn = "done"
-	TrackerBoardColumnInProgress TrackerBoardColumn = "in_progress"
-	TrackerBoardColumnInReview   TrackerBoardColumn = "in_review"
-	TrackerBoardColumnReady      TrackerBoardColumn = "ready"
-	TrackerBoardColumnRefinement TrackerBoardColumn = "refinement"
+	TrackerBoardColumnBacklog        TrackerBoardColumn = "backlog"
+	TrackerBoardColumnDone           TrackerBoardColumn = "done"
+	TrackerBoardColumnInProgress     TrackerBoardColumn = "in_progress"
+	TrackerBoardColumnReady          TrackerBoardColumn = "ready"
+	TrackerBoardColumnReadyToPromote TrackerBoardColumn = "ready_to_promote"
+	TrackerBoardColumnRefinement     TrackerBoardColumn = "refinement"
+	TrackerBoardColumnStagingReview  TrackerBoardColumn = "staging_review"
 )
 
 // Valid indicates whether the value is a known member of the TrackerBoardColumn enum.
@@ -2321,11 +2322,13 @@ func (e TrackerBoardColumn) Valid() bool {
 		return true
 	case TrackerBoardColumnInProgress:
 		return true
-	case TrackerBoardColumnInReview:
-		return true
 	case TrackerBoardColumnReady:
 		return true
+	case TrackerBoardColumnReadyToPromote:
+		return true
 	case TrackerBoardColumnRefinement:
+		return true
+	case TrackerBoardColumnStagingReview:
 		return true
 	default:
 		return false
@@ -2493,14 +2496,15 @@ func (e TrackerSourceFilter) Valid() bool {
 
 // Defines values for TrackerStatus.
 const (
-	TrackerStatusBacklog    TrackerStatus = "backlog"
-	TrackerStatusDone       TrackerStatus = "done"
-	TrackerStatusDuplicate  TrackerStatus = "duplicate"
-	TrackerStatusInProgress TrackerStatus = "in_progress"
-	TrackerStatusInReview   TrackerStatus = "in_review"
-	TrackerStatusReady      TrackerStatus = "ready"
-	TrackerStatusRefinement TrackerStatus = "refinement"
-	TrackerStatusWillNotDo  TrackerStatus = "will_not_do"
+	TrackerStatusBacklog        TrackerStatus = "backlog"
+	TrackerStatusDone           TrackerStatus = "done"
+	TrackerStatusDuplicate      TrackerStatus = "duplicate"
+	TrackerStatusInProgress     TrackerStatus = "in_progress"
+	TrackerStatusReady          TrackerStatus = "ready"
+	TrackerStatusReadyToPromote TrackerStatus = "ready_to_promote"
+	TrackerStatusRefinement     TrackerStatus = "refinement"
+	TrackerStatusStagingReview  TrackerStatus = "staging_review"
+	TrackerStatusWillNotDo      TrackerStatus = "will_not_do"
 )
 
 // Valid indicates whether the value is a known member of the TrackerStatus enum.
@@ -2514,11 +2518,13 @@ func (e TrackerStatus) Valid() bool {
 		return true
 	case TrackerStatusInProgress:
 		return true
-	case TrackerStatusInReview:
-		return true
 	case TrackerStatusReady:
 		return true
+	case TrackerStatusReadyToPromote:
+		return true
 	case TrackerStatusRefinement:
+		return true
+	case TrackerStatusStagingReview:
 		return true
 	case TrackerStatusWillNotDo:
 		return true
@@ -3063,16 +3069,17 @@ func (e SearchPlatformPeopleParamsFilter) Valid() bool {
 
 // Defines values for ExportTrackerItemsParamsStatus.
 const (
-	ExportTrackerItemsParamsStatusBacklog    ExportTrackerItemsParamsStatus = "backlog"
-	ExportTrackerItemsParamsStatusClosed     ExportTrackerItemsParamsStatus = "closed"
-	ExportTrackerItemsParamsStatusDone       ExportTrackerItemsParamsStatus = "done"
-	ExportTrackerItemsParamsStatusDuplicate  ExportTrackerItemsParamsStatus = "duplicate"
-	ExportTrackerItemsParamsStatusInProgress ExportTrackerItemsParamsStatus = "in_progress"
-	ExportTrackerItemsParamsStatusInReview   ExportTrackerItemsParamsStatus = "in_review"
-	ExportTrackerItemsParamsStatusOpen       ExportTrackerItemsParamsStatus = "open"
-	ExportTrackerItemsParamsStatusReady      ExportTrackerItemsParamsStatus = "ready"
-	ExportTrackerItemsParamsStatusRefinement ExportTrackerItemsParamsStatus = "refinement"
-	ExportTrackerItemsParamsStatusWillNotDo  ExportTrackerItemsParamsStatus = "will_not_do"
+	ExportTrackerItemsParamsStatusBacklog        ExportTrackerItemsParamsStatus = "backlog"
+	ExportTrackerItemsParamsStatusClosed         ExportTrackerItemsParamsStatus = "closed"
+	ExportTrackerItemsParamsStatusDone           ExportTrackerItemsParamsStatus = "done"
+	ExportTrackerItemsParamsStatusDuplicate      ExportTrackerItemsParamsStatus = "duplicate"
+	ExportTrackerItemsParamsStatusInProgress     ExportTrackerItemsParamsStatus = "in_progress"
+	ExportTrackerItemsParamsStatusOpen           ExportTrackerItemsParamsStatus = "open"
+	ExportTrackerItemsParamsStatusReady          ExportTrackerItemsParamsStatus = "ready"
+	ExportTrackerItemsParamsStatusReadyToPromote ExportTrackerItemsParamsStatus = "ready_to_promote"
+	ExportTrackerItemsParamsStatusRefinement     ExportTrackerItemsParamsStatus = "refinement"
+	ExportTrackerItemsParamsStatusStagingReview  ExportTrackerItemsParamsStatus = "staging_review"
+	ExportTrackerItemsParamsStatusWillNotDo      ExportTrackerItemsParamsStatus = "will_not_do"
 )
 
 // Valid indicates whether the value is a known member of the ExportTrackerItemsParamsStatus enum.
@@ -3088,13 +3095,15 @@ func (e ExportTrackerItemsParamsStatus) Valid() bool {
 		return true
 	case ExportTrackerItemsParamsStatusInProgress:
 		return true
-	case ExportTrackerItemsParamsStatusInReview:
-		return true
 	case ExportTrackerItemsParamsStatusOpen:
 		return true
 	case ExportTrackerItemsParamsStatusReady:
 		return true
+	case ExportTrackerItemsParamsStatusReadyToPromote:
+		return true
 	case ExportTrackerItemsParamsStatusRefinement:
+		return true
+	case ExportTrackerItemsParamsStatusStagingReview:
 		return true
 	case ExportTrackerItemsParamsStatusWillNotDo:
 		return true
@@ -3129,16 +3138,17 @@ func (e ListTrackerGithubPullRequestsParamsState) Valid() bool {
 
 // Defines values for ListTrackerItemsParamsStatus.
 const (
-	ListTrackerItemsParamsStatusBacklog    ListTrackerItemsParamsStatus = "backlog"
-	ListTrackerItemsParamsStatusClosed     ListTrackerItemsParamsStatus = "closed"
-	ListTrackerItemsParamsStatusDone       ListTrackerItemsParamsStatus = "done"
-	ListTrackerItemsParamsStatusDuplicate  ListTrackerItemsParamsStatus = "duplicate"
-	ListTrackerItemsParamsStatusInProgress ListTrackerItemsParamsStatus = "in_progress"
-	ListTrackerItemsParamsStatusInReview   ListTrackerItemsParamsStatus = "in_review"
-	ListTrackerItemsParamsStatusOpen       ListTrackerItemsParamsStatus = "open"
-	ListTrackerItemsParamsStatusReady      ListTrackerItemsParamsStatus = "ready"
-	ListTrackerItemsParamsStatusRefinement ListTrackerItemsParamsStatus = "refinement"
-	ListTrackerItemsParamsStatusWillNotDo  ListTrackerItemsParamsStatus = "will_not_do"
+	ListTrackerItemsParamsStatusBacklog        ListTrackerItemsParamsStatus = "backlog"
+	ListTrackerItemsParamsStatusClosed         ListTrackerItemsParamsStatus = "closed"
+	ListTrackerItemsParamsStatusDone           ListTrackerItemsParamsStatus = "done"
+	ListTrackerItemsParamsStatusDuplicate      ListTrackerItemsParamsStatus = "duplicate"
+	ListTrackerItemsParamsStatusInProgress     ListTrackerItemsParamsStatus = "in_progress"
+	ListTrackerItemsParamsStatusOpen           ListTrackerItemsParamsStatus = "open"
+	ListTrackerItemsParamsStatusReady          ListTrackerItemsParamsStatus = "ready"
+	ListTrackerItemsParamsStatusReadyToPromote ListTrackerItemsParamsStatus = "ready_to_promote"
+	ListTrackerItemsParamsStatusRefinement     ListTrackerItemsParamsStatus = "refinement"
+	ListTrackerItemsParamsStatusStagingReview  ListTrackerItemsParamsStatus = "staging_review"
+	ListTrackerItemsParamsStatusWillNotDo      ListTrackerItemsParamsStatus = "will_not_do"
 )
 
 // Valid indicates whether the value is a known member of the ListTrackerItemsParamsStatus enum.
@@ -3154,13 +3164,15 @@ func (e ListTrackerItemsParamsStatus) Valid() bool {
 		return true
 	case ListTrackerItemsParamsStatusInProgress:
 		return true
-	case ListTrackerItemsParamsStatusInReview:
-		return true
 	case ListTrackerItemsParamsStatusOpen:
 		return true
 	case ListTrackerItemsParamsStatusReady:
 		return true
+	case ListTrackerItemsParamsStatusReadyToPromote:
+		return true
 	case ListTrackerItemsParamsStatusRefinement:
+		return true
+	case ListTrackerItemsParamsStatusStagingReview:
 		return true
 	case ListTrackerItemsParamsStatusWillNotDo:
 		return true
@@ -3231,16 +3243,17 @@ func (e ListMyInboxParamsKind) Valid() bool {
 
 // Defines values for AgentExportTrackerItemsParamsStatus.
 const (
-	AgentExportTrackerItemsParamsStatusBacklog    AgentExportTrackerItemsParamsStatus = "backlog"
-	AgentExportTrackerItemsParamsStatusClosed     AgentExportTrackerItemsParamsStatus = "closed"
-	AgentExportTrackerItemsParamsStatusDone       AgentExportTrackerItemsParamsStatus = "done"
-	AgentExportTrackerItemsParamsStatusDuplicate  AgentExportTrackerItemsParamsStatus = "duplicate"
-	AgentExportTrackerItemsParamsStatusInProgress AgentExportTrackerItemsParamsStatus = "in_progress"
-	AgentExportTrackerItemsParamsStatusInReview   AgentExportTrackerItemsParamsStatus = "in_review"
-	AgentExportTrackerItemsParamsStatusOpen       AgentExportTrackerItemsParamsStatus = "open"
-	AgentExportTrackerItemsParamsStatusReady      AgentExportTrackerItemsParamsStatus = "ready"
-	AgentExportTrackerItemsParamsStatusRefinement AgentExportTrackerItemsParamsStatus = "refinement"
-	AgentExportTrackerItemsParamsStatusWillNotDo  AgentExportTrackerItemsParamsStatus = "will_not_do"
+	AgentExportTrackerItemsParamsStatusBacklog        AgentExportTrackerItemsParamsStatus = "backlog"
+	AgentExportTrackerItemsParamsStatusClosed         AgentExportTrackerItemsParamsStatus = "closed"
+	AgentExportTrackerItemsParamsStatusDone           AgentExportTrackerItemsParamsStatus = "done"
+	AgentExportTrackerItemsParamsStatusDuplicate      AgentExportTrackerItemsParamsStatus = "duplicate"
+	AgentExportTrackerItemsParamsStatusInProgress     AgentExportTrackerItemsParamsStatus = "in_progress"
+	AgentExportTrackerItemsParamsStatusOpen           AgentExportTrackerItemsParamsStatus = "open"
+	AgentExportTrackerItemsParamsStatusReady          AgentExportTrackerItemsParamsStatus = "ready"
+	AgentExportTrackerItemsParamsStatusReadyToPromote AgentExportTrackerItemsParamsStatus = "ready_to_promote"
+	AgentExportTrackerItemsParamsStatusRefinement     AgentExportTrackerItemsParamsStatus = "refinement"
+	AgentExportTrackerItemsParamsStatusStagingReview  AgentExportTrackerItemsParamsStatus = "staging_review"
+	AgentExportTrackerItemsParamsStatusWillNotDo      AgentExportTrackerItemsParamsStatus = "will_not_do"
 )
 
 // Valid indicates whether the value is a known member of the AgentExportTrackerItemsParamsStatus enum.
@@ -3256,13 +3269,15 @@ func (e AgentExportTrackerItemsParamsStatus) Valid() bool {
 		return true
 	case AgentExportTrackerItemsParamsStatusInProgress:
 		return true
-	case AgentExportTrackerItemsParamsStatusInReview:
-		return true
 	case AgentExportTrackerItemsParamsStatusOpen:
 		return true
 	case AgentExportTrackerItemsParamsStatusReady:
 		return true
+	case AgentExportTrackerItemsParamsStatusReadyToPromote:
+		return true
 	case AgentExportTrackerItemsParamsStatusRefinement:
+		return true
+	case AgentExportTrackerItemsParamsStatusStagingReview:
 		return true
 	case AgentExportTrackerItemsParamsStatusWillNotDo:
 		return true
@@ -3273,17 +3288,18 @@ func (e AgentExportTrackerItemsParamsStatus) Valid() bool {
 
 // Defines values for AgentListTrackerItemsParamsStatus.
 const (
-	AgentListTrackerItemsParamsStatusAll        AgentListTrackerItemsParamsStatus = "all"
-	AgentListTrackerItemsParamsStatusBacklog    AgentListTrackerItemsParamsStatus = "backlog"
-	AgentListTrackerItemsParamsStatusClosed     AgentListTrackerItemsParamsStatus = "closed"
-	AgentListTrackerItemsParamsStatusDone       AgentListTrackerItemsParamsStatus = "done"
-	AgentListTrackerItemsParamsStatusDuplicate  AgentListTrackerItemsParamsStatus = "duplicate"
-	AgentListTrackerItemsParamsStatusInProgress AgentListTrackerItemsParamsStatus = "in_progress"
-	AgentListTrackerItemsParamsStatusInReview   AgentListTrackerItemsParamsStatus = "in_review"
-	AgentListTrackerItemsParamsStatusOpen       AgentListTrackerItemsParamsStatus = "open"
-	AgentListTrackerItemsParamsStatusReady      AgentListTrackerItemsParamsStatus = "ready"
-	AgentListTrackerItemsParamsStatusRefinement AgentListTrackerItemsParamsStatus = "refinement"
-	AgentListTrackerItemsParamsStatusWillNotDo  AgentListTrackerItemsParamsStatus = "will_not_do"
+	AgentListTrackerItemsParamsStatusAll            AgentListTrackerItemsParamsStatus = "all"
+	AgentListTrackerItemsParamsStatusBacklog        AgentListTrackerItemsParamsStatus = "backlog"
+	AgentListTrackerItemsParamsStatusClosed         AgentListTrackerItemsParamsStatus = "closed"
+	AgentListTrackerItemsParamsStatusDone           AgentListTrackerItemsParamsStatus = "done"
+	AgentListTrackerItemsParamsStatusDuplicate      AgentListTrackerItemsParamsStatus = "duplicate"
+	AgentListTrackerItemsParamsStatusInProgress     AgentListTrackerItemsParamsStatus = "in_progress"
+	AgentListTrackerItemsParamsStatusOpen           AgentListTrackerItemsParamsStatus = "open"
+	AgentListTrackerItemsParamsStatusReady          AgentListTrackerItemsParamsStatus = "ready"
+	AgentListTrackerItemsParamsStatusReadyToPromote AgentListTrackerItemsParamsStatus = "ready_to_promote"
+	AgentListTrackerItemsParamsStatusRefinement     AgentListTrackerItemsParamsStatus = "refinement"
+	AgentListTrackerItemsParamsStatusStagingReview  AgentListTrackerItemsParamsStatus = "staging_review"
+	AgentListTrackerItemsParamsStatusWillNotDo      AgentListTrackerItemsParamsStatus = "will_not_do"
 )
 
 // Valid indicates whether the value is a known member of the AgentListTrackerItemsParamsStatus enum.
@@ -3301,13 +3317,15 @@ func (e AgentListTrackerItemsParamsStatus) Valid() bool {
 		return true
 	case AgentListTrackerItemsParamsStatusInProgress:
 		return true
-	case AgentListTrackerItemsParamsStatusInReview:
-		return true
 	case AgentListTrackerItemsParamsStatusOpen:
 		return true
 	case AgentListTrackerItemsParamsStatusReady:
 		return true
+	case AgentListTrackerItemsParamsStatusReadyToPromote:
+		return true
 	case AgentListTrackerItemsParamsStatusRefinement:
+		return true
+	case AgentListTrackerItemsParamsStatusStagingReview:
 		return true
 	case AgentListTrackerItemsParamsStatusWillNotDo:
 		return true
@@ -7013,7 +7031,7 @@ type TrackerAttachment struct {
 // TrackerAttachmentContentType The type that the server found in the file.
 type TrackerAttachmentContentType string
 
-// TrackerBoardColumn One of the six columns of the board.
+// TrackerBoardColumn One of the seven columns of the board.
 type TrackerBoardColumn string
 
 // TrackerChange defines model for TrackerChange.
@@ -7373,7 +7391,7 @@ type TrackerLinkedGitHubIssue struct {
 
 // TrackerMoveColumnInput defines model for TrackerMoveColumnInput.
 type TrackerMoveColumnInput struct {
-	// Status One of the six columns of the board.
+	// Status One of the seven columns of the board.
 	Status TrackerBoardColumn `json:"status"`
 }
 

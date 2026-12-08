@@ -15,31 +15,31 @@ A person can do any step when an agent is not available.
 |---|---|---|---|
 | 1. Idea | Anyone, usually Pete | Files an idea or feedback in the tracker (or with the Feedback button), or files a GitHub issue in the short form ([issues.md](issues.md)). | **backlog** |
 | 2. Context | A person, or an agent for a design | Adds what is missing, so that the issue is clear. For a page, makes the design in Claude Design and copies it to `docs/designs/<feature>/`, with a picture of each screen ([design-handoff.md](design-handoff.md)). | **refinement** |
-| 3. Refine | An agent | Checks the issue against the code on `staging`. Writes the body in the short form. Breaks a large issue into smaller issues ([issues.md](issues.md)). | **ready** |
-| 4. Build | An agent | Takes the top issue in **ready**. Makes its plan in its own session, not in the issue. Writes tests for what the issue describes. Pushes to `staging`. | **in progress**, then **in review** when it deploys to staging |
-| 5. Verify | An agent that did not build it | Checks on staging that the build does what the issue says. Posts one comment with the result ([verifying.md](verifying.md)). | **in review** with the `verified` label, or back to **in progress** |
+| 3. Refine | An agent | Checks the issue against the code on `staging`. Writes the body in the short form. Breaks a large issue into smaller issues ([issues.md](issues.md)). | **ready to build** |
+| 4. Build | An agent | Takes the top issue in **ready to build**. Makes its plan in its own session, not in the issue. Writes tests for what the issue describes. Pushes to `staging`. | **in progress**, then **staging review** when it deploys to staging |
+| 5. Verify | An agent that did not build it | Checks on staging that the build does what the issue says. Posts one comment with the result ([verifying.md](verifying.md)). | **ready to promote**, or back to **in progress** |
 | 6. Release | Arel approves and promotes | The promotion pull request and the fast-forward ([git-and-release.md](git-and-release.md)). | **done** |
 
 ## Rules
 
-- Build only from **ready**. An issue moves to **ready** only when it is clear, has the
-  short form and is small enough for one block of work.
+- Build only from **ready to build**. An issue moves to **ready to build** only when it is
+  clear, has the short form and is small enough for one block of work.
 - Keep at most 3 issues in **in progress**. The board shows this limit.
 - An issue holds only what [issues.md](issues.md) allows. A plan stays in the session that
   builds. It does not go in the issue.
 - Until the issue is in **done**, the issue is the specification. After that, the code is
   the source of truth for that page.
 - A small change has no design, for example a bug fix or a change to words. The person or
-  agent that files it in the short form can move it to **ready**. Its verification is the
-  tests, plus a check on staging when a page changes.
-- A promotion lists each issue that it moves to **done**. Each issue has the `verified`
-  label, or the promotion says why not.
+  agent that files it in the short form can move it to **ready to build**. Its verification is
+  the tests, plus a check on staging when a page changes.
+- A promotion lists each issue that it moves to **done**. Each issue is in **ready to
+  promote**, or the promotion says why not.
 
 ## Work a column
 
 A prompt can name a column of the board instead of one issue. For example: "Refine the
-issues in refinement", or "Verify the issues in in review". Then the agent works through the
-issues in that column, one at a time.
+issues in refinement", or "Verify the issues in staging review". Then the agent works through
+the issues in that column, one at a time.
 
 1. List the issues in the column with the command in "The commands" below.
 2. Take the issues in priority order: `P1`, then `P2`, then `P3`, then no priority label.
@@ -61,12 +61,12 @@ build that it made.
 
 | Column | Who works it | What to do with each issue | The next column |
 |---|---|---|---|
-| **backlog** | A person | The person adds what is missing, so that the issue is clear. For a page, the person asks an agent for a design (step 2). Then the person moves the issue to **refinement**. An agent takes no issue from **backlog** by itself. When a person asks an agent to triage **backlog**, the agent checks each issue against the code on `staging` ("Triage as you go" in [issues.md](issues.md)). It sets the labels and says in a comment what is missing. | **refinement**, when a person moves it. An issue that is already built goes to **in review** or **done** ([issues.md](issues.md)). |
-| **refinement** | An agent | Step 3. When the issue names a design, open every picture in its `screens/` folder. Check the issue against the code on `staging`. Write the body in the short form. Break a large issue into smaller issues, and put each new issue on the board. | **ready**. It goes back to **backlog**, with one comment, when the issue does not say clearly what to build. |
-| **ready** | An agent | Step 4. First, fix each issue that a verification sent back to **in progress**. Then take the top issue in **ready**, but only when **in progress** has fewer than 3 issues. Do one issue at a time. Move it to **in progress** before you start. Write tests for what the issue describes. Push to `staging`. | **in progress**. It goes back to **refinement** when it is not clear or is larger than one block of work. |
-| **in progress** | The session that started the issue | Finish the work. Do not take an issue that a different session works on. You can take an issue when its last comment is a verification that sent it back. Then fix the failed checks. When the push deploys to staging, move the issue with a comment that names the commit. Remove its priority label. | **in review** |
-| **in review**, without `verified` | An agent that did not build it | Step 5. Verify on staging that the build does what the issue says ([verifying.md](verifying.md)). | It stays in **in review** with the label `verified`. It goes back to **in progress** when a check fails. |
-| **in review**, with `verified` | Arel approves and promotes | Step 6 ([git-and-release.md](git-and-release.md)). An agent does not promote without Arel's approval. Pete's work needs Arel's approval; Arel's own work needs no other approval. After the push to `master` deploys, move each issue whose commits are on `master`. | **done** |
+| **backlog** | A person | The person adds what is missing, so that the issue is clear. For a page, the person asks an agent for a design (step 2). Then the person moves the issue to **refinement**. An agent takes no issue from **backlog** by itself. When a person asks an agent to triage **backlog**, the agent checks each issue against the code on `staging` ("Triage as you go" in [issues.md](issues.md)). It sets the labels and says in a comment what is missing. | **refinement**, when a person moves it. An issue that is already built goes to **staging review** or **done** ([issues.md](issues.md)). |
+| **refinement** | An agent | Step 3. When the issue names a design, open every picture in its `screens/` folder. Check the issue against the code on `staging`. Write the body in the short form. Break a large issue into smaller issues, and put each new issue on the board. | **ready to build**. It goes back to **backlog**, with one comment, when the issue does not say clearly what to build. |
+| **ready to build** | An agent | Step 4. First, fix each issue that a verification sent back to **in progress**. Then take the top issue in **ready to build**, but only when **in progress** has fewer than 3 issues. Do one issue at a time. Move it to **in progress** before you start. Write tests for what the issue describes. Push to `staging`. | **in progress**. It goes back to **refinement** when it is not clear or is larger than one block of work. |
+| **in progress** | The session that started the issue | Finish the work. Do not take an issue that a different session works on. You can take an issue when its last comment is a verification that sent it back. Then fix the failed checks. When the push deploys to staging, move the issue with a comment that names the commit. Remove its priority label. | **staging review** |
+| **staging review** | An agent that did not build it | Step 5. Verify on staging that the build does what the issue says ([verifying.md](verifying.md)). | **ready to promote**, or back to **in progress** when a check fails. |
+| **ready to promote** | Arel approves and promotes | Step 6 ([git-and-release.md](git-and-release.md)). An agent does not promote without Arel's approval. Pete's work needs Arel's approval; Arel's own work needs no other approval. After the push to `master` deploys, move each issue whose commits are on `master`. | **done** |
 | **done** | Nobody | Close the issue on GitHub (or let `Fixes #N` close it on `master`). Work that you find later is a new item in **backlog**. | None |
 
 ### The commands
@@ -167,11 +167,11 @@ above).
   `docs/process/lifecycle.md`, "Work a column"."
 - **refinement:** "Refine the issues in refinement. Follow `docs/process/lifecycle.md`,
   "Work a column"."
-- **ready:** "Build the top issue in ready. Follow `docs/process/lifecycle.md`,
+- **ready to build:** "Build the top issue in ready to build. Follow `docs/process/lifecycle.md`,
   "Work a column"."
-- **in review, in a session that built none of them:** "Verify the issues in in review.
+- **staging review, in a session that built none of them:** "Verify the issues in staging review.
   Follow `docs/process/lifecycle.md`, "Work a column"."
-- **done, after a promotion:** "Move the promoted issues from in review to done.
+- **done, after a promotion:** "Move the promoted issues from ready to promote to done.
   Follow `docs/process/lifecycle.md`, "Work a column"."
 
 The short prompt "Work refinement" (or the name of a different column) also works. The agent

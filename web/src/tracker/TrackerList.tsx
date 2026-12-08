@@ -227,7 +227,7 @@ export default function TrackerList() {
           {rows?.length === 0 && pulls.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">No items match.</li>}
         </ul>
       ) : (
-        <div aria-label="Tracker board" className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+        <div aria-label="Tracker board" className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
           {BOARD_COLUMNS.map((col) => {
             const colItems = rows?.filter((r) => r.status === col.value) ?? [];
             const colPulls = col.value === "in_progress" && rows !== null ? pulls : [];

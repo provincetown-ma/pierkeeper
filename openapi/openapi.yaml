@@ -1025,7 +1025,7 @@ paths:
           name: status
           required: false
           description: "A status, or open (not done and not closed) or closed."
-          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
+          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, staging_review, ready_to_promote, done, will_not_do, duplicate] }
         - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
         - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
         - { in: query, name: source, required: false, schema: { $ref: "#/components/schemas/TrackerSourceFilter" } }
@@ -1282,7 +1282,7 @@ paths:
           name: status
           required: false
           description: "A status, or open (not done and not closed) or closed. No status exports every item."
-          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
+          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, staging_review, ready_to_promote, done, will_not_do, duplicate] }
         - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
         - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
         - { in: query, name: q, required: false, schema: { type: string, maxLength: 200 } }
@@ -1385,7 +1385,7 @@ paths:
           name: status
           required: false
           description: "A status, or open (not done and not closed) or closed. The default is open."
-          schema: { type: string, enum: [open, closed, all, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
+          schema: { type: string, enum: [open, closed, all, backlog, refinement, ready, in_progress, staging_review, ready_to_promote, done, will_not_do, duplicate] }
         - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
         - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
         - { in: query, name: source, required: false, schema: { $ref: "#/components/schemas/TrackerSourceFilter" } }
@@ -1460,7 +1460,7 @@ paths:
           name: status
           required: false
           description: "A status, or open (not done and not closed) or closed. No status exports every item."
-          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate] }
+          schema: { type: string, enum: [open, closed, backlog, refinement, ready, in_progress, staging_review, ready_to_promote, done, will_not_do, duplicate] }
         - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
         - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
         - { in: query, name: q, required: false, schema: { type: string, maxLength: 200 } }
@@ -5230,7 +5230,7 @@ components:
     TrackerStatus:
       type: string
       description: "The columns of the board, then the two ways to close an item without the work."
-      enum: [backlog, refinement, ready, in_progress, in_review, done, will_not_do, duplicate]
+      enum: [backlog, refinement, ready, in_progress, staging_review, ready_to_promote, done, will_not_do, duplicate]
     TrackerPriority:
       type: string
       description: "P1 needed to launch, P2 soon after launch, P3 nice to have."
@@ -5242,8 +5242,8 @@ components:
       enum: [console, feedback, import, github]
     TrackerBoardColumn:
       type: string
-      description: "One of the six columns of the board."
-      enum: [backlog, refinement, ready, in_progress, in_review, done]
+      description: "One of the seven columns of the board."
+      enum: [backlog, refinement, ready, in_progress, staging_review, ready_to_promote, done]
     TrackerSourceFilter:
       type: string
       description: "all: every item. github: only GitHub issues. other: ideas and feedback."

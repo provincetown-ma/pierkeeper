@@ -6,19 +6,18 @@ not replace the tests in CI. It does not replace Arel's approval before a releas
 
 ## When
 
-Verify after the build deploys to staging and the issue is in **in review**. When the build
-has a pull request with a review environment, you can verify there before the merge.
+Verify after the build deploys to staging and the issue is in **staging review**. When the
+build has a pull request with a review environment, you can verify there before the merge.
 
-The prompt can name the column: "Verify the issues in in review". Then verify each issue in
-**in review** that does not have the label `verified`, top first
-([lifecycle.md](lifecycle.md), "Work a column").
+The prompt can name the column: "Verify the issues in staging review". Then verify each issue
+in **staging review**, top first ([lifecycle.md](lifecycle.md), "Work a column").
 
 ## What you need
 
 - The issue. A feature says what it does and how it does it. A bug report says what
   happened, what should have happened and the steps to recreate it.
 - The design folder, when the issue names one: the README and the pictures in `screens/`.
-- The commit that staging runs. The comment that moved the issue to **in review** names it.
+- The commit that staging runs. The comment that moved the issue to **staging review** names it.
 - A staging-only test account. Never sign in to production for a verification.
 
 ## Steps
@@ -34,8 +33,8 @@ The prompt can name the column: "Verify the issues in in review". Then verify ea
 6. Read the browser console. Record each error.
 7. Write the result for each check: **Pass** or **Fail**, and what you saw.
 8. Post one comment on the issue, in the form below.
-9. When all checks pass, add the label `verified`. When one or more fail, move the issue
-   back to **in progress**.
+9. When all checks pass, move the issue to **ready to promote**. When one or more fail,
+   move the issue back to **in progress**.
 
 ## Rules
 
@@ -68,7 +67,7 @@ Console errors: none.
 Test records: none.
 Screenshots: <the folder, or "not saved">
 
-Result: verified
+Result: ready to promote
 ```
 
-The last line is "verified" or "back to in progress".
+The last line is "ready to promote" or "back to in progress".
