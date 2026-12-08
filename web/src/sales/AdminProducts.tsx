@@ -236,8 +236,8 @@ function ProductForm({
     if (JSON.stringify(draftRef.current) === JSON.stringify(cur)) {
       draftRef.current = next;
       setD(next);
+      setErr(null);
     }
-    setErr(null);
     onSaved(res.data);
     return { ok: true };
   }, [onSaved, product]);

@@ -165,13 +165,13 @@
 18. **A saved form must show it, not only flash it.** A flash disappears, and it leaves
     the form looking exactly as it did before, so the person cannot tell later whether the
     change was kept. Every form therefore changes state on success, by kind:
-    - **Autosave panels** (`AdminHarbor`, `InventoryShapeEditor`): use `useAutosave` (`web/src/lib/useAutosave.ts`)
-      and `SaveStatus` (`web/src/ui/SaveStatus.tsx`). Text and number fields save after 800 ms or on blur.
+    - **Autosave panels** (`AdminHarbor`, `InventoryShapeEditor`, `InventoryNodePanel`, `InventoryTraitsEditor`,
+      `AdminFinances`, `AdminProducts` edit mode, `CustomerAccountSection`, `AdminMenu`): use `useAutosave`
+      (`web/src/lib/useAutosave.ts`) and `SaveStatus` (`web/src/ui/SaveStatus.tsx`). Text and number fields save after 800 ms or on blur.
       Dropdowns and dragged map shapes save at once. `SaveStatus` shows `Changes waiting to be saved`,
       `Saving…`, `Saved ✓`, or an inline error with `Retry`. Clicking `Done` flushes pending edits before
       closing the panel. If validation or the save fails, the panel stays open and shows the error.
-    - **Edit in place** (settings panels such as the convenience fee): the Save control is
-      **`web/src/ui/SaveButton.tsx`**. It is disabled while the form matches what was last
+    - **Edit in place**: the Save control is **`web/src/ui/SaveButton.tsx`**. It is disabled while the form matches what was last
       saved, reads "Saving…" in flight, and "Saved ✓" briefly afterwards. The page keeps a
       snapshot of the last accepted values and passes `dirty`. The disabled state is the
       lasting answer; the label is only the moment of confirmation.

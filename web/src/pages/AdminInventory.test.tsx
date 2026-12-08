@@ -582,6 +582,15 @@ describe("AdminInventoryTree (the builder)", () => {
     failMode = "none";
     await user.click(within(form).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(within(form).getByRole("status")).toHaveTextContent("Saved ✓"));
+
+    // A failed save of an unsaved row clears SaveStatus if that row is removed.
+    failMode = "500";
+    await user.click(within(form).getByRole("button", { name: "+ Add trait" }));
+    await user.type(within(form).getAllByLabelText("Trait name")[1], "Color");
+    await user.tab();
+    expect(await within(form).findByText("Trait storage offline.")).toBeInTheDocument();
+    await user.click(within(form).getAllByRole("button", { name: "remove" })[1]);
+    expect(within(form).getByRole("status")).toBeEmptyDOMElement();
   });
 });
 

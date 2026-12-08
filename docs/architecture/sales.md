@@ -143,8 +143,8 @@ reader, no stock count and no sales tax.
 - **Web (`web/src/sales/`).**
   - **Setup → Products** (`/admin/products`, "Products", `AdminProducts.tsx`): the list
     (price per unit, GL code, "sold N times", Inactive / "Needs a GL code" badges) and one
-    `ProductForm` for create and edit. Create collapses into the list; edit stays open with
-    `SaveButton` (convention #18). **Active** is disabled with "Choose a GL code first."
+    `ProductForm` for create and edit. Create collapses into the list; edit autosaves with `useAutosave`
+    and `SaveStatus`, and closes on `Done` (convention #18). **Active** is disabled with "Choose a GL code first."
     until a usable code is chosen (`glCodeUsable`); a new product turns Active on by itself
     when one is chosen. A field error shows under its input; a 409 with no field is a flash
     and an inline alert. Delete shows only on an unsold product.
@@ -166,7 +166,7 @@ reader, no stock count and no sales tax.
     shared **`invoice/InvoiceWatch.tsx`** (moved out of Issue a permit), and offers "Another
     sale for Jane" / "New customer" / the customer / the invoice.
   - **Admin person page:** `CustomerAccountSection` (`AccountSections.tsx`): "May buy on
-    account", the limit in dollars (empty = no limit), `SaveButton`, the unpaid and the
+    account", the limit in dollars (empty = no limit), `SaveStatus`, the unpaid and the
     unbilled totals, and the unbilled lines each with **Void** (`POST
     /admin/charges/{id}/void`). A **Sell** button (`/admin/sell?customer=`) shows with the
     permission.

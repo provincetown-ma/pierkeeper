@@ -228,6 +228,8 @@ export function InventoryTraitsEditor({ tree, brand, onSaved }: { tree: Inventor
                   setRows(next);
                   if (JSON.stringify(toInput(next)) !== savedRef.current) {
                     void autosave.saveNow();
+                  } else if (autosave.status === "pending" || autosave.status === "error") {
+                    autosave.reset();
                   }
                 }}
                 className="text-xs text-red-600 hover:underline"

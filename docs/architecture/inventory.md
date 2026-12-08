@@ -50,7 +50,7 @@ inventory; they keep their own model (see "Geospatial / maps").
     *It is one shared place* (a unit straight under the root with its quantity, "No limit" first;
     it is open for permits at once). **Add places** has "Each place holds" for all its rows (it
     sends a quantity only when it is not 1). The place panel has "Permits this place holds",
-    saved with the same `SaveButton`; its chip says Place, Shared place or Group. `roomText`
+    saved with the same autosave form (`SaveStatus`); its chip says Place, Shared place or Group. `roomText`
     (`inventory/tree.ts`) is the one wording of what a node still sells: "Open"/"Taken", "6 of
     10 open", "No limit · 7 permits", "1 of 2 open, and a place with no limit". The map marker
     of a group with a no-limit place reads "West beach · open" and stays green. The permit-type
@@ -262,7 +262,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   kept). A reload of the same tree reads by id, so a slug change keeps working and moves the
   page to the new URL. Every in-app link to a tree uses the slug (list rows, New inventory, the
   import result, which reads the list back because the server may add `-2`). The root's panel
-  (`InventoryNodePanel`) has a **Link** field saved with the same `SaveButton` (400/409
+  (`InventoryNodePanel`) has a **Link** field that autosaves in place (`SaveStatus`; 400/409
   inline) and "Public page: /inventory/{slug}" with a **Copy** button. New inventory and the
   import wizard's new root fill the slug from the name (`lib/slugify`) until the admin edits
   it (`slug` / `rootSlug`). The public page **`/inventory/:slug`** (`pages/InventoryPage.tsx`,
@@ -339,7 +339,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   row whose range holds the named code (`rowForCode`). **Codes in the builder:** the tree
   list, `BrowserList` (so `/available` and Apply), the panel heading and breadcrumb, and
   `pathLabel` (so Apply's "Chosen" line) name a unit by `unitTitle` (the code, else the name).
-  The node panel has a **Code** input for units, saved with the same `SaveButton` (`""` removes
+  The node panel has a **Code** input for units, which autosaves in place (`SaveStatus`; `""` removes
   it); a 409 shows under the field.
 - **Web.** `inventory/tree.ts` (pure: build tree, counts under a trait filter, path) +
   **`InventoryBrowser`** (`BrowserList` drill-down with breadcrumb + per-level open counts, a
@@ -393,7 +393,7 @@ inventory; they keep their own model (see "Geospatial / maps").
   `/admin/inventory/:slug` (`AdminInventoryTree.tsx`, tabs **Places · Traits**, `?node=` opens
   a node) has the tree (`InventoryTreeList`, `InventoryNodeActions`: Add group, Add units,
   Duplicate, Move to…, Retire/Restore, Delete), the detail panel (`InventoryNodePanel`: name,
-  traits via `DynamicField`, `InventoryShapeEditor` via `useMapEditor`, `SaveButton`, a holder
+  traits via `DynamicField`, `InventoryShapeEditor` via `useMapEditor`, `SaveStatus`, a holder
   link for a taken unit; retiring a held unit warns first) and `InventoryTraitsEditor`; API
   helpers in `inventory/admin.ts`. The permit-type builder's **Sells from** tree is
   `InventoryTreePicker` (see "Permit types").
