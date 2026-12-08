@@ -475,3 +475,215 @@ func putJSON(c *client, path string, body any) *http.Response {
 	}
 	return resp
 }
+
+func TestWaterfrontStructuresE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+
+	deckPoly := map[string]any{
+		"type":        "Polygon",
+		"coordinates": [][][]float64{{{-70.184, 42.049}, {-70.183, 42.049}, {-70.183, 42.050}, {-70.184, 42.050}, {-70.184, 42.049}}},
+	}
+	buildingPoly := map[string]any{
+		"type":        "MultiPolygon",
+		"coordinates": [][][][]float64{{{{-70.1838, 42.0492}, {-70.1834, 42.0492}, {-70.1834, 42.0496}, {-70.1838, 42.0496}, {-70.1838, 42.0492}}}},
+	}
+
+	// Unauthenticated and non-admin callers are rejected on /admin/structures.
+	anon := e.anon(t, ptown)
+	if r := anon.get("/api/v1/admin/structures"); r.StatusCode != 401 {
+		t.Fatalf("anon GET /admin/structures = %d, want 401", r.StatusCode)
+	}
+	if r := anon.post("/api/v1/admin/structures", obj("name", "Deck", "kind", "pier_deck", "geom", deckPoly, "topElevationM", 2.0)); r.StatusCode != 401 {
+		t.Fatalf("anon POST /admin/structures = %d, want 401", r.StatusCode)
+	}
+
+	member := e.client(t, ptown)
+	member.ensureCSRF()
+	if r := member.post("/api/v1/auth/register", obj("email", "boater@ptown.test", "password", "supersecret12")); r.StatusCode != 200 {
+		t.Fatalf("register member: %d", r.StatusCode)
+	}
+	if r := member.get("/api/v1/admin/structures"); r.StatusCode != 403 {
+		t.Fatalf("member GET /admin/structures = %d, want 403", r.StatusCode)
+	}
+
+	// Admin signs in.
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	// Validation errors return 400 ErrorResponse with field names.
+	checkBad := func(label string, body any, wantField string) {
+		t.Helper()
+		resp := admin.post("/api/v1/admin/structures", body)
+		if resp.StatusCode != 400 {
+			t.Fatalf("%s: status = %d, want 400", label, resp.StatusCode)
+		}
+		var er struct {
+			Message string  `json:"message"`
+			Field   *string `json:"field"`
+		}
+		decode(t, resp, &er)
+		if er.Message == "" || er.Field == nil || *er.Field != wantField {
+			t.Fatalf("%s: got %+v, want field %q", label, er, wantField)
+		}
+	}
+	checkBad("blank name", obj("name", "  ", "kind", "pier_deck", "geom", deckPoly, "topElevationM", 2.0), "name")
+	checkBad("bad kind", obj("name", "Deck", "kind", "bridge", "geom", deckPoly, "topElevationM", 2.0), "kind")
+	checkBad("base out of range", obj("name", "Deck", "kind", "pier_deck", "geom", deckPoly, "baseElevationM", -60.0, "topElevationM", 2.0), "baseElevationM")
+	checkBad("top out of range", obj("name", "Deck", "kind", "pier_deck", "geom", deckPoly, "baseElevationM", 1.0, "topElevationM", 250.0), "topElevationM")
+	checkBad("top <= base", obj("name", "Deck", "kind", "pier_deck", "geom", deckPoly, "baseElevationM", 2.0, "topElevationM", 2.0), "topElevationM")
+	checkBad("bad color", obj("name", "Deck", "kind", "pier_deck", "geom", deckPoly, "topElevationM", 2.0, "color", "blue"), "color")
+	checkBad("point geom", obj("name", "Deck", "kind", "pier_deck", "geom", obj("type", "Point", "coordinates", []float64{-70.18, 42.05}), "topElevationM", 2.0), "geom")
+	checkBad("self-intersecting geom", obj("name", "Deck", "kind", "pier_deck", "geom", obj("type", "Polygon", "coordinates", [][][]float64{{{-70.18, 42.05}, {-70.17, 42.06}, {-70.17, 42.05}, {-70.18, 42.06}, {-70.18, 42.05}}}), "topElevationM", 2.0), "geom")
+	checkBad("out of bounds geom", obj("name", "Deck", "kind", "pier_deck", "geom", obj("type", "Polygon", "coordinates", [][][]float64{{{-190, 42}, {-189, 42}, {-189, 43}, {-190, 43}, {-190, 42}}}), "topElevationM", 2.0), "geom")
+	checkBad("unknown crs", obj("name", "Deck", "kind", "pier_deck", "geom", obj("type", "Polygon", "crs", obj("type", "name", "properties", obj("name", "EPSG:999999")), "coordinates", deckPoly["coordinates"]), "topElevationM", 2.0), "geom")
+	checkBad("malformed polygon coords", obj("name", "Deck", "kind", "pier_deck", "geom", obj("type", "Polygon", "coordinates", []any{"bad"}), "topElevationM", 2.0), "geom")
+
+	// Create pier deck and building on top of it.
+	var deck struct {
+		Id             string  `json:"id"`
+		Name           string  `json:"name"`
+		StructureGroup string  `json:"structureGroup"`
+		Kind           string  `json:"kind"`
+		BaseElevationM float64 `json:"baseElevationM"`
+		TopElevationM  float64 `json:"topElevationM"`
+		Color          string  `json:"color"`
+	}
+	cr1 := admin.post("/api/v1/admin/structures", obj(
+		"name", "Main Deck", "structureGroup", "MacMillan Pier", "kind", "pier_deck",
+		"geom", deckPoly, "baseElevationM", 1.5, "topElevationM", 3.0, "color", "#64748b",
+	))
+	if cr1.StatusCode != 200 {
+		t.Fatalf("create deck: %d", cr1.StatusCode)
+	}
+	decode(t, cr1, &deck)
+	if deck.Id == "" || deck.StructureGroup != "MacMillan Pier" || deck.Color != "#64748b" {
+		t.Fatalf("unexpected deck: %+v", deck)
+	}
+
+	var shed struct {
+		Id string `json:"id"`
+	}
+	cr2 := admin.post("/api/v1/admin/structures", obj(
+		"name", "Harbormaster Shack", "structureGroup", "MacMillan Pier", "kind", "building",
+		"geom", buildingPoly, "baseElevationM", 3.0, "topElevationM", 7.5,
+	))
+	if cr2.StatusCode != 200 {
+		t.Fatalf("create building: %d", cr2.StatusCode)
+	}
+	decode(t, cr2, &shed)
+
+	// List returns both structures.
+	var listed []struct {
+		Id   string `json:"id"`
+		Name string `json:"name"`
+	}
+	decode(t, admin.get("/api/v1/admin/structures"), &listed)
+	if len(listed) != 2 {
+		t.Fatalf("listed %d structures, want 2", len(listed))
+	}
+
+	// Update structure (including CRS84 normalization) + 400 validation + 404 on unknown id.
+	if r := admin.put("/api/v1/admin/structures/"+deck.Id, obj(
+		"name", "Main Pier Deck", "kind", "pier_deck",
+		"geom", deckPoly, "baseElevationM", 3.0, "topElevationM", 2.0,
+	)); r.StatusCode != 400 {
+		t.Fatalf("invalid update structure = %d, want 400", r.StatusCode)
+	} else {
+		var er struct {
+			Field *string `json:"field"`
+		}
+		decode(t, r, &er)
+		if er.Field == nil || *er.Field != "topElevationM" {
+			t.Fatalf("invalid update field = %v, want topElevationM", er.Field)
+		}
+	}
+	var updated struct {
+		Name          string  `json:"name"`
+		TopElevationM float64 `json:"topElevationM"`
+	}
+	deckWithCRS84 := obj(
+		"type", "Polygon",
+		"crs", obj("type", "name", "properties", obj("name", "urn:ogc:def:crs:OGC:1.3:CRS84")),
+		"coordinates", deckPoly["coordinates"],
+	)
+	ur := admin.put("/api/v1/admin/structures/"+deck.Id, obj(
+		"name", "Main Pier Deck", "structureGroup", "MacMillan Pier", "kind", "pier_deck",
+		"geom", deckWithCRS84, "baseElevationM", 1.5, "topElevationM", 3.5, "color", "#475569",
+	))
+	if ur.StatusCode != 200 {
+		t.Fatalf("update structure: %d", ur.StatusCode)
+	}
+	decode(t, ur, &updated)
+	if updated.Name != "Main Pier Deck" || updated.TopElevationM != 3.5 {
+		t.Fatalf("unexpected updated: %+v", updated)
+	}
+	if r := admin.put("/api/v1/admin/structures/"+uuid.NewString(), obj(
+		"name", "Ghost", "kind", "other", "geom", deckPoly, "topElevationM", 1.0,
+	)); r.StatusCode != 404 {
+		t.Fatalf("update missing structure = %d, want 404", r.StatusCode)
+	}
+
+	// Public GET /api/v1/map returns structures FeatureCollection with expected properties.
+	var pubMap struct {
+		Structures struct {
+			Type     string `json:"type"`
+			Features []struct {
+				Geometry   map[string]any `json:"geometry"`
+				Properties map[string]any `json:"properties"`
+			} `json:"features"`
+		} `json:"structures"`
+	}
+	decode(t, anon.get("/api/v1/map"), &pubMap)
+	if pubMap.Structures.Type != "FeatureCollection" || len(pubMap.Structures.Features) != 2 {
+		t.Fatalf("public map structures = %+v, want 2 features", pubMap.Structures)
+	}
+	var foundDeck bool
+	for _, f := range pubMap.Structures.Features {
+		if f.Properties["id"] == deck.Id {
+			foundDeck = true
+			if f.Properties["name"] != "Main Pier Deck" ||
+				f.Properties["structureGroup"] != "MacMillan Pier" ||
+				f.Properties["kind"] != "pier_deck" ||
+				f.Properties["baseElevationM"] != 1.5 ||
+				f.Properties["topElevationM"] != 3.5 ||
+				f.Properties["color"] != "#475569" {
+				t.Fatalf("unexpected deck feature properties: %+v", f.Properties)
+			}
+		}
+	}
+	if !foundDeck {
+		t.Fatalf("updated deck not found in /api/v1/map")
+	}
+
+	// Delete one structure + 404 on missing id.
+	if r := admin.del("/api/v1/admin/structures/" + shed.Id); r.StatusCode != 204 {
+		t.Fatalf("delete structure: %d", r.StatusCode)
+	}
+	if r := admin.del("/api/v1/admin/structures/" + shed.Id); r.StatusCode != 404 {
+		t.Fatalf("delete missing structure: %d, want 404", r.StatusCode)
+	}
+	decode(t, anon.get("/api/v1/map"), &pubMap)
+	if len(pubMap.Structures.Features) != 1 {
+		t.Fatalf("after delete, /api/v1/map structures = %d, want 1", len(pubMap.Structures.Features))
+	}
+
+	// Audit log and activity feed recorded all mutations inside the tenant tx.
+	ctx := context.Background()
+	var auditCount, feedCount int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM admin_audit_log WHERE tenant_id = $1 AND action LIKE 'waterfront_structure.%'`, e.tenantID).Scan(&auditCount); err != nil {
+		t.Fatal(err)
+	}
+	if auditCount != 4 {
+		t.Fatalf("auditCount = %d, want 4 (2 create, 1 update, 1 delete)", auditCount)
+	}
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM activity_feed WHERE tenant_id = $1 AND kind = 'setup.harbor'`, e.tenantID).Scan(&feedCount); err != nil {
+		t.Fatal(err)
+	}
+	if feedCount != 4 {
+		t.Fatalf("feedCount = %d, want 4", feedCount)
+	}
+}

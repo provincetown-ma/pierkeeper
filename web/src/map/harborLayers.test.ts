@@ -6,12 +6,14 @@ import {
   renderHarborLayers,
   removeHarborLayers,
   setHarborStrength,
+  structurePopupHTML,
   layerId,
   HARBOR_LAYER_NAMES,
   HARBOR_SOURCE_NAMES,
   HARBOR_RASTER_LAYER_NAMES,
   HARBOR_RASTER_SOURCE_NAMES,
 } from "./harborLayers";
+import { STRUCTURE_KIND_COLORS, STRUCTURE_KIND_LABELS } from "./featureStyles";
 import { INVENTORY_GROUP_ZOOM_FILTER } from "./layerToggles";
 import { layerPrefsKey } from "./layerPrefs";
 import type { MapData } from "./useMapData";
@@ -39,6 +41,7 @@ function harbor(mooringId: string): MapData {
     moorings: fc(pt(-70, 42, { id: mooringId, status: "available" })),
     eelgrass: fc(),
     mooringBlocks: fc(),
+    structures: fc({ type: "Feature", geometry: square, properties: { id: "s1", name: "Main Pier", kind: "pier_deck", baseElevationM: 1, topElevationM: 3 } }) as unknown as GeoJSON.FeatureCollection,
     inventoryGroups: fc(pt(-70, 42, { id: "g1", rootId: "racks", treeSlug: "kayak-racks" })),
     inventoryUnits: fc(pt(-70, 42, { id: "u1", rootId: "racks", treeSlug: "kayak-racks" })),
     inventoryTrees: [{ rootId: "racks", name: "Kayak racks" }],
@@ -94,13 +97,14 @@ describe("harbor layer ids", () => {
       [
         "approved-fill", "harbor-line", "restricted-fill", "restricted-line", "mooring-field-fill", "mooring-field-line",
         "moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line", "eelgrass-line", "mooring-blocks-pt",
+        "structures-line", "structures-3d",
         "inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label", "depth-raster", "sonar-raster",
       ].sort(),
     );
     expect([...m.sources.keys()].sort()).toEqual(
       [
         "approved", "harbors", "restricted", "mooring-field", "moorings", "mooring-circles", "eelgrass", "mooring-blocks",
-        "inventory-groups", "inventory-units", "depth-tiles", "sonar-tiles",
+        "structures", "inventory-groups", "inventory-units", "depth-tiles", "sonar-tiles",
       ].sort(),
     );
     expect([...HARBOR_LAYER_NAMES].map((n) => layerId("", n))).toEqual([...HARBOR_LAYER_NAMES]);
@@ -251,11 +255,12 @@ describe("a faded harbor", () => {
     expect(paintOf(m, "t:glou:approved-fill")["fill-opacity"]).toBeCloseTo(0.18 * OTHER_TOWN_FADE);
     expect(paintOf(m, "t:glou:restricted-fill")["fill-opacity"]).toBeCloseTo(0.3 * OTHER_TOWN_FADE);
     expect(paintOf(m, "t:glou:mooring-circles-line")["line-opacity"]).toBeCloseTo(0.25 * OTHER_TOWN_FADE);
+    expect(paintOf(m, "t:glou:structures-3d")["fill-extrusion-opacity"]).toBeCloseTo(0.92 * OTHER_TOWN_FADE);
   });
 
   it("sets the opacity of lines, circles and labels that have none", () => {
     const m = faded();
-    for (const id of ["harbor-line", "restricted-line", "mooring-field-line", "eelgrass-line"]) {
+    for (const id of ["harbor-line", "restricted-line", "mooring-field-line", "eelgrass-line", "structures-line"]) {
       expect(paintOf(m, `t:glou:${id}`)["line-opacity"]).toBe(OTHER_TOWN_FADE);
     }
     for (const id of ["moorings-pt", "mooring-blocks-pt", "inventory-groups-pt", "inventory-units-pt"]) {
@@ -317,5 +322,51 @@ describe("setHarborStrength", () => {
     renderHarborLayers(asMap(m), withSurvey, "#000", { prefix: "t:b:" });
     expect(m.getLayer("t:a:depth-raster")).toBeTruthy();
     expect(m.getLayer("t:b:depth-raster")).toBeUndefined();
+  });
+});
+
+describe("3D waterfront structures layer and popup", () => {
+  it("renders structures-3d as a fill-extrusion layer using base/top elevation and kind colors", () => {
+    const m = new FakeMap({});
+    renderHarborLayers(asMap(m), harbor("m1"), "#000");
+    const layer = m.getLayer("structures-3d") as { type?: string; paint?: Record<string, unknown> } | undefined;
+    expect(layer?.type).toBe("fill-extrusion");
+    expect(layer?.paint?.["fill-extrusion-base"]).toEqual(["coalesce", ["to-number", ["get", "baseElevationM"]], 0]);
+    expect(layer?.paint?.["fill-extrusion-height"]).toEqual(["coalesce", ["to-number", ["get", "topElevationM"]], 0]);
+    expect(layer?.paint?.["fill-extrusion-opacity"]).toBe(0.92);
+    expect(layer?.paint?.["fill-extrusion-vertical-gradient"]).toBe(true);
+    expect(JSON.stringify(layer?.paint?.["fill-extrusion-color"])).toContain(STRUCTURE_KIND_COLORS.pier_deck);
+    expect(JSON.stringify(layer?.paint?.["fill-extrusion-color"])).toContain(STRUCTURE_KIND_COLORS.building);
+  });
+
+  it("formats structurePopupHTML with escaped text, optional group, kind label, and unit elevation", () => {
+    const htmlFt = structurePopupHTML(
+      {
+        name: "Deck <1>",
+        structureGroup: "MacMillan & Pier",
+        kind: "pier_deck",
+        baseElevationM: 1.5,
+        topElevationM: 3.0,
+      },
+      "ft",
+    );
+    expect(htmlFt).toContain("Deck &lt;1&gt;");
+    expect(htmlFt).toContain("MacMillan &amp; Pier");
+    expect(htmlFt).toContain(STRUCTURE_KIND_LABELS.pier_deck);
+    expect(htmlFt).toContain("4.9 ft to 9.8 ft");
+
+    const htmlM = structurePopupHTML(
+      {
+        name: "South Float",
+        structureGroup: "",
+        kind: "floating_dock",
+        baseElevationM: 0,
+        topElevationM: 0.5,
+      },
+      "m",
+    );
+    expect(htmlM).toContain("South Float");
+    expect(htmlM).toContain(STRUCTURE_KIND_LABELS.floating_dock);
+    expect(htmlM).toContain("0.0 m to 0.5 m");
   });
 });

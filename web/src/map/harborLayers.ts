@@ -1,6 +1,7 @@
 import type * as maplibregl from "maplibre-gl";
 import { apiUrl } from "../lib/appBase";
-import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
+import { formatDepth, type DepthUnit } from "../lib/depthUnits";
+import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText, STRUCTURE_KIND_COLORS, STRUCTURE_OUTLINE_COLOR, structureKindLabel } from "./featureStyles";
 import { applyInventoryFilters, hiddenInventoryRoots } from "./layerToggles";
 import { loadLayerPrefs } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
@@ -69,6 +70,23 @@ export function blockPopupHTML(p: Record<string, unknown>): string {
   return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${header}${rows.join("")}</div>`;
 }
 
+// structurePopupHTML renders a 3D waterfront structure card: escaped name, optional structure
+// group, human-readable kind label, and base-to-top elevation in the town's measurement unit.
+export function structurePopupHTML(p: Record<string, unknown>, unit: DepthUnit): string {
+  const name = typeof p.name === "string" && p.name.trim() ? p.name.trim() : "Structure";
+  const group = typeof p.structureGroup === "string" ? p.structureGroup.trim() : "";
+  const kind = structureKindLabel(p.kind);
+  const base = typeof p.baseElevationM === "number" ? p.baseElevationM : Number(p.baseElevationM);
+  const top = typeof p.topElevationM === "number" ? p.topElevationM : Number(p.topElevationM);
+  const rows: string[] = [`<div><b>${esc(name)}</b></div>`];
+  if (group) rows.push(`<div style="color:#64748b">${esc(group)}</div>`);
+  rows.push(`<div>Kind: ${esc(kind)}</div>`);
+  if (Number.isFinite(base) && Number.isFinite(top)) {
+    rows.push(`<div>Elevation: ${esc(formatDepth(base, unit))} to ${esc(formatDepth(top, unit))}</div>`);
+  }
+  return `<div style="font:13px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0f172a">${rows.join("")}</div>`;
+}
+
 // townPopupHTML renders the card of a town that does not use PierKeeper (the map of the
 // region): the town name and state, one line, and a link to the town's website when it has one.
 // The link is only an http or https address, and it opens in a new tab. All values are escaped.
@@ -116,6 +134,8 @@ const OPACITY: Record<HarborLayerName, Record<string, number>> = {
   "mooring-circles-line": { "line-opacity": 0.25 },
   "eelgrass-line": { "line-opacity": 1 },
   "mooring-blocks-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
+  "structures-line": { "line-opacity": 1 },
+  "structures-3d": { "fill-extrusion-opacity": 0.92 },
   "inventory-groups-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
   "inventory-groups-label": { "text-opacity": 1 },
   "inventory-units-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
@@ -367,6 +387,42 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
       type: "circle",
       source: id("mooring-blocks"),
       paint: { "circle-radius": 4, "circle-color": FEATURE_STYLES["mooring-block"].color, "circle-stroke-width": 1, "circle-stroke-color": "#ffffff", ...x("circle-opacity", "circle-stroke-opacity") },
+    });
+  // 3D waterfront structures (piers, finger piers, floating docks, wave attenuators, buildings).
+  upsertSource(map, id("structures"), asFC(data.structures));
+  if (!map.getLayer(id("structures-line")))
+    add({
+      id: id("structures-line"),
+      type: "line",
+      source: id("structures"),
+      paint: { "line-color": STRUCTURE_OUTLINE_COLOR, "line-width": 1, ...x("line-opacity") },
+    });
+  if (!map.getLayer(id("structures-3d")))
+    add({
+      id: id("structures-3d"),
+      type: "fill-extrusion",
+      source: id("structures"),
+      paint: {
+        "fill-extrusion-base": ["coalesce", ["to-number", ["get", "baseElevationM"]], 0],
+        "fill-extrusion-height": ["coalesce", ["to-number", ["get", "topElevationM"]], 0],
+        "fill-extrusion-color": [
+          "case",
+          ["!=", ["coalesce", ["get", "color"], ""], ""],
+          ["get", "color"],
+          [
+            "match",
+            ["get", "kind"],
+            "pier_deck", STRUCTURE_KIND_COLORS.pier_deck,
+            "finger_pier", STRUCTURE_KIND_COLORS.finger_pier,
+            "floating_dock", STRUCTURE_KIND_COLORS.floating_dock,
+            "wave_attenuator", STRUCTURE_KIND_COLORS.wave_attenuator,
+            "building", STRUCTURE_KIND_COLORS.building,
+            STRUCTURE_KIND_COLORS.other,
+          ],
+        ],
+        "fill-extrusion-opacity": f(OPACITY["structures-3d"]["fill-extrusion-opacity"]),
+        "fill-extrusion-vertical-gradient": true,
+      },
     });
   // The inventory: one marker per placed inventory group, labeled with its open count, green
   // when something is open and red when nothing is. Only the harbor map page supplies it

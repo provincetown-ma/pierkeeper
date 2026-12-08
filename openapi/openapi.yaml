@@ -1883,6 +1883,44 @@ paths:
       operationId: deleteMooring
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       responses: { "204": { description: deleted } }
+  /admin/structures:
+    get:
+      operationId: listStructures
+      summary: List the municipality's 3D waterfront structures (admin)
+      responses:
+        "200": { description: structures, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/WaterfrontStructure" } } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+    post:
+      operationId: createStructure
+      summary: Create a 3D waterfront structure part (admin)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WaterfrontStructureInput" } } } }
+      responses:
+        "200": { description: created, content: { application/json: { schema: { $ref: "#/components/schemas/WaterfrontStructure" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+  /admin/structures/{id}:
+    put:
+      operationId: updateStructure
+      summary: Update a 3D waterfront structure part (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/WaterfrontStructureInput" } } } }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/WaterfrontStructure" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
+    delete:
+      operationId: deleteStructure
+      summary: Delete a 3D waterfront structure part (admin)
+      parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
+      responses:
+        "204": { description: deleted }
+        "401": { description: unauth }
+        "403": { description: forbidden }
+        "404": { description: not found }
 
   /admin/gl-codes:
     get:
@@ -4068,6 +4106,7 @@ components:
         mooringFields: { type: object, additionalProperties: true }
         eelgrass: { type: object, additionalProperties: true, description: "FeatureCollection of survey eelgrass beds (display-only, NOT a placement gate)" }
         mooringBlocks: { type: object, additionalProperties: true, description: "FeatureCollection of survey mooring blocks (display-only, NOT a placement gate)" }
+        structures: { type: object, additionalProperties: true, description: "FeatureCollection of 3D waterfront structures (display-only)" }
     SurveyLayerInput:
       type: object
       additionalProperties: true
@@ -4227,6 +4266,32 @@ components:
         status: { type: string }
         ownerUserId: { type: string, format: uuid, nullable: true }
         label: { type: string }
+    WaterfrontStructureKind:
+      type: string
+      enum: [pier_deck, finger_pier, floating_dock, wave_attenuator, building, other]
+    WaterfrontStructure:
+      type: object
+      required: [id, name, structureGroup, kind, geom, baseElevationM, topElevationM, color]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        structureGroup: { type: string }
+        kind: { $ref: "#/components/schemas/WaterfrontStructureKind" }
+        geom: { type: object, additionalProperties: true, description: "GeoJSON Polygon or MultiPolygon" }
+        baseElevationM: { type: number, description: "Base elevation above water (meters)." }
+        topElevationM: { type: number, description: "Top elevation above water (meters)." }
+        color: { type: string, description: "Optional #RRGGBB fill color; empty string uses the kind default." }
+    WaterfrontStructureInput:
+      type: object
+      required: [name, kind, geom, topElevationM]
+      properties:
+        name: { type: string }
+        structureGroup: { type: string }
+        kind: { $ref: "#/components/schemas/WaterfrontStructureKind" }
+        geom: { type: object, additionalProperties: true, description: "GeoJSON Polygon or MultiPolygon" }
+        baseElevationM: { type: number, description: "Base elevation above water (meters; defaults to 0)." }
+        topElevationM: { type: number, description: "Top elevation above water (meters)." }
+        color: { type: string, description: "Optional #RRGGBB fill color." }
     PickerUser:
       type: object
       required: [id, email]

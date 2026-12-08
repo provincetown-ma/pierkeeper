@@ -36,10 +36,10 @@ turns features on with props and never adds a source, a layer, a marker or a con
   layers only (`renderHarborLayers(…, {rasters: false})`).
 - **One click order** (`clickTarget.ts`, pure, tested): an inventory unit dot, then a group marker
   (not while placing), then a place's area, then placing (`onPick`: a mooring, else the point; a
-  survey block only shows its card), then the pop-up (a mooring, then a block; none on a drawing
-  page), then another linked town (the gentle click: `whichTown` in `map/regionClick.ts`), then a
-  town of the region that does not use PierKeeper (its card), then the depth at that point (the
-  touch way to read depth). A place's dot is a button.
+  survey block only shows its card), then the pop-up (a mooring, then a 3D structure, then a
+  block; none on a drawing page), then another linked town (the gentle click: `whichTown` in
+  `map/regionClick.ts`), then a town of the region that does not use PierKeeper (its card), then
+  the depth at that point (the touch way to read depth). A place's dot is a button.
 - **Every map shows the attribution** (compact on `panel` and `thumb`); the OpenStreetMap license
   requires it.
 - **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
@@ -304,6 +304,20 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `busy` boolean → disables the file input + shows "Importing…" while parsing + POSTing, resetting
   on success/error (the existing flashes stay).
   *(Future: eelgrass as a placement restriction; promoting a surveyed block into a managed mooring.)*
+- **3D waterfront structures (display-only; `auth.RequireAdmin` CRUD, public read):**
+  Migration 0126 adds the `waterfront_structures` table with tenant isolation and forced RLS.
+  Each municipality stores its own structure parts (`pier_deck`, `finger_pier`, `floating_dock`,
+  `wave_attenuator`, `building`, or `other`).
+  Each part stores a name, an optional group name, a Polygon or MultiPolygon shape, base and top
+  elevations in meters (`-50` to `200`, with top above base), and an optional `#RRGGBB` color.
+  Admin endpoints `GET/POST /admin/structures` and `PUT/DELETE /admin/structures/{id}` validate
+  inputs and record both `admin_audit_log` and `setup.harbor` feed events.
+  `GET /map` returns a `structures` FeatureCollection.
+  `harborLayers.ts` draws `structures-line` and `structures-3d` (`fill-extrusion` from
+  `baseElevationM` to `topElevationM`).
+  Clicking a structure opens a card with its name, group, kind, and elevation in the
+  municipality's depth unit.
+  `layerToggles.ts` adds a **Structures** switch when `structures` has at least one feature.
 - **Sonar imagery (side-scan backdrop; `auth.RequireAdmin` upload, public read):** a per-tenant
   uploaded **side-scan sonar RGB mosaic** rendered as a **display-only** map backdrop —
   **parallel to the depth survey but NOT a placement input** (no colormap, no datum/offset/depth-range;

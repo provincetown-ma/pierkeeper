@@ -3,9 +3,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 
 	"github.com/google/uuid"
 
+	"github.com/arelenglish/harbor_master/backend/internal/auth"
 	"github.com/arelenglish/harbor_master/backend/internal/spatial"
 	"github.com/arelenglish/harbor_master/backend/internal/tenancy"
 )
@@ -322,4 +325,123 @@ func (s *Server) DeleteMooring(ctx context.Context, req DeleteMooringRequestObje
 		return nil, err
 	}
 	return DeleteMooring204Response{}, nil
+}
+
+// ---- 3D waterfront structures ----
+
+func spatialActor(ctx context.Context) spatial.Actor {
+	id, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return spatial.Actor{}
+	}
+	a := spatial.Actor{Email: id.Email}
+	if id.MembershipID != uuid.Nil {
+		m := id.MembershipID
+		a.UserID = &m
+	}
+	return a
+}
+
+func structureToAPI(st spatial.WaterfrontStructure) WaterfrontStructure {
+	return WaterfrontStructure{
+		Id:             st.ID,
+		Name:           st.Name,
+		StructureGroup: st.StructureGroup,
+		Kind:           WaterfrontStructureKind(st.Kind),
+		Geom:           geomToMap(st.GeomJSON),
+		BaseElevationM: float32(st.BaseElevationM),
+		TopElevationM:  float32(st.TopElevationM),
+		Color:          st.Color,
+	}
+}
+
+func structureInputFromAPI(b *WaterfrontStructureInput) spatial.StructureInput {
+	base := 0.0
+	if b.BaseElevationM != nil {
+		base = float64(*b.BaseElevationM)
+	}
+	return spatial.StructureInput{
+		Name:           b.Name,
+		StructureGroup: strOrEmpty(b.StructureGroup),
+		Kind:           string(b.Kind),
+		GeomJSON:       marshalGeom(b.Geom),
+		BaseElevationM: base,
+		TopElevationM:  float64(b.TopElevationM),
+		Color:          strOrEmpty(b.Color),
+	}
+}
+
+func structureFieldError(err error) (ErrorResponse, bool) {
+	if fe, ok := errors.AsType[*spatial.FieldError](err); ok {
+		return ErrorResponse{Message: fe.Message, Field: fieldPtr(fe.Field)}, true
+	}
+	return ErrorResponse{}, false
+}
+
+func (s *Server) ListStructures(ctx context.Context, _ ListStructuresRequestObject) (ListStructuresResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	rows, err := s.spatial.ListStructures(ctx, tid)
+	if err != nil {
+		slog.ErrorContext(ctx, "api: list structures", "err", err)
+		return nil, err
+	}
+	out := make([]WaterfrontStructure, 0, len(rows))
+	for _, st := range rows {
+		out = append(out, structureToAPI(st))
+	}
+	return ListStructures200JSONResponse(out), nil
+}
+
+func (s *Server) CreateStructure(ctx context.Context, req CreateStructureRequestObject) (CreateStructureResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	st, err := s.spatial.CreateStructure(ctx, tid, spatialActor(ctx), structureInputFromAPI(req.Body))
+	if r, ok := structureFieldError(err); ok {
+		return CreateStructure400JSONResponse(r), nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: create structure", "err", err)
+		return nil, err
+	}
+	return CreateStructure200JSONResponse(structureToAPI(st)), nil
+}
+
+func (s *Server) UpdateStructure(ctx context.Context, req UpdateStructureRequestObject) (UpdateStructureResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok || req.Body == nil {
+		return nil, errNoTenant
+	}
+	st, err := s.spatial.UpdateStructure(ctx, tid, req.Id, spatialActor(ctx), structureInputFromAPI(req.Body))
+	if errors.Is(err, spatial.ErrStructureNotFound) {
+		return UpdateStructure404Response{}, nil
+	}
+	if r, ok := structureFieldError(err); ok {
+		return UpdateStructure400JSONResponse(r), nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: update structure", "err", err)
+		return nil, err
+	}
+	return UpdateStructure200JSONResponse(structureToAPI(st)), nil
+}
+
+func (s *Server) DeleteStructure(ctx context.Context, req DeleteStructureRequestObject) (DeleteStructureResponseObject, error) {
+	tid, ok := adminTenant(ctx)
+	if !ok {
+		return nil, errNoTenant
+	}
+	err := s.spatial.DeleteStructure(ctx, tid, req.Id, spatialActor(ctx))
+	if errors.Is(err, spatial.ErrStructureNotFound) {
+		return DeleteStructure404Response{}, nil
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "api: delete structure", "err", err)
+		return nil, err
+	}
+	return DeleteStructure204Response{}, nil
 }

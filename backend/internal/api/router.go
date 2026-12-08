@@ -501,6 +501,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Post("/admin/moorings", si.CreateMooring)
 			r.Put("/admin/moorings/{id}", si.UpdateMooring)
 			r.Delete("/admin/moorings/{id}", si.DeleteMooring)
+			r.Get("/admin/structures", si.ListStructures)
+			r.Post("/admin/structures", si.CreateStructure)
+			r.Put("/admin/structures/{id}", si.UpdateStructure)
+			r.Delete("/admin/structures/{id}", si.DeleteStructure)
 
 			// Finance setup: GL-code registry + convenience-fee settings + Stripe
 			// Connect onboarding (tenant admins).

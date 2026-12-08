@@ -442,3 +442,45 @@ SELECT id, ST_AsGeoJSON(geom)::text AS geom_json, properties
 FROM survey_vector_features
 WHERE kind = sqlc.arg(kind)
 ORDER BY created_at;
+
+-- ---------- 3D waterfront structures (display-only) ----------
+
+-- name: ListWaterfrontStructures :many
+SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+       base_elevation_m, top_elevation_m, color
+FROM waterfront_structures
+ORDER BY structure_group, name, created_at, id;
+
+-- name: GetWaterfrontStructure :one
+SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+       base_elevation_m, top_elevation_m, color
+FROM waterfront_structures
+WHERE id = $1;
+
+-- name: InsertWaterfrontStructure :one
+INSERT INTO waterfront_structures (
+  tenant_id, name, structure_group, kind, geom, base_elevation_m, top_elevation_m, color
+) VALUES (
+  $1, $2, $3, $4, ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326), $5, $6, $7
+)
+RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+          base_elevation_m, top_elevation_m, color;
+
+-- name: UpdateWaterfrontStructure :one
+UPDATE waterfront_structures SET
+  name             = $2,
+  structure_group  = $3,
+  kind             = $4,
+  geom             = ST_SetSRID(ST_GeomFromGeoJSON(sqlc.arg(geom)), 4326),
+  base_elevation_m = $5,
+  top_elevation_m  = $6,
+  color            = $7,
+  updated_at       = now()
+WHERE id = $1
+RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+          base_elevation_m, top_elevation_m, color;
+
+-- name: DeleteWaterfrontStructure :one
+DELETE FROM waterfront_structures
+WHERE id = $1
+RETURNING id, name, structure_group, kind;

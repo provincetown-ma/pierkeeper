@@ -4,8 +4,8 @@
 // The names of the harbor sources and layers. A name is not an id: layerId(prefix, name) makes
 // the id. The vector names are drawn for the town's own harbor and for another town on the root
 // map; the raster names only for the town's own harbor (prefix "").
-export const HARBOR_SOURCE_NAMES = ["approved", "harbors", "restricted", "mooring-field", "moorings", "mooring-circles", "eelgrass", "mooring-blocks", "inventory-groups", "inventory-units"] as const;
-export const HARBOR_LAYER_NAMES = ["approved-fill", "harbor-line", "restricted-fill", "restricted-line", "mooring-field-fill", "mooring-field-line", "moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line", "eelgrass-line", "mooring-blocks-pt", "inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label"] as const;
+export const HARBOR_SOURCE_NAMES = ["approved", "harbors", "restricted", "mooring-field", "moorings", "mooring-circles", "eelgrass", "mooring-blocks", "structures", "inventory-groups", "inventory-units"] as const;
+export const HARBOR_LAYER_NAMES = ["approved-fill", "harbor-line", "restricted-fill", "restricted-line", "mooring-field-fill", "mooring-field-line", "moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line", "eelgrass-line", "mooring-blocks-pt", "structures-line", "structures-3d", "inventory-groups-pt", "inventory-groups-label", "inventory-units-pt", "inventory-units-label"] as const;
 export const HARBOR_RASTER_SOURCE_NAMES = ["depth-tiles", "sonar-tiles"] as const;
 export const HARBOR_RASTER_LAYER_NAMES = ["depth-raster", "sonar-raster"] as const;
 export type HarborSourceName = (typeof HARBOR_SOURCE_NAMES)[number] | (typeof HARBOR_RASTER_SOURCE_NAMES)[number];

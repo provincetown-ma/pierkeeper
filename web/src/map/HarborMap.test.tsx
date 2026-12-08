@@ -473,6 +473,53 @@ describe("HarborMap clicks", () => {
     expect(units).toEqual([["u1", ["t1", "t2"], "open"]]);
     expect(mapMock.popups).toHaveLength(0);
   });
+
+  it("opens a structure card in the town unit and adds the Structures toggle when present", () => {
+    const dataWithStructures: MapData = {
+      ...noSurvey,
+      settings: { ...baseSettings, depthUnit: "m" },
+      structures: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            geometry: { type: "Polygon", coordinates: [[[-70.184, 42.049], [-70.183, 42.049], [-70.183, 42.050], [-70.184, 42.050], [-70.184, 42.049]]] },
+            properties: {
+              id: "s1",
+              name: "Main Deck",
+              structureGroup: "MacMillan Pier",
+              kind: "pier_deck",
+              baseElevationM: 1.5,
+              topElevationM: 3.0,
+              color: "#64748b",
+            },
+          },
+        ],
+      },
+    };
+    render(<HarborMap size="full" data={dataWithStructures} brand="#0f172a" />);
+    const labels = [...panelCard().querySelectorAll("label")].map((l) => l.textContent);
+    expect(labels).toContain("Structures");
+
+    click([
+      {
+        layer: { id: layerId("", "structures-3d") },
+        properties: {
+          id: "s1",
+          name: "Main Deck",
+          structureGroup: "MacMillan Pier",
+          kind: "pier_deck",
+          baseElevationM: 1.5,
+          topElevationM: 3.0,
+        },
+      },
+    ]);
+    expect(mapMock.popups).toHaveLength(1);
+    expect(mapMock.popups[0].html).toContain("Main Deck");
+    expect(mapMock.popups[0].html).toContain("MacMillan Pier");
+    expect(mapMock.popups[0].html).toContain("Pier deck");
+    expect(mapMock.popups[0].html).toContain("1.5 m to 3.0 m");
+  });
 });
 
 describe("HarborMap openMooring", () => {

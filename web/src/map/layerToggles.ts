@@ -1,6 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
 import type { MapData } from "./useMapData";
-import { FEATURE_STYLES, depthRampGradient, HIDDEN_MOORING_STATUSES, MOORING_STATUS_COLORS } from "./featureStyles";
+import { FEATURE_STYLES, STRUCTURE_KIND_COLORS, depthRampGradient, HIDDEN_MOORING_STATUSES, MOORING_STATUS_COLORS } from "./featureStyles";
 import { loadLayerPrefs, saveLayerPref, layerVisible, type LayerPrefs } from "./layerPrefs";
 import { layerId, OWN_PREFIX, type HarborLayerName } from "./layerIds";
 
@@ -44,7 +44,7 @@ export function applyMooringStatusFilter(map: maplibregl.Map, showHidden: boolea
 // harbor, prefix "": see layerId); `present(data)` decides whether the group
 // has any data to show — only groups that pass render a row.
 export type ToggleGroup = {
-  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
+  key: "harbor" | "restricted" | "mooring-fields" | "moorings" | "structures" | "depth" | "sonar" | "eelgrass" | "mooring-blocks";
   label: string;
   layers: HarborLayerName[];
   present: (data: MapData) => boolean;
@@ -71,6 +71,7 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
   { key: "restricted", label: "Restricted zones", layers: ["restricted-fill", "restricted-line"], present: (d) => fcCount(d.restrictedAreas) > 0, swatch: { kind: "fill", color: FEATURE_STYLES.restricted.color } },
   { key: "mooring-fields", label: "Mooring fields", layers: ["mooring-field-fill", "mooring-field-line"], present: (d) => fcCount(d.mooringFields) > 0, swatch: { kind: "dash", color: FEATURE_STYLES["mooring-field"].color } },
   { key: "moorings", label: "Moorings", layers: ["moorings-pt", "moorings-label", "mooring-circles-fill", "mooring-circles-line"], present: (d) => fcCount(d.moorings) > 0, swatch: { kind: "dot", brand: true } },
+  { key: "structures", label: "Structures", layers: ["structures-3d", "structures-line"], present: (d) => fcCount(d.structures) > 0, swatch: { kind: "fill", color: STRUCTURE_KIND_COLORS.pier_deck } },
   // The inventory (what residents can apply for) is not one group: each tree gets its own row,
   // after Moorings. See inventoryTreeRows below.
   { key: "depth", label: "Depth", layers: ["depth-raster"], present: (d) => d.settings.hasDepthSurvey === true, swatch: { kind: "gradient" } },

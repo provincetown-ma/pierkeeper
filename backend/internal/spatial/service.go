@@ -180,13 +180,15 @@ type MapData struct {
 	// eelgrass beds (LineStrings) + mooring blocks (Points), each with popup properties.
 	Eelgrass      FeatureCollection `json:"eelgrass"`
 	MooringBlocks FeatureCollection `json:"mooringBlocks"`
+	// 3D waterfront structures (display-only polygons with base/top elevations).
+	Structures FeatureCollection `json:"structures"`
 }
 
 // GetMap assembles the full harbor render payload for the tenant. asAdmin controls
 // whether mooring owner identity is exposed (admins always); otherwise the tenant's
 // ownership_visibility policy applies (enforced here, server-side).
 func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) (MapData, error) {
-	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC(), Eelgrass: newFC(), MooringBlocks: newFC()}
+	out := MapData{Harbors: newFC(), RestrictedAreas: newFC(), Moorings: newFC(), MooringFields: newFC(), Eelgrass: newFC(), MooringBlocks: newFC(), Structures: newFC()}
 	err := s.store.WithTenantTx(ctx, tenantID, func(q *gen.Queries) error {
 		// settings (defaults when no row)
 		out.Settings = MapSettings{DefaultZoom: 14, DefaultReservedRadiusM: 15, OwnershipVisibility: "occupancy_only", MooringSwingAllowanceM: DefaultSwingAllowanceM, DepthSafetyMarginM: DefaultDepthSafetyMarginM, DepthUnit: DefaultDepthUnit}
@@ -314,6 +316,21 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 			props := decodeProps(r.Properties)
 			props["id"] = r.ID.String()
 			out.MooringBlocks.Features = append(out.MooringBlocks.Features, feat(r.GeomJson, props))
+		}
+		sts, e := q.ListWaterfrontStructures(ctx)
+		if e != nil {
+			return e
+		}
+		for _, st := range sts {
+			out.Structures.Features = append(out.Structures.Features, feat(st.GeomJson, map[string]any{
+				"id":             st.ID.String(),
+				"name":           st.Name,
+				"structureGroup": st.StructureGroup,
+				"kind":           st.Kind,
+				"baseElevationM": st.BaseElevationM,
+				"topElevationM":  st.TopElevationM,
+				"color":          st.Color,
+			}))
 		}
 		return nil
 	})

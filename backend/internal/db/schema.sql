@@ -92,6 +92,7 @@ grant harbor_app vessel_threads DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_type_fields DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessel_types DELETE,INSERT,SELECT,UPDATE
 grant harbor_app vessels DELETE,INSERT,SELECT,UPDATE
+grant harbor_app waterfront_structures DELETE,INSERT,SELECT,UPDATE
 sequence activity_feed_id_seq
 sequence tracker_item_number_seq
 table activity_feed column actor_kind text not null
@@ -1643,5 +1644,27 @@ table vessels constraint vessels_vessel_type_id_fkey FOREIGN KEY (vessel_type_id
 table vessels index idx_vessels_identity CREATE INDEX idx_vessels_identity ON public.vessels USING btree (identity_id)
 table vessels index idx_vessels_type CREATE INDEX idx_vessels_type ON public.vessels USING btree (vessel_type_id)
 table vessels rls=false forced=true
+table waterfront_structures column base_elevation_m double precision not null default 0
+table waterfront_structures column color text not null default ''::text
+table waterfront_structures column created_at timestamp with time zone not null default now()
+table waterfront_structures column geom geometry(Geometry,4326) not null
+table waterfront_structures column id uuid not null default gen_random_uuid()
+table waterfront_structures column kind text not null
+table waterfront_structures column name text not null
+table waterfront_structures column structure_group text not null default ''::text
+table waterfront_structures column tenant_id uuid not null
+table waterfront_structures column top_elevation_m double precision not null
+table waterfront_structures column updated_at timestamp with time zone not null default now()
+table waterfront_structures constraint waterfront_structures_check CHECK (top_elevation_m > base_elevation_m)
+table waterfront_structures constraint waterfront_structures_geom_check CHECK (geometrytype(geom) = ANY (ARRAY['POLYGON'::text, 'MULTIPOLYGON'::text]))
+table waterfront_structures constraint waterfront_structures_kind_check CHECK (kind = ANY (ARRAY['pier_deck'::text, 'finger_pier'::text, 'floating_dock'::text, 'wave_attenuator'::text, 'building'::text, 'other'::text]))
+table waterfront_structures constraint waterfront_structures_name_check CHECK (char_length(TRIM(BOTH FROM name)) > 0)
+table waterfront_structures constraint waterfront_structures_pkey PRIMARY KEY (id)
+table waterfront_structures constraint waterfront_structures_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE CASCADE
+table waterfront_structures index idx_waterfront_structures_geom CREATE INDEX idx_waterfront_structures_geom ON public.waterfront_structures USING gist (geom)
+table waterfront_structures index idx_waterfront_structures_group CREATE INDEX idx_waterfront_structures_group ON public.waterfront_structures USING btree (tenant_id, structure_group) WHERE (structure_group <> ''::text)
+table waterfront_structures index idx_waterfront_structures_tenant CREATE INDEX idx_waterfront_structures_tenant ON public.waterfront_structures USING btree (tenant_id)
+table waterfront_structures policy tenant_isolation ALL PERMISSIVE roles=public using=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid) check=(tenant_id = (current_setting('app.current_tenant_id'::text, true))::uuid)
+table waterfront_structures rls=true forced=true
 view tenant_vessel_usage
 view tenant_vessel_usage as SELECT permit_applications.tenant_id, permit_applications.vessel_id FROM permit_applications WHERE permit_applications.vessel_id IS NOT NULL UNION SELECT tenant_vessel_registrations.tenant_id, tenant_vessel_registrations.vessel_id FROM tenant_vessel_registrations;
