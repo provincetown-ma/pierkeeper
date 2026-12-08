@@ -367,10 +367,10 @@ creation (`internal/platform`).
     `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves; `TrackerItemPage.tsx`
     shows the GitHub link, open/closed state, assignees, pull requests, and board column autosave panel for
     GitHub items.
-  - The board and the pull requests (December 7, 2026). The board uses the full page width, with
-    seven columns on a wide screen (`xl` and up, #386, #413). Below `xl`, each column keeps a
-    minimum width of 15rem and the board scrolls sideways, so a phone shows one column at a time
-    and never stacks the columns (#371). A pull request label on a card wraps cleanly inside narrow
+  - The board and the pull requests (December 7, 2026). The board uses the full page width
+    (#386). It has seven columns (#413). On every screen, each column keeps a minimum width of
+    15rem. When the columns do not fit, the board scrolls sideways (#371). A phone shows one column
+    at a time, and the columns never stack. A pull request label on a card wraps cleanly inside narrow
     cards and shortens long branch names with an ellipsis; its title gives the full text. A user drags
     a card to another column to move it. The column select on each card does the same from the
     keyboard. An open pull request is always in progress: it shows as a card in the In progress

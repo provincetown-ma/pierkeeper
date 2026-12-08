@@ -877,7 +877,9 @@ describe("GitHub mirror (#353)", () => {
     const board = await screen.findByLabelText("Tracker board");
     expect(board.closest(".max-w-none")).not.toBeNull();
     // `relative` keeps sr-only labels inside the scroll container so narrow viewports do not scroll the whole page sideways.
-    expect(board).toHaveClass("relative", "grid-flow-col", "auto-cols-[minmax(15rem,1fr)]", "overflow-x-auto", "xl:grid-flow-row", "xl:grid-cols-7");
+    expect(board).toHaveClass("relative", "grid-flow-col", "auto-cols-[minmax(15rem,1fr)]", "overflow-x-auto");
+    // A wide screen keeps the minimum width too: the board scrolls sideways, it does not squeeze the columns.
+    expect(board.className).not.toMatch(/xl:/);
     // A narrow screen never stacks the columns one under the other.
     expect(board).not.toHaveClass("sm:grid-cols-2");
     expect(board).not.toHaveClass("lg:grid-cols-4");
@@ -1110,7 +1112,8 @@ describe("full-width responsive tracker layouts (#386)", () => {
     await user.click(screen.getByRole("button", { name: "Board" }));
     const board = await screen.findByLabelText("Tracker board");
     expect(board.closest("main")!.firstElementChild).toHaveClass("max-w-none");
-    expect(board).toHaveClass("auto-cols-[minmax(15rem,1fr)]", "overflow-x-auto", "xl:grid-cols-7");
+    expect(board).toHaveClass("auto-cols-[minmax(15rem,1fr)]", "overflow-x-auto");
+    expect(board).not.toHaveClass("xl:grid-cols-7");
   });
 
   it("renders a local tracker item full width in a responsive multi-column layout", async () => {
