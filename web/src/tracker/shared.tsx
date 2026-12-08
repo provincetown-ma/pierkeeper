@@ -20,13 +20,14 @@ export const KINDS: { value: TrackerKind; label: string }[] = [
   { value: "feature", label: "Feature" },
 ];
 
-/** The six columns of the board. */
+/** The seven columns of the board. */
 export const BOARD_COLUMNS: { value: TrackerBoardColumn; label: string }[] = [
   { value: "backlog", label: "Backlog" },
   { value: "refinement", label: "Refinement" },
-  { value: "ready", label: "Ready" },
+  { value: "ready", label: "Ready to build" },
   { value: "in_progress", label: "In progress" },
-  { value: "in_review", label: "In review" },
+  { value: "staging_review", label: "Staging review" },
+  { value: "ready_to_promote", label: "Ready to promote" },
   { value: "done", label: "Done" },
 ];
 
@@ -84,7 +85,8 @@ const STATUS_CLASS: Record<TrackerStatus, string> = {
   refinement: "bg-violet-100 text-violet-800",
   ready: "bg-sky-100 text-sky-800",
   in_progress: "bg-amber-100 text-amber-800",
-  in_review: "bg-blue-100 text-blue-800",
+  staging_review: "bg-blue-100 text-blue-800",
+  ready_to_promote: "bg-teal-100 text-teal-800",
   done: "bg-emerald-100 text-emerald-800",
   will_not_do: "bg-slate-100 text-slate-600",
   duplicate: "bg-slate-100 text-slate-600",

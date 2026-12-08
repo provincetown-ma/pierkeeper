@@ -90,12 +90,12 @@ Then these sections:
 - When an artboard is removed from the canvas, remove its files from `canvas/` and
   `screens/`.
 - Update **Date** and the sections that changed. Add a line under **Changes**.
-- When an issue in **ready** or **in progress** builds this design, say what changed in one
+- When an issue in **ready to build** or **in progress** builds this design, say what changed in one
   comment on that issue. Update the issue when the change makes its text incorrect.
 
 ## After the build
 
-- When the issue moves to **in review** or **done**, add a status line at the top of the README:
+- When the issue moves to **staging review**, **ready to promote**, or **done**, add a status line at the top of the README:
   "On staging since Oct 30, 2026 (#123)" or "In production since Nov 4, 2026 (#123)".
 - After that, the code is the source of truth for the page. A later change to the page
   starts a new design from the page on staging.

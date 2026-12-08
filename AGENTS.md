@@ -99,7 +99,7 @@ environment at `staging.pierkeeper.com` (`docs/architecture/deployment.md`).
 
 ## How work moves
 
-Work goes from an idea to production in six steps, across the six columns of the board.
+Work goes from an idea to production in seven columns across six steps.
 Each developer uses the AI they like, so a step names a role, never a tool. One rule:
 **the session that builds a change does not verify it.** The detail and the prompts for each
 step: `docs/process/lifecycle.md`.
@@ -110,13 +110,13 @@ step: `docs/process/lifecycle.md`.
    and for a page the design in `docs/designs/<feature>/` with a picture of each screen in
    `screens/`. Column: **refinement**.
 3. **Refine** (an agent): check the issue against the code on `staging`. Write it in the
-   short form. Break a large issue into smaller issues. Column: **ready**.
-4. **Build** (an agent): only from **ready**. Make the plan in the session, not in the issue.
-   Write tests for what the issue describes. Column: **in progress**, then **in review** when
+   short form. Break a large issue into smaller issues. Column: **ready to build**.
+4. **Build** (an agent): only from **ready to build**. Make the plan in the session, not in the issue.
+   Write tests for what the issue describes. Column: **in progress**, then **staging review** when
    it deploys to staging.
 5. **Verify** (an agent that did not build it): check on staging that the build does what the
-   issue says, then one comment on the issue (`docs/process/verifying.md`). The issue gets
-   `verified`, or goes back to **in progress**.
+   issue says, then post one comment on the issue (`docs/process/verifying.md`). The issue moves
+   to **ready to promote**, or goes back to **in progress**.
 6. **Release** (Arel approves and promotes; Pete's work needs Arel's approval). Column: **done**.
 
 Until an issue is in **done**, the issue is the specification. After that, the code is.
@@ -124,7 +124,7 @@ Until an issue is in **done**, the issue is the specification. After that, the c
 ### Work a column
 
 A prompt can name a column instead of one issue, for example "Refine the issues in refinement"
-or "Verify the issues in in review". List that column with the command in
+or "Verify the issues in staging review". List that column with the command in
 `docs/process/lifecycle.md`, "Work a column". Take the issues top first: `P1`, `P2`, `P3`,
 then no priority label, and the lowest issue number inside one priority. Do your own step for
 each issue, then move it. Who works each column:
@@ -132,12 +132,13 @@ each issue, then move it. Who works each column:
 - **backlog:** a person adds the context and moves the issue to **refinement**. An agent takes
   no issue from here, unless a person asks it to triage.
 - **refinement:** an agent checks each issue against the code, writes it in the short form,
-  breaks a large issue into smaller issues, and moves each to **ready**.
-- **ready:** an agent takes the top issue when **in progress** has fewer than 3.
+  breaks a large issue into smaller issues, and moves each to **ready to build**.
+- **ready to build:** an agent takes the top issue when **in progress** has fewer than 3.
 - **in progress:** the session that started the issue finishes it and moves it to
-  **in review**. First fix each issue that a verification sent back.
-- **in review:** an agent that did not build the issue verifies each issue that does not
-  have `verified`. Arel approves and promotes the verified issues to **done**.
+  **staging review**. First fix each issue that a verification sent back.
+- **staging review:** an agent that did not build the issue verifies it and moves it to
+  **ready to promote** (or back to **in progress**).
+- **ready to promote:** Arel approves and promotes the issues to **done**.
 - **done:** the issue is closed. Nothing to do.
 
 ## Git and release workflow
@@ -220,7 +221,7 @@ The full text, with the reasons and every command: `docs/process/git-and-release
 - **`staging` is reviewable work, not approval.** Promote only after the checks, staging
   validation and the stakeholder's approval.
 - **Every push moves the board.** After a push to `staging` deploys, move its issues to
-  **in review** with a comment naming the commit. After a push to `master` deploys, move them
+  **staging review** with a comment naming the commit. After a push to `master` deploys, move them
   to **done**.
 - **Keep staging and production separate:** databases, buckets, credentials, Stripe modes
   and variables are never interchangeable.
@@ -240,18 +241,18 @@ The full text: `docs/process/issues.md`.
 - **One issue is one block of work.** Break a large idea into smaller issues before the work
   starts.
 - **Move work by its column in the tracker, or by the `status: <column>` label on GitHub; both stay the same:**
-  move to **in progress** at the start, to **in review** on staging, and to **done** on production.
+  move to **in progress** at the start, to **staging review** on staging, to **ready to promote**
+  after review, and to **done** on production.
 - **Columns** (`status: <column>` label on GitHub and column in the tracker): **backlog**
   (an idea that needs a person to add context) → **refinement** (enough context for an agent
-  to check it against the code and break it up) → **ready** (clear, short and one block of work) →
-  **in progress** (at most 3) → **in review** (deployed to staging, issue stays open) →
-  **done** (deployed to production, close the issue).
-- **Build only from ready.** Keep at most 3 issues in **in progress**.
+  to check it against the code and break it up) → **ready to build** (clear, short and one block of work) →
+  **in progress** (at most 3) → **staging review** (deployed to staging, waiting for review) →
+  **ready to promote** (reviewed on staging, ready for `master`) → **done** (deployed to production, close the issue).
+- **Build only from ready to build.** Keep at most 3 issues in **in progress**.
 - **Labels:** exactly one priority label (`P1` needed to launch, `P2` soon after launch, `P3`
-  nice to have) on each issue in **backlog**, **refinement** or **ready**, one or more area
-  labels, and `verified` when the verification on staging passes. Remove the priority label
-  when the work reaches **in review**.
-- **Sorted by priority.** Take work from the top of **ready**.
+  nice to have) on each issue in **backlog**, **refinement** or **ready to build**, and one or more area
+  labels. Remove the priority label when the work reaches **staging review**.
+- **Sorted by priority.** Take work from the top of **ready to build**.
 - **Triage first.** Check the request against the code on `staging` before you file or start
   it.
 - **Agent tracker access:** an agent reads ideas and feedback from the tracker with `TRACKER_API_KEY`

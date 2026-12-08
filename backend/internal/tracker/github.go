@@ -45,10 +45,57 @@ type GitHubComment struct {
 	UpdatedAt time.Time  `json:"updated_at"`
 }
 
-// githubColumns gives the status of each column label of the board.
+// githubColumns gives the status of each column label of the board, including legacy aliases.
 var githubColumns = map[string]string{
-	"status: backlog": "backlog", "status: refinement": "refinement", "status: ready": "ready",
-	"status: in progress": "in_progress", "status: in review": "in_review", "status: done": "done",
+	"status: backlog":          "backlog",
+	"status: refinement":       "refinement",
+	"status: ready to build":   "ready",
+	"status: ready":            "ready",
+	"status: in progress":      "in_progress",
+	"status: staging review":   "staging_review",
+	"status: in review":        "staging_review",
+	"status: ready to promote": "ready_to_promote",
+	"status: done":             "done",
+}
+
+func parseGitHubIssueLabels(labels []GitHubLabel) (kind, status string, hasStatus bool, priority *string, areas []string, verified bool) {
+	kind = "feature"
+	areas = []string{}
+	var sawLegacyInReview, sawCanonicalStaging bool
+	for _, l := range labels {
+		name := strings.TrimSpace(l.Name)
+		switch {
+		case name == "bug":
+			kind = "bug"
+		case name == "verified":
+			verified = true
+		case githubColumns[name] != "":
+			if name == "status: in review" {
+				sawLegacyInReview = true
+			}
+			if name == "status: staging review" || name == "status: ready to promote" {
+				sawCanonicalStaging = true
+			}
+			status = githubColumns[name]
+			hasStatus = true
+		case slices.Contains(Priorities, name):
+			p := name
+			priority = &p
+		case slices.Contains(Areas, name) && !slices.Contains(areas, name):
+			areas = append(areas, name)
+		}
+	}
+	if hasStatus && status == "staging_review" && sawLegacyInReview && !sawCanonicalStaging && verified {
+		status = "ready_to_promote"
+	}
+	orderedAreas := make([]string, 0, len(areas))
+	for _, a := range Areas {
+		if slices.Contains(areas, a) {
+			orderedAreas = append(orderedAreas, a)
+		}
+	}
+	areas = orderedAreas
+	return
 }
 
 // GitHubItemKey is the key of the item of a GitHub issue in an import file.
@@ -69,33 +116,22 @@ func FromGitHub(repo string, issues []GitHubIssue, comments map[int32][]GitHubCo
 		if is.PullRequest != nil {
 			continue
 		}
+		kind, status, hasStatus, priority, areas, verified := parseGitHubIssueLabels(is.Labels)
+		if !hasStatus {
+			status = "backlog"
+		}
 		it := ExportItem{
 			Key:   GitHubItemKey(repo, is.Number),
 			Label: fmt.Sprintf("GitHub issue %d", is.Number), Number: is.Number,
-			Kind: "feature", Title: cut(strings.TrimSpace(is.Title), MaxTitle), Status: "backlog",
-			Areas: []string{}, ReporterName: is.User.Login, CreatedAt: is.CreatedAt.UTC(),
+			Kind: kind, Title: cut(strings.TrimSpace(is.Title), MaxTitle), Status: status,
+			Priority: priority, Areas: areas, Verified: verified,
+			ReporterName: is.User.Login, CreatedAt: is.CreatedAt.UTC(),
 			Links: []ExportLink{}, Comments: []ExportComment{},
 		}
 		n := is.Number
 		it.GithubIssueNumber = &n
 		if it.Title == "" {
 			it.Title = fmt.Sprintf("GitHub issue %d", is.Number)
-		}
-		for _, l := range is.Labels {
-			name := strings.TrimSpace(l.Name)
-			switch {
-			case name == "bug":
-				it.Kind = "bug"
-			case name == "verified":
-				it.Verified = true
-			case githubColumns[name] != "":
-				it.Status = githubColumns[name]
-			case slices.Contains(Priorities, name):
-				p := name
-				it.Priority = &p
-			case slices.Contains(Areas, name) && !slices.Contains(it.Areas, name):
-				it.Areas = append(it.Areas, name)
-			}
 		}
 		body := ""
 		if is.Body != nil {

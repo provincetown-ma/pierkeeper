@@ -163,7 +163,7 @@ creation (`internal/platform`).
   - `tracker_items`: a permanent `number` (a sequence; the pages and the API use it, never the
     id), `kind` bug or feature, a title (at most 200 characters), the two parts of a feature
     (`what_it_does` is required) or the three parts of a bug (`what_happened` is required),
-    `status` (the six columns of the board, then `will_not_do` and `duplicate`), an optional
+    `status` (the seven columns of the board: `backlog`, `refinement`, `ready`, `in_progress`, `staging_review`, `ready_to_promote`, `done`, then `will_not_do` and `duplicate`), an optional
     priority (P1, P2, P3), `areas` (the area labels of the repository, kept in their list
     order), `verified`, `partly_built`, an optional municipality and page address, the
     reporter (account and a name snapshot), and `source` (`console`, `feedback` for #25,
@@ -327,8 +327,8 @@ creation (`internal/platform`).
     webhook with no `status:` label keeps the current column of an existing item, and inserts a
     new item in `backlog`. A webhook older than the item's `updated_at` in the mirror does not
     change a `github` item.
-  - `PUT /admin/tracker/items/{number}/column` moves an item across the six board columns (`backlog`
-    through `done`). For a GitHub item, the server replaces the `status: <column>` label on
+  - `PUT /admin/tracker/items/{number}/column` moves an item across the seven board columns (`backlog`,
+    `refinement`, `ready`, `in_progress`, `staging_review`, `ready_to_promote`, `done`). For a GitHub item, the server replaces the `status: <column>` label on
     GitHub in one `PUT .../labels` call first, and leaves Postgres unchanged if GitHub fails.
     Full-form `PUT /admin/tracker/items/{number}` refuses body edits on GitHub items.
   - The sync indicator shows one glyph and a short word: a filled dot "Synced 3m ago", a
@@ -345,7 +345,7 @@ creation (`internal/platform`).
     shows the GitHub link, open/closed state, assignees, pull requests, and board column form for
     GitHub items.
   - The board and the pull requests (December 7, 2026). The board uses the full page width, with
-    six columns on a wide screen and fewer columns on a narrow screen (#386). A user drags
+    seven columns on a wide screen and fewer columns on a narrow screen (#386, #413). A user drags
     a card to another column to move it. The column select on each card does the same from the
     keyboard. An open pull request is always in progress: it shows as a card in the In progress
     column (on the board) or as a row (in the list), with its target branch ("Waiting for

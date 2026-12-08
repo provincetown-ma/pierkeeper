@@ -1438,7 +1438,7 @@ table tracker_items constraint tracker_items_pkey PRIMARY KEY (id)
 table tracker_items constraint tracker_items_priority_check CHECK (priority = ANY (ARRAY['P1'::text, 'P2'::text, 'P3'::text]))
 table tracker_items constraint tracker_items_reporter_identity_id_fkey FOREIGN KEY (reporter_identity_id) REFERENCES identities(id) ON DELETE SET NULL
 table tracker_items constraint tracker_items_source_check CHECK (source = ANY (ARRAY['console'::text, 'feedback'::text, 'import'::text, 'github'::text]))
-table tracker_items constraint tracker_items_status_check CHECK (status = ANY (ARRAY['backlog'::text, 'refinement'::text, 'ready'::text, 'in_progress'::text, 'in_review'::text, 'done'::text, 'will_not_do'::text, 'duplicate'::text]))
+table tracker_items constraint tracker_items_status_check CHECK (status = ANY (ARRAY['backlog'::text, 'refinement'::text, 'ready'::text, 'in_progress'::text, 'staging_review'::text, 'ready_to_promote'::text, 'done'::text, 'will_not_do'::text, 'duplicate'::text]))
 table tracker_items constraint tracker_items_tenant_id_fkey FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE SET NULL
 table tracker_items constraint tracker_items_title_check CHECK (title <> ''::text AND length(title) <= 200)
 table tracker_items index tracker_items_status CREATE INDEX tracker_items_status ON public.tracker_items USING btree (status)

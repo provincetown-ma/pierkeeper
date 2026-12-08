@@ -794,8 +794,10 @@ describe("GitHub mirror (#353)", () => {
 
     await user.click(screen.getByRole("button", { name: "Board" }));
     const board = await screen.findByLabelText("Tracker board");
-    expect(within(board).getByRole("region", { name: "Ready" })).toBeInTheDocument();
+    expect(within(board).getByRole("region", { name: "Ready to build" })).toBeInTheDocument();
     expect(within(board).getByRole("region", { name: "In progress" })).toBeInTheDocument();
+    expect(within(board).getByRole("region", { name: "Staging review" })).toBeInTheDocument();
+    expect(within(board).getByRole("region", { name: "Ready to promote" })).toBeInTheDocument();
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
@@ -821,7 +823,7 @@ describe("GitHub mirror (#353)", () => {
     const board = await screen.findByLabelText("Tracker board");
     expect(board.closest(".max-w-none")).not.toBeNull();
     const inProgress = within(board).getByRole("region", { name: "In progress" });
-    const ready = within(board).getByRole("region", { name: "Ready" });
+    const ready = within(board).getByRole("region", { name: "Ready to build" });
     expect(await within(inProgress).findByRole("article", { name: "Pull request #410" })).toBeInTheDocument();
     expect(within(inProgress).getByRole("article", { name: "Pull request #411" })).toBeInTheDocument();
     expect(within(inProgress).getByText("2")).toBeInTheDocument();
@@ -829,17 +831,17 @@ describe("GitHub mirror (#353)", () => {
     expect(within(inProgress).getByRole("article", { name: "Pull request #410" })).not.toHaveAttribute("draggable");
     expect(within(inProgress).queryByLabelText(/Column for/)).not.toBeInTheDocument();
 
-    // Drag the item from Ready and drop it on In review.
+    // Drag the item from Ready to build and drop it on Staging review.
     const card = within(ready).getByRole("article", { name: "Item #50" });
     expect(card).toHaveAttribute("draggable", "true");
-    const inReview = within(board).getByRole("region", { name: "In review" });
+    const stagingReview = within(board).getByRole("region", { name: "Staging review" });
     const dataTransfer = { setData: vi.fn(), getData: () => "50", effectAllowed: "", dropEffect: "" };
     fireEvent.dragStart(card, { dataTransfer });
     expect(dataTransfer.setData).toHaveBeenCalledWith("text/plain", "50");
-    fireEvent.dragOver(inReview, { dataTransfer });
-    fireEvent.drop(inReview, { dataTransfer });
-    await waitFor(() => expect(movedTo).toBe("in_review"));
-    expect(await within(inReview).findByRole("article", { name: "Item #50" })).toBeInTheDocument();
+    fireEvent.dragOver(stagingReview, { dataTransfer });
+    fireEvent.drop(stagingReview, { dataTransfer });
+    await waitFor(() => expect(movedTo).toBe("staging_review"));
+    expect(await within(stagingReview).findByRole("article", { name: "Item #50" })).toBeInTheDocument();
 
     // A drop with no drag started moves nothing.
     movedTo = null;
@@ -889,9 +891,14 @@ describe("GitHub mirror (#353)", () => {
     expect(screen.getByRole("region", { name: "Pull requests" })).toHaveTextContent("#410 Mirror PR");
 
     const form = screen.getByRole("form", { name: "Move board column" });
-    await user.selectOptions(within(form).getByLabelText("Board column"), "in_review");
+    await user.selectOptions(within(form).getByLabelText("Board column"), "staging_review");
     await user.click(within(form).getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(movedTo).toBe("in_review"));
+    await waitFor(() => expect(movedTo).toBe("staging_review"));
+    expect(await screen.findByText("Moved to Staging review.")).toBeInTheDocument();
+    const nextForm = screen.getByRole("form", { name: "Move board column" });
+    await user.selectOptions(within(nextForm).getByLabelText("Board column"), "ready_to_promote");
+    await user.click(within(nextForm).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(movedTo).toBe("ready_to_promote"));
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 });
@@ -1031,7 +1038,7 @@ describe("full-width responsive tracker layouts (#386)", () => {
     await user.click(screen.getByRole("button", { name: "Board" }));
     const board = await screen.findByLabelText("Tracker board");
     expect(board.closest("main")!.firstElementChild).toHaveClass("max-w-none");
-    expect(board).toHaveClass("sm:grid-cols-2", "lg:grid-cols-3", "xl:grid-cols-6");
+    expect(board).toHaveClass("sm:grid-cols-2", "lg:grid-cols-4", "xl:grid-cols-7");
   });
 
   it("renders a local tracker item full width in a responsive multi-column layout", async () => {

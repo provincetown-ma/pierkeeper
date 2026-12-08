@@ -125,7 +125,7 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 			if r.URL.Query().Get("page") == "" {
 				w.Header().Set("Link", fmt.Sprintf(`<%s/repos/arelplane/harbormaster/issues/10/labels?per_page=100&page=2>; rel="next"`, srv.URL))
 				_ = json.NewEncoder(w).Encode([]map[string]string{
-					{"name": "status: ready"},
+					{"name": "status: ready to build"},
 					{"name": "P1"},
 				})
 			} else {
@@ -208,7 +208,7 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 	if len(prs) != 1 || prs[0].Number != 21 || prs[0].Base.Ref != "staging" {
 		t.Fatalf("ListPullRequests = %+v", prs)
 	}
-	if err := client.ReplaceStatusLabel(ctx, 10, "status: ready", "status: in progress"); err != nil {
+	if err := client.ReplaceStatusLabel(ctx, 10, "status: ready to build", "status: in progress"); err != nil {
 		t.Fatalf("ReplaceStatusLabel: %v", err)
 	}
 	if sawUnexpectedLabelMethod.Load() {
@@ -349,7 +349,7 @@ func TestGitHubAppClientErrorPaths(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/7/labels":
 			_ = json.NewEncoder(w).Encode([]map[string]string{
-				{"name": "status: ready"},
+				{"name": "status: ready to build"},
 				{"name": "status: backlog"},
 				{"name": "P1"},
 			})
@@ -360,10 +360,10 @@ func TestGitHubAppClientErrorPaths(t *testing.T) {
 			}
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			got7Labels = body.Labels
-			_ = json.NewEncoder(w).Encode([]map[string]string{{"name": "P1"}, {"name": "status: ready"}})
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"name": "P1"}, {"name": "status: ready to build"}})
 		case r.Method == http.MethodGet && r.URL.Path == "/repos/arelplane/harbormaster/issues/8/labels":
 			_ = json.NewEncoder(w).Encode([]map[string]string{
-				{"name": "status: ready"},
+				{"name": "status: ready to build"},
 				{"name": "P1"},
 			})
 		case (r.Method == http.MethodPut || r.Method == http.MethodPost || r.Method == http.MethodDelete) &&
@@ -399,13 +399,13 @@ func TestGitHubAppClientErrorPaths(t *testing.T) {
 	if _, err := c1.ListPullRequests(ctx); err == nil {
 		t.Fatal("expected ListPullRequests 502 error")
 	}
-	if err := c1.ReplaceStatusLabel(ctx, 7, "", "status: ready"); err != nil {
+	if err := c1.ReplaceStatusLabel(ctx, 7, "", "status: ready to build"); err != nil {
 		t.Fatalf("ReplaceStatusLabel strip duplicate status label: %v", err)
 	}
-	if put7Count.Load() != 1 || !slices.Equal(got7Labels, []string{"P1", "status: ready"}) {
-		t.Fatalf("issue 7 PUT count=%d labels=%v, want 1 [P1 status: ready]", put7Count.Load(), got7Labels)
+	if put7Count.Load() != 1 || !slices.Equal(got7Labels, []string{"P1", "status: ready to build"}) {
+		t.Fatalf("issue 7 PUT count=%d labels=%v, want 1 [P1 status: ready to build]", put7Count.Load(), got7Labels)
 	}
-	if err := c1.ReplaceStatusLabel(ctx, 8, "status: backlog", "status: ready"); err != nil {
+	if err := c1.ReplaceStatusLabel(ctx, 8, "status: backlog", "status: ready to build"); err != nil {
 		t.Fatalf("ReplaceStatusLabel no-op: %v", err)
 	}
 	if write8Count.Load() != 0 {

@@ -6141,7 +6141,7 @@ export interface components {
          * @description The columns of the board, then the two ways to close an item without the work.
          * @enum {string}
          */
-        TrackerStatus: "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
+        TrackerStatus: "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
         /**
          * @description P1 needed to launch, P2 soon after launch, P3 nice to have.
          * @enum {string}
@@ -6155,10 +6155,10 @@ export interface components {
          */
         TrackerSource: "console" | "feedback" | "import" | "github";
         /**
-         * @description One of the six columns of the board.
+         * @description One of the seven columns of the board.
          * @enum {string}
          */
-        TrackerBoardColumn: "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done";
+        TrackerBoardColumn: "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done";
         /**
          * @description all: every item. github: only GitHub issues. other: ideas and feedback.
          * @enum {string}
@@ -11502,7 +11502,7 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["TrackerKind"];
                 /** @description A status, or open (not done and not closed) or closed. */
-                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
+                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 source?: components["schemas"]["TrackerSourceFilter"];
@@ -12456,7 +12456,7 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["TrackerKind"];
                 /** @description A status, or open (not done and not closed) or closed. No status exports every item. */
-                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
+                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 q?: string;
@@ -12811,7 +12811,7 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["TrackerKind"];
                 /** @description A status, or open (not done and not closed) or closed. The default is open. */
-                status?: "open" | "closed" | "all" | "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
+                status?: "open" | "closed" | "all" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 source?: components["schemas"]["TrackerSourceFilter"];
@@ -13029,7 +13029,7 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["TrackerKind"];
                 /** @description A status, or open (not done and not closed) or closed. No status exports every item. */
-                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "in_review" | "done" | "will_not_do" | "duplicate";
+                status?: "open" | "closed" | "backlog" | "refinement" | "ready" | "in_progress" | "staging_review" | "ready_to_promote" | "done" | "will_not_do" | "duplicate";
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 q?: string;
