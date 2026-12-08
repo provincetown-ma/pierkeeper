@@ -41,8 +41,8 @@ async function framedFrom(slugs: string[]) {
 const towns = {
   type: "FeatureCollection",
   features: [
-    { type: "Feature", id: "2500155500", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", municipality: "Provincetown Harbor", color: "#0369a1" } },
-    { type: "Feature", id: "2500170605", geometry: { type: "Point", coordinates: [-70.05, 41.99] }, properties: { geoid: "2500170605", name: "Truro", state: "MA", website: "https://www.truro-ma.gov" } },
+    { type: "Feature", id: "2500155500", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", slug: "provincetown", municipality: "Provincetown Harbor", color: "#0369a1" } },
+    { type: "Feature", id: "2500170605", geometry: { type: "Point", coordinates: [-70.05, 41.99] }, properties: { geoid: "2500170605", name: "Truro", state: "MA", suggestedSlug: "truro-ma", website: "https://www.truro-ma.gov" } },
   ],
 };
 
@@ -333,6 +333,7 @@ describe("Region (the map of the towns at the root)", () => {
           geoid: "2500170605",
           name: "Truro",
           state: "MA",
+          suggestedSlug: "truro-ma",
           hidden: hiddenState,
         });
       }),
@@ -374,6 +375,7 @@ describe("Region (the map of the towns at the root)", () => {
   it("lets a super user add an unlinked town to Pierkeeper from the map and handles slug conflicts inline", async () => {
     const superMe = { ...defaultMe, isPlatformAdmin: true, realm: "platform" };
     const createdBodies: unknown[] = [];
+    let failedDefaultSlug = false;
 
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
@@ -381,7 +383,8 @@ describe("Region (the map of the towns at the root)", () => {
       http.post("*/api/v1/admin/tenants", async ({ request }) => {
         const body = (await request.json()) as { slug: string; townGeoid?: string };
         createdBodies.push(body);
-        if (body.slug === "truro") {
+        if (body.slug === "truro" || (body.slug === "truro-ma" && !failedDefaultSlug)) {
+          if (body.slug === "truro-ma") failedDefaultSlug = true;
           return HttpResponse.json({ message: "That slug is already in use.", field: "slug" }, { status: 409 });
         }
         return HttpResponse.json({
@@ -416,8 +419,14 @@ describe("Region (the map of the towns at the root)", () => {
     const nameInput = within(dialog).getByLabelText(/Name/) as HTMLInputElement;
     const slugInput = within(dialog).getByLabelText(/Slug/) as HTMLInputElement;
     expect(nameInput.value).toBe("Truro");
-    expect(slugInput.value).toBe("truro");
+    expect(slugInput.value).toBe("truro-ma");
 
+    await user.click(within(dialog).getByRole("button", { name: "Add to Pierkeeper" }));
+    expect(await within(dialog).findByText("That slug is already in use.")).toBeInTheDocument();
+    expect(within(dialog).queryByText(/truro-ma-ma/)).not.toBeInTheDocument();
+
+    await user.clear(slugInput);
+    await user.type(slugInput, "truro");
     await user.click(within(dialog).getByRole("button", { name: "Add to Pierkeeper" }));
     expect(await within(dialog).findByText(/That slug is already in use\. Try truro-ma\./)).toBeInTheDocument();
 

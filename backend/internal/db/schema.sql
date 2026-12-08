@@ -1257,18 +1257,22 @@ table tenants constraint tenants_slug_key UNIQUE (slug)
 table tenants constraint tenants_town_geoid_fkey FOREIGN KEY (town_geoid) REFERENCES towns(geoid) ON DELETE SET NULL
 table tenants constraint tenants_town_geoid_key UNIQUE (town_geoid)
 table tenants rls=false forced=false
+table towns column census_kind text not null default ''::text
 table towns column display_geom geometry(MultiPolygon,4326) not null
 table towns column geoid text not null
 table towns column geom geometry(MultiPolygon,4326) not null
 table towns column hidden boolean not null default false
 table towns column name text not null
 table towns column state text not null
+table towns column suggested_slug text not null
 table towns column updated_at timestamp with time zone not null default now()
 table towns column website text
 table towns constraint towns_geoid_check CHECK (geoid ~ '^[0-9]{10}$'::text)
 table towns constraint towns_name_check CHECK (name <> ''::text)
 table towns constraint towns_pkey PRIMARY KEY (geoid)
 table towns constraint towns_state_check CHECK (state = ANY (ARRAY['CT'::text, 'RI'::text, 'MA'::text, 'NH'::text, 'VT'::text, 'ME'::text]))
+table towns constraint towns_suggested_slug_check CHECK (suggested_slug ~ '^[a-z0-9]+(?:-[a-z0-9]+)*$'::text AND char_length(suggested_slug) <= 80)
+table towns constraint towns_suggested_slug_key UNIQUE (suggested_slug)
 table towns index towns_display_geom_gist CREATE INDEX towns_display_geom_gist ON public.towns USING gist (display_geom)
 table towns index towns_geom_gist CREATE INDEX towns_geom_gist ON public.towns USING gist (geom)
 table towns rls=false forced=false

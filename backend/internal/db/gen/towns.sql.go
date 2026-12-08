@@ -19,8 +19,8 @@ SELECT json_build_object(
     'id', t.geoid,
     'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
     'properties', json_strip_nulls(json_build_object(
-      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'website', t.website,
-      'hidden', CASE WHEN t.hidden THEN true END,
+      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'suggestedSlug', t.suggested_slug,
+      'website', t.website, 'hidden', CASE WHEN t.hidden THEN true END,
       'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
@@ -37,7 +37,7 @@ func (q *Queries) AdminTownsFeatureCollection(ctx context.Context) (string, erro
 }
 
 const getTown = `-- name: GetTown :one
-SELECT t.geoid, t.name, t.state, t.website, t.hidden, m.slug AS municipality_slug
+SELECT t.geoid, t.name, t.state, t.suggested_slug, t.website, t.hidden, m.slug AS municipality_slug
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE t.geoid = $1
@@ -47,6 +47,7 @@ type GetTownRow struct {
 	Geoid            string  `json:"geoid"`
 	Name             string  `json:"name"`
 	State            string  `json:"state"`
+	SuggestedSlug    string  `json:"suggested_slug"`
 	Website          *string `json:"website"`
 	Hidden           bool    `json:"hidden"`
 	MunicipalitySlug *string `json:"municipality_slug"`
@@ -59,6 +60,7 @@ func (q *Queries) GetTown(ctx context.Context, geoid string) (GetTownRow, error)
 		&i.Geoid,
 		&i.Name,
 		&i.State,
+		&i.SuggestedSlug,
 		&i.Website,
 		&i.Hidden,
 		&i.MunicipalitySlug,
@@ -82,7 +84,7 @@ func (q *Queries) GetTownsImportHash(ctx context.Context) (string, error) {
 }
 
 const searchTowns = `-- name: SearchTowns :many
-SELECT t.geoid, t.name, t.state, t.website, t.hidden, m.slug AS municipality_slug
+SELECT t.geoid, t.name, t.state, t.suggested_slug, t.website, t.hidden, m.slug AS municipality_slug
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE (t.name || ' ' || t.state) ILIKE '%' || $1::text || '%'
@@ -94,6 +96,7 @@ type SearchTownsRow struct {
 	Geoid            string  `json:"geoid"`
 	Name             string  `json:"name"`
 	State            string  `json:"state"`
+	SuggestedSlug    string  `json:"suggested_slug"`
 	Website          *string `json:"website"`
 	Hidden           bool    `json:"hidden"`
 	MunicipalitySlug *string `json:"municipality_slug"`
@@ -113,6 +116,7 @@ func (q *Queries) SearchTowns(ctx context.Context, pattern string) ([]SearchTown
 			&i.Geoid,
 			&i.Name,
 			&i.State,
+			&i.SuggestedSlug,
 			&i.Website,
 			&i.Hidden,
 			&i.MunicipalitySlug,
@@ -195,8 +199,8 @@ SELECT json_build_object(
     'id', t.geoid,
     'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
     'properties', json_strip_nulls(json_build_object(
-      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'website', t.website,
-      'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
+      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'suggestedSlug', t.suggested_slug,
+      'website', t.website, 'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
 FROM towns t
@@ -215,40 +219,47 @@ func (q *Queries) TownsFeatureCollection(ctx context.Context) (string, error) {
 }
 
 const upsertTowns = `-- name: UpsertTowns :exec
-INSERT INTO towns (geoid, name, state, geom, display_geom)
-SELECT u.geoid, u.name, u.state, g.geom, g.display_geom
+INSERT INTO towns (geoid, name, state, census_kind, suggested_slug, geom, display_geom)
+SELECT u.geoid, u.name, u.state, u.census_kind, u.suggested_slug, g.geom, g.display_geom
 FROM (
   SELECT unnest($1::text[]) AS geoid,
          unnest($2::text[]) AS name,
          unnest($3::text[]) AS state,
-         unnest($4::text[]) AS geom_json,
-         unnest($5::text[]) AS display_geom_json
+         unnest($4::text[]) AS census_kind,
+         unnest($5::text[]) AS suggested_slug,
+         unnest($6::text[]) AS geom_json,
+         unnest($7::text[]) AS display_geom_json
 ) AS u
 CROSS JOIN LATERAL (
   SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326)), 3)) AS geom,
          ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.display_geom_json), 4326)), 3)) AS display_geom
 ) AS g
 ON CONFLICT (geoid) DO UPDATE SET
-  name = EXCLUDED.name, state = EXCLUDED.state, geom = EXCLUDED.geom,
+  name = EXCLUDED.name, state = EXCLUDED.state, census_kind = EXCLUDED.census_kind,
+  suggested_slug = EXCLUDED.suggested_slug, geom = EXCLUDED.geom,
   display_geom = EXCLUDED.display_geom, updated_at = now()
 `
 
 type UpsertTownsParams struct {
-	Geoids       []string `json:"geoids"`
-	Names        []string `json:"names"`
-	States       []string `json:"states"`
-	Geoms        []string `json:"geoms"`
-	DisplayGeoms []string `json:"display_geoms"`
+	Geoids         []string `json:"geoids"`
+	Names          []string `json:"names"`
+	States         []string `json:"states"`
+	CensusKinds    []string `json:"census_kinds"`
+	SuggestedSlugs []string `json:"suggested_slugs"`
+	Geoms          []string `json:"geoms"`
+	DisplayGeoms   []string `json:"display_geoms"`
 }
 
-// Imports one batch of towns. All five arrays contain one item per town in matching order.
-// sqlc cannot zip unnest() calls directly, so the subquery unnests all five arrays together.
+// Imports one batch of towns. All seven arrays contain one item per town in matching order.
+// sqlc cannot zip unnest() calls directly, so the subquery unnests all seven arrays together.
 // The upsert stores the supplied display geometry and preserves each town website.
 func (q *Queries) UpsertTowns(ctx context.Context, arg UpsertTownsParams) error {
 	_, err := q.db.Exec(ctx, upsertTowns,
 		arg.Geoids,
 		arg.Names,
 		arg.States,
+		arg.CensusKinds,
+		arg.SuggestedSlugs,
 		arg.Geoms,
 		arg.DisplayGeoms,
 	)

@@ -6966,6 +6966,9 @@ type TownRef struct {
 	// State CT, RI, MA, NH, VT or ME
 	State string `json:"state"`
 
+	// SuggestedSlug unique suggested slug for activating the town (for example provincetown-ma)
+	SuggestedSlug string `json:"suggestedSlug"`
+
 	// Website the town's own site
 	Website *string `json:"website,omitempty"`
 }

@@ -10,6 +10,7 @@ export interface TownSheetTown {
   geoid?: string;
   name: string;
   state?: string;
+  suggestedSlug?: string;
   slug?: string;
   municipality?: string;
   color?: string;

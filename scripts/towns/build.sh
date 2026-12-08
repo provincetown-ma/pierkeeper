@@ -15,7 +15,7 @@
 #   1. Downloads the county subdivisions of CT (09), ME (23), MA (25), NH (33), RI (44) and
 #      VT (50). These files are not clipped at the shore, so a coastal town covers its waters.
 #   2. Drops the rows with COUSUBFP 00000 ("county subdivision not defined": open water).
-#   3. Keeps three properties: geoid (10 digits), name and state (two letters).
+#   3. Keeps five properties: geoid (10 digits), name, state (two letters), lsad and namelsad.
 #   4. Projects to WGS 84 and cleans overlapping arcs so shared borders align.
 #   5. Simplifies to about 10 m and writes new-england.geojson.gz with 5 decimals (about 1 m).
 #   6. Simplifies to about 25 m and writes new-england-display.geojson.gz with 5 decimals.
@@ -64,8 +64,8 @@ done
 pnpm dlx mapshaper@0.7.96 -i "${shps[@]}" combine-files \
   -merge-layers force name=towns \
   -filter 'COUSUBFP != "00000"' \
-  -each 'geoid = GEOID, name = NAME, state = STATEFP == "09" ? "CT" : STATEFP == "23" ? "ME" : STATEFP == "25" ? "MA" : STATEFP == "33" ? "NH" : STATEFP == "44" ? "RI" : "VT"' \
-  -filter-fields geoid,name,state \
+  -each 'geoid = GEOID, name = NAME, state = STATEFP == "09" ? "CT" : STATEFP == "23" ? "ME" : STATEFP == "25" ? "MA" : STATEFP == "33" ? "NH" : STATEFP == "44" ? "RI" : "VT", lsad = LSAD, namelsad = NAMELSAD' \
+  -filter-fields geoid,name,state,lsad,namelsad \
   -proj wgs84 \
   -clean snap-interval=0.00003 \
   -simplify interval=10 keep-shapes \

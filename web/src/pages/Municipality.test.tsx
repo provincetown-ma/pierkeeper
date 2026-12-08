@@ -36,7 +36,7 @@ describe("Municipality", () => {
     expect(screen.queryByRole("heading", { name: "Domains" })).not.toBeInTheDocument();
   });
 
-  const ptown = { geoid: "2500155500", name: "Provincetown", state: "MA" };
+  const ptown = { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma" };
 
   it("links the municipality to its town, saves the town's website and removes the link", async () => {
     let current: Record<string, unknown> = { ...detail };
@@ -48,7 +48,7 @@ describe("Municipality", () => {
         searched = new URL(request.url).searchParams.get("q") ?? "";
         return HttpResponse.json([
           ptown,
-          { geoid: "2500170605", name: "Truro", state: "MA", municipalitySlug: "truro" },
+          { geoid: "2500170605", name: "Truro", state: "MA", suggestedSlug: "truro-ma", municipalitySlug: "truro" },
         ]);
       }),
       http.put("*/api/v1/admin/tenants/m1/town", async ({ request }) => {
