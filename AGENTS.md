@@ -67,8 +67,8 @@ Detail and commands: `docs/process/issues.md` and `docs/process/lifecycle.md`.
 ## Where the design rules are
 
 Read `docs/design-system/README.md` before you change UI. Update it when the look changes.
-Read `docs/design-system/brief.md` (Tideline) before a new design. A design for one page goes
-in `docs/designs/<feature>/` (`docs/process/design-handoff.md`).
+Read `docs/design-system/brief.md` (Tideline) before a new design. A design or mockup for one page or feature goes
+in `docs/designs/<feature>/` (`docs/process/design-handoff.md`), and every related issue names that folder.
 
 ## Main code paths (the full tree: `docs/architecture/overview.md`)
 
