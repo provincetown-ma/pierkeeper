@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { http, HttpResponse } from "msw";
 import { render, screen, waitFor, act, within, fireEvent } from "@testing-library/react";
 import type { MapData } from "./useMapData";
+import { server } from "../test/server";
 
 // MapLibre can't render in jsdom (convention #17 carve-out). The shared fake map fires "load" at
 // once and records what HarborMap drew: controls, sources, layers, markers and pop-ups. The
@@ -1113,5 +1115,16 @@ describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
     );
     expect(map.eases).toHaveLength(2);
     expect(map.eases[1]).toMatchObject({ center: [-69.15, 43.95], zoom: 8.5 });
+  });
+
+  it("falls back to osm visibility when chart PMTiles return 404, and stays on chart when 200", async () => {
+    render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
+    const okMap = mapMock.last();
+    await waitFor(() => expect(okMap.layout.get("osm")?.visibility).toBe("none"));
+
+    server.use(http.head("*/tiles/protomaps-new-england.pmtiles", () => new HttpResponse(null, { status: 404 })));
+    render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
+    const fallbackMap = mapMock.last();
+    await waitFor(() => expect(fallbackMap.layout.get("osm")?.visibility).toBe("visible"));
   });
 });

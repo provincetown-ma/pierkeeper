@@ -258,11 +258,29 @@ export function addBaseMapSelector(map: Map, opts?: { defaultBase?: "chart" | "o
     return item;
   });
 
+  let activeId = "";
+  let probeId = 0;
+  function probeChartTiles() {
+    if (!isChart || activeId !== "chart" || typeof fetch !== "function") return;
+    const seq = ++probeId;
+    void fetch("/tiles/protomaps-new-england.pmtiles", { method: "HEAD" })
+      .then((res) => {
+        if (seq !== probeId || activeId !== "chart" || res.ok) return;
+        if (map.getLayer("osm")) map.setLayoutProperty("osm", "visibility", "visible");
+      })
+      .catch(() => {
+        if (seq !== probeId || activeId !== "chart") return;
+        if (map.getLayer("osm")) map.setLayoutProperty("osm", "visibility", "visible");
+      });
+  }
+
   function choose(id: string) {
+    activeId = id;
     for (const item of items) item.setAttribute("aria-checked", String(item.dataset.basemap === id));
     for (const layer of toggleLayers) {
       map.setLayoutProperty(layer.id, "visibility", layer.id === id ? "visible" : "none");
     }
+    if (isChart && id === "chart") probeChartTiles();
   }
   let saved: string | null = null;
   try { saved = localStorage.getItem(prefKey); } catch { /* Storage can be disabled. */ }
