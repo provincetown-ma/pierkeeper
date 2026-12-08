@@ -11,11 +11,34 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
+// dropPreinstalledExtensions removes extensions that a container image pre-installs in its
+// initial database (for example fuzzystrmatch, postgis_topology, postgis_tiger_geocoder) so
+// only migrations add extensions, matching CI's fresh database.
+func dropPreinstalledExtensions(t *testing.T, ctx context.Context, dsn string) {
+	t.Helper()
+	sqlDB, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sqlDB.Close()
+	_, err = sqlDB.ExecContext(ctx, `DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT extname FROM pg_extension WHERE extname <> 'plpgsql' LOOP
+    EXECUTE format('DROP EXTENSION IF EXISTS %I CASCADE', r.extname);
+  END LOOP;
+END $$;`)
+	if err != nil {
+		t.Fatalf("drop pre-installed extensions: %v", err)
+	}
+}
+
 // TestSchemaFile builds a fresh database from the migrations and compares it with schema.sql.
 // With UPDATE_SCHEMA=1 (`make schema`) it writes the file instead.
 func TestSchemaFile(t *testing.T) {
 	ctx := context.Background()
 	dsn := testutil.RequirePostgis(t)
+	dropPreinstalledExtensions(t, ctx, dsn)
 	if err := db.MigrateWithoutSchemaCheck(dsn); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +76,7 @@ func TestSchemaFile(t *testing.T) {
 func TestSchemaDriftStopsTheRun(t *testing.T) {
 	ctx := context.Background()
 	dsn := testutil.RequirePostgis(t)
+	dropPreinstalledExtensions(t, ctx, dsn)
 	if err := db.RunMigrations(dsn); err != nil {
 		t.Fatalf("a fresh database must match schema.sql: %v", err)
 	}
