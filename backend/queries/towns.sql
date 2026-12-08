@@ -12,19 +12,21 @@ ON CONFLICT (id) DO UPDATE SET
   sha256 = EXCLUDED.sha256, town_count = EXCLUDED.town_count, imported_at = now();
 
 -- name: UpsertTowns :exec
--- One batch of the import. The four arrays have one entry per town, in the same order.
--- sqlc does not know unnest() with several arrays, so the subquery zips four unnest() calls.
--- The upsert never changes website.
+-- Imports one batch of towns. All five arrays contain one item per town in matching order.
+-- sqlc cannot zip unnest() calls directly, so the subquery unnests all five arrays together.
+-- The upsert stores the supplied display geometry and preserves each town website.
 INSERT INTO towns (geoid, name, state, geom, display_geom)
-SELECT u.geoid, u.name, u.state, g.geom, ST_Multi(ST_SimplifyPreserveTopology(g.geom, 0.001))
+SELECT u.geoid, u.name, u.state, g.geom, g.display_geom
 FROM (
   SELECT unnest(sqlc.arg(geoids)::text[]) AS geoid,
          unnest(sqlc.arg(names)::text[]) AS name,
          unnest(sqlc.arg(states)::text[]) AS state,
-         unnest(sqlc.arg(geoms)::text[]) AS geom_json
+         unnest(sqlc.arg(geoms)::text[]) AS geom_json,
+         unnest(sqlc.arg(display_geoms)::text[]) AS display_geom_json
 ) AS u
 CROSS JOIN LATERAL (
-  SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326)), 3)) AS geom
+  SELECT ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.geom_json), 4326)), 3)) AS geom,
+         ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(u.display_geom_json), 4326)), 3)) AS display_geom
 ) AS g
 ON CONFLICT (geoid) DO UPDATE SET
   name = EXCLUDED.name, state = EXCLUDED.state, geom = EXCLUDED.geom,

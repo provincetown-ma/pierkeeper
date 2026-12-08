@@ -36,8 +36,8 @@ func collection(features ...string) string {
 	return `{"type":"FeatureCollection","features":[` + strings.Join(features, ",") + `]}`
 }
 
-// The embedded file holds every New England town: six states, about 1,600 towns, the two
-// demo towns, in less than 5 MB.
+// The embedded files hold every New England town: six states, about 1,600 towns, and both
+// demo towns, under 5 MB (10 m) and 2 MB (25 m display).
 func TestEmbeddedFile(t *testing.T) {
 	info, err := fs.Stat(towns.Data, towns.FileName)
 	if err != nil {
@@ -46,7 +46,14 @@ func TestEmbeddedFile(t *testing.T) {
 	if info.Size() >= 5_000_000 {
 		t.Fatalf("%s is %d bytes; it must stay under 5 MB", towns.FileName, info.Size())
 	}
-	f, err := towns.Read(towns.Data, towns.FileName)
+	displayInfo, err := fs.Stat(towns.Data, towns.DisplayFileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if displayInfo.Size() >= 2_000_000 {
+		t.Fatalf("%s is %d bytes; it must stay under 2 MB", towns.DisplayFileName, displayInfo.Size())
+	}
+	f, err := towns.ReadPair(towns.Data, towns.FileName, towns.DisplayFileName)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,6 +63,9 @@ func TestEmbeddedFile(t *testing.T) {
 	states := map[string]int{}
 	byGeoid := map[string]towns.Town{}
 	for _, tw := range f.Towns {
+		if len(tw.DisplayGeometry) == 0 {
+			t.Fatalf("%s (%s) has empty DisplayGeometry", tw.Name, tw.Geoid)
+		}
 		states[tw.State]++
 		byGeoid[tw.Geoid] = tw
 	}
@@ -105,5 +115,46 @@ func TestReadRefusesABadFile(t *testing.T) {
 	good := fstest.MapFS{"one.geojson.gz": {Data: gz(t, collection(feature("2500155500", "Provincetown", "MA")))}}
 	if f, err := towns.Read(good, "one.geojson.gz"); err != nil || len(f.Towns) != 1 || f.Towns[0].Name != "Provincetown" {
 		t.Fatalf("Read of one good town: %+v %v", f, err)
+	}
+}
+
+// ReadPair and SyncPair refuse missing, invalid, or mismatched town and display files.
+func TestReadPairRefusesMismatch(t *testing.T) {
+	base := gz(t, collection(feature("2500155500", "Provincetown", "MA")))
+	cases := map[string]fstest.MapFS{
+		"missing display": {
+			"geom.geojson.gz": {Data: base},
+		},
+		"bad display": {
+			"geom.geojson.gz":    {Data: base},
+			"display.geojson.gz": {Data: []byte("not gzip")},
+		},
+		"count mismatch": {
+			"geom.geojson.gz":    {Data: base},
+			"display.geojson.gz": {Data: gz(t, collection(feature("2500155500", "Provincetown", "MA"), feature("2500170605", "Truro", "MA")))},
+		},
+		"geoid mismatch": {
+			"geom.geojson.gz":    {Data: base},
+			"display.geojson.gz": {Data: gz(t, collection(feature("2500170605", "Provincetown", "MA")))},
+		},
+		"name mismatch": {
+			"geom.geojson.gz":    {Data: base},
+			"display.geojson.gz": {Data: gz(t, collection(feature("2500155500", "Truro", "MA")))},
+		},
+		"state mismatch": {
+			"geom.geojson.gz":    {Data: base},
+			"display.geojson.gz": {Data: gz(t, collection(feature("2500155500", "Provincetown", "ME")))},
+		},
+	}
+	for name, fsys := range cases {
+		if _, err := towns.ReadPair(fsys, "geom.geojson.gz", "display.geojson.gz"); err == nil {
+			t.Errorf("%s: ReadPair accepted bad pair", name)
+		}
+		if _, err := towns.SyncPair(context.Background(), nil, fsys, "geom.geojson.gz", "display.geojson.gz"); err == nil {
+			t.Errorf("%s: SyncPair accepted bad pair", name)
+		}
+	}
+	if _, err := towns.ReadPair(fstest.MapFS{}, "missing.geojson.gz", "display.geojson.gz"); err == nil {
+		t.Error("ReadPair accepted missing geom file")
 	}
 }

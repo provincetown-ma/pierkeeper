@@ -12,11 +12,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 	"github.com/arelenglish/harbor_master/backend/internal/towns"
 )
 
-const fixture = "three-towns.geojson.gz" // Provincetown, Truro and Wellfleet (testdata)
+const (
+	fixture        = "three-towns.geojson.gz"         // Provincetown, Truro and Wellfleet (10 m, testdata)
+	displayFixture = "three-towns-display.geojson.gz" // Provincetown, Truro and Wellfleet (25 m, testdata)
+)
 
 // The harbor of Provincetown: open water, inside the town's Census polygon.
 const ptownHarbor = `ST_SetSRID(ST_MakePoint(-70.175, 42.035), 4326)`
@@ -36,7 +40,7 @@ func migrated(t *testing.T) (*pgxpool.Pool, string) {
 func TestSyncImportsANewFile(t *testing.T) {
 	ctx := context.Background()
 	pool, _ := migrated(t)
-	res, err := towns.Sync(ctx, pool, os.DirFS("testdata"), fixture)
+	res, err := towns.SyncPair(ctx, pool, os.DirFS("testdata"), fixture, displayFixture)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,14 +48,36 @@ func TestSyncImportsANewFile(t *testing.T) {
 		t.Fatalf("result %+v", res)
 	}
 	var names string
-	var simplified bool
+	var differs bool
 	if err := pool.QueryRow(ctx, `SELECT string_agg(name, ',' ORDER BY name),
-		bool_and(ST_Equals(display_geom, ST_Multi(ST_SimplifyPreserveTopology(geom, 0.001)))) FROM towns`).
-		Scan(&names, &simplified); err != nil {
+		bool_and(NOT ST_Equals(display_geom, geom)) FROM towns`).
+		Scan(&names, &differs); err != nil {
 		t.Fatal(err)
 	}
-	if names != "Provincetown,Truro,Wellfleet" || !simplified {
-		t.Fatalf("towns %q; display_geom is the simplified geom: %v", names, simplified)
+	if names != "Provincetown,Truro,Wellfleet" || !differs {
+		t.Fatalf("towns %q; display_geom differs from 10 m geom: %v", names, differs)
+	}
+	displayFile, err := towns.Read(os.DirFS("testdata"), displayFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tw := range displayFile.Towns {
+		var exact bool
+		if err := pool.QueryRow(ctx, `SELECT ST_Equals(display_geom, ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON($2), 4326)), 3)))
+			FROM towns WHERE geoid = $1`, tw.Geoid, string(tw.Geometry)).Scan(&exact); err != nil || !exact {
+			t.Fatalf("%s display_geom does not match %s (%v)", tw.Name, displayFixture, err)
+		}
+	}
+	var overlaps int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM towns a JOIN towns b
+		ON a.geoid < b.geoid AND a.display_geom && b.display_geom
+		AND ST_Relate(a.display_geom, b.display_geom, '2********')`).Scan(&overlaps); err != nil || overlaps != 0 {
+		t.Fatalf("overlapping display_geom pairs = %d (%v), want 0", overlaps, err)
+	}
+	var borderDim int
+	if err := pool.QueryRow(ctx, `SELECT ST_Dimension(ST_Intersection(a.display_geom, b.display_geom))
+		FROM towns a, towns b WHERE a.geoid = '2500155500' AND b.geoid = '2500170605'`).Scan(&borderDim); err != nil || borderDim != 1 {
+		t.Fatalf("Provincetown-Truro display_geom border dimension = %d (%v), want 1", borderDim, err)
 	}
 	var stored string
 	if err := pool.QueryRow(ctx, `SELECT sha256 FROM towns_import`).Scan(&stored); err != nil || stored != res.SHA256 {
@@ -68,26 +94,77 @@ func TestSyncImportsANewFile(t *testing.T) {
 func TestSyncSkipsTheSameFile(t *testing.T) {
 	ctx := context.Background()
 	pool, _ := migrated(t)
-	if _, err := towns.Sync(ctx, pool, os.DirFS("testdata"), fixture); err != nil {
+	if _, err := towns.SyncPair(ctx, pool, os.DirFS("testdata"), fixture, displayFixture); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE towns SET updated_at = '2026-01-01'`); err != nil {
 		t.Fatal(err)
 	}
-	res, err := towns.Sync(ctx, pool, os.DirFS("testdata"), fixture)
+	res, err := towns.SyncPair(ctx, pool, os.DirFS("testdata"), fixture, displayFixture)
 	if err != nil || res.Changed {
-		t.Fatalf("second Sync: %+v %v; want no change", res, err)
+		t.Fatalf("second SyncPair: %+v %v; want no change", res, err)
 	}
 	var touched int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM towns WHERE updated_at <> '2026-01-01'`).Scan(&touched); err != nil || touched != 0 {
-		t.Fatalf("%d towns changed (%v); an unchanged file must change nothing", touched, err)
+		t.Fatalf("%d towns changed (%v); an unchanged pair must change nothing", touched, err)
+	}
+
+	// Changing only the display file triggers a re-import and updates display_geom.
+	geomRaw, err := os.ReadFile("testdata/" + fixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	altered := fstest.MapFS{
+		fixture:        {Data: geomRaw},
+		displayFixture: {Data: rewriteGeom(t, "testdata/"+displayFixture, "2500155500", square)},
+	}
+	res, err = towns.SyncPair(ctx, pool, altered, fixture, displayFixture)
+	if err != nil || !res.Changed {
+		t.Fatalf("SyncPair with changed display file: %+v %v; want Changed=true", res, err)
+	}
+	var matched bool
+	if err := pool.QueryRow(ctx, `SELECT ST_Equals(display_geom, ST_Multi(ST_SetSRID(ST_GeomFromGeoJSON($1), 4326)))
+		FROM towns WHERE geoid = '2500155500'`, square).Scan(&matched); err != nil || !matched {
+		t.Fatalf("display_geom did not update from new display file (%v)", err)
 	}
 }
 
-// renamed is the fixture with one town's name changed: a new file, with a new hash.
-func renamed(t *testing.T, from, to string) fstest.MapFS {
+func TestSyncSingleFile(t *testing.T) {
+	ctx := context.Background()
+	pool, _ := migrated(t)
+	res, err := towns.Sync(ctx, pool, os.DirFS("testdata"), fixture)
+	if err != nil || !res.Changed || res.Towns != 3 {
+		t.Fatalf("Sync: %+v %v", res, err)
+	}
+	var same bool
+	if err := pool.QueryRow(ctx, `SELECT bool_and(ST_Equals(geom, display_geom)) FROM towns`).Scan(&same); err != nil || !same {
+		t.Fatalf("single-file Sync must copy geom to display_geom (%v)", err)
+	}
+}
+
+func rewriteGeom(t *testing.T, path, geoid, rawGeom string) []byte {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/" + fixture)
+	fc := readFC(t, path)
+	var geom any
+	if err := json.Unmarshal([]byte(rawGeom), &geom); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fc["features"].([]any) {
+		fm := f.(map[string]any)
+		if fm["properties"].(map[string]any)["geoid"] == geoid {
+			fm["geometry"] = geom
+		}
+	}
+	out, err := json.Marshal(fc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gz(t, string(out))
+}
+
+func readFC(t *testing.T, path string) map[string]any {
+	t.Helper()
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +180,12 @@ func renamed(t *testing.T, from, to string) fstest.MapFS {
 	if err := json.Unmarshal(plain, &fc); err != nil {
 		t.Fatal(err)
 	}
+	return fc
+}
+
+func renameFC(t *testing.T, path, from, to string) []byte {
+	t.Helper()
+	fc := readFC(t, path)
 	for _, f := range fc["features"].([]any) {
 		p := f.(map[string]any)["properties"].(map[string]any)
 		if p["name"] == from {
@@ -113,14 +196,23 @@ func renamed(t *testing.T, from, to string) fstest.MapFS {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fstest.MapFS{"changed.geojson.gz": {Data: gz(t, string(out))}}
+	return gz(t, string(out))
+}
+
+// renamed returns both fixtures with one town's name changed: new files, with a new combined hash.
+func renamed(t *testing.T, from, to string) fstest.MapFS {
+	t.Helper()
+	return fstest.MapFS{
+		"changed.geojson.gz":         {Data: renameFC(t, "testdata/"+fixture, from, to)},
+		"changed-display.geojson.gz": {Data: renameFC(t, "testdata/"+displayFixture, from, to)},
+	}
 }
 
 // A new file updates the towns and keeps every website and every municipality's link.
 func TestSyncKeepsWebsitesAndLinks(t *testing.T) {
 	ctx := context.Background()
 	pool, _ := migrated(t)
-	first, err := towns.Sync(ctx, pool, os.DirFS("testdata"), fixture)
+	first, err := towns.SyncPair(ctx, pool, os.DirFS("testdata"), fixture, displayFixture)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,9 +223,9 @@ func TestSyncKeepsWebsitesAndLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := towns.Sync(ctx, pool, renamed(t, "Truro", "Truro Town"), "changed.geojson.gz")
+	res, err := towns.SyncPair(ctx, pool, renamed(t, "Truro", "Truro Town"), "changed.geojson.gz", "changed-display.geojson.gz")
 	if err != nil || !res.Changed || res.SHA256 == first.SHA256 {
-		t.Fatalf("Sync of a new file: %+v %v", res, err)
+		t.Fatalf("SyncPair of a new file: %+v %v", res, err)
 	}
 	var truro, website, link string
 	if err := pool.QueryRow(ctx, `SELECT
@@ -147,7 +239,7 @@ func TestSyncKeepsWebsitesAndLinks(t *testing.T) {
 	}
 }
 
-// SyncURL imports the embedded file once: every New England town, coastal towns with water.
+// SyncURL imports both embedded files once: every New England town with zero overlaps.
 func TestSyncURLImportsTheEmbeddedFile(t *testing.T) {
 	ctx := context.Background()
 	pool, dsn := migrated(t)
@@ -166,6 +258,45 @@ func TestSyncURLImportsTheEmbeddedFile(t *testing.T) {
 	if n != res.Towns || !ptown || !gloucester {
 		t.Fatalf("%d towns (want %d); Provincetown harbor %v; Gloucester harbor %v", n, res.Towns, ptown, gloucester)
 	}
+
+	var displayOverlaps, geomOverlaps int
+	if err := pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM towns a JOIN towns b ON a.geoid < b.geoid AND a.display_geom && b.display_geom AND ST_Relate(a.display_geom, b.display_geom, '2********')),
+		(SELECT count(*) FROM towns a JOIN towns b ON a.geoid < b.geoid AND a.geom && b.geom AND ST_Relate(a.geom, b.geom, '2********'))`).
+		Scan(&displayOverlaps, &geomOverlaps); err != nil {
+		t.Fatal(err)
+	}
+	if displayOverlaps != 0 || geomOverlaps != 0 {
+		t.Fatalf("overlapping town pairs: display_geom=%d, geom=%d (want 0, 0)", displayOverlaps, geomOverlaps)
+	}
+
+	body, err := gen.New(pool).TownsFeatureCollection(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fc struct {
+		Type     string            `json:"type"`
+		Features []json.RawMessage `json:"features"`
+	}
+	if err := json.Unmarshal([]byte(body), &fc); err != nil || fc.Type != "FeatureCollection" || len(fc.Features) != res.Towns {
+		t.Fatalf("TownsFeatureCollection: type=%q features=%d (%v)", fc.Type, len(fc.Features), err)
+	}
+	var gzBuf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&gzBuf, gzip.BestCompression)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := zw.Write([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("TownsFeatureCollection: raw=%d bytes, gzip=%d bytes", len(body), gzBuf.Len())
+	if gzBuf.Len() >= 2_000_000 {
+		t.Fatalf("TownsFeatureCollection gzipped is %d bytes; want under 2 MB", gzBuf.Len())
+	}
+
 	again, err := towns.SyncURL(ctx, dsn)
 	if err != nil || again.Changed {
 		t.Fatalf("second SyncURL: %+v %v; want no change", again, err)

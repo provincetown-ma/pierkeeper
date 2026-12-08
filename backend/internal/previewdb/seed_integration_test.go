@@ -153,7 +153,7 @@ func TestSeedLinksTheDemoTowns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := towns.Sync(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz"); err != nil {
+	if _, err := towns.SyncPair(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz", "three-towns-display.geojson.gz"); err != nil {
 		t.Fatalf("import the towns: %v", err)
 	}
 	if _, err := previewdb.Seed(ctx, previewdb.Config{TargetURL: target, EnvironmentName: "harbor-master-pr-7"}); err != nil {
@@ -270,7 +270,7 @@ func TestSeedDemoTownsMatchTheTownsFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := towns.Sync(ctx, pool, towns.Data, towns.FileName); err != nil {
+	if _, err := towns.SyncPair(ctx, pool, towns.Data, towns.FileName, towns.DisplayFileName); err != nil {
 		t.Fatalf("import the towns: %v", err)
 	}
 	if _, err := previewdb.Seed(ctx, previewdb.Config{TargetURL: target, EnvironmentName: "harbor-master-pr-7"}); err != nil {
@@ -318,7 +318,7 @@ func TestSeedAddsAMissingDemoTown(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := towns.Sync(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz"); err != nil {
+	if _, err := towns.SyncPair(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz", "three-towns-display.geojson.gz"); err != nil {
 		t.Fatalf("import the towns: %v", err)
 	}
 	// The old preview: Provincetown with one mooring and nothing else (the reviewer removed
@@ -411,7 +411,7 @@ func TestSeedAddsTheDemoTownsToStaging(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	if _, err := towns.Sync(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz"); err != nil {
+	if _, err := towns.SyncPair(ctx, pool, os.DirFS("../towns/testdata"), "three-towns.geojson.gz", "three-towns-display.geojson.gz"); err != nil {
 		t.Fatalf("import the towns: %v", err)
 	}
 	cfg := previewdb.Config{TargetURL: target, EnvironmentName: "staging", AdminEmails: []string{"reviewer@example.test"}}

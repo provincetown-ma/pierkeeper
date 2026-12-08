@@ -1,8 +1,9 @@
-// Package towns holds every New England town (the Census county subdivisions) as platform
-// data. scripts/towns/build.sh writes new-england.geojson.gz; the file is committed and
-// embedded here. /migrate calls SyncURL after the migrations: an unchanged file does nothing,
-// a new file is upserted in one transaction. The import never changes a town's website and
-// never deletes a town, so every tenants.town_geoid link stays.
+// Package towns stores every New England town (the Census county subdivisions) as platform
+// data. scripts/towns/build.sh writes new-england.geojson.gz (10 m) and
+// new-england-display.geojson.gz (25 m); both files are committed and embedded here.
+// /migrate calls SyncURL after the migrations: unchanged files do nothing, and updated files
+// upsert every town in one transaction. The import never changes a website and never deletes
+// a town, so every tenants.town_geoid link stays intact.
 package towns
 
 import (
@@ -25,12 +26,15 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
-// FileName is the name of the embedded data file.
+// FileName is the name of the embedded 10 m boundary file.
 const FileName = "new-england.geojson.gz"
 
-// Data holds the embedded data file.
+// DisplayFileName is the name of the embedded 25 m display boundary file.
+const DisplayFileName = "new-england-display.geojson.gz"
+
+// Data holds both embedded town boundary files.
 //
-//go:embed new-england.geojson.gz
+//go:embed new-england.geojson.gz new-england-display.geojson.gz
 var Data embed.FS
 
 const (
@@ -44,10 +48,11 @@ var newEngland = map[string]bool{"CT": true, "RI": true, "MA": true, "NH": true,
 
 // Town is one town of the data file.
 type Town struct {
-	Geoid    string
-	Name     string
-	State    string
-	Geometry json.RawMessage // a GeoJSON Polygon or MultiPolygon in WGS 84
+	Geoid           string
+	Name            string
+	State           string
+	Geometry        json.RawMessage // a GeoJSON Polygon or MultiPolygon in WGS 84 (10 m)
+	DisplayGeometry json.RawMessage // a topology-safe display Polygon or MultiPolygon in WGS 84 (25 m)
 }
 
 // File is a decoded data file and the SHA-256 of its bytes (the compressed file).
@@ -117,6 +122,42 @@ func Read(fsys fs.FS, name string) (File, error) {
 	return out, nil
 }
 
+// ReadPair decodes and verifies a town file and its matching display file.
+// Both files must hold the same geoids, names, and states. The returned SHA256
+// hashes both file digests together so a change to either file triggers an import.
+func ReadPair(fsys fs.FS, name, displayName string) (File, error) {
+	geomFile, err := Read(fsys, name)
+	if err != nil {
+		return File{}, err
+	}
+	displayFile, err := Read(fsys, displayName)
+	if err != nil {
+		return File{}, err
+	}
+	if len(geomFile.Towns) != len(displayFile.Towns) {
+		return File{}, fmt.Errorf("towns: %s has %d towns, but %s has %d", name, len(geomFile.Towns), displayName, len(displayFile.Towns))
+	}
+	displayByGeoid := make(map[string]Town, len(displayFile.Towns))
+	for _, dt := range displayFile.Towns {
+		displayByGeoid[dt.Geoid] = dt
+	}
+	for i := range geomFile.Towns {
+		gt := &geomFile.Towns[i]
+		dt, ok := displayByGeoid[gt.Geoid]
+		if !ok {
+			return File{}, fmt.Errorf("towns: %s is missing geoid %s from %s", displayName, gt.Geoid, name)
+		}
+		if dt.Name != gt.Name || dt.State != gt.State {
+			return File{}, fmt.Errorf("towns: %s and %s disagree on %s (%s %s vs %s %s)",
+				name, displayName, gt.Geoid, gt.Name, gt.State, dt.Name, dt.State)
+		}
+		gt.DisplayGeometry = dt.Geometry
+	}
+	combined := sha256.Sum256([]byte(geomFile.SHA256 + "\n" + displayFile.SHA256))
+	geomFile.SHA256 = hex.EncodeToString(combined[:])
+	return geomFile, nil
+}
+
 // Beginner starts a transaction: *pgx.Conn and *pgxpool.Pool both do.
 type Beginner interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
@@ -132,17 +173,9 @@ type Result struct {
 // batchSize is the number of towns in one upsert statement (about 1 MB of GeoJSON).
 const batchSize = 200
 
-// Sync imports a data file into the towns table, in one transaction. When the file's
-// SHA-256 equals the last import (towns_import), it changes nothing. Otherwise it upserts
-// every town by geoid (name, state, geom, display_geom) and stores the new hash. It never
-// changes a website and never deletes a town.
-func Sync(ctx context.Context, db Beginner, fsys fs.FS, name string) (Result, error) {
-	f, err := Read(fsys, name)
-	if err != nil {
-		return Result{}, err
-	}
+func syncFile(ctx context.Context, db Beginner, f File, label string) (Result, error) {
 	res := Result{Towns: len(f.Towns), SHA256: f.SHA256}
-	err = pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		q := gen.New(tx)
 		last, err := q.GetTownsImportHash(ctx)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -154,16 +187,22 @@ func Sync(ctx context.Context, db Beginner, fsys fs.FS, name string) (Result, er
 		for start := 0; start < len(f.Towns); start += batchSize {
 			batch := f.Towns[start:min(start+batchSize, len(f.Towns))]
 			p := gen.UpsertTownsParams{
-				Geoids: make([]string, 0, len(batch)),
-				Names:  make([]string, 0, len(batch)),
-				States: make([]string, 0, len(batch)),
-				Geoms:  make([]string, 0, len(batch)),
+				Geoids:       make([]string, 0, len(batch)),
+				Names:        make([]string, 0, len(batch)),
+				States:       make([]string, 0, len(batch)),
+				Geoms:        make([]string, 0, len(batch)),
+				DisplayGeoms: make([]string, 0, len(batch)),
 			}
 			for _, t := range batch {
+				display := t.DisplayGeometry
+				if len(display) == 0 {
+					display = t.Geometry
+				}
 				p.Geoids = append(p.Geoids, t.Geoid)
 				p.Names = append(p.Names, t.Name)
 				p.States = append(p.States, t.State)
 				p.Geoms = append(p.Geoms, string(t.Geometry))
+				p.DisplayGeoms = append(p.DisplayGeoms, string(display))
 			}
 			if err := q.UpsertTowns(ctx, p); err != nil {
 				return fmt.Errorf("upsert towns %d to %d: %w", start+1, start+len(batch), err)
@@ -176,17 +215,37 @@ func Sync(ctx context.Context, db Beginner, fsys fs.FS, name string) (Result, er
 		})
 	})
 	if err != nil {
-		return Result{}, fmt.Errorf("towns: import %s: %w", name, err)
+		return Result{}, fmt.Errorf("towns: import %s: %w", label, err)
 	}
 	return res, nil
 }
 
-// SyncURL connects to databaseURL (the owner, as /migrate does) and imports the embedded file.
+// Sync imports a single town file into the towns table in one transaction.
+// It uses the same geometry for both geom and display_geom.
+func Sync(ctx context.Context, db Beginner, fsys fs.FS, name string) (Result, error) {
+	f, err := Read(fsys, name)
+	if err != nil {
+		return Result{}, err
+	}
+	return syncFile(ctx, db, f, name)
+}
+
+// SyncPair imports a town file and its matching display file in one transaction.
+// When the combined SHA-256 equals the last import, it changes nothing.
+func SyncPair(ctx context.Context, db Beginner, fsys fs.FS, name, displayName string) (Result, error) {
+	f, err := ReadPair(fsys, name, displayName)
+	if err != nil {
+		return Result{}, err
+	}
+	return syncFile(ctx, db, f, name+"+"+displayName)
+}
+
+// SyncURL connects to databaseURL (the owner, as /migrate does) and imports the embedded files.
 func SyncURL(ctx context.Context, databaseURL string) (Result, error) {
 	conn, err := pgx.Connect(ctx, databaseURL)
 	if err != nil {
 		return Result{}, fmt.Errorf("towns: connect: %w", err)
 	}
 	defer conn.Close(ctx)
-	return Sync(ctx, conn, Data, FileName)
+	return SyncPair(ctx, conn, Data, FileName, DisplayFileName)
 }

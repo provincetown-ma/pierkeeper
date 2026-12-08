@@ -562,21 +562,24 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **The data.** Table `towns` (migration 0108): every New England town from the Census
   TIGER/Line 2024 county subdivisions, 1,603 rows. Platform data like `tenants`: no
   `tenant_id`, no row-level security. Columns: `geoid` (10 digits, primary key), `name`,
-  `state`, `geom` (the polygon, water included: the files are not clipped at the shore),
-  `display_geom` (`ST_SimplifyPreserveTopology(geom, 0.001)`, for the region map), `website`
+  `state`, `geom` (the 10 m polygon, water included: the files are not clipped at the shore),
+  `display_geom` (the pre-built 25 m topology-safe polygon for the region map), `website`
   (set in the console), `hidden` (boolean, default `false`, migration 0125). Migrations 0109
   and 0125 limit `harbor_app`: it reads the towns and updates only `website`, `hidden`, and
   `updated_at`.
-- **The file.** `scripts/towns/build.sh` downloads the six states, drops the rows with
-  `COUSUBFP = 00000`, simplifies to about 10 m with mapshaper (`pnpm dlx mapshaper@0.7.96`, not
-  a project dependency) and writes `backend/internal/towns/new-england.geojson.gz` (1.7 MB; it
-  must stay under 5 MB). Run it by hand for a new Census year, check the counts it prints, build
-  the test fixture again (the recipe is in the header of the script), and commit both files.
-- **The import.** `internal/towns` embeds the file. `/migrate` calls `towns.SyncURL` after the
-  migrations and before the preview seed. It compares the file's SHA-256 with `towns_import`
-  and, when they differ, upserts every town in one transaction. It never changes a website and
-  never deletes a town. Tests call `towns.Sync(ctx, db, fsys, name)` with
-  `internal/towns/testdata/three-towns.geojson.gz` (Provincetown, Truro, Wellfleet).
+- **The files.** `scripts/towns/build.sh` downloads the six states, drops rows with
+  `COUSUBFP = 00000`, cleans overlaps with `mapshaper` (`pnpm dlx mapshaper@0.7.96`, not a
+  project dependency), and writes two files: `backend/internal/towns/new-england.geojson.gz`
+  (10 m, 1,687,400 bytes, limit 5 MB) and `backend/internal/towns/new-england-display.geojson.gz`
+  (25 m, 933,750 bytes, limit 2 MB). Run it by hand for a new Census year, check the counts
+  it prints, build both three-town test fixtures again (the recipe is in the header of the
+  script), and commit all four files.
+- **The import.** `internal/towns` embeds both files. `/migrate` calls `towns.SyncURL` after the
+  migrations and before the preview seed. It compares the combined SHA-256 of both files with
+  `towns_import` and, when they differ, upserts every town in one transaction. It never changes
+  a website and never deletes a town. Tests call `towns.SyncPair` with
+  `internal/towns/testdata/three-towns.geojson.gz` and `three-towns-display.geojson.gz`
+  (Provincetown, Truro, Wellfleet).
 - **The link.** `tenants.town_geoid` (unique, `ON DELETE SET NULL`) points a municipality at its
   town. The console sets it (`docs/architecture/platform-console.md`). The demo seed links
   `provincetown` (2500155500) and `gloucester` (2500926150) when the towns are there.
@@ -584,7 +587,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `display_geom`. Hidden unlinked towns stay out of this response (`WHERE NOT t.hidden OR m.id IS NOT NULL`).
   Properties: `geoid`, `name`, `state`, `website` when set, and for a linked
   town `slug`, `municipality` and `color`. Hand-mounted (`api/towns_handlers.go`). Each process
-  keeps the body (about 1 MB) and a gzip copy for up to one minute. Each replica has its own
+  keeps the body (about 3.5 MB raw, 848 KB gzip) and a gzip copy for up to one minute. Each replica has its own
   copy. The server sends gzip when the client accepts it (`gzip;q=0` is a refusal), adds
   `Vary: Accept-Encoding`, and sends `Cache-Control: private, max-age=300`. The value is
   `private` because a session cookie can come with the response. The console clears both town caches on
