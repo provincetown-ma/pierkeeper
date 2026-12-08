@@ -1,5 +1,5 @@
-import { useRef } from "react";
-import { useCornerObstacle } from "../lib/cornerInset";
+import { useRef, type ReactNode } from "react";
+import { useBottomSheetObstacle, useCornerObstacle } from "../lib/cornerInset";
 import { depthRampGradient, INTERTIDAL_CROSSHATCH, DEPTH_BAND_M } from "./featureStyles";
 import { metersToUnit, formatDepth, type DepthUnit } from "../lib/depthUnits";
 
@@ -27,9 +27,15 @@ export function DepthReadout({ depthM, unit, compact = false }: { depthM: number
       </div>
     );
   }
-  // Bottom-left on mobile (clear of the right-side Feedback button), top-center on desktop.
+  return <FullDepthReadout body={body} />;
+}
+
+function FullDepthReadout({ body }: { body: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useBottomSheetObstacle(ref);
+  // Bottom-left on mobile (registered as a bottom obstacle so Feedback clears it), top-center on desktop.
   return (
-    <div className="depth-readout absolute bottom-6 md:bottom-auto md:top-4 left-3 md:left-1/2 md:-translate-x-1/2 z-20 rounded-xl bg-white/90 shadow-sm px-4 py-2 text-sm text-slate-600 pointer-events-none whitespace-nowrap">
+    <div ref={ref} className="depth-readout absolute bottom-6 md:bottom-auto md:top-4 left-3 md:left-1/2 md:-translate-x-1/2 z-20 max-w-[calc(100vw-1.5rem)] truncate rounded-xl bg-white/90 shadow-sm px-4 py-2 text-sm text-slate-600 pointer-events-none whitespace-nowrap">
       <span className="text-slate-500 mr-2">Depth at low tide:</span>
       {body}
     </div>
@@ -74,7 +80,7 @@ function FullDepthLegend({ range, unit, tick }: { range: { minM: number; maxM: n
   const ref = useRef<HTMLDivElement>(null);
   useCornerObstacle(ref);
   return (
-    <div ref={ref} data-corner-legend="" className="absolute bottom-24 md:bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
+    <div ref={ref} data-corner-legend="" className="absolute bottom-32 md:bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
       <div className="font-medium text-slate-700 mb-1.5">Depth at low tide ({unit})</div>
       <div className="relative h-2 w-48 rounded-sm" style={{ background: depthRampGradient() }}>
         <span className="absolute top-0 h-full border-l border-slate-600/70" style={{ left: "10%" }} />

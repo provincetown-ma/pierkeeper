@@ -54,13 +54,13 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
   };
 
   const brandClass = floating
-    ? "flex min-w-0 shrink-0 items-center gap-2 rounded-md text-sm font-bold text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] sm:max-w-44 sm:text-base"
+    ? "flex min-w-0 shrink-0 items-center gap-2 rounded-md text-sm font-bold text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] sm:max-w-56 sm:text-base"
     : "mr-2 min-w-0 truncate rounded-md text-sm font-bold text-white sm:text-base";
 
   const brandContent = floating ? (
     <>
       <PierKeeperMark markClassName="h-7 w-7 shrink-0" />
-      <span className="sr-only truncate sm:not-sr-only">{tenant?.name ?? "PierKeeper"}</span>
+      <span className="sr-only sm:not-sr-only sm:truncate">{tenant?.name ?? "PierKeeper"}</span>
     </>
   ) : (
     tenant?.name ?? "PierKeeper"

@@ -5,12 +5,27 @@ import { useEffect, useSyncExternalStore, type RefObject } from "react";
 
 function createInsetChannel() {
   let value = 0;
+  const entries = new Map<symbol, number>();
   const listeners = new Set<() => void>();
 
-  function publish(next: number) {
-    if (next === value) return;
-    value = next;
+  function recompute() {
+    let max = 0;
+    for (const v of entries.values()) {
+      if (v > max) max = v;
+    }
+    if (max === value) return;
+    value = max;
     for (const l of listeners) l();
+  }
+
+  function setEntry(key: symbol, next: number) {
+    entries.set(key, next);
+    recompute();
+  }
+
+  function removeEntry(key: symbol) {
+    entries.delete(key);
+    recompute();
   }
 
   function subscribe(l: () => void) {
@@ -26,7 +41,8 @@ function createInsetChannel() {
     useEffect(() => {
       const el = ref.current;
       if (!el) return;
-      const measure = () => publish(measureValue(el));
+      const key = Symbol();
+      const measure = () => setEntry(key, measureValue(el));
       measure();
       const ro = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
       ro?.observe(el);
@@ -34,7 +50,7 @@ function createInsetChannel() {
       return () => {
         ro?.disconnect();
         window.removeEventListener("resize", measure);
-        publish(0);
+        removeEntry(key);
       };
     }, [ref, measureValue]);
   }
