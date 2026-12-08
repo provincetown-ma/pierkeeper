@@ -96,7 +96,7 @@ works from the tracker, so write issues in plain words (`AGENTS.md`, "How to wri
     the short form and break it into smaller issues.
   - **ready**: a clear issue in the short form, small enough for one block of work. Build
     only from here.
-  - **in progress**: work in progress. Keep at most 3.
+  - **in progress**: someone is working on the issue.
   - **in review**: deployed to staging.
   - **done**: deployed to production.
   Who works each column, and how to work through all the issues in one column:

@@ -24,7 +24,8 @@ A person can do any step when an agent is not available.
 
 - Build only from **ready**. An issue moves to **ready** only when it is clear, has the
   short form and is small enough for one block of work.
-- Keep at most 3 issues in **in progress**. The board shows this limit.
+- Check for active work on an issue before you start. Finish or hand off your active issue before taking another from the queue.
+- When the user names a ready issue, take that issue. Keep each issue's status current.
 - An issue holds only what [issues.md](issues.md) allows. A plan stays in the session that
   builds. It does not go in the issue.
 - Until the issue is in **done**, the issue is the specification. After that, the code is
@@ -63,7 +64,7 @@ build that it made.
 |---|---|---|---|
 | **backlog** | A person | The person adds what is missing, so that the issue is clear. For a page, the person asks an agent for a design (step 2). Then the person moves the issue to **refinement**. An agent takes no issue from **backlog** by itself. When a person asks an agent to triage **backlog**, the agent checks each issue against the code on `staging` ("Triage as you go" in [issues.md](issues.md)). It sets the labels and says in a comment what is missing. | **refinement**, when a person moves it. An issue that is already built goes to **in review** or **done** ([issues.md](issues.md)). |
 | **refinement** | An agent | Step 3. When the issue names a design, open every picture in its `screens/` folder. Check the issue against the code on `staging`. Write the body in the short form. Break a large issue into smaller issues, and put each new issue on the board. | **ready**. It goes back to **backlog**, with one comment, when the issue does not say clearly what to build. |
-| **ready** | An agent | Step 4. First, fix each issue that a verification sent back to **in progress**. Then take the top issue in **ready**, but only when **in progress** has fewer than 3 issues. Do one issue at a time. Move it to **in progress** before you start. Write tests for what the issue describes. Push to `staging`. | **in progress**. It goes back to **refinement** when it is not clear or is larger than one block of work. |
+| **ready** | An agent | Step 4. For queue work, finish fixes that verification sent back to you, then take the top issue in **ready**. Check that nobody else is working on it. Move it to **in progress** when you start. Write tests and follow the [Git workflow](git-and-release.md). | **in progress**. Send it back to **refinement** if it needs more detail or covers more than one block of work. |
 | **in progress** | The session that started the issue | Finish the work. Do not take an issue that a different session works on. You can take an issue when its last comment is a verification that sent it back. Then fix the failed checks. When the push deploys to staging, move the issue with a comment that names the commit. Remove its priority label. | **in review** |
 | **in review**, without `verified` | An agent that did not build it | Step 5. Verify on staging that the build does what the issue says ([verifying.md](verifying.md)). | It stays in **in review** with the label `verified`. It goes back to **in progress** when a check fails. |
 | **in review**, with `verified` | Arel approves and promotes | Step 6 ([git-and-release.md](git-and-release.md)). An agent does not promote without Arel's approval. Pete's work needs Arel's approval; Arel's own work needs no other approval. After the push to `master` deploys, move each issue whose commits are on `master`. | **done** |
