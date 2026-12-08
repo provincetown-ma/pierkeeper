@@ -60,6 +60,20 @@ func TestSortTimeline(t *testing.T) {
 	if strings.Join(order, ",") != "created:,changed:,comment:same time,comment:later" {
 		t.Fatalf("order %v", order)
 	}
+	sameTx := []Entry{
+		{Type: "comment", At: at, Body: "note"},
+		{Type: "changed", At: at},
+		{Type: "github_issue_created", At: at},
+		{Type: "imported", At: at},
+	}
+	sortTimeline(sameTx)
+	var sameOrder []string
+	for _, e := range sameTx {
+		sameOrder = append(sameOrder, e.Type)
+	}
+	if strings.Join(sameOrder, ",") != "imported,github_issue_created,changed,comment" {
+		t.Fatalf("sameTx order %v", sameOrder)
+	}
 }
 
 // An account with no id has no email setting; with no mailer the tracker sends nothing.

@@ -1,9 +1,12 @@
 package tracker
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
 
 // FromGitHub (#334): an open issue becomes an item with its column, priority, areas, kind,
@@ -84,5 +87,40 @@ func TestNormalizeGitHubBody(t *testing.T) {
 	gotLong := normalizeGitHubBody(&long)
 	if len([]rune(gotLong)) != MaxGitHubBody || !strings.HasSuffix(gotLong, "(The text is longer on GitHub.)") {
 		t.Fatalf("long body runes = %d, suffix = %v", len([]rune(gotLong)), strings.HasSuffix(gotLong, "(The text is longer on GitHub.)"))
+	}
+}
+
+func TestFormatGitHubIssueLabels(t *testing.T) {
+	p1 := "P1"
+	for _, tc := range []struct {
+		name   string
+		status string
+		want   string
+	}{
+		{name: "backlog", status: "backlog", want: "status: backlog"},
+		{name: "refinement", status: "refinement", want: "status: refinement"},
+		{name: "ready", status: "ready", want: "status: ready to build"},
+		{name: "in_progress", status: "in_progress", want: "status: in progress"},
+		{name: "staging_review", status: "staging_review", want: "status: staging review"},
+		{name: "ready_to_promote", status: "ready_to_promote", want: "status: ready to promote"},
+		{name: "done", status: "done", want: "status: done"},
+		{name: "duplicate fallback", status: "duplicate", want: "status: backlog"},
+		{name: "will_not_do fallback", status: "will_not_do", want: "status: backlog"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			it := Item{
+				GetTrackerItemByNumberRow: gen.GetTrackerItemByNumberRow{
+					Kind:     "feature",
+					Status:   tc.status,
+					Priority: &p1,
+					Areas:    []string{"platform"},
+				},
+			}
+			got := FormatGitHubIssueLabels(it)
+			want := []string{tc.want, "enhancement", "P1", "platform"}
+			if !slices.Equal(got, want) {
+				t.Fatalf("FormatGitHubIssueLabels(%s) = %v, want %v", tc.status, got, want)
+			}
+		})
 	}
 }

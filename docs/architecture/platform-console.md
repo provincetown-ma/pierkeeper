@@ -391,8 +391,11 @@ creation (`internal/platform`).
 - **Create and link GitHub issues from an idea (#354, migration 0124):** `tracker_item_github_issues`
   links a tracker idea or feedback item to one or more GitHub issues (`github_issue_number`).
   - `POST /admin/tracker/items/{number}/github-issues/create` creates the issue on GitHub in short
-    form with `status: backlog`, `bug` or `enhancement`, priority, and area labels, mirrors it into
-    `tracker_items`, links it, and records `github_issue_created` in history (`tracker.item.github_issue.create`).
+    form. It sets the `status:` label from the current column of the item, or `status: backlog`
+    when the item is not in a board column. It also adds `bug` or `enhancement`, priority, and
+    area labels. It mirrors the issue into `tracker_items`, links it, and records
+    `github_issue_created` (`tracker.item.github_issue.create`). It closes an open local item as
+    a duplicate of the new mirror item (`tracker.item.update` audit and `changed` event, #435).
   - `POST /admin/tracker/items/{number}/github-issues` links an existing GitHub issue by number
     (looking it up on GitHub if not yet in the mirror) and records `github_issue_linked`;
     `DELETE /admin/tracker/items/{number}/github-issues/{issueNumber}` unlinks it and records
@@ -402,4 +405,6 @@ creation (`internal/platform`).
     `tracker_item_github_issues`.
   - Web: `TrackerItemPage.tsx` renders the "GitHub issues" section on non-GitHub items with
     "Create GitHub issue", the linked issue list with live progress, and "Link a GitHub issue".
+    After "Create GitHub issue" succeeds, the page opens the new GitHub mirror item at
+    `/console/tracker/{trackerNumber}` (#435).
     `Timeline.tsx` renders `github_issue_created`, `github_issue_linked`, and `github_issue_unlinked`.

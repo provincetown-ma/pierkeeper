@@ -1040,8 +1040,41 @@ describe("create and link GitHub issues (#354)", () => {
     createdAt: "2026-12-07T12:05:00Z",
   };
 
-  it("creates a GitHub issue, links an existing issue with field errors, unlinks, and renders timeline events", async () => {
+  it("creates a GitHub issue and opens the new GitHub mirror item", async () => {
     const idea = item({ number: 15, kind: "feature", title: "Waitlist alerts", whatItDoes: "Emails people.", whatHappened: "" });
+    const mirror = item({
+      id: "i51", number: 51, kind: "feature", title: "Waitlist alerts", source: "github",
+      githubIssueNumber: 510, githubState: "open", githubUrl: linked510.url, whatItDoes: "", whatHappened: "",
+    });
+    server.use(
+      http.get(`${API}/admin/tracker/items/15`, () => HttpResponse.json(idea)),
+      http.get(`${API}/admin/tracker/items/51`, () => HttpResponse.json(mirror)),
+      http.get(`${API}/admin/tracker/items/51/timeline`, () => HttpResponse.json([])),
+      http.post(`${API}/admin/tracker/items/15/github-issues/create`, () =>
+        HttpResponse.json({
+          ...idea,
+          status: "duplicate",
+          duplicateOf: 51,
+          closedAt: "2026-12-08T12:00:00Z",
+          githubIssues: [linked510],
+        }, { status: 201 })),
+    );
+
+    const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/15", path: "/console/tracker/:number", apex: true });
+    const section = await screen.findByRole("region", { name: "GitHub issues" });
+    expect(within(section).getByText("No GitHub issues linked yet.")).toBeInTheDocument();
+
+    await user.click(within(section).getByRole("button", { name: "Create GitHub issue" }));
+    expect(await screen.findByRole("heading", { name: "#51 Waitlist alerts" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open issue #510 on GitHub →" })).toHaveAttribute("href", linked510.url);
+    expect(screen.getByText("Created GitHub issue #510.")).toBeInTheDocument();
+  });
+
+  it("creates a GitHub issue, links an existing issue with field errors, unlinks, and renders timeline events", async () => {
+    const idea = item({
+      number: 15, kind: "feature", title: "Waitlist alerts", whatItDoes: "Emails people.", whatHappened: "",
+      githubIssues: [linked510],
+    });
     let linkRefuse = false;
     server.use(
       http.get(`${API}/admin/tracker/items/15`, () => HttpResponse.json(idea)),
@@ -1051,7 +1084,7 @@ describe("create and link GitHub issues (#354)", () => {
         { id: "e3", type: "github_issue_unlinked", at: "2026-12-07T12:10:00Z", actorName: "ops@x.test", mine: false, changes: [{ field: "githubIssue", from: linked600.url, to: "" }] },
       ])),
       http.post(`${API}/admin/tracker/items/15/github-issues/create`, () =>
-        HttpResponse.json({ ...idea, githubIssues: [linked510] }, { status: 201 })),
+        HttpResponse.json({ ...idea, githubIssues: [linked510, linked600] }, { status: 201 })),
       http.post(`${API}/admin/tracker/items/15/github-issues`, async ({ request }) => {
         if (linkRefuse) {
           return HttpResponse.json({ message: "There is no GitHub issue #9999.", field: "githubIssueNumber" }, { status: 400 });
@@ -1066,12 +1099,17 @@ describe("create and link GitHub issues (#354)", () => {
 
     const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/15", path: "/console/tracker/:number", apex: true });
     const section = await screen.findByRole("region", { name: "GitHub issues" });
-    expect(within(section).getByText("No GitHub issues linked yet.")).toBeInTheDocument();
-
-    await user.click(within(section).getByRole("button", { name: "Create GitHub issue" }));
-    expect(await within(section).findByRole("link", { name: "GitHub #510" })).toHaveAttribute("href", linked510.url);
+    expect(within(section).getByRole("link", { name: "GitHub #510" })).toHaveAttribute("href", linked510.url);
     expect(within(section).getByRole("link", { name: "Tracker #51" })).toHaveAttribute("href", "/console/tracker/51");
     expect(within(section).getByRole("link", { name: /PR #700/ })).toHaveAttribute("href", linked510.pullRequests[0].url);
+
+    // Stay on the item when creation returns an issue without a mirror tracker number yet.
+    await user.click(within(section).getByRole("button", { name: "Create GitHub issue" }));
+    expect(await within(section).findByRole("link", { name: "GitHub #600" })).toBeInTheDocument();
+    expect(screen.getByText("Created GitHub issue #600.")).toBeInTheDocument();
+
+    await user.click(within(section).getByRole("button", { name: "Remove GitHub issue #600" }));
+    await waitFor(() => expect(within(section).queryByRole("link", { name: "GitHub #600" })).toBeNull());
 
     // Invalid input client validation, then server field error, then valid link, then unlink.
     const linkForm = within(section).getByRole("form", { name: "Link a GitHub issue" });

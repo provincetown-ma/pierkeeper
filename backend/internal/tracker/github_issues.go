@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/db/gen"
 )
@@ -72,7 +74,11 @@ func FormatGitHubIssueBody(it Item) string {
 // FormatGitHubIssueLabels chooses the GitHub labels for a new issue created from an item.
 func FormatGitHubIssueLabels(it Item) []string {
 	r := it.GetTrackerItemByNumberRow
-	labels := []string{"status: backlog"}
+	statusLabel := StatusToGitHubLabel(r.Status)
+	if statusLabel == "" {
+		statusLabel = StatusToGitHubLabel("backlog")
+	}
+	labels := []string{statusLabel}
 	if r.Kind == "bug" {
 		labels = append(labels, "bug")
 	} else {
@@ -192,9 +198,6 @@ func (s *Service) CreateGitHubIssue(ctx context.Context, a Actor, number int32) 
 		}); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if err := q.TouchTrackerItem(ctx, locked.ID); err != nil {
-			return err
-		}
 		if err := audit(ctx, q, a, "tracker.item.github_issue.create", map[string]any{
 			"item": locked.ID, "number": locked.Number, "githubIssue": created.Number, "url": issueURL,
 		}); err != nil {
@@ -205,10 +208,57 @@ func (s *Service) CreateGitHubIssue(ctx context.Context, a Actor, number int32) 
 		}}); err != nil {
 			return err
 		}
+		if !Closed(locked.Status) {
+			mirror, err := q.GetTrackerItemByGithubIssue(ctx, &created.Number)
+			if err != nil {
+				return err
+			}
+			if mirror.ID != locked.ID {
+				if err := closeAsDuplicate(ctx, q, a, locked, mirror); err != nil {
+					return err
+				}
+			}
+		} else if err := q.TouchTrackerItem(ctx, locked.ID); err != nil {
+			return err
+		}
 		out, err = s.read(ctx, q, number)
 		return err
 	})
 	return out, err
+}
+
+// closeAsDuplicate marks an open local item as a duplicate of its new GitHub mirror item.
+func closeAsDuplicate(ctx context.Context, q *gen.Queries, a Actor, locked, mirror gen.TrackerItem) error {
+	next := gen.UpdateTrackerItemParams{
+		ID:                     locked.ID,
+		Kind:                   locked.Kind,
+		Title:                  locked.Title,
+		WhatItDoes:             locked.WhatItDoes,
+		HowItDoesIt:            locked.HowItDoesIt,
+		WhatHappened:           locked.WhatHappened,
+		WhatShouldHaveHappened: locked.WhatShouldHaveHappened,
+		StepsToRecreate:        locked.StepsToRecreate,
+		Status:                 "duplicate",
+		DuplicateOfID:          pgtype.UUID{Bytes: mirror.ID, Valid: true},
+		Priority:               locked.Priority,
+		Areas:                  locked.Areas,
+		Verified:               locked.Verified,
+		PartlyBuilt:            locked.PartlyBuilt,
+		TenantID:               locked.TenantID,
+		PageUrl:                locked.PageUrl,
+	}
+	if _, err := q.UpdateTrackerItem(ctx, next); err != nil {
+		return err
+	}
+	if err := audit(ctx, q, a, "tracker.item.update", map[string]any{
+		"item": locked.ID, "number": locked.Number, "changes": diff(locked, next),
+	}); err != nil {
+		return err
+	}
+	return event(ctx, q, a, locked.ID, "changed", []Change{
+		{Field: "status", From: locked.Status, To: "duplicate"},
+		{Field: "duplicateOf", From: "", To: strconv.Itoa(int(mirror.Number))},
+	})
 }
 
 // LinkGitHubIssue links an existing GitHub issue by number to an idea or feedback item (#354).
