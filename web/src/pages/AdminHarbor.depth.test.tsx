@@ -19,6 +19,9 @@ vi.mock("../map/useMapEditor", () => ({
     exitEdit: () => {},
     saveDragged: async () => true,
     applyCoordText: async () => true,
+    draggedGeometry: () => null,
+    parseCoordText: () => null,
+    setFeatureGeometry: () => true,
   }),
 }));
 
@@ -56,6 +59,7 @@ function baseHandlers() {
     http.get("*/api/v1/map", () => HttpResponse.json(mapData)),
     http.get("*/api/v1/admin/harbor/users", () => HttpResponse.json([])),
     http.get("*/api/v1/admin/harbors", () => HttpResponse.json([])),
+    http.put("*/api/v1/admin/harbor/settings", () => new HttpResponse(null, { status: 204 })),
     // Survey display layers default to "none" (404); individual tests override.
     http.get("*/api/v1/admin/survey-layer/:kind", () => new HttpResponse(null, { status: 404 })),
     // (The sonar-survey "none" default lives in the global MSW handlers — see test/server.ts.)
@@ -239,13 +243,21 @@ describe("AdminHarbor — Survey data", () => {
   });
 });
 
-describe("AdminHarbor — measurement units", () => {
+describe("AdminHarbor — measurement units and autosave settings", () => {
   beforeEach(() => {
     baseHandlers();
     server.use(http.get("*/api/v1/admin/depth-survey", () => new HttpResponse(null, { status: 404 })));
   });
 
-  it("shows swing allowance + keel clearance in the municipality's unit (feet by default) and re-converts on switch", async () => {
+  it("shows swing allowance + keel clearance in the municipality's unit (feet by default), re-converts on switch, and saves immediately", async () => {
+    let putBody: Record<string, unknown> | null = null;
+    server.use(
+      http.put("*/api/v1/admin/harbor/settings", async ({ request }) => {
+        putBody = (await request.json()) as Record<string, unknown>;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
     const { user } = renderWithProviders(<AdminHarbor />);
 
     // Default unit = feet (no settings.depthUnit). 5 m → 16.4 ft, 0.5 m → 1.64 ft.
@@ -255,9 +267,66 @@ describe("AdminHarbor — measurement units", () => {
     expect(keel.value).toBe("1.64");
     expect((screen.getByLabelText(/Measurement units/) as HTMLSelectElement).value).toBe("ft");
 
-    // Switch to meters → the same stored values re-display in meters.
+    // Switch to meters → the same stored values re-display in meters and save at once,
+    // preserving existing start view coordinates instead of overwriting them.
     await user.selectOptions(screen.getByLabelText(/Measurement units/), "m");
     await waitFor(() => expect((screen.getByLabelText(/Swing allowance/) as HTMLInputElement).value).toBe("5"));
     expect((screen.getByLabelText(/Keel clearance/) as HTMLInputElement).value).toBe("0.5");
+    await waitFor(() => expect(putBody).not.toBeNull());
+    expect(putBody).toMatchObject({
+      depthUnit: "m",
+      mooringSwingAllowanceM: 5,
+      depthSafetyMarginM: 0.5,
+      defaultZoom: 13,
+      centerLng: -70.2,
+      centerLat: 41.05,
+    });
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+  });
+
+  it("validates numeric settings inline, flushes on blur, and sets map start view explicitly", async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.put("*/api/v1/admin/harbor/settings", async ({ request }) => {
+        puts.push((await request.json()) as Record<string, unknown>);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const swing = (await screen.findByLabelText(/Swing allowance/)) as HTMLInputElement;
+    await waitFor(() => expect(swing.value).toBe("16.4"));
+
+    // Invalid negative value pauses autosave and shows inline error.
+    await user.clear(swing);
+    await user.type(swing, "-1");
+    expect(screen.getByText("Enter a number that is 0 or more.")).toBeInTheDocument();
+    await user.tab();
+    expect(puts).toHaveLength(0);
+
+    // Valid value flushes on blur.
+    await user.clear(swing);
+    await user.type(swing, "20");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ depthUnit: "ft", defaultZoom: 13, centerLng: -70.2, centerLat: 41.05 });
+
+    // Keel clearance validates and flushes on blur too.
+    const keel = screen.getByLabelText(/Keel clearance/) as HTMLInputElement;
+    await user.clear(keel);
+    await user.type(keel, "-0.5");
+    expect(screen.getByText("Enter a number that is 0 or more.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Set map start view" }));
+    expect(puts).toHaveLength(1);
+
+    await user.clear(keel);
+    await user.type(keel, "2");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(2));
+
+    // Explicit Set map start view button saves current map view and shows confirmation.
+    await user.click(screen.getByRole("button", { name: "Set map start view" }));
+    await waitFor(() => expect(puts).toHaveLength(3));
+    expect(await screen.findByText("Map start view updated.")).toBeInTheDocument();
   });
 });

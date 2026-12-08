@@ -19,7 +19,7 @@ function LocationProbe() {
 // a test can finish a "drawing" and check the PATCH the page sends.
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 const editor = vi.hoisted(() => ({
-  features: {} as Record<string, { onCreate: (g: unknown) => Promise<void> }>,
+  features: {} as Record<string, { onCreate: (g: unknown) => Promise<void>; onUpdate: (id: string, g: unknown) => Promise<void> }>,
   target: null as { kind: string; id: string } | null,
   dragged: null as unknown,
   startEdit: undefined as unknown as import("vitest").Mock,
@@ -41,6 +41,8 @@ vi.mock("../map/useMapEditor", async () => {
     saveDragged: async () => true,
     applyCoordText: async () => true,
     draggedGeometry: () => editor.dragged,
+    parseCoordText: () => null,
+    setFeatureGeometry: () => true,
   };
   return {
     useMapEditor: (opts: { features: typeof editor.features }) => {
@@ -431,13 +433,14 @@ describe("AdminInventoryTree (the builder)", () => {
     const shape = await screen.findByRole("region", { name: "Map shape" });
     // The point is in drawing with no other click.
     await waitFor(() => expect(editor.startDraw).toHaveBeenCalledWith("inv-point"));
-    expect(within(shape).getByRole("status")).toHaveTextContent("Click the map where it is.");
+    expect(within(shape).getByText(/Click the map where it is\./)).toBeInTheDocument();
     expect(within(shape).getByRole("button", { name: "Place a point" })).toHaveAttribute("aria-pressed", "true");
     // The click on the map (the drawing controller's onCreate) saves at once, on the flagged node.
     const point = { type: "Point", coordinates: [-70.18, 42.05] };
-    await editor.features["inv-point"].onCreate(point);
+    await act(() => editor.features["inv-point"].onCreate(point));
     await waitFor(() => expect(body).toEqual({ id: RACK2, geom: point }));
-    await waitFor(() => expect(within(shape).queryByRole("status")).not.toBeInTheDocument());
+    await waitFor(() => expect(within(shape).queryByText(/Click the map where it is\./)).not.toBeInTheDocument());
+    expect(within(shape).getByRole("status")).toHaveTextContent("Saved ✓");
   });
 
   it("a location offers a point and an area, each with its own button", async () => {
@@ -446,7 +449,7 @@ describe("AdminInventoryTree (the builder)", () => {
     editor.startDraw.mockClear();
     await user.click(within(shape).getByRole("button", { name: "Draw an area" }));
     expect(editor.startDraw).toHaveBeenCalledWith("inv-area");
-    expect(within(shape).getByRole("status")).toHaveTextContent("Click the first corner again to finish.");
+    expect(within(shape).getByText(/Click the first corner again to finish\./)).toBeInTheDocument();
   });
 
   it("clears the GPS-missing flag on a spot once its location shares a point", async () => {
@@ -573,21 +576,41 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     expect(editor.startEdit).not.toHaveBeenCalled();
   });
 
-  it("loads a one-part area for editing, and loads it again after Save shape", async () => {
+  it("loads a one-part area for editing, autosaves dragged changes with SaveStatus, and retries failures", async () => {
+    let failNext = true;
+    const bodies: unknown[] = [];
     serveTree({ 2: { geom: SQUARE } });
     server.use(
-      http.patch("*/api/v1/admin/inventory/nodes/:id", () =>
-        HttpResponse.json(node({ id: RACK2, parentId: ROOT, kind: "group", name: "Rack 2" })),
-      ),
+      http.patch("*/api/v1/admin/inventory/nodes/:id", async ({ request }) => {
+        bodies.push(await request.json());
+        if (failNext) {
+          return HttpResponse.json({ message: "Could not save shape." }, { status: 500 });
+        }
+        return HttpResponse.json(node({ id: RACK2, parentId: ROOT, kind: "group", name: "Rack 2" }));
+      }),
     );
     editor.target = { kind: "inv-area", id: RACK2 };
     editor.dragged = SQUARE;
     const { user } = renderTree(`/console/inventory/${ROOT}?node=${RACK2}`);
     const shape = await screen.findByRole("region", { name: "Map shape" });
     await waitFor(() => expect(editor.startEdit).toHaveBeenCalledWith("inv-area", RACK2, SQUARE));
-    editor.startEdit.mockClear();
-    await user.click(within(shape).getByRole("button", { name: "Save shape" }));
-    await waitFor(() => expect(editor.startEdit).toHaveBeenCalledWith("inv-area", RACK2, SQUARE));
+    expect(within(shape).queryByRole("button", { name: "Save shape" })).not.toBeInTheDocument();
+    expect(within(shape).getByText("Drag the shape on the map. Changes save at once.")).toBeInTheDocument();
+
+    const moved = { type: "Polygon", coordinates: [[[0, 0], [2, 0], [2, 2], [0, 0]]] };
+    await act(() => editor.features["inv-area"].onUpdate(RACK2, moved));
+    expect(within(shape).getByRole("status")).toHaveTextContent("Could not save shape.");
+    expect(bodies).toEqual([{ geom: moved }]);
+
+    // Retry succeeds and shows Saved ✓.
+    failNext = false;
+    await user.click(within(shape).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(within(shape).getByRole("status")).toHaveTextContent("Saved ✓"));
+    expect(bodies).toHaveLength(2);
+
+    // Switching nodes resets SaveStatus back to idle.
+    await user.click(within(screen.getByRole("list", { name: "Inventory tree" })).getByText("Rack 1"));
+    await waitFor(() => expect(within(shape).getByRole("status")).toBeEmptyDOMElement());
   });
 
   it("a spot offers both Place a point and Draw an area, and saves a drawn polygon", async () => {
@@ -605,7 +628,7 @@ describe("AdminInventoryTree (shapes, restore, checks)", () => {
     editor.startDraw.mockClear();
     await user.click(within(shape).getByRole("button", { name: "Draw an area" }));
     expect(editor.startDraw).toHaveBeenCalledWith("inv-area");
-    expect(within(shape).getByRole("status")).toHaveTextContent("Click the first corner again to finish.");
+    expect(within(shape).getByText(/Click the first corner again to finish\./)).toBeInTheDocument();
 
     await act(() => editor.features["inv-area"].onCreate(SQUARE));
     await waitFor(() => expect(body).toEqual({ id: SLOT1, geom: SQUARE }));

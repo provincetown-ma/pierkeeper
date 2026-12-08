@@ -1,24 +1,27 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
+import { act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import AdminHarbor from "./AdminHarbor";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import { parsePointText, parseRingText, pointToText, ringToText, firstRing } from "../map/geomText";
+import type { Geometry, Point } from "../lib/geojson";
 
 // MapLibre + Terra Draw can't run in jsdom (convention #17's documented carve-out). We stub the
-// map module, and replace useMapEditor with a stateful fake: it captures the page's per-feature
-// EditableFeature config (so saveDragged can invoke the REAL mooring onUpdate, which PUTs), and
-// exposes a `target` that startEdit sets — so the pinned edit panel (incl. the status selector)
-// renders for the chosen mooring.
+// map module, and replace useMapEditor with a stateful fake that captures per-feature callbacks
+// and exercises coordText + setFeatureGeometry + select-mode drag updates.
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
-// A tiny external store so the mock's startEdit can trigger a React re-render with a target.
 let editorTarget: { kind: string; id: string } | null = null;
-let capturedFeatures: Record<string, { onUpdate: (id: string, geom: unknown) => Promise<void> }> = {};
+let editorCoordText = "";
+let editorGeom: Geometry | null = null;
+let lastSetFeatureGeom: Geometry | null = null;
+let capturedFeatures: Record<string, { geometry: "point" | "polygon"; onUpdate: (id: string, geom: Geometry) => Promise<void> }> = {};
 const subscribers = new Set<() => void>();
-function setTarget(t: typeof editorTarget) {
-  editorTarget = t;
+function notify() {
   subscribers.forEach((fn) => fn());
 }
+
 vi.mock("../map/useMapEditor", async () => {
   const { useState, useEffect } = await import("react");
   return {
@@ -32,17 +35,39 @@ vi.mock("../map/useMapEditor", async () => {
       }, []);
       return {
         target: editorTarget,
-        coordText: "",
-        setCoordText: () => {},
+        coordText: editorCoordText,
+        setCoordText: (t: string) => {
+          editorCoordText = t;
+          notify();
+        },
         startDraw: () => {},
-        startEdit: (kind: string, id: string) => setTarget({ kind, id }),
-        exitEdit: () => setTarget(null),
-        // saveDragged invokes the captured onUpdate for the active kind with a stub geometry,
-        // exercising the real PUT the page wired (reading the mooring-edit form state).
-        saveDragged: async () => {
-          if (editorTarget) await capturedFeatures[editorTarget.kind].onUpdate(editorTarget.id, { type: "Point", coordinates: [-70.18, 42.05] });
+        startEdit: (kind: string, id: string, geom: Geometry) => {
+          editorTarget = { kind, id };
+          editorGeom = geom;
+          editorCoordText = geom.type === "Point"
+            ? pointToText(geom as Point)
+            : ringToText(firstRing(geom as unknown as { type: string; coordinates: unknown }));
+          notify();
+        },
+        exitEdit: () => {
+          editorTarget = null;
+          editorGeom = null;
+          editorCoordText = "";
+          notify();
+        },
+        draggedGeometry: () => editorGeom,
+        parseCoordText: (text?: string) => {
+          if (!editorTarget) return null;
+          const feat = capturedFeatures[editorTarget.kind];
+          const raw = text ?? editorCoordText;
+          return feat?.geometry === "point" ? parsePointText(raw) : parseRingText(raw);
+        },
+        setFeatureGeometry: (geom: Geometry) => {
+          editorGeom = geom;
+          lastSetFeatureGeom = geom;
           return true;
         },
+        saveDragged: async () => true,
         applyCoordText: async () => true,
       };
     },
@@ -55,8 +80,26 @@ const mapData = {
     ownershipVisibility: "occupancy_only", mooringSwingAllowanceM: 5, depthSafetyMarginM: 0.5, hasDepthSurvey: false,
   },
   harbors: { type: "FeatureCollection", features: [] },
-  restrictedAreas: { type: "FeatureCollection", features: [] },
-  mooringFields: { type: "FeatureCollection", features: [] },
+  restrictedAreas: {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: [[[-70.2, 42.05], [-70.19, 42.05], [-70.19, 42.06], [-70.2, 42.05]]] },
+        properties: { id: "r1", name: "Swim zone" },
+      },
+    ],
+  },
+  mooringFields: {
+    type: "FeatureCollection",
+    features: [
+      {
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: [[[-70.22, 42.05], [-70.21, 42.05], [-70.21, 42.06], [-70.22, 42.05]]] },
+        properties: { id: "mf1", name: "North field" },
+      },
+    ],
+  },
   moorings: {
     type: "FeatureCollection",
     features: [
@@ -75,14 +118,17 @@ function baseHandlers() {
   );
 }
 
-describe("AdminHarbor — mooring status selector (slice 3b)", () => {
+describe("AdminHarbor — edit panel autosave", () => {
   beforeEach(() => {
     editorTarget = null;
+    editorCoordText = "";
+    editorGeom = null;
+    lastSetFeatureGeom = null;
     capturedFeatures = {};
     baseHandlers();
   });
 
-  it("offers Removed / Derelict / Available and PUTs the chosen status", async () => {
+  it("saves Status dropdown changes at once and closes on Done", async () => {
     let putBody: Record<string, unknown> | null = null;
     server.use(
       http.put("*/api/v1/admin/moorings/:id", async ({ request, params }) => {
@@ -94,21 +140,187 @@ describe("AdminHarbor — mooring status selector (slice 3b)", () => {
 
     const { user } = renderWithProviders(<AdminHarbor />);
 
-    // Open the mooring's edit panel from its list row.
     const moorings = await screen.findByText(/Moorings \(1\)/);
-    const list = moorings.parentElement!; // the FeatureList container (title + <ul>)
+    const list = moorings.parentElement!;
     await user.click(within(list).getByRole("button", { name: /^edit$/i }));
 
-    // The status selector renders the full set with friendly labels.
+    expect(screen.queryByRole("button", { name: /^save$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /apply coords/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^cancel$/i })).not.toBeInTheDocument();
+
     const select = await screen.findByLabelText(/^Status$/i);
     const options = within(select as HTMLSelectElement).getAllByRole("option").map((o) => o.textContent);
     expect(options).toEqual(expect.arrayContaining(["Available", "Removed", "Derelict", "Expired", "Expired – reserved"]));
 
-    // Choose "Removed" (value="removed") and Save.
     await user.selectOptions(select, "removed");
-    await user.click(screen.getByRole("button", { name: /^save$/i }));
 
     await waitFor(() => expect(putBody).not.toBeNull());
     expect(putBody).toMatchObject({ __id: "m1", status: "removed" });
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /^Done$/i }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Done$/i })).not.toBeInTheDocument());
+  });
+
+  it("saves dragged features at once and recovers from PUT failure via Retry", async () => {
+    let failNext = true;
+    const puts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.put("*/api/v1/admin/moorings/:id", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        if (failNext) {
+          return HttpResponse.json({ message: "Mooring outside harbor boundary." }, { status: 400 });
+        }
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const moorings = await screen.findByText(/Moorings \(1\)/);
+    await user.click(within(moorings.parentElement!).getByRole("button", { name: /^edit$/i }));
+
+    const moved = { type: "Point" as const, coordinates: [-70.21, 42.07] as [number, number] };
+    await act(async () => {
+      await capturedFeatures.mooring.onUpdate("m1", moved);
+    });
+
+    expect(await screen.findByText("Mooring outside harbor boundary.")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+
+    // Clicking Done while failed keeps the panel open.
+    failNext = false;
+    await user.click(screen.getByRole("button", { name: "Retry" }));
+
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(2);
+    expect(puts[1]).toMatchObject({ geom: moved });
+  });
+
+  it("validates radius and coordinates inline, updates map geometry, and flushes on blur", async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.put("*/api/v1/admin/moorings/:id", async ({ request }) => {
+        puts.push((await request.json()) as Record<string, unknown>);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const moorings = await screen.findByText(/Moorings \(1\)/);
+    await user.click(within(moorings.parentElement!).getByRole("button", { name: /^edit$/i }));
+
+    // Invalid radius shows inline error and skips PUT even on Done.
+    const radiusInput = screen.getByLabelText(/Reserved radius/i);
+    await user.type(radiusInput, "-5");
+    expect(screen.getByText("Enter a number that is 0 or more.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Done$/i }));
+    expect(puts).toHaveLength(0);
+    expect(screen.getByLabelText(/Reserved radius/i)).toBeInTheDocument();
+
+    // Fix radius and blur -> flushes cleanly.
+    await user.clear(radiusInput);
+    await user.type(radiusInput, "32.81");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    // Invalid coordinates show inline error and pause autosave.
+    const textarea = document.querySelector("textarea")!;
+    await user.clear(textarea);
+    await user.type(textarea, "not-a-coord");
+    expect(screen.getByText("Enter one coordinate pair as lat, lng.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /^Done$/i }));
+    expect(puts).toHaveLength(1);
+
+    // Valid coordinates update feature geometry in place and save without closing panel.
+    await user.clear(textarea);
+    await user.type(textarea, "42.12, -70.34");
+    expect(lastSetFeatureGeom).toEqual({ type: "Point", coordinates: [-70.34, 42.12] });
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]).toMatchObject({ geom: { type: "Point", coordinates: [-70.34, 42.12] } });
+    expect(screen.getByRole("button", { name: /^Done$/i })).toBeInTheDocument();
+  });
+
+  it("resets autosave error when switching to another feature", async () => {
+    server.use(
+      http.put("*/api/v1/admin/moorings/:id", () =>
+        HttpResponse.json({ message: "Save failed." }, { status: 500 }),
+      ),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+    const moorings = await screen.findByText(/Moorings \(1\)/);
+    await user.click(within(moorings.parentElement!).getByRole("button", { name: /^edit$/i }));
+
+    await act(async () => {
+      await capturedFeatures.mooring.onUpdate("m1", { type: "Point", coordinates: [-70.2, 42.05] });
+    });
+    expect(await screen.findByText("Save failed.")).toBeInTheDocument();
+
+    const restricted = screen.getByText(/Restricted areas \(1\)/);
+    await user.click(within(restricted.parentElement!).getByRole("button", { name: /^edit$/i }));
+
+    expect(screen.queryByText("Save failed.")).not.toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Swim zone")).toBeInTheDocument();
+  });
+
+  it("edits harbor, restricted area, and mooring field names and polygon coordinates via autosave", async () => {
+    const puts: Array<{ path: string; body: Record<string, unknown> }> = [];
+    server.use(
+      http.get("*/api/v1/admin/harbors", () =>
+        HttpResponse.json([
+          {
+            id: "h1",
+            name: "Main Harbor",
+            geom: { type: "Polygon", coordinates: [[[-70.2, 42.05], [-70.19, 42.05], [-70.19, 42.06], [-70.2, 42.05]]] },
+          },
+        ]),
+      ),
+      http.put("*/api/v1/admin/harbors/:id", async ({ request, params }) => {
+        puts.push({ path: `harbors/${params.id}`, body: (await request.json()) as Record<string, unknown> });
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.put("*/api/v1/admin/restricted-areas/:id", async ({ request, params }) => {
+        puts.push({ path: `restricted/${params.id}`, body: (await request.json()) as Record<string, unknown> });
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.put("*/api/v1/admin/mooring-fields/:id", async ({ request, params }) => {
+        puts.push({ path: `fields/${params.id}`, body: (await request.json()) as Record<string, unknown> });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+
+    const harbors = await screen.findByText(/Harbors \(1\)/);
+    await user.click(within(harbors.parentElement!).getByRole("button", { name: /^edit$/i }));
+    const nameInput = await screen.findByDisplayValue("Main Harbor");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Outer Harbor");
+    await user.click(screen.getByRole("button", { name: /^Done$/i }));
+    await waitFor(() => expect(puts[0]).toMatchObject({ path: "harbors/h1", body: { name: "Outer Harbor" } }));
+
+    const restricted = screen.getByText(/Restricted areas \(1\)/);
+    await user.click(within(restricted.parentElement!).getByRole("button", { name: /^edit$/i }));
+    const rName = await screen.findByDisplayValue("Swim zone");
+    await user.clear(rName);
+    await user.type(rName, "No wake");
+    const textarea = document.querySelector("textarea")!;
+    await user.clear(textarea);
+    await user.type(textarea, "42.05, -70.2\n42.05, -70.19");
+    expect(screen.getByText("Enter at least 3 lines as lat, lng.")).toBeInTheDocument();
+    await user.type(textarea, "\n42.06, -70.19");
+    await user.click(screen.getByRole("button", { name: /^Done$/i }));
+    await waitFor(() => expect(puts.some((p) => p.path === "restricted/r1" && p.body.name === "No wake")).toBe(true));
+
+    const fields = screen.getByText(/Mooring fields \(1\)/);
+    await user.click(within(fields.parentElement!).getByRole("button", { name: /^edit$/i }));
+    const fName = await screen.findByDisplayValue("North field");
+    await user.clear(fName);
+    await user.type(fName, "South field");
+    await user.click(screen.getByRole("button", { name: /^Done$/i }));
+    await waitFor(() => expect(puts.some((p) => p.path === "fields/mf1" && p.body.name === "South field")).toBe(true));
   });
 });

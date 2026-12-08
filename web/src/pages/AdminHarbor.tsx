@@ -9,12 +9,16 @@ import { useFlash } from "../flash/FlashProvider";
 import { depthUnitOf, metersToUnit, unitToMeters, type DepthUnit } from "../lib/depthUnits";
 import type { components } from "@harbor/core";
 import { apiUrl } from "../lib/appBase";
+import { serverMessage } from "../lib/apiCall";
+import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
 import { geo, type Geometry } from "../lib/geojson";
+import { useAutosave } from "../lib/useAutosave";
 import { useMapEditor } from "../map/useMapEditor";
 import { useEditorMap } from "../map/useEditorMap";
 import { FEATURE_STYLES, MOORING_STATUS_OPTIONS, MOORING_STATUS_LABELS } from "../map/featureStyles";
 import { Button } from "../ui/Button";
 import { Card } from "../ui/Card";
+import { SaveStatus } from "../ui/SaveStatus";
 
 type Target = "harbor" | "restricted" | "mooring-field" | "mooring";
 type DepthSurvey = components["schemas"]["DepthSurvey"];
@@ -49,13 +53,20 @@ export default function AdminHarbor() {
   // Per-harbor rode/chain swing allowance (m), added to each boat's LOA to size its swing
   // circle. Held locally (seeded from /map once) so the input is controlled; sent on save.
   const [swingAllowance, setSwingAllowance] = useState("");
+  const swingRef = useRef("");
   // Under-keel safety margin (m) added to a boat's draft for the too-shallow check.
   // Seeded from /map (default 0.5), sent on save like swingAllowance.
   const [keelClearance, setKeelClearance] = useState(""); // in the displayed depth unit
+  const keelRef = useRef("");
   const [depthUnit, setDepthUnit] = useState<DepthUnit>("ft"); // per-municipality measurement unit, HM-set
-  // Ref mirror so the Terra Draw save callbacks (which capture state once) read the live unit.
+  // Ref mirror so callbacks read the live unit without stale closures.
   const unitRef = useRef(depthUnit);
   unitRef.current = depthUnit;
+  const settingsSeededRef = useRef(false);
+  const [savingStartView, setSavingStartView] = useState(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const settingsErrors = useFormErrors();
   // Current bathymetry survey (null = none), the upload form fields, and busy state.
   const [survey, setSurvey] = useState<DepthSurvey | null>(null);
   const [surveyFile, setSurveyFile] = useState<File | null>(null);
@@ -90,25 +101,20 @@ export default function AdminHarbor() {
     await Promise.all([refetchMap(), loadHarbors()]);
   }, [refetchMap, loadHarbors]);
 
-  // Seed the swing-allowance input from /map once it arrives (default 5 m when absent),
-  // shown in the municipality's measurement unit. Re-seeds if the unit flips.
-  const loadedSwing = data?.settings.mooringSwingAllowanceM;
+  // Seed harbor settings once from /map so subsequent refetches do not overwrite in-progress edits.
   useEffect(() => {
-    if (data) setSwingAllowance(String(Number(metersToUnit(loadedSwing ?? 5, depthUnit).toFixed(2))));
-  }, [loadedSwing, data, depthUnit]);
-
-  // Seed the depth unit (per-municipality setting, feet by default) from /map.
-  const loadedUnit = data?.settings.depthUnit;
-  useEffect(() => {
-    if (data) setDepthUnit(depthUnitOf(loadedUnit));
-  }, [loadedUnit, data]);
-
-  // Seed the keel-clearance input from /map once it arrives (default 0.5 m when absent),
-  // shown in the chosen depth unit (feet by default). Re-seeds if the unit flips.
-  const loadedKeel = data?.settings.depthSafetyMarginM;
-  useEffect(() => {
-    if (data) setKeelClearance(String(Number(metersToUnit(loadedKeel ?? 0.5, depthUnit).toFixed(2))));
-  }, [loadedKeel, data, depthUnit]);
+    if (!data || settingsSeededRef.current) return;
+    settingsSeededRef.current = true;
+    const u = depthUnitOf(data.settings.depthUnit);
+    const sw = String(Number(metersToUnit(data.settings.mooringSwingAllowanceM ?? 5, u).toFixed(2)));
+    const kl = String(Number(metersToUnit(data.settings.depthSafetyMarginM ?? 0.5, u).toFixed(2)));
+    setDepthUnit(u);
+    unitRef.current = u;
+    setSwingAllowance(sw);
+    swingRef.current = sw;
+    setKeelClearance(kl);
+    keelRef.current = kl;
+  }, [data]);
 
   // Load the current bathymetry survey on mount (404 = none).
   const loadSurvey = useCallback(async () => {
@@ -176,20 +182,93 @@ export default function AdminHarbor() {
     void loadHarbors();
   }, [loadHarbors]);
 
-  // The mooring-edit form state + its ref mirror are declared HERE (not Task 5) so the
-  // mooring onUpdate closure below compiles. Task 5 wires the form UI to it; until then
-  // it holds harmless defaults.
   const [mooringEdit, setMooringEdit] = useState({ status: "available", ownerUserId: "", reservedRadiusM: "", label: "" });
   const mooringEditRef = useRef(mooringEdit);
-  useEffect(() => { mooringEditRef.current = mooringEdit; }, [mooringEdit]);
+  mooringEditRef.current = mooringEdit;
   // The name being edited for a harbor / restricted area / mooring field (moorings use
-  // mooringEdit.label). Saved together with the geometry by the polygon onUpdate closures.
+  // mooringEdit.label). Saved together with the geometry by the edit autosave pipeline.
   const [editName, setEditName] = useState("");
   const editNameRef = useRef(editName);
-  useEffect(() => { editNameRef.current = editName; }, [editName]);
+  editNameRef.current = editName;
+  const activeEditRef = useRef<{ kind: Target; id: string; geom: Geometry } | null>(null);
+  const editGeomInvalidRef = useRef(false);
+  const editErrors = useFormErrors();
   // The pinned "Editing …" panel lives at the top of the sidebar; "edit" can be clicked
   // from a list far down the scroll, so bring the panel into view when an edit begins.
   const editPanelRef = useRef<HTMLDivElement | null>(null);
+
+  const validateNonNegNumber = useCallback((raw: string, allowEmpty: boolean): boolean => {
+    const trimmed = raw.trim();
+    if (trimmed === "") return allowEmpty;
+    const n = Number(trimmed);
+    return !Number.isNaN(n) && Number.isFinite(n) && n >= 0;
+  }, []);
+
+  const validateEdit = useCallback((): boolean => {
+    const activeTarget = activeEditRef.current;
+    if (!activeTarget) return true;
+    if (editGeomInvalidRef.current) return false;
+    if (activeTarget.kind === "mooring" && !validateNonNegNumber(mooringEditRef.current.reservedRadiusM, true)) {
+      return false;
+    }
+    return true;
+  }, [validateNonNegNumber]);
+
+  const saveEditFeature = useCallback(async () => {
+    const activeTarget = activeEditRef.current;
+    if (!activeTarget) return { ok: true };
+    const { kind, id, geom } = activeTarget;
+    let res: { response: Response; error?: unknown };
+    if (kind === "harbor") {
+      res = await api.PUT("/admin/harbors/{id}", {
+        params: { path: { id } },
+        body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never,
+      });
+    } else if (kind === "restricted") {
+      res = await api.PUT("/admin/restricted-areas/{id}", {
+        params: { path: { id } },
+        body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never,
+      });
+    } else if (kind === "mooring-field") {
+      res = await api.PUT("/admin/mooring-fields/{id}", {
+        params: { path: { id } },
+        body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never,
+      });
+    } else {
+      const m = mooringEditRef.current;
+      const trimmedRadius = m.reservedRadiusM.trim();
+      res = await api.PUT("/admin/moorings/{id}", {
+        params: { path: { id } },
+        body: {
+          geom: geo(geom),
+          status: m.status,
+          ownerUserId: m.ownerUserId || undefined,
+          reservedRadiusM: trimmedRadius ? unitToMeters(Number(trimmedRadius), unitRef.current) : undefined,
+          label: m.label || undefined,
+        } as never,
+      });
+    }
+    if (!res.response.ok) {
+      return { ok: false, error: serverMessage(res.error) ?? "Could not save changes." };
+    }
+    await refetch();
+    return { ok: true };
+  }, [refetch]);
+
+  const editAutosave = useAutosave({
+    save: saveEditFeature,
+    validate: validateEdit,
+  });
+
+  const handleMapUpdate = useCallback(
+    async (kind: Target, id: string, geom: Geometry) => {
+      activeEditRef.current = { kind, id, geom };
+      editGeomInvalidRef.current = false;
+      editErrors.clearField("coords");
+      await editAutosave.saveNow();
+    },
+    [editAutosave, editErrors],
+  );
 
   const createHarbor = useCallback(async (geom: Geometry) => {
     const name = newHarborNameRef.current.trim() || "Harbor";
@@ -217,26 +296,22 @@ export default function AdminHarbor() {
       harbor: {
         kind: "harbor", geometry: "polygon",
         onCreate: createHarbor,
-        onUpdate: async (id, geom) => {
-          await api.PUT("/admin/harbors/{id}", { params: { path: { id } }, body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never });
-          flash.success("Saved harbor.");
-          await refetch();
-        },
+        onUpdate: (id, geom) => handleMapUpdate("harbor", id, geom),
       },
       restricted: {
         kind: "restricted", geometry: "polygon",
         onCreate: async (geom) => { await api.POST("/admin/restricted-areas", { body: { geom: geo(geom), name: effectiveDrawNameRef.current } as never }); setDrawNameOverride(null); flash.success("Saved restricted area."); await refetch(); },
-        onUpdate: async (id, geom) => { await api.PUT("/admin/restricted-areas/{id}", { params: { path: { id } }, body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never }); flash.success("Saved restricted area."); await refetch(); },
+        onUpdate: (id, geom) => handleMapUpdate("restricted", id, geom),
       },
       "mooring-field": {
         kind: "mooring-field", geometry: "polygon",
         onCreate: async (geom) => { await api.POST("/admin/mooring-fields", { body: { geom: geo(geom), name: effectiveDrawNameRef.current } as never }); setDrawNameOverride(null); flash.success("Saved mooring field."); await refetch(); },
-        onUpdate: async (id, geom) => { await api.PUT("/admin/mooring-fields/{id}", { params: { path: { id } }, body: { geom: geo(geom), name: editNameRef.current.trim() || undefined } as never }); flash.success("Saved mooring field."); await refetch(); },
+        onUpdate: (id, geom) => handleMapUpdate("mooring-field", id, geom),
       },
       mooring: {
         kind: "mooring", geometry: "point",
         onCreate: createMooringAt,
-        onUpdate: async (id, geom) => { const m = mooringEditRef.current; await api.PUT("/admin/moorings/{id}", { params: { path: { id } }, body: { geom: geo(geom), status: m.status, ownerUserId: m.ownerUserId || undefined, reservedRadiusM: m.reservedRadiusM ? unitToMeters(Number(m.reservedRadiusM), unitRef.current) : undefined, label: m.label || undefined } as never }); flash.success("Saved mooring."); await refetch(); },
+        onUpdate: (id, geom) => handleMapUpdate("mooring", id, geom),
       },
     },
   });
@@ -286,12 +361,22 @@ export default function AdminHarbor() {
     setActive("harbor");
     setHint(`Draw the boundary for "${newHarborName.trim() || "new harbor"}" (click vertices, double-click to finish).`);
   }
+  function resetEditSession() {
+    editAutosave.reset();
+    editErrors.clearAll();
+    editGeomInvalidRef.current = false;
+  }
+
   // startEdit loads a harbor's boundary into Terra Draw's select/edit mode (drag the
   // shape, drag/add/delete vertices) and seeds the edit panel's Name field.
   function startEdit(h: Harbor) {
-    editor.startEdit("harbor", h.id, h.geom as Geometry);
+    resetEditSession();
+    const geom = h.geom as Geometry;
+    activeEditRef.current = { kind: "harbor", id: h.id, geom };
+    editor.startEdit("harbor", h.id, geom);
     setActive("harbor");
     setEditName(h.name);
+    editNameRef.current = h.name;
     setHint("");
   }
 
@@ -300,54 +385,51 @@ export default function AdminHarbor() {
   function startEditFeature(kind: "restricted" | "mooring-field", f: Feat, name: string) {
     const id = String(f.properties?.id ?? "");
     if (!id || !f.geometry) return;
-    editor.startEdit(kind, id, f.geometry as Geometry);
+    resetEditSession();
+    const geom = f.geometry as Geometry;
+    activeEditRef.current = { kind, id, geom };
+    editor.startEdit(kind, id, geom);
     setActive(kind as Target);
     setEditName(name);
+    editNameRef.current = name;
     setHint("");
   }
 
   // startEditMooring loads a mooring as a draggable point in the shared editor's select
   // mode and seeds the mooring-edit form with the mooring's current properties, so the
-  // dragged point + the form fields save together via the mooring `onUpdate`.
+  // dragged point + the form fields save together via the edit autosave pipeline.
   function startEditMooring(id: string) {
     const f = moorings.find((x) => String(x.properties?.id) === id);
     if (!f || !f.geometry) return;
+    resetEditSession();
     const p = f.properties ?? {};
-    setMooringEdit({
+    const next = {
       status: String(p.status ?? "available"),
       ownerUserId: String(p.ownerUserId ?? ""),
       reservedRadiusM: p.reservedRadiusM != null ? String(Number(metersToUnit(Number(p.reservedRadiusM), unitRef.current).toFixed(2))) : "",
       label: String(p.label ?? ""),
-    });
-    editor.startEdit("mooring", id, f.geometry as Geometry);
+    };
+    const geom = f.geometry as Geometry;
+    activeEditRef.current = { kind: "mooring", id, geom };
+    setMooringEdit(next);
+    mooringEditRef.current = next;
+    editor.startEdit("mooring", id, geom);
     setActive("mooring");
     setHint("");
   }
 
   function exitEdit() {
+    resetEditSession();
+    activeEditRef.current = null;
     editor.exitEdit();
     setActive("mooring");
     setEditName("");
+    editNameRef.current = "";
     setHint(""); // the editing instruction no longer applies
   }
 
-  // Save the in-progress edit (the shape as dragged on the map + the panel's fields —
-  // name for polygons, status/owner/radius/label for moorings), via the kind's onUpdate.
-  async function saveEdit() {
-    if (!(await editor.saveDragged())) {
-      flash.error("Nothing to save — adjust it on the map first, or use the coordinates box.");
-      return;
-    }
-    exitEdit();
-  }
-  // Save the edit using the coordinates box instead of the dragged shape (polygons parse a
-  // ring; moorings parse one point), via the kind's onUpdate.
-  async function applyEdit() {
-    if (!(await editor.applyCoordText())) {
-      flash.error("Invalid coordinates — check the box (polygons need ≥3 'lat, lng' lines; a mooring needs one).");
-      return;
-    }
-    exitEdit();
+  async function doneEdit() {
+    if (await editAutosave.flush()) exitEdit();
   }
 
   // Upload a bathymetry GeoTIFF as multipart/form-data. The openapi-fetch client doesn't
@@ -501,23 +583,87 @@ export default function AdminHarbor() {
     await refetch();
   }
 
-  async function saveSettings() {
-    const map = mapRef.current;
-    const c = map?.getCenter();
-    await api.PUT("/admin/harbor/settings", {
-      body: {
-        defaultReservedRadiusM: data?.settings.defaultReservedRadiusM ?? 15,
-        ownershipVisibility: data?.settings.ownershipVisibility ?? "occupancy_only",
-        defaultZoom: map?.getZoom() ?? data?.settings.defaultZoom ?? 14,
-        centerLng: c?.lng ?? data?.settings.centerLng ?? null,
-        centerLat: c?.lat ?? data?.settings.centerLat ?? null,
-        mooringSwingAllowanceM: swingAllowance.trim() === "" ? (data?.settings.mooringSwingAllowanceM ?? 5) : unitToMeters(Number(swingAllowance), depthUnit),
-        depthSafetyMarginM: keelClearance.trim() === "" ? (data?.settings.depthSafetyMarginM ?? 0.5) : unitToMeters(Number(keelClearance), depthUnit),
-        depthUnit,
-      },
-    });
-    flash.success("Saved harbor settings (map start view updated).");
-    await refetch();
+  const validateSettings = useCallback((): boolean => {
+    return validateNonNegNumber(swingRef.current, false) && validateNonNegNumber(keelRef.current, false);
+  }, [validateNonNegNumber]);
+
+  const putSettings = useCallback(
+    async (includeMapView: boolean) => {
+      const d = dataRef.current;
+      const map = mapRef.current;
+      const c = includeMapView ? map?.getCenter() : undefined;
+      const u = unitRef.current;
+      const res = await api.PUT("/admin/harbor/settings", {
+        body: {
+          defaultReservedRadiusM: d?.settings.defaultReservedRadiusM ?? 15,
+          ownershipVisibility: d?.settings.ownershipVisibility ?? "occupancy_only",
+          defaultZoom: includeMapView ? (map?.getZoom() ?? d?.settings.defaultZoom ?? 14) : (d?.settings.defaultZoom ?? 14),
+          centerLng: includeMapView ? (c?.lng ?? d?.settings.centerLng ?? null) : (d?.settings.centerLng ?? null),
+          centerLat: includeMapView ? (c?.lat ?? d?.settings.centerLat ?? null) : (d?.settings.centerLat ?? null),
+          mooringSwingAllowanceM: unitToMeters(Number(swingRef.current), u),
+          depthSafetyMarginM: unitToMeters(Number(keelRef.current), u),
+          depthUnit: u,
+        },
+      });
+      if (!res.response.ok) {
+        return { ok: false, error: serverMessage(res.error) ?? "Could not save harbor settings." };
+      }
+      await refetch();
+      return { ok: true };
+    },
+    [mapRef, refetch],
+  );
+
+  const settingsAutosave = useAutosave({
+    save: () => putSettings(false),
+    validate: validateSettings,
+  });
+
+  function handleDepthUnitChange(nextUnit: DepthUnit) {
+    const prevUnit = unitRef.current;
+    if (nextUnit === prevUnit) return;
+
+    if (validateNonNegNumber(swingRef.current, false)) {
+      const meters = unitToMeters(Number(swingRef.current), prevUnit);
+      const converted = String(Number(metersToUnit(meters, nextUnit).toFixed(2)));
+      setSwingAllowance(converted);
+      swingRef.current = converted;
+    }
+
+    if (validateNonNegNumber(keelRef.current, false)) {
+      const meters = unitToMeters(Number(keelRef.current), prevUnit);
+      const converted = String(Number(metersToUnit(meters, nextUnit).toFixed(2)));
+      setKeelClearance(converted);
+      keelRef.current = converted;
+    }
+
+    setDepthUnit(nextUnit);
+    unitRef.current = nextUnit;
+    void settingsAutosave.saveNow();
+  }
+
+  async function setMapStartView() {
+    if (!validateSettings()) {
+      if (!validateNonNegNumber(swingRef.current, false)) {
+        settingsErrors.setFieldError("swingAllowance", "Enter a number that is 0 or more.");
+      }
+      if (!validateNonNegNumber(keelRef.current, false)) {
+        settingsErrors.setFieldError("keelClearance", "Enter a number that is 0 or more.");
+      }
+      return;
+    }
+    setSavingStartView(true);
+    try {
+      settingsAutosave.reset();
+      const res = await putSettings(true);
+      if (res.ok) {
+        flash.success("Map start view updated.");
+      } else {
+        flash.error(res.error ?? "Could not save map start view.");
+      }
+    } finally {
+      setSavingStartView(false);
+    }
   }
 
   const moorings = featuresOf(data?.moorings);
@@ -579,15 +725,35 @@ export default function AdminHarbor() {
               <input
                 className="w-full border rounded-sm px-2 py-1 mt-0.5 font-normal text-slate-800"
                 value={editingMooring ? mooringEdit.label : editName}
-                onChange={(e) => editingMooring ? setMooringEdit({ ...mooringEdit, label: e.target.value }) : setEditName(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (editingMooring) {
+                    const next = { ...mooringEdit, label: val };
+                    setMooringEdit(next);
+                    mooringEditRef.current = next;
+                  } else {
+                    setEditName(val);
+                    editNameRef.current = val;
+                  }
+                  editAutosave.schedule();
+                }}
+                onBlur={() => void editAutosave.flush()}
               />
             </label>
 
             {editingMooring && (
               <>
                 <label className="block text-xs font-medium text-slate-600">Status
-                  <select className="w-full border rounded-sm px-2 py-1 mt-0.5 font-normal" value={mooringEdit.status}
-                    onChange={(e) => setMooringEdit({ ...mooringEdit, status: e.target.value })}>
+                  <select
+                    className="w-full border rounded-sm px-2 py-1 mt-0.5 font-normal"
+                    value={mooringEdit.status}
+                    onChange={(e) => {
+                      const next = { ...mooringEdit, status: e.target.value };
+                      setMooringEdit(next);
+                      mooringEditRef.current = next;
+                      void editAutosave.saveNow();
+                    }}
+                  >
                     {MOORING_STATUS_OPTIONS.map((s) => <option key={s} value={s}>{MOORING_STATUS_LABELS[s]}</option>)}
                   </select>
                 </label>
@@ -608,8 +774,24 @@ export default function AdminHarbor() {
                   )}
                 </div>
                 <label className="block text-xs font-medium text-slate-600">Reserved radius ({depthUnit}, optional)
-                  <input className="w-full border rounded-sm px-2 py-1 mt-0.5 font-normal" value={mooringEdit.reservedRadiusM}
-                    onChange={(e) => setMooringEdit({ ...mooringEdit, reservedRadiusM: e.target.value })} />
+                  <input
+                    className={`w-full border ${fieldBorder(editErrors.errors.reservedRadius)} rounded-sm px-2 py-1 mt-0.5 font-normal`}
+                    value={mooringEdit.reservedRadiusM}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const next = { ...mooringEdit, reservedRadiusM: val };
+                      setMooringEdit(next);
+                      mooringEditRef.current = next;
+                      if (!validateNonNegNumber(val, true)) {
+                        editErrors.setFieldError("reservedRadius", "Enter a number that is 0 or more.");
+                        return;
+                      }
+                      editErrors.clearField("reservedRadius");
+                      editAutosave.schedule();
+                    }}
+                    onBlur={() => void editAutosave.flush()}
+                  />
+                  <FieldError msg={editErrors.errors.reservedRadius} />
                 </label>
               </>
             )}
@@ -621,16 +803,36 @@ export default function AdminHarbor() {
                   : "Drag a vertex, pull an orange midpoint to add a point, right-click a vertex to remove it — or paste the boundary here (one lat, lng per line):"}
               </div>
               <textarea
-                className={`w-full border rounded-sm px-2 py-1 font-mono text-xs ${editingMooring ? "h-12" : "h-28"}`}
+                className={`w-full border ${fieldBorder(editErrors.errors.coords)} rounded-sm px-2 py-1 font-mono text-xs ${editingMooring ? "h-12" : "h-28"}`}
                 value={editor.coordText}
-                onChange={(e) => editor.setCoordText(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  editor.setCoordText(val);
+                  const parsed = editor.parseCoordText(val);
+                  if (!parsed) {
+                    editGeomInvalidRef.current = true;
+                    editErrors.setFieldError(
+                      "coords",
+                      editingMooring
+                        ? "Enter one coordinate pair as lat, lng."
+                        : "Enter at least 3 lines as lat, lng.",
+                    );
+                    return;
+                  }
+                  editGeomInvalidRef.current = false;
+                  editErrors.clearField("coords");
+                  if (activeEditRef.current) activeEditRef.current.geom = parsed;
+                  editor.setFeatureGeometry(parsed);
+                  editAutosave.schedule();
+                }}
+                onBlur={() => void editAutosave.flush()}
                 spellCheck={false}
               />
+              <FieldError msg={editErrors.errors.coords} />
             </div>
-            <div className="flex gap-2">
-              <Button size="sm" onClick={() => void saveEdit()} className="text-xs">Save</Button>
-              <Button size="sm" variant="secondary" onClick={() => void applyEdit()} className="text-xs">Apply coords</Button>
-              <Button size="sm" variant="secondary" onClick={exitEdit} className="text-xs">Cancel</Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" onClick={() => void doneEdit()} className="text-xs">Done</Button>
+              <SaveStatus status={editAutosave.status} error={editAutosave.error} onRetry={() => void editAutosave.retry()} />
             </div>
           </Card>
           </div>
@@ -848,17 +1050,29 @@ export default function AdminHarbor() {
               type="number"
               min={0}
               step={0.5}
-              className="w-full border rounded-sm px-2 py-1 mt-0.5"
+              className={`w-full border ${fieldBorder(settingsErrors.errors.swingAllowance)} rounded-sm px-2 py-1 mt-0.5`}
               value={swingAllowance}
-              onChange={(e) => setSwingAllowance(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSwingAllowance(val);
+                swingRef.current = val;
+                if (!validateNonNegNumber(val, false)) {
+                  settingsErrors.setFieldError("swingAllowance", "Enter a number that is 0 or more.");
+                  return;
+                }
+                settingsErrors.clearField("swingAllowance");
+                settingsAutosave.schedule();
+              }}
+              onBlur={() => void settingsAutosave.flush()}
             />
+            <FieldError msg={settingsErrors.errors.swingAllowance} />
             <span className="block text-[11px] text-slate-400 mt-0.5">Rode/chain reach added to each boat's LOA to size its swing circle.</span>
           </label>
           <label className="block text-xs text-slate-600">Measurement units
             <select
               className="w-full border rounded-sm px-2 py-1 mt-0.5"
               value={depthUnit}
-              onChange={(e) => setDepthUnit(e.target.value === "m" ? "m" : "ft")}
+              onChange={(e) => handleDepthUnitChange(e.target.value === "m" ? "m" : "ft")}
             >
               <option value="ft">Feet</option>
               <option value="m">Meters</option>
@@ -870,14 +1084,29 @@ export default function AdminHarbor() {
               type="number"
               min={0}
               step={0.1}
-              className="w-full border rounded-sm px-2 py-1 mt-0.5"
+              className={`w-full border ${fieldBorder(settingsErrors.errors.keelClearance)} rounded-sm px-2 py-1 mt-0.5`}
               value={keelClearance}
-              onChange={(e) => setKeelClearance(e.target.value)}
+              onChange={(e) => {
+                const val = e.target.value;
+                setKeelClearance(val);
+                keelRef.current = val;
+                if (!validateNonNegNumber(val, false)) {
+                  settingsErrors.setFieldError("keelClearance", "Enter a number that is 0 or more.");
+                  return;
+                }
+                settingsErrors.clearField("keelClearance");
+                settingsAutosave.schedule();
+              }}
+              onBlur={() => void settingsAutosave.flush()}
             />
+            <FieldError msg={settingsErrors.errors.keelClearance} />
             <span className="block text-[11px] text-slate-400 mt-0.5">Under-keel safety margin added to a boat's draft for the too-shallow check.</span>
           </label>
-          <Button size="sm" onClick={() => void saveSettings()} className="text-xs">
-            Save map start view + settings
+          <div className="flex flex-wrap items-center gap-2">
+            <SaveStatus status={settingsAutosave.status} error={settingsAutosave.error} onRetry={() => void settingsAutosave.retry()} />
+          </div>
+          <Button type="button" size="sm" variant="secondary" disabled={savingStartView} onClick={() => void setMapStartView()} className="text-xs">
+            {savingStartView ? "Updating…" : "Set map start view"}
           </Button>
         </div>
       </aside>
