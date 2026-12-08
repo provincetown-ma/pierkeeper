@@ -30,7 +30,7 @@ type InsurancePolicy = components["schemas"]["InsurancePolicy"];
 /**
  * VesselPage is ONE page per vessel in both areas (convention #20): `/account/vessels/:id`
  * for the owner (edit the details in place, manage photos, remove the vessel) and
- * `/admin/vessels/:id` for the harbormaster (read the details, manage the municipality's
+ * `/console/vessels/:id` for the harbormaster (read the details, manage the municipality's
  * photos). The owner reaches only their own, not-removed vessels; the harbormaster only
  * vessels used at this municipality, removed or not.
  */
@@ -129,7 +129,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
     });
   }
 
-  const backLink = asAdmin ? { to: "/admin/vessels", label: "All vessels" } : { to: "/account/vessels", label: "My vessels" };
+  const backLink = asAdmin ? { to: "/console/vessels", label: "All vessels" } : { to: "/account/vessels", label: "My vessels" };
 
   if (state === "loading") {
     return (
@@ -194,7 +194,7 @@ export default function VesselPage({ mode }: { mode: VesselMode }) {
               <div className="text-sm text-slate-700">
                 Owner:{" "}
                 {adminVessel.ownerMemberId ? (
-                  <Link to={`/admin/users/${adminVessel.ownerMemberId}`} className="hover:underline" style={{ color: brand }}>
+                  <Link to={`/console/users/${adminVessel.ownerMemberId}`} className="hover:underline" style={{ color: brand }}>
                     {adminVessel.ownerName || adminVessel.ownerEmail}
                   </Link>
                 ) : (

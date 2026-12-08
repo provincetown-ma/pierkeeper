@@ -602,7 +602,7 @@ export default function AdminHarbor() {
                     })()}
                   </div>
                   {!mooringEdit.ownerUserId && editing?.id && (
-                    <Link to={`/admin/issue?mooring=${editing.id}`} className="mt-0.5 inline-block font-normal underline" style={{ color: brand }}>
+                    <Link to={`/console/issue?mooring=${editing.id}`} className="mt-0.5 inline-block font-normal underline" style={{ color: brand }}>
                       Assign it with Issue a permit →
                     </Link>
                   )}

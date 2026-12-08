@@ -17,7 +17,7 @@ describe("the app in a town", () => {
 
   it("mounts under the town's base path and reads the town's API", async () => {
     expect(currentBasePath()).toBe("/provincetown");
-    window.history.pushState({}, "", "/provincetown/admin/harbor");
+    window.history.pushState({}, "", "/provincetown/console/harbor");
     render(
       <ContextShell>
         <App />
@@ -31,7 +31,7 @@ describe("the app in a town", () => {
   });
 
   it("renders admin navigation links under the base path", async () => {
-    window.history.pushState({}, "", "/provincetown/admin/harbor");
+    window.history.pushState({}, "", "/provincetown/console/harbor");
     render(
       <ContextShell>
         <App />
@@ -39,7 +39,7 @@ describe("the app in a town", () => {
     );
     await screen.findByRole("heading", { name: /manage harbor/i });
     const links = await screen.findAllByRole("link", { name: /logbook/i });
-    expect(links[0].getAttribute("href")).toBe("/provincetown/admin/activity");
+    expect(links[0].getAttribute("href")).toBe("/provincetown/console/activity");
   });
 });
 

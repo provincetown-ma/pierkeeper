@@ -58,8 +58,8 @@ const catalog = {
 };
 
 const detailRoutes = [
-  { path: "/admin/vessel-types", element: <AdminVesselTypes /> },
-  { path: "/admin/vessel-types/:slug", element: <AdminVesselTypes /> },
+  { path: "/console/vessel-types", element: <AdminVesselTypes /> },
+  { path: "/console/vessel-types/:slug", element: <AdminVesselTypes /> },
 ];
 
 function listHandler() {
@@ -77,7 +77,7 @@ describe("AdminVesselTypes", () => {
     server.use(listHandler(), bySlugHandler());
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/vessel-types",
+      route: "/console/vessel-types",
       routes: detailRoutes,
     });
 
@@ -102,7 +102,7 @@ describe("AdminVesselTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/vessel-types",
+      route: "/console/vessel-types",
       routes: detailRoutes,
     });
 
@@ -142,7 +142,7 @@ describe("AdminVesselTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/vessel-types",
+      route: "/console/vessel-types",
       routes: detailRoutes,
     });
 

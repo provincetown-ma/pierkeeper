@@ -9,7 +9,7 @@ var Reserved = []string{
 	// sign-in, at the root only
 	"login", "register", "set-password", "reset", "verify-email",
 	// the pages of a town and of the root
-	"admin", "account", "applications", "permits", "invoices", "checkout",
+	"admin", "console", "account", "applications", "permits", "invoices", "checkout",
 	"available", "apply", "inventory", "waitlists",
 	"municipalities", "platform", "compliance",
 	// kept for later pages and for safety

@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// The account model (issue #263): a super user has no town admin power without a grant. At a
-// town he sees what any signed-in person sees. The console at the root stays his.
+// Standing Superuser access (issue #421): a superuser can administer any town without a users row.
+// At the root apex, town-admin routes still return 403 because no town is resolved.
 
 // superAdminAt logs the seeded super user in at a town. Call e.superAdmin first: it claims
 // the password (a second claim would end the first session).
@@ -43,22 +43,26 @@ func status(t *testing.T, r *http.Response) int {
 	return r.StatusCode
 }
 
-func TestSuperUserSeesATownAsAnyUser(t *testing.T) {
+func TestSuperUserHasStandingTownAccess(t *testing.T) {
 	e := setupAPI(t)
 	root := e.superAdmin(t)
 	town := e.superAdminAt(t, "ptown")
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, e.superDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
 
-	t.Run("town admin routes refuse him", func(t *testing.T) {
+	t.Run("town admin routes allow him without a users row", func(t *testing.T) {
 		for _, c := range []struct {
 			name, method, path string
 			body               any
 		}{
 			{"permits", "GET", "/api/v1/admin/permits", nil},
 			{"users", "GET", "/api/v1/admin/users", nil},
-			{"create admin", "POST", "/api/v1/admin/users", obj("email", "x@x.test")},
 			{"navigation", "PUT", "/api/v1/admin/navigation", obj("order", []string{})},
-			{"harbor settings", "PUT", "/api/v1/admin/harbor/settings", obj("defaultZoom", 14)},
-			{"sale", "POST", "/api/v1/admin/sales", obj()},
+			{"harbor settings", "PUT", "/api/v1/admin/harbor/settings", obj("defaultReservedRadiusM", 15, "ownershipVisibility", "occupancy_only", "defaultZoom", 14)},
 			{"inventory", "GET", "/api/v1/admin/inventory", nil},
 			{"activity", "GET", "/api/v1/admin/activity", nil},
 		} {
@@ -66,18 +70,23 @@ func TestSuperUserSeesATownAsAnyUser(t *testing.T) {
 			switch c.method {
 			case "GET":
 				got = status(t, town.get(c.path))
-			case "PUT":
-				got = status(t, town.put(c.path, c.body))
 			default:
-				got = status(t, town.post(c.path, c.body))
+				got = status(t, town.put(c.path, c.body))
 			}
-			if got != 403 {
-				t.Errorf("%s %s at /ptown: got %d, want 403", c.method, c.path, got)
+			if got != 200 && got != 204 {
+				t.Errorf("%s %s at /ptown: got %d, want 200/204", c.method, c.path, got)
 			}
+		}
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users u JOIN identities i ON i.id = u.identity_id WHERE i.email='ops@harbor.app'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != 0 {
+			t.Fatalf("standing access created %d users rows for superuser", n)
 		}
 	})
 
-	t.Run("resident view answers", func(t *testing.T) {
+	t.Run("resident view and me answer with standing permissions", func(t *testing.T) {
 		if got := status(t, town.get("/api/v1/me/action-items")); got != 200 {
 			t.Errorf("action items: %d", got)
 		}
@@ -91,12 +100,12 @@ func TestSuperUserSeesATownAsAnyUser(t *testing.T) {
 			Realm           string   `json:"realm"`
 		}
 		decode(t, town.get("/api/v1/auth/me"), &me)
-		if me.Role != "" || len(me.Permissions) != 0 || !me.IsPlatformAdmin || me.Realm != "tenant" {
+		if me.Role != "" || len(me.Permissions) == 0 || !me.IsPlatformAdmin || me.Realm != "tenant" {
 			t.Errorf("me at a town: %+v", me)
 		}
 	})
 
-	t.Run("the root stays his", func(t *testing.T) {
+	t.Run("the root stays his and refuses town routes", func(t *testing.T) {
 		if got := status(t, root.get("/api/v1/admin/tenants")); got != 200 {
 			t.Errorf("tenants: %d", got)
 		}
@@ -106,25 +115,38 @@ func TestSuperUserSeesATownAsAnyUser(t *testing.T) {
 		if got := status(t, root.put("/api/v1/admin/navigation", obj("order", []string{}))); got != 200 {
 			t.Errorf("navigation at the root: %d", got)
 		}
-		var me struct{ Realm string }
+		var me struct {
+			Realm       string   `json:"realm"`
+			Permissions []string `json:"permissions"`
+		}
 		decode(t, root.get("/api/v1/auth/me"), &me)
-		if me.Realm != "platform" {
-			t.Errorf("realm at the root: %q", me.Realm)
+		if me.Realm != "platform" || len(me.Permissions) != 0 {
+			t.Errorf("me at the root: %+v", me)
 		}
 	})
 
-	t.Run("a grant opens that town only", func(t *testing.T) {
-		e.grantTownAdmin(t, root, "ptown")
-		if got := status(t, town.get("/api/v1/admin/permits")); got != 200 {
-			t.Errorf("permits after the grant: %d", got)
-		}
+	t.Run("every town is open without a grant and cross-town POST /admin/users targets tenantSlug", func(t *testing.T) {
 		glou := e.client(t, "glou")
 		glou.ensureCSRF()
 		if r := glou.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 			t.Fatalf("login at glou: %d", r.StatusCode)
 		}
-		if got := status(t, glou.get("/api/v1/admin/permits")); got != 403 {
-			t.Errorf("a town without a grant: %d", got)
+		if got := status(t, glou.get("/api/v1/admin/permits")); got != 200 {
+			t.Errorf("glou permits without a grant: %d", got)
+		}
+		// Calling POST /ptown/api/v1/admin/users with tenantSlug="glou" must target glou, not ptown.
+		if got := status(t, town.post("/api/v1/admin/users", obj("email", "cross-town@x.test", "tenantSlug", "glou"))); got != 200 {
+			t.Fatalf("cross-town admin grant: %d", got)
+		}
+		var glouCount, ptownCount int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE t.slug='glou' AND u.email='cross-town@x.test'`).Scan(&glouCount); err != nil {
+			t.Fatal(err)
+		}
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM users u JOIN tenants t ON t.id = u.tenant_id WHERE t.slug='ptown' AND u.email='cross-town@x.test'`).Scan(&ptownCount); err != nil {
+			t.Fatal(err)
+		}
+		if glouCount != 1 || ptownCount != 0 {
+			t.Fatalf("cross-town grant landed in glou=%d ptown=%d, want 1/0", glouCount, ptownCount)
 		}
 	})
 }

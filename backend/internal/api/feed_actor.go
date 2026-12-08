@@ -14,7 +14,11 @@ func feedActor(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if id, ok := auth.IdentityFrom(r.Context()); ok {
 			kind, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
-			r = r.WithContext(feed.WithActor(r.Context(), kind, mid, name))
+			if id.IsAdminHere() {
+				kind = feed.ActorStaff
+			}
+			iid := id.IdentityID
+			r = r.WithContext(feed.WithActorIdentity(r.Context(), kind, mid, &iid, name))
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -31,7 +35,8 @@ func platformFeedActor(next http.Handler) http.Handler {
 			if name == "" {
 				name = id.Email
 			}
-			r = r.WithContext(feed.WithActor(r.Context(), feed.ActorStaff, nil, name))
+			iid := id.IdentityID
+			r = r.WithContext(feed.WithActorIdentity(r.Context(), feed.ActorStaff, nil, &iid, name))
 		}
 		next.ServeHTTP(w, r)
 	})

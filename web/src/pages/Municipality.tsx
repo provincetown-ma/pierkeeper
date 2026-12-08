@@ -131,7 +131,7 @@ export default function Municipality() {
   return (
     <PageShell
       title={m.name}
-      backLink={{ to: "/admin/municipalities", label: "Municipalities" }}
+      backLink={{ to: "/console/municipalities", label: "Municipalities" }}
       maxWidth="max-w-2xl"
     >
       <div className="mt-2 mb-6 flex items-center gap-2">

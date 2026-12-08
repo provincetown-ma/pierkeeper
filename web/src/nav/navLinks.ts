@@ -40,32 +40,32 @@ export const ADMIN_GROUPS: AdminNavGroup[] = [
   {
     heading: "Helm Station",
     links: [
-      { to: "/admin/activity", label: "Logbook" },
-      { to: "/admin/issue", label: "Issue a permit" },
-      { to: "/admin/sell", label: "Sell a Product", permission: "sales.record" },
-      { to: "/admin/permits?tab=queue", label: "Review Applications", badge: "open", activeFor: ["/admin/applications/", "/admin/invoices/"] },
-      { to: "/admin/messages", label: "Send Messages", badge: "inbox" },
+      { to: "/console/activity", label: "Logbook" },
+      { to: "/console/issue", label: "Issue a permit" },
+      { to: "/console/sell", label: "Sell a Product", permission: "sales.record" },
+      { to: "/console/permits?tab=queue", label: "Review Applications", badge: "open", activeFor: ["/console/applications/", "/console/invoices/"] },
+      { to: "/console/messages", label: "Send Messages", badge: "inbox" },
     ],
   },
   {
     heading: "Manifest",
     links: [
-      { to: "/admin/accounting", label: "Accounting" },
-      { to: "/admin/users", label: "People" },
-      { to: "/admin/vessels", label: "Vessels" },
+      { to: "/console/accounting", label: "Accounting" },
+      { to: "/console/users", label: "People" },
+      { to: "/console/vessels", label: "Vessels" },
     ],
   },
   {
     heading: "Engine Room",
     links: [
-      { to: "/admin/harbor", label: "Harbor settings" },
-      { to: "/admin/finances", label: "Finances" },
+      { to: "/console/harbor", label: "Harbor settings" },
+      { to: "/console/finances", label: "Finances" },
       // One entry for permits and the locations they sell (issue #279). The Locations tab of
-      // the Permits page lives at /admin/inventory, so those pages mark this entry too.
-      { to: "/admin/permit-types", label: "Permits", activeFor: ["/admin/inventory"] },
-      { to: "/admin/products", label: "Manage Products" },
-      { to: "/admin/vessel-types", label: "Set up Vessels" },
-      { to: "/admin/profile-fields", label: "Edit Applications" },
+      // the Permits page lives at /console/inventory, so those pages mark this entry too.
+      { to: "/console/permit-types", label: "Permits", activeFor: ["/console/inventory"] },
+      { to: "/console/products", label: "Manage Products" },
+      { to: "/console/vessel-types", label: "Set up Vessels" },
+      { to: "/console/profile-fields", label: "Edit Applications" },
     ],
   },
 ];
@@ -77,8 +77,8 @@ export const inventoryMenuEntry = (entry: string) => /^inventory:[a-z0-9][a-z0-9
 export const PLATFORM_GROUP: AdminNavGroup = {
   heading: "Platform",
   links: [
-    { to: "/admin/municipalities", label: "Municipalities" },
-    { to: "/admin/platform/people", label: "Accounts" },
+    { to: "/console/municipalities", label: "Municipalities" },
+    { to: "/console/platform/people", label: "Accounts" },
   ],
 };
 
@@ -86,29 +86,31 @@ export const PLATFORM_GROUP: AdminNavGroup = {
 export const COMPLIANCE_GROUP: AdminNavGroup = {
   heading: "Compliance",
   links: [
-    { to: "/admin/compliance", label: "Overview" },
-    { to: "/admin/compliance/program", label: "Program" },
-    { to: "/admin/compliance/evidence", label: "Evidence" },
-    { to: "/admin/compliance/providers", label: "Providers" },
-    { to: "/admin/compliance/devices", label: "Devices" },
-    { to: "/admin/compliance/training", label: "Training" },
-    { to: "/admin/compliance/offboarding", label: "Offboarding" },
-    { to: "/admin/compliance/incidents", label: "Incidents and drills" },
-    { to: "/admin/compliance/monitoring", label: "Monitoring" },
+    { to: "/console/compliance", label: "Overview" },
+    { to: "/console/compliance/program", label: "Program" },
+    { to: "/console/compliance/evidence", label: "Evidence" },
+    { to: "/console/compliance/providers", label: "Providers" },
+    { to: "/console/compliance/devices", label: "Devices" },
+    { to: "/console/compliance/training", label: "Training" },
+    { to: "/console/compliance/offboarding", label: "Offboarding" },
+    { to: "/console/compliance/incidents", label: "Incidents and drills" },
+    { to: "/console/compliance/monitoring", label: "Monitoring" },
   ],
 };
 
 // The tracker of bugs and feature requests about PierKeeper (#301). Super users only.
 export const TRACKER_GROUP: AdminNavGroup = {
   heading: "Tracker",
-  links: [{ to: "/admin/tracker", label: "Items" }],
+  links: [{ to: "/console/tracker", label: "Items" }],
 };
 
 // navAreaForPath gives the area for a path. The URL decides the context, never who the
-// viewer is: /admin/* is admin work, everything else is the person's own. A page with its
-// own header (the marketing page) opts out with useNavArea("none").
+// viewer is: /console/* (and legacy /admin/*) is console work, everything else is resident.
 export function navAreaForPath(pathname: string): NavArea {
-  return pathname === "/admin" || pathname.startsWith("/admin/") ? "admin" : "resident";
+  return pathname === "/console" || pathname.startsWith("/console/") ||
+    pathname === "/admin" || pathname.startsWith("/admin/")
+    ? "admin"
+    : "resident";
 }
 
 // isActive tells if a link names the current page. It compares paths only (a link's

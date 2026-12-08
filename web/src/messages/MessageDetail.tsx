@@ -38,7 +38,7 @@ export default function MessageDetail() {
     };
   }, [id]);
 
-  const back = { to: "/admin/messages", label: "Messages" };
+  const back = { to: "/console/messages", label: "Messages" };
   if (d === undefined) return <PageShell title="Message" backLink={back}><p className="text-sm text-slate-400">Loading…</p></PageShell>;
   if (d === null) return <PageShell title="Message" backLink={back}><Card className="p-6 text-sm text-slate-500">This message was not found.</Card></PageShell>;
 
@@ -70,7 +70,7 @@ export default function MessageDetail() {
                 {d.recipients.map((r) => (
                   <tr key={r.userId}>
                     <td className="px-4 py-2">
-                      <Link className="underline" to={`/admin/users/${r.userId}`}>{r.name || r.email}</Link>
+                      <Link className="underline" to={`/console/users/${r.userId}`}>{r.name || r.email}</Link>
                       {r.name && <div className="text-xs text-slate-500">{r.email}</div>}
                     </td>
                     {d.channels.map((c) => {

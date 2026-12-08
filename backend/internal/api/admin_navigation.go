@@ -19,17 +19,24 @@ import (
 var adminNavigationLinks = map[string]bool{
 	"section:work": true, "section:cargo": true, "section:setup": true, "section:platform": true, "section:compliance": true,
 	"section:tracker": true,
-	"/admin/issue": true, "/admin/sell": true, "/admin/activity": true,
-	"/admin/permits?tab=queue": true, "/admin/messages": true, "/admin/accounting": true,
-	"/admin/users": true, "/admin/vessels": true, "/admin/harbor": true,
-	"/admin/finances": true, "/admin/permit-types": true, "/admin/products": true,
-	"/admin/inventory": true, "/admin/vessel-types": true, "/admin/profile-fields": true,
-	"/admin/municipalities": true, "/admin/platform/people": true,
-	"/admin/compliance": true, "/admin/compliance/program": true, "/admin/compliance/evidence": true,
-	"/admin/compliance/providers": true, "/admin/compliance/devices": true,
-	"/admin/compliance/training": true, "/admin/compliance/offboarding": true, "/admin/compliance/incidents": true,
-	"/admin/compliance/monitoring": true,
-	"/admin/tracker": true,
+	"/console/issue": true, "/console/sell": true, "/console/activity": true,
+	"/console/permits?tab=queue": true, "/console/messages": true, "/console/accounting": true,
+	"/console/users": true, "/console/vessels": true, "/console/harbor": true,
+	"/console/finances": true, "/console/permit-types": true, "/console/products": true,
+	"/console/inventory": true, "/console/vessel-types": true, "/console/profile-fields": true,
+	"/console/municipalities": true, "/console/platform/people": true,
+	"/console/compliance": true, "/console/compliance/program": true, "/console/compliance/evidence": true,
+	"/console/compliance/providers": true, "/console/compliance/devices": true,
+	"/console/compliance/training": true, "/console/compliance/offboarding": true, "/console/compliance/incidents": true,
+	"/console/compliance/monitoring": true,
+	"/console/tracker": true,
+}
+
+func normalizeAdminNavigationEntry(entry string) string {
+	if strings.HasPrefix(entry, "/admin/") {
+		return "/console/" + strings.TrimPrefix(entry, "/admin/")
+	}
+	return entry
 }
 
 func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigationRequestObject) (SaveAdminNavigationResponseObject, error) {
@@ -37,12 +44,13 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 	if !ok {
 		return SaveAdminNavigation401Response{}, nil
 	}
-	// The route is shared with the console. A town needs an admin grant there. The root menu
-	// of a super user is saved at the root only.
+	// The route is shared with the console. Inside a town, a town admin or Superuser may save;
+	// at the root, only a Superuser may save.
 	_, atTown := tenancy.FromContext(ctx)
-	if !id.IsAdminHere() && (atTown || !id.IsPlatformAdmin) {
+	if !id.IsAdminHere() && !id.IsPlatformAdmin {
 		return SaveAdminNavigation403Response{}, nil
 	}
+	_ = atTown
 	field := "order"
 	invalid := func() (SaveAdminNavigationResponseObject, error) {
 		return SaveAdminNavigation400JSONResponse{Message: "Choose each known menu item at most once.", Field: &field}, nil
@@ -50,7 +58,10 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 	if req.Body == nil || req.Body.Order == nil || len(req.Body.Order) > 4096 {
 		return invalid()
 	}
-	order := append([]string{}, req.Body.Order...)
+	order := make([]string, len(req.Body.Order))
+	for i, entry := range req.Body.Order {
+		order[i] = normalizeAdminNavigationEntry(entry)
+	}
 	detail, _ := json.Marshal(map[string]any{"order": order})
 	tenant, atTenant := tenancy.FromContext(ctx)
 	valid := false
@@ -80,6 +91,7 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 			return err
 		}
 		actorID := pgtype.UUID{Bytes: id.MembershipID, Valid: id.HasTownRecord()}
+		actorIdentID := pgtype.UUID{Bytes: id.IdentityID, Valid: id.IdentityID != uuid.Nil}
 		if !atTenant {
 			return q.InsertPlatformAudit(ctx, gen.InsertPlatformAuditParams{
 				ActorAdminID: pgtype.UUID{Bytes: id.IdentityID, Valid: true}, ActorEmail: id.Email,
@@ -87,14 +99,18 @@ func (s *Server) SaveAdminNavigation(ctx context.Context, req SaveAdminNavigatio
 			})
 		}
 		if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-			TenantID: tenant.ID, ActorUserID: actorID, ActorEmail: id.Email,
+			TenantID: tenant.ID, ActorUserID: actorID, ActorIdentityID: actorIdentID, ActorEmail: id.Email,
 			Action: "person.navigation_updated", TargetUserID: actorID, Detail: detail,
 		}); err != nil {
 			return err
 		}
 		kind, mid, name := feed.Actor(id.Role, id.MembershipID, id.DisplayName, id.Email)
+		if id.IsAdminHere() {
+			kind = feed.ActorStaff
+		}
+		iid := id.IdentityID
 		return feed.Record(ctx, q, tenant.ID, feed.Event{
-			Kind: "person.navigation_updated", ActorKind: kind, ActorUserID: mid, ActorName: name,
+			Kind: "person.navigation_updated", ActorKind: kind, ActorUserID: mid, ActorIdentityID: &iid, ActorName: name,
 			SubjectUserID: mid, SubjectName: name, Summary: name + " updated their admin menu order",
 			Detail: map[string]any{"order": order},
 		})
@@ -135,6 +151,7 @@ func validAdminNavigation(order, previous []string, municipality string, roots [
 	seen := map[string]bool{}
 	sections := 0
 	for _, entry := range order {
+		entry = normalizeAdminNavigationEntry(entry)
 		if len(entry) > 160 || seen[entry] || (!adminNavigationLinks[entry] && !allowed[entry]) {
 			return false
 		}

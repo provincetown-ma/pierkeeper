@@ -42,10 +42,10 @@ async function fill(user: ReturnType<typeof renderWizard>["user"], field: HTMLEl
 function renderWizard() {
   return renderWithProviders(<AdminInventoryImport />, {
     routes: [
-      { path: "/admin/inventory/import", element: <AdminInventoryImport /> },
-      { path: "/admin/inventory/:slug", element: <p>The tree</p> },
+      { path: "/console/inventory/import", element: <AdminInventoryImport /> },
+      { path: "/console/inventory/:slug", element: <p>The tree</p> },
     ],
-    route: "/admin/inventory/import",
+    route: "/console/inventory/import",
   });
 }
 
@@ -142,7 +142,7 @@ describe("AdminInventoryImport (the import wizard)", () => {
     expect(done).toHaveTextContent("10 new units");
     expect(done).toHaveTextContent("3 new groups");
     await waitFor(() =>
-      expect(within(done).getByRole("link", { name: "Open the inventory" })).toHaveAttribute("href", "/admin/inventory/kayak-racks-2"),
+      expect(within(done).getByRole("link", { name: "Open the inventory" })).toHaveAttribute("href", "/console/inventory/kayak-racks-2"),
     );
     expect(bodies).toHaveLength(2);
   });

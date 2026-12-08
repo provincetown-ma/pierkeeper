@@ -21,10 +21,10 @@ const tree = { root, nodes: [root,
 ], traitDefs: [], linkedTypes: [] };
 function render() {
   return renderWithProviders(<Routes><Route element={<AppLayout />}>
-    <Route path="/admin/inventory-records/:rootId" element={<AdminInventoryRecords />} />
-    <Route path="/admin/inventory/:slug" element={<h1>Tree editor</h1>} />
-    <Route path="/admin/permits/:id" element={<h1>Permit record</h1>} />
-  </Route></Routes>, { route: `/admin/inventory-records/${ROOT}` });
+    <Route path="/console/inventory-records/:rootId" element={<AdminInventoryRecords />} />
+    <Route path="/console/inventory/:slug" element={<h1>Tree editor</h1>} />
+    <Route path="/console/permits/:id" element={<h1>Permit record</h1>} />
+  </Route></Routes>, { route: `/console/inventory-records/${ROOT}` });
 }
 describe("inventory record directory", () => {
   it("lists nested items, retired ancestry, holder details, search and its own active menu link", async () => {
@@ -49,7 +49,7 @@ describe("inventory record directory", () => {
     expect(within(menu).getByRole("link", { name: "Permits" })).not.toHaveAttribute("aria-current");
     await user.type(screen.getByRole("searchbox", { name: "Search items" }), "Jane");
     expect(screen.queryByRole("link", { name: "A-01" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Jane Smith · K-007" })).toHaveAttribute("href", "/admin/permits/permit1");
+    expect(screen.getByRole("link", { name: "Jane Smith · K-007" })).toHaveAttribute("href", "/console/permits/permit1");
     await user.clear(screen.getByRole("searchbox")); await user.type(screen.getByRole("searchbox"), "missing");
     expect(screen.getByText("No items match your search.")).toBeInTheDocument();
     await user.clear(screen.getByRole("searchbox"));
@@ -61,7 +61,7 @@ describe("inventory record directory", () => {
     server.use(http.get("*/api/v1/admin/inventory/:rootId", () => HttpResponse.json({ ...tree, root: { ...root, active: false }, nodes: [root] })));
     render(); expect(await screen.findByText("No items in this tree yet.")).toBeInTheDocument();
     expect(screen.getByText("0 items · Retired location")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Manage this inventory" })).toHaveAttribute("href", "/admin/inventory/town-beach");
+    expect(screen.getByRole("link", { name: "Manage this inventory" })).toHaveAttribute("href", "/console/inventory/town-beach");
   });
 
   it("handles unavailable trees without showing another municipality's records", async () => {

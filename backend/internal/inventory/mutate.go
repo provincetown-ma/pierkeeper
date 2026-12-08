@@ -1314,7 +1314,8 @@ func audit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, acti
 		return err
 	}
 	if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-		TenantID: tid, ActorUserID: uuidArg(actor.UserID), ActorEmail: actor.Email, Action: action, Detail: b,
+		TenantID: tid, ActorUserID: uuidArg(actor.UserID), ActorIdentityID: uuidArg(actor.IdentityID),
+		ActorEmail: actor.Email, Action: action, Detail: b,
 	}); err != nil {
 		return err
 	}
@@ -1345,7 +1346,7 @@ func recordAuditRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Ac
 	fd := map[string]any{"action": action}
 	maps.Copy(fd, d)
 	return feed.Record(ctx, q, tid, feed.Event{
-		Kind: kind, ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
+		Kind: kind, ActorKind: feed.ActorStaff, ActorUserID: id, ActorIdentityID: actor.IdentityID, ActorName: name,
 		Summary: name + " " + inventorySentence(action, d), Link: inventoryLink(d), Detail: fd,
 	})
 }

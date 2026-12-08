@@ -151,24 +151,26 @@ func (q *Queries) GetMemberPermissions(ctx context.Context, id uuid.UUID) (GetMe
 }
 
 const insertAdminAudit = `-- name: InsertAdminAudit :exec
-INSERT INTO admin_audit_log (tenant_id, actor_user_id, actor_email, action, target_user_id, detail)
-VALUES ($1, $2, $3, $4,
-        $5, $6)
+INSERT INTO admin_audit_log (tenant_id, actor_user_id, actor_identity_id, actor_email, action, target_user_id, detail)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7)
 `
 
 type InsertAdminAuditParams struct {
-	TenantID     uuid.UUID   `json:"tenant_id"`
-	ActorUserID  pgtype.UUID `json:"actor_user_id"`
-	ActorEmail   string      `json:"actor_email"`
-	Action       string      `json:"action"`
-	TargetUserID pgtype.UUID `json:"target_user_id"`
-	Detail       []byte      `json:"detail"`
+	TenantID        uuid.UUID   `json:"tenant_id"`
+	ActorUserID     pgtype.UUID `json:"actor_user_id"`
+	ActorIdentityID pgtype.UUID `json:"actor_identity_id"`
+	ActorEmail      string      `json:"actor_email"`
+	Action          string      `json:"action"`
+	TargetUserID    pgtype.UUID `json:"target_user_id"`
+	Detail          []byte      `json:"detail"`
 }
 
 func (q *Queries) InsertAdminAudit(ctx context.Context, arg InsertAdminAuditParams) error {
 	_, err := q.db.Exec(ctx, insertAdminAudit,
 		arg.TenantID,
 		arg.ActorUserID,
+		arg.ActorIdentityID,
 		arg.ActorEmail,
 		arg.Action,
 		arg.TargetUserID,
@@ -178,22 +180,23 @@ func (q *Queries) InsertAdminAudit(ctx context.Context, arg InsertAdminAuditPara
 }
 
 const insertBroadcast = `-- name: InsertBroadcast :one
-INSERT INTO broadcasts (tenant_id, sender_user_id, sender_email, subject, body, channels, audience, audience_summary, recipient_count)
-VALUES ($1, $2, $3, $4, $5,
-        $6::text[], $7, $8, $9)
+INSERT INTO broadcasts (tenant_id, sender_user_id, sender_identity_id, sender_email, subject, body, channels, audience, audience_summary, recipient_count)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7::text[], $8, $9, $10)
 RETURNING id, created_at
 `
 
 type InsertBroadcastParams struct {
-	TenantID        uuid.UUID   `json:"tenant_id"`
-	SenderUserID    pgtype.UUID `json:"sender_user_id"`
-	SenderEmail     string      `json:"sender_email"`
-	Subject         string      `json:"subject"`
-	Body            string      `json:"body"`
-	Channels        []string    `json:"channels"`
-	Audience        []byte      `json:"audience"`
-	AudienceSummary string      `json:"audience_summary"`
-	RecipientCount  int32       `json:"recipient_count"`
+	TenantID         uuid.UUID   `json:"tenant_id"`
+	SenderUserID     pgtype.UUID `json:"sender_user_id"`
+	SenderIdentityID pgtype.UUID `json:"sender_identity_id"`
+	SenderEmail      string      `json:"sender_email"`
+	Subject          string      `json:"subject"`
+	Body             string      `json:"body"`
+	Channels         []string    `json:"channels"`
+	Audience         []byte      `json:"audience"`
+	AudienceSummary  string      `json:"audience_summary"`
+	RecipientCount   int32       `json:"recipient_count"`
 }
 
 type InsertBroadcastRow struct {
@@ -205,6 +208,7 @@ func (q *Queries) InsertBroadcast(ctx context.Context, arg InsertBroadcastParams
 	row := q.db.QueryRow(ctx, insertBroadcast,
 		arg.TenantID,
 		arg.SenderUserID,
+		arg.SenderIdentityID,
 		arg.SenderEmail,
 		arg.Subject,
 		arg.Body,

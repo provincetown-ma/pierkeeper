@@ -253,7 +253,7 @@ export default function AdminInventoryImport() {
   if (result) {
     const root = resultSlug || result.rootId;
     return (
-      <PageShell title="Import spots" backLink={{ to: "/admin/inventory", label: "Locations" }} maxWidth="max-w-3xl">
+      <PageShell title="Import spots" backLink={{ to: "/console/inventory", label: "Locations" }} maxWidth="max-w-3xl">
         <section aria-label="Import result" role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 space-y-2 text-sm">
           <p className="font-medium text-green-900">The spots are imported.</p>
           <ul className="list-disc pl-5 text-green-900">
@@ -261,7 +261,7 @@ export default function AdminInventoryImport() {
             <li>{result.updated} units updated</li>
             <li>{result.groupsCreated} new groups</li>
           </ul>
-          <Link to={`/admin/inventory/${root}`} className="underline" style={{ color: brand }}>
+          <Link to={`/console/inventory/${root}`} className="underline" style={{ color: brand }}>
             Open the inventory
           </Link>
         </section>
@@ -277,7 +277,7 @@ export default function AdminInventoryImport() {
     <PageShell
       title="Import spots"
       subtitle="Load your spots from a spreadsheet. Save it as CSV first. Only the spot columns are sent: code, group, traits and GPS. Names, emails and other personal columns stay on your computer."
-      backLink={{ to: "/admin/inventory", label: "Locations" }}
+      backLink={{ to: "/console/inventory", label: "Locations" }}
       maxWidth="max-w-3xl"
     >
       <div className="space-y-4">

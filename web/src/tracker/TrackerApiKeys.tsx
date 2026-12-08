@@ -80,7 +80,7 @@ export default function TrackerApiKeys() {
   }
 
   return (
-    <PageShell title="Tracker API keys" backLink={{ to: "/admin/tracker", label: "Tracker" }} maxWidth="max-w-none"
+    <PageShell title="Tracker API keys" backLink={{ to: "/console/tracker", label: "Tracker" }} maxWidth="max-w-none"
       subtitle="An agent uses a key to list items, read an item, add a comment and change the status. The key gives no other access.">
       {fresh && (
         <section aria-label="New key" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4">

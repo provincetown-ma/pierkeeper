@@ -43,9 +43,12 @@ type Identity struct {
 	Permissions  []string  // granted to the admin membership here (see permissions.go)
 }
 
-// IsAdminHere reports an admin grant in the current town. A platform super user has none
-// unless a grant exists: the role is the only source.
-func (i *Identity) IsAdminHere() bool { return i.Role == RoleAdmin }
+// IsAdminHere reports whether the principal may administer the current town: an explicit
+// admin grant, or a Superuser inside a town. At the apex (TenantID == uuid.Nil), a Superuser
+// has no town-admin role.
+func (i *Identity) IsAdminHere() bool {
+	return i.Role == RoleAdmin || (i.IsPlatformAdmin && i.TenantID != uuid.Nil)
+}
 
 // HasTownRecord reports whether an active internal record exists for the person in the current
 // town. Nothing may refuse a signed-in person only because the record is missing.

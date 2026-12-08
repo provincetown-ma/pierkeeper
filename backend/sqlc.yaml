@@ -127,6 +127,7 @@ sql:
       - "migrations/0125_towns_hidden.up.sql"
       - "migrations/0126_tracker_email_kinds.up.sql"
       - "migrations/0127_waterfront_structures.up.sql"
+      - "migrations/0129_superuser_actor_identity.up.sql"
     queries: "queries"
     gen:
       go:

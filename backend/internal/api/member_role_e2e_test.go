@@ -137,11 +137,11 @@ func TestMemberRoleE2E(t *testing.T) {
 	if _, err := e.superPool.Exec(ctx, `UPDATE users SET role='user' WHERE tenant_id=$1 AND role='admin' AND id<>$2`, e.tenantID, mID); err != nil {
 		t.Fatal(err)
 	}
-	// A super user holds no admin power in a town without a grant (account model, #263): the
-	// role route refuses him, and the last admin keeps the role.
+	// A superuser has standing town-admin access even without a local admin role row: the role
+	// route reaches the last-active-admin guard and returns 409, leaving the last admin intact.
 	r = admin.put("/api/v1/admin/users/"+mID+"/role", obj("role", "user"))
-	if r.StatusCode != 403 {
-		t.Fatalf("super user without a grant: want 403, got %d", r.StatusCode)
+	if r.StatusCode != 409 {
+		t.Fatalf("super user last-admin guard: want 409, got %d", r.StatusCode)
 	}
 	r.Body.Close()
 	if role, _ := roleOf(mID); role != "admin" {

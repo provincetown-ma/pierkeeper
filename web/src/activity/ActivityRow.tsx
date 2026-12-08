@@ -23,9 +23,9 @@ export function ActivityRow({
 
   function part(p: (typeof parts)[number], i: number) {
     if (p.ref === "actor" && item.actorUserId)
-      return <Link key={i} to={`/admin/users/${item.actorUserId}`} className="font-medium hover:underline">{p.text}</Link>;
+      return <Link key={i} to={`/console/users/${item.actorUserId}`} className="font-medium hover:underline">{p.text}</Link>;
     if (p.ref === "subject" && item.subjectUserId)
-      return <Link key={i} to={`/admin/users/${item.subjectUserId}`} className="font-medium hover:underline">{p.text}</Link>;
+      return <Link key={i} to={`/console/users/${item.subjectUserId}`} className="font-medium hover:underline">{p.text}</Link>;
     if (p.ref === "vessel" && item.vesselId && onVessel) {
       const id = item.vesselId;
       return (

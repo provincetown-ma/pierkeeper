@@ -38,7 +38,7 @@ function mount(apps: unknown[] = [submittedApp], onGrant?: (id: string) => void)
     }),
   );
   // The console defaults to the Queue tab at /admin/permits.
-  return renderWithProviders(<AdminConsole />, { route: "/admin/permits", path: "/admin/permits" });
+  return renderWithProviders(<AdminConsole />, { route: "/console/permits", path: "/console/permits" });
 }
 
 describe("AdminConsole — Queue tab", () => {
@@ -87,7 +87,7 @@ describe("AdminConsole — Queue tab", () => {
   it("makes the whole card one link to the record's own URL", async () => {
     mount();
     const open = await screen.findByRole("link", { name: "Open Kayak rack 2026-0001 for Jane Boater" });
-    expect(open).toHaveAttribute("href", "/admin/permits/a1");
+    expect(open).toHaveAttribute("href", "/console/permits/a1");
   });
 
   it("sorts the queue into three columns by who acts next; finished records leave it", async () => {
@@ -176,8 +176,8 @@ describe("AdminConsole — Payments tab", () => {
         ]),
       ),
     );
-    renderWithProviders(<AdminConsole />, { route: "/admin/permits?tab=payments", path: "/admin/permits" });
+    renderWithProviders(<AdminConsole />, { route: "/console/permits?tab=payments", path: "/console/permits" });
     const who = await screen.findByRole("link", { name: "Jane Boater" });
-    expect(who).toHaveAttribute("href", "/admin/users/u7");
+    expect(who).toHaveAttribute("href", "/console/users/u7");
   });
 });

@@ -61,7 +61,7 @@ func recordAuditRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Ac
 	fd := map[string]any{"action": action}
 	maps.Copy(fd, d)
 	return feed.Record(ctx, q, tid, feed.Event{
-		Kind: kind, ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
+		Kind: kind, ActorKind: feed.ActorStaff, ActorUserID: id, ActorIdentityID: actor.IdentityID, ActorName: name,
 		SubjectUserID: targetID, SubjectName: targetName, Summary: summary, Link: link, Detail: fd,
 	})
 }
@@ -129,7 +129,7 @@ func recordSaleRow(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Act
 		how = ", to pay online"
 	}
 	return feed.Record(ctx, q, tid, feed.Event{
-		Kind: "sale.recorded", ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
+		Kind: "sale.recorded", ActorKind: feed.ActorStaff, ActorUserID: id, ActorIdentityID: actor.IdentityID, ActorName: name,
 		SubjectUserID: feed.Member(res.CustomerID), SubjectName: customer, InvoiceID: res.InvoiceID,
 		Summary: fmt.Sprintf("%s sold %s %s (%s)%s", name, feed.Or(customer, "a customer"), strings.Join(items, ", "), feed.Money(total), how),
 		Link:    "/admin/users/" + res.CustomerID.String(),
@@ -153,7 +153,7 @@ func recordAccountsBilledRow(ctx context.Context, q *gen.Queries, tid uuid.UUID,
 		noun = "invoice"
 	}
 	return feed.Record(ctx, q, tid, feed.Event{
-		Kind: "sale.accounts_billed", ActorKind: feed.ActorStaff, ActorUserID: id, ActorName: name,
+		Kind: "sale.accounts_billed", ActorKind: feed.ActorStaff, ActorUserID: id, ActorIdentityID: actor.IdentityID, ActorName: name,
 		Summary: fmt.Sprintf("%s billed %d account %s (%s) through %s", name, res.Invoices, noun, feed.Money(res.TotalCents), through),
 		Link:    "/admin/permits?tab=payments",
 		Detail:  map[string]any{"invoices": res.Invoices, "customers": res.Customers, "totalCents": res.TotalCents},

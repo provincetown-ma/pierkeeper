@@ -45,7 +45,7 @@ export function RequirePermission({ permission, children }: { permission: string
   const location = useLocation();
   if (loading) return <Loading />;
   if (!me) return loginRedirect(location);
-  if (!can(me, permission)) return <Navigate to="/admin/permits?tab=queue" replace />;
+  if (!can(me, permission)) return <Navigate to="/console/permits?tab=queue" replace />;
   return <>{children}</>;
 }
 

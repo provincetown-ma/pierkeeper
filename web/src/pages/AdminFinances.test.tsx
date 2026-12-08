@@ -119,7 +119,7 @@ async function startOnboarding(user: ReturnType<typeof renderWithProviders>["use
 describe("AdminFinances", () => {
   it("renders the three sections with a Connect button when not yet connected", async () => {
     useHandlers({});
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     expect(await screen.findByRole("heading", { name: /online payments/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /gl codes/i })).toBeInTheDocument();
@@ -136,7 +136,7 @@ describe("AdminFinances", () => {
   it("embeds bank onboarding and refreshes status on completion", async () => {
     let connects = 0;
     useHandlers({ onConnect: () => connects++ });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     await startOnboarding(user);
     expect(await screen.findByRole("region", { name: "Bank account setup" })).toBeInTheDocument();
     expect(connects).toBe(1);
@@ -154,7 +154,7 @@ describe("AdminFinances", () => {
   it.each(["sign out", "session expiry"])("clears Stripe authentication after %s even when onboarding has closed", async (action) => {
     useHandlers({});
     server.use(http.post("*/api/v1/auth/logout", () => new HttpResponse(null, { status: 204 })));
-    const { user } = renderWithProviders(<><AdminFinances /><SessionActions /></>, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<><AdminFinances /><SessionActions /></>, { route: "/console/finances" });
     await startOnboarding(user);
     expect(await screen.findByText(/Stripe may open a secure window/)).toBeInTheDocument();
     const connect = connectMocks.initialize.mock.results.at(-1)!.value;
@@ -169,7 +169,7 @@ describe("AdminFinances", () => {
 
   it("explains when a stale account-creation attempt needs support reconciliation", async () => {
     useHandlers({ connectStatus: 409 });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await startOnboarding(user);
     expect(await screen.findByText(/may have created this account/i)).toBeInTheDocument();
@@ -178,7 +178,7 @@ describe("AdminFinances", () => {
   it("never prefills the Stripe email, requires it, and sends the entered address", async () => {
     const bodies: (Record<string, unknown> | null)[] = [];
     useHandlers({ onConnect: (b) => bodies.push(b) });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     // Empty by design: this becomes the town's Stripe sign-in identity, so it is a
     // deliberate choice and is never defaulted from the signed-in admin.
@@ -204,7 +204,7 @@ describe("AdminFinances", () => {
 
   it("shows 'not configured' with no Connect button when the server has no Stripe keys", async () => {
     useHandlers({ status: { ...statusNotConnected, configured: false, readiness: "not_configured" } });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     expect(await screen.findByText(/aren't configured on the server/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /connect bank account/i })).toBeNull();
@@ -212,7 +212,7 @@ describe("AdminFinances", () => {
 
   it("shows ready-to-accept-payments once charges are enabled", async () => {
     useHandlers({ status: statusReady });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByText(/ready to accept payments/i)).toBeInTheDocument();
   });
 
@@ -220,7 +220,7 @@ describe("AdminFinances", () => {
     useHandlers({
       status: { ...statusReady, readiness: "action_required", requirementsDue: 2 },
     });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     expect(await screen.findByText(/payments are active, but stripe needs additional information/i)).toBeInTheDocument();
     expect(screen.getByText("Action needed")).toBeInTheDocument();
@@ -237,7 +237,7 @@ describe("AdminFinances", () => {
         requirements: [{ description: "inquiry.other_business_inquiry" }],
       },
     });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByText("Answer a question from Stripe")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Answer Stripe's question" })).toBeInTheDocument();
     expect(screen.queryByText(/Inquiry other business inquiry/i)).toBeNull();
@@ -245,7 +245,7 @@ describe("AdminFinances", () => {
 
   it("offers no main action once nothing is due, and states each part of the setup", async () => {
     useHandlers({ status: statusReady });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     const setup = await screen.findByRole("list", { name: "Payment setup" });
     expect(within(setup).getByText("Card payments")).toBeInTheDocument();
     expect(within(setup).getByText("Payouts to the municipality's bank")).toBeInTheDocument();
@@ -256,7 +256,7 @@ describe("AdminFinances", () => {
 
   it("offers a hosted flow for future requirements without disabling payments", async () => {
     useHandlers({ status: { ...statusReady, futureRequirementsDue: 1 } });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     expect(await screen.findByText(/will need additional information in the future/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /review future stripe requirements/i })).toBeInTheDocument();
@@ -272,7 +272,7 @@ describe("AdminFinances", () => {
         payoutsStatus: "pending",
       },
     });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     expect(await screen.findByText(/stripe is checking/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /resume|provide|missing details/i })).toBeNull();
@@ -281,7 +281,7 @@ describe("AdminFinances", () => {
   it("adds a GL code via the inline add row", async () => {
     let posted: { code: string; description?: string } | null = null;
     useHandlers({ onGLPost: (b) => (posted = b) });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await screen.findByText("4200-KAYAK");
     await user.type(screen.getByPlaceholderText(/new code/i), "4300-DOCK");
@@ -295,7 +295,7 @@ describe("AdminFinances", () => {
   it("toggles a GL code inactive via PUT", async () => {
     const puts: [string, Record<string, unknown>][] = [];
     useHandlers({ onGLPut: (id, b) => puts.push([id, b]) });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await screen.findByText("4200-KAYAK");
     const toggles = screen.getAllByRole("checkbox", { name: /active/i });
@@ -306,7 +306,7 @@ describe("AdminFinances", () => {
   it("shows the server's reason when a GL code an active permit type uses cannot be deactivated", async () => {
     const reason = "Used by Kayak Rack. Give it another GL code first.";
     useHandlers({ glPutRefusal: reason });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await screen.findByText("4200-KAYAK");
     await user.click(screen.getAllByRole("checkbox", { name: /active/i })[0]);
@@ -319,7 +319,7 @@ describe("AdminFinances", () => {
   it("deletes a GL code that nothing uses, after a second click", async () => {
     const deleted: string[] = [];
     useHandlers({ onGLDelete: (id) => deleted.push(id) });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await screen.findByText("4200-KAYAK");
     // A code in use says what uses it and offers no Delete.
@@ -336,7 +336,7 @@ describe("AdminFinances", () => {
   it("shows the server's reason when a GL code cannot be deleted", async () => {
     const reason = "You cannot delete GL code 4200-KAYAK. It is in use by 1 charge. Deactivate it instead.";
     useHandlers({ glDeleteRefusal: reason });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await screen.findByText("4200-KAYAK");
     await user.click(screen.getByRole("button", { name: "Delete 4200-KAYAK" }));
@@ -347,7 +347,7 @@ describe("AdminFinances", () => {
   it("saves a pass-through convenience fee with converted units", async () => {
     let saved: Record<string, unknown> | null = null;
     useHandlers({ onSettingsPut: (b) => (saved = b) });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await screen.findByRole("heading", { name: /convenience fee/i });
     await user.click(screen.getByLabelText(/pass it through/i));
@@ -381,7 +381,7 @@ describe("AdminFinances", () => {
   it("sends a blank cap as null and a cap of 0 as 0, with the bank fee", async () => {
     const puts: Record<string, unknown>[] = [];
     useHandlers({ onSettingsPut: (b) => puts.push(b) });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     await screen.findByRole("heading", { name: /convenience fee/i });
     // Absorb with no cap: the town covers every fee.
@@ -435,7 +435,7 @@ describe("AdminFinances", () => {
         convenienceFeeGlCode: "4000-MOORING",
       },
     });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByLabelText("Cover processing fees up to")).toHaveValue("0.00");
     expect(screen.getByLabelText("Bank fee percent")).toHaveValue("0.75");
     expect(screen.getByLabelText("Bank fee fixed part")).toHaveValue("0.10");
@@ -447,7 +447,7 @@ describe("AdminFinances", () => {
     // Stripe renders nothing for a not-yet-onboarded account and logs a notice on every
     // query, so mounting it here is dead UI plus console noise.
     useHandlers({});
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     await startOnboarding(user);
     expect(await screen.findByRole("region", { name: "Bank account setup" })).toBeInTheDocument();
     expect(screen.queryByText("Stripe notifications")).toBeNull();
@@ -457,7 +457,7 @@ describe("AdminFinances", () => {
     // Here the banner carries real notices — documents requested, a capability at risk —
     // that our own readiness summary doesn't spell out.
     useHandlers({ status: { ...statusNotConnected, connected: true, readiness: "action_required" } });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     await user.click(await screen.findByRole("button", { name: "Give Stripe the missing details" }));
     expect(await screen.findByText("Stripe notifications")).toBeInTheDocument();
   });
@@ -476,7 +476,7 @@ describe("AdminFinances", () => {
       }),
     );
 
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     await user.click(await screen.findByRole("button", { name: /disconnect and start over/i }));
     await waitFor(() => expect(disconnects).toBe(1));
     // The warning must say the Stripe account is kept, not deleted.
@@ -486,7 +486,7 @@ describe("AdminFinances", () => {
 
   it("does not offer to disconnect before an account exists", async () => {
     useHandlers({});
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     await screen.findByRole("button", { name: /connect bank account/i });
     expect(screen.queryByRole("button", { name: /disconnect and start over/i })).toBeNull();
   });
@@ -512,7 +512,7 @@ describe("AdminFinances", () => {
         ],
       },
     });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     // Eight codes describe five tasks. A birth date is one thing, not three.
     expect(await screen.findByText(/stripe still needs 5 things/i)).toBeInTheDocument();
@@ -527,7 +527,7 @@ describe("AdminFinances", () => {
 
   it("shows no requirements section when Stripe reports none", async () => {
     useHandlers({ status: { ...statusNotConnected, connected: true, readiness: "ready" } });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     await screen.findByText(/ready to accept payments/i);
     expect(screen.queryByText(/what stripe still needs/i)).toBeNull();
   });
@@ -545,7 +545,7 @@ describe("AdminFinances", () => {
         requirementsDue: 0,
       },
     });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByText(/stripe is checking/i)).toBeInTheDocument();
     expect(screen.getByText(/nothing is needed from you/i)).toBeInTheDocument();
     // No button that leads to a form with nothing in it.
@@ -563,7 +563,7 @@ describe("AdminFinances", () => {
         requirementsDue: 0,
       },
     });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByText(/contact stripe support/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /continue stripe setup/i })).toBeNull();
   });
@@ -582,7 +582,7 @@ describe("AdminFinances", () => {
         requirementsDue: 0,
       },
     });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     // Not an alarm: the collecting side works.
     expect(await screen.findByText(/card payments work/i)).toBeInTheDocument();
@@ -603,7 +603,7 @@ describe("AdminFinances", () => {
         convenienceFeeGlCode: "4300-CCFEE",
       },
     });
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     const save = await screen.findByRole("button", { name: /save convenience fee/i });
     expect(save).toBeDisabled(); // nothing edited yet
@@ -628,7 +628,7 @@ describe("AdminFinances", () => {
         return HttpResponse.json({ ...statusReady, bankPaymentsStatus: "pending" });
       }),
     );
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     expect(await screen.findByText(/bank payments \(ach\)/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /enable bank payments/i }));
@@ -642,7 +642,7 @@ describe("AdminFinances", () => {
 
   it("says customers can pay by bank when the capability is active and the method is on", async () => {
     useHandlers({ status: { ...statusReady, bankPaymentsStatus: "active", bankMethodEnabled: true, canAcceptBankPayments: true } });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByText(/customers can pay by bank/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
   });
@@ -656,7 +656,7 @@ describe("AdminFinances", () => {
         return HttpResponse.json({ ...statusReady, bankPaymentsStatus: "active", bankMethodEnabled: true, canAcceptBankPayments: true });
       }),
     );
-    const { user } = renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    const { user } = renderWithProviders(<AdminFinances />, { route: "/console/finances" });
 
     expect(await screen.findByText(/approved, but they are turned off in the municipality's stripe settings/i)).toBeInTheDocument();
     expect(screen.queryByText(/customers can pay by bank ✓/i)).toBeNull();
@@ -670,21 +670,21 @@ describe("AdminFinances", () => {
 
   it("says Stripe is reviewing bank payments while the capability is pending", async () => {
     useHandlers({ status: { ...statusReady, bankPaymentsStatus: "pending" } });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByText(/stripe is reviewing bank payments/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
   });
 
   it("says Stripe needs more information when bank payments are restricted", async () => {
     useHandlers({ status: { ...statusReady, bankPaymentsStatus: "restricted" } });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByText(/stripe needs more information before customers can pay by bank/i)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /enable bank payments/i })).toBeNull();
   });
 
   it("does not offer bank payments before an account exists", async () => {
     useHandlers({ status: statusNotConnected });
-    renderWithProviders(<AdminFinances />, { route: "/admin/finances" });
+    renderWithProviders(<AdminFinances />, { route: "/console/finances" });
     expect(await screen.findByRole("button", { name: /connect/i })).toBeInTheDocument();
     expect(screen.queryByText(/bank payments \(ach\)/i)).toBeNull();
   });

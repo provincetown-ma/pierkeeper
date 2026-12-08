@@ -28,7 +28,7 @@ function mount(opts: { account?: object; onSale?: (b: Record<string, unknown>) =
       return HttpResponse.json({});
     }),
   );
-  return renderWithProviders(<SellPage />, { route: opts.route ?? "/admin/sell", path: "/admin/sell" });
+  return renderWithProviders(<SellPage />, { route: opts.route ?? "/console/sell", path: "/console/sell" });
 }
 
 async function pickJaneAndIce(user: ReturnType<typeof mount>["user"]) {
@@ -105,7 +105,7 @@ describe("Sell", () => {
     await user.type(screen.getByLabelText("Reference"), "1042");
     await user.click(screen.getByRole("button", { name: "Record sale · collect $10.00 check" }));
     expect(await screen.findByText("Paid · $10.00 check.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open the invoice" })).toHaveAttribute("href", "/admin/invoices/inv-1");
+    expect(screen.getByRole("link", { name: "Open the invoice" })).toHaveAttribute("href", "/console/invoices/inv-1");
     expect(body).toMatchObject({ settlement: "paid", method: "check", reference: "1042" });
   });
 
@@ -142,13 +142,13 @@ describe("Sell", () => {
     expect(alert).toHaveTextContent("A payment is open online for this customer. Wait for it to finish.");
   });
 
-  it("keeps an admin without sales.record out of /admin/sell", async () => {
-    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)));
+  it("keeps an admin without sales.record out of /console/sell", async () => {
+    server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, isPlatformAdmin: false })));
     renderWithProviders(<></>, {
-      route: "/admin/sell",
+      route: "/console/sell",
       routes: [
-        { path: "/admin/sell", element: <RequirePermission permission="sales.record"><SellPage /></RequirePermission> },
-        { path: "/admin/permits", element: <h1>Console page</h1> },
+        { path: "/console/sell", element: <RequirePermission permission="sales.record"><SellPage /></RequirePermission> },
+        { path: "/console/permits", element: <h1>Console page</h1> },
       ],
     });
     expect(await screen.findByRole("heading", { name: "Console page" })).toBeInTheDocument();
@@ -164,7 +164,7 @@ describe("Sell", () => {
   });
 
   it("opens with the customer from ?customer=", async () => {
-    mount({ route: "/admin/sell?customer=u-jane" });
+    mount({ route: "/console/sell?customer=u-jane" });
     expect(await screen.findByText("jane@x.test")).toBeInTheDocument();
     expect(await screen.findByText("On account: $42.00 of $300.00")).toBeInTheDocument();
   });

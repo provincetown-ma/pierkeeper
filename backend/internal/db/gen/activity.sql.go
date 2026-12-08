@@ -360,35 +360,36 @@ func (q *Queries) FeedSavepoint(ctx context.Context) error {
 const insertActivity = `-- name: InsertActivity :one
 
 INSERT INTO activity_feed (tenant_id, occurred_at, kind, category, prominence, actor_kind,
-    actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name,
+    actor_user_id, actor_identity_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name,
     application_id, permit_id, invoice_id, summary, link, detail)
 VALUES ($1, COALESCE($2::timestamptz, now()), $3,
     $4, $5, $6, $7,
-    $8, $9, $10, $11,
-    $12, $13, $14, $15,
-    $16, $17, $18)
+    $8, $9, $10, $11, $12,
+    $13, $14, $15, $16,
+    $17, $18, $19)
 RETURNING id
 `
 
 type InsertActivityParams struct {
-	TenantID      uuid.UUID          `json:"tenant_id"`
-	OccurredAt    pgtype.Timestamptz `json:"occurred_at"`
-	Kind          string             `json:"kind"`
-	Category      string             `json:"category"`
-	Prominence    string             `json:"prominence"`
-	ActorKind     string             `json:"actor_kind"`
-	ActorUserID   pgtype.UUID        `json:"actor_user_id"`
-	ActorName     string             `json:"actor_name"`
-	SubjectUserID pgtype.UUID        `json:"subject_user_id"`
-	SubjectName   string             `json:"subject_name"`
-	VesselID      pgtype.UUID        `json:"vessel_id"`
-	VesselName    string             `json:"vessel_name"`
-	ApplicationID pgtype.UUID        `json:"application_id"`
-	PermitID      pgtype.UUID        `json:"permit_id"`
-	InvoiceID     pgtype.UUID        `json:"invoice_id"`
-	Summary       string             `json:"summary"`
-	Link          string             `json:"link"`
-	Detail        []byte             `json:"detail"`
+	TenantID        uuid.UUID          `json:"tenant_id"`
+	OccurredAt      pgtype.Timestamptz `json:"occurred_at"`
+	Kind            string             `json:"kind"`
+	Category        string             `json:"category"`
+	Prominence      string             `json:"prominence"`
+	ActorKind       string             `json:"actor_kind"`
+	ActorUserID     pgtype.UUID        `json:"actor_user_id"`
+	ActorIdentityID pgtype.UUID        `json:"actor_identity_id"`
+	ActorName       string             `json:"actor_name"`
+	SubjectUserID   pgtype.UUID        `json:"subject_user_id"`
+	SubjectName     string             `json:"subject_name"`
+	VesselID        pgtype.UUID        `json:"vessel_id"`
+	VesselName      string             `json:"vessel_name"`
+	ApplicationID   pgtype.UUID        `json:"application_id"`
+	PermitID        pgtype.UUID        `json:"permit_id"`
+	InvoiceID       pgtype.UUID        `json:"invoice_id"`
+	Summary         string             `json:"summary"`
+	Link            string             `json:"link"`
+	Detail          []byte             `json:"detail"`
 }
 
 // The live activity feed (activity_feed, tenant-scoped, RLS — run via WithTenantTx).
@@ -402,6 +403,7 @@ func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) 
 		arg.Prominence,
 		arg.ActorKind,
 		arg.ActorUserID,
+		arg.ActorIdentityID,
 		arg.ActorName,
 		arg.SubjectUserID,
 		arg.SubjectName,
@@ -420,7 +422,7 @@ func (q *Queries) InsertActivity(ctx context.Context, arg InsertActivityParams) 
 }
 
 const listActivityNewest = `-- name: ListActivityNewest :many
-SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail FROM activity_feed
+SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR occurred_at <= $2::timestamptz)
   AND ($3::uuid IS NULL OR actor_user_id = $3::uuid OR subject_user_id = $3::uuid)
@@ -490,6 +492,7 @@ func (q *Queries) ListActivityNewest(ctx context.Context, arg ListActivityNewest
 			&i.Summary,
 			&i.Link,
 			&i.Detail,
+			&i.ActorIdentityID,
 		); err != nil {
 			return nil, err
 		}
@@ -502,7 +505,7 @@ func (q *Queries) ListActivityNewest(ctx context.Context, arg ListActivityNewest
 }
 
 const listActivityOldest = `-- name: ListActivityOldest :many
-SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail FROM activity_feed
+SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id FROM activity_feed
 WHERE ($1::timestamptz IS NULL OR occurred_at >= $1::timestamptz)
   AND ($2::timestamptz IS NULL OR occurred_at <= $2::timestamptz)
   AND ($3::uuid IS NULL OR actor_user_id = $3::uuid OR subject_user_id = $3::uuid)
@@ -571,6 +574,7 @@ func (q *Queries) ListActivityOldest(ctx context.Context, arg ListActivityOldest
 			&i.Summary,
 			&i.Link,
 			&i.Detail,
+			&i.ActorIdentityID,
 		); err != nil {
 			return nil, err
 		}
@@ -583,7 +587,7 @@ func (q *Queries) ListActivityOldest(ctx context.Context, arg ListActivityOldest
 }
 
 const listActivitySince = `-- name: ListActivitySince :many
-SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail FROM activity_feed
+SELECT id, tenant_id, occurred_at, recorded_at, kind, category, prominence, actor_kind, actor_user_id, actor_name, subject_user_id, subject_name, vessel_id, vessel_name, application_id, permit_id, invoice_id, summary, link, detail, actor_identity_id FROM activity_feed
 WHERE recorded_at >= $1::timestamptz
   AND ($2::timestamptz IS NULL
        OR (recorded_at, id) > ($2::timestamptz, $3::bigint))
@@ -660,6 +664,7 @@ func (q *Queries) ListActivitySince(ctx context.Context, arg ListActivitySincePa
 			&i.Summary,
 			&i.Link,
 			&i.Detail,
+			&i.ActorIdentityID,
 		); err != nil {
 			return nil, err
 		}

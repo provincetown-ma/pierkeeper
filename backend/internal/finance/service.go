@@ -15,7 +15,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/arelenglish/harbor_master/backend/internal/billing"
 	"github.com/arelenglish/harbor_master/backend/internal/db"
@@ -375,7 +374,7 @@ func checkCanDeactivate(ctx context.Context, q *gen.Queries, tid, id uuid.UUID) 
 // DeleteGLCode deletes an entry that nothing uses, and writes the deletion to the admin
 // audit log. Unknown id → ErrNotFound; in use → *GLCodeInUseError. The permit-type and
 // fee-setting foreign keys are the backstop if one is added between the check and the delete.
-func (s *Service) DeleteGLCode(ctx context.Context, tid, id uuid.UUID, actorUserID *uuid.UUID, actorEmail string) error {
+func (s *Service) DeleteGLCode(ctx context.Context, tid, id uuid.UUID, actorUserID, actorIdentityID *uuid.UUID, actorEmail string) error {
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		g, e := q.GetGLCodeForDelete(ctx, id)
 		if errors.Is(e, pgx.ErrNoRows) {
@@ -398,12 +397,12 @@ func (s *Service) DeleteGLCode(ctx context.Context, tid, id uuid.UUID, actorUser
 		if e != nil {
 			return e
 		}
-		actor := pgtype.UUID{}
-		if actorUserID != nil {
-			actor = pgtype.UUID{Bytes: *actorUserID, Valid: true}
+		if actorIdentityID == nil {
+			actorIdentityID = feed.CtxIdentityID(ctx)
 		}
 		if e := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-			TenantID: tid, ActorUserID: actor, ActorEmail: actorEmail, Action: "gl_code.delete", Detail: detail,
+			TenantID: tid, ActorUserID: pgUUIDp(actorUserID), ActorIdentityID: pgUUIDp(actorIdentityID),
+			ActorEmail: actorEmail, Action: "gl_code.delete", Detail: detail,
 		}); e != nil {
 			return e
 		}

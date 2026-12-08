@@ -23,7 +23,7 @@ describe("monitoring (17.04(4))", () => {
         return HttpResponse.json(findings[0]);
       }),
     );
-    const { user } = renderWithProviders(<MonitoringPage />, { route: "/admin/compliance/monitoring", path: "/admin/compliance/monitoring", apex: true });
+    const { user } = renderWithProviders(<MonitoringPage />, { route: "/console/compliance/monitoring", path: "/console/compliance/monitoring", apex: true });
     expect(await screen.findByText(/more than 25 resident documents in one day, or more than 100 in a month/)).toBeInTheDocument();
     expect(screen.getByText("Automatic monitoring: October 2026")).toBeInTheDocument();
     const form = screen.getByRole("form", { name: /Review: Boss Admin opened 40 documents/ });
@@ -42,7 +42,7 @@ describe("monitoring (17.04(4))", () => {
       http.get(`${API}/admin/compliance/monitoring`, () => HttpResponse.json({ thresholds, findings: [finding], records: [] })),
       http.post(`${API}/admin/compliance/monitoring/f1/review`, () => HttpResponse.json({ message: "Use at most 5000 characters.", field: "note" }, { status: 400 })),
     );
-    const { user } = renderWithProviders(<MonitoringPage />, { route: "/admin/compliance/monitoring", path: "/admin/compliance/monitoring", apex: true });
+    const { user } = renderWithProviders(<MonitoringPage />, { route: "/console/compliance/monitoring", path: "/console/compliance/monitoring", apex: true });
     expect(await screen.findByText("The first record appears after the server's next daily check.")).toBeInTheDocument();
     const form = screen.getByRole("form", { name: /Review:/ });
     await user.type(within(form).getByLabelText(/Your review/), "x");

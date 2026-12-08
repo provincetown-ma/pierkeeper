@@ -66,7 +66,7 @@ function baseHandlers(overrides: {
 describe("AdminInvoices (InvoicesView)", () => {
   it("lists invoices with reference, holder, total, and due amount", async () => {
     baseHandlers({});
-    renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
 
     expect(await screen.findByText("2026-0042")).toBeInTheDocument();
     expect(screen.getByText(/bo boater/i)).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("AdminInvoices (InvoicesView)", () => {
   it("records an offline payment on an open invoice", async () => {
     const recorded: [string, Record<string, unknown>][] = [];
     baseHandlers({ onRecord: (id, body) => recorded.push([id, body]) });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
 
     await screen.findByText("2026-0042");
     await user.type(screen.getByLabelText(/payment reference for 2026-0042/i), "#987");
@@ -90,7 +90,7 @@ describe("AdminInvoices (InvoicesView)", () => {
   it("records a part-payment when the harbormaster enters an amount", async () => {
     const recorded: [string, Record<string, unknown>][] = [];
     baseHandlers({ onRecord: (id, body) => recorded.push([id, body]) });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
 
     await screen.findByText("2026-0042");
     await user.type(screen.getByLabelText(/amount paid for 2026-0042/i), "25");
@@ -102,7 +102,7 @@ describe("AdminInvoices (InvoicesView)", () => {
 
   it("explains payment conflicts without assuming the invoice is already paid", async () => {
     baseHandlers({ recordStatus: 409 });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
 
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /record payment/i }));
@@ -115,7 +115,7 @@ describe("AdminInvoices (InvoicesView)", () => {
     const confirmSpy = window.confirm;
     window.confirm = () => true;
     try {
-      const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+      const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
       await screen.findByText("2026-0042");
       await user.click(screen.getByRole("button", { name: /^void$/i }));
 
@@ -131,7 +131,7 @@ describe("AdminInvoices (InvoicesView)", () => {
     const confirmSpy = window.confirm;
     window.confirm = () => true;
     try {
-      const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+      const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
       await screen.findByText("2026-0042");
       await user.click(screen.getByRole("button", { name: /^void$/i }));
       await waitFor(() => expect(voided).toEqual(["inv-1"]));
@@ -146,7 +146,7 @@ describe("AdminInvoices (InvoicesView)", () => {
       invoices: [{ ...openInvoice, lastEmailedAt: "2026-09-20T14:00:00Z" }],
       onResend: (id, body) => sent.push([id, body]),
     });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
     await screen.findByText("2026-0042");
     expect(screen.getByText(/Emailed Sep 20, 2026/)).toBeInTheDocument();
 
@@ -162,7 +162,7 @@ describe("AdminInvoices (InvoicesView)", () => {
   it("emails every open invoice, skipping recent ones by default", async () => {
     let body: Record<string, unknown> | null = null;
     baseHandlers({ onSendOpen: (b) => (body = b) });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: "Email open invoices" }));
     const panel = screen.getByRole("group", { name: "Email open invoices" });
@@ -175,7 +175,7 @@ describe("AdminInvoices (InvoicesView)", () => {
   it("creates a manual invoice with cents + glCodeId from the form", async () => {
     let created: Record<string, unknown> | null = null;
     baseHandlers({ onCreate: (b) => (created = b) });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
 
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /new invoice/i }));
@@ -199,7 +199,7 @@ describe("AdminInvoices (InvoicesView)", () => {
   it("shows the server's reason when a line has an inactive GL code", async () => {
     const message = "Line 1: 6000-MISC is not an active GL code. Choose another one.";
     baseHandlers({ createRefusal: { message, field: "lines[0].glCodeId" } });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /new invoice/i }));
     await user.selectOptions(screen.getByLabelText(/customer to invoice/i), "u1");
@@ -214,7 +214,7 @@ describe("AdminInvoices (InvoicesView)", () => {
   it("creates an invoice without emailing it", async () => {
     let created: Record<string, unknown> | null = null;
     baseHandlers({ onCreate: (b) => (created = b) });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /new invoice/i }));
     await user.selectOptions(screen.getByLabelText(/customer to invoice/i), "u1");
@@ -231,7 +231,7 @@ describe("AdminInvoices (InvoicesView)", () => {
   it("clears a selected GL id when the visible code is edited", async () => {
     let created: Record<string, unknown> | null = null;
     baseHandlers({ onCreate: (body) => (created = body) });
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
 
     await screen.findByText("2026-0042");
     await user.click(screen.getByRole("button", { name: /new invoice/i }));
@@ -296,7 +296,7 @@ describe("AdminInvoices (InvoicesView)", () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
     await screen.findByText("2026-0043");
     // Opening the menu sends nothing; it asks the question first.
     await user.click(screen.getByRole("button", { name: /refund \$350\.00 payment/i }));
@@ -334,7 +334,7 @@ describe("AdminInvoices (InvoicesView)", () => {
         ],
       }],
     });
-    renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
     const list = await screen.findByRole("list", { name: "Payments on 2026-0042" });
     expect(within(list).getByText("$350.00 by Bank •••• 6789 · clearing")).toBeInTheDocument();
     const failedDate = new Date("2026-09-24T12:00:00Z").toLocaleDateString();
@@ -357,7 +357,7 @@ describe("AdminInvoices (InvoicesView)", () => {
         HttpResponse.json({ message: "Wait until the bank payment clears before refunding it." }, { status: 409 }),
       ),
     );
-    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/admin/permits" });
+    const { user } = renderWithProviders(<InvoicesView brand="#0ea5e9" />, { route: "/console/permits" });
     await user.click(await screen.findByRole("button", { name: /refund \$350\.00 payment/i }));
     await user.click(screen.getByRole("button", { name: /^Refund only/ }));
     expect(await screen.findByText("Wait until the bank payment clears before refunding it.")).toBeInTheDocument();

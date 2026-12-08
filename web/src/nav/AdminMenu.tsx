@@ -6,7 +6,7 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { isActive, menuDestination, ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, TRACKER_GROUP, type AdminNavGroup, type AdminSection, type NavItem } from "./navLinks";
 import { AdminSectionHeading, AdminSectionIcon, adminSectionDescription } from "./AdminSection";
-import { knownMenuEntry, moveMenuLink, moveMenuSection, originalSection, readMenuLayout, SECTION_MARKERS, writeMenuLayout, type MenuSection } from "./adminMenuLayout";
+import { knownMenuEntry, moveMenuLink, moveMenuSection, normalizeMenuEntry, originalSection, readMenuLayout, SECTION_MARKERS, writeMenuLayout, type MenuSection } from "./adminMenuLayout";
 import { CountBadge } from "./CountBadge";
 import { SaveButton } from "../ui/SaveButton";
 
@@ -19,7 +19,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
   const { me, refresh } = useAuth();
   const { pathname } = useLocation();
   const flash = useFlash();
-  const saved = (me?.adminNavigationOrder ?? []).filter(knownMenuEntry);
+  const saved = Array.from(new Set((me?.adminNavigationOrder ?? []).map(normalizeMenuEntry))).filter(knownMenuEntry);
   const [draft, setDraft] = useState<string[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -205,7 +205,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
       onPointerUp={(event) => { dropAt(event.clientX, event.clientY); drag.current = null; setDragging(null); }}
       onPointerCancel={() => { if (drag.current) setDraft(drag.current.original); drag.current = null; setDragging(null); }}>
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
-      {(["Helm Station", "Manifest", "Engine Room", "Platform"] as const).map((section) =>
+      {(["Helm Station", "Manifest", "Engine Room", "Platform", "Compliance", "Tracker"] as const).map((section) =>
         <span key={section} id={adminSectionDescription(section)} className="sr-only">{section} section</span>)}
       {visibleGroups.map((group, index) => <section key={group.heading} data-menu-section={group.heading} aria-label={group.heading}
         className={`mb-6 rounded-md ${dragging === SECTION_MARKERS[group.heading] ? "bg-sky-50 ring-2 ring-inset ring-sky-500" : ""} ${group.heading === "Platform" && index > 0 ? "border-t border-slate-200 pt-4" : ""}`}>

@@ -6,8 +6,8 @@
 SELECT COALESCE(MAX(invoice_number), 0) + 1 FROM invoices;
 
 -- name: CreateInvoice :one
-INSERT INTO invoices (tenant_id, invoice_number, holder_user_id, memo, created_by_user_id)
-VALUES ($1, $2, $3, $4, sqlc.narg(created_by_user_id))
+INSERT INTO invoices (tenant_id, invoice_number, holder_user_id, memo, created_by_user_id, created_by_identity_id)
+VALUES ($1, $2, $3, $4, sqlc.narg(created_by_user_id), sqlc.narg(created_by_identity_id))
 RETURNING id, invoice_number, issued_at;
 
 -- name: AttachChargeToInvoice :exec
@@ -83,11 +83,11 @@ UPDATE charges SET status='void' WHERE invoice_id=$1 AND status='owed';
 
 -- name: CreatePayment :one
 -- Slice 2 writes offline records: method cash/check/other, status 'succeeded'.
-INSERT INTO payments (tenant_id, holder_user_id, amount_cents, method, status, reference, recorded_by, succeeded_at)
-VALUES ($1, $2, $3, $4, 'succeeded', $5, sqlc.narg(recorded_by), now())
+INSERT INTO payments (tenant_id, holder_user_id, amount_cents, method, status, reference, recorded_by, recorded_by_identity_id, succeeded_at)
+VALUES ($1, $2, $3, $4, 'succeeded', $5, sqlc.narg(recorded_by), sqlc.narg(recorded_by_identity_id), now())
 RETURNING id;
 
 -- name: MarkInvoiceChargesPaid :execrows
 UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(),
-  recorded_by=sqlc.narg(recorded_by), payment_id=$4
+  recorded_by=sqlc.narg(recorded_by), recorded_by_identity_id=sqlc.narg(recorded_by_identity_id), payment_id=$4
 WHERE invoice_id=$1 AND status='owed';

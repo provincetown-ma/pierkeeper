@@ -57,7 +57,7 @@ SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploa
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
-LEFT JOIN identities ui ON ui.id = u.identity_id
+LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
 WHERE p.id = sqlc.arg(id) AND p.vessel_id = sqlc.arg(vessel_id);
 
 -- name: ListVesselPhotosForOwner :many
@@ -76,7 +76,7 @@ SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
-LEFT JOIN identities ui ON ui.id = u.identity_id
+LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
 WHERE p.vessel_id = sqlc.arg(vessel_id) AND (p.source = 'owner' OR p.tenant_id = sqlc.arg(tenant_id))
 ORDER BY p.created_at DESC, p.id DESC;
 
@@ -104,7 +104,7 @@ SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploa
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
-LEFT JOIN identities ui ON ui.id = u.identity_id
+LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
 WHERE p.vessel_id = sqlc.arg(vessel_id) AND p.id = ANY(sqlc.arg(ids)::uuid[]);
 
 -- name: ShareVesselPhotos :exec

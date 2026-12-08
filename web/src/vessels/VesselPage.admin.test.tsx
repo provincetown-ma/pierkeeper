@@ -65,7 +65,7 @@ function mountHandlers(vessel: Record<string, unknown>, extra: Parameters<typeof
 }
 
 function renderPage() {
-  return renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+  return renderWithProviders(<VesselPage mode="admin" />, { route: "/console/vessels/v1", path: "/console/vessels/:id" });
 }
 
 describe("VesselPage — admin", () => {
@@ -73,7 +73,7 @@ describe("VesselPage — admin", () => {
     mountHandlers(adminVessel);
     renderPage();
     expect(await screen.findByRole("heading", { name: "Sea Breeze" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Jane Doe" })).toHaveAttribute("href", "/admin/users/m1");
+    expect(screen.getByRole("link", { name: "Jane Doe" })).toHaveAttribute("href", "/console/users/m1");
     expect(within(screen.getByRole("region", { name: "Vessel details" })).getByText("MA123")).toBeInTheDocument();
     expect(screen.getByText("Marine Mutual")).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "No photo of Sea Breeze" })).toBeInTheDocument();
@@ -159,7 +159,7 @@ describe("VesselPage — admin", () => {
     expect(within(facts).getByText("Stored Fact")).toBeInTheDocument();
     expect(within(facts).getByText("No")).toBeInTheDocument();
     expect(screen.getByText("No insurance policy linked.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "← All vessels" })).toHaveAttribute("href", "/admin/vessels");
+    expect(screen.getByRole("link", { name: "← All vessels" })).toHaveAttribute("href", "/console/vessels");
   });
 
   it("marks an unshared photo, offers the share toggle, and never a profile-photo button", async () => {
@@ -256,7 +256,7 @@ describe("VesselPage — admin", () => {
       http.get("*/api/v1/admin/vessels/v2", () => HttpResponse.json({ ...adminVessel, id: "v2", name: "Second vessel" })),
       http.get("*/api/v1/admin/vessels/v2/photos", () => HttpResponse.json([])),
     ]);
-    const { user } = renderWithProviders(<><Link to="/admin/vessels/v2">Next vessel</Link><VesselPage mode="admin" /></>, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+    const { user } = renderWithProviders(<><Link to="/console/vessels/v2">Next vessel</Link><VesselPage mode="admin" /></>, { route: "/console/vessels/v1", path: "/console/vessels/:id" });
     await screen.findByRole("button", { name: "Photos (2)" });
     await user.click(screen.getByRole("link", { name: "Next vessel" }));
     await screen.findByRole("heading", { name: "Second vessel" });
@@ -328,8 +328,8 @@ it("keeps vessel scope for initial rows, counts, filters, paging and live update
     }),
   ]);
   renderWithProviders(<VesselPage mode="admin" />, {
-    route: "/admin/vessels/v1?vessel=another-vessel&person=another-person",
-    path: "/admin/vessels/:id",
+    route: "/console/vessels/v1?vessel=another-vessel&person=another-person",
+    path: "/console/vessels/:id",
   });
   const book = await screen.findByRole("region", { name: "Logbook" });
   expect(within(book).queryByRole("group", { name: "Categories" })).toBeNull();
@@ -366,7 +366,7 @@ it("keeps vessel scope for initial rows, counts, filters, paging and live update
 it("shows truthful batch bytes and individual thumbnails without splitting the staff notification", async () => {
   const uploads = controlledPhotoUploads();
   mountHandlers(adminVessel);
-  const { user } = renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+  const { user } = renderWithProviders(<VesselPage mode="admin" />, { route: "/console/vessels/v1", path: "/console/vessels/:id" });
   await user.click(await screen.findByRole("button", { name: "Add photos" }));
   const dialog = screen.getByRole("dialog", { name: "Add photos" });
   await user.upload(within(dialog).getByLabelText("Choose photos to upload"), [new File(["a"], "staff-a.jpg", { type: "image/jpeg" }), new File(["b"], "staff-b.jpg", { type: "image/jpeg" })]);

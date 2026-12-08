@@ -533,18 +533,19 @@ func (q *Queries) GetPermitTypeGrantInfo(ctx context.Context, id uuid.UUID) (Get
 }
 
 const insertApplicationEvent = `-- name: InsertApplicationEvent :exec
-INSERT INTO permit_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_kind, note)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO permit_application_events (tenant_id, application_id, from_status, to_status, actor_user_id, actor_identity_id, actor_kind, note)
+VALUES ($1, $2, $3, $4, $5, $8, $6, $7)
 `
 
 type InsertApplicationEventParams struct {
-	TenantID      uuid.UUID   `json:"tenant_id"`
-	ApplicationID uuid.UUID   `json:"application_id"`
-	FromStatus    *string     `json:"from_status"`
-	ToStatus      string      `json:"to_status"`
-	ActorUserID   pgtype.UUID `json:"actor_user_id"`
-	ActorKind     string      `json:"actor_kind"`
-	Note          string      `json:"note"`
+	TenantID        uuid.UUID   `json:"tenant_id"`
+	ApplicationID   uuid.UUID   `json:"application_id"`
+	FromStatus      *string     `json:"from_status"`
+	ToStatus        string      `json:"to_status"`
+	ActorUserID     pgtype.UUID `json:"actor_user_id"`
+	ActorKind       string      `json:"actor_kind"`
+	Note            string      `json:"note"`
+	ActorIdentityID pgtype.UUID `json:"actor_identity_id"`
 }
 
 func (q *Queries) InsertApplicationEvent(ctx context.Context, arg InsertApplicationEventParams) error {
@@ -556,22 +557,24 @@ func (q *Queries) InsertApplicationEvent(ctx context.Context, arg InsertApplicat
 		arg.ActorUserID,
 		arg.ActorKind,
 		arg.Note,
+		arg.ActorIdentityID,
 	)
 	return err
 }
 
 const insertApplicationMessage = `-- name: InsertApplicationMessage :one
-INSERT INTO application_messages (tenant_id, application_id, author_user_id, author_role, body)
-VALUES ($1, $2, $5, $3, $4)
+INSERT INTO application_messages (tenant_id, application_id, author_user_id, author_identity_id, author_role, body)
+VALUES ($1, $2, $5, $6, $3, $4)
 RETURNING id, created_at
 `
 
 type InsertApplicationMessageParams struct {
-	TenantID      uuid.UUID   `json:"tenant_id"`
-	ApplicationID uuid.UUID   `json:"application_id"`
-	AuthorRole    string      `json:"author_role"`
-	Body          string      `json:"body"`
-	AuthorUserID  pgtype.UUID `json:"author_user_id"`
+	TenantID         uuid.UUID   `json:"tenant_id"`
+	ApplicationID    uuid.UUID   `json:"application_id"`
+	AuthorRole       string      `json:"author_role"`
+	Body             string      `json:"body"`
+	AuthorUserID     pgtype.UUID `json:"author_user_id"`
+	AuthorIdentityID pgtype.UUID `json:"author_identity_id"`
 }
 
 type InsertApplicationMessageRow struct {
@@ -580,7 +583,7 @@ type InsertApplicationMessageRow struct {
 }
 
 // A thread message on an application (tenant-scoped via RLS). author_user_id is NULL for a
-// system message; author_role is 'hm' | 'applicant' | 'system'.
+// system message or a Superuser reply; author_role is 'hm' | 'applicant' | 'system'.
 func (q *Queries) InsertApplicationMessage(ctx context.Context, arg InsertApplicationMessageParams) (InsertApplicationMessageRow, error) {
 	row := q.db.QueryRow(ctx, insertApplicationMessage,
 		arg.TenantID,
@@ -588,6 +591,7 @@ func (q *Queries) InsertApplicationMessage(ctx context.Context, arg InsertApplic
 		arg.AuthorRole,
 		arg.Body,
 		arg.AuthorUserID,
+		arg.AuthorIdentityID,
 	)
 	var i InsertApplicationMessageRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
@@ -599,7 +603,7 @@ SELECT e.from_status, e.to_status, e.actor_kind, e.note, e.created_at,
        i.email AS actor_email, i.display_name AS actor_name
 FROM permit_application_events e
 LEFT JOIN users u ON u.id = e.actor_user_id
-LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identities i ON i.id = COALESCE(e.actor_identity_id, u.identity_id)
 WHERE e.application_id = $1
 ORDER BY e.created_at
 `
@@ -615,7 +619,7 @@ type ListApplicationEventsRow struct {
 }
 
 // The status/audit history for an application (tenant-scoped via RLS). actor_email/name are
-// NULL for system events (actor_user_id NULL).
+// NULL for system events (actor_user_id and actor_identity_id both NULL).
 func (q *Queries) ListApplicationEvents(ctx context.Context, applicationID uuid.UUID) ([]ListApplicationEventsRow, error) {
 	rows, err := q.db.Query(ctx, listApplicationEvents, applicationID)
 	if err != nil {
@@ -649,7 +653,7 @@ SELECT m.id, m.author_role, m.body, m.created_at,
        i.display_name AS author_name, i.email AS author_email
 FROM application_messages m
 LEFT JOIN users u ON u.id = m.author_user_id
-LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
 WHERE m.application_id = $1
 ORDER BY m.created_at
 `
@@ -664,7 +668,7 @@ type ListApplicationMessagesRow struct {
 }
 
 // The HM↔applicant thread for an application, oldest first (tenant-scoped via RLS).
-// author_name/email are NULL for a system message (author_user_id NULL).
+// author_name/email are NULL for a system message (author_user_id and author_identity_id both NULL).
 func (q *Queries) ListApplicationMessages(ctx context.Context, applicationID uuid.UUID) ([]ListApplicationMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listApplicationMessages, applicationID)
 	if err != nil {

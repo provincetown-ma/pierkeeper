@@ -78,7 +78,7 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
       title={invoice ? `Invoice ${invoice.reference}` : "Invoice"}
       backLink={
         asAdmin
-          ? { to: "/admin/permits?tab=payments", label: "Payments" }
+          ? { to: "/console/permits?tab=payments", label: "Payments" }
           : from
             ? { to: from, label: backLabel(from) }
             : { to: "/applications", label: "Back to my permits & applications" }
@@ -93,7 +93,7 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
             This invoice belongs to {invoice.holderName || invoice.holderEmail}. Your personal pages show only your
             own invoices.
           </p>
-          <Link className="inline-block font-medium hover:underline" style={{ color: brand }} to={`/admin/invoices/${invoice.id}`}>
+          <Link className="inline-block font-medium hover:underline" style={{ color: brand }} to={`/console/invoices/${invoice.id}`}>
             Open it in the admin view →
           </Link>
         </div>
@@ -101,7 +101,7 @@ export default function InvoicePage({ mode }: { mode: "personal" | "admin" }) {
         <div className="rounded-xl border bg-white p-6 text-sm text-slate-600 space-y-2">
           <p>We couldn't find that invoice — it may belong to another account.</p>
           {asAdmin ? (
-            <Link className="underline" style={{ color: brand }} to="/admin/permits?tab=payments">
+            <Link className="underline" style={{ color: brand }} to="/console/permits?tab=payments">
               Payments
             </Link>
           ) : (

@@ -54,8 +54,8 @@ function composeHandlers(sent: unknown[], previews: unknown[]) {
 function composeApp(route: string) {
   return renderWithProviders(
     <Routes>
-      <Route path="/admin/messages/new" element={<ComposeMessage />} />
-      <Route path="/admin/messages/:id" element={<h1>Message page</h1>} />
+      <Route path="/console/messages/new" element={<ComposeMessage />} />
+      <Route path="/console/messages/:id" element={<h1>Message page</h1>} />
     </Routes>,
     { route },
   );
@@ -66,7 +66,7 @@ describe("messages to customers", () => {
     const sent: unknown[] = [];
     const previews: unknown[] = [];
     composeHandlers(sent, previews);
-    const { user } = composeApp("/admin/messages/new");
+    const { user } = composeApp("/console/messages/new");
 
     await user.click(await screen.findByRole("radio", { name: "Choose a group or people" }));
     await user.click(await screen.findByRole("checkbox", { name: "Mooring" }));
@@ -95,7 +95,7 @@ describe("messages to customers", () => {
     const sent: unknown[] = [];
     const previews: unknown[] = [];
     composeHandlers(sent, previews);
-    composeApp("/admin/messages/new?to=u-ann");
+    composeApp("/console/messages/new?to=u-ann");
     // The list appears before the person's name is read; wait for the name.
     const picked = await screen.findByRole("list", { name: "People picked by name" });
     await waitFor(() => expect(picked).toHaveTextContent("Ann Lee"));
@@ -124,10 +124,10 @@ describe("messages to customers", () => {
     );
     const { user } = renderWithProviders(
       <Routes>
-        <Route path="/admin/messages" element={<AdminMessages />} />
-        <Route path="/admin/messages/:id" element={<MessageDetail />} />
+        <Route path="/console/messages" element={<AdminMessages />} />
+        <Route path="/console/messages/:id" element={<MessageDetail />} />
       </Routes>,
-      { route: "/admin/messages?tab=groups" },
+      { route: "/console/messages?tab=groups" },
     );
     expect(await screen.findByRole("tab", { name: "Sent to groups" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("2 people · People · with a boat")).toBeInTheDocument();
@@ -177,10 +177,10 @@ describe("messages to customers", () => {
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json(users)));
     const page = (
       <Routes>
-        <Route path="/admin/messages" element={<AdminMessages />} />
+        <Route path="/console/messages" element={<AdminMessages />} />
       </Routes>
     );
-    const first = renderWithProviders(page, { route: "/admin/messages?tab=groups" });
+    const first = renderWithProviders(page, { route: "/console/messages?tab=groups" });
     // Without messages.send the groups tab is not there, and the page stays on Conversations.
     expect(await screen.findByRole("tab", { name: "Conversations" })).toHaveAttribute("aria-selected", "true");
     expect(screen.queryByRole("tab", { name: "Sent to groups" })).toBeNull();
@@ -192,9 +192,9 @@ describe("messages to customers", () => {
       http.get("*/api/v1/auth/me", () => HttpResponse.json(sender)),
       http.get("*/api/v1/admin/messages", () => HttpResponse.json([])),
     );
-    const { user } = renderWithProviders(page, { route: "/admin/messages" });
+    const { user } = renderWithProviders(page, { route: "/console/messages" });
     await user.click(await screen.findByRole("tab", { name: "Sent to groups" }));
-    expect(await screen.findByRole("link", { name: "New message" })).toHaveAttribute("href", "/admin/messages/new");
+    expect(await screen.findByRole("link", { name: "New message" })).toHaveAttribute("href", "/console/messages/new");
     expect(await screen.findByText("No messages sent yet.")).toBeInTheDocument();
   });
 

@@ -66,8 +66,9 @@ func (s *Service) RevokePermit(ctx context.Context, tenantID, permitID, admin uu
 				ApplicationID: uuid.UUID(p.ApplicationID.Bytes),
 				FromStatus:    nil,
 				ToStatus:      eventPermitRevoked,
-				ActorUserID:   pgUUID(&admin),
-				ActorKind:     "admin",
+				ActorUserID:     pgUUID(&admin),
+				ActorIdentityID: pgUUID(feed.CtxIdentityID(ctx)),
+				ActorKind:       "admin",
 				Note:          "permit revoked",
 			}); e != nil {
 				return e

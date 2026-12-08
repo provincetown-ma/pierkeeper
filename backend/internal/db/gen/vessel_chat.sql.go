@@ -52,20 +52,21 @@ func (q *Queries) GetVesselThreadRead(ctx context.Context, arg GetVesselThreadRe
 }
 
 const insertVesselMessage = `-- name: InsertVesselMessage :one
-INSERT INTO vessel_messages (tenant_id, thread_id, author_role, author_user_id, author_name, body, asks_reply)
-VALUES ($1, $2, $3, $4,
-        $5, $6, $7)
+INSERT INTO vessel_messages (tenant_id, thread_id, author_role, author_user_id, author_identity_id, author_name, body, asks_reply)
+VALUES ($1, $2, $3, $4, $5,
+        $6, $7, $8)
 RETURNING id, created_at
 `
 
 type InsertVesselMessageParams struct {
-	TenantID     uuid.UUID   `json:"tenant_id"`
-	ThreadID     uuid.UUID   `json:"thread_id"`
-	AuthorRole   string      `json:"author_role"`
-	AuthorUserID pgtype.UUID `json:"author_user_id"`
-	AuthorName   string      `json:"author_name"`
-	Body         string      `json:"body"`
-	AsksReply    bool        `json:"asks_reply"`
+	TenantID         uuid.UUID   `json:"tenant_id"`
+	ThreadID         uuid.UUID   `json:"thread_id"`
+	AuthorRole       string      `json:"author_role"`
+	AuthorUserID     pgtype.UUID `json:"author_user_id"`
+	AuthorIdentityID pgtype.UUID `json:"author_identity_id"`
+	AuthorName       string      `json:"author_name"`
+	Body             string      `json:"body"`
+	AsksReply        bool        `json:"asks_reply"`
 }
 
 type InsertVesselMessageRow struct {
@@ -79,6 +80,7 @@ func (q *Queries) InsertVesselMessage(ctx context.Context, arg InsertVesselMessa
 		arg.ThreadID,
 		arg.AuthorRole,
 		arg.AuthorUserID,
+		arg.AuthorIdentityID,
 		arg.AuthorName,
 		arg.Body,
 		arg.AsksReply,

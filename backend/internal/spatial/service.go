@@ -939,7 +939,7 @@ func (s *Service) sridIsMetric(ctx context.Context, srid int) (bool, error) {
 // ---------- helpers ----------
 
 func pgUUID(p *uuid.UUID) pgtype.UUID {
-	if p == nil {
+	if p == nil || *p == uuid.Nil {
 		return pgtype.UUID{}
 	}
 	return pgtype.UUID{Bytes: *p, Valid: true}

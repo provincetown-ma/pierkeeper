@@ -39,7 +39,7 @@ describe("AdminAccounting", () => {
         return HttpResponse.json(earned);
       }),
     );
-    const { user } = renderWithProviders(<AdminAccounting />, { route: "/admin/accounting" });
+    const { user } = renderWithProviders(<AdminAccounting />, { route: "/console/accounting" });
 
     const byGL = await screen.findByRole("table", { name: "By GL code" });
     expect(within(byGL).getByText("7300-DOCK")).toBeInTheDocument();
@@ -62,21 +62,21 @@ describe("AdminAccounting", () => {
       http.get("*/api/v1/admin/accounting/earned", () =>
         HttpResponse.json({ ...earned, collectedCents: 0, refundedCents: 0, netCents: 0, byGlCode: [], byMethod: [], collected: [], refunded: [] })),
     );
-    renderWithProviders(<AdminAccounting />, { route: "/admin/accounting" });
+    renderWithProviders(<AdminAccounting />, { route: "/console/accounting" });
     expect(await screen.findByText("No payments or refunds in this period.")).toBeInTheDocument();
   });
 
   it("shows money owed by age, GL code and person, on the owed tab", async () => {
     server.use(http.get("*/api/v1/admin/accounting/owed", () => HttpResponse.json(owed)));
-    renderWithProviders(<AdminAccounting />, { route: "/admin/accounting?tab=owed" });
+    renderWithProviders(<AdminAccounting />, { route: "/console/accounting?tab=owed" });
 
     expect(await screen.findByRole("tab", { name: "Money owed", selected: true })).toBeInTheDocument();
     expect((await screen.findByText("Total owed")).parentElement).toHaveTextContent("$15.00");
     expect(screen.getByText("31–60 days").parentElement).toHaveTextContent("$15.00");
     const people = screen.getByRole("table", { name: /By person/ });
-    expect(within(people).getByRole("link", { name: "Ann Lee" })).toHaveAttribute("href", "/admin/users/u1");
+    expect(within(people).getByRole("link", { name: "Ann Lee" })).toHaveAttribute("href", "/console/users/u1");
     const lines = screen.getByRole("table", { name: /Every owed line/ });
-    expect(within(lines).getByRole("link", { name: "2026-0001" })).toHaveAttribute("href", "/admin/invoices/i1");
+    expect(within(lines).getByRole("link", { name: "2026-0001" })).toHaveAttribute("href", "/console/invoices/i1");
     expect(within(lines).getByText("45")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download CSV" })).toBeEnabled();
   });

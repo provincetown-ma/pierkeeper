@@ -27,8 +27,9 @@ func NewService(store *db.Store) *Service { return &Service{store: store} }
 // Actor is the staff member who made a change: their membership (nil for a platform
 // super-admin with no membership here) and their email, for the admin audit log.
 type Actor struct {
-	UserID *uuid.UUID
-	Email  string
+	UserID     *uuid.UUID
+	IdentityID *uuid.UUID
+	Email      string
 }
 
 // Error refuses a request and says what was wrong. Status is the HTTP status (400, 404 or
@@ -58,8 +59,8 @@ func audit(ctx context.Context, q *gen.Queries, tid uuid.UUID, actor Actor, acti
 		return err
 	}
 	if err := q.InsertAdminAudit(ctx, gen.InsertAdminAuditParams{
-		TenantID: tid, ActorUserID: pgUUID(actor.UserID), ActorEmail: actor.Email, Action: action,
-		TargetUserID: pgUUID(target), Detail: raw,
+		TenantID: tid, ActorUserID: pgUUID(actor.UserID), ActorIdentityID: pgUUID(actor.IdentityID),
+		ActorEmail: actor.Email, Action: action, TargetUserID: pgUUID(target), Detail: raw,
 	}); err != nil {
 		return err
 	}

@@ -138,13 +138,14 @@ func cleanSale(in *SaleInput) error {
 // payment when paid at the counter) and the sales row. The feed row and the audit row stay
 // with the caller, because each names a different actor.
 type saleTx struct {
-	customer   uuid.UUID
-	lines      []SaleLine
-	settlement string     // SettleAccount | SettlePaid | SettlePayOnPhone | SettleOnline
-	method     string     // cash|check, SettlePaid only
-	reference  string     // SettlePaid only
-	soldBy     *uuid.UUID // the staff member; nil = the customer bought it themselves
-	memo       string     // the invoice memo
+	customer       uuid.UUID
+	lines          []SaleLine
+	settlement     string     // SettleAccount | SettlePaid | SettlePayOnPhone | SettleOnline
+	method         string     // cash|check, SettlePaid only
+	reference      string     // SettlePaid only
+	soldBy         *uuid.UUID // the staff member's town user id; nil = Superuser or customer online
+	soldByIdentity *uuid.UUID // the staff member's global identity id; nil = customer online
+	memo           string     // the invoice memo
 	// onlineBuyer is set for an online purchase: only a product whose online_sale admits this
 	// buyer (OnlineBuyer) may be sold. nil = the counter, which sells every active product.
 	onlineBuyer *bool
@@ -238,7 +239,8 @@ func recordSaleTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, in saleTx,
 	}
 	if e := q.CreateSale(ctx, gen.CreateSaleParams{
 		ID: res.SaleID, TenantID: tid, HolderUserID: in.customer, SoldByUserID: pgUUID(in.soldBy),
-		Settlement: in.settlement, Method: method, Reference: in.reference, TotalCents: int32(total),
+		SoldByIdentityID: pgUUID(in.soldByIdentity), Settlement: in.settlement, Method: method,
+		Reference: in.reference, TotalCents: int32(total),
 	}); e != nil {
 		return e
 	}
@@ -251,6 +253,7 @@ func recordSaleTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, in saleTx,
 			GlCode: l.glCode, ProductID: pgtype.UUID{Bytes: l.line.ProductID, Valid: true},
 			Quantity: &qty, UnitPriceCents: &price, SaleID: saleID,
 			OnAccount: in.settlement == SettleAccount, SoldByUserID: pgUUID(in.soldBy),
+			SoldByIdentityID: pgUUID(in.soldByIdentity),
 		})
 		if e != nil {
 			return e
@@ -261,7 +264,7 @@ func recordSaleTx(ctx context.Context, q *gen.Queries, tid uuid.UUID, in saleTx,
 	}
 
 	if in.settlement != SettleAccount {
-		invID, ref, e := billing.CreateInvoiceTx(ctx, q, tid, in.customer, chargeIDs, in.memo, in.soldBy)
+		invID, ref, e := billing.CreateInvoiceWithIdentityTx(ctx, q, tid, in.customer, chargeIDs, in.memo, in.soldBy, in.soldByIdentity)
 		if e != nil {
 			return e
 		}
@@ -296,7 +299,7 @@ func (s *Service) RecordSale(ctx context.Context, tid uuid.UUID, actor Actor, in
 	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if e := recordSaleTx(ctx, q, tid, saleTx{
 			customer: in.CustomerUserID, lines: in.Lines, settlement: in.Settlement, method: in.Method,
-			reference: in.Reference, soldBy: actor.UserID, memo: "Counter sale",
+			reference: in.Reference, soldBy: actor.UserID, soldByIdentity: actor.IdentityID, memo: "Counter sale",
 		}, &res); e != nil {
 			return e
 		}

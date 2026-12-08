@@ -3,6 +3,8 @@ package auth
 import (
 	"net/http"
 	"slices"
+
+	"github.com/google/uuid"
 )
 
 // A permission is a named capability an ADMIN membership holds on top of the role. The role
@@ -42,10 +44,10 @@ func KnownPermission(key string) bool {
 	return slices.ContainsFunc(Permissions, func(p Permission) bool { return p.Key == key })
 }
 
-// Can reports whether the principal holds a permission in the current town: only an admin
-// grant that holds it. A platform super user holds none without a grant.
+// Can reports whether the principal holds a permission in the current town: a Superuser inside
+// a town holds every permission, and an admin holds the permissions granted to them.
 func (i *Identity) Can(perm string) bool {
-	return i.Role == RoleAdmin && slices.Contains(i.Permissions, perm)
+	return (i.IsPlatformAdmin && i.TenantID != uuid.Nil) || (i.Role == RoleAdmin && slices.Contains(i.Permissions, perm))
 }
 
 // EffectivePermissions lists every permission the principal holds here, in catalog order.

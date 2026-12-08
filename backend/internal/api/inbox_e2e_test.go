@@ -285,14 +285,14 @@ func TestInboxE2E(t *testing.T) {
 	if r := root.post("/api/v1/auth/login", obj("email", "root@harbor.test", "password", "secondadmin123")); r.StatusCode != 200 {
 		t.Fatalf("super-admin login: %d", r.StatusCode)
 	}
-	// He has no admin grant here, so the admin inbox refuses him (account model, #263).
+	// A superuser with no local membership has standing admin inbox access without creating a users row.
 	for _, p := range []string{"/api/v1/admin/inbox", "/api/v1/admin/inbox/count"} {
-		if r := root.get(p); r.StatusCode != 403 {
-			t.Fatalf("super-admin without a grant %s: %d", p, r.StatusCode)
+		if r := root.get(p); r.StatusCode != 200 {
+			t.Fatalf("superuser standing access %s: %d", p, r.StatusCode)
 		}
 	}
-	if r := root.post("/api/v1/admin/vessels/"+boat.Id+"/messages/read", nil); r.StatusCode != 403 {
-		t.Fatalf("super-admin without a grant marks a thread read: %d", r.StatusCode)
+	if r := root.post("/api/v1/admin/vessels/"+boat.Id+"/messages/read", nil); r.StatusCode != 204 {
+		t.Fatalf("superuser marks thread read: %d", r.StatusCode)
 	}
 
 	// The resident still sees the admin's latest reply state: their own count is unchanged

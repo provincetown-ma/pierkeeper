@@ -94,7 +94,7 @@ FROM (
              COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS author_name
       FROM application_messages m
       LEFT JOIN users u ON u.id = m.author_user_id
-      LEFT JOIN identities i ON i.id = u.identity_id
+      LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
       WHERE m.application_id = a.id
       ORDER BY m.created_at DESC, m.id DESC LIMIT 1
   ) lm ON true
@@ -243,7 +243,7 @@ FROM (
              COALESCE(NULLIF(i.display_name, ''), i.email, i.phone, '')::text AS author_name
       FROM application_messages m
       LEFT JOIN users u ON u.id = m.author_user_id
-      LEFT JOIN identities i ON i.id = u.identity_id
+      LEFT JOIN identities i ON i.id = COALESCE(m.author_identity_id, u.identity_id)
       WHERE m.application_id = a.id
       ORDER BY m.created_at DESC, m.id DESC LIMIT 1
   ) lm ON true
@@ -284,7 +284,7 @@ FROM (
   FROM broadcast_recipients br
   JOIN broadcasts b ON b.id = br.broadcast_id
   LEFT JOIN users u ON u.id = b.sender_user_id
-  LEFT JOIN identities i ON i.id = u.identity_id
+  LEFT JOIN identities i ON i.id = COALESCE(b.sender_identity_id, u.identity_id)
   WHERE br.user_id = $1
     AND EXISTS (SELECT 1 FROM broadcast_deliveries d WHERE d.recipient_id = br.id AND d.channel = 'in_app')
 ) x

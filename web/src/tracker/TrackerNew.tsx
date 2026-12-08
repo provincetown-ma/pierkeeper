@@ -45,20 +45,20 @@ export default function TrackerNew() {
       const { errors } = await uploadFiles(item.number, files);
       if (errors.length) flash.error(`Item ${item.number} filed, but a file was not attached. ${errors.join(" ")}`);
       else flash.success(`Item ${item.number} filed.`);
-      navigate(`/admin/tracker/${item.number}`);
+      navigate(`/console/tracker/${item.number}`);
     }
     setBusy(false);
   }
 
   return (
-    <PageShell title="New tracker item" subtitle="A bug or a feature request about PierKeeper." backLink={{ to: "/admin/tracker", label: "Tracker" }} maxWidth="max-w-none">
+    <PageShell title="New tracker item" subtitle="A bug or a feature request about PierKeeper." backLink={{ to: "/console/tracker", label: "Tracker" }} maxWidth="max-w-none">
       <form onSubmit={submit} aria-label="New tracker item" className="rounded-xl border bg-white p-5">
         <ItemFields draft={draft} errors={fe.errors} municipalities={municipalities}
           onChange={(next, field) => { fe.clearField(field); setDraft(next); }} />
         <FilePicker files={files} onChange={setFiles} />
         <div className="flex gap-2">
           <Button disabled={busy}>{busy ? "Filing…" : "File the item"}</Button>
-          <Button type="button" variant="secondary" onClick={() => navigate("/admin/tracker")}>Cancel</Button>
+          <Button type="button" variant="secondary" onClick={() => navigate("/console/tracker")}>Cancel</Button>
         </div>
       </form>
     </PageShell>

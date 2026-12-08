@@ -68,7 +68,7 @@ export default function AdminVesselCreate() {
   }, [customer, policyAttempt]);
 
   return (
-    <PageShell title="Add vessel" backLink={{ to: "/admin/vessels", label: "All vessels" }}>
+    <PageShell title="Add vessel" backLink={{ to: "/console/vessels", label: "All vessels" }}>
       <div className="mt-5 space-y-5">
         <p className="text-sm text-slate-600">Choose an existing customer, or record a vessel whose owner is unknown. This does not issue a permit.</p>
         {error ? <div role="alert" className="space-y-2 text-sm text-red-700">
@@ -83,7 +83,7 @@ export default function AdminVesselCreate() {
           </section>
           <VesselForm key="owner-unknown" ownerUnknown types={types} policies={[]} editing={null}
             brand={brand} onPolicyAdded={() => {}} reloadPolicies={async () => {}}
-            onBusyChange={setSaving} onCancel={() => navigate("/admin/vessels")} onSaved={() => navigate("/admin/vessels")} />
+            onBusyChange={setSaving} onCancel={() => navigate("/console/vessels")} onSaved={() => navigate("/console/vessels")} />
         </> : !customer ? <section className="rounded-xl border bg-white p-5 space-y-3" aria-label="Choose customer">
           <h2 className="font-medium text-slate-800">Customer</h2>
           {users.length > 0 ? <CustomerSearch users={users} brand={brand} onPick={(u) => { setPolicies(null); setCustomer(u); }} />
@@ -103,7 +103,7 @@ export default function AdminVesselCreate() {
           </div> : policies === null ? <p role="status" className="text-sm text-slate-500">Loading customer insurance…</p>
           : <VesselForm key={customer.id} adminCustomerUserId={customer.id} types={types} policies={policies} editing={null}
               brand={brand} onPolicyAdded={() => {}} reloadPolicies={async () => {}}
-              onBusyChange={setSaving} onCancel={() => navigate("/admin/vessels")} onSaved={() => navigate("/admin/vessels")} />}
+              onBusyChange={setSaving} onCancel={() => navigate("/console/vessels")} onSaved={() => navigate("/console/vessels")} />}
         </>}
       </div>
     </PageShell>

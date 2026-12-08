@@ -12,10 +12,11 @@ import (
 // The live activity feed: invoices, offline payments and voided charges write a feed row in
 // the SAME transaction as the change (internal/feed).
 
-// staffOrSystem is the actor of a billing change: staff when an admin's membership is known
-// and is a member here, else the system (an invoice raised by a lifecycle event).
-func staffOrSystem(ctx context.Context, q *gen.Queries, by *uuid.UUID) (kind string, id *uuid.UUID, name string, err error) {
-	if by == nil || *by == uuid.Nil {
+// staffOrSystem is the actor of a billing change: staff when an admin's membership or global
+// identity is known (a Superuser in CreateManualInvoice passes &uuid.Nil + identity), else
+// the system (an invoice raised by a lifecycle event, where both are nil).
+func staffOrSystem(ctx context.Context, q *gen.Queries, by, byIdentity *uuid.UUID) (kind string, id *uuid.UUID, name string, err error) {
+	if by == nil && byIdentity == nil {
 		return feed.ActorSystem, nil, feed.SystemName, nil
 	}
 	if id, err = feed.MemberHere(ctx, q, by); err != nil {
@@ -28,7 +29,7 @@ func staffOrSystem(ctx context.Context, q *gen.Queries, by *uuid.UUID) (kind str
 // staffActor is a change that only staff make (a super-admin with no membership here has no
 // id and has the request actor's name, else "Staff").
 func staffActor(ctx context.Context, q *gen.Queries, by uuid.UUID) (string, *uuid.UUID, string, error) {
-	kind, id, name, err := staffOrSystem(ctx, q, feed.Member(by))
+	kind, id, name, err := staffOrSystem(ctx, q, feed.Member(by), feed.CtxIdentityID(ctx))
 	if kind == feed.ActorSystem {
 		return feed.ActorStaff, nil, feed.CtxName(ctx, "Staff"), err
 	}
@@ -36,17 +37,19 @@ func staffActor(ctx context.Context, q *gen.Queries, by uuid.UUID) (string, *uui
 }
 
 // recordInvoiceCreated writes invoice.created.
-func recordInvoiceCreated(ctx context.Context, q *gen.Queries, tid, invoiceID uuid.UUID, createdBy *uuid.UUID) error {
-	return feed.Guard(ctx, q, "invoice.created", func() error { return recordInvoiceCreatedRow(ctx, q, tid, invoiceID, createdBy) })
+func recordInvoiceCreated(ctx context.Context, q *gen.Queries, tid, invoiceID uuid.UUID, createdBy, createdByIdentity *uuid.UUID) error {
+	return feed.Guard(ctx, q, "invoice.created", func() error {
+		return recordInvoiceCreatedRow(ctx, q, tid, invoiceID, createdBy, createdByIdentity)
+	})
 }
 
 // recordInvoiceCreatedRow is the body of recordInvoiceCreated; recordInvoiceCreated runs it inside a feed savepoint.
-func recordInvoiceCreatedRow(ctx context.Context, q *gen.Queries, tid, invoiceID uuid.UUID, createdBy *uuid.UUID) error {
+func recordInvoiceCreatedRow(ctx context.Context, q *gen.Queries, tid, invoiceID uuid.UUID, createdBy, createdByIdentity *uuid.UUID) error {
 	inv, err := feed.LoadInvoice(ctx, q, invoiceID)
 	if err != nil {
 		return err
 	}
-	kind, id, name, err := staffOrSystem(ctx, q, createdBy)
+	kind, id, name, err := staffOrSystem(ctx, q, createdBy, createdByIdentity)
 	if err != nil {
 		return err
 	}
@@ -56,7 +59,7 @@ func recordInvoiceCreatedRow(ctx context.Context, q *gen.Queries, tid, invoiceID
 		summary = name + " created invoice " + inv.Reference + " for " + feed.Money(inv.TotalCents) + " for " + holder
 	}
 	return feed.Record(ctx, q, tid, feed.Event{
-		Kind: "invoice.created", ActorKind: kind, ActorUserID: id, ActorName: name,
+		Kind: "invoice.created", ActorKind: kind, ActorUserID: id, ActorIdentityID: createdByIdentity, ActorName: name,
 		SubjectUserID: feed.Member(inv.HolderID), SubjectName: inv.HolderName, InvoiceID: &inv.ID,
 		Summary: summary, Link: inv.Link(),
 		Detail: map[string]any{"reference": inv.Reference, "totalCents": inv.TotalCents},

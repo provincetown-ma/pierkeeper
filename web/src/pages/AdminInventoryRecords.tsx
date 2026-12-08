@@ -37,7 +37,7 @@ export default function AdminInventoryRecords() {
     {tree && <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-600">{units.length} {units.length === 1 ? "item" : "items"}{!tree.root.active && " · Retired location"}</p>
-        <Link className="text-sm underline" to={`/admin/inventory/${tree.root.slug || tree.root.id}`}>Manage this inventory</Link>
+        <Link className="text-sm underline" to={`/console/inventory/${tree.root.slug || tree.root.id}`}>Manage this inventory</Link>
       </div>
       <label className="mb-4 block text-sm">Search items
         <input className="mt-1 block w-full rounded-lg border px-3 py-2" type="search" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -48,10 +48,10 @@ export default function AdminInventoryRecords() {
             const retired = pathTo(tree.nodes, node.id).some((ancestor) => !ancestor.active);
             return <li key={node.id} className="flex flex-wrap items-start justify-between gap-3 p-4">
               <div className="min-w-0 break-words">
-                <Link className="font-semibold underline" to={`/admin/inventory/${tree.root.slug || tree.root.id}?node=${node.id}`}>{unitTitle(node)}</Link>
+                <Link className="font-semibold underline" to={`/console/inventory/${tree.root.slug || tree.root.id}?node=${node.id}`}>{unitTitle(node)}</Link>
                 <p className="mt-1 text-sm text-slate-500">{pathLabel(tree.nodes, node.id)}</p>
                 {node.holder && <p className="mt-1 text-sm">
-                  <Link className="underline" to={`/admin/permits/${node.holder.permitId}`}>{node.holder.name}{node.holder.permitNumber && ` · ${node.holder.permitNumber}`}</Link>
+                  <Link className="underline" to={`/console/permits/${node.holder.permitId}`}>{node.holder.name}{node.holder.permitNumber && ` · ${node.holder.permitNumber}`}</Link>
                   {node.holder.periodEnd && ` · Ends ${formatDay(node.holder.periodEnd)}`}
                 </p>}
               </div>

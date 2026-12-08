@@ -70,8 +70,8 @@ const inventoryHandlers = [
 // Mount both the list and detail routes so cross-route navigation (row-click open,
 // save → return-to-list) works in a single render.
 const detailRoutes = [
-  { path: "/admin/permit-types", element: <AdminPermitTypes /> },
-  { path: "/admin/permit-types/:slug", element: <AdminPermitTypes /> },
+  { path: "/console/permit-types", element: <AdminPermitTypes /> },
+  { path: "/console/permit-types/:slug", element: <AdminPermitTypes /> },
 ];
 
 // Fill the three required identity inputs with valid values. The GL code goes through
@@ -95,7 +95,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
+      route: "/console/permit-types",
       routes: detailRoutes,
     });
 
@@ -114,7 +114,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     expect(await screen.findByText(/sells 1 location$/)).toBeInTheDocument();
   });
 
@@ -130,7 +130,7 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
       ...inventoryHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
     await user.click(screen.getByRole("radio", { name: "Locations and spots" }));
@@ -163,7 +163,7 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
       ...inventoryHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
     await user.click(screen.getByRole("radio", { name: "Locations and spots" }));
@@ -188,7 +188,7 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
       ...inventoryHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByText("Kayak rack"));
     const r1 = await screen.findByRole("checkbox", { name: "Rack 1" });
     expect(r1).toBeChecked();
@@ -220,7 +220,7 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
       ...inventoryHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByText("Kayak rack"));
     expect(await screen.findByText("A location that no longer exists")).toBeInTheDocument();
 
@@ -247,7 +247,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     expect(await screen.findByRole("heading", { name: "New permit" })).toBeInTheDocument();
     answer();
@@ -269,7 +269,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
+      route: "/console/permit-types",
       routes: detailRoutes,
     });
 
@@ -297,7 +297,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
+      route: "/console/permit-types",
       routes: detailRoutes,
     });
 
@@ -338,7 +338,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
+      route: "/console/permit-types",
       routes: detailRoutes,
     });
 
@@ -373,7 +373,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
+      route: "/console/permit-types",
       routes: detailRoutes,
     });
 
@@ -408,7 +408,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
+      route: "/console/permit-types",
       routes: detailRoutes,
     });
 
@@ -439,7 +439,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
+      route: "/console/permit-types",
       routes: detailRoutes,
     });
 
@@ -486,7 +486,7 @@ describe("AdminPermitTypes", () => {
       ...glHandlers,
     );
 
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
 
@@ -518,7 +518,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
 
     const vessel = document.getElementById("pt-requiresVessel") as HTMLInputElement;
@@ -544,7 +544,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
     await user.click(screen.getByRole("button", { name: /^create permit$/i }));
@@ -562,7 +562,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
     await user.click(screen.getByRole("button", { name: /^create permit$/i }));
@@ -584,7 +584,7 @@ describe("AdminPermitTypes", () => {
     );
 
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
+      route: "/console/permit-types",
       routes: detailRoutes,
     });
 
@@ -609,7 +609,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
 
     const active = await screen.findByRole("checkbox", { name: "Active" });
@@ -640,7 +640,7 @@ describe("AdminPermitTypes", () => {
         ])),
       mapHandler,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types/kayak-rack", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types/kayak-rack", routes: detailRoutes });
     await screen.findByRole("heading", { name: /^edit permit$/i });
 
     const active = screen.getByRole("checkbox", { name: "Active" });
@@ -664,7 +664,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await fillRequired(user);
     await user.click(screen.getByRole("button", { name: /^create permit$/i }));
@@ -688,7 +688,7 @@ describe("AdminPermitTypes", () => {
       ])),
       mapHandler,
     );
-    renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await screen.findByText("Old dock");
     const badges = await screen.findAllByText("Needs a GL code");
     expect(badges).toHaveLength(2);
@@ -707,7 +707,7 @@ describe("AdminPermitTypes", () => {
         HttpResponse.json({ id: "gl-old", code: "1000-OLD", description: "", active: true })),
       mapHandler,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await user.type(document.getElementById("pt-glCode") as HTMLInputElement, "1000-OLD");
     await user.click(await screen.findByRole("button", { name: /create "1000-OLD"/i }));
@@ -727,7 +727,7 @@ describe("AdminPermitTypes", () => {
       }),
       mapHandler,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: /^new permit$/i }));
     await user.type(document.getElementById("pt-name") as HTMLInputElement, "Shed");
     await user.type(document.getElementById("pt-glCode") as HTMLInputElement, "UNASSIGNED");
@@ -749,7 +749,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types/kayak-rack", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types/kayak-rack", routes: detailRoutes });
     await screen.findByRole("heading", { name: /^edit permit$/i });
     expect(screen.getByRole("tab", { name: "Settings" })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("tab", { name: "Locations" }));
@@ -764,8 +764,8 @@ describe("AdminPermitTypes", () => {
   it("the list has the Permits and Locations tabs; a new permit says to save before it gets locations", async () => {
     server.use(http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])), mapHandler, ...glHandlers);
     const { user } = renderWithProviders(<></>, {
-      route: "/admin/permit-types",
-      routes: [...detailRoutes, { path: "/admin/inventory", element: <p>The locations list</p> }],
+      route: "/console/permit-types",
+      routes: [...detailRoutes, { path: "/console/inventory", element: <p>The locations list</p> }],
     });
     expect(await screen.findByRole("tab", { name: "Permits" })).toHaveAttribute("aria-selected", "true");
     await user.click(screen.getByRole("button", { name: /^new permit$/i }));
@@ -794,7 +794,7 @@ describe("AdminPermitTypes", () => {
       mapHandler,
       ...glHandlers,
     );
-    const { user } = renderWithProviders(<></>, { route: "/admin/permit-types/kayak-rack?tab=locations", routes: detailRoutes });
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types/kayak-rack?tab=locations", routes: detailRoutes });
     await user.click(await screen.findByRole("button", { name: "Add locations" }));
     await waitFor(() => expect(screen.getByRole("tab", { name: /Locations/ })).toHaveTextContent("1"));
     // Settings now reads "Locations and spots", with no quantity of its own.

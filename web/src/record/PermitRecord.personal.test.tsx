@@ -85,7 +85,7 @@ describe("PermitRecord — personal view", () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)));
     mountKey("KAYAK-1", { ...grantedView, activity: [] });
     expect(await screen.findByText(/This record belongs to Jane Boater/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open it in the admin view →" })).toHaveAttribute("href", "/admin/permits/KAYAK-1");
+    expect(screen.getByRole("link", { name: "Open it in the admin view →" })).toHaveAttribute("href", "/console/permits/KAYAK-1");
     // No record data and no admin page.
     expect(screen.queryByText("#KAYAK-1")).not.toBeInTheDocument();
     expect(screen.queryByText("Permit & payments")).not.toBeInTheDocument();
@@ -100,7 +100,7 @@ describe("PermitRecord — personal view", () => {
     expect(screen.queryByRole("button", { name: "Revoke permit" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the admin view of this record →" })).toHaveAttribute(
       "href",
-      "/admin/permits/KAYAK-1",
+      "/console/permits/KAYAK-1",
     );
   });
 
@@ -122,7 +122,7 @@ describe("PermitRecord — personal view", () => {
       http.get("*/api/v1/admin/profile-fields", () => HttpResponse.json({ fields: [], builtInFields: [] })),
       http.get("*/api/v1/permits/view/33333333-3333-3333-3333-333333333333", () => HttpResponse.json({ ...grantedView, activity: [] })),
     );
-    renderWithProviders(<PermitRecord mode="admin" />, { route: "/admin/permits/KAYAK-1", path: "/admin/permits/:key" });
+    renderWithProviders(<PermitRecord mode="admin" />, { route: "/console/permits/KAYAK-1", path: "/console/permits/:key" });
     expect(await screen.findByText("Permit & payments")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Revoke permit" })).toBeInTheDocument();
   });

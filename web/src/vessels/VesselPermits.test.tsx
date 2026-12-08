@@ -28,7 +28,7 @@ beforeEach(() => {
   );
 });
 
-function renderPage() { return renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" }); }
+function renderPage() { return renderWithProviders(<VesselPage mode="admin" />, { route: "/console/vessels/v1", path: "/console/vessels/:id" }); }
 
 it("summarizes several permits and distinct locations without choosing one arbitrarily", async () => {
   server.use(http.get("*/api/v1/admin/vessels/v1/records", () => HttpResponse.json([
@@ -40,10 +40,10 @@ it("summarizes several permits and distinct locations without choosing one arbit
   expect(screen.getByText("2 permitted locations")).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Open map →" })).toBeNull();
   const permits = screen.getByRole("region", { name: "Permits" });
-  expect(within(permits).getByRole("link", { name: "Mooring permit 2026-0003" })).toHaveAttribute("href", "/admin/permits/a3");
+  expect(within(permits).getByRole("link", { name: "Mooring permit 2026-0003" })).toHaveAttribute("href", "/console/permits/a3");
   expect(within(permits).getByText("Not billed")).toBeInTheDocument();
   expect(within(permits).getByRole("link", { name: "M-114" })).toHaveAttribute("href", "/?lng=-70.18&lat=42.05");
-  expect(within(permits).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/admin/issue?customer=m1&vessel=v1");
+  expect(within(permits).getByRole("link", { name: "Issue a permit" })).toHaveAttribute("href", "/console/issue?customer=m1&vessel=v1");
 });
 
 it("deduplicates a shared permitted location and previews its actual coordinates", async () => {

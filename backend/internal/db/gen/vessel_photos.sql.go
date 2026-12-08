@@ -190,7 +190,7 @@ SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploa
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
-LEFT JOIN identities ui ON ui.id = u.identity_id
+LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
 WHERE p.id = $1 AND p.vessel_id = $2
 `
 
@@ -308,7 +308,7 @@ SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.uploader_identity_id, p.uploa
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
-LEFT JOIN identities ui ON ui.id = u.identity_id
+LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
 WHERE p.vessel_id = $1 AND p.id = ANY($2::uuid[])
 `
 
@@ -441,7 +441,7 @@ SELECT p.id, p.vessel_id, p.source, p.tenant_id, p.shared_with_owner, p.content_
 FROM vessel_photos p
 LEFT JOIN tenants t ON t.id = p.tenant_id
 LEFT JOIN users u ON u.id = p.uploader_user_id
-LEFT JOIN identities ui ON ui.id = u.identity_id
+LEFT JOIN identities ui ON ui.id = CASE WHEN p.source = 'harbormaster' THEN COALESCE(p.uploader_identity_id, u.identity_id) ELSE u.identity_id END
 WHERE p.vessel_id = $1 AND (p.source = 'owner' OR p.tenant_id = $2)
 ORDER BY p.created_at DESC, p.id DESC
 `

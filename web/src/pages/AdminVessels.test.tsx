@@ -38,8 +38,8 @@ describe("AdminVessels", () => {
     );
 
     renderWithProviders(<AdminVessels />, {
-      route: "/admin/vessels",
-      path: "/admin/vessels",
+      route: "/console/vessels",
+      path: "/console/vessels",
     });
 
     // Loading clears → both owner emails render.
@@ -60,11 +60,11 @@ describe("AdminVessels", () => {
     const removed = { ...aKayak, id: "v3", name: "Gone Fishing", ownerEmail: "pat@x.test", removedAt: "2026-10-10T15:00:00Z", heroPhotoId: "p7" };
     server.use(http.get("*/api/v1/admin/vessels", () => HttpResponse.json([aPowerboat, aKayak, removed])));
 
-    const { user } = renderWithProviders(<AdminVessels />, { route: "/admin/vessels", path: "/admin/vessels" });
+    const { user } = renderWithProviders(<AdminVessels />, { route: "/console/vessels", path: "/console/vessels" });
 
-    expect(await screen.findByRole("link", { name: /Sea Breeze/ })).toHaveAttribute("href", "/admin/vessels/v1");
+    expect(await screen.findByRole("link", { name: /Sea Breeze/ })).toHaveAttribute("href", "/console/vessels/v1");
     const goneRow = screen.getByRole("link", { name: /Gone Fishing/ });
-    expect(goneRow).toHaveAttribute("href", "/admin/vessels/v3");
+    expect(goneRow).toHaveAttribute("href", "/console/vessels/v3");
     expect(goneRow).toHaveTextContent("Removed");
     expect(screen.getByRole("img", { name: "Photo of Gone Fishing" }).getAttribute("src")).toContain(
       "/api/v1/admin/vessels/v3/photos/p7/image?size=thumb",

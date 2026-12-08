@@ -35,9 +35,9 @@ export function ResidentBar() {
   const links: NavItem[] = tenant ? [...RESIDENT_LINKS, ...(me ? RESIDENT_SIGNED_IN_LINKS : [])] : [];
   const isTenantAdmin = !!tenant && isTownAdmin(me);
   const admin = isTenantAdmin
-    ? { to: "/admin/permits?tab=queue", label: "Manage harbor" }
+    ? { to: "/console/permits?tab=queue", label: "Manage harbor" }
     : !tenant && me?.isPlatformAdmin
-      ? { to: "/admin/municipalities", label: "Platform admin" }
+      ? { to: "/console/municipalities", label: "Platform admin" }
       : null;
   const openCount = useOpenCount(isTenantAdmin);
   // A signed-in person with no record in this town has no balance and no inbox: the server

@@ -52,7 +52,7 @@ export default function TrackerItemPage() {
     void load();
   }, [load]);
 
-  const back = { to: "/admin/tracker", label: "Tracker" };
+  const back = { to: "/console/tracker", label: "Tracker" };
   if (missing) {
     return <PageShell title="Item not found" backLink={back} maxWidth="max-w-none"><p className="text-sm text-slate-600">There is no tracker item {number}.</p></PageShell>;
   }
@@ -77,7 +77,7 @@ export default function TrackerItemPage() {
       </div>
       {item.duplicateOf && (
         <p className="mb-4 rounded-lg bg-slate-100 px-3 py-2 text-sm text-slate-700">
-          A duplicate of <Link className="underline" to={`/admin/tracker/${item.duplicateOf}`}>item {item.duplicateOf}</Link>.
+          A duplicate of <Link className="underline" to={`/console/tracker/${item.duplicateOf}`}>item {item.duplicateOf}</Link>.
         </p>
       )}
       {isGitHub ? (
@@ -283,7 +283,7 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
                   </a>
                   {gi.title && <span className="font-medium text-slate-800">{gi.title}</span>}
                   {gi.trackerNumber && (
-                    <Link to={`/admin/tracker/${gi.trackerNumber}`} className="text-xs text-slate-600 underline">
+                    <Link to={`/console/tracker/${gi.trackerNumber}`} className="text-xs text-slate-600 underline">
                       Tracker #{gi.trackerNumber}
                     </Link>
                   )}

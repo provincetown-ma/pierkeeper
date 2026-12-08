@@ -22,7 +22,7 @@ WHERE c.holder_user_id = $1
 ORDER BY c.created_at DESC;
 
 -- name: RecordChargePayment :execrows
-UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=sqlc.narg(recorded_by), payment_id=sqlc.narg(payment_id)
+UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=sqlc.narg(recorded_by), recorded_by_identity_id=sqlc.narg(recorded_by_identity_id), payment_id=sqlc.narg(payment_id)
 WHERE id=$1 AND status='owed';
 
 -- name: VoidCharge :exec

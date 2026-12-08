@@ -10,5 +10,5 @@ export function vesselPhotoUrl(mode: VesselMode, vesselId: string, photoId: stri
 
 /** The vessel page of a vessel, in the viewer's own area. */
 export function vesselPagePath(mode: VesselMode, vesselId: string): string {
-  return mode === "admin" ? `/admin/vessels/${vesselId}` : `/account/vessels/${vesselId}`;
+  return mode === "admin" ? `/console/vessels/${vesselId}` : `/account/vessels/${vesselId}`;
 }

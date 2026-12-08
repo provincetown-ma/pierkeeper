@@ -225,7 +225,7 @@ DELETE FROM compliance_reminders_sent WHERE item_key = $1 AND due_on = $2 AND st
 
 -- name: MonitoringBulkDocumentDays :many
 -- Staff who opened more than $2 documents in one New York day since $1.
-SELECT COALESCE(actor_user_id::text, actor_name)::text AS actor_key, actor_name,
+SELECT COALESCE(COALESCE(actor_user_id, actor_identity_id)::text, actor_name)::text AS actor_key, actor_name,
        (occurred_at AT TIME ZONE 'America/New_York')::date AS day, count(*)::int AS n
 FROM activity_feed
 WHERE kind = 'document.downloaded' AND occurred_at >= sqlc.arg('since')
@@ -233,7 +233,7 @@ GROUP BY 1, 2, 3 HAVING count(*) > sqlc.arg('limit_per_day')::int;
 
 -- name: MonitoringBulkDocumentMonths :many
 -- Staff who opened more than $2 documents in one New York month since $1.
-SELECT COALESCE(actor_user_id::text, actor_name)::text AS actor_key, actor_name,
+SELECT COALESCE(COALESCE(actor_user_id, actor_identity_id)::text, actor_name)::text AS actor_key, actor_name,
        to_char(occurred_at AT TIME ZONE 'America/New_York', 'YYYY-MM')::text AS month, count(*)::int AS n
 FROM activity_feed
 WHERE kind = 'document.downloaded' AND occurred_at >= sqlc.arg('since')
@@ -265,7 +265,7 @@ ORDER BY created_at DESC;
 -- name: MonitoringMonthCounts :one
 -- The counts for the monthly record: documents opened by staff, the staff who opened them, locks.
 SELECT count(*) FILTER (WHERE kind = 'document.downloaded')::int AS downloads,
-       count(DISTINCT actor_user_id) FILTER (WHERE kind = 'document.downloaded')::int AS staff,
+       count(DISTINCT COALESCE(actor_user_id, actor_identity_id)) FILTER (WHERE kind = 'document.downloaded')::int AS staff,
        count(*) FILTER (WHERE kind = 'person.locked_out')::int AS locks
 FROM activity_feed
 WHERE occurred_at >= sqlc.arg('from_at') AND occurred_at < sqlc.arg('to_at');

@@ -325,16 +325,17 @@ func (q *Queries) ListChargesForTenant(ctx context.Context, status *string) ([]L
 }
 
 const recordChargePayment = `-- name: RecordChargePayment :execrows
-UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=$4, payment_id=$5
+UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(), recorded_by=$4, recorded_by_identity_id=$5, payment_id=$6
 WHERE id=$1 AND status='owed'
 `
 
 type RecordChargePaymentParams struct {
-	ID         uuid.UUID   `json:"id"`
-	Method     string      `json:"method"`
-	Reference  string      `json:"reference"`
-	RecordedBy pgtype.UUID `json:"recorded_by"`
-	PaymentID  pgtype.UUID `json:"payment_id"`
+	ID                   uuid.UUID   `json:"id"`
+	Method               string      `json:"method"`
+	Reference            string      `json:"reference"`
+	RecordedBy           pgtype.UUID `json:"recorded_by"`
+	RecordedByIdentityID pgtype.UUID `json:"recorded_by_identity_id"`
+	PaymentID            pgtype.UUID `json:"payment_id"`
 }
 
 func (q *Queries) RecordChargePayment(ctx context.Context, arg RecordChargePaymentParams) (int64, error) {
@@ -343,6 +344,7 @@ func (q *Queries) RecordChargePayment(ctx context.Context, arg RecordChargePayme
 		arg.Method,
 		arg.Reference,
 		arg.RecordedBy,
+		arg.RecordedByIdentityID,
 		arg.PaymentID,
 	)
 	if err != nil {

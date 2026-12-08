@@ -13,7 +13,7 @@ describe("NewPersonForm embedded", () => {
       HttpResponse.json({ person: { id: "p9", email: "", phone: "+15085550142", role: "user", status: "active", displayName: "Embedded", emailVerified: false }, existingAccount: false })));
     const { user } = renderWithProviders(
       <form><NewPersonForm embedded onCreated={onCreated} /></form>,
-      { route: "/admin/permits/issue", path: "/admin/permits/issue" },
+      { route: "/console/permits/issue", path: "/console/permits/issue" },
     );
     expect(document.querySelectorAll("form form")).toHaveLength(0);
     await user.type(await screen.findByLabelText("Name"), "Embedded");
@@ -30,13 +30,13 @@ describe("NewPersonForm embedded", () => {
         field: "email",
         existingPersonId: "p7",
       }, { status: 409 })));
-    const { user } = renderWithProviders(<NewPersonForm onCreated={vi.fn()} />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<NewPersonForm onCreated={vi.fn()} />, { route: "/console/users", path: "/console/users" });
     await user.type(await screen.findByLabelText("Name"), "Pat Boater");
     await user.type(screen.getByLabelText("Email"), "pat@x.test");
     await user.click(screen.getByRole("button", { name: "Add person" }));
     await screen.findByText(/Pat Boater is already a customer here/);
     const link = screen.getByRole("link", { name: "Open the page of this person" });
-    expect(link.getAttribute("href")).toContain("/admin/users/p7");
+    expect(link.getAttribute("href")).toContain("/console/users/p7");
     expect(screen.queryByRole("button", { name: "Add anyway" })).toBeNull();
   });
 });

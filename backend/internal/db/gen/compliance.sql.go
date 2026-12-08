@@ -1083,7 +1083,7 @@ func (q *Queries) MarkComplianceReminderSent(ctx context.Context, arg MarkCompli
 
 const monitoringBulkDocumentDays = `-- name: MonitoringBulkDocumentDays :many
 
-SELECT COALESCE(actor_user_id::text, actor_name)::text AS actor_key, actor_name,
+SELECT COALESCE(COALESCE(actor_user_id, actor_identity_id)::text, actor_name)::text AS actor_key, actor_name,
        (occurred_at AT TIME ZONE 'America/New_York')::date AS day, count(*)::int AS n
 FROM activity_feed
 WHERE kind = 'document.downloaded' AND occurred_at >= $1
@@ -1131,7 +1131,7 @@ func (q *Queries) MonitoringBulkDocumentDays(ctx context.Context, arg Monitoring
 }
 
 const monitoringBulkDocumentMonths = `-- name: MonitoringBulkDocumentMonths :many
-SELECT COALESCE(actor_user_id::text, actor_name)::text AS actor_key, actor_name,
+SELECT COALESCE(COALESCE(actor_user_id, actor_identity_id)::text, actor_name)::text AS actor_key, actor_name,
        to_char(occurred_at AT TIME ZONE 'America/New_York', 'YYYY-MM')::text AS month, count(*)::int AS n
 FROM activity_feed
 WHERE kind = 'document.downloaded' AND occurred_at >= $1
@@ -1223,7 +1223,7 @@ func (q *Queries) MonitoringLocks(ctx context.Context, since pgtype.Timestamptz)
 
 const monitoringMonthCounts = `-- name: MonitoringMonthCounts :one
 SELECT count(*) FILTER (WHERE kind = 'document.downloaded')::int AS downloads,
-       count(DISTINCT actor_user_id) FILTER (WHERE kind = 'document.downloaded')::int AS staff,
+       count(DISTINCT COALESCE(actor_user_id, actor_identity_id)) FILTER (WHERE kind = 'document.downloaded')::int AS staff,
        count(*) FILTER (WHERE kind = 'person.locked_out')::int AS locks
 FROM activity_feed
 WHERE occurred_at >= $1 AND occurred_at < $2

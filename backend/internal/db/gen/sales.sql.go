@@ -82,24 +82,25 @@ func (q *Queries) CreateProduct(ctx context.Context, arg CreateProductParams) (u
 
 const createProductCharge = `-- name: CreateProductCharge :one
 INSERT INTO charges (tenant_id, holder_user_id, kind, description, amount_cents, gl_code,
-                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id)
+                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id, sold_by_identity_id)
 VALUES ($1, $2, 'product', $3, $4, $5,
-        $6, $7, $8, $9, $10, $11)
+        $6, $7, $8, $9, $10, $11, $12)
 RETURNING id
 `
 
 type CreateProductChargeParams struct {
-	TenantID       uuid.UUID   `json:"tenant_id"`
-	HolderUserID   uuid.UUID   `json:"holder_user_id"`
-	Description    string      `json:"description"`
-	AmountCents    int32       `json:"amount_cents"`
-	GlCode         string      `json:"gl_code"`
-	ProductID      pgtype.UUID `json:"product_id"`
-	Quantity       *int32      `json:"quantity"`
-	UnitPriceCents *int32      `json:"unit_price_cents"`
-	SaleID         pgtype.UUID `json:"sale_id"`
-	OnAccount      bool        `json:"on_account"`
-	SoldByUserID   pgtype.UUID `json:"sold_by_user_id"`
+	TenantID         uuid.UUID   `json:"tenant_id"`
+	HolderUserID     uuid.UUID   `json:"holder_user_id"`
+	Description      string      `json:"description"`
+	AmountCents      int32       `json:"amount_cents"`
+	GlCode           string      `json:"gl_code"`
+	ProductID        pgtype.UUID `json:"product_id"`
+	Quantity         *int32      `json:"quantity"`
+	UnitPriceCents   *int32      `json:"unit_price_cents"`
+	SaleID           pgtype.UUID `json:"sale_id"`
+	OnAccount        bool        `json:"on_account"`
+	SoldByUserID     pgtype.UUID `json:"sold_by_user_id"`
+	SoldByIdentityID pgtype.UUID `json:"sold_by_identity_id"`
 }
 
 func (q *Queries) CreateProductCharge(ctx context.Context, arg CreateProductChargeParams) (uuid.UUID, error) {
@@ -115,6 +116,7 @@ func (q *Queries) CreateProductCharge(ctx context.Context, arg CreateProductChar
 		arg.SaleID,
 		arg.OnAccount,
 		arg.SoldByUserID,
+		arg.SoldByIdentityID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -122,20 +124,21 @@ func (q *Queries) CreateProductCharge(ctx context.Context, arg CreateProductChar
 }
 
 const createSale = `-- name: CreateSale :exec
-INSERT INTO sales (id, tenant_id, holder_user_id, sold_by_user_id, settlement, method, reference, total_cents)
-VALUES ($1, $2, $3, $4, $5,
-        $6, $7, $8)
+INSERT INTO sales (id, tenant_id, holder_user_id, sold_by_user_id, sold_by_identity_id, settlement, method, reference, total_cents)
+VALUES ($1, $2, $3, $4, $5, $6,
+        $7, $8, $9)
 `
 
 type CreateSaleParams struct {
-	ID           uuid.UUID   `json:"id"`
-	TenantID     uuid.UUID   `json:"tenant_id"`
-	HolderUserID uuid.UUID   `json:"holder_user_id"`
-	SoldByUserID pgtype.UUID `json:"sold_by_user_id"`
-	Settlement   string      `json:"settlement"`
-	Method       *string     `json:"method"`
-	Reference    string      `json:"reference"`
-	TotalCents   int32       `json:"total_cents"`
+	ID               uuid.UUID   `json:"id"`
+	TenantID         uuid.UUID   `json:"tenant_id"`
+	HolderUserID     uuid.UUID   `json:"holder_user_id"`
+	SoldByUserID     pgtype.UUID `json:"sold_by_user_id"`
+	SoldByIdentityID pgtype.UUID `json:"sold_by_identity_id"`
+	Settlement       string      `json:"settlement"`
+	Method           *string     `json:"method"`
+	Reference        string      `json:"reference"`
+	TotalCents       int32       `json:"total_cents"`
 }
 
 func (q *Queries) CreateSale(ctx context.Context, arg CreateSaleParams) error {
@@ -144,6 +147,7 @@ func (q *Queries) CreateSale(ctx context.Context, arg CreateSaleParams) error {
 		arg.TenantID,
 		arg.HolderUserID,
 		arg.SoldByUserID,
+		arg.SoldByIdentityID,
 		arg.Settlement,
 		arg.Method,
 		arg.Reference,

@@ -89,7 +89,7 @@ const timeline = (privatePhoto: boolean) => [
     kind: "application",
     event: "applied",
     title: "Applied for a Mooring permit",
-    link: privatePhoto ? "/admin/permits/a1" : "/permits/a1",
+    link: privatePhoto ? "/console/permits/a1" : "/permits/a1",
   },
   ...(privatePhoto
     ? [{ at: "2026-10-18T09:00:00Z", kind: "photos", photosSource: "harbormaster", uploadedBy: "Boss Admin", photos: [photo("p-private", { caption: "Hull damage" })] }]
@@ -122,7 +122,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 function adminPage() {
-  return renderWithProviders(<VesselPage mode="admin" />, { route: "/admin/vessels/v1", path: "/admin/vessels/:id" });
+  return renderWithProviders(<VesselPage mode="admin" />, { route: "/console/vessels/v1", path: "/console/vessels/:id" });
 }
 
 function ownerPage() {
@@ -262,7 +262,7 @@ describe("vessel conversation — admin", () => {
     ]);
     adminPage();
     const tl = await screen.findByRole("list", { name: "Logbook history" });
-    expect(await within(tl).findByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/admin/permits/a1");
+    expect(await within(tl).findByRole("link", { name: "Applied for a Mooring permit" })).toHaveAttribute("href", "/console/permits/a1");
     expect(await within(tl).findByText("Oct 18, 2026")).toBeInTheDocument();
     expect(within(tl).getByText("Boss Admin added 1 photo.")).toBeInTheDocument();
     expect(within(tl).getByText("Not shared")).toBeInTheDocument();

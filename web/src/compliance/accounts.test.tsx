@@ -20,8 +20,8 @@ const lee = {
   municipalities: [{ slug: "provincetown", name: "Provincetown" }, { slug: "truro", name: "Truro" }],
 };
 const page = (accounts: unknown[], total = accounts.length, p = 1) => ({ accounts, total, page: p, pageSize: 50 });
-const render = (route = "/admin/platform/people") =>
-  renderWithProviders(<PlatformPeople />, { route, path: "/admin/platform/people", apex: true });
+const render = (route = "/console/platform/people") =>
+  renderWithProviders(<PlatformPeople />, { route, path: "/console/platform/people", apex: true });
 
 describe("accounts", () => {
   it("lists every account with its municipalities and state, and filters and pages through the address", async () => {
@@ -154,7 +154,7 @@ describe("accounts", () => {
       http.put(`${API}/admin/platform/people/${OPS}/password`, () => HttpResponse.json(olive)),
       http.post(`${API}/admin/platform/people/${OPS}/sign-out`, () => HttpResponse.json(olive)),
     );
-    const { user } = render("/admin/platform/people?filter=super_users");
+    const { user } = render("/console/platform/people?filter=super_users");
     const row = (await screen.findByText("Olive Ops")).closest("li")!;
     expect(screen.getByRole("radio", { name: "Super users" })).toHaveAttribute("aria-checked", "true");
     await user.click(within(row).getByRole("button", { name: /^Manage/ }));

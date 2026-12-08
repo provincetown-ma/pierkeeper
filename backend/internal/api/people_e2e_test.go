@@ -154,7 +154,7 @@ func TestCreatePersonE2E(t *testing.T) {
 	}
 	r.Body.Close()
 
-	// A customer, an anonymous caller and a super user without a grant are all refused.
+	// A customer and an anonymous caller are refused; a superuser has standing town access.
 	anon := e.client(t, "ptown")
 	anon.ensureCSRF()
 	if c := status(t, anon.post("/api/v1/admin/people", obj("displayName", "X", "phone", "508-555-0199"))); c != http.StatusUnauthorized {
@@ -169,11 +169,14 @@ func TestCreatePersonE2E(t *testing.T) {
 	if c := status(t, cust.post("/api/v1/admin/people", obj("displayName", "X", "phone", "508-555-0199"))); c != http.StatusForbidden {
 		t.Fatalf("customer: want 403, got %d", c)
 	}
-	super := e.superAdminAt(t, "ptown")
-	if c := status(t, super.post("/api/v1/admin/people", obj("displayName", "X", "phone", "508-555-0199"))); c != http.StatusForbidden {
-		t.Fatalf("super user with no grant: want 403, got %d", c)
-	}
 	if n(`SELECT count(*) FROM identities WHERE phone='+15085550199'`) != 0 {
 		t.Fatal("a refused request created an account")
+	}
+	super := e.superAdminAt(t, "ptown")
+	if c := status(t, super.post("/api/v1/admin/people", obj("displayName", "Super Created", "phone", "508-555-0199"))); c != http.StatusOK {
+		t.Fatalf("super user standing access: want 200, got %d", c)
+	}
+	if n(`SELECT count(*) FROM users u JOIN identities i ON i.id = u.identity_id WHERE i.email='ops@harbor.app'`) != 0 {
+		t.Fatal("superuser action created a users row for the superuser")
 	}
 }

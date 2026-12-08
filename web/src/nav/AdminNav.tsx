@@ -40,12 +40,12 @@ export function AdminBar({ drawerOpen, onToggleDrawer }: { drawerOpen: boolean; 
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-2 text-sm">
           {tenant && (
-            <Link to="/admin/issue" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
+            <Link to="/console/issue" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
               + Issue a permit
             </Link>
           )}
           {tenant && can(me, PERMISSION_RECORD_SALES) && (
-            <Link to="/admin/sell" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
+            <Link to="/console/sell" className="hidden rounded-md bg-white px-3 py-1.5 font-medium text-slate-900 hover:bg-slate-100 sm:inline-block">
               + Sell a Product
             </Link>
           )}
@@ -99,12 +99,12 @@ export function AdminSidebar({ drawerOpen }: { drawerOpen: boolean }) {
     };
   }, [isTenantAdmin, tenant?.slug, pathname]);
 
-  // The municipality's pages need a municipality; the apex has only the platform pages.
+  // Authority groups need a municipality; Platform, Compliance, and Tracker show for Superusers everywhere.
   const groups = [...(tenant ? ADMIN_GROUPS.map((group) => ({ ...group,
     links: group.heading === "Manifest" ? [...roots.map((root): NavItem => ({
-      to: `/admin/inventory-records/${root.id}`, label: root.name, menuKey: inventoryMenuKey(tenant.slug, root.id),
+      to: `/console/inventory-records/${root.id}`, label: root.name, menuKey: inventoryMenuKey(tenant.slug, root.id),
     })), ...group.links] : group.links,
-  })) : []), ...(!tenant && me?.isPlatformAdmin ? [PLATFORM_GROUP, COMPLIANCE_GROUP, TRACKER_GROUP] : [])]
+  })) : []), ...(me?.isPlatformAdmin ? [PLATFORM_GROUP, COMPLIANCE_GROUP, TRACKER_GROUP] : [])]
     .map((g) => ({ ...g, links: g.links.filter((l) => !l.permission || can(me, l.permission)) }));
 
   return (

@@ -35,7 +35,7 @@ const slots = {
 };
 const jane = { id: "u-jane", email: "jane@x.test", displayName: "Jane Boater", role: "user", status: "active", emailVerified: true };
 
-function mount(route = "/admin/issue", issued?: (body: Record<string, unknown>) => void, extra: Parameters<typeof server.use> = []) {
+function mount(route = "/console/issue", issued?: (body: Record<string, unknown>) => void, extra: Parameters<typeof server.use> = []) {
   server.use(
     ...extra,
     http.get("*/api/v1/admin/users", () => HttpResponse.json([jane])),
@@ -73,30 +73,30 @@ function mount(route = "/admin/issue", issued?: (body: Record<string, unknown>) 
       });
     }),
   );
-  return renderWithProviders(<IssuePermitPage />, { route, path: "/admin/issue" });
+  return renderWithProviders(<IssuePermitPage />, { route, path: "/console/issue" });
 }
 
 it("validates a vessel preset, selects it instead of the first vessel and offers a safe return after issuance", async () => {
   let sent: Record<string, unknown> | undefined;
-  const { user } = mount("/admin/issue?customer=u-jane&vessel=v-2", (body) => { sent = body; }, [
+  const { user } = mount("/console/issue?customer=u-jane&vessel=v-2", (body) => { sent = body; }, [
     http.get("*/api/v1/admin/users/u-jane/vessels", () => HttpResponse.json([
       { id: "v-1", typeName: "Sailboat", name: "First vessel", lengthFt: 24 },
       { id: "v-2", typeName: "Sailboat", name: "Selected vessel", lengthFt: 26 },
     ])),
   ]);
-  expect(await screen.findByRole("link", { name: "← Back to vessel" })).toHaveAttribute("href", "/admin/vessels/v-2");
+  expect(await screen.findByRole("link", { name: "← Back to vessel" })).toHaveAttribute("href", "/console/vessels/v-2");
   await user.click(await screen.findByRole("radio", { name: "Mooring" }));
   await waitFor(() => expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("v-2"));
   await user.selectOptions(screen.getByRole("combobox", { name: "Existing mooring" }), "m-7");
   await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
   await user.click(screen.getByRole("button", { name: "Issue permit · collect $40.00" }));
   await waitFor(() => expect(sent?.vesselId).toBe("v-2"));
-  expect(await screen.findByRole("link", { name: "Back to vessel" })).toHaveAttribute("href", "/admin/vessels/v-2");
+  expect(await screen.findByRole("link", { name: "Back to vessel" })).toHaveAttribute("href", "/console/vessels/v-2");
 });
 
 it("refuses a missing or wrong-owner preset without silently selecting the first vessel", async () => {
   let writes = 0;
-  const { user } = mount("/admin/issue?customer=u-jane&vessel=foreign-vessel", () => { writes++; });
+  const { user } = mount("/console/issue?customer=u-jane&vessel=foreign-vessel", () => { writes++; });
   expect(await screen.findByRole("alert")).toHaveTextContent("The linked vessel is unavailable for this customer. Choose a vessel.");
   await user.click(await screen.findByRole("radio", { name: "Mooring" }));
   expect(screen.getByRole("combobox", { name: "Boat" })).toHaveValue("");
@@ -110,7 +110,7 @@ it("refuses a missing or wrong-owner preset without silently selecting the first
 describe("IssuePermitPage", () => {
   it("signs up a walk-in in one view: new customer, permit, paid at the counter", async () => {
     let body: Record<string, unknown> = {};
-    const { user } = mount("/admin/issue", (b) => (body = b));
+    const { user } = mount("/console/issue", (b) => (body = b));
 
     // No match for a typed email: the list offers a new customer with it.
     await user.type(await screen.findByLabelText("Search customers"), "wanda@x.test");
@@ -143,13 +143,13 @@ describe("IssuePermitPage", () => {
     expect(done).toHaveTextContent("Kayak rack #K-2 issued to Wanda Walker.");
     expect(done).toHaveTextContent("Paid $40.00.");
     expect(done).toHaveTextContent("The permit was emailed to them.");
-    expect(within(done).getByRole("link", { name: "Open the permit" })).toHaveAttribute("href", "/admin/permits/K-2");
-    expect(within(done).getByRole("link", { name: "Open the customer" })).toHaveAttribute("href", "/admin/users/u-new");
+    expect(within(done).getByRole("link", { name: "Open the permit" })).toHaveAttribute("href", "/console/permits/K-2");
+    expect(within(done).getByRole("link", { name: "Open the customer" })).toHaveAttribute("href", "/console/users/u-new");
   });
 
   it("issues to a person with only a phone: no email goes out and the result says so", async () => {
     let body: Record<string, unknown> = {};
-    const { user } = mount("/admin/issue", (b) => (body = b));
+    const { user } = mount("/console/issue", (b) => (body = b));
     await user.type(await screen.findByLabelText("Search customers"), "508-555-0142");
     await user.click(screen.getByRole("button", { name: "+ New customer: 508-555-0142" }));
     expect(screen.getByLabelText("Phone")).toHaveValue("508-555-0142");
@@ -184,7 +184,7 @@ describe("IssuePermitPage", () => {
         HttpResponse.json({ id: "inv-1", reference: "2026-0001", status: invoiceStatus, memo: "", issuedAt: "2026-09-01T00:00:00Z", totalCents: 4000, balanceCents: invoiceStatus === "open" ? 4000 : 0, payments: [] }),
       ),
     );
-    const { user } = mount("/admin/issue?customer=u-jane", (b) => (body = b));
+    const { user } = mount("/console/issue?customer=u-jane", (b) => (body = b));
 
     expect(await screen.findByText("Jane Boater")).toBeInTheDocument();
     await user.click(await screen.findByRole("radio", { name: "Mooring" }));
@@ -210,7 +210,7 @@ describe("IssuePermitPage", () => {
   }, 15000);
 
   it("places a NEW mooring on the map instead of an existing one", async () => {
-    const { user } = mount("/admin/issue?customer=u-jane");
+    const { user } = mount("/console/issue?customer=u-jane");
     await screen.findByText("Jane Boater");
     await user.click(await screen.findByRole("radio", { name: "Mooring" }));
     await user.click(await screen.findByRole("radio", { name: "New location" }));
@@ -220,7 +220,7 @@ describe("IssuePermitPage", () => {
   });
 
   it("shows the server's reason when it refuses", async () => {
-    const { user } = mount("/admin/issue?customer=u-jane");
+    const { user } = mount("/console/issue?customer=u-jane");
     server.use(
       http.post("*/api/v1/admin/permits/issue", () =>
         HttpResponse.json({ message: "That permit number is already used. Enter another.", field: "permitNumber" }, { status: 409 }),
@@ -237,7 +237,7 @@ describe("IssuePermitPage", () => {
 
   it("picks a spot from the inventory tree: a taken one cannot be chosen", async () => {
     let body: Record<string, unknown> = {};
-    const { user } = mount("/admin/issue?customer=u-jane", (b) => (body = b));
+    const { user } = mount("/console/issue?customer=u-jane", (b) => (body = b));
     await screen.findByText("Jane Boater");
     await user.click(await screen.findByRole("radio", { name: "Kayak slot" }));
     await waitFor(() => expect(screen.getByLabelText("Permit number")).toHaveValue("M-10"));
@@ -255,7 +255,7 @@ describe("IssuePermitPage", () => {
   });
 
   it("marks the spot when the server says it was just taken", async () => {
-    const { user } = mount("/admin/issue?customer=u-jane");
+    const { user } = mount("/console/issue?customer=u-jane");
     // After the refusal the apply read says Slot 2 is taken.
     let taken = false;
     const takenSlots = { ...slots, inventory: { ...slots.inventory, nodes: slots.inventory.nodes.map((n) => (n.id === "s2" ? { ...n, status: "taken" } : n)) } };

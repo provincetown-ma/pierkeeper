@@ -18,9 +18,9 @@ beforeEach(() => {
 
 function mountAdmin() {
   renderWithProviders(<></>, {
-    route: "/admin/harbor",
+    route: "/console/harbor",
     routes: [
-      { path: "/admin/harbor", element: <RequireAdmin><div>ADMIN PAGE</div></RequireAdmin> },
+      { path: "/console/harbor", element: <RequireAdmin><div>ADMIN PAGE</div></RequireAdmin> },
       { path: "/login", element: <div>TOWN LOGIN</div> },
       { path: "/", element: <div>TOWN HOME</div> },
     ],
@@ -31,7 +31,7 @@ describe("the guards in a town", () => {
   it("send a signed-out visitor to the root sign-in with the town in next", async () => {
     server.use(loggedOutMeHandler);
     mountAdmin();
-    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/login?next=%2Fprovincetown%2Fadmin%2Fharbor"));
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/login?next=%2Fprovincetown%2Fconsole%2Fharbor"));
     expect(assignMock).not.toHaveBeenCalled();
     expect(screen.queryByText("TOWN LOGIN")).not.toBeInTheDocument();
     expect(screen.queryByText("ADMIN PAGE")).not.toBeInTheDocument();
@@ -45,11 +45,11 @@ describe("the guards in a town", () => {
     expect(replaceMock).not.toHaveBeenCalled();
   });
 
-  it("send a super user with no admin grant home, as any non-admin", async () => {
+  it("lets a superuser into a town console without a local admin grant", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true })));
     mountAdmin();
-    expect(await screen.findByText("TOWN HOME")).toBeInTheDocument();
-    expect(screen.queryByText("ADMIN PAGE")).not.toBeInTheDocument();
+    expect(await screen.findByText("ADMIN PAGE")).toBeInTheDocument();
+    expect(screen.queryByText("TOWN HOME")).not.toBeInTheDocument();
   });
 
   it("let in a super user who holds an admin grant in the town", async () => {
@@ -63,13 +63,30 @@ describe("the guards in a town", () => {
     expect(await screen.findByText("ADMIN PAGE")).toBeInTheDocument();
   });
 
-  it("send a super user with no grant away from a permission page", async () => {
+  it("lets a superuser into a permission page inside a town and redirects restricted admins to /console/permits", async () => {
     server.use(http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, role: "", isPlatformAdmin: true })));
     renderWithProviders(<></>, {
-      route: "/admin/sell",
+      route: "/console/sell",
       routes: [
-        { path: "/admin/sell", element: <RequirePermission permission="sales.record"><div>SELL PAGE</div></RequirePermission> },
-        { path: "/admin/permits", element: <div>QUEUE</div> },
+        { path: "/console/sell", element: <RequirePermission permission="sales.record"><div>SELL PAGE</div></RequirePermission> },
+        { path: "/console/permits", element: <div>QUEUE</div> },
+      ],
+    });
+    expect(await screen.findByText("SELL PAGE")).toBeInTheDocument();
+    expect(screen.queryByText("QUEUE")).not.toBeInTheDocument();
+  });
+
+  it("sends a town admin without the permission to the permit queue", async () => {
+    server.use(
+      http.get("*/api/v1/auth/me", () =>
+        HttpResponse.json({ ...defaultMe, role: "admin", isPlatformAdmin: false, permissions: [] }),
+      ),
+    );
+    renderWithProviders(<></>, {
+      route: "/console/sell",
+      routes: [
+        { path: "/console/sell", element: <RequirePermission permission="sales.record"><div>SELL PAGE</div></RequirePermission> },
+        { path: "/console/permits", element: <div>QUEUE</div> },
       ],
     });
     expect(await screen.findByText("QUEUE")).toBeInTheDocument();

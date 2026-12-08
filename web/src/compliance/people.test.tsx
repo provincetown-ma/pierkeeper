@@ -34,7 +34,7 @@ describe("training (AC 12)", () => {
         return HttpResponse.json({ ...before, people: [{ ...before.people[0], state: "ok", confirmedOn: "2026-11-02", dueOn: "2027-11-02" }, before.people[1]] });
       }),
     );
-    const { user } = renderWithProviders(<TrainingPage />, { route: "/admin/compliance/training", path: "/admin/compliance/training", apex: true });
+    const { user } = renderWithProviders(<TrainingPage />, { route: "/console/compliance/training", path: "/console/compliance/training", apex: true });
     expect(await screen.findByRole("heading", { name: "When something goes wrong" })).toBeInTheDocument();
     expect(await screen.findByText("Not confirmed yet")).toBeInTheDocument();
     expect(screen.getByText("Confirmed October 1, 2026 · next by October 1, 2027")).toBeInTheDocument();
@@ -52,7 +52,7 @@ describe("training (AC 12)", () => {
       http.get(`${API}/auth/me`, () => HttpResponse.json(arel)),
       http.get(`${API}/admin/compliance/training`, () => HttpResponse.json({ briefingVersion: "2099-01", people: [] })),
     );
-    const { user } = renderWithProviders(<TrainingPage />, { route: "/admin/compliance/training", path: "/admin/compliance/training", apex: true });
+    const { user } = renderWithProviders(<TrainingPage />, { route: "/console/compliance/training", path: "/console/compliance/training", apex: true });
     expect(await screen.findByText("This page is out of date. Reload it to read the current briefing.")).toBeInTheDocument();
     await user.click(screen.getByLabelText(/I read and understood this briefing/));
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
@@ -77,7 +77,7 @@ describe("offboarding (AC 13)", () => {
         return HttpResponse.json(rec);
       }),
     );
-    const { user } = renderWithProviders(<OffboardingPage />, { route: "/admin/compliance/offboarding", path: "/admin/compliance/offboarding", apex: true });
+    const { user } = renderWithProviders(<OffboardingPage />, { route: "/console/compliance/offboarding", path: "/console/compliance/offboarding", apex: true });
     const card = (await screen.findByRole("heading", { name: "Seth Webster" })).closest("li")!;
     expect(within(card).getByText("1 step open")).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: "Save" })).toBeDisabled();
@@ -100,7 +100,7 @@ describe("offboarding (AC 13)", () => {
         return HttpResponse.json({ ...seth, id: "o2", personName: "Casey" });
       }),
     );
-    const { user } = renderWithProviders(<OffboardingPage />, { route: "/admin/compliance/offboarding", path: "/admin/compliance/offboarding", apex: true });
+    const { user } = renderWithProviders(<OffboardingPage />, { route: "/console/compliance/offboarding", path: "/console/compliance/offboarding", apex: true });
     expect(await screen.findByText("No one has left yet.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Someone is leaving" }));
     const form = screen.getByRole("form", { name: "Someone is leaving" });
@@ -118,7 +118,7 @@ describe("offboarding (AC 13)", () => {
       http.get(`${API}/admin/compliance/offboarding`, () => HttpResponse.json({ steps, records: [] })),
       http.post(`${API}/admin/compliance/offboarding`, () => HttpResponse.json({ message: "The date cannot be in the future.", field: "startedOn" }, { status: 400 })),
     );
-    const { user } = renderWithProviders(<OffboardingPage />, { route: "/admin/compliance/offboarding", path: "/admin/compliance/offboarding", apex: true });
+    const { user } = renderWithProviders(<OffboardingPage />, { route: "/console/compliance/offboarding", path: "/console/compliance/offboarding", apex: true });
     await user.click(await screen.findByRole("button", { name: "Someone is leaving" }));
     const form = screen.getByRole("form", { name: "Someone is leaving" });
     await user.type(within(form).getByLabelText(/^Name/), "Casey");
@@ -143,7 +143,7 @@ describe("incidents and drills (AC 14)", () => {
         return HttpResponse.json(row);
       }),
     );
-    const { user } = renderWithProviders(<IncidentsPage />, { route: "/admin/compliance/incidents", path: "/admin/compliance/incidents", apex: true });
+    const { user } = renderWithProviders(<IncidentsPage />, { route: "/console/compliance/incidents", path: "/console/compliance/incidents", apex: true });
     expect(await screen.findByText("Nothing recorded yet. A drill is due once a year.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open the incident procedure" })).toHaveAttribute("href", expect.stringContaining("incident-response.md"));
     await user.click(screen.getByRole("button", { name: "Record a drill" }));
@@ -174,7 +174,7 @@ describe("incidents and drills (AC 14)", () => {
         return HttpResponse.json({ message: "The date cannot be in the future.", field: "occurredOn" }, { status: 400 });
       }),
     );
-    const { user } = renderWithProviders(<IncidentsPage />, { route: "/admin/compliance/incidents", path: "/admin/compliance/incidents", apex: true });
+    const { user } = renderWithProviders(<IncidentsPage />, { route: "/console/compliance/incidents", path: "/console/compliance/incidents", apex: true });
     await user.click(await screen.findByRole("button", { name: "Record a real incident" }));
     const form = screen.getByRole("form", { name: "Record a real incident" });
     expect(within(form).queryByRole("note")).not.toBeInTheDocument();
@@ -193,7 +193,7 @@ describe("incidents and drills (AC 14)", () => {
     server.use(http.get(`${API}/admin/compliance/incidents`, () => HttpResponse.json([{ id: "i2", kind: "incident", occurredOn: "2026-10-01",
       title: "Leaked key", summary: "A key was in a log.", participants: "Arel", actions: "Rotated it.", personalInfoInvolved: false,
       notices: "None needed.", followUp: "", recordedByEmail: "arel@x.test" }])));
-    renderWithProviders(<IncidentsPage />, { route: "/admin/compliance/incidents", path: "/admin/compliance/incidents", apex: true });
+    renderWithProviders(<IncidentsPage />, { route: "/console/compliance/incidents", path: "/console/compliance/incidents", apex: true });
     const card = (await screen.findByRole("heading", { name: "Leaked key" })).closest("li")!;
     expect(within(card).getByText("Incident")).toBeInTheDocument();
     expect(within(card).getByText(/no personal information involved/)).toBeInTheDocument();

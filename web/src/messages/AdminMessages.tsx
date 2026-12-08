@@ -152,7 +152,7 @@ function SentToGroups({ brand }: { brand: string }) {
     <div>
       <p className="mb-3 text-sm text-slate-500">Email, notify in the app, or text any group of customers.</p>
       <div className="mb-4">
-        <Link to="/admin/messages/new" className="inline-block rounded-lg px-4 py-2 font-medium text-white" style={{ background: brand }}>
+        <Link to="/console/messages/new" className="inline-block rounded-lg px-4 py-2 font-medium text-white" style={{ background: brand }}>
           New message
         </Link>
       </div>
@@ -164,7 +164,7 @@ function SentToGroups({ brand }: { brand: string }) {
         <Card>
           <ul className="divide-y divide-slate-100">
             {rows.map((b) => (
-              <RowLink key={b.id} to={`/admin/messages/${b.id}`}>
+              <RowLink key={b.id} to={`/console/messages/${b.id}`}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <span className="font-medium text-slate-800">{b.subject}</span>
                   <span className="text-xs text-slate-500">{formatMoment(b.createdAt)}</span>

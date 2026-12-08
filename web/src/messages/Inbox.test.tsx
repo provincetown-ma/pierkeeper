@@ -110,14 +110,14 @@ describe("admin inbox", () => {
       http.get("*/api/v1/admin/inbox", ({ request }) => {
         queries.push(new URL(request.url).searchParams);
         return HttpResponse.json({
-          items: [{ ...vesselConv, link: "/admin/vessels/v1", needsReply: true, lastFromRole: "resident", lastFromName: "Jane Doe", counterpartUserId: "m1", counterpartName: "Jane Doe" }],
+          items: [{ ...vesselConv, link: "/console/vessels/v1", needsReply: true, lastFromRole: "resident", lastFromName: "Jane Doe", counterpartUserId: "m1", counterpartName: "Jane Doe" }],
         });
       }),
     );
-    const { user } = renderWithProviders(<AdminMessages />, { route: "/admin/messages" });
+    const { user } = renderWithProviders(<AdminMessages />, { route: "/console/messages" });
     const list = await screen.findByRole("list", { name: "Conversations" });
     const row = within(list).getByRole("link");
-    expect(row).toHaveAttribute("href", "/admin/vessels/v1");
+    expect(row).toHaveAttribute("href", "/console/vessels/v1");
     expect(row).toHaveTextContent("Jane Doe · Sea Breeze");
     expect(within(row).getByRole("img", { name: "No photo of Jane Doe" })).toBeInTheDocument();
 

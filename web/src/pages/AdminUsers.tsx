@@ -213,7 +213,7 @@ export default function AdminUsers() {
         {admins.map((a) => (
           <RowLink
             key={a.id}
-            to={`/admin/users/${a.id}`}
+            to={`/console/users/${a.id}`}
             actions={
               <div className="flex items-center gap-3">
                 {roles.length > 0 && (

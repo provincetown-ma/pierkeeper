@@ -89,7 +89,7 @@ export function VesselPermits({ data, mode, vesselId, ownerMemberId, removed = f
   return <section className="space-y-3" aria-labelledby="vessel-permits-heading">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 id="vessel-permits-heading" className="text-lg font-semibold text-slate-800">Permits</h2>
-      {mayIssue && ownerMemberId && !removed && <Link className="text-sm underline" to={`/admin/issue?customer=${encodeURIComponent(ownerMemberId)}&vessel=${encodeURIComponent(vesselId)}`}>Issue a permit</Link>}
+      {mayIssue && ownerMemberId && !removed && <Link className="text-sm underline" to={`/console/issue?customer=${encodeURIComponent(ownerMemberId)}&vessel=${encodeURIComponent(vesselId)}`}>Issue a permit</Link>}
     </div>
     <Card className="space-y-3 p-4">
       {mayIssue && (!ownerMemberId || removed) && <p className="text-sm text-slate-500">{removed ? "A removed vessel cannot receive a new permit." : "A known customer and owned vessel are required to issue a permit."}</p>}
@@ -99,7 +99,7 @@ export function VesselPermits({ data, mode, vesselId, ownerMemberId, removed = f
         : <ul className="space-y-4" aria-label="Vessel permits and applications">{records.map(({ key, record: r, paymentState }) => {
           const locationLink = r.location && locationHref(r.location);
           return <li key={key} className="min-w-0 space-y-1 wrap-anywhere">
-            <Link className="font-medium text-slate-900 underline" to={`${mode === "admin" ? "/admin" : ""}/permits/${key}`}>{r.permitTypeName} {r.permitNumber || r.reference || ""}</Link>
+            <Link className="font-medium text-slate-900 underline" to={`${mode === "admin" ? "/console" : ""}/permits/${key}`}>{r.permitTypeName} {r.permitNumber || r.reference || ""}</Link>
             <div>{r.phase === "granted" ? <PermitStatusBadge status={r.status} /> : <StatusBadge status={r.status} />}</div>
             {(r.periodStart || r.periodEnd) && <p className="text-sm text-slate-700">{formatPeriod(r.periodStart, r.periodEnd)}</p>}
             <p className="text-sm text-slate-600">{paymentState === "unbilled" ? "Not billed" : paymentState === "open" ? `${money(r.balanceCents)} due` : paymentState.charAt(0).toUpperCase() + paymentState.slice(1)}</p>

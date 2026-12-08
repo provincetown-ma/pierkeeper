@@ -171,7 +171,7 @@ export function InventoryNodePanel({
       {holder && (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
           Held by <span className="font-medium">{holder.name}</span> ·{" "}
-          <Link to={`/admin/permits/${holder.permitNumber || holder.permitId}`} className="underline" style={{ color: brand }}>
+          <Link to={`/console/permits/${holder.permitNumber || holder.permitId}`} className="underline" style={{ color: brand }}>
             {holder.permitNumber ? `Permit ${holder.permitNumber}` : "Permit (number pending)"}
           </Link>
           {holder.periodEnd && <span className="text-slate-600"> · ends {formatDay(holder.periodEnd)}</span>}

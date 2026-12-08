@@ -843,12 +843,12 @@ func TestActivityFeedE2E(t *testing.T) {
 	if r := sa.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
 		t.Fatalf("super-admin login: %d", r.StatusCode)
 	}
-	if it := newest("person.signed_in"); it.ActorName != "Olive Ops" || it.ActorUserID != nil || it.ActorKind != "resident" {
-		t.Fatalf("a super-admin's sign-in has their name, no member id and no staff kind: %+v", it)
+	if it := newest("person.signed_in"); it.ActorName != "Olive Ops" || it.ActorUserID != nil || it.ActorKind != "staff" {
+		t.Fatalf("a super-admin's sign-in in a town has staff kind, their name, and no member id: %+v", it)
 	}
-	// He has no admin grant in the town: the town admin routes refuse him (account model, #263).
-	if r := sa.get("/api/v1/admin/gl-codes"); r.StatusCode != 403 {
-		t.Fatalf("a super user without a grant reads the GL codes: %d", r.StatusCode)
+	// Standing Superuser access (#421): town admin routes succeed without a users row.
+	if r := sa.get("/api/v1/admin/gl-codes"); r.StatusCode != 200 {
+		t.Fatalf("a super user reads the GL codes: %d", r.StatusCode)
 	}
 	apex := e.anon(t, "")
 	if r := apex.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {

@@ -95,29 +95,29 @@ FOR UPDATE;
 -- name: CreatePaymentRefundAttempt :one
 -- Commit this UUID before the Stripe call. It is the request idempotency key and lets
 -- a webhook bind a refund whose create response never reached us.
-INSERT INTO payment_refunds (tenant_id, payment_id, amount_cents, currency, source, requested_by)
-VALUES (sqlc.arg(tenant_id), sqlc.arg(payment_id), sqlc.arg(amount_cents), sqlc.arg(currency), 'admin', sqlc.arg(requested_by))
-RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at;
+INSERT INTO payment_refunds (tenant_id, payment_id, amount_cents, currency, source, requested_by, requested_by_identity_id)
+VALUES (sqlc.arg(tenant_id), sqlc.arg(payment_id), sqlc.arg(amount_cents), sqlc.arg(currency), 'admin', sqlc.narg(requested_by), sqlc.narg(requested_by_identity_id))
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at;
 
 -- name: GetLivePaymentRefund :one
-SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 FROM payment_refunds
 WHERE payment_id = $1 AND source = 'admin' AND status IN ('pending','requires_action')
 LIMIT 1;
 
 -- name: GetPaymentRefundByID :one
-SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 FROM payment_refunds WHERE id = $1;
 
 -- name: GetPaymentRefundByStripeID :one
-SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at
+SELECT id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at
 FROM payment_refunds WHERE stripe_refund_id = $1;
 
 -- name: CreateDashboardRefundAttempt :one
 INSERT INTO payment_refunds (tenant_id, payment_id, stripe_refund_id, amount_cents, currency, status, source)
 VALUES (sqlc.arg(tenant_id), sqlc.arg(payment_id), sqlc.narg(stripe_refund_id),
         sqlc.arg(amount_cents), sqlc.arg(currency), sqlc.arg(status), 'dashboard')
-RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at;
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at;
 
 -- name: SetPaymentRefundResult :one
 -- A known Stripe id is immutable. The predicate prevents an event/API race from
@@ -133,7 +133,7 @@ SET stripe_refund_id = COALESCE(stripe_refund_id, sqlc.arg(stripe_refund_id)),
 WHERE id = sqlc.arg(id)
   AND (stripe_refund_id IS NULL OR stripe_refund_id = sqlc.arg(stripe_refund_id))
   AND amount_cents = sqlc.arg(amount_cents) AND currency = sqlc.arg(currency)
-RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at;
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at;
 
 -- name: SetPaymentRefundStatus :one
 -- Used when Stripe definitively rejects a locally-created attempt before returning a
@@ -146,7 +146,7 @@ SET status = CASE
     END,
     updated_at = now()
 WHERE id = sqlc.arg(id)
-RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, created_at;
+RETURNING id, payment_id, stripe_refund_id, amount_cents, currency, status, source, requested_by, requested_by_identity_id, created_at;
 
 -- name: HasSucceededPaymentRefund :one
 SELECT EXISTS (
@@ -247,13 +247,13 @@ WHERE id=$1 AND status='pending';
 
 -- name: MarkPaymentRefunded :execrows
 -- Guarded to 'succeeded' so a re-delivered succeeded refund no-ops.
-UPDATE payments SET status='refunded', refunded_at=now(), refunded_by=sqlc.narg(refunded_by)
+UPDATE payments SET status='refunded', refunded_at=now(), refunded_by=sqlc.narg(refunded_by), refunded_by_identity_id=sqlc.narg(refunded_by_identity_id)
 WHERE id=$1 AND status='succeeded';
 
 -- name: RestorePaymentAfterFailedRefund :execrows
 -- Stripe can move a refund from succeeded to failed. Restore the payment ledger only
 -- when the service has established that no other whole-refund attempt succeeded.
-UPDATE payments SET status='succeeded', refunded_at=NULL, refunded_by=NULL
+UPDATE payments SET status='succeeded', refunded_at=NULL, refunded_by=NULL, refunded_by_identity_id=NULL
 WHERE id=$1 AND status='refunded';
 
 -- name: MarkPaymentChargesPaid :execrows
@@ -395,9 +395,9 @@ FROM payments p
 JOIN charges c ON c.payment_id = p.id
   OR (p.ach_failed_at IS NOT NULL AND c.invoice_id = p.checkout_invoice_id)
 LEFT JOIN users ru ON ru.id = p.recorded_by
-LEFT JOIN identities ri ON ri.id = ru.identity_id
+LEFT JOIN identities ri ON ri.id = COALESCE(p.recorded_by_identity_id, ru.identity_id)
 LEFT JOIN users fu ON fu.id = p.refunded_by
-LEFT JOIN identities fi ON fi.id = fu.identity_id
+LEFT JOIN identities fi ON fi.id = COALESCE(p.refunded_by_identity_id, fu.identity_id)
 WHERE (p.status IN ('succeeded', 'refunded', 'processing')
        OR (p.status = 'failed' AND p.ach_failed_at IS NOT NULL))
   AND ((sqlc.narg(permit_id)::uuid IS NOT NULL AND c.permit_id = sqlc.narg(permit_id))
@@ -412,7 +412,7 @@ SELECT r.id, r.payment_id, r.amount_cents, r.status, r.source, r.created_at, r.u
        i.display_name AS requested_by_name
 FROM payment_refunds r
 LEFT JOIN users u ON u.id = r.requested_by
-LEFT JOIN identities i ON i.id = u.identity_id
+LEFT JOIN identities i ON i.id = COALESCE(r.requested_by_identity_id, u.identity_id)
 WHERE r.payment_id IN (
   SELECT c.payment_id FROM charges c
   WHERE c.payment_id IS NOT NULL
@@ -431,10 +431,10 @@ ORDER BY r.created_at, r.id;
 -- widening cannot make a product line that breaks charges_product_line_check.
 INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
                      description, amount_cents, gl_code, reraised_from,
-                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id)
+                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id, sold_by_identity_id)
 SELECT c.tenant_id, c.holder_user_id, c.kind, c.permit_id, c.application_id, c.invoice_id,
        c.description, c.amount_cents, c.gl_code, c.id,
-       c.product_id, c.quantity, c.unit_price_cents, c.sale_id, c.on_account, c.sold_by_user_id
+       c.product_id, c.quantity, c.unit_price_cents, c.sale_id, c.on_account, c.sold_by_user_id, c.sold_by_identity_id
 FROM charges c
 JOIN permits p ON p.id = c.permit_id
 WHERE c.payment_id = $1 AND c.status = 'refunded' AND c.kind <> 'convenience_fee'
@@ -491,7 +491,7 @@ ORDER BY created_at, id;
 
 -- name: MarkChargePaidByPayment :execrows
 UPDATE charges SET status = 'paid', method = sqlc.arg(method), reference = sqlc.arg(reference),
-  paid_at = now(), recorded_by = sqlc.narg(recorded_by), payment_id = sqlc.arg(payment_id)
+  paid_at = now(), recorded_by = sqlc.narg(recorded_by), recorded_by_identity_id = sqlc.narg(recorded_by_identity_id), payment_id = sqlc.arg(payment_id)
 WHERE id = sqlc.arg(id) AND status = 'owed';
 
 -- name: ShrinkOwedCharge :execrows
@@ -510,12 +510,12 @@ WHERE id = sqlc.arg(id) AND status = 'owed' AND amount_cents > sqlc.arg(paid_cen
 -- CHECK does not tie amount to quantity × unit price).
 INSERT INTO charges (tenant_id, holder_user_id, kind, permit_id, application_id, invoice_id,
                      description, amount_cents, gl_code, status, method, reference, paid_at,
-                     recorded_by, payment_id, reraised_from,
-                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id)
+                     recorded_by, recorded_by_identity_id, payment_id, reraised_from,
+                     product_id, quantity, unit_price_cents, sale_id, on_account, sold_by_user_id, sold_by_identity_id)
 SELECT src.tenant_id, src.holder_user_id, src.kind, src.permit_id, src.application_id, src.invoice_id,
        src.description, sqlc.arg(paid_cents), src.gl_code, 'paid', sqlc.arg(method), sqlc.arg(reference), now(),
-       sqlc.narg(recorded_by), sqlc.arg(payment_id), src.reraised_from,
-       src.product_id, src.quantity, src.unit_price_cents, src.sale_id, src.on_account, src.sold_by_user_id
+       sqlc.narg(recorded_by), sqlc.narg(recorded_by_identity_id), sqlc.arg(payment_id), src.reraised_from,
+       src.product_id, src.quantity, src.unit_price_cents, src.sale_id, src.on_account, src.sold_by_user_id, src.sold_by_identity_id
 FROM charges src WHERE src.id = sqlc.arg(id);
 
 -- name: MarkPaymentFeePaid :execrows

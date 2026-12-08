@@ -45,7 +45,7 @@ export default function TrackerUnsubscribe() {
           </button>
         </>
       )}
-      <Link to="/admin/tracker" className="block text-center text-sm text-slate-600 underline">Open the tracker</Link>
+      <Link to="/console/tracker" className="block text-center text-sm text-slate-600 underline">Open the tracker</Link>
     </AuthShell>
   );
 }

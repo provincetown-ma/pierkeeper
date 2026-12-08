@@ -5,11 +5,12 @@ describe("tenantSlugFromPath", () => {
   it("reads the first segment when it is a town", () => {
     expect(tenantSlugFromPath("/provincetown")).toBe("provincetown");
     expect(tenantSlugFromPath("/provincetown/")).toBe("provincetown");
+    expect(tenantSlugFromPath("/provincetown/console/harbor")).toBe("provincetown");
     expect(tenantSlugFromPath("/provincetown/admin/harbor")).toBe("provincetown");
     expect(tenantSlugFromPath("/well-fleet/apply")).toBe("well-fleet");
   });
   it("is null at the root and on a reserved page", () => {
-    for (const p of ["/", "", "/login", "/admin/municipalities", "/api/v1/map", "/assets/x.js"]) {
+    for (const p of ["/", "", "/login", "/console/municipalities", "/admin/municipalities", "/api/v1/map", "/assets/x.js"]) {
       expect(tenantSlugFromPath(p)).toBeNull();
     }
   });

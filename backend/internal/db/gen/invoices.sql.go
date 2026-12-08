@@ -27,17 +27,18 @@ func (q *Queries) AttachChargeToInvoice(ctx context.Context, arg AttachChargeToI
 }
 
 const createInvoice = `-- name: CreateInvoice :one
-INSERT INTO invoices (tenant_id, invoice_number, holder_user_id, memo, created_by_user_id)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO invoices (tenant_id, invoice_number, holder_user_id, memo, created_by_user_id, created_by_identity_id)
+VALUES ($1, $2, $3, $4, $5, $6)
 RETURNING id, invoice_number, issued_at
 `
 
 type CreateInvoiceParams struct {
-	TenantID        uuid.UUID   `json:"tenant_id"`
-	InvoiceNumber   int32       `json:"invoice_number"`
-	HolderUserID    uuid.UUID   `json:"holder_user_id"`
-	Memo            string      `json:"memo"`
-	CreatedByUserID pgtype.UUID `json:"created_by_user_id"`
+	TenantID            uuid.UUID   `json:"tenant_id"`
+	InvoiceNumber       int32       `json:"invoice_number"`
+	HolderUserID        uuid.UUID   `json:"holder_user_id"`
+	Memo                string      `json:"memo"`
+	CreatedByUserID     pgtype.UUID `json:"created_by_user_id"`
+	CreatedByIdentityID pgtype.UUID `json:"created_by_identity_id"`
 }
 
 type CreateInvoiceRow struct {
@@ -53,6 +54,7 @@ func (q *Queries) CreateInvoice(ctx context.Context, arg CreateInvoiceParams) (C
 		arg.HolderUserID,
 		arg.Memo,
 		arg.CreatedByUserID,
+		arg.CreatedByIdentityID,
 	)
 	var i CreateInvoiceRow
 	err := row.Scan(&i.ID, &i.InvoiceNumber, &i.IssuedAt)
@@ -60,18 +62,19 @@ func (q *Queries) CreateInvoice(ctx context.Context, arg CreateInvoiceParams) (C
 }
 
 const createPayment = `-- name: CreatePayment :one
-INSERT INTO payments (tenant_id, holder_user_id, amount_cents, method, status, reference, recorded_by, succeeded_at)
-VALUES ($1, $2, $3, $4, 'succeeded', $5, $6, now())
+INSERT INTO payments (tenant_id, holder_user_id, amount_cents, method, status, reference, recorded_by, recorded_by_identity_id, succeeded_at)
+VALUES ($1, $2, $3, $4, 'succeeded', $5, $6, $7, now())
 RETURNING id
 `
 
 type CreatePaymentParams struct {
-	TenantID     uuid.UUID   `json:"tenant_id"`
-	HolderUserID uuid.UUID   `json:"holder_user_id"`
-	AmountCents  int32       `json:"amount_cents"`
-	Method       string      `json:"method"`
-	Reference    string      `json:"reference"`
-	RecordedBy   pgtype.UUID `json:"recorded_by"`
+	TenantID             uuid.UUID   `json:"tenant_id"`
+	HolderUserID         uuid.UUID   `json:"holder_user_id"`
+	AmountCents          int32       `json:"amount_cents"`
+	Method               string      `json:"method"`
+	Reference            string      `json:"reference"`
+	RecordedBy           pgtype.UUID `json:"recorded_by"`
+	RecordedByIdentityID pgtype.UUID `json:"recorded_by_identity_id"`
 }
 
 // Slice 2 writes offline records: method cash/check/other, status 'succeeded'.
@@ -83,6 +86,7 @@ func (q *Queries) CreatePayment(ctx context.Context, arg CreatePaymentParams) (u
 		arg.Method,
 		arg.Reference,
 		arg.RecordedBy,
+		arg.RecordedByIdentityID,
 	)
 	var id uuid.UUID
 	err := row.Scan(&id)
@@ -380,16 +384,17 @@ func (q *Queries) ListInvoicesForTenant(ctx context.Context, arg ListInvoicesFor
 
 const markInvoiceChargesPaid = `-- name: MarkInvoiceChargesPaid :execrows
 UPDATE charges SET status='paid', method=$2, reference=$3, paid_at=now(),
-  recorded_by=$5, payment_id=$4
+  recorded_by=$5, recorded_by_identity_id=$6, payment_id=$4
 WHERE invoice_id=$1 AND status='owed'
 `
 
 type MarkInvoiceChargesPaidParams struct {
-	InvoiceID  pgtype.UUID `json:"invoice_id"`
-	Method     string      `json:"method"`
-	Reference  string      `json:"reference"`
-	PaymentID  pgtype.UUID `json:"payment_id"`
-	RecordedBy pgtype.UUID `json:"recorded_by"`
+	InvoiceID            pgtype.UUID `json:"invoice_id"`
+	Method               string      `json:"method"`
+	Reference            string      `json:"reference"`
+	PaymentID            pgtype.UUID `json:"payment_id"`
+	RecordedBy           pgtype.UUID `json:"recorded_by"`
+	RecordedByIdentityID pgtype.UUID `json:"recorded_by_identity_id"`
 }
 
 func (q *Queries) MarkInvoiceChargesPaid(ctx context.Context, arg MarkInvoiceChargesPaidParams) (int64, error) {
@@ -399,6 +404,7 @@ func (q *Queries) MarkInvoiceChargesPaid(ctx context.Context, arg MarkInvoiceCha
 		arg.Reference,
 		arg.PaymentID,
 		arg.RecordedBy,
+		arg.RecordedByIdentityID,
 	)
 	if err != nil {
 		return 0, err

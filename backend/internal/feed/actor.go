@@ -16,14 +16,29 @@ type actorKey struct{}
 
 // RequestActor is the person who made the request.
 type RequestActor struct {
-	Kind string     // resident | staff
-	ID   *uuid.UUID // the membership at the request's municipality; nil when there is none
-	Name string     // the display name, else the email
+	Kind       string     // resident | staff
+	ID         *uuid.UUID // the membership at the request's municipality; nil when there is none
+	IdentityID *uuid.UUID // the global identity of the acting person; nil when absent
+	Name       string     // the display name, else the email
 }
 
 // WithActor returns ctx with the request's actor.
 func WithActor(ctx context.Context, kind string, id *uuid.UUID, name string) context.Context {
 	return context.WithValue(ctx, actorKey{}, RequestActor{Kind: kind, ID: id, Name: name})
+}
+
+// WithActorIdentity returns ctx with the request's actor and global identity id.
+func WithActorIdentity(ctx context.Context, kind string, id, identityID *uuid.UUID, name string) context.Context {
+	return context.WithValue(ctx, actorKey{}, RequestActor{Kind: kind, ID: id, IdentityID: identityID, Name: name})
+}
+
+// CtxIdentityID returns the global identity id of the request's actor, or nil when absent.
+func CtxIdentityID(ctx context.Context) *uuid.UUID {
+	if a, ok := ActorFrom(ctx); ok && a.IdentityID != nil && *a.IdentityID != uuid.Nil {
+		id := *a.IdentityID
+		return &id
+	}
+	return nil
 }
 
 // ActorFrom returns the request's actor, if the context has one.
@@ -71,7 +86,7 @@ func RecordActing(ctx context.Context, q *gen.Queries, tid uuid.UUID, e Event, s
 		if err != nil {
 			return err
 		}
-		e.ActorKind, e.ActorUserID, e.ActorName = kind, id, name
+		e.ActorKind, e.ActorUserID, e.ActorIdentityID, e.ActorName = kind, id, CtxIdentityID(ctx), name
 		e.Summary = summary(name)
 		return Record(ctx, q, tid, e)
 	})

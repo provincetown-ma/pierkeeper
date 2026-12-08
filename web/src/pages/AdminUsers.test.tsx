@@ -30,7 +30,7 @@ const aBoater = {
 describe("AdminUsers at the root", () => {
   it("asks for a town slug because there is no town context, not because of the realm", async () => {
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([])));
-    renderWithProviders(<AdminUsers />, { apex: true, route: "/admin/users", path: "/admin/users" });
+    renderWithProviders(<AdminUsers />, { apex: true, route: "/console/users", path: "/console/users" });
     expect(await screen.findByLabelText(/Municipality/i)).toBeInTheDocument();
   });
 });
@@ -41,8 +41,8 @@ describe("AdminUsers", () => {
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([anAdmin])));
 
     const { user } = renderWithProviders(<AdminUsers />, {
-      route: "/admin/users",
-      path: "/admin/users",
+      route: "/console/users",
+      path: "/console/users",
     });
 
     // The existing admin row renders.
@@ -68,8 +68,8 @@ describe("AdminUsers", () => {
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([anAdmin])));
 
     const { user } = renderWithProviders(<AdminUsers />, {
-      route: "/admin/users",
-      path: "/admin/users",
+      route: "/console/users",
+      path: "/console/users",
     });
 
     await screen.findByText("harbor@provincetown.example");
@@ -100,7 +100,7 @@ describe("AdminUsers", () => {
         })),
       http.post("*/api/v1/admin/users/u3/deactivate", () => { blocked++; return new HttpResponse(null, { status: 204 }); }),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     await user.click(await screen.findByRole("button", { name: "Block in my towns" }));
     const dialog = await screen.findByRole("dialog", { name: "Block in my towns" });
     expect(await within(dialog).findByText("Provincetown, Gloucester")).toBeInTheDocument();
@@ -121,8 +121,8 @@ describe("AdminUsers", () => {
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([anAdmin])));
 
     const { user } = renderWithProviders(<AdminUsers />, {
-      route: "/admin/users",
-      path: "/admin/users",
+      route: "/console/users",
+      path: "/console/users",
     });
 
     await screen.findByText("harbor@provincetown.example");
@@ -167,10 +167,10 @@ describe("AdminUsers", () => {
     );
 
     const { user } = renderWithProviders(<AdminUsers />, {
-      route: "/admin/users",
+      route: "/console/users",
       routes: [
-        { path: "/admin/users", element: <AdminUsers /> },
-        { path: "/admin/users/:id", element: <PersonPage mode="admin" /> },
+        { path: "/console/users", element: <AdminUsers /> },
+        { path: "/console/users/:id", element: <PersonPage mode="admin" /> },
       ],
     });
 
@@ -203,8 +203,8 @@ describe("AdminUsers", () => {
     );
 
     const { user } = renderWithProviders(<AdminUsers />, {
-      route: "/admin/users",
-      path: "/admin/users",
+      route: "/console/users",
+      path: "/console/users",
     });
 
     // Default ("all"): both rows render, each with a vessel count.
@@ -239,8 +239,8 @@ describe("AdminUsers", () => {
     );
 
     renderWithProviders(<PersonPage mode="admin" />, {
-      route: "/admin/users/u3",
-      path: "/admin/users/:id",
+      route: "/console/users/u3",
+      path: "/console/users/:id",
     });
 
     expect(await screen.findByText("Sea Otter")).toBeInTheDocument();
@@ -257,7 +257,7 @@ describe("AdminUsers", () => {
         return HttpResponse.json({ id: params.id, role: "admin" });
       }),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
 
     const boaterRole = await screen.findByRole("combobox", { name: "Role for boater@provincetown.example" });
     expect(boaterRole).toHaveDisplayValue("Customer");
@@ -274,7 +274,7 @@ describe("AdminUsers", () => {
       http.get("*/api/v1/admin/users", () => HttpResponse.json([anAdmin])),
       http.put("*/api/v1/admin/users/:id/role", () => HttpResponse.json({ message: reason, field: "role" }, { status: 409 })),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
 
     await user.selectOptions(await screen.findByRole("combobox", { name: "Role for harbor@provincetown.example" }), "user");
     expect(await screen.findByText(reason)).toBeInTheDocument();
@@ -286,7 +286,7 @@ describe("AdminUsers", () => {
         HttpResponse.json([{ ...anAdmin, photoUpdatedAt: "2026-10-17T12:00:00Z" }, { ...aBoater, displayName: null }]),
       ),
     );
-    renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     const adminRow = await screen.findByRole("link", { name: /Harbor Admin/ });
     expect(adminRow).toHaveTextContent("harbor@provincetown.example");
     const img = screen.getByRole("img", { name: "Photo of Harbor Admin" });
@@ -313,7 +313,7 @@ describe("AdminUsers: New person", () => {
 
   it("shows the form with Name, Phone, Email and May buy on account", async () => {
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([aBoater])));
-    renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     await screen.findByText("boater@provincetown.example");
     expect(screen.getByRole("heading", { name: "New person" })).toBeInTheDocument();
     for (const l of ["Name", "Phone", "Email"]) expect(field(l)).toBeInTheDocument();
@@ -329,7 +329,7 @@ describe("AdminUsers: New person", () => {
       http.get("*/api/v1/admin/users", () => HttpResponse.json([])),
       http.post("*/api/v1/admin/people", () => { posted++; return HttpResponse.json({}); }),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     await user.type(await screen.findByLabelText("Name"), "Test Fisherman 15");
     await user.click(screen.getByRole("button", { name: "Add person" }));
     expect(await screen.findByText("Enter a phone number or an email address.")).toBeInTheDocument();
@@ -342,7 +342,7 @@ describe("AdminUsers: New person", () => {
       http.post("*/api/v1/admin/people", () =>
         HttpResponse.json({ message: "Enter a 10-digit phone number, for example 508-555-0142.", field: "phone" }, { status: 400 })),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     await user.type(await screen.findByLabelText("Name"), "Test Fisherman 15");
     await user.type(field("Phone"), "555-0142");
     await user.click(screen.getByRole("button", { name: "Add person" }));
@@ -360,7 +360,7 @@ describe("AdminUsers: New person", () => {
         return HttpResponse.json({ person: phoneOnly, existingAccount: false });
       }),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     await user.type(await screen.findByLabelText("Name"), "Test Fisherman 15");
     await user.type(field("Phone"), "508-555-0142");
     await user.click(screen.getByRole("checkbox", { name: "May buy on account" }));
@@ -387,7 +387,7 @@ describe("AdminUsers: New person", () => {
         return HttpResponse.json({ person: { ...phoneOnly, displayName: "Email Person", email: "new@x.test" }, existingAccount: false });
       }),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     await user.type(await screen.findByLabelText("Name"), "Email Person");
     await user.type(field("Email"), "new@x.test");
     const box = screen.getByRole("checkbox", { name: "Send a link to set a password" });
@@ -413,7 +413,7 @@ describe("AdminUsers: New person", () => {
         return HttpResponse.json({ person: { ...phoneOnly, id: "p2", displayName: "Test Fisherman 15 Wife" }, existingAccount: false });
       }),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     await user.type(await screen.findByLabelText("Name"), "Test Fisherman 15 Wife");
     await user.type(field("Phone"), "508-555-0142");
     await user.click(screen.getByRole("button", { name: "Add person" }));
@@ -428,7 +428,7 @@ describe("AdminUsers: New person", () => {
       http.get("*/api/v1/admin/users", () => HttpResponse.json([])),
       http.post("*/api/v1/admin/people", () => HttpResponse.json({ person: { ...phoneOnly, email: "old@x.test" }, existingAccount: true })),
     );
-    const { user } = renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    const { user } = renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     await user.type(await screen.findByLabelText("Name"), "Old Account");
     await user.type(field("Email"), "old@x.test");
     await user.click(screen.getByRole("button", { name: "Add person" }));
@@ -437,7 +437,7 @@ describe("AdminUsers: New person", () => {
 
   it("is hidden at the root, where the platform adds admins", async () => {
     server.use(http.get("*/api/v1/admin/users", () => HttpResponse.json([])));
-    renderWithProviders(<AdminUsers />, { apex: true, route: "/admin/users", path: "/admin/users" });
+    renderWithProviders(<AdminUsers />, { apex: true, route: "/console/users", path: "/console/users" });
     await screen.findByLabelText(/Municipality/i);
     expect(screen.queryByRole("heading", { name: "New person" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add person" })).not.toBeInTheDocument();
@@ -446,7 +446,7 @@ describe("AdminUsers: New person", () => {
   it("labels a person with no name and no email by the phone", async () => {
     server.use(http.get("*/api/v1/admin/users", () =>
       HttpResponse.json([{ ...phoneOnly, displayName: null }])));
-    renderWithProviders(<AdminUsers />, { route: "/admin/users", path: "/admin/users" });
+    renderWithProviders(<AdminUsers />, { route: "/console/users", path: "/console/users" });
     expect(await screen.findByRole("link", { name: /\(508\) 555-0142/ })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: /Role for \(508\) 555-0142/ })).toBeInTheDocument();
   });

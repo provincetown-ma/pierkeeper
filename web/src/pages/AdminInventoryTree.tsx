@@ -65,7 +65,7 @@ export default function AdminInventoryTree() {
     loaded.current = { id: data.root.id, slug: data.root.slug };
     setTree(data);
     if (data.root.slug && data.root.slug !== param) {
-      nav({ pathname: `/admin/inventory/${data.root.slug}`, search }, { replace: true });
+      nav({ pathname: `/console/inventory/${data.root.slug}`, search }, { replace: true });
     }
   }, [param, nav, search]);
 
@@ -87,7 +87,7 @@ export default function AdminInventoryTree() {
 
   function onDeleted(node: InventoryNode) {
     if (node.id === tree?.root.id) {
-      nav("/admin/inventory");
+      nav("/console/inventory");
       return;
     }
     setParam("node", node.parentId ?? null);
@@ -96,23 +96,23 @@ export default function AdminInventoryTree() {
 
   if (notFound) {
     return (
-      <PageShell title="Locations" backLink={{ to: "/admin/inventory", label: "Locations" }}>
+      <PageShell title="Locations" backLink={{ to: "/console/inventory", label: "Locations" }}>
         <p className="text-sm text-slate-500">
-          We could not find this location. <Link to="/admin/inventory" className="underline">See all locations</Link>.
+          We could not find this location. <Link to="/console/inventory" className="underline">See all locations</Link>.
         </p>
       </PageShell>
     );
   }
   if (!tree) {
     return (
-      <PageShell title="Locations" backLink={{ to: "/admin/inventory", label: "Locations" }}>
+      <PageShell title="Locations" backLink={{ to: "/console/inventory", label: "Locations" }}>
         <p className="text-sm text-slate-400">Loading…</p>
       </PageShell>
     );
   }
 
   return (
-    <PageShell title={tree.root.name} backLink={{ to: "/admin/inventory", label: "Locations" }} maxWidth="max-w-6xl">
+    <PageShell title={tree.root.name} backLink={{ to: "/console/inventory", label: "Locations" }} maxWidth="max-w-6xl">
       <p className="mb-4 text-sm text-slate-500">{roomText(tree.root)}</p>
       <Tabs
         label="Location sections"
