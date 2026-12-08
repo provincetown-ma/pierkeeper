@@ -15,10 +15,7 @@ import (
 
 func TestGetMapAssemblyAndVisibility(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatal(err)

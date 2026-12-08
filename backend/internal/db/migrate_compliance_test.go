@@ -14,6 +14,7 @@ import (
 // Pete and Menantic Aviation LLC, the down refuses while a record exists, then round-trips.
 func TestComplianceMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()
@@ -79,6 +80,7 @@ func TestComplianceMigration(t *testing.T) {
 // record; the down removes them again.
 func TestComplianceRecordsMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()
@@ -130,6 +132,7 @@ func TestComplianceRecordsMigration(t *testing.T) {
 // TestComplianceOffboardingSethMigration applies 0103: Seth's record, GitHub done, the rest open.
 func TestComplianceOffboardingSethMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()
@@ -165,6 +168,7 @@ func TestComplianceOffboardingSethMigration(t *testing.T) {
 // monitoring findings, two evidence entries) and round-trips it.
 func TestComplianceMonitoringMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()

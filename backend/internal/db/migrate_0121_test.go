@@ -16,6 +16,7 @@ import (
 // hash and a revocation without a name. Down drops the table; up again adds it.
 func TestMigration0121TrackerAPIKeys(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

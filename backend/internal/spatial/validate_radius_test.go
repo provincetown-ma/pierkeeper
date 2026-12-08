@@ -63,10 +63,7 @@ func seedTwoSidedHarbor(t *testing.T, superDSN string) (uuid.UUID, *db.Store) {
 
 func TestValidateMooringPointTwoSided(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	tid, store := seedTwoSidedHarbor(t, superDSN)
 
 	pt := func(lng, lat float64) string {

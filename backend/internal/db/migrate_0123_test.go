@@ -14,6 +14,7 @@ import (
 // github_assignees, github_url, tracker_github_pull_requests, and tracker_github_sync_state.
 func TestMigration0123TrackerGitHubMirror(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

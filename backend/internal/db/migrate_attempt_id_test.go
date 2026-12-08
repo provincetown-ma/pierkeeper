@@ -18,6 +18,7 @@ import (
 // always gets a new key.
 func TestMigration0067AttemptID(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

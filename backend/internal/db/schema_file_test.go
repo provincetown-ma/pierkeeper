@@ -37,6 +37,7 @@ END $$;`)
 // With UPDATE_SCHEMA=1 (`make schema`) it writes the file instead.
 func TestSchemaFile(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	dropPreinstalledExtensions(t, ctx, dsn)
 	if err := db.MigrateWithoutSchemaCheck(dsn); err != nil {
@@ -75,6 +76,7 @@ func TestSchemaFile(t *testing.T) {
 // extra index, a removed policy. An extra extension is allowed.
 func TestSchemaDriftStopsTheRun(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	dropPreinstalledExtensions(t, ctx, dsn)
 	if err := db.RunMigrations(dsn); err != nil {

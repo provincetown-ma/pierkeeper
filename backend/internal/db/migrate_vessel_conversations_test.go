@@ -15,6 +15,7 @@ import (
 // leaves the message, and the down migration round-trips.
 func TestVesselConversationsMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()

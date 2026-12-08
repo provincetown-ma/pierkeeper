@@ -15,6 +15,7 @@ import (
 // with a unique stripe_account_id), and that down drops both.
 func TestMigration0062FinanceSettings(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

@@ -15,6 +15,7 @@ import (
 // text column — and that down restores the text column from the registry.
 func TestMigration0061GLRegistry(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, sqlDB := newMigrator(t, superDSN)

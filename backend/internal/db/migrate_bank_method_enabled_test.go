@@ -15,6 +15,7 @@ import (
 // removes the column.
 func TestMigration0075BankMethodEnabled(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()

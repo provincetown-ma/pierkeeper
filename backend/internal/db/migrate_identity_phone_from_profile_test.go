@@ -15,6 +15,7 @@ import (
 // that already has a phone keeps it. Down copies the column back into profile_values.
 func TestMigration0113UpAndDown(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

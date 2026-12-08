@@ -109,13 +109,17 @@ func setupAPI(t *testing.T, configure ...func(*api.Server)) *env {
 
 // setupAPIOn is setupAPI with a configured PLATFORM_HOST. With "", the link base is the
 // request base.
+//
+// It makes the test parallel. A test has its own database and its own server, and it waits on
+// the database most of the time, so the tests of this package run together. A test that
+// changes state of the whole process (the output of the log package, slog.SetDefault, the
+// environment) must not run with others: it must not call this function or setupMapAPI. See
+// setupMapAPISerial.
 func setupAPIOn(t *testing.T, platformHost string, configure ...func(*api.Server)) *env {
 	t.Helper()
+	t.Parallel()
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatal(err)

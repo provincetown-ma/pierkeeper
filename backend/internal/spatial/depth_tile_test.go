@@ -49,10 +49,7 @@ func tileForLngLat(lng, lat float64, z int) (x, y int) {
 // 256×256 PNG), a far-away tile (no content), and a no-survey tenant (no content).
 func TestRenderDepthTile(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	tid, superPool := seedDepthTenant(t, superDSN, "depth-tile", "Depth Tile Harbor")
 

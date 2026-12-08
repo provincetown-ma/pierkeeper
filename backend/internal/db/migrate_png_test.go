@@ -16,6 +16,7 @@ import (
 // ST_AsPNG tile rendering), observed on a connection opened AFTER the migration.
 func TestPNGDriverMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)
@@ -49,6 +50,7 @@ func TestPNGDriverMigration(t *testing.T) {
 // driver set (0035), UP re-enables PNG.
 func TestPNGDriverMigrationDownReversible(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

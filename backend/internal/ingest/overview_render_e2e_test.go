@@ -32,10 +32,7 @@ func TestOverviewRenderE2E(t *testing.T) {
 		t.Skip("GDAL CLI not available")
 	}
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatal(err)
@@ -70,8 +67,11 @@ func TestOverviewRenderE2E(t *testing.T) {
 
 	// Render at a LOW zoom over the raster centroid → must return content (via a coarse level).
 	var clng, clat float64
+	// The centroid comes from the outlines of the tiles. ST_Union(rast) gives the same point,
+	// but it builds the whole 6000×6000 raster in memory: that took minutes, and the system
+	// killed the database process for it when other packages ran at the same time.
 	if err := superPool.QueryRow(ctx,
-		`SELECT ST_X(c), ST_Y(c) FROM (SELECT ST_Transform(ST_Centroid(ST_Envelope(ST_Union(rast))),4326) c
+		`SELECT ST_X(c), ST_Y(c) FROM (SELECT ST_Transform(ST_Centroid(ST_Envelope(ST_Collect(ST_Envelope(rast)))),4326) c
 		   FROM sonar_raster_tiles WHERE tenant_id=$1 AND overview=1) t`, tid).Scan(&clng, &clat); err != nil {
 		t.Fatalf("centroid: %v", err)
 	}

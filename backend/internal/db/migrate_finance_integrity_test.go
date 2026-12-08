@@ -14,6 +14,7 @@ import (
 // one pending attempt per invoice, immutable priced lines, and tenant-matching holders.
 func TestMigration0064FinanceIntegrity(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()

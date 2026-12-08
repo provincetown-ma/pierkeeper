@@ -6,7 +6,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/arelenglish/harbor_master/backend/internal/db"
 	"github.com/arelenglish/harbor_master/backend/internal/testutil"
 )
 
@@ -15,10 +14,8 @@ import (
 // them back; on a complete database it changes nothing.
 func TestRepairSkipped0097And0098(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	t.Parallel()
+	superDSN := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatal(err)

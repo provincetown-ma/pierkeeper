@@ -15,6 +15,7 @@ import (
 // silently retain an incompatible v1 Express account mapping.
 func TestMigration0065RejectsLegacyAccounts(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()
@@ -45,6 +46,7 @@ func TestMigration0065RejectsLegacyAccounts(t *testing.T) {
 // and down reversibility for accounts created after the v2 cutover.
 func TestMigration0065StripeAccountsV2(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, sqlDB := newMigrator(t, superDSN)
 	defer sqlDB.Close()

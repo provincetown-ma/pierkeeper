@@ -14,6 +14,7 @@ import (
 // tenant_isolation policy, then proves the migration round-trips.
 func TestMessageReadsMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

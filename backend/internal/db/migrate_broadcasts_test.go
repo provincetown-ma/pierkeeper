@@ -14,6 +14,7 @@ import (
 // forced, existing admins keep the messages.send permission, and the migration round-trips.
 func TestBroadcastsMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

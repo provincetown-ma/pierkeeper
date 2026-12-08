@@ -19,6 +19,7 @@ import (
 // (NOT NULL, with the per-tenant unique constraint) and round-trips cleanly (up -> down -> up).
 func TestMigration0039ApplicationNumber(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)

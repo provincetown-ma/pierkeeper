@@ -18,10 +18,7 @@ import (
 // move (and a refused move), retire, delete rules and the trait-schema rules.
 func TestInventoryService(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrations: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
 		t.Fatalf("super pool: %v", err)

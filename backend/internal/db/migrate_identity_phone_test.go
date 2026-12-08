@@ -16,6 +16,7 @@ import (
 // Down restores NOT NULL and drops phone. It refuses while a phone-only identity exists.
 func TestMigration0112Up(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()
@@ -77,6 +78,7 @@ func TestMigration0112Up(t *testing.T) {
 
 func TestMigration0112Down(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

@@ -16,6 +16,7 @@ import (
 // drops the tables; up again adds them.
 func TestMigration0119TrackerComments(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

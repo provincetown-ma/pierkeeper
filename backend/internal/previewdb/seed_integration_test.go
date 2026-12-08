@@ -21,10 +21,7 @@ import (
 // Seed (the next deploy) loads nothing again and keeps a reviewer's password.
 func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 	ctx := context.Background()
-	target := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(target); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	target := testutil.MigratedPostgis(t)
 	cfg := previewdb.Config{
 		TargetURL:       target,
 		EnvironmentName: "harbor-master-pr-7",
@@ -104,10 +101,7 @@ func TestSeedLoadsTheDemoDataOnce(t *testing.T) {
 // municipality, so the next deploy tries again.
 func TestSeedRollsBackAFailedSeed(t *testing.T) {
 	ctx := context.Background()
-	target := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(target); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	target := testutil.MigratedPostgis(t)
 	_, err := previewdb.Seed(ctx, previewdb.Config{
 		TargetURL:       target,
 		EnvironmentName: "harbor-master-pr-8",
@@ -153,10 +147,7 @@ func TestSeedRefusesBadState(t *testing.T) {
 // unlinked.
 func TestSeedLinksTheDemoTowns(t *testing.T) {
 	ctx := context.Background()
-	target := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(target); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	target := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, target)
 	if err != nil {
 		t.Fatal(err)
@@ -273,10 +264,7 @@ func checkDemoHarbors(ctx context.Context, t *testing.T, conn *pgx.Conn) {
 // the harbor geometry of Truro and of Wellfleet is inside the boundary of that town.
 func TestSeedDemoTownsMatchTheTownsFile(t *testing.T) {
 	ctx := context.Background()
-	target := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(target); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	target := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, target)
 	if err != nil {
 		t.Fatal(err)
@@ -324,10 +312,7 @@ func TestSeedDemoTownsMatchTheTownsFile(t *testing.T) {
 // nothing.
 func TestSeedAddsAMissingDemoTown(t *testing.T) {
 	ctx := context.Background()
-	target := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(target); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	target := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, target)
 	if err != nil {
 		t.Fatal(err)
@@ -420,10 +405,7 @@ func TestSeedAddsAMissingDemoTown(t *testing.T) {
 // get only their town link, and Wellfleet gets demo moorings inside its own mooring field.
 func TestSeedAddsTheDemoTownsToStaging(t *testing.T) {
 	ctx := context.Background()
-	target := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(target); err != nil {
-		t.Fatalf("migrate: %v", err)
-	}
+	target := testutil.MigratedPostgis(t)
 	pool, err := pgxpool.New(ctx, target)
 	if err != nil {
 		t.Fatal(err)

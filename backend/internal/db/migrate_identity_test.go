@@ -26,6 +26,7 @@ import (
 // migrate to 0044, seed raw rows with controlled created_at values, then step up to 0045 alone.
 func TestMigration0045Identities(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -239,6 +240,7 @@ func TestMigration0045Identities(t *testing.T) {
 // rework), once CreateUser supplies identity_id — so this test no longer asserts them.
 func TestMigration0046UsersMembership(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -398,6 +400,7 @@ func TestMigration0046UsersMembership(t *testing.T) {
 // columns) is shape-reversible with a clean up -> down -> up round-trip.
 func TestMigration0047VesselsAdditive(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -537,6 +540,7 @@ func TestMigration0047VesselsAdditive(t *testing.T) {
 // shape-reversible with a clean up -> down -> up round-trip.
 func TestMigration0048InsuranceAdditive(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -663,6 +667,7 @@ func TestMigration0048InsuranceAdditive(t *testing.T) {
 // neither carries RLS — this test only asserts structural creation/drop.
 func TestMigration0049IdentityTokens(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -781,6 +786,7 @@ func auditActorFKReferences(ctx context.Context, t *testing.T, pool *pgxpool.Poo
 // down restores the platform_admins target — a clean up -> down -> up round-trip.
 func TestMigration0050AuditActorIdentity(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -856,6 +862,7 @@ func functionExists(ctx context.Context, t *testing.T, pool *pgxpool.Pool, name 
 // rows across tenants.
 func TestMigration0051IdentityMembershipsFn(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -962,6 +969,7 @@ func TestMigration0051IdentityMembershipsFn(t *testing.T) {
 // them (shape only) — a clean up -> down -> up round-trip.
 func TestMigration0052DropLegacyAuth(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)
@@ -1038,6 +1046,7 @@ func TestMigration0052DropLegacyAuth(t *testing.T) {
 // The down re-adds the columns + relaxes the constraints — a clean up -> down -> up round-trip.
 func TestMigration0054UsersFinalize(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)

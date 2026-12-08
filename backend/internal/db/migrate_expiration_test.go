@@ -21,6 +21,7 @@ import (
 // CHECK) with a clean up -> down -> up round-trip.
 func TestMigration0042ExpirationStatuses(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	sqlDB, err := sql.Open("pgx", superDSN)

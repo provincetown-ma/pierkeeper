@@ -16,6 +16,7 @@ import (
 // the rows only through the SECURITY DEFINER function. Down restores the 0106 shape.
 func TestMigration0110MembershipActivity(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

@@ -19,6 +19,7 @@ import (
 // round-trips the migration.
 func TestOIDCSigningKeysMigration(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, superDSN)
 	defer closeM()

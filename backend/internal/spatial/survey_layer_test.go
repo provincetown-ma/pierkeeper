@@ -29,10 +29,7 @@ func mapLayerFeatures(t *testing.T, m map[string]any, key string) []any {
 
 func TestSurveyLayerIngest(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	tid, _ := seedDepthTenant(t, superDSN, "survey", "Survey Harbor")
 
@@ -197,10 +194,7 @@ func TestSurveyLayerIngest(t *testing.T) {
 
 func TestSurveyLayerBadKind(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	tid, _ := seedDepthTenant(t, superDSN, "survey-bad", "Bad Kind Harbor")
 	appPool, err := pgxpool.New(ctx, testutil.AppDSN(t, superDSN))
 	if err != nil {
@@ -221,10 +215,7 @@ func TestSurveyLayerBadKind(t *testing.T) {
 // TestSurveyLayerRLSIsolation: a 2nd tenant doesn't see the 1st's survey features (GetMap scoped).
 func TestSurveyLayerRLSIsolation(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 	tidA, _ := seedDepthTenant(t, superDSN, "survey-a", "Survey A")
 	tidB, _ := seedDepthTenant(t, superDSN, "survey-b", "Survey B")
 

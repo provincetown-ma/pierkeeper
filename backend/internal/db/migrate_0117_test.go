@@ -14,6 +14,7 @@ import (
 // for a new row. Down drops the column; up again adds it, false again.
 func TestMigration0117ComplianceEmailsSwitch(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

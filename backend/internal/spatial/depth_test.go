@@ -91,10 +91,7 @@ func seedDepthTenant(t *testing.T, superDSN, slug, name string) (uuid.UUID, *pgx
 
 func TestDepthIngest(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	tid, superPool := seedDepthTenant(t, superDSN, "depth", "Depth Harbor")
 
@@ -210,10 +207,7 @@ func utmTo4326GeoJSON(t *testing.T, pool *pgxpool.Pool, x, y float64) string {
 // A mooring field covering the whole transformed extent makes points in-field.
 func TestValidateMooringPointTooShallow(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	tid, superPool := seedDepthTenant(t, superDSN, "depth-shallow", "Shallow Harbor")
 
@@ -336,10 +330,7 @@ func TestValidateMooringPointTooShallow(t *testing.T) {
 // min_depth_m=NULL for any draft/radius — the depth term is inert without survey data.
 func TestValidateMooringPointNoSurvey(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	tid, superPool := seedDepthTenant(t, superDSN, "depth-nosurvey", "No Survey Harbor")
 	// A mooring field so the point is in-field (placement booleans aside, we only assert depth).
@@ -376,10 +367,7 @@ func TestValidateMooringPointNoSurvey(t *testing.T) {
 
 func TestDepthIngestRejectsGeographicCRS(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatal(err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	tid, superPool := seedDepthTenant(t, superDSN, "depth-geo", "Geo Harbor")
 

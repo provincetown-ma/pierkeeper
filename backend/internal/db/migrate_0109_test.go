@@ -14,6 +14,7 @@ import (
 // updated_at). Down gives back UPDATE on the whole table, as 0108 left it.
 func TestMigration0109TownsWebsiteGrant(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

@@ -17,6 +17,7 @@ const square0108 = `ST_Multi(ST_MakeEnvelope(-70.25, 42.0, -70.1, 42.1, 4326))`
 // a municipality to its town. harbor_app reads the towns and sets a website, and nothing else.
 func TestMigration0108Towns(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

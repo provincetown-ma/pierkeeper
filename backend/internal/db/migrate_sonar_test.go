@@ -14,6 +14,7 @@ import (
 // RLS forced (mirrors the depth migration test; the GDAL drivers are already enabled by 0035/0036).
 func TestSonarMigrationSchema(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)
@@ -54,6 +55,7 @@ func TestSonarMigrationSchema(t *testing.T) {
 // drops the two sonar tables, then step UP +1 restores them.
 func TestSonarMigrationDownReversible(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	superDSN := testutil.RequirePostgis(t)
 
 	m, closeM := depthMigrator(t, superDSN)

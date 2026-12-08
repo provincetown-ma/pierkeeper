@@ -79,10 +79,7 @@ func TestMigrationBackfillsMooringType(t *testing.T) {
 // no-op (idempotent).
 func TestPlatformCreateSeedsMooringType(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrations: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {
@@ -124,10 +121,7 @@ func TestPlatformCreateSeedsMooringType(t *testing.T) {
 // additive to the mooring-type seed which still runs).
 func TestPlatformCreateSeedsVesselTypes(t *testing.T) {
 	ctx := context.Background()
-	superDSN := testutil.RequirePostgis(t)
-	if err := db.RunMigrations(superDSN); err != nil {
-		t.Fatalf("migrations: %v", err)
-	}
+	superDSN := testutil.MigratedPostgis(t)
 
 	superPool, err := pgxpool.New(ctx, superDSN)
 	if err != nil {

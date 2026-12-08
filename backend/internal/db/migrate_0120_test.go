@@ -16,6 +16,7 @@ import (
 // history lines; up again adds the table.
 func TestMigration0120TrackerAttachments(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()

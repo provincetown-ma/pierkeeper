@@ -16,6 +16,7 @@ import (
 // "imported" event a "created" event and drops the rest; up again adds them.
 func TestMigration0122TrackerImport(t *testing.T) {
 	ctx := context.Background()
+	t.Parallel()
 	dsn := testutil.RequirePostgis(t)
 	m, closeM := depthMigrator(t, dsn)
 	defer closeM()
