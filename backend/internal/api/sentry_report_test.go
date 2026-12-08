@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -114,5 +115,41 @@ func TestIssueTitleAndLastFrameAreTheCaller(t *testing.T) {
 		if f.Module == "log/slog" || strings.HasSuffix(f.Module, "/internal/errorreport") {
 			t.Fatalf("a logging frame is in the stack: %s.%s", f.Module, f.Function)
 		}
+	}
+}
+
+// The client closed the request (the person left the page): the query stopped with
+// "context canceled". That is no Sentry issue and no 5xx. Any other handler error, and a
+// canceled error while the request itself is still live, stay a 500 issue.
+func TestHandlerErrorOfAClosedRequestIsNoIssue(t *testing.T) {
+	issues := sentryIssues(t)
+	failWith := func(err error, cancelRequest bool) int {
+		h := logRefusals(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if cancelRequest {
+				ctx, cancel := context.WithCancel(r.Context())
+				cancel()
+				r = r.WithContext(ctx)
+			}
+			handlerError(w, r, err)
+		}))
+		return serve(h, http.MethodGet, "/api/v1/admin/tracker/items/315/timeline")
+	}
+
+	if code := failWith(fmt.Errorf("timeline: %w", context.Canceled), true); code != statusClientClosedRequest {
+		t.Fatalf("closed request: status = %d, want %d", code, statusClientClosedRequest)
+	}
+	if got := issues(); len(got) != 0 {
+		t.Fatalf("closed request: issues = %d %+v", len(got), got)
+	}
+
+	if code := failWith(context.Canceled, false); code != http.StatusInternalServerError {
+		t.Fatalf("canceled inside a live request: status = %d", code)
+	}
+	if code := failWith(errors.New("db down"), true); code != http.StatusInternalServerError {
+		t.Fatalf("other error: status = %d", code)
+	}
+	got := issues()
+	if len(got) != 2 || got[0].Message != "api: handler error" || got[1].Message != "api: handler error" {
+		t.Fatalf("issues = %d %+v", len(got), got)
 	}
 }
