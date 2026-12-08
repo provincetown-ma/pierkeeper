@@ -14,14 +14,23 @@ import (
 	"github.com/arelenglish/harbor_master/backend/internal/storage"
 )
 
-// failingRangeStore fails every read with err.
+// failingRangeStore fails every read with err. With statOK, Stat succeeds and only the read of
+// the bytes fails.
 type failingRangeStore struct {
 	nonRangeStoreStub
-	err error
+	err    error
+	statOK bool
 }
 
 func (f failingRangeStore) Stat(context.Context, string) (storage.ObjectInfo, error) {
+	if f.statOK {
+		return storage.ObjectInfo{Size: 100}, nil
+	}
 	return storage.ObjectInfo{}, f.err
+}
+
+func (f failingRangeStore) Get(context.Context, string) (io.ReadCloser, error) {
+	return nil, f.err
 }
 
 func (f failingRangeStore) GetRange(context.Context, string, int64, int64) (io.ReadCloser, error) {
@@ -40,26 +49,44 @@ func TestChartTileCanceledRequestIsNotAnError(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	get := func(ctx context.Context, storeErr error) *httptest.ResponseRecorder {
-		srv := &Server{storage: failingRangeStore{err: storeErr}}
+	get := func(ctx context.Context, store failingRangeStore, rangeHeader string) *httptest.ResponseRecorder {
+		srv := &Server{storage: store}
 		req := httptest.NewRequest(http.MethodGet, "/tiles/protomaps-new-england.pmtiles", nil).WithContext(ctx)
+		if rangeHeader != "" {
+			req.Header.Set("Range", rangeHeader)
+		}
 		w := httptest.NewRecorder()
 		newChartTileTestRouter(srv).ServeHTTP(w, req)
 		return w
 	}
+	// The three reads of the handler: the metadata, a byte range, and the whole object.
+	reads := []struct {
+		name, msg, rangeHeader string
+		statOK                 bool
+	}{
+		{"stat", "chart tiles: stat object", "", false},
+		{"range", "chart tiles: read range", "bytes=0-9", true},
+		{"object", "chart tiles: read object", "", true},
+	}
 
 	canceled, cancel := context.WithCancel(context.Background())
 	cancel()
-	get(canceled, context.Canceled)
-	if logs.Len() != 0 {
-		t.Errorf("a canceled request logged an error: %s", logs.String())
+	for _, rd := range reads {
+		get(canceled, failingRangeStore{err: context.Canceled, statOK: rd.statOK}, rd.rangeHeader)
+		if logs.Len() != 0 {
+			t.Errorf("%s: a canceled request logged an error: %s", rd.name, logs.String())
+		}
+		logs.Reset()
 	}
 
-	w := get(context.Background(), errors.New("the bucket does not answer"))
-	if w.Code != http.StatusInternalServerError {
-		t.Errorf("failed read of a live request: status %d, want 500", w.Code)
-	}
-	if !strings.Contains(logs.String(), "chart tiles: stat object") || !strings.Contains(logs.String(), "the bucket does not answer") {
-		t.Errorf("failed read of a live request: no error line with the cause, got %q", logs.String())
+	for _, rd := range reads {
+		w := get(context.Background(), failingRangeStore{err: errors.New("the bucket does not answer"), statOK: rd.statOK}, rd.rangeHeader)
+		if w.Code != http.StatusInternalServerError {
+			t.Errorf("%s: failed read of a live request: status %d, want 500", rd.name, w.Code)
+		}
+		if !strings.Contains(logs.String(), rd.msg) || !strings.Contains(logs.String(), "the bucket does not answer") {
+			t.Errorf("%s: failed read of a live request: no error line with the cause, got %q", rd.name, logs.String())
+		}
+		logs.Reset()
 	}
 }
