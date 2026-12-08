@@ -90,6 +90,7 @@ export default function TrackerItemPage() {
       ) : (
         <>
           <ItemEditor key={item.number} item={item} onSaved={setItem} />
+          <GitHubIssues item={item} onChanged={setItem} />
           <Files item={item} onChanged={setItem} />
           <Links item={item} onChanged={setItem} />
         </>
@@ -177,6 +178,125 @@ function GitHubPullRequests({ item }: { item: TrackerItem }) {
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: TrackerItem) => void }) {
+  const flash = useFlash();
+  const [issueNum, setIssueNum] = useState("");
+  const [error, setError] = useState<string>();
+  const [creating, setCreating] = useState(false);
+  const [linking, setLinking] = useState(false);
+
+  async function createIssue() {
+    setCreating(true);
+    await apiCall(() => api.POST("/admin/tracker/items/{number}/github-issues/create", {
+      params: { path: { number: item.number } },
+    }), {
+      flash,
+      onSuccess: (next) => {
+        if (!next) return;
+        const created = next.githubIssues.at(-1);
+        flash.success(created ? `Created GitHub issue #${created.githubIssueNumber}.` : "Created GitHub issue.");
+        onChanged(next);
+      },
+    });
+    setCreating(false);
+  }
+
+  async function linkIssue(e: FormEvent) {
+    e.preventDefault();
+    setError(undefined);
+    const parsed = Number(issueNum.trim().replace(/^#/, ""));
+    if (!Number.isInteger(parsed) || parsed < 1) {
+      setError("Enter a GitHub issue number.");
+      return;
+    }
+    setLinking(true);
+    await apiCall(() => api.POST("/admin/tracker/items/{number}/github-issues", {
+      params: { path: { number: item.number } },
+      body: { githubIssueNumber: parsed },
+    }), {
+      flash,
+      success: `Linked GitHub issue #${parsed}.`,
+      onSuccess: (next) => {
+        setIssueNum("");
+        if (next) onChanged(next);
+      },
+      onError: (_status, err) => {
+        if (serverField(err) === "githubIssueNumber") {
+          setError(serverMessage(err));
+          return true;
+        }
+        return false;
+      },
+    });
+    setLinking(false);
+  }
+
+  async function unlinkIssue(githubIssueNumber: number) {
+    await apiCall(() => api.DELETE("/admin/tracker/items/{number}/github-issues/{issueNumber}", {
+      params: { path: { number: item.number, issueNumber: githubIssueNumber } },
+    }), {
+      flash,
+      success: `Removed GitHub issue #${githubIssueNumber}.`,
+      onSuccess: (next) => next && onChanged(next),
+    });
+  }
+
+  return (
+    <section aria-label="GitHub issues" className="mb-6 rounded-xl border bg-white p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="font-semibold text-slate-700">GitHub issues</h2>
+          <p className="text-xs text-slate-500">Turn this idea into one or more GitHub issues, or link existing issues to track their progress.</p>
+        </div>
+        <Button type="button" size="sm" disabled={creating} onClick={() => void createIssue()}>
+          {creating ? "Creating…" : "Create GitHub issue"}
+        </Button>
+      </div>
+      {item.githubIssues.length === 0 ? (
+        <p className="mb-3 text-sm text-slate-500">No GitHub issues linked yet.</p>
+      ) : (
+        <ul className="mb-4 divide-y text-sm">
+          {item.githubIssues.map((gi) => (
+            <li key={gi.githubIssueNumber} className="flex flex-wrap items-start justify-between gap-2 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                  <a href={gi.url} target="_blank" rel="noreferrer" className="font-medium text-slate-800 underline">
+                    GitHub #{gi.githubIssueNumber}
+                  </a>
+                  {gi.title && <span className="font-medium text-slate-800">{gi.title}</span>}
+                  {gi.trackerNumber && (
+                    <Link to={`/admin/tracker/${gi.trackerNumber}`} className="text-xs text-slate-600 underline">
+                      Tracker #{gi.trackerNumber}
+                    </Link>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                  <GitHubStateBadge state={gi.githubState} />
+                  {gi.status && <StatusBadge status={gi.status} />}
+                  <PriorityBadge priority={gi.priority} />
+                  {gi.assignees.length > 0 && <span>Assigned to {gi.assignees.join(", ")}</span>}
+                  {gi.pullRequests.map((pr) => <PullRequestBadge key={pr.number} pr={pr} />)}
+                  {!gi.inMirror && <span>Not in mirror yet</span>}
+                </div>
+              </div>
+              <Button type="button" size="sm" variant="secondary" onClick={() => void unlinkIssue(gi.githubIssueNumber)}>
+                Remove <span className="sr-only">GitHub issue #{gi.githubIssueNumber}</span>
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={linkIssue} aria-label="Link a GitHub issue" className="flex flex-wrap items-start gap-2">
+        <div className="min-w-48 flex-1">
+          <TextField label="Existing GitHub issue number" inputMode="numeric" placeholder="353"
+            value={issueNum} onChange={(e) => { setError(undefined); setIssueNum(e.target.value); }} error={error} />
+        </div>
+        <Button type="submit" variant="secondary" disabled={linking} className="mt-6">{linking ? "Linking…" : "Link issue"}</Button>
+      </form>
     </section>
   );
 }

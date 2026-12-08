@@ -111,12 +111,14 @@ type ListItem struct {
 	PullRequests []gen.TrackerGithubPullRequest
 }
 
-// Item is one item with its links, its files (#304) and its GitHub pull requests (#353).
+// Item is one item with its links, its files (#304), its GitHub pull requests (#353),
+// and any GitHub issues created from or linked to it (#354).
 type Item struct {
 	gen.GetTrackerItemByNumberRow
 	Links        []gen.TrackerItemLink
 	Attachments  []gen.TrackerAttachment
 	PullRequests []gen.TrackerGithubPullRequest
+	GitHubIssues []LinkedGitHubIssue
 }
 
 // Service is the tracker.
@@ -252,7 +254,11 @@ func (s *Service) read(ctx context.Context, q *gen.Queries, number int32) (Item,
 			prs = found
 		}
 	}
-	return Item{GetTrackerItemByNumberRow: row, Links: links, Attachments: files, PullRequests: prs}, nil
+	ghIssues, err := s.readGitHubIssues(ctx, q, row.ID)
+	if err != nil {
+		return Item{}, err
+	}
+	return Item{GetTrackerItemByNumberRow: row, Links: links, Attachments: files, PullRequests: prs, GitHubIssues: ghIssues}, nil
 }
 
 // ---------- writing ----------

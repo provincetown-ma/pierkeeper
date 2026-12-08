@@ -123,6 +123,7 @@ sql:
       - "migrations/0121_tracker_api_keys.up.sql"
       - "migrations/0122_tracker_import.up.sql"
       - "migrations/0123_tracker_github_mirror.up.sql"
+      - "migrations/0124_tracker_github_issue_links.up.sql"
     queries: "queries"
     gen:
       go:

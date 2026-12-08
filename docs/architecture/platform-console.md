@@ -315,3 +315,16 @@ creation (`internal/platform`).
     (sync button + open pull requests by target branch), and per-item column moves; `TrackerItemPage.tsx`
     shows the GitHub link, open/closed state, assignees, pull requests, and board column form for
     GitHub items.
+- **Create and link GitHub issues from an idea (#354, migration 0124):** `tracker_item_github_issues`
+  links a tracker idea or feedback item to one or more GitHub issues (`github_issue_number`).
+  - `POST /admin/tracker/items/{number}/github-issues/create` creates the issue on GitHub in short
+    form with `status: backlog`, `bug` or `enhancement`, priority, and area labels, mirrors it into
+    `tracker_items`, links it, and records `github_issue_created` in history (`tracker.item.github_issue.create`).
+  - `POST /admin/tracker/items/{number}/github-issues` links an existing GitHub issue by number
+    (looking it up on GitHub if not yet in the mirror) and records `github_issue_linked`;
+    `DELETE /admin/tracker/items/{number}/github-issues/{issueNumber}` unlinks it and records
+    `github_issue_unlinked`.
+  - `TrackerItem.githubIssues` returns live status, assignees, and pull requests from the mirror.
+  - Web: `TrackerItemPage.tsx` renders the "GitHub issues" section on non-GitHub items with
+    "Create GitHub issue", the linked issue list with live progress, and "Link a GitHub issue".
+    `Timeline.tsx` renders `github_issue_created`, `github_issue_linked`, and `github_issue_unlinked`.

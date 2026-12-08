@@ -2511,14 +2511,17 @@ func (e TrackerStatus) Valid() bool {
 
 // Defines values for TrackerTimelineEntryType.
 const (
-	Changed     TrackerTimelineEntryType = "changed"
-	Comment     TrackerTimelineEntryType = "comment"
-	Created     TrackerTimelineEntryType = "created"
-	FileAdded   TrackerTimelineEntryType = "file_added"
-	FileRemoved TrackerTimelineEntryType = "file_removed"
-	Imported    TrackerTimelineEntryType = "imported"
-	LinkAdded   TrackerTimelineEntryType = "link_added"
-	LinkRemoved TrackerTimelineEntryType = "link_removed"
+	Changed             TrackerTimelineEntryType = "changed"
+	Comment             TrackerTimelineEntryType = "comment"
+	Created             TrackerTimelineEntryType = "created"
+	FileAdded           TrackerTimelineEntryType = "file_added"
+	FileRemoved         TrackerTimelineEntryType = "file_removed"
+	GithubIssueCreated  TrackerTimelineEntryType = "github_issue_created"
+	GithubIssueLinked   TrackerTimelineEntryType = "github_issue_linked"
+	GithubIssueUnlinked TrackerTimelineEntryType = "github_issue_unlinked"
+	Imported            TrackerTimelineEntryType = "imported"
+	LinkAdded           TrackerTimelineEntryType = "link_added"
+	LinkRemoved         TrackerTimelineEntryType = "link_removed"
 )
 
 // Valid indicates whether the value is a known member of the TrackerTimelineEntryType enum.
@@ -2533,6 +2536,12 @@ func (e TrackerTimelineEntryType) Valid() bool {
 	case FileAdded:
 		return true
 	case FileRemoved:
+		return true
+	case GithubIssueCreated:
+		return true
+	case GithubIssueLinked:
+		return true
+	case GithubIssueUnlinked:
 		return true
 	case Imported:
 		return true
@@ -6946,7 +6955,7 @@ type TrackerBoardColumn string
 
 // TrackerChange defines model for TrackerChange.
 type TrackerChange struct {
-	// Field The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link.
+	// Field The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl, link or githubIssue.
 	Field string `json:"field"`
 
 	// From The value before, in words. Empty when there was none.
@@ -7107,6 +7116,9 @@ type TrackerItem struct {
 	DuplicateOf       *int32 `json:"duplicateOf,omitempty"`
 	GithubIssueNumber *int32 `json:"githubIssueNumber,omitempty"`
 
+	// GithubIssues GitHub issues created from or linked to this item (#354), with progress from the mirror.
+	GithubIssues []TrackerLinkedGitHubIssue `json:"githubIssues"`
+
 	// GithubState Whether the GitHub issue is open or closed.
 	GithubState *TrackerGitHubState `json:"githubState,omitempty"`
 	GithubUrl   *string             `json:"githubUrl,omitempty"`
@@ -7241,10 +7253,37 @@ type TrackerLink struct {
 // TrackerLinkKind defines model for TrackerLink.Kind.
 type TrackerLinkKind string
 
+// TrackerLinkGitHubIssueInput defines model for TrackerLinkGitHubIssueInput.
+type TrackerLinkGitHubIssueInput struct {
+	GithubIssueNumber int32 `json:"githubIssueNumber"`
+}
+
 // TrackerLinkInput defines model for TrackerLinkInput.
 type TrackerLinkInput struct {
 	// Url The address of a pull request or a commit on github.com.
 	Url string `json:"url"`
+}
+
+// TrackerLinkedGitHubIssue defines model for TrackerLinkedGitHubIssue.
+type TrackerLinkedGitHubIssue struct {
+	Assignees         []string  `json:"assignees"`
+	CreatedAt         time.Time `json:"createdAt"`
+	GithubIssueNumber int32     `json:"githubIssueNumber"`
+
+	// GithubState Whether the GitHub issue is open or closed.
+	GithubState *TrackerGitHubState `json:"githubState,omitempty"`
+	InMirror    bool                `json:"inMirror"`
+
+	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
+	Priority     *TrackerPriority           `json:"priority,omitempty"`
+	PullRequests []TrackerGitHubPullRequest `json:"pullRequests"`
+
+	// Status The columns of the board, then the two ways to close an item without the work.
+	Status        *TrackerStatus `json:"status,omitempty"`
+	Title         *string        `json:"title,omitempty"`
+	TrackerNumber *int32         `json:"trackerNumber,omitempty"`
+	UpdatedAt     *time.Time     `json:"updatedAt,omitempty"`
+	Url           string         `json:"url"`
 }
 
 // TrackerMoveColumnInput defines model for TrackerMoveColumnInput.
@@ -8380,6 +8419,9 @@ type AddTrackerCommentJSONRequestBody = TrackerCommentInput
 // UpdateTrackerCommentJSONRequestBody defines body for UpdateTrackerComment for application/json ContentType.
 type UpdateTrackerCommentJSONRequestBody = TrackerCommentInput
 
+// LinkTrackerItemGithubIssueJSONRequestBody defines body for LinkTrackerItemGithubIssue for application/json ContentType.
+type LinkTrackerItemGithubIssueJSONRequestBody = TrackerLinkGitHubIssueInput
+
 // AddTrackerItemLinkJSONRequestBody defines body for AddTrackerItemLink for application/json ContentType.
 type AddTrackerItemLinkJSONRequestBody = TrackerLinkInput
 
@@ -9021,6 +9063,15 @@ type ServerInterface interface {
 	// UpdateTrackerComment Edit your own comment on a tracker item (super-admin only)
 	// (PUT /admin/tracker/items/{number}/comments/{commentId})
 	UpdateTrackerComment(w http.ResponseWriter, r *http.Request, number int32, commentId openapi_types.UUID)
+	// LinkTrackerItemGithubIssue Link an existing GitHub issue by number to an idea or feedback item (#354, super-admin only)
+	// (POST /admin/tracker/items/{number}/github-issues)
+	LinkTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32)
+	// CreateTrackerItemGithubIssue Create a GitHub issue in the repository from an idea or feedback item and link it (#354, super-admin only)
+	// (POST /admin/tracker/items/{number}/github-issues/create)
+	CreateTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32)
+	// UnlinkTrackerItemGithubIssue Remove a linked GitHub issue from a tracker item (#354, super-admin only)
+	// (DELETE /admin/tracker/items/{number}/github-issues/{issueNumber})
+	UnlinkTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32, issueNumber int32)
 	// AddTrackerItemLink Link a GitHub pull request or commit to a tracker item (super-admin only)
 	// (POST /admin/tracker/items/{number}/links)
 	AddTrackerItemLink(w http.ResponseWriter, r *http.Request, number int32)
@@ -10420,6 +10471,24 @@ func (_ Unimplemented) AddTrackerComment(w http.ResponseWriter, r *http.Request,
 // UpdateTrackerComment Edit your own comment on a tracker item (super-admin only)
 // (PUT /admin/tracker/items/{number}/comments/{commentId})
 func (_ Unimplemented) UpdateTrackerComment(w http.ResponseWriter, r *http.Request, number int32, commentId openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// LinkTrackerItemGithubIssue Link an existing GitHub issue by number to an idea or feedback item (#354, super-admin only)
+// (POST /admin/tracker/items/{number}/github-issues)
+func (_ Unimplemented) LinkTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// CreateTrackerItemGithubIssue Create a GitHub issue in the repository from an idea or feedback item and link it (#354, super-admin only)
+// (POST /admin/tracker/items/{number}/github-issues/create)
+func (_ Unimplemented) CreateTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// UnlinkTrackerItemGithubIssue Remove a linked GitHub issue from a tracker item (#354, super-admin only)
+// (DELETE /admin/tracker/items/{number}/github-issues/{issueNumber})
+func (_ Unimplemented) UnlinkTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32, issueNumber int32) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15340,6 +15409,93 @@ func (siw *ServerInterfaceWrapper) UpdateTrackerComment(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// LinkTrackerItemGithubIssue operation middleware
+func (siw *ServerInterfaceWrapper) LinkTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.LinkTrackerItemGithubIssue(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTrackerItemGithubIssue operation middleware
+func (siw *ServerInterfaceWrapper) CreateTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTrackerItemGithubIssue(w, r, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UnlinkTrackerItemGithubIssue operation middleware
+func (siw *ServerInterfaceWrapper) UnlinkTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "number" -------------
+	var number int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", chi.URLParam(r, "number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "issueNumber" -------------
+	var issueNumber int32
+
+	err = runtime.BindStyledParameterWithOptions("simple", "issueNumber", chi.URLParam(r, "issueNumber"), &issueNumber, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int32", ValueIsUnescaped: r.URL.RawPath == ""})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "issueNumber", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UnlinkTrackerItemGithubIssue(w, r, number, issueNumber)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // AddTrackerItemLink operation middleware
 func (siw *ServerInterfaceWrapper) AddTrackerItemLink(w http.ResponseWriter, r *http.Request) {
 
@@ -18850,6 +19006,15 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/tracker/items/{number}/column", wrapper.MoveTrackerItemColumn)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/items/{number}/github-issues/create", wrapper.CreateTrackerItemGithubIssue)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/tracker/items/{number}/github-issues", wrapper.LinkTrackerItemGithubIssue)
+	})
+	r.Group(func(r chi.Router) {
+		r.Delete(options.BaseURL+"/admin/tracker/items/{number}/github-issues/{issueNumber}", wrapper.UnlinkTrackerItemGithubIssue)
 	})
 	r.Group(func(r chi.Router) {
 		r.Post(options.BaseURL+"/admin/tracker/items/{number}/links", wrapper.AddTrackerItemLink)
@@ -27881,6 +28046,216 @@ func (response UpdateTrackerComment404Response) VisitUpdateTrackerCommentRespons
 	return nil
 }
 
+type LinkTrackerItemGithubIssueRequestObject struct {
+	Number int32 `json:"number"`
+	Body   *LinkTrackerItemGithubIssueJSONRequestBody
+}
+
+type LinkTrackerItemGithubIssueResponseObject interface {
+	VisitLinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error
+}
+
+type LinkTrackerItemGithubIssue200JSONResponse TrackerItem
+
+func (response LinkTrackerItemGithubIssue200JSONResponse) VisitLinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkTrackerItemGithubIssue400JSONResponse ErrorResponse
+
+func (response LinkTrackerItemGithubIssue400JSONResponse) VisitLinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type LinkTrackerItemGithubIssue401Response struct {
+}
+
+func (response LinkTrackerItemGithubIssue401Response) VisitLinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type LinkTrackerItemGithubIssue403Response struct {
+}
+
+func (response LinkTrackerItemGithubIssue403Response) VisitLinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type LinkTrackerItemGithubIssue404Response struct {
+}
+
+func (response LinkTrackerItemGithubIssue404Response) VisitLinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type LinkTrackerItemGithubIssue502JSONResponse ErrorResponse
+
+func (response LinkTrackerItemGithubIssue502JSONResponse) VisitLinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrackerItemGithubIssueRequestObject struct {
+	Number int32 `json:"number"`
+}
+
+type CreateTrackerItemGithubIssueResponseObject interface {
+	VisitCreateTrackerItemGithubIssueResponse(w http.ResponseWriter) error
+}
+
+type CreateTrackerItemGithubIssue201JSONResponse TrackerItem
+
+func (response CreateTrackerItemGithubIssue201JSONResponse) VisitCreateTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrackerItemGithubIssue400JSONResponse ErrorResponse
+
+func (response CreateTrackerItemGithubIssue400JSONResponse) VisitCreateTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrackerItemGithubIssue401Response struct {
+}
+
+func (response CreateTrackerItemGithubIssue401Response) VisitCreateTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type CreateTrackerItemGithubIssue403Response struct {
+}
+
+func (response CreateTrackerItemGithubIssue403Response) VisitCreateTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type CreateTrackerItemGithubIssue404Response struct {
+}
+
+func (response CreateTrackerItemGithubIssue404Response) VisitCreateTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
+type CreateTrackerItemGithubIssue502JSONResponse ErrorResponse
+
+func (response CreateTrackerItemGithubIssue502JSONResponse) VisitCreateTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(502)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTrackerItemGithubIssue503JSONResponse ErrorResponse
+
+func (response CreateTrackerItemGithubIssue503JSONResponse) VisitCreateTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkTrackerItemGithubIssueRequestObject struct {
+	Number      int32 `json:"number"`
+	IssueNumber int32 `json:"issueNumber"`
+}
+
+type UnlinkTrackerItemGithubIssueResponseObject interface {
+	VisitUnlinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error
+}
+
+type UnlinkTrackerItemGithubIssue200JSONResponse TrackerItem
+
+func (response UnlinkTrackerItemGithubIssue200JSONResponse) VisitUnlinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnlinkTrackerItemGithubIssue401Response struct {
+}
+
+func (response UnlinkTrackerItemGithubIssue401Response) VisitUnlinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type UnlinkTrackerItemGithubIssue403Response struct {
+}
+
+func (response UnlinkTrackerItemGithubIssue403Response) VisitUnlinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type UnlinkTrackerItemGithubIssue404Response struct {
+}
+
+func (response UnlinkTrackerItemGithubIssue404Response) VisitUnlinkTrackerItemGithubIssueResponse(w http.ResponseWriter) error {
+	w.WriteHeader(404)
+	return nil
+}
+
 type AddTrackerItemLinkRequestObject struct {
 	Number int32 `json:"number"`
 	Body   *AddTrackerItemLinkJSONRequestBody
@@ -33975,6 +34350,15 @@ type StrictServerInterface interface {
 	// UpdateTrackerComment Edit your own comment on a tracker item (super-admin only)
 	// (PUT /admin/tracker/items/{number}/comments/{commentId})
 	UpdateTrackerComment(ctx context.Context, request UpdateTrackerCommentRequestObject) (UpdateTrackerCommentResponseObject, error)
+	// LinkTrackerItemGithubIssue Link an existing GitHub issue by number to an idea or feedback item (#354, super-admin only)
+	// (POST /admin/tracker/items/{number}/github-issues)
+	LinkTrackerItemGithubIssue(ctx context.Context, request LinkTrackerItemGithubIssueRequestObject) (LinkTrackerItemGithubIssueResponseObject, error)
+	// CreateTrackerItemGithubIssue Create a GitHub issue in the repository from an idea or feedback item and link it (#354, super-admin only)
+	// (POST /admin/tracker/items/{number}/github-issues/create)
+	CreateTrackerItemGithubIssue(ctx context.Context, request CreateTrackerItemGithubIssueRequestObject) (CreateTrackerItemGithubIssueResponseObject, error)
+	// UnlinkTrackerItemGithubIssue Remove a linked GitHub issue from a tracker item (#354, super-admin only)
+	// (DELETE /admin/tracker/items/{number}/github-issues/{issueNumber})
+	UnlinkTrackerItemGithubIssue(ctx context.Context, request UnlinkTrackerItemGithubIssueRequestObject) (UnlinkTrackerItemGithubIssueResponseObject, error)
 	// AddTrackerItemLink Link a GitHub pull request or commit to a tracker item (super-admin only)
 	// (POST /admin/tracker/items/{number}/links)
 	AddTrackerItemLink(ctx context.Context, request AddTrackerItemLinkRequestObject) (AddTrackerItemLinkResponseObject, error)
@@ -39321,6 +39705,92 @@ func (sh *strictHandler) UpdateTrackerComment(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateTrackerCommentResponseObject); ok {
 		if err := validResponse.VisitUpdateTrackerCommentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// LinkTrackerItemGithubIssue operation middleware
+func (sh *strictHandler) LinkTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32) {
+	var request LinkTrackerItemGithubIssueRequestObject
+
+	request.Number = number
+
+	var body LinkTrackerItemGithubIssueJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.LinkTrackerItemGithubIssue(ctx, request.(LinkTrackerItemGithubIssueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "LinkTrackerItemGithubIssue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(LinkTrackerItemGithubIssueResponseObject); ok {
+		if err := validResponse.VisitLinkTrackerItemGithubIssueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTrackerItemGithubIssue operation middleware
+func (sh *strictHandler) CreateTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32) {
+	var request CreateTrackerItemGithubIssueRequestObject
+
+	request.Number = number
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateTrackerItemGithubIssue(ctx, request.(CreateTrackerItemGithubIssueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTrackerItemGithubIssue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTrackerItemGithubIssueResponseObject); ok {
+		if err := validResponse.VisitCreateTrackerItemGithubIssueResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UnlinkTrackerItemGithubIssue operation middleware
+func (sh *strictHandler) UnlinkTrackerItemGithubIssue(w http.ResponseWriter, r *http.Request, number int32, issueNumber int32) {
+	var request UnlinkTrackerItemGithubIssueRequestObject
+
+	request.Number = number
+	request.IssueNumber = issueNumber
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.UnlinkTrackerItemGithubIssue(ctx, request.(UnlinkTrackerItemGithubIssueRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UnlinkTrackerItemGithubIssue")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UnlinkTrackerItemGithubIssueResponseObject); ok {
+		if err := validResponse.VisitUnlinkTrackerItemGithubIssueResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +23,11 @@ type fakeGitHubClient struct {
 	prs           []tracker.GitHubPullRequest
 	listIssuesErr error
 	listPRsErr    error
+	createErr     error
+	getErr        error
+	nextIssueNum  int32
+	createdBodies []string
+	createdLabels [][]string
 	labelErr      error
 	labelOps      []string
 }
@@ -42,6 +48,46 @@ func (f *fakeGitHubClient) ListPullRequests(_ context.Context) ([]tracker.GitHub
 func (f *fakeGitHubClient) ReplaceStatusLabel(_ context.Context, issueNumber int32, oldLabel, newLabel string) error {
 	f.labelOps = append(f.labelOps, fmt.Sprintf("%d:%s->%s", issueNumber, oldLabel, newLabel))
 	return f.labelErr
+}
+func (f *fakeGitHubClient) CreateIssue(_ context.Context, title, body string, labels []string) (tracker.GitHubIssue, error) {
+	if f.createErr != nil {
+		return tracker.GitHubIssue{}, f.createErr
+	}
+	if f.nextIssueNum == 0 {
+		f.nextIssueNum = 500
+	}
+	n := f.nextIssueNum
+	f.nextIssueNum++
+	f.createdBodies = append(f.createdBodies, body)
+	f.createdLabels = append(f.createdLabels, labels)
+	var ghLabels []tracker.GitHubLabel
+	for _, l := range labels {
+		ghLabels = append(ghLabels, tracker.GitHubLabel{Name: l})
+	}
+	now := time.Now().UTC()
+	created := tracker.GitHubIssue{
+		Number:    n,
+		Title:     title,
+		State:     "open",
+		User:      tracker.GitHubUser{Login: "pierkeeper-app"},
+		Labels:    ghLabels,
+		HTMLURL:   fmt.Sprintf("https://github.com/%s/issues/%d", f.repo, n),
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	f.issues = append(f.issues, created)
+	return created, nil
+}
+func (f *fakeGitHubClient) GetIssue(_ context.Context, issueNumber int32) (tracker.GitHubIssue, bool, error) {
+	if f.getErr != nil {
+		return tracker.GitHubIssue{}, false, f.getErr
+	}
+	for _, it := range f.issues {
+		if it.Number == issueNumber {
+			return it, true, nil
+		}
+	}
+	return tracker.GitHubIssue{}, false, nil
 }
 
 func signGitHubPayload(secret string, body []byte) string {
@@ -399,6 +445,176 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", ghTrackerNum)), 200, &checkAfterFail)
 	if checkAfterFail.GithubState == nil || *checkAfterFail.GithubState != "closed" {
 		t.Fatalf("after deleted webhook githubState = %v, want closed", checkAfterFail.GithubState)
+	}
+}
+
+func TestTrackerCreateAndLinkGitHubIssuesE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("super login: %d", r.StatusCode)
+	}
+	boss := e.anon(t, "ptown")
+	if r := boss.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	// File a feature idea and a bug.
+	var idea, bug trackerItemJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "feature", "title", "Waitlist alerts",
+		"whatItDoes", "Emails people when a spot opens.",
+		"howItDoesIt", "A button on the waitlist.",
+		"priority", "P1", "areas", []string{"permits", "messaging"},
+	)), 201, &idea)
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "bug", "title", "Map blank",
+		"whatHappened", "Gray box.", "whatShouldHaveHappened", "Moorings show.", "stepsToRecreate", "Open map.",
+		"areas", []string{"maps"},
+	)), 201, &bug)
+
+	// Town admin is forbidden on all #354 routes.
+	if r := boss.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea.Number), obj()); r.StatusCode != 403 {
+		t.Fatalf("town admin create github issue: %d, want 403", r.StatusCode)
+	}
+	if r := boss.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea.Number), obj("githubIssueNumber", 10)); r.StatusCode != 403 {
+		t.Fatalf("town admin link github issue: %d, want 403", r.StatusCode)
+	}
+	if r := boss.del(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/10", idea.Number)); r.StatusCode != 403 {
+		t.Fatalf("town admin unlink github issue: %d, want 403", r.StatusCode)
+	}
+
+	// Unconfigured GitHub returns 503 on create and 400 when linking unmirrored issue.
+	if r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea.Number), obj()); r.StatusCode != 503 {
+		t.Fatalf("unconfigured create github issue: %d, want 503", r.StatusCode)
+	}
+	if r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea.Number), obj("githubIssueNumber", 600)); r.StatusCode != 400 {
+		t.Fatalf("unconfigured unmirrored link: %d, want 400", r.StatusCode)
+	}
+
+	now := time.Now().UTC()
+	fakeGH := &fakeGitHubClient{
+		repo:         "arelplane/harbormaster",
+		nextIssueNum: 510,
+		issues: []tracker.GitHubIssue{
+			{
+				Number: 600, Title: "Existing issue 600", State: "open",
+				User: tracker.GitHubUser{Login: "arel"}, Assignees: []tracker.GitHubUser{{Login: "petergene"}},
+				Labels: []tracker.GitHubLabel{{Name: "P2"}, {Name: "status: in progress"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/600", CreatedAt: now, UpdatedAt: now,
+			},
+		},
+		prs: []tracker.GitHubPullRequest{
+			{
+				Number: 700, Title: "Fix #600", State: "open",
+				User: tracker.GitHubUser{Login: "petergene"}, HTMLURL: "https://github.com/arelplane/harbormaster/pull/700",
+				Head: tracker.GitHubRef{Ref: "fix-600"}, Base: tracker.GitHubRef{Ref: "staging"}, CreatedAt: now, UpdatedAt: now,
+			},
+		},
+	}
+	e.tracker.SetGitHub(fakeGH)
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
+
+	type itemWithGHIssues struct {
+		Number       int `json:"number"`
+		GithubIssues []struct {
+			GithubIssueNumber int     `json:"githubIssueNumber"`
+			Url               string  `json:"url"`
+			InMirror          bool    `json:"inMirror"`
+			TrackerNumber     *int    `json:"trackerNumber"`
+			Title             *string `json:"title"`
+			Status            *string `json:"status"`
+			GithubState       *string `json:"githubState"`
+			PullRequests      []struct {
+				Number int `json:"number"`
+			} `json:"pullRequests"`
+		} `json:"githubIssues"`
+	}
+
+	// Create GitHub issues from the idea (multiple allowed) and from the bug; 502 on GitHub failure.
+	fakeGH.createErr = errors.New("github down")
+	if r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea.Number), obj()); r.StatusCode != 502 {
+		t.Fatalf("create on github error: %d, want 502", r.StatusCode)
+	}
+	fakeGH.createErr = nil
+
+	var out itemWithGHIssues
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea.Number), obj()), 201, &out)
+	if len(out.GithubIssues) != 1 || out.GithubIssues[0].GithubIssueNumber != 510 || !out.GithubIssues[0].InMirror || *out.GithubIssues[0].Status != "backlog" {
+		t.Fatalf("after create #1 = %+v", out.GithubIssues)
+	}
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", bug.Number), obj()), 201, &out)
+	if len(out.GithubIssues) != 1 || out.GithubIssues[0].GithubIssueNumber != 511 {
+		t.Fatalf("after bug create = %+v", out.GithubIssues)
+	}
+
+	// Link an existing GitHub issue (#600, with PR #700) to the same idea; idempotent on repeat.
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea.Number), obj("githubIssueNumber", 600)), 200, &out)
+	if len(out.GithubIssues) != 2 || len(out.GithubIssues[1].PullRequests) != 1 || out.GithubIssues[1].PullRequests[0].Number != 700 {
+		t.Fatalf("after link #600 = %+v", out.GithubIssues)
+	}
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea.Number), obj("githubIssueNumber", 600)), 200, &out)
+	if len(out.GithubIssues) != 2 {
+		t.Fatalf("repeat link duplicated: %+v", out.GithubIssues)
+	}
+
+	// Link an unmirrored issue looked up via GetIssue (400 when missing on GitHub; 502 on error).
+	fakeGH.issues = append(fakeGH.issues, tracker.GitHubIssue{
+		Number: 601, Title: "Looked up 601", State: "open", User: tracker.GitHubUser{Login: "arel"},
+		HTMLURL: "https://github.com/arelplane/harbormaster/issues/601", CreatedAt: now, UpdatedAt: now,
+	})
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea.Number), obj("githubIssueNumber", 601)), 200, &out)
+	if len(out.GithubIssues) != 3 || !out.GithubIssues[2].InMirror {
+		t.Fatalf("after unmirrored lookup #601 = %+v", out.GithubIssues)
+	}
+	if r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea.Number), obj("githubIssueNumber", 9999)); r.StatusCode != 400 {
+		t.Fatalf("missing github issue link: %d, want 400", r.StatusCode)
+	}
+	fakeGH.getErr = errors.New("github error")
+	if r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea.Number), obj("githubIssueNumber", 602)); r.StatusCode != 502 {
+		t.Fatalf("lookup error: %d, want 502", r.StatusCode)
+	}
+	fakeGH.getErr = nil
+
+	// Cannot create/link from a GitHub mirror item itself, and 404 on unknown item.
+	mirrorNum := *out.GithubIssues[0].TrackerNumber
+	if r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", mirrorNum), obj()); r.StatusCode != 400 {
+		t.Fatalf("create from github mirror item: %d, want 400", r.StatusCode)
+	}
+	if r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", mirrorNum), obj("githubIssueNumber", 600)); r.StatusCode != 400 {
+		t.Fatalf("link from github mirror item: %d, want 400", r.StatusCode)
+	}
+	if r := ops.post("/api/v1/admin/tracker/items/99999/github-issues/create", obj()); r.StatusCode != 404 {
+		t.Fatalf("create on missing item: %d, want 404", r.StatusCode)
+	}
+
+	// Unlink issue #601 and verify timeline records created, linked, unlinked.
+	decodeStatus(t, ops.del(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/601", idea.Number)), 200, &out)
+	if len(out.GithubIssues) != 2 {
+		t.Fatalf("after unlink = %+v", out.GithubIssues)
+	}
+	if r := ops.del(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/601", idea.Number)); r.StatusCode != 404 {
+		t.Fatalf("repeat unlink: %d, want 404", r.StatusCode)
+	}
+	var tl []trackerEntryJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d/timeline", idea.Number)), 200, &tl)
+	var kinds []string
+	for _, ev := range tl {
+		kinds = append(kinds, ev.Type)
+	}
+	wantKinds := "created,github_issue_created,github_issue_linked,github_issue_linked,github_issue_unlinked"
+	if got := fmt.Sprintf("%s", strings.Join(kinds, ",")); got != wantKinds {
+		t.Fatalf("timeline kinds = %q, want %q", got, wantKinds)
 	}
 }
 

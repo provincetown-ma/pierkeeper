@@ -131,6 +131,7 @@ func trackerItemOut(it tracker.Item) TrackerItem {
 		PageUrl: r.PageUrl, DuplicateOf: r.DuplicateOfNumber, GithubIssueNumber: r.GithubIssueNumber,
 		GithubState: ghState, GithubUrl: strPtrIfSet(r.GithubUrl), Assignees: assignees,
 		PullRequests: trackerPullRequestsOut(it.PullRequests),
+		GithubIssues: trackerLinkedGitHubIssuesOut(it.GitHubIssues),
 		Links: make([]TrackerLink, 0, len(it.Links)), Attachments: trackerAttachmentsOut(it.Attachments),
 	}
 	if r.TenantID.Valid && r.MunicipalitySlug != nil && r.MunicipalityName != nil {

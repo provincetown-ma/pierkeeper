@@ -1170,6 +1170,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/tracker/items/{number}/github-issues/create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create a GitHub issue in the repository from an idea or feedback item and link it (#354, super-admin only) */
+        post: operations["createTrackerItemGithubIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/github-issues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Link an existing GitHub issue by number to an idea or feedback item (#354, super-admin only) */
+        post: operations["linkTrackerItemGithubIssue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/tracker/items/{number}/github-issues/{issueNumber}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a linked GitHub issue from a tracker item (#354, super-admin only) */
+        delete: operations["unlinkTrackerItemGithubIssue"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tracker/items/{number}/links": {
         parameters: {
             query?: never;
@@ -6082,6 +6133,28 @@ export interface components {
             slug: string;
             name: string;
         };
+        TrackerLinkedGitHubIssue: {
+            /** Format: int32 */
+            githubIssueNumber: number;
+            url: string;
+            inMirror: boolean;
+            /** Format: int32 */
+            trackerNumber?: number;
+            title?: string;
+            status?: components["schemas"]["TrackerStatus"];
+            githubState?: components["schemas"]["TrackerGitHubState"];
+            priority?: components["schemas"]["TrackerPriority"];
+            assignees: string[];
+            pullRequests: components["schemas"]["TrackerGitHubPullRequest"][];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        TrackerLinkGitHubIssueInput: {
+            /** Format: int32 */
+            githubIssueNumber: number;
+        };
         TrackerItem: components["schemas"]["TrackerItemSummary"] & {
             /** @description A feature: what it does. */
             whatItDoes: string;
@@ -6105,6 +6178,8 @@ export interface components {
             /** Format: int32 */
             githubIssueNumber?: number;
             links: components["schemas"]["TrackerLink"][];
+            /** @description GitHub issues created from or linked to this item (#354), with progress from the mirror. */
+            githubIssues: components["schemas"]["TrackerLinkedGitHubIssue"][];
             /** @description The files of the item and of its comments, oldest first. */
             attachments: components["schemas"]["TrackerAttachment"][];
         };
@@ -6162,7 +6237,7 @@ export interface components {
             body: string;
         };
         TrackerChange: {
-            /** @description The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl or link. */
+            /** @description The field: kind, title, whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, status, duplicateOf, priority, areas, verified, partlyBuilt, municipality, pageUrl, link or githubIssue. */
             field: string;
             /** @description The value before, in words. Empty when there was none. */
             from: string;
@@ -6177,7 +6252,7 @@ export interface components {
              * @description imported: an import added the item (#333); its change 'source' says where it came from.
              * @enum {string}
              */
-            type: "comment" | "created" | "changed" | "link_added" | "link_removed" | "file_added" | "file_removed" | "imported";
+            type: "comment" | "created" | "changed" | "link_added" | "link_removed" | "file_added" | "file_removed" | "imported" | "github_issue_created" | "github_issue_linked" | "github_issue_unlinked";
             /** Format: date-time */
             at: string;
             /** @description Who wrote the comment or made the change (an email). */
@@ -11538,6 +11613,185 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    createTrackerItemGithubIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the item with the new linked GitHub issue */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description cannot create a GitHub issue from a GitHub item */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub could not create the issue */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description GitHub is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    linkTrackerItemGithubIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackerLinkGitHubIssueInput"];
+            };
+        };
+        responses: {
+            /** @description the item with the linked GitHub issue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description invalid issue number or GitHub item */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description GitHub could not look up the issue */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unlinkTrackerItemGithubIssue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                number: number;
+                issueNumber: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description the item without the linked GitHub issue */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackerItem"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

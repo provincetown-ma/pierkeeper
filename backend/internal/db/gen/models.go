@@ -958,6 +958,13 @@ type TrackerItemEvent struct {
 	CreatedAt       pgtype.Timestamptz `json:"created_at"`
 }
 
+type TrackerItemGithubIssue struct {
+	ID                uuid.UUID          `json:"id"`
+	ItemID            uuid.UUID          `json:"item_id"`
+	GithubIssueNumber int32              `json:"github_issue_number"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
 type TrackerItemLink struct {
 	ID        uuid.UUID          `json:"id"`
 	ItemID    uuid.UUID          `json:"item_id"`
