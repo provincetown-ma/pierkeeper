@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -597,7 +599,9 @@ func TestTrackerCreateAndLinkGitHubIssuesE2E(t *testing.T) {
 	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
 
 	type itemWithGHIssues struct {
-		Number       int `json:"number"`
+		Number       int    `json:"number"`
+		Status       string `json:"status"`
+		DuplicateOf  *int   `json:"duplicateOf"`
 		GithubIssues []struct {
 			GithubIssueNumber int     `json:"githubIssueNumber"`
 			Url               string  `json:"url"`
@@ -623,6 +627,9 @@ func TestTrackerCreateAndLinkGitHubIssuesE2E(t *testing.T) {
 	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea.Number), obj()), 201, &out)
 	if len(out.GithubIssues) != 1 || out.GithubIssues[0].GithubIssueNumber != 510 || !out.GithubIssues[0].InMirror || *out.GithubIssues[0].Status != "backlog" {
 		t.Fatalf("after create #1 = %+v", out.GithubIssues)
+	}
+	if out.Status != "duplicate" || out.DuplicateOf == nil || *out.DuplicateOf != *out.GithubIssues[0].TrackerNumber {
+		t.Fatalf("idea after create #1 = (status=%q, duplicateOf=%v), want duplicate of %v", out.Status, out.DuplicateOf, out.GithubIssues[0].TrackerNumber)
 	}
 	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", bug.Number), obj()), 201, &out)
 	if len(out.GithubIssues) != 1 || out.GithubIssues[0].GithubIssueNumber != 511 {
@@ -713,7 +720,7 @@ func TestTrackerCreateAndLinkGitHubIssuesE2E(t *testing.T) {
 	for _, ev := range tl {
 		kinds = append(kinds, ev.Type)
 	}
-	wantKinds := "created,github_issue_created,github_issue_linked,github_issue_linked,github_issue_unlinked"
+	wantKinds := "created,github_issue_created,changed,github_issue_linked,github_issue_linked,github_issue_unlinked"
 	if got := fmt.Sprintf("%s", strings.Join(kinds, ",")); got != wantKinds {
 		t.Fatalf("timeline kinds = %q, want %q", got, wantKinds)
 	}
@@ -784,7 +791,9 @@ func TestTrackerGitHubUpsertRaceE2E(t *testing.T) {
 	}
 
 	type itemWithGHIssues struct {
-		Number       int `json:"number"`
+		Number       int    `json:"number"`
+		Status       string `json:"status"`
+		DuplicateOf  *int   `json:"duplicateOf"`
 		GithubIssues []struct {
 			GithubIssueNumber int   `json:"githubIssueNumber"`
 			InMirror          bool  `json:"inMirror"`
@@ -1520,5 +1529,252 @@ func TestTrackerGitHubBodyAndSourceItemsE2E(t *testing.T) {
 	decodeStatus(t, resp, 200, &agentOut)
 	if agentOut.Item.GithubBody != unmirroredBody || len(agentOut.Item.SourceItems) != 1 || agentOut.Item.SourceItems[0].Number != idea2.Number {
 		t.Fatalf("agent item = %+v", agentOut.Item)
+	}
+}
+
+func TestTrackerCreateGitHubIssueClosesLocalDuplicateE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("super login: %d", r.StatusCode)
+	}
+
+	const webhookSecret = "gh-duplicate-webhook-secret"
+	now := time.Now().UTC()
+	fakeGH := &fakeGitHubClient{
+		repo:         "arelplane/harbormaster",
+		nextIssueNum: 530,
+		issues: []tracker.GitHubIssue{
+			{
+				Number: 650, Title: "Existing issue 650", State: "open",
+				User: tracker.GitHubUser{Login: "arel"},
+				Labels: []tracker.GitHubLabel{{Name: "status: backlog"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/650", CreatedAt: now, UpdatedAt: now,
+			},
+		},
+	}
+	e.tracker.SetGitHub(fakeGH)
+	e.srv.SetGitHubWebhookSecret(webhookSecret)
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
+
+	type itemDetailJSON struct {
+		trackerItemJSON
+		Attachments []trackerFileJSON
+		GithubIssues []struct {
+			GithubIssueNumber int     `json:"githubIssueNumber"`
+			Url               string  `json:"url"`
+			InMirror          bool    `json:"inMirror"`
+			TrackerNumber     *int    `json:"trackerNumber"`
+			Status            *string `json:"status"`
+		} `json:"githubIssues"`
+	}
+
+	// File a local item, move it to refinement, and add a comment and a file.
+	var idea itemDetailJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "feature", "title", "Remember tracker filters",
+		"whatItDoes", "Saves the filters in the tracker.",
+		"priority", "P2", "areas", []string{"platform"},
+	)), 201, &idea)
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", idea.Number), obj("status", "refinement")), 200, &idea)
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/comments", idea.Number), obj("body", "Important for super users.")), 201, &[]trackerEntryJSON{})
+	decodeStatus(t, uploadTo(ops, fmt.Sprintf("/api/v1/admin/tracker/items/%d/attachments", idea.Number), "text/plain", "notes.txt", []byte("Details\n"), nil), 201, &idea)
+	if len(idea.Attachments) != 1 {
+		t.Fatalf("attachments before create = %+v, want 1", idea.Attachments)
+	}
+
+	// Create a GitHub issue from the local item.
+	var afterCreate itemDetailJSON
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea.Number), obj()), 201, &afterCreate)
+	wantLabels := []string{"status: refinement", "enhancement", "P2", "platform"}
+	if len(fakeGH.createdLabels) != 1 || !slices.Equal(fakeGH.createdLabels[0], wantLabels) {
+		t.Fatalf("created labels = %v, want %v", fakeGH.createdLabels, wantLabels)
+	}
+	if len(afterCreate.GithubIssues) != 1 || afterCreate.GithubIssues[0].GithubIssueNumber != 530 ||
+		!afterCreate.GithubIssues[0].InMirror || afterCreate.GithubIssues[0].TrackerNumber == nil {
+		t.Fatalf("githubIssues after create = %+v", afterCreate.GithubIssues)
+	}
+	mirrorNum := *afterCreate.GithubIssues[0].TrackerNumber
+	if afterCreate.Status != "duplicate" || afterCreate.DuplicateOf == nil || *afterCreate.DuplicateOf != mirrorNum || afterCreate.ClosedAt == nil {
+		t.Fatalf("local item after create = (status=%q, duplicateOf=%v, closedAt=%v), want (duplicate, %d, non-nil)",
+			afterCreate.Status, afterCreate.DuplicateOf, afterCreate.ClosedAt, mirrorNum)
+	}
+	if len(afterCreate.Attachments) != 1 || afterCreate.Attachments[0].Filename != "notes.txt" {
+		t.Fatalf("attachments after create = %+v, want notes.txt preserved", afterCreate.Attachments)
+	}
+
+	// The open list shows only the GitHub mirror item; the closed list shows the local item.
+	var openItems, closedItems []trackerItemJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?status=open"), 200, &openItems)
+	sawMirror, sawLocalInOpen := false, false
+	for _, it := range openItems {
+		if it.Number == idea.Number {
+			sawLocalInOpen = true
+		}
+		if it.Number == mirrorNum {
+			sawMirror = true
+			if it.Status != "refinement" || it.Source != "github" {
+				t.Fatalf("mirror item in open list = (status=%q, source=%q), want (refinement, github)", it.Status, it.Source)
+			}
+		}
+	}
+	if sawLocalInOpen || !sawMirror {
+		t.Fatalf("open list sawLocal=%v sawMirror=%v, want false true", sawLocalInOpen, sawMirror)
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?status=closed"), 200, &closedItems)
+	sawLocalInClosed := false
+	for _, it := range closedItems {
+		if it.Number == idea.Number && it.Status == "duplicate" {
+			sawLocalInClosed = true
+		}
+	}
+	if !sawLocalInClosed {
+		t.Fatalf("closed list missing duplicate item #%d: %+v", idea.Number, closedItems)
+	}
+
+	// The timeline keeps the comment and records github_issue_created before the duplicate status change.
+	var tl []trackerEntryJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d/timeline", idea.Number)), 200, &tl)
+	var kinds []string
+	hasComment, hasDupChange := false, false
+	for _, ev := range tl {
+		kinds = append(kinds, ev.Type)
+		if ev.Type == "comment" && ev.Body != nil && *ev.Body == "Important for super users." {
+			hasComment = true
+		}
+		if ev.Type == "changed" && len(ev.Changes) == 2 &&
+			ev.Changes[0].Field == "status" && ev.Changes[0].From == "refinement" && ev.Changes[0].To == "duplicate" &&
+			ev.Changes[1].Field == "duplicateOf" && ev.Changes[1].From == "" && ev.Changes[1].To == strconv.Itoa(mirrorNum) {
+			hasDupChange = true
+		}
+	}
+	wantTL := "created,changed,comment,file_added,github_issue_created,changed"
+	if strings.Join(kinds, ",") != wantTL || !hasComment || !hasDupChange {
+		t.Fatalf("timeline kinds=%q (want %q) hasComment=%v hasDupChange=%v tl=%+v",
+			strings.Join(kinds, ","), wantTL, hasComment, hasDupChange, tl)
+	}
+
+	// The platform audit log records both the GitHub issue creation and the duplicate update.
+	var createAudits int
+	if err := e.superPool.QueryRow(ctx, `
+		SELECT count(*) FROM platform_audit_log
+		WHERE action = 'tracker.item.github_issue.create' AND (detail->>'number')::int = $1`, idea.Number).Scan(&createAudits); err != nil {
+		t.Fatal(err)
+	}
+	if createAudits != 1 {
+		t.Fatalf("create audit count = %d, want 1", createAudits)
+	}
+	var mirrorID, dupTo, statusTo string
+	if err := e.superPool.QueryRow(ctx, `SELECT id::text FROM tracker_items WHERE number = $1`, mirrorNum).Scan(&mirrorID); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.superPool.QueryRow(ctx, `
+		SELECT detail->'changes'->'status'->>'to', detail->'changes'->'duplicateOf'->>'to'
+		FROM platform_audit_log
+		WHERE action = 'tracker.item.update' AND (detail->>'number')::int = $1
+		ORDER BY created_at DESC, id DESC LIMIT 1`, idea.Number).Scan(&statusTo, &dupTo); err != nil {
+		t.Fatal(err)
+	}
+	if statusTo != "duplicate" || dupTo != mirrorID {
+		t.Fatalf("update audit = (statusTo=%q, dupTo=%q), want (duplicate, %q)", statusTo, dupTo, mirrorID)
+	}
+
+	// Linking another GitHub issue still works on the closed local item.
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea.Number), obj("githubIssueNumber", 650)), 200, &afterCreate)
+	if len(afterCreate.GithubIssues) != 2 {
+		t.Fatalf("githubIssues after link #650 = %+v, want 2", afterCreate.GithubIssues)
+	}
+
+	// Creating a second GitHub issue from the closed item falls back to status: backlog and keeps duplicateOf unchanged.
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea.Number), obj()), 201, &afterCreate)
+	wantSecondLabels := []string{"status: backlog", "enhancement", "P2", "platform"}
+	if len(fakeGH.createdLabels) != 2 || !slices.Equal(fakeGH.createdLabels[1], wantSecondLabels) {
+		t.Fatalf("second created labels = %v, want %v", fakeGH.createdLabels, wantSecondLabels)
+	}
+	if afterCreate.Status != "duplicate" || afterCreate.DuplicateOf == nil || *afterCreate.DuplicateOf != mirrorNum {
+		t.Fatalf("duplicateOf changed on second create: status=%q duplicateOf=%v, want duplicate #%d",
+			afterCreate.Status, afterCreate.DuplicateOf, mirrorNum)
+	}
+	if len(afterCreate.GithubIssues) != 3 {
+		t.Fatalf("githubIssues after second create = %+v, want 3", afterCreate.GithubIssues)
+	}
+
+	// Webhook-first path: an opened webhook commits the mirror row before CreateGitHubIssue saves.
+	var idea2 itemDetailJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "bug", "title", "Webhook commits mirror first", "whatHappened", "Two open items appeared.",
+	)), 201, &idea2)
+	var hookErr error
+	var hookCode int
+	fakeGH.onCreate = func(created tracker.GitHubIssue) {
+		body, err := json.Marshal(map[string]any{
+			"action":     "opened",
+			"repository": map[string]any{"full_name": "arelplane/harbormaster"},
+			"issue": map[string]any{
+				"number":     created.Number,
+				"title":      created.Title,
+				"state":      "open",
+				"user":       map[string]any{"login": "pierkeeper-app"},
+				"labels":     []map[string]any{{"name": "bug"}, {"name": "status: backlog"}},
+				"html_url":   created.HTMLURL,
+				"created_at": created.CreatedAt.Format(time.RFC3339),
+				"updated_at": created.UpdatedAt.Format(time.RFC3339),
+			},
+		})
+		if err != nil {
+			hookErr = err
+			return
+		}
+		req, err := http.NewRequest(http.MethodPost, "http://"+e.addr+"/api/v1/webhooks/github", bytes.NewReader(body))
+		if err != nil {
+			hookErr = err
+			return
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-GitHub-Event", "issues")
+		req.Header.Set("X-Hub-Signature-256", signGitHubPayload(webhookSecret, body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			hookErr = err
+			return
+		}
+		resp.Body.Close()
+		hookCode = resp.StatusCode
+	}
+	var afterWebhookCreate itemDetailJSON
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea2.Number), obj()), 201, &afterWebhookCreate)
+	if hookErr != nil || hookCode != 200 {
+		t.Fatalf("webhook onCreate: code=%d err=%v, want 200 nil", hookCode, hookErr)
+	}
+	if len(afterWebhookCreate.GithubIssues) != 1 || afterWebhookCreate.GithubIssues[0].TrackerNumber == nil {
+		t.Fatalf("webhook-first githubIssues = %+v", afterWebhookCreate.GithubIssues)
+	}
+	mirror2 := *afterWebhookCreate.GithubIssues[0].TrackerNumber
+	if afterWebhookCreate.Status != "duplicate" || afterWebhookCreate.DuplicateOf == nil || *afterWebhookCreate.DuplicateOf != mirror2 {
+		t.Fatalf("idea2 after webhook-first create = (status=%q, duplicateOf=%v), want (duplicate, %d)",
+			afterWebhookCreate.Status, afterWebhookCreate.DuplicateOf, mirror2)
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?status=open"), 200, &openItems)
+	sawMirror2, sawIdea2Open := false, false
+	for _, it := range openItems {
+		if it.Number == idea2.Number {
+			sawIdea2Open = true
+		}
+		if it.Number == mirror2 {
+			sawMirror2 = true
+		}
+	}
+	if sawIdea2Open || !sawMirror2 {
+		t.Fatalf("open list after webhook-first create: sawIdea2Open=%v sawMirror2=%v, want false true", sawIdea2Open, sawMirror2)
 	}
 }

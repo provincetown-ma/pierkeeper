@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
@@ -270,6 +270,7 @@ function GitHubPullRequests({ item }: { item: TrackerItem }) {
 
 function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: TrackerItem) => void }) {
   const flash = useFlash();
+  const navigate = useNavigate();
   const [issueNum, setIssueNum] = useState("");
   const [error, setError] = useState<string>();
   const [creating, setCreating] = useState(false);
@@ -277,6 +278,7 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
 
   async function createIssue() {
     setCreating(true);
+    let navigated = false;
     await apiCall(() => api.POST("/admin/tracker/items/{number}/github-issues/create", {
       params: { path: { number: item.number } },
     }), {
@@ -285,10 +287,15 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
         if (!next) return;
         const created = next.githubIssues.at(-1);
         flash.success(created ? `Created GitHub issue #${created.githubIssueNumber}.` : "Created GitHub issue.");
+        if (created?.trackerNumber) {
+          navigated = true;
+          navigate(`/console/tracker/${created.trackerNumber}`);
+          return;
+        }
         onChanged(next);
       },
     });
-    setCreating(false);
+    if (!navigated) setCreating(false);
   }
 
   async function linkIssue(e: FormEvent) {
