@@ -33,6 +33,7 @@ type fakeGitHubClient struct {
 	labelErr      error
 	labelOps      []string
 	onCreate      func(tracker.GitHubIssue)
+	onReplace     func(issueNumber int32, oldLabel, newLabel string)
 }
 
 func (f *fakeGitHubClient) Repo() string { return f.repo }
@@ -50,7 +51,13 @@ func (f *fakeGitHubClient) ListPullRequests(_ context.Context) ([]tracker.GitHub
 }
 func (f *fakeGitHubClient) ReplaceStatusLabel(_ context.Context, issueNumber int32, oldLabel, newLabel string) error {
 	f.labelOps = append(f.labelOps, fmt.Sprintf("%d:%s->%s", issueNumber, oldLabel, newLabel))
-	return f.labelErr
+	if f.labelErr != nil {
+		return f.labelErr
+	}
+	if f.onReplace != nil {
+		f.onReplace(issueNumber, oldLabel, newLabel)
+	}
+	return nil
 }
 func (f *fakeGitHubClient) CreateIssue(_ context.Context, title, body string, labels []string) (tracker.GitHubIssue, error) {
 	if f.createErr != nil {
@@ -337,7 +344,8 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 	if code := postHook("ping", []byte(`{}`), "sha256=deadbeef"); code != 401 {
 		t.Fatalf("bad webhook signature: %d, want 401", code)
 	}
-	issueHook := []byte(`{"action":"labeled","repository":{"full_name":"arelplane/harbormaster"},"issue":{"number":353,"title":"Tracker mirror","state":"open","user":{"login":"petergene"},"assignees":[{"login":"petergene"},{"login":"arel"}],"labels":[{"name":"P1"},{"name":"platform"},{"name":"status: in review"}],"html_url":"https://github.com/arelplane/harbormaster/issues/353","created_at":"2026-12-07T12:00:00Z","updated_at":"2026-12-07T13:00:00Z"}}`)
+	hookUpdatedAt := time.Now().UTC().Add(time.Minute).Format(time.RFC3339)
+	issueHook := []byte(fmt.Sprintf(`{"action":"labeled","repository":{"full_name":"arelplane/harbormaster"},"issue":{"number":353,"title":"Tracker mirror","state":"open","user":{"login":"petergene"},"assignees":[{"login":"petergene"},{"login":"arel"}],"labels":[{"name":"P1"},{"name":"platform"},{"name":"status: in review"}],"html_url":"https://github.com/arelplane/harbormaster/issues/353","created_at":"2026-12-07T12:00:00Z","updated_at":%q}}`, hookUpdatedAt))
 	if code := postHook("issues", issueHook, signGitHubPayload("gh-webhook-secret", issueHook)); code != 200 {
 		t.Fatalf("issues webhook: %d, want 200", code)
 	}
@@ -979,5 +987,240 @@ func TestTrackerGitHubUpsertRaceE2E(t *testing.T) {
 	}
 	if src523 != "github" || ghNum523 == nil || *ghNum523 != 523 {
 		t.Fatalf("upgraded origin row = (source=%q, github_issue_number=%v), want (github, 523)", src523, ghNum523)
+	}
+}
+
+func TestTrackerGitHubMoveAndWebhookOrderingE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("super login: %d", r.StatusCode)
+	}
+
+	const webhookSecret = "gh-order-webhook-secret"
+	t0 := time.Now().UTC().Add(-10 * time.Minute)
+	fakeGH := &fakeGitHubClient{
+		repo: "arelplane/harbormaster",
+		issues: []tracker.GitHubIssue{
+			{
+				Number: 701, Title: "Move during in-order webhooks", State: "open",
+				User:   tracker.GitHubUser{Login: "petergene"},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready"}, {Name: "platform"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/701",
+				CreatedAt: t0, UpdatedAt: t0,
+			},
+			{
+				Number: 702, Title: "Move during reverse webhooks", State: "open",
+				User:   tracker.GitHubUser{Login: "petergene"},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready"}, {Name: "platform"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/702",
+				CreatedAt: t0, UpdatedAt: t0,
+			},
+			{
+				Number: 703, Title: "Move with post-commit in-order webhooks", State: "open",
+				User:   tracker.GitHubUser{Login: "petergene"},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready"}, {Name: "platform"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/703",
+				CreatedAt: t0, UpdatedAt: t0,
+			},
+			{
+				Number: 704, Title: "Move with post-commit reverse webhooks", State: "open",
+				User:   tracker.GitHubUser{Login: "petergene"},
+				Labels: []tracker.GitHubLabel{{Name: "status: ready"}, {Name: "platform"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/704",
+				CreatedAt: t0, UpdatedAt: t0,
+			},
+		},
+	}
+	e.tracker.SetGitHub(fakeGH)
+	e.srv.SetGitHubWebhookSecret(webhookSecret)
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
+
+	sendIssueHook := func(action string, issueNum int32, title string, labels []string, updatedAt time.Time) {
+		t.Helper()
+		lbls := make([]map[string]string, 0, len(labels))
+		for _, l := range labels {
+			lbls = append(lbls, map[string]string{"name": l})
+		}
+		body, err := json.Marshal(map[string]any{
+			"action":     action,
+			"repository": map[string]any{"full_name": "arelplane/harbormaster"},
+			"issue": map[string]any{
+				"number":     issueNum,
+				"title":      title,
+				"state":      "open",
+				"user":       map[string]any{"login": "petergene"},
+				"labels":     lbls,
+				"html_url":   fmt.Sprintf("https://github.com/arelplane/harbormaster/issues/%d", issueNum),
+				"created_at": t0.Format(time.RFC3339),
+				"updated_at": updatedAt.UTC().Format(time.RFC3339),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPost, "http://"+e.addr+"/api/v1/webhooks/github", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-GitHub-Event", "issues")
+		req.Header.Set("X-Hub-Signature-256", signGitHubPayload(webhookSecret, body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("webhook %s #%d: status=%d, want 200", action, issueNum, resp.StatusCode)
+		}
+	}
+
+	type ghMirrorItemJSON struct {
+		Number            int    `json:"number"`
+		Title             string `json:"title"`
+		Status            string `json:"status"`
+		GithubIssueNumber *int   `json:"githubIssueNumber"`
+	}
+	var mirrored []ghMirrorItemJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?source=github"), 200, &mirrored)
+	numByGH := map[int]int{}
+	for _, it := range mirrored {
+		if it.GithubIssueNumber != nil {
+			numByGH[*it.GithubIssueNumber] = it.Number
+		}
+	}
+
+	assertSingleReadyToInProgress := func(ghNum int32) {
+		t.Helper()
+		trNum := numByGH[int(ghNum)]
+		var got ghMirrorItemJSON
+		decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", trNum)), 200, &got)
+		if got.Status != "in_progress" {
+			t.Fatalf("issue #%d status = %q, want in_progress", ghNum, got.Status)
+		}
+		var tl []trackerEntryJSON
+		decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d/timeline", trNum)), 200, &tl)
+		var moves []string
+		for _, ev := range tl {
+			for _, ch := range ev.Changes {
+				if ch.Field == "status" {
+					moves = append(moves, ch.From+"->"+ch.To)
+				}
+			}
+		}
+		if len(moves) != 1 || moves[0] != "ready->in_progress" {
+			t.Fatalf("issue #%d status moves = %v, want [ready->in_progress]", ghNum, moves)
+		}
+	}
+
+	// 1a. In-order webhooks arriving during MoveColumn (unlabeled then labeled).
+	fakeGH.onReplace = func(issueNumber int32, _, _ string) {
+		if issueNumber == 701 {
+			t1 := t0.Add(time.Minute)
+			sendIssueHook("unlabeled", 701, "Move during in-order webhooks", []string{"platform"}, t1)
+			sendIssueHook("labeled", 701, "Move during in-order webhooks", []string{"platform", "status: in progress"}, t1)
+		}
+		if issueNumber == 702 {
+			t1 := t0.Add(time.Minute)
+			sendIssueHook("labeled", 702, "Move during reverse webhooks", []string{"platform", "status: in progress"}, t1)
+			sendIssueHook("unlabeled", 702, "Move during reverse webhooks", []string{"platform"}, t1)
+		}
+	}
+	var moved trackerItemJSON
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", numByGH[701]), obj("status", "in_progress")), 200, &moved)
+	assertSingleReadyToInProgress(701)
+
+	// 1b. Reverse-order webhooks arriving during MoveColumn (labeled then unlabeled).
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", numByGH[702]), obj("status", "in_progress")), 200, &moved)
+	assertSingleReadyToInProgress(702)
+
+	// 1c. In-order webhooks arriving after MoveColumn commits.
+	fakeGH.onReplace = nil
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", numByGH[703]), obj("status", "in_progress")), 200, &moved)
+	afterMove := time.Now().UTC().Add(10 * time.Second)
+	sendIssueHook("unlabeled", 703, "Move with post-commit in-order webhooks", []string{"platform"}, afterMove)
+	sendIssueHook("labeled", 703, "Move with post-commit in-order webhooks", []string{"platform", "status: in progress"}, afterMove.Add(time.Second))
+	assertSingleReadyToInProgress(703)
+
+	// 1d. Reverse-order webhooks arriving after MoveColumn commits.
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", numByGH[704]), obj("status", "in_progress")), 200, &moved)
+	afterMove2 := time.Now().UTC().Add(10 * time.Second)
+	sendIssueHook("labeled", 704, "Move with post-commit reverse webhooks", []string{"platform", "status: in progress"}, afterMove2)
+	sendIssueHook("unlabeled", 704, "Move with post-commit reverse webhooks", []string{"platform"}, afterMove2)
+	assertSingleReadyToInProgress(704)
+
+	// 2. Brand-new issue webhook with no status: label inserts in backlog.
+	tNew := time.Now().UTC().Add(20 * time.Second)
+	sendIssueHook("opened", 705, "New issue without status label", []string{"platform"}, tNew)
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?source=github"), 200, &mirrored)
+	var tr705 int
+	for _, it := range mirrored {
+		if it.GithubIssueNumber != nil && *it.GithubIssueNumber == 705 {
+			tr705 = it.Number
+			if it.Status != "backlog" {
+				t.Fatalf("new unlabeled issue #705 status = %q, want backlog", it.Status)
+			}
+		}
+	}
+	if tr705 == 0 {
+		t.Fatal("issue #705 was not inserted")
+	}
+
+	// 3. Existing GitHub item webhook with no status: label keeps its current column and writes no status-change event.
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", tr705), obj("status", "ready")), 200, &moved)
+	tEdit := time.Now().UTC().Add(30 * time.Second)
+	sendIssueHook("edited", 705, "Edited title without status label", []string{"platform"}, tEdit)
+	var got705 ghMirrorItemJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", tr705)), 200, &got705)
+	if got705.Status != "ready" || got705.Title != "Edited title without status label" {
+		t.Fatalf("after unlabeled webhook #705 = (status=%q, title=%q), want (ready, Edited title without status label)", got705.Status, got705.Title)
+	}
+	var tl705 []trackerEntryJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d/timeline", tr705)), 200, &tl705)
+	var statusMoves705 int
+	for _, ev := range tl705 {
+		for _, ch := range ev.Changes {
+			if ch.Field == "status" {
+				statusMoves705++
+			}
+		}
+	}
+	if statusMoves705 != 1 {
+		t.Fatalf("#705 status move count = %d, want 1 (unlabeled webhook must not add status event)", statusMoves705)
+	}
+
+	// 4. Stale webhook (updated_at older than cur.UpdatedAt) leaves column, title, updated_at, and timeline unchanged.
+	var beforeUpdatedAt time.Time
+	if err := e.superPool.QueryRow(ctx, `SELECT updated_at FROM tracker_items WHERE number = $1`, tr705).Scan(&beforeUpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	sendIssueHook("labeled", 705, "Stale older title", []string{"status: backlog"}, tEdit.Add(-5*time.Second))
+	var afterStale ghMirrorItemJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", tr705)), 200, &afterStale)
+	if afterStale.Status != "ready" || afterStale.Title != "Edited title without status label" {
+		t.Fatalf("after stale webhook #705 = (status=%q, title=%q), want unchanged (ready, Edited title without status label)", afterStale.Status, afterStale.Title)
+	}
+	var afterUpdatedAt time.Time
+	if err := e.superPool.QueryRow(ctx, `SELECT updated_at FROM tracker_items WHERE number = $1`, tr705).Scan(&afterUpdatedAt); err != nil {
+		t.Fatal(err)
+	}
+	if !afterUpdatedAt.Equal(beforeUpdatedAt) {
+		t.Fatalf("updated_at changed after stale webhook: got %v, want %v", afterUpdatedAt, beforeUpdatedAt)
+	}
+	var tlAfterStale []trackerEntryJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d/timeline", tr705)), 200, &tlAfterStale)
+	if len(tlAfterStale) != len(tl705) {
+		t.Fatalf("timeline length changed after stale webhook: got %d, want %d", len(tlAfterStale), len(tl705))
 	}
 }

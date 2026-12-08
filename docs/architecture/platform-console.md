@@ -323,11 +323,14 @@ creation (`internal/platform`).
     prior `#334` import matching `github_issue_number` to `source = 'github'`.
   - `POST /api/v1/webhooks/github` (exempt from CSRF and host redirects under `/api/v1/webhooks/`)
     verifies `X-Hub-Signature-256` with `GITHUB_WEBHOOK_SECRET` (503 when unset, 401 on mismatch)
-    and updates issues and pull requests on `issues` and `pull_request` events.
+    and updates issues and pull requests on `issues` and `pull_request` events. An `issues`
+    webhook with no `status:` label keeps the current column of an existing item, and inserts a
+    new item in `backlog`. A webhook older than the item's `updated_at` in the mirror does not
+    change a `github` item.
   - `PUT /admin/tracker/items/{number}/column` moves an item across the six board columns (`backlog`
-    through `done`). For a GitHub item, the server updates the `status: <column>` label on GitHub
-    first and leaves Postgres unchanged if GitHub fails. Full-form `PUT /admin/tracker/items/{number}`
-    refuses body edits on GitHub items.
+    through `done`). For a GitHub item, the server replaces the `status: <column>` label on
+    GitHub in one `PUT .../labels` call first, and leaves Postgres unchanged if GitHub fails.
+    Full-form `PUT /admin/tracker/items/{number}` refuses body edits on GitHub items.
   - The sync indicator shows one glyph and a short word: a filled dot "Synced 3m ago", a
     magenta ring "Not synced" (or a stale mirror: no webhook and more than 24 hours since the
     last sync), and a dashed ring "GitHub off". A click opens the repository, the counts, the

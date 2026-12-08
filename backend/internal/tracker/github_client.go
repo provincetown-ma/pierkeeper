@@ -286,35 +286,59 @@ func (c *GitHubAppClient) ListPullRequests(ctx context.Context) ([]GitHubPullReq
 	return all, nil
 }
 
-// ReplaceStatusLabel removes any existing status: label other than newLabel and adds newLabel.
+// ReplaceStatusLabel atomically replaces any existing status: label and oldLabel with newLabel.
 func (c *GitHubAppClient) ReplaceStatusLabel(ctx context.Context, issueNumber int32, oldLabel, newLabel string) error {
-	labelsURL := fmt.Sprintf("%s/repos/%s/issues/%d/labels?per_page=100", c.apiBase, c.repo, issueNumber)
+	oldLabel = strings.TrimSpace(oldLabel)
+	newLabel = strings.TrimSpace(newLabel)
+
 	var current []GitHubLabel
-	if _, _, err := c.doJSON(ctx, http.MethodGet, labelsURL, nil, &current); err != nil {
-		return err
-	}
-	hasNew := false
-	for _, l := range current {
-		name := strings.TrimSpace(l.Name)
-		if name == newLabel {
-			hasNew = true
-			continue
-		}
-		if strings.HasPrefix(name, "status:") || (oldLabel != "" && name == oldLabel) {
-			delURL := fmt.Sprintf("%s/repos/%s/issues/%d/labels/%s", c.apiBase, c.repo, issueNumber, url.PathEscape(name))
-			status, _, err := c.doJSON(ctx, http.MethodDelete, delURL, nil, nil)
-			if err != nil && status != http.StatusNotFound {
-				return err
-			}
-		}
-	}
-	if !hasNew && newLabel != "" {
-		addURL := fmt.Sprintf("%s/repos/%s/issues/%d/labels", c.apiBase, c.repo, issueNumber)
-		if _, _, err := c.doJSON(ctx, http.MethodPost, addURL, map[string][]string{"labels": {newLabel}}, nil); err != nil {
+	nextURL := fmt.Sprintf("%s/repos/%s/issues/%d/labels?per_page=100", c.apiBase, c.repo, issueNumber)
+	for page := 0; nextURL != "" && page < 50; page++ {
+		var batch []GitHubLabel
+		_, hdr, err := c.doJSON(ctx, http.MethodGet, nextURL, nil, &batch)
+		if err != nil {
 			return err
 		}
+		current = append(current, batch...)
+		nextURL = nextLink(hdr.Get("Link"))
 	}
-	return nil
+
+	currentNames := make([]string, 0, len(current))
+	next := make([]string, 0, len(current)+1)
+	for _, l := range current {
+		name := strings.TrimSpace(l.Name)
+		if name == "" {
+			continue
+		}
+		currentNames = append(currentNames, name)
+		if (oldLabel != "" && name == oldLabel) || strings.HasPrefix(strings.ToLower(name), "status:") {
+			continue
+		}
+		if !slices.Contains(next, name) {
+			next = append(next, name)
+		}
+	}
+	if newLabel != "" && !slices.Contains(next, newLabel) {
+		next = append(next, newLabel)
+	}
+	if labelsEqual(currentNames, next) {
+		return nil
+	}
+
+	putURL := fmt.Sprintf("%s/repos/%s/issues/%d/labels", c.apiBase, c.repo, issueNumber)
+	_, _, err := c.doJSON(ctx, http.MethodPut, putURL, map[string][]string{"labels": next}, nil)
+	return err
+}
+
+func labelsEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	ac := slices.Clone(a)
+	bc := slices.Clone(b)
+	slices.Sort(ac)
+	slices.Sort(bc)
+	return slices.Equal(ac, bc)
 }
 
 // CreateIssue creates a new issue in the repository with title, body and labels.
