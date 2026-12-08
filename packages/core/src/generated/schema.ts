@@ -11353,7 +11353,7 @@ export interface operations {
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 source?: components["schemas"]["TrackerSourceFilter"];
-                /** @description Matches the number, the title and the text. */
+                /** @description Matches the tracker number, the GitHub issue number, the title and the text. */
                 q?: string;
             };
             header?: never;
@@ -12662,7 +12662,7 @@ export interface operations {
                 priority?: components["schemas"]["TrackerPriority"];
                 area?: components["schemas"]["TrackerArea"];
                 source?: components["schemas"]["TrackerSourceFilter"];
-                /** @description Matches the number, the title and the text. */
+                /** @description Matches the tracker number, the GitHub issue number, the title and the text. */
                 q?: string;
             };
             header?: never;

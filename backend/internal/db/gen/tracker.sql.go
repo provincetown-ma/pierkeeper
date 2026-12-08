@@ -1251,6 +1251,11 @@ WHERE ($1::text IS NULL OR i.kind = $1::text)
        OR ($6::text = 'other' AND i.source <> 'github'))
   AND ($7::text IS NULL
        OR i.number::text = $7::text
+       OR i.github_issue_number::text = $7::text
+       OR EXISTS (
+            SELECT 1 FROM tracker_item_github_issues l
+            WHERE l.item_id = i.id AND l.github_issue_number::text = $7::text
+          )
        OR i.title ILIKE '%' || $7::text || '%' ESCAPE '\'
        OR concat_ws(' ', i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened,
             i.steps_to_recreate) ILIKE '%' || $7::text || '%' ESCAPE '\')
@@ -1292,7 +1297,8 @@ type ListTrackerItemsRow struct {
 // The tracker of the platform console (#301). Platform tables with no RLS: the service uses
 // store.Queries() and store.WithTx, never WithTenantTx.
 // The filters are optional (NULL is any). open: true lists the open items, false the closed
-// ones. q matches the number, the title and the text (the caller escapes % and _).
+// ones. q matches the tracker number, the GitHub issue number (mirrored or linked), the title
+// and the text (the caller escapes % and _).
 func (q *Queries) ListTrackerItems(ctx context.Context, arg ListTrackerItemsParams) ([]ListTrackerItemsRow, error) {
 	rows, err := q.db.Query(ctx, listTrackerItems,
 		arg.Kind,

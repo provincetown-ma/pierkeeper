@@ -3,7 +3,8 @@
 
 -- name: ListTrackerItems :many
 -- The filters are optional (NULL is any). open: true lists the open items, false the closed
--- ones. q matches the number, the title and the text (the caller escapes % and _).
+-- ones. q matches the tracker number, the GitHub issue number (mirrored or linked), the title
+-- and the text (the caller escapes % and _).
 SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.verified, i.partly_built,
   i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at, i.github_issue_number,
   i.github_state, i.github_assignees, i.github_url
@@ -18,6 +19,11 @@ WHERE (sqlc.narg('kind')::text IS NULL OR i.kind = sqlc.narg('kind')::text)
        OR (sqlc.narg('source_group')::text = 'other' AND i.source <> 'github'))
   AND (sqlc.narg('q')::text IS NULL
        OR i.number::text = sqlc.narg('q')::text
+       OR i.github_issue_number::text = sqlc.narg('q')::text
+       OR EXISTS (
+            SELECT 1 FROM tracker_item_github_issues l
+            WHERE l.item_id = i.id AND l.github_issue_number::text = sqlc.narg('q')::text
+          )
        OR i.title ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
        OR concat_ws(' ', i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened,
             i.steps_to_recreate) ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\')

@@ -568,6 +568,31 @@ func TestTrackerCreateAndLinkGitHubIssuesE2E(t *testing.T) {
 		t.Fatalf("repeat link duplicated: %+v", out.GithubIssues)
 	}
 
+	// Search by GitHub issue number (#383): matches mirrored GitHub item #510 and linked idea, even when titles omit "510".
+	mirror510 := *out.GithubIssues[0].TrackerNumber
+	for _, query := range []string{"?q=510", "?q=%23510"} {
+		var found []trackerItemJSON
+		decodeStatus(t, ops.get("/api/v1/admin/tracker/items"+query), 200, &found)
+		if len(found) != 2 || !((found[0].Number == mirror510 && found[1].Number == idea.Number) || (found[0].Number == idea.Number && found[1].Number == mirror510)) {
+			t.Fatalf("search %s = %+v, want tracker #%d and #%d", query, found, mirror510, idea.Number)
+		}
+	}
+	var ghOnly []trackerItemJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?source=github&q=510"), 200, &ghOnly)
+	if len(ghOnly) != 1 || ghOnly[0].Number != mirror510 {
+		t.Fatalf("search source=github&q=510 = %+v, want only #%d", ghOnly, mirror510)
+	}
+	var byTrackerNum []trackerItemJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items?q=%d", idea.Number)), 200, &byTrackerNum)
+	if len(byTrackerNum) != 1 || byTrackerNum[0].Number != idea.Number {
+		t.Fatalf("search by tracker number = %+v, want #%d", byTrackerNum, idea.Number)
+	}
+	var none []trackerItemJSON
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?q=999999"), 200, &none)
+	if len(none) != 0 {
+		t.Fatalf("search unknown number = %+v, want empty", none)
+	}
+
 	// Link an unmirrored issue looked up via GetIssue (400 when missing on GitHub; 502 on error).
 	fakeGH.issues = append(fakeGH.issues, tracker.GitHubIssue{
 		Number: 601, Title: "Looked up 601", State: "open", User: tracker.GitHubUser{Login: "arel"},
