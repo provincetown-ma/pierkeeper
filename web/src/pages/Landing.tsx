@@ -135,7 +135,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
         <div
           role="region"
           aria-label="Explore the harbors"
-          className="tideline-type pointer-events-none fixed inset-0 z-10"
+          className="tideline-type pointer-events-none fixed inset-x-0 bottom-0 top-[var(--env-banner-h,0px)] z-10"
         >
           <h1 ref={heading} tabIndex={-1} className="sr-only">
             Explore the harbors
@@ -148,13 +148,15 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
             showIntro={!selectedFeature}
             onSelectTown={selectTownFromSearch}
             onSelectRegion={selectRegion}
+            bottomLeftSlot={
+              <Link
+                to="/"
+                className="tideline-glass-place pointer-events-auto inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C]"
+              >
+                About PierKeeper
+              </Link>
+            }
           />
-          <Link
-            to="/"
-            className="tideline-glass-place pointer-events-auto fixed bottom-16 left-4 z-10 inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium text-[#0D1B1E] hover:text-[#A8146A] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] md:bottom-11 md:left-auto md:right-4"
-          >
-            About PierKeeper
-          </Link>
           {selectedTown && (
             <TownSheet
               town={selectedTown}

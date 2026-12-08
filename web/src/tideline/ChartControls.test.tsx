@@ -192,4 +192,14 @@ describe("ChartControls", () => {
     // Intro panel hides automatically when a town is selected.
     expect(screen.queryByRole("heading", { name: "Towns of New England" })).not.toBeInTheDocument();
   });
+
+  it("renders bottomLeftSlot inside the same bottom-left container as Chart legend", () => {
+    renderControls({
+      bottomLeftSlot: <a href="/">About PierKeeper</a>,
+    });
+    const legend = screen.getByRole("region", { name: "Chart legend" });
+    const link = screen.getByRole("link", { name: "About PierKeeper" });
+    expect(link.parentElement).toBe(legend.parentElement);
+    expect(legend.parentElement).toHaveClass("bottom-6", "left-4");
+  });
 });

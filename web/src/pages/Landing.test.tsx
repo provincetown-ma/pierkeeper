@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { http, HttpResponse } from "msw";
 
@@ -126,5 +128,21 @@ describe("Landing", () => {
 
     expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
     expect(mapMock.last().eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
+  });
+
+  it("offsets explore overlay and map below the environment banner and places About PierKeeper bottom-left", async () => {
+    renderWithProviders(<Landing explore />, { apex: true });
+    const overlay = await screen.findByRole("region", { name: "Explore the harbors" });
+    expect(overlay).toHaveClass("top-[var(--env-banner-h,0px)]");
+    expect(overlay).not.toHaveClass("inset-0");
+
+    const aboutLink = screen.getByRole("link", { name: "About PierKeeper" });
+    const legend = screen.getByRole("region", { name: "Chart legend" });
+    expect(aboutLink.parentElement).toBe(legend.parentElement);
+    expect(aboutLink).not.toHaveClass("md:right-4", "right-4", "md:bottom-11");
+
+    const css = readFileSync(resolve(import.meta.dirname, "Landing.css"), "utf8");
+    expect(css).toMatch(/\.landing-map\s*\{[^}]*top:\s*var\(--env-banner-h,\s*0px\);/);
+    expect(css).toMatch(/\.landing\[data-explore="true"\]\s*\{[^}]*height:\s*calc\(100svh - var\(--env-banner-h,\s*0px\)\);/);
   });
 });

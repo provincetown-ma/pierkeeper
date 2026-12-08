@@ -133,7 +133,7 @@ export function TownSheet({
       role="region"
       aria-label={displayTitle}
       className={[
-        "tideline-glass-place tideline-type fixed inset-x-3 bottom-3 z-20 rounded-2xl p-5 shadow-lg md:inset-x-auto md:top-20 md:right-4 md:bottom-auto md:w-96",
+        "tideline-glass-place tideline-type pointer-events-auto absolute inset-x-3 bottom-3 z-20 rounded-2xl p-5 shadow-lg md:inset-x-auto md:top-20 md:right-4 md:bottom-auto md:w-96",
         className,
       ]
         .filter(Boolean)
