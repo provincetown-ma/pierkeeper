@@ -203,7 +203,7 @@ export function Timeline({ item, onItemChanged }: { item: TrackerItem; onItemCha
   }
 
   return (
-    <section aria-label="Comments and history" className="mt-6 rounded-xl border bg-white p-5">
+    <section aria-label="Comments and history" className="rounded-xl border bg-white p-5">
       <h2 className="mb-2 font-semibold text-slate-700">Comments and history</h2>
       {entries === null ? (
         <p className="text-sm text-slate-500">Loading…</p>

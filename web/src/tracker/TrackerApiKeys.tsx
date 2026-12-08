@@ -80,7 +80,7 @@ export default function TrackerApiKeys() {
   }
 
   return (
-    <PageShell title="Tracker API keys" backLink={{ to: "/admin/tracker", label: "Tracker" }} maxWidth="max-w-3xl"
+    <PageShell title="Tracker API keys" backLink={{ to: "/admin/tracker", label: "Tracker" }} maxWidth="max-w-none"
       subtitle="An agent uses a key to list items, read an item, add a comment and change the status. The key gives no other access.">
       {fresh && (
         <section aria-label="New key" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 p-4">
@@ -96,31 +96,33 @@ export default function TrackerApiKeys() {
         </section>
       )}
 
-      <form onSubmit={create} aria-label="New API key" className="mb-4 rounded-xl border bg-white p-5">
-        <TextField label="Name of the key" value={name} maxLength={80} error={fe.errors.name}
-          placeholder="For example: builder agent" onChange={(e) => { fe.clearField("name"); setName(e.target.value); }} />
-        <Button disabled={busy}>{busy ? "Creating…" : "Create key"}</Button>
-      </form>
+      <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(18rem,24rem)_minmax(0,1fr)]">
+        <form onSubmit={create} aria-label="New API key" className="rounded-xl border bg-white p-5">
+          <TextField label="Name of the key" value={name} maxLength={80} error={fe.errors.name}
+            placeholder="For example: builder agent" onChange={(e) => { fe.clearField("name"); setName(e.target.value); }} />
+          <Button disabled={busy}>{busy ? "Creating…" : "Create key"}</Button>
+        </form>
 
-      <ul aria-label="API keys" className="divide-y rounded-xl border bg-white">
-        {keys?.map((k) => (
-          <li key={k.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-baseline gap-x-2">
-                <span className={`font-medium ${k.revokedAt ? "text-slate-400 line-through" : "text-slate-800"}`}>{k.name}</span>
-                <span className="text-sm text-slate-400">ends in {k.hint}</span>
+        <ul aria-label="API keys" className="divide-y rounded-xl border bg-white">
+          {keys?.map((k) => (
+            <li key={k.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-baseline gap-x-2">
+                  <span className={`font-medium ${k.revokedAt ? "text-slate-400 line-through" : "text-slate-800"}`}>{k.name}</span>
+                  <span className="text-sm text-slate-400">ends in {k.hint}</span>
+                </div>
+                <div className="mt-1 text-xs text-slate-500">
+                  Created by {k.createdByName} on {formatMoment(k.createdAt)} · {k.lastUsedAt ? `last used ${formatMoment(k.lastUsedAt)}` : "never used"}
+                  {k.revokedAt && <> · revoked by {k.revokedByName} on {formatMoment(k.revokedAt)}</>}
+                </div>
               </div>
-              <div className="mt-1 text-xs text-slate-500">
-                Created by {k.createdByName} on {formatMoment(k.createdAt)} · {k.lastUsedAt ? `last used ${formatMoment(k.lastUsedAt)}` : "never used"}
-                {k.revokedAt && <> · revoked by {k.revokedByName} on {formatMoment(k.revokedAt)}</>}
-              </div>
-            </div>
-            {!k.revokedAt && <Button type="button" size="sm" variant="secondary" onClick={() => void revoke(k)}>Revoke</Button>}
-          </li>
-        ))}
-        {keys === null && <li className="px-4 py-3 text-sm text-slate-500">Loading…</li>}
-        {keys?.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">No keys yet.</li>}
-      </ul>
+              {!k.revokedAt && <Button type="button" size="sm" variant="secondary" onClick={() => void revoke(k)}>Revoke</Button>}
+            </li>
+          ))}
+          {keys === null && <li className="px-4 py-3 text-sm text-slate-500">Loading…</li>}
+          {keys?.length === 0 && <li className="px-4 py-3 text-sm text-slate-500">No keys yet.</li>}
+        </ul>
+      </div>
     </PageShell>
   );
 }

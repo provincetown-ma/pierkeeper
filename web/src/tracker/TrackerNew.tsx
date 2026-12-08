@@ -51,7 +51,7 @@ export default function TrackerNew() {
   }
 
   return (
-    <PageShell title="New tracker item" subtitle="A bug or a feature request about PierKeeper." backLink={{ to: "/admin/tracker", label: "Tracker" }} maxWidth="max-w-3xl">
+    <PageShell title="New tracker item" subtitle="A bug or a feature request about PierKeeper." backLink={{ to: "/admin/tracker", label: "Tracker" }} maxWidth="max-w-none">
       <form onSubmit={submit} aria-label="New tracker item" className="rounded-xl border bg-white p-5">
         <ItemFields draft={draft} errors={fe.errors} municipalities={municipalities}
           onChange={(next, field) => { fe.clearField(field); setDraft(next); }} />
