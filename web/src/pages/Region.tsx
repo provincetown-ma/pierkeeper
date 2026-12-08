@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { usePageTitle } from "../usePageTitle";
-import { useAuth, type MembershipList } from "../auth/AuthProvider";
+import { useAuth } from "../auth/AuthProvider";
 import { clientFor } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall } from "../lib/apiCall";
 import { activityBounds, bboxOf } from "../lib/geoBounds";
 import { useFrameMap } from "../map/useFrameMap";
-import { useFrameTowns } from "../map/MapFrame";
+import { useFrameTowns, useRegisterChartSearch, useViewerMemberships } from "../map/MapFrame";
 import { loadRegionTown } from "../map/useRegionTowns";
 import type { MapData } from "../map/useMapData";
 import type { StartView } from "../map/startView";
 import { contextHref, switchContext } from "../tenant/context";
 import { preloadTown, townIsCached } from "../tenant/townCache";
 import { AddTownDialog } from "../tideline/AddTownDialog";
-import { ChartControls, type ChartRegion } from "../tideline/ChartControls";
+import { ChartControls } from "../tideline/ChartControls";
 import { TownSheet, type TownSheetTown } from "../tideline/TownSheet";
 
 // The view that frames New England (CT, RI, MA, NH, VT and ME).
@@ -123,13 +123,6 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     [flyToLocation],
   );
 
-  const selectRegion = useCallback(
-    (region: ChartRegion) => {
-      flyToLocation(region.center, region.zoom);
-    },
-    [flyToLocation],
-  );
-
   const clearSelection = useCallback(() => {
     setSelectedFeature(null);
   }, []);
@@ -161,53 +154,29 @@ export function useChartSelection(identity: string, towns?: GeoJSON.FeatureColle
     flyTo,
     selectTownFromMap,
     selectTownFromSearch,
-    selectRegion,
     clearSelection,
     openTown,
   };
 }
 
-// Region is the map of the towns at the root, for a signed-in person. Opening "/" never
-// redirects: the landing by role applies only at sign-in (auth/landing.ts). Every New England
-// town is on the map (GET /towns). The map starts on New England. When the person holds a permit
-// or an application in a town (GET /auth/memberships, hasActivity), it then frames those towns,
-// once, and not after the person moved the map (HarborMap `fit`), and only when this page made the
-// map. A click on another town opens its TownSheet. At zoom 11 or more the map also draws the harbor of
-// each town in view that uses PierKeeper (useRegionTowns, at most six).
-//
-// The map is the ONE map (map/MapFrame.tsx): this page creates none. It hands its options to the
-// frame (useFrameMap) and renders the slot where the map goes.
-export default function Region() {
-  usePageTitle("Map");
-  const navigate = useNavigate();
+// Share super-user town activation and hide controls between Region and Harbor.
+export function useTownCuration({
+  includeHidden,
+  clearSelection,
+  refreshTowns,
+  onActivated,
+}: {
+  includeHidden: boolean;
+  clearSelection: () => void;
+  refreshTowns: () => void;
+  onActivated: (slug: string) => void;
+}) {
   const flash = useFlash();
-  const { towns, failed, includeHidden, setIncludeHidden, refreshTowns } = useFrameTowns();
-  const { me, loading, fetchMemberships } = useAuth();
-  const isSuperAdmin = Boolean(me?.isPlatformAdmin);
-  const [memberships, setMemberships] = useState<MembershipList | null>(null);
   const [curationBusy, setCurationBusy] = useState(false);
   const [addTarget, setAddTarget] = useState<{
     feature: GeoJSON.Feature;
     town: TownSheetTown;
   } | null>(null);
-  const viewerIdentity = me?.id ?? "anon";
-  const {
-    selectedFeature,
-    selectedTownId,
-    selectedTown,
-    harborData,
-    loadingHarbor,
-    flyTo,
-    selectTownFromMap,
-    selectTownFromSearch,
-    selectRegion,
-    clearSelection,
-    openTown,
-  } = useChartSelection(viewerIdentity, towns);
-
-  useEffect(() => {
-    if (!isSuperAdmin && includeHidden) setIncludeHidden(false);
-  }, [isSuperAdmin, includeHidden, setIncludeHidden]);
 
   const handleSetHidden = useCallback(
     async (town: TownSheetTown, hidden: boolean) => {
@@ -239,20 +208,61 @@ export default function Region() {
     [flash, includeHidden, clearSelection, refreshTowns],
   );
 
-  // Load the memberships once, for the frame. With none (or an error) the map stays on New England.
+  const curationDialog = addTarget ? (
+    <AddTownDialog
+      town={addTarget.town}
+      onClose={() => setAddTarget(null)}
+      onCreated={(detail) => {
+        setAddTarget(null);
+        clearSelection();
+        refreshTowns();
+        onActivated(detail.slug);
+      }}
+    />
+  ) : null;
+
+  return { curationBusy, setAddTarget, handleSetHidden, curationDialog };
+}
+
+// Region shows the map of all towns at the root for a signed-in person.
+export default function Region() {
+  usePageTitle("Map");
+  const navigate = useNavigate();
+  const { towns, failed, includeHidden, setIncludeHidden, refreshTowns } = useFrameTowns();
+  const { me, loading } = useAuth();
+  const memberships = useViewerMemberships();
+  const isSuperAdmin = Boolean(me?.isPlatformAdmin);
+  const viewerIdentity = me?.id ?? "anon";
+  const {
+    selectedFeature,
+    selectedTownId,
+    selectedTown,
+    harborData,
+    loadingHarbor,
+    flyTo,
+    selectTownFromMap,
+    selectTownFromSearch,
+    clearSelection,
+    openTown,
+  } = useChartSelection(viewerIdentity, towns);
+  useRegisterChartSearch(selectTownFromSearch);
+
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const ml = await fetchMemberships().catch(() => null);
-      if (!cancelled) setMemberships(ml);
-    })();
-    return () => {
-      cancelled = true;
-    };
-    // Run once on mount: the auth-context fns are recreated each render, so listing them as deps
-    // would re-run the effect.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (!isSuperAdmin && includeHidden) setIncludeHidden(false);
+  }, [isSuperAdmin, includeHidden, setIncludeHidden]);
+
+  const { curationBusy, setAddTarget, handleSetHidden, curationDialog } = useTownCuration({
+    includeHidden,
+    clearSelection,
+    refreshTowns,
+    onActivated: (slug) => navigate(`/console/authorities/${slug}`),
+  });
+
+  const canManage = Boolean(
+    selectedTown?.slug &&
+      (isSuperAdmin ||
+        memberships?.municipalities.some((m) => m.slug === selectedTown.slug && m.role === "admin")),
+  );
 
   const fit = useMemo(() => activityBounds(towns, memberships?.municipalities ?? []), [towns, memberships]);
 
@@ -274,13 +284,7 @@ export default function Region() {
     <div style={{ position: "absolute", inset: 0, overflow: "hidden" }}>
       <div ref={slot} style={{ position: "absolute", inset: 0 }} />
       <ChartControls
-        towns={towns}
         failed={failed}
-        showSignIn={!loading && !me}
-        selectedTown={selectedTownId}
-        showIntro={!selectedFeature}
-        onSelectTown={selectTownFromSearch}
-        onSelectRegion={selectRegion}
         bottomLeftSlot={
           isSuperAdmin ? (
             <button
@@ -291,7 +295,9 @@ export default function Region() {
                 if (!next && selectedTown?.hidden) clearSelection();
                 setIncludeHidden(next);
               }}
-              className={`pointer-events-auto inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] ${
+              className={`pointer-events-auto min-h-11 items-center rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] ${
+                selectedTown ? "hidden md:inline-flex" : "inline-flex"
+              } ${
                 includeHidden
                   ? "bg-[#0D1B1E] text-white shadow-md hover:bg-[#0D1B1E]/90"
                   : "tideline-glass-place text-[#0D1B1E] hover:text-[#A8146A]"
@@ -309,6 +315,7 @@ export default function Region() {
           loadingHarbor={loadingHarbor}
           onClose={clearSelection}
           onShowMoorings={openTown}
+          canManage={canManage}
           superAdmin={isSuperAdmin}
           curationBusy={curationBusy}
           onAddToPierKeeper={(town) => {
@@ -319,18 +326,7 @@ export default function Region() {
           }}
         />
       )}
-      {addTarget && (
-        <AddTownDialog
-          town={addTarget.town}
-          onClose={() => setAddTarget(null)}
-          onCreated={(detail) => {
-            setAddTarget(null);
-            clearSelection();
-            refreshTowns();
-            navigate(`/console/authorities/${detail.slug}`);
-          }}
-        />
-      )}
+      {curationDialog}
     </div>
   );
 }

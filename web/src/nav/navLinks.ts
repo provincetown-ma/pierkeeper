@@ -1,8 +1,8 @@
 // The navigation, defined once. Two areas, kept apart on purpose:
 //   resident — what a person does for themselves (the map, applying, their permits and boats);
 //   admin    — what a harbormaster does for the municipality.
-// An admin is also a resident, so they see the resident bar with a "Manage harbor" button,
-// and the admin area has its own look plus an "Exit admin" link back.
+// An Admin enters the Console from "Manage <Authority>" on TownSheet or on the town's harbor
+// card, and the admin area has its own look plus an "Exit admin" link back.
 
 export type NavArea = "resident" | "admin" | "none";
 

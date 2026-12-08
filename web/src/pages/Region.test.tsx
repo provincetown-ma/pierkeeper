@@ -11,7 +11,9 @@ vi.mock("../lib/geoBounds", async (importOriginal) => {
   return { ...real, activityBounds: vi.fn(real.activityBounds) };
 });
 
+import { Route, Routes } from "react-router";
 import Region from "./Region";
+import { AppLayout } from "../nav/AppLayout";
 import { mapMock } from "../test/maplibreMock";
 import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { defaultMe, defaultTenant, server } from "../test/server";
@@ -20,7 +22,6 @@ import type { MembershipList } from "../auth/AuthProvider";
 import { activityBounds } from "../lib/geoBounds";
 import { loadRegionTown, resetRegionCache } from "../map/useRegionTowns";
 import { resetTownCache } from "../tenant/townCache";
-import { NEW_ENGLAND_REGIONS } from "../tideline/ChartControls";
 
 // framedFrom waits until Region computed its frame from the towns and from memberships with
 // these slugs, then lets React finish the effects of that render. It returns the frame.
@@ -48,18 +49,26 @@ const towns = {
 
 // GET /auth/memberships: the towns of the person, each with hasActivity (a permit or an
 // application there).
-const list = (active: Record<string, boolean>): MembershipList => ({
+const list = (
+  active: Record<string, boolean>,
+  roles: Record<string, "admin" | "user"> = {},
+  isPlatformAdmin = false,
+): MembershipList => ({
   identity: { displayName: "Sam Boater", email: "sam@x.test" },
-  isPlatformAdmin: false,
+  isPlatformAdmin,
   municipalities: Object.entries(active).map(([slug, hasActivity], i) => ({
     tenantId: `0000000${i}-0000-0000-0000-000000000000`,
     slug,
     name: slug,
-    role: "user",
+    role: roles[slug] ?? "user",
     hasActivity,
   })),
 });
-const memberships = (active: Record<string, boolean>) => http.get("*/api/v1/auth/memberships", () => HttpResponse.json(list(active)));
+const memberships = (
+  active: Record<string, boolean>,
+  roles: Record<string, "admin" | "user"> = {},
+  isPlatformAdmin = false,
+) => http.get("*/api/v1/auth/memberships", () => HttpResponse.json(list(active, roles, isPlatformAdmin)));
 
 beforeEach(() => {
   vi.mocked(activityBounds).mockClear();
@@ -71,14 +80,22 @@ beforeEach(() => {
 });
 
 describe("Region (the map of the towns at the root)", () => {
-  it("draws every town on a chart map that frames New England, and links the list of municipalities", async () => {
+  it("draws every town on a chart map that frames New England without extra overview panels", async () => {
     server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
-    renderWithProviders(<Region />, { apex: true });
-    expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
-    expect(screen.getByText("Municipal harbors and moorings across New England")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "List of municipalities" })).toHaveAttribute("href", "/towns");
-    expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
+    renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Region />} />
+        </Route>
+      </Routes>,
+      { apex: true },
+    );
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    expect(screen.queryByRole("heading", { name: "Towns of New England" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "List of municipalities" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    expect(within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
     const map = mapMock.last();
     expect(map.options.center).toEqual([-70.9, 43.2]);
     expect(map.options.zoom).toBe(6);
@@ -129,7 +146,7 @@ describe("Region (the map of the towns at the root)", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/"));
   });
 
-  it("filters towns via search, opens TownSheet, and flies to the selected town", async () => {
+  it("filters towns via floating bar search, opens TownSheet, and flies to the selected town", async () => {
     server.use(
       http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
       http.get("*/provincetown/api/v1/map", () =>
@@ -142,12 +159,20 @@ describe("Region (the map of the towns at the root)", () => {
       ),
       http.get("*/provincetown/api/v1/inventory/available", () => HttpResponse.json([])),
     );
-    const { user } = renderWithProviders(<Region />, { apex: true });
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Region />} />
+        </Route>
+      </Routes>,
+      { apex: true },
+    );
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
 
-    const search = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
     await user.type(search, "Prov");
-    const option = screen.getByRole("option", { name: /Provincetown/i });
+    const option = within(bar).getByRole("option", { name: /Provincetown/i });
     await user.click(option);
 
     expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
@@ -156,17 +181,63 @@ describe("Region (the map of the towns at the root)", () => {
 
     await user.click(screen.getByRole("button", { name: "Close town sheet" }));
     expect(screen.queryByRole("region", { name: "Provincetown Harbor" })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
   });
 
-  it("flies to a coastal region when a ChartControls region chip is clicked", async () => {
-    server.use(http.get("*/api/v1/towns", () => HttpResponse.json(towns)));
-    const { user } = renderWithProviders(<Region />, { apex: true });
+  it("shows Manage <Authority> in TownSheet only to an Admin of that town or a Superuser", async () => {
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+      http.get("*/provincetown/api/v1/inventory/available", () => HttpResponse.json([])),
+      memberships({ provincetown: false }, { provincetown: "admin" }),
+    );
+    const first = renderWithProviders(<Region />, { apex: true });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    mapMock.last().queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    act(() => mapMock.last().fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    const adminSheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
+    expect(await within(adminSheet).findByRole("link", { name: "Manage Provincetown Harbor" })).toHaveAttribute(
+      "href",
+      "/provincetown/console/permits?tab=queue",
+    );
+    first.unmount();
+    mapMock.reset();
 
-    const capeCod = NEW_ENGLAND_REGIONS[0];
-    await user.click(await screen.findByRole("button", { name: capeCod.label }));
-    expect(mapMock.last().eases.at(-1)).toMatchObject({ center: capeCod.center, zoom: capeCod.zoom });
+    // Superuser also sees Manage <Authority>.
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json({ ...defaultMe, isPlatformAdmin: true, realm: "platform" })),
+      memberships({}),
+    );
+    const second = renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    mapMock.last().queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    act(() => mapMock.last().fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    const superSheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
+    expect(await within(superSheet).findByRole("link", { name: "Manage Provincetown Harbor" })).toHaveAttribute(
+      "href",
+      "/provincetown/console/permits?tab=queue",
+    );
+    second.unmount();
+    mapMock.reset();
+
+    // Customer and Admin of another town do not see Manage <Authority>.
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(defaultMe)),
+      memberships({ provincetown: true, gloucester: false }, { provincetown: "user", gloucester: "admin" }),
+    );
+    renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    mapMock.last().queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
+    act(() => mapMock.last().fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
+    const customerSheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
+    await framedFrom(["provincetown", "gloucester"]);
+    expect(within(customerSheet).queryByRole("link", { name: /Manage / })).not.toBeInTheDocument();
   });
 
   it("says so inline when the towns cannot be loaded", async () => {
@@ -185,6 +256,16 @@ describe("Region (the map of the towns at the root)", () => {
     expect(map.options.center).toEqual([-70.9, 43.2]);
     expect(map.fitted!.bounds).toEqual([[-70.2, 42.05], [-70.2, 42.05]]);
     expect(map.fitted!.options).toMatchObject({ maxZoom: 12 });
+  });
+
+  it("frames an admin's towns even when customer activity is false", async () => {
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      memberships({ provincetown: false, truro: false }, { provincetown: "admin", truro: "user" }),
+    );
+    renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().fitted).not.toBeNull());
+    expect(mapMock.last().fitted!.bounds).toEqual([[-70.2, 42.05], [-70.2, 42.05]]);
   });
 
   it("stays on New England with no activity", async () => {

@@ -6,11 +6,13 @@ import { http, HttpResponse } from "msw";
 // The landing page asks for the one map after the first paint; MapLibre cannot run in jsdom.
 vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
 
+import { Route, Routes } from "react-router";
 import Landing from "./Landing";
+import { AppLayout } from "../nav/AppLayout";
 import { mapMock } from "../test/maplibreMock";
 import { resetRegionCache } from "../map/useRegionTowns";
-import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
-import { server } from "../test/server";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
+import { loggedOutMeHandler, server } from "../test/server";
 
 const TOWNS: GeoJSON.FeatureCollection = {
   type: "FeatureCollection",
@@ -99,8 +101,9 @@ describe("Landing", () => {
     expect(question.closest("details")).not.toHaveAttribute("open");
   });
 
-  it("renders Tideline ChartControls in explore mode on a chart base map and opens TownSheet on search selection", async () => {
+  it("renders floating ResidentBar and Tideline ChartControls in explore mode and opens TownSheet on search selection", async () => {
     server.use(
+      loggedOutMeHandler,
       http.get("*/api/v1/towns", () => HttpResponse.json(TOWNS)),
       http.get("*/provincetown/api/v1/map", () =>
         HttpResponse.json({
@@ -113,8 +116,19 @@ describe("Landing", () => {
       http.get("*/provincetown/api/v1/inventory/available", () => HttpResponse.json([])),
     );
 
-    const { user } = renderWithProviders(<Landing explore />, { apex: true });
-    expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/explore" element={<Landing explore />} />
+        </Route>
+      </Routes>,
+      { apex: true, route: "/explore" },
+    );
+    const bar = await screen.findByRole("navigation", { name: "Main" });
+    expect(bar.closest("header")).toHaveClass("tideline-glass-place");
+    expect(await within(bar).findByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=%2Fexplore");
+    expect(screen.queryByRole("heading", { name: "Towns of New England" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "List of municipalities" })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About PierKeeper" })).toHaveAttribute("href", "/");
     expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
 
@@ -123,9 +137,9 @@ describe("Landing", () => {
     expect(mapMock.last().getLayer("towns-dots")).toBeUndefined();
     expect(mapMock.last().getLayer("towns-hover-glow")).toBeTruthy();
 
-    const search = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
     await user.type(search, "Prov");
-    await user.click(screen.getByRole("option", { name: /Provincetown/i }));
+    await user.click(within(bar).getByRole("option", { name: /Provincetown/i }));
 
     expect(await screen.findByRole("region", { name: "Provincetown Harbor" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "About PierKeeper" })).toHaveClass("hidden", "md:inline-flex");

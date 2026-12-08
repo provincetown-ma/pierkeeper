@@ -27,16 +27,3 @@ func (s *Server) GetMemberships(ctx context.Context, _ GetMembershipsRequestObje
 	out.Identity.Email = id.Email
 	return GetMemberships200JSONResponse(out), nil
 }
-
-// ListKnownMunicipalities is the public directory for the chooser's empty state.
-func (s *Server) ListKnownMunicipalities(ctx context.Context, _ ListKnownMunicipalitiesRequestObject) (ListKnownMunicipalitiesResponseObject, error) {
-	rows, err := s.auth.ListKnownMunicipalities(ctx)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]KnownMunicipality, 0, len(rows))
-	for _, r := range rows {
-		out = append(out, KnownMunicipality{Name: r.Name, Slug: r.Slug})
-	}
-	return ListKnownMunicipalities200JSONResponse(out), nil
-}

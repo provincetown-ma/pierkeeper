@@ -17,8 +17,9 @@ describe("landingFor (the landing at sign-in)", () => {
     expect(landingFor(list([town("provincetown", "admin"), town("truro", "user")]))).toBe("/provincetown/console/permits?tab=queue");
   });
 
-  it("sends an admin of two or more towns to the list of municipalities", () => {
-    expect(landingFor(list([town("provincetown", "admin"), town("gloucester", "admin")]))).toBe("/towns");
+  it("sends an admin of two or more towns to the root chart, even with activity in one town", () => {
+    expect(landingFor(list([town("provincetown", "admin"), town("gloucester", "admin")]))).toBe("/");
+    expect(landingFor(list([town("provincetown", "admin", true), town("gloucester", "admin")]))).toBe("/");
   });
 
   it("sends a person with activity in exactly one town to that town", () => {

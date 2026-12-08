@@ -74,10 +74,6 @@ SELECT u.id, u.tenant_id, u.identity_id, COALESCE(i.email, '')::text AS email, u
 FROM users u JOIN identities i ON i.id = u.identity_id
 WHERE u.identity_id = $1 AND u.tenant_id = $2;
 
--- name: ListKnownMunicipalities :many
--- Public directory for the root chooser's empty state: every municipality, by slug. Non-RLS.
-SELECT name, slug FROM tenants ORDER BY name;
-
 -- name: InsertIdentityAuthToken :exec
 INSERT INTO identity_auth_tokens (identity_id, kind, token_hash, expires_at)
 VALUES ($1, $2, $3, $4);

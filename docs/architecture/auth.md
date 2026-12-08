@@ -100,36 +100,12 @@ Key mechanics (`backend/internal/auth`):
   2026-11-09, sign-up in a town where the owner had no record reused the owner's account and
   signed the caller in as the owner (an account takeover). The other root calls (`request-password-reset`,
   `resend-verification`, `verify-email`, `set-password`, `login`) are identity-wide.
-- **The chooser at the root:** `GET /auth/memberships` (the towns the person can open, as admin or with activity, each with its `slug` and `hasActivity`) and `GET /auth/known-municipalities` (the public
-  directory for the empty state). The chooser shows a link to `/<slug>` for each town. Each one is a `ContextLink`
-  (`web/src/tenant/ContextLink.tsx`): a plain click moves with `switchContext` and does not load
-  the page. A Ctrl, Cmd, Shift or middle click keeps the browser's action (a new tab).
-  `hasActivity` is true when the person holds a permit, an application (of any status), a
-  purchase, an invoice or a charge in that municipality. The root map frames these towns.
-  The chooser is at `/towns` and never forwards. It lists the towns where the person has an admin
-  grant (labelled "Admin") or an activity (no label). The web filters the list; the API still returns
-  every town record. A super admin also sees the "Platform console" row. A link "See all towns on the map" goes to `/`.
-  When no town is listed, the page shows the public directory under "Pick a town to see its harbor."
-  The page never says "member", "membership", "Boater" or "Platform admin" on a town. In the platform console,
-  **← Exit admin** goes to `/towns`. The console lists "Towns you administer": a quick link to
-  `/<slug>/console/permits?tab=queue` for each town where the super admin has an admin grant.
-- **The landing at sign-in (only there).** When the sign-in link has no `next`, the login page
-  reads `GET /auth/memberships` and sends the person by role (`web/src/auth/landing.ts`): a
-  super admin to `/console/municipalities` (with or without grants); an admin of one town to
-  `/<slug>/console/permits?tab=queue`; an admin of two or more towns to `/towns`; a person with
-  activity in exactly one town to `/<slug>`; everyone else to `/`. When the read fails, the person goes to `/`. A `next`
-  always wins. Opening `/` never redirects anyone: a signed-in person there sees the map of the
-  towns (`web/src/pages/Region.tsx`), and a person who is not signed in sees the marketing page.
-  The cross-host handoff (`POST /auth/handoff`, `GET /auth/accept`) was removed on 2026-11-05.
-  The cross-tenant read of the town records goes through the **SECURITY DEFINER `identity_memberships()`**
-  function (migration 0051) — the NOBYPASSRLS app role can't read `users` cross-tenant otherwise.
-  Migration 0110 added the `has_activity` column. Migration 0111 made a purchase, an invoice and
-  a charge count too. It reads `permits`, `permit_applications`, `sales`, `invoices` and `charges`
-  for the passed identity only.
+- **Viewer memberships and Console entry:** `GET /auth/memberships` returns the signed-in person's Authorities with `slug`, `role`, and `hasActivity`. `FrameMapProvider` caches this response once per `me.id` in `ViewerMembershipsCtx` (skipping Visitors and clearing on sign-out). `activityBounds` uses it to frame both Admin towns and active Customer towns on the root chart. `TownSheet` uses it (together with `me.isPlatformAdmin`) to show **Manage `<Authority>`** linking to `/<slug>/console/permits?tab=queue` for Admins of that Authority and Superusers. On `/<slug>/`, the harbor card shows **Manage `<Authority>`** via `isTownAdmin(me)`. The `/towns` page and `GET /auth/known-municipalities` were removed in #414: visiting `/towns` redirects to `/`, and **← Exit admin** in `AdminBar` navigates to `/` in both a town and the platform console.
+- **The landing at sign-in (only there).** When the sign-in link has no `next`, the login page reads `GET /auth/memberships` and sends the person by role (`web/src/auth/landing.ts`): a Superuser goes to `/console/authorities`; an Admin of one town goes to `/<slug>/console/permits?tab=queue`; an Admin of two or more towns goes to `/`; a Customer with activity in one town goes to `/<slug>`; everyone else goes to `/`. When the read fails, the person goes to `/`. A `next` always wins. Opening `/` never redirects anyone: a signed-in person sees the map of the towns (`web/src/pages/Region.tsx`), and a Visitor sees the marketing page. The cross-host handoff (`POST /auth/handoff`, `GET /auth/accept`) was removed on 2026-11-05. The cross-tenant read of the town records goes through the **SECURITY DEFINER `identity_memberships()`** function (migration 0051) — the NOBYPASSRLS app role cannot read `users` cross-tenant otherwise. Migration 0110 added the `has_activity` column. Migration 0111 made a purchase, an invoice, and a charge count too. It reads `permits`, `permit_applications`, `sales`, `invoices`, and `charges` for the passed identity only.
 - Guards: `RequireAuth`, **`RequireAuthOrPurchaseToken`** (a session, or a guest's `X-Purchase-Token` for ONE invoice — see "Products sold online"), `RequireAdmin` (`IsAdminHere()` = `Role == admin || (IsPlatformAdmin && TenantID != uuid.Nil)`),
   `RequireStaffOrPlatform` (a town admin or a super user; `/admin/navigation`, `/admin/roles` and `/admin/users` GET and POST, where the handler decides the town),
   `RequireSuperAdmin` (`IsPlatformAdmin`: the platform console routes). Authorization is server-side on every route.
-  The web follows the same rule with one helper, `isTownAdmin(me)` (`web/src/auth/permissions.ts`): `me.role === "admin" || (me.isPlatformAdmin && me.realm !== "platform")`. It drives `RequireAdmin`, `RequirePermission` and `can`, the "Manage harbor" button, the console bar, the side menu, the notification bells, and the map and record pages that show owner details. All console browser pages live under `/console/*` (and `/<slug>/console/*`), with `/admin/*` redirecting to `/console/*`. `AdminUsers` reads the town context (`useTenant()`), not `me.realm`.
+  The web follows the same rule with one helper, `isTownAdmin(me)` (`web/src/auth/permissions.ts`): `me.role === "admin" || (me.isPlatformAdmin && me.realm !== "platform")`. It drives `RequireAdmin`, `RequirePermission` and `can`, the **Manage `<Authority>`** link on `/<slug>/`, the console bar, the side menu, the notification bells, and the map and record pages that show owner details. All console browser pages live under `/console/*` (and `/<slug>/console/*`), with `/admin/*` redirecting to `/console/*`. `AdminUsers` reads the town context (`useTenant()`), not `me.realm`. `ResidentBar` shows no **Manage harbor** or **Platform admin** buttons.
   At a town without a `users` row, `/auth/me` returns `role: ""`, `isPlatformAdmin: true`, and `realm: "tenant"`; at the root, `realm: "platform"`.
   The web guards (`web/src/auth/guards.tsx`) redirect an unauthenticated visitor to
   **`/login?next=<intended path>`**; `Login` returns them there after sign-in (`safeNext` rejects

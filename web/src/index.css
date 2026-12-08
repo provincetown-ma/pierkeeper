@@ -143,6 +143,18 @@
   z-index: 11;
 }
 
+/* Keep top-right map controls and desktop depth readout clear of the floating chart top bar. */
+[data-floating-bar="true"] .maplibregl-ctrl-top-right {
+  top: 4.375rem;
+  right: 0.125rem;
+}
+
+@media (min-width: 768px) {
+  [data-floating-bar="true"] .depth-readout {
+    top: 5rem;
+  }
+}
+
 /* The one map behind the landing page (HarborMap `locked`): nobody can use it, so its controls
    (zoom buttons, base map selector, layer panel) do not show. The attribution stays: the
    OpenStreetMap license requires it. */

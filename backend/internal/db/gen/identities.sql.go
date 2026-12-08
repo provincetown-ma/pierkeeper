@@ -345,36 +345,6 @@ func (q *Queries) InsertIdentityAuthToken(ctx context.Context, arg InsertIdentit
 	return err
 }
 
-const listKnownMunicipalities = `-- name: ListKnownMunicipalities :many
-SELECT name, slug FROM tenants ORDER BY name
-`
-
-type ListKnownMunicipalitiesRow struct {
-	Name string `json:"name"`
-	Slug string `json:"slug"`
-}
-
-// Public directory for the root chooser's empty state: every municipality, by slug. Non-RLS.
-func (q *Queries) ListKnownMunicipalities(ctx context.Context) ([]ListKnownMunicipalitiesRow, error) {
-	rows, err := q.db.Query(ctx, listKnownMunicipalities)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []ListKnownMunicipalitiesRow
-	for rows.Next() {
-		var i ListKnownMunicipalitiesRow
-		if err := rows.Scan(&i.Name, &i.Slug); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const setIdentityAdminNavigation = `-- name: SetIdentityAdminNavigation :execrows
 UPDATE identities SET admin_navigation_order = $2
 WHERE id = $1 AND admin_navigation_order IS DISTINCT FROM $2

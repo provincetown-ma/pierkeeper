@@ -1,4 +1,15 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { HarborMap } from "./HarborMap";
 import { FrameStore, type FrameMapOptions } from "./frameStore";
@@ -6,6 +17,7 @@ import { useTowns } from "./useTowns";
 import { useRegionTowns } from "./useRegionTowns";
 import type { FrameHarbor } from "./useOneMapLayers";
 import type { Bbox } from "../lib/geoBounds";
+import { useAuth, type MembershipList } from "../auth/AuthProvider";
 import { contextHref, switchContext, useContextSlug } from "../tenant/context";
 import { preloadTown, townIsCached } from "../tenant/townCache";
 
@@ -37,6 +49,107 @@ export function useFrameTowns() {
   return useContext(FrameTownsCtx);
 }
 
+type ChartSearchHandler = (feature: GeoJSON.Feature) => void;
+
+const ChartSearchCtx = createContext<{
+  register: (handler: ChartSearchHandler | null) => () => void;
+  selectTown: ChartSearchHandler;
+}>({
+  register: () => () => {},
+  selectTown: () => {},
+});
+
+/** Registers the active page handler for town selections from the top bar search. */
+export function useRegisterChartSearch(onSelectTown: ChartSearchHandler | null) {
+  const { register } = useContext(ChartSearchCtx);
+  useLayoutEffect(() => register(onSelectTown), [register, onSelectTown]);
+}
+
+/** Returns the active page town-selection callback for the floating search bar. */
+export function useChartSearch(): { selectTown: ChartSearchHandler } {
+  const { selectTown } = useContext(ChartSearchCtx);
+  return useMemo(() => ({ selectTown }), [selectTown]);
+}
+
+class ViewerMembershipsStore {
+  private identityId: string | null = null;
+  private data: MembershipList | null = null;
+  private resolved = false;
+  private promise: Promise<MembershipList | null> | null = null;
+  private listeners = new Set<() => void>();
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn);
+    return () => {
+      this.listeners.delete(fn);
+    };
+  };
+
+  private emit() {
+    for (const fn of this.listeners) fn();
+  }
+
+  getSnapshot = (identityId: string | null): MembershipList | null => {
+    return identityId && this.identityId === identityId ? this.data : null;
+  };
+
+  clear() {
+    if (this.identityId === null && this.data === null && !this.resolved && !this.promise) return;
+    this.identityId = null;
+    this.data = null;
+    this.resolved = false;
+    this.promise = null;
+    this.emit();
+  }
+
+  ensure(identityId: string, load: () => Promise<MembershipList | null>) {
+    if (this.identityId === identityId && (this.resolved || this.promise)) return;
+    this.identityId = identityId;
+    this.data = null;
+    this.resolved = false;
+    const req = load()
+      .catch(() => null)
+      .then((ml) => {
+        if (this.promise === req && this.identityId === identityId) {
+          this.data = ml;
+          this.resolved = true;
+          this.promise = null;
+          this.emit();
+        }
+        return ml;
+      });
+    this.promise = req;
+  }
+}
+
+const ViewerMembershipsCtx = createContext<ViewerMembershipsStore | null>(null);
+
+/** Reads and caches GET /auth/memberships by viewer identity inside FrameMapProvider. */
+export function useViewerMemberships(): MembershipList | null {
+  const store = useContext(ViewerMembershipsCtx);
+  const { me, loading, fetchMemberships } = useAuth();
+  const fetchRef = useRef(fetchMemberships);
+  fetchRef.current = fetchMemberships;
+  const identityId = !loading && me ? me.id : null;
+
+  const memberships = useSyncExternalStore(
+    store ? store.subscribe : noSubscribe,
+    () => (store ? store.getSnapshot(identityId) : null),
+    () => null,
+  );
+
+  useEffect(() => {
+    if (!store || loading) return;
+    if (!identityId) {
+      store.clear();
+      return;
+    }
+    store.ensure(identityId, () => fetchRef.current());
+  }, [store, loading, identityId]);
+
+  return memberships;
+}
+
 // The options of a page that holds no slot (the map is parked): no callbacks, no harbor of its own.
 const IDLE: FrameMapOptions = { brand: "#0f172a", layers: "none" };
 
@@ -53,6 +166,7 @@ const noSubscribe = () => () => {};
 
 export function FrameMapProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => new FrameStore());
+  const [membershipsStore] = useState(() => new ViewerMembershipsStore());
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   const [includeHidden, setIncludeHidden] = useState(false);
   const [version, setVersion] = useState(0);
@@ -63,19 +177,40 @@ export function FrameMapProvider({ children }: { children: ReactNode }) {
     () => ({ towns, failed, includeHidden, setIncludeHidden, refreshTowns }),
     [towns, failed, includeHidden, refreshTowns],
   );
+  const chartSearchRef = useRef<ChartSearchHandler | null>(null);
+  const chartSearchValue = useMemo(
+    () => ({
+      register: (handler: ChartSearchHandler | null) => {
+        chartSearchRef.current = handler;
+        return () => {
+          if (chartSearchRef.current === handler) {
+            chartSearchRef.current = null;
+          }
+        };
+      },
+      selectTown: (feature: GeoJSON.Feature) => {
+        chartSearchRef.current?.(feature);
+      },
+    }),
+    [],
+  );
   return (
     <FrameStoreCtx value={store}>
       <FrameTownsCtx value={townsValue}>
-        {children}
-        {/* The park: the hidden home of the map on a page that does not show it. It keeps the
-            size of the window, so the map keeps its size. */}
-        <div
-          ref={store.setPark}
-          aria-hidden="true"
-          data-testid="map-frame-park"
-          style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1 }}
-        />
-        {snap.everShown ? createPortal(<MapFrame options={snap.options} town={snap.town} attached={snap.attached} towns={towns} onStyleReady={() => store.setMapReady()} />, store.host) : null}
+        <ChartSearchCtx value={chartSearchValue}>
+          <ViewerMembershipsCtx value={membershipsStore}>
+            {children}
+            {/* The park: the hidden home of the map on a page that does not show it. It keeps the
+                size of the window, so the map keeps its size. */}
+            <div
+              ref={store.setPark}
+              aria-hidden="true"
+              data-testid="map-frame-park"
+              style={{ position: "fixed", inset: 0, visibility: "hidden", pointerEvents: "none", zIndex: -1 }}
+            />
+            {snap.everShown ? createPortal(<MapFrame options={snap.options} town={snap.town} attached={snap.attached} towns={towns} onStyleReady={() => store.setMapReady()} />, store.host) : null}
+          </ViewerMembershipsCtx>
+        </ChartSearchCtx>
       </FrameTownsCtx>
     </FrameStoreCtx>
   );

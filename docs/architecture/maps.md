@@ -607,15 +607,14 @@ turns features on with props and never adds a source, a layer, a marker or a con
   color picker to call `POST /api/v1/admin/authorities/activate`, then opens `/console/authorities/<slug>`)
   and **Hide from Pierkeeper** or **Show in Pierkeeper**
   (`PUT /api/v1/admin/towns/{geoid}/hidden`). Linking a hidden town unhides it automatically.
-- **The map of the towns at the root** (issue #263). A signed-in person at `/` sees
+- **The map of the towns at the root** (issue #263, updated #414). A signed-in person at `/` sees
   `web/src/pages/Region.tsx`: the one map (`useFrameMap`, `layers: "none"`), a start view on New
   England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once by the frame (`useFrameTowns`).
-  When the request fails, the panel shows an inline message. The panel links to `/towns`.
-  `Region` also reads `GET /auth/memberships` once. Then it frames the union of the boundaries
-  of the towns where the person has `hasActivity` (a permit or an application of any status):
+  On `/`, `/explore`, and `/<slug>/`, `ResidentBar` renders as a floating glass bar with `ChartSearch` inside (`ChartSearchCtx` in `MapFrame.tsx` routes a town selection to the active page's `selectTownFromSearch` handler). `ChartControls` shows only the towns load-error alert and `bottomLeftSlot` (`Show hidden towns` for Superusers on `Region`, `About PierKeeper` on `/explore`).
+  `Region` and `Harbor` read the shared cached `GET /auth/memberships` from `useViewerMemberships()` inside `FrameMapProvider`. `Region` frames the union of the boundaries of the towns where the person holds an admin grant (`role === "admin"`) or has Customer activity (`hasActivity`):
   `activityBounds` in `web/src/lib/geoBounds.ts`, passed as the `fit` option (max zoom 12,
-  once, not after a drag, and only when the root page made the map). With no activity, or when no active municipality has a town on the
-  map, the map stays on New England.
+  once, not after a drag, and only when the root page made the map). With no matching town on the
+  map, the map stays on New England. `Harbor` also hides the apply card while a searched town's `TownSheet` is open.
 - **The towns layer.** `HarborMap` takes `towns` (a FeatureCollection) and `onTownClick`.
   `map/useTownLayers.ts` draws source `towns` with `towns-fill` and `towns-line`. A linked town
   (it has `slug`) is filled with its `color` and outlined in it (2 px). Its fill is 0.25 to zoom
@@ -658,7 +657,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
     root map's `fit` (the active towns) applies once and only when the root page made the map
     (`createdAtRoot` in `MapFrame`); it never applies after the person moved the map.
     One more case moves the map, once for each arrival: a town that the person opened without a
-    click on the map (the list of municipalities, a link, Back) is shown at its start view when
+    click on the map (chart search, a link, Back) is shown at its start view when
     its boundary is out of view or the zoom is under 11 (`oneMap.byClick` is false). A click on
     the map never moves it.
   - **A town switch does not flash.** The router, `TenantThemeProvider` and `AuthProvider` mount

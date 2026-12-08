@@ -5546,14 +5546,6 @@ type IssueResult struct {
 // IssueResultPayment failed = the permit was issued but the payment was not recorded; settle it from the invoice
 type IssueResultPayment string
 
-// KnownMunicipality defines model for KnownMunicipality.
-type KnownMunicipality struct {
-	Name string `json:"name"`
-
-	// Slug the town's address under the platform host: /<slug>
-	Slug string `json:"slug"`
-}
-
 // Location defines model for Location.
 type Location struct {
 	CenterLat float32 `json:"centerLat"`
@@ -9484,9 +9476,6 @@ type ServerInterface interface {
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(w http.ResponseWriter, r *http.Request)
-	// ListKnownMunicipalities Public directory of municipalities (root chooser empty state)
-	// (GET /auth/known-municipalities)
-	ListKnownMunicipalities(w http.ResponseWriter, r *http.Request)
 	// Login Log in with the global credential (one session for the root and every town)
 	// (POST /auth/login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -9496,7 +9485,7 @@ type ServerInterface interface {
 	// GetMe The current authenticated principal
 	// (GET /auth/me)
 	GetMe(w http.ResponseWriter, r *http.Request)
-	// GetMemberships The towns the signed-in person can open, as admin or with activity (the chooser at the root)
+	// GetMemberships The towns the signed-in person can open, as admin or with activity
 	// (GET /auth/memberships)
 	GetMemberships(w http.ResponseWriter, r *http.Request)
 	// Register Create an account with an email and a password, at the root or in a town. Makes no town record.
@@ -11098,12 +11087,6 @@ func (_ Unimplemented) GetCsrf(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// ListKnownMunicipalities Public directory of municipalities (root chooser empty state)
-// (GET /auth/known-municipalities)
-func (_ Unimplemented) ListKnownMunicipalities(w http.ResponseWriter, r *http.Request) {
-	w.WriteHeader(http.StatusNotImplemented)
-}
-
 // Login Log in with the global credential (one session for the root and every town)
 // (POST /auth/login)
 func (_ Unimplemented) Login(w http.ResponseWriter, r *http.Request) {
@@ -11122,7 +11105,7 @@ func (_ Unimplemented) GetMe(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// GetMemberships The towns the signed-in person can open, as admin or with activity (the chooser at the root)
+// GetMemberships The towns the signed-in person can open, as admin or with activity
 // (GET /auth/memberships)
 func (_ Unimplemented) GetMemberships(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -17245,20 +17228,6 @@ func (siw *ServerInterfaceWrapper) GetCsrf(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
-// ListKnownMunicipalities operation middleware
-func (siw *ServerInterfaceWrapper) ListKnownMunicipalities(w http.ResponseWriter, r *http.Request) {
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ListKnownMunicipalities(w, r)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request) {
 
@@ -19303,9 +19272,6 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/auth/memberships", wrapper.GetMemberships)
-	})
-	r.Group(func(r chi.Router) {
-		r.Get(options.BaseURL+"/auth/known-municipalities", wrapper.ListKnownMunicipalities)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/users", wrapper.ListAdmins)
@@ -31623,27 +31589,6 @@ func (response GetCsrf200JSONResponse) VisitGetCsrfResponse(w http.ResponseWrite
 	return err
 }
 
-type ListKnownMunicipalitiesRequestObject struct {
-}
-
-type ListKnownMunicipalitiesResponseObject interface {
-	VisitListKnownMunicipalitiesResponse(w http.ResponseWriter) error
-}
-
-type ListKnownMunicipalities200JSONResponse []KnownMunicipality
-
-func (response ListKnownMunicipalities200JSONResponse) VisitListKnownMunicipalitiesResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type LoginRequestObject struct {
 	Body *LoginJSONRequestBody
 }
@@ -35465,9 +35410,6 @@ type StrictServerInterface interface {
 	// GetCsrf CSRF token for the current session (also set as a readable cookie)
 	// (GET /auth/csrf)
 	GetCsrf(ctx context.Context, request GetCsrfRequestObject) (GetCsrfResponseObject, error)
-	// ListKnownMunicipalities Public directory of municipalities (root chooser empty state)
-	// (GET /auth/known-municipalities)
-	ListKnownMunicipalities(ctx context.Context, request ListKnownMunicipalitiesRequestObject) (ListKnownMunicipalitiesResponseObject, error)
 	// Login Log in with the global credential (one session for the root and every town)
 	// (POST /auth/login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -35477,7 +35419,7 @@ type StrictServerInterface interface {
 	// GetMe The current authenticated principal
 	// (GET /auth/me)
 	GetMe(ctx context.Context, request GetMeRequestObject) (GetMeResponseObject, error)
-	// GetMemberships The towns the signed-in person can open, as admin or with activity (the chooser at the root)
+	// GetMemberships The towns the signed-in person can open, as admin or with activity
 	// (GET /auth/memberships)
 	GetMemberships(ctx context.Context, request GetMembershipsRequestObject) (GetMembershipsResponseObject, error)
 	// Register Create an account with an email and a password, at the root or in a town. Makes no town record.
@@ -42371,30 +42313,6 @@ func (sh *strictHandler) GetCsrf(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCsrfResponseObject); ok {
 		if err := validResponse.VisitGetCsrfResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// ListKnownMunicipalities operation middleware
-func (sh *strictHandler) ListKnownMunicipalities(w http.ResponseWriter, r *http.Request) {
-	var request ListKnownMunicipalitiesRequestObject
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.ListKnownMunicipalities(ctx, request.(ListKnownMunicipalitiesRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "ListKnownMunicipalities")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(ListKnownMunicipalitiesResponseObject); ok {
-		if err := validResponse.VisitListKnownMunicipalitiesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

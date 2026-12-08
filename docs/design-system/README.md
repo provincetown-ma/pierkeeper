@@ -60,7 +60,7 @@ New pages that follow the Tideline direction (`brief.md`, section 4) opt in thro
   - `.tideline-glass-task` and `.tideline-veil-task` (depth 2 Frosted glass): `rgba(251, 252, 251, 0.86)` panel with `blur(10px)` and `1px solid #D9E0E0` over a `rgba(237, 240, 239, 0.34)` chart veil.
   - `.tideline-glass-desk` and `.tideline-veil-desk` (depth 3 Frozen): `rgba(251, 252, 251, 0.92)` panel with `blur(26px)` and `1px solid #D9E0E0` over a `rgba(251, 252, 251, 0.70)` chart veil.
 - **Accessibility fallbacks:** Unsupported `backdrop-filter` environments use solid `rgba(251, 252, 251, 0.96)` panels. `prefers-reduced-transparency: reduce` switches to solid `#FBFCFB` panels and `#EDF0EF` veils. `prefers-reduced-motion: reduce` disables transitions and animations inside `.tideline-*` classes.
-- **Public chart overlays and towns:** On the public chart, `useTownLayers` draws quiet town boundary outlines with a subtle hover glow and a magenta selection highlight. When a super user displays hidden towns, hidden towns render with a muted slate fill and thin outline (`TIDELINE_TOWN_OUTLINES`). `TownSheet` offers super users **Add this to Pierkeeper** and **Hide from Pierkeeper** (or **Show in Pierkeeper**) on unlinked towns, and `Region` places **Show hidden towns** in the bottom-left slot. When chart PMTiles are absent, the base viewer falls back to Satellite (Esri). `ChartControls` omits a floating chart legend, and `Landing` places "About PierKeeper" in the bottom-left corner clear of the bottom-right Feedback button.
+- **Public chart overlays and towns:** On `/`, `/explore`, and `/<slug>/`, `ResidentBar` floats as a Clear glass bar (`tideline-glass-place`, 12 px inset) with `ChartSearch` inside. `ChartControls` omits the overview box, region chips, and `/towns` link, and renders only the towns load-error alert and `bottomLeftSlot`. `TownSheet` sits on the left on wide screens (`md:top-20 md:left-3`) and shows **Manage `<Authority>`** to that town's Admins and to Superusers. On narrow viewports, `TownSheet` calls `useBottomSheetObstacle` so the Feedback button clears the sheet. `DepthReadout` sits below the floating bar (`top: 5rem`) on wide screens and bottom-left on narrow viewports, and `FullDepthLegend` sits at `bottom-24` on narrow viewports. `useTownLayers` draws quiet town boundary outlines with a hover glow and magenta selection highlight. `Region` places **Show hidden towns** in `bottomLeftSlot`, and `Landing` places **About PierKeeper** in `bottomLeftSlot`.
 
 ### Type
 
@@ -146,7 +146,8 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
   `slate-300` border and a medium shadow. It sits 48 px above the bottom and 12 px (16 px from
   `sm`) from the right, so the map's attribution under it stays visible. From `md`, a map legend
   in the lower right corner pushes it up: the legend calls `useCornerObstacle`
-  (`lib/cornerInset.ts`), and the button sits 12 px above the top of the legend. Never move the
+  (`lib/cornerInset.ts`), and the button sits 12 px above the top of the legend. Under 768 px, an open
+  `TownSheet` calls `useBottomSheetObstacle`, and the button sits 12 px above the sheet. Never move the
   legend for the button. It is not the accent
   color: it never asks a person to act. Only a signed-in person sees it, and it hides in print
   and while its dialog is open.

@@ -24,14 +24,13 @@ const PATH_ALLOWED = new Set(["tenant/context.ts", "lib/errorReporter.ts", "perm
 // The ONLY files that may write href="/..." (use <Link to> or appBase() for a page of the town):
 //   auth/guards.tsx      LeaveFor moves a visitor to the ROOT login on purpose (switchContext).
 //   pages/Landing.tsx    the product pictures are static assets, which live at the root.
-//   pages/ChooseMunicipality.tsx, pages/Municipalities.tsx, pages/Municipality.tsx
+//   pages/Municipalities.tsx, pages/Municipality.tsx
 //                        links to ANOTHER town ("/<slug>"), through ContextLink: a plain click
 //                        moves with switchContext, and the full address keeps a new tab correct.
 //   tenant/NoSuchMunicipality.tsx  the ContextLink to the root page "/" on purpose.
 const HREF_ROOT_ALLOWED = new Set([
   "auth/guards.tsx",
   "pages/Landing.tsx",
-  "pages/ChooseMunicipality.tsx",
   "pages/Municipalities.tsx",
   "pages/Municipality.tsx",
   "tenant/NoSuchMunicipality.tsx",

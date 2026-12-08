@@ -1,6 +1,6 @@
 import AdminInventoryRecords from "./pages/AdminInventoryRecords";
 import { Routes, Route, Navigate, useLocation, useParams } from "react-router";
-import { currentBasePath, useContextSlug } from "./tenant/context";
+import { contextHref, currentBasePath, useContextSlug } from "./tenant/context";
 import { rootAuthHref } from "./auth/safeNext";
 import { LeaveFor } from "./auth/LeaveFor";
 import { TenantThemeProvider, useTenant } from "./tenant/TenantThemeProvider";
@@ -10,7 +10,6 @@ import { RequireAdmin, RequireAuth, RequirePermission, RequireSuperAdmin } from 
 import { PERMISSION_RECORD_SALES, PERMISSION_SEND_MESSAGES } from "./auth/permissions";
 import Harbor from "./pages/Harbor";
 import Landing from "./pages/Landing";
-import { TownsPage } from "./pages/ChooseMunicipality";
 import Region from "./pages/Region";
 import Municipalities from "./pages/Municipalities";
 import Municipality from "./pages/Municipality";
@@ -79,7 +78,13 @@ import NotFound from "./pages/NotFound";
 //   - in a town ("/<slug>/") it always shows the town's harbor map;
 //   - at the root it shows the marketing Landing when signed out, and the map of the towns
 //     (Region) when signed in; /explore is the map for everyone. It never redirects anyone: the landing by role applies only at
-//     sign-in (auth/landing.ts, Login). The list of municipalities is at /towns.
+//     sign-in (auth/landing.ts, Login). Visiting /towns redirects to /.
+// RedirectTowns forwards legacy /towns bookmarks to the root chart /.
+function RedirectTowns() {
+  const slug = useContextSlug();
+  return slug ? <LeaveFor href={contextHref(null, "/")} /> : <Navigate to="/" replace />;
+}
+
 // RedirectPermit forwards the legacy /account/permits/:id URL to the canonical /permits/:key.
 function RedirectPermit() {
   const { id } = useParams<{ id: string }>();
@@ -135,7 +140,7 @@ export default function App() {
           <Route element={<AppLayout />}>
           <Route path="/" element={<Root />} />
           <Route path="/explore" element={<Root explore />} />
-          <Route path="/towns" element={<TownsPage />} />
+          <Route path="/towns" element={<RedirectTowns />} />
           <Route path="/waitlists" element={<PublicWaitlist />} />
           <Route path="/available" element={<Available />} />
           <Route path="/inventory/:slug" element={<InventoryPage />} />

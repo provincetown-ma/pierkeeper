@@ -27,9 +27,9 @@ export function DepthReadout({ depthM, unit, compact = false }: { depthM: number
       </div>
     );
   }
-  // Bottom-center on mobile (clear of the top-left municipality chooser), top-center on desktop.
+  // Bottom-left on mobile (clear of the right-side Feedback button), top-center on desktop.
   return (
-    <div className="absolute bottom-6 md:bottom-auto md:top-4 left-1/2 -translate-x-1/2 z-30 rounded-xl bg-white/90 shadow-sm px-4 py-2 text-sm text-slate-600 pointer-events-none whitespace-nowrap">
+    <div className="depth-readout absolute bottom-6 md:bottom-auto md:top-4 left-3 md:left-1/2 md:-translate-x-1/2 z-20 rounded-xl bg-white/90 shadow-sm px-4 py-2 text-sm text-slate-600 pointer-events-none whitespace-nowrap">
       <span className="text-slate-500 mr-2">Depth at low tide:</span>
       {body}
     </div>
@@ -74,7 +74,7 @@ function FullDepthLegend({ range, unit, tick }: { range: { minM: number; maxM: n
   const ref = useRef<HTMLDivElement>(null);
   useCornerObstacle(ref);
   return (
-    <div ref={ref} data-corner-legend="" className="absolute bottom-20 md:bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
+    <div ref={ref} data-corner-legend="" className="absolute bottom-24 md:bottom-6 right-4 z-10 rounded-xl bg-white/90 shadow-sm px-4 py-3 text-xs text-slate-600">
       <div className="font-medium text-slate-700 mb-1.5">Depth at low tide ({unit})</div>
       <div className="relative h-2 w-48 rounded-sm" style={{ background: depthRampGradient() }}>
         <span className="absolute top-0 h-full border-l border-slate-600/70" style={{ left: "10%" }} />
