@@ -8,6 +8,7 @@ export function CapacityField({
   id,
   value,
   onChange,
+  onBlur,
   error,
   label = "Permits it holds",
   plural = false,
@@ -15,6 +16,7 @@ export function CapacityField({
   id: string;
   value: CapacityValue;
   onChange: (v: CapacityValue) => void;
+  onBlur?: () => void;
   error?: string;
   label?: string;
   // true when the field sets the quantity of several places at once.
@@ -46,6 +48,7 @@ export function CapacityField({
             className={`h-8 w-24 rounded-sm border px-2 ${fieldBorder(error)}`}
             value={value.count}
             onChange={(e) => onChange({ ...value, count: e.target.value })}
+            onBlur={onBlur}
           />
         )}
       </div>

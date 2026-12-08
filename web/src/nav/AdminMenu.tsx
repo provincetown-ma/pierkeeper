@@ -1,14 +1,15 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Link, useLocation } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
 import { api } from "../auth/csrf";
-import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { serverMessage } from "../lib/apiCall";
+import { useAutosave } from "../lib/useAutosave";
 import { isActive, menuDestination, ADMIN_GROUPS, COMPLIANCE_GROUP, PLATFORM_GROUP, TRACKER_GROUP, type AdminNavGroup, type AdminSection, type NavItem } from "./navLinks";
 import { AdminSectionHeading, AdminSectionIcon, adminSectionDescription } from "./AdminSection";
 import { knownMenuEntry, moveMenuLink, moveMenuSection, normalizeMenuEntry, originalSection, readMenuLayout, SECTION_MARKERS, writeMenuLayout, type MenuSection } from "./adminMenuLayout";
 import { CountBadge } from "./CountBadge";
-import { SaveButton } from "../ui/SaveButton";
+import { Button } from "../ui/Button";
+import { SaveStatus } from "../ui/SaveStatus";
 
 type DragSource = { kind: "section"; id: AdminSection } | { kind: "link"; id: string };
 const sourceKey = (source: DragSource) => source.kind === "section" ? SECTION_MARKERS[source.id] : source.id;
@@ -18,10 +19,13 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
 }) {
   const { me, refresh } = useAuth();
   const { pathname } = useLocation();
-  const flash = useFlash();
   const saved = Array.from(new Set((me?.adminNavigationOrder ?? []).map(normalizeMenuEntry))).filter(knownMenuEntry);
   const [draft, setDraft] = useState<string[] | null>(null);
-  const [busy, setBusy] = useState(false);
+  const draftRef = useRef<string[] | null>(null);
+  const savedRef = useRef<string[]>(saved);
+  savedRef.current = saved;
+  const loadingRef = useRef(loading);
+  loadingRef.current = loading;
   const [dragging, setDragging] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const drag = useRef<{ source: DragSource; original: string[] } | null>(null);
@@ -30,18 +34,51 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
   const arrangeButton = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
   const focusAfterMove = useRef<string | null>(null);
+
+  const layoutGroups = [
+    ...ADMIN_GROUPS.map((group) => ({
+      ...group,
+      links: group.heading === "Manifest" ? [...groups.flatMap((g) => g.links.filter((link) => link.menuKey)), ...group.links] : group.links,
+    })),
+    PLATFORM_GROUP,
+    COMPLIANCE_GROUP,
+    TRACKER_GROUP,
+  ];
+  const layoutGroupsRef = useRef(layoutGroups);
+  layoutGroupsRef.current = layoutGroups;
+  const municipalityRef = useRef(municipality);
+  municipalityRef.current = municipality;
+
   const order = draft ?? saved;
-  const layout = readMenuLayout(order, [...ADMIN_GROUPS.map((group) => ({
-    ...group, links: group.heading === "Manifest" ? [...groups.flatMap((g) => g.links.filter((link) => link.menuKey)), ...group.links] : group.links,
-  })), PLATFORM_GROUP, COMPLIANCE_GROUP, TRACKER_GROUP], municipality);
+  const layout = readMenuLayout(order, layoutGroups, municipality);
   const editing = draft !== null;
-  const dirty = JSON.stringify(order) !== JSON.stringify(saved);
   const allowed = new Map(groups.flatMap((group) => group.links.map((link) => [menuDestination(link), link] as const)));
   const visibleGroups = layout.map((group) => ({
     heading: group.heading,
     links: group.destinations.flatMap((destination) => allowed.has(destination) ? [allowed.get(destination)!] : []),
   })).filter((group) => group.links.length > 0 || groups.some((original) => original.heading === group.heading));
   const mixed = layout.some((group) => group.destinations.some((destination) => originalSection(destination) !== group.heading));
+
+  const saveOrder = useCallback(async () => {
+    const current = draftRef.current;
+    if (current === null) return { ok: true };
+    if (loadingRef.current) return { ok: false, error: "Could not refresh the location links." };
+    const nextLayout = readMenuLayout(current, layoutGroupsRef.current, municipalityRef.current);
+    const bodyOrder = current.length === 0 ? [] : writeMenuLayout(nextLayout);
+    if (JSON.stringify(bodyOrder) === JSON.stringify(savedRef.current)) return { ok: true };
+    const res = await api.PUT("/admin/navigation", { body: { order: bodyOrder } });
+    if (!res.response.ok) {
+      return { ok: false, error: serverMessage(res.error) ?? "Could not save the menu order." };
+    }
+    savedRef.current = bodyOrder;
+    await refresh();
+    setAnnouncement("Menu order saved.");
+    return { ok: true };
+  }, [refresh]);
+
+  const autosave = useAutosave({
+    save: saveOrder,
+  });
 
   useEffect(() => {
     if (wasEditing.current && !editing) arrangeButton.current?.focus({ preventScroll: true });
@@ -64,39 +101,45 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
     focusAfterMove.current = null;
   }, [order]);
 
-  function update(next: MenuSection[], message: string) {
+  function update(next: MenuSection[], message: string, saveNow = false) {
+    const currentOrder = draftRef.current ?? savedRef.current;
+    const currentLayout = readMenuLayout(currentOrder, layoutGroupsRef.current, municipalityRef.current);
     const entries = writeMenuLayout(next);
-    if (JSON.stringify(entries) === JSON.stringify(writeMenuLayout(layout))) return;
+    if (JSON.stringify(entries) === JSON.stringify(writeMenuLayout(currentLayout))) return;
+    draftRef.current = entries;
     setDraft(entries);
     setAnnouncement(message);
+    if (saveNow) void autosave.saveNow();
   }
 
   function dropAt(x: number, y: number) {
     const source = drag.current?.source;
     if (!source) return;
+    const currentOrder = draftRef.current ?? savedRef.current;
+    const currentLayout = readMenuLayout(currentOrder, layoutGroupsRef.current, municipalityRef.current);
     const element = document.elementFromPoint(x, y);
     const sectionElement = element?.closest<HTMLElement>("[data-menu-section]");
     const heading = sectionElement?.dataset.menuSection as AdminSection | undefined;
     if (!heading) return;
     if (source.kind === "section") {
-      update(moveMenuSection(layout, source.id, heading), `${source.id} section moved.`);
+      update(moveMenuSection(currentLayout, source.id, heading), `${source.id} section moved.`);
     } else {
       const destination = element?.closest<HTMLElement>("[data-menu-destination]")?.dataset.menuDestination;
       if (destination === source.id) return;
-      const target = layout.find((group) => group.heading === heading)!;
+      const target = currentLayout.find((group) => group.heading === heading)!;
       const index = destination ? target.destinations.indexOf(destination) : 0;
-      update(moveMenuLink(layout, source.id, heading, index), `${allowed.get(source.id)?.label} moved to ${heading}.`);
+      update(moveMenuLink(currentLayout, source.id, heading, index), `${allowed.get(source.id)?.label} moved to ${heading}.`);
     }
   }
 
   // Capture on the scroll area, which stays mounted when a link changes section parents.
   function startDrag(event: PointerEvent<HTMLButtonElement>, source: DragSource) {
-    if (event.button !== 0 || busy) return;
+    if (event.button !== 0 || loading) return;
     event.preventDefault();
     event.currentTarget.focus({ preventScroll: true });
-    listRef.current?.setPointerCapture(event.pointerId);
+    listRef.current?.setPointerCapture?.(event.pointerId);
     pointer.current = { x: event.clientX, y: event.clientY };
-    drag.current = { source, original: [...order] };
+    drag.current = { source, original: [...(draftRef.current ?? order)] };
     setDragging(sourceKey(source));
   }
 
@@ -126,7 +169,7 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
       const from = visibleGroups.findIndex((group) => group.heading === source.id);
       const index = { ArrowUp: from - 1, ArrowDown: from + 1, Home: 0, End: visibleGroups.length - 1 }[event.key]!;
       const target = visibleGroups[index];
-      if (target) update(moveMenuSection(layout, source.id, target.heading), `${source.id} section moved.`);
+      if (target) update(moveMenuSection(layout, source.id, target.heading), `${source.id} section moved.`, true);
       return;
     }
     const groupIndex = visibleGroups.findIndex((group) => group.links.some((link) => menuDestination(link) === source.id));
@@ -150,27 +193,21 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
         position = event.key === "ArrowUp" ? layout.find((entry) => entry.heading === heading)!.destinations.length : 0;
       }
     }
-    update(moveMenuLink(layout, source.id, heading, position), `${allowed.get(source.id)?.label} moved to ${heading}.`);
+    update(moveMenuLink(layout, source.id, heading, position), `${allowed.get(source.id)?.label} moved to ${heading}.`, true);
   }
 
-  async function save() {
-    if (!dirty || busy || loading) return;
-    setBusy(true);
-    try {
-      const result = await apiCall(() => api.PUT("/admin/navigation", { body: { order: order.length === 0 ? [] : writeMenuLayout(layout) } }), { flash, success: "Menu order saved." });
-      if (result.response.ok) {
-        await refresh();
-        setDraft(null);
-        setAnnouncement("Menu order saved.");
-      }
-    } catch {
-      flash.error("Could not save the menu order. Please try again.");
-    } finally { setBusy(false); }
+  async function handleDone() {
+    if (await autosave.flush()) {
+      draftRef.current = null;
+      setDraft(null);
+      setAnnouncement("");
+      autosave.reset();
+    }
   }
 
   const handle = (source: DragSource, label: string, section: AdminSection) =>
     <button type="button" aria-label={`Move ${label}`} data-menu-handle={sourceKey(source)}
-      aria-describedby={`admin-menu-help ${adminSectionDescription(section)}`} disabled={busy}
+      aria-describedby={`admin-menu-help ${adminSectionDescription(section)}`} disabled={loading}
       className="flex h-10 w-8 shrink-0 touch-none cursor-grab items-center justify-center rounded-sm text-slate-400 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-solid focus-visible:outline-2 focus-visible:outline-sky-600 active:cursor-grabbing"
       onPointerDown={(event) => startDrag(event, source)} onKeyDown={(event) => keyboardMove(event, source)}>
       <svg width="16" height="20" viewBox="0 0 16 20" fill="currentColor" aria-hidden="true">
@@ -202,8 +239,23 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
   return <div className="flex h-full min-h-0 flex-col">
     <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto"
       onPointerMove={(event) => { if (drag.current) pointer.current = { x: event.clientX, y: event.clientY }; }}
-      onPointerUp={(event) => { dropAt(event.clientX, event.clientY); drag.current = null; setDragging(null); }}
-      onPointerCancel={() => { if (drag.current) setDraft(drag.current.original); drag.current = null; setDragging(null); }}>
+      onPointerUp={(event) => {
+        const activeDrag = drag.current;
+        dropAt(event.clientX, event.clientY);
+        drag.current = null;
+        setDragging(null);
+        if (activeDrag && draftRef.current && JSON.stringify(draftRef.current) !== JSON.stringify(activeDrag.original)) {
+          void autosave.saveNow();
+        }
+      }}
+      onPointerCancel={() => {
+        if (drag.current) {
+          draftRef.current = drag.current.original;
+          setDraft(drag.current.original);
+        }
+        drag.current = null;
+        setDragging(null);
+      }}>
       <div role="status" aria-live="polite" className="sr-only">{announcement}</div>
       {(["Helm Station", "Manifest", "Engine Room", "Platform", "Compliance", "Tracker"] as const).map((section) =>
         <span key={section} id={adminSectionDescription(section)} className="sr-only">{section} section</span>)}
@@ -220,13 +272,30 @@ export function AdminMenu({ groups, openCount, inboxCount, municipality, loading
     <footer className="shrink-0 border-t border-slate-200 pt-3">
       {editing ? <>
         <p id="admin-menu-help" className="mb-2 text-xs text-slate-600">Drag headings to move sections. Drag links between sections. Arrow keys also move items.</p>
-        <form onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex flex-wrap items-center gap-2">
-          <SaveButton dirty={dirty && !loading} busy={busy} label="Save order" className="px-2 py-1 text-xs" />
-          <button type="button" disabled={busy} onClick={() => { setDraft(null); setAnnouncement(""); }} className="rounded-sm px-2 py-1 text-xs text-slate-600 hover:bg-slate-200">Cancel</button>
-          <button type="button" disabled={busy || order.length === 0} onClick={() => { setDraft([]); setAnnouncement("Default menu order restored. Save to keep it."); }}
-            className="rounded-sm px-2 py-1 text-xs text-slate-600 underline disabled:opacity-50">Restore default</button>
+        <form onSubmit={(event) => { event.preventDefault(); void handleDone(); }} className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="sm" onClick={() => void handleDone()} className="px-2 py-1 text-xs">Done</Button>
+          <button
+            type="button"
+            disabled={loading || order.length === 0}
+            onClick={() => {
+              draftRef.current = [];
+              setDraft([]);
+              setAnnouncement("Default menu order restored.");
+              void autosave.saveNow();
+            }}
+            className="rounded-sm px-2 py-1 text-xs text-slate-600 underline disabled:opacity-50"
+          >
+            Restore default
+          </button>
+          <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
         </form>
-      </> : <button ref={arrangeButton} type="button" disabled={loading} onClick={() => { setDraft([...saved]); setAnnouncement(""); }}
+      </> : <button ref={arrangeButton} type="button" disabled={loading} onClick={() => {
+        const next = [...saved];
+        draftRef.current = next;
+        setDraft(next);
+        setAnnouncement("");
+        autosave.reset();
+      }}
         className="rounded-sm px-3 py-1 text-xs text-slate-500 hover:bg-slate-100 hover:text-slate-800">Arrange menu</button>}
     </footer>
   </div>;

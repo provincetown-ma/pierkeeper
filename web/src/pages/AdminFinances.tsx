@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
-import { useFormErrors, FieldError } from "../lib/formErrors";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
+import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
 import { useAuth } from "../auth/AuthProvider";
 import { isTownAdmin } from "../auth/permissions";
 import { BankOnboarding } from "../ui/BankOnboarding";
 import { Button } from "../ui/Button";
-import { SaveButton } from "../ui/SaveButton";
+import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 import { friendlyRequirements } from "../lib/stripeRequirements";
@@ -19,11 +20,34 @@ type GLCode = components["schemas"]["GLCode"];
 type FinanceStatus = components["schemas"]["FinanceStatus"];
 type FinanceSettings = components["schemas"]["FinanceSettings"];
 
+type FeeDraft = {
+  feeMode: "absorb" | "pass_through";
+  feePercent: string;
+  feeFixed: string;
+  feeGlCodeId: string | null;
+  achPercent: string;
+  achFixed: string;
+  achCap: string;
+  contributionCap: string;
+};
+
 // bp/cents <-> display units for the convenience-fee form.
 const bpToPercent = (bp: number) => String(bp / 100);
-const percentToBp = (v: string) => Math.round(parseFloat(v || "0") * 100);
+const percentToBp = (v: string) => Math.round(Number(v.trim() || "0") * 100);
 const centsToDollarStr = (c: number) => (c / 100).toFixed(2);
-const dollarStrToCents = (v: string) => Math.round(parseFloat(v || "0") * 100);
+const dollarStrToCents = (v: string) => Math.round(Number(v.trim() || "0") * 100);
+
+function parseNonNegNumber(raw: string, allowEmpty: boolean): number | null | "invalid" {
+  const t = raw.trim();
+  if (t === "") return allowEmpty ? null : "invalid";
+  const n = Number(t);
+  if (Number.isNaN(n) || !Number.isFinite(n) || n < 0) return "invalid";
+  return n;
+}
+
+function snapshotFee(d: FeeDraft): string {
+  return [d.feeMode, d.feePercent, d.feeFixed, d.feeGlCodeId ?? "", d.achPercent, d.achFixed, d.achCap, d.contributionCap].join("|");
+}
 
 // The Finances setup page: Stripe Connect onboarding status, the GL-code registry,
 // and the convenience-fee policy. (Reports join this page in a later slice.)
@@ -48,25 +72,30 @@ export default function AdminFinances() {
   const [newDesc, setNewDesc] = useState("");
 
   // Convenience-fee form state (display units).
-  const [feeMode, setFeeMode] = useState<"absorb" | "pass_through">("absorb");
-  const [feePercent, setFeePercent] = useState(bpToPercent(290));
-  const [feeFixed, setFeeFixed] = useState(centsToDollarStr(30));
-  const [feeGlCodeId, setFeeGlCodeId] = useState<string | null>(null);
-  const [achPercent, setAchPercent] = useState(bpToPercent(80));
-  const [achFixed, setAchFixed] = useState(centsToDollarStr(0));
-  const [achCap, setAchCap] = useState(centsToDollarStr(500));
+  const initialFee: FeeDraft = {
+    feeMode: "absorb",
+    feePercent: bpToPercent(290),
+    feeFixed: centsToDollarStr(30),
+    feeGlCodeId: null,
+    achPercent: bpToPercent(80),
+    achFixed: centsToDollarStr(0),
+    achCap: centsToDollarStr(500),
+    contributionCap: "",
+  };
+  const [feeMode, setFeeMode] = useState<"absorb" | "pass_through">(initialFee.feeMode);
+  const [feePercent, setFeePercent] = useState(initialFee.feePercent);
+  const [feeFixed, setFeeFixed] = useState(initialFee.feeFixed);
+  const [feeGlCodeId, setFeeGlCodeId] = useState<string | null>(initialFee.feeGlCodeId);
+  const [achPercent, setAchPercent] = useState(initialFee.achPercent);
+  const [achFixed, setAchFixed] = useState(initialFee.achFixed);
+  const [achCap, setAchCap] = useState(initialFee.achCap);
   // The most the town covers per payment in absorb mode. Blank = it covers the whole fee
   // (sent as null); "0" = it covers nothing. The two are different rules.
-  const [contributionCap, setContributionCap] = useState("");
-  // The last values the server accepted. The Save button compares against these, so it
-  // can say "nothing to save" instead of leaving the form looking unchanged after a flash
-  // has faded.
-  const [savedFee, setSavedFee] = useState("");
-  const [savingFee, setSavingFee] = useState(false);
-  const feeSnapshot = [feeMode, feePercent, feeFixed, feeGlCodeId ?? "", achPercent, achFixed, achCap, contributionCap].join("|");
+  const [contributionCap, setContributionCap] = useState(initialFee.contributionCap);
+  const feeDraftRef = useRef<FeeDraft>(initialFee);
+  const savedFeeRef = useRef("");
   // The payer can be charged a fee line in pass-through, or in absorb with a cap.
   const payerMayPayFee = feeMode === "pass_through" || contributionCap.trim() !== "";
-  const feeDirty = savedFee !== "" && feeSnapshot !== savedFee;
 
   const load = useCallback(async () => {
     const [st, gl, fs] = await Promise.all([
@@ -82,31 +111,34 @@ export default function AdminFinances() {
     setStatus(st.data ?? null);
     setCodes(gl.data ?? []);
     const s = fs.data as FinanceSettings | undefined;
+    const isClean = savedFeeRef.current === "" || snapshotFee(feeDraftRef.current) === savedFeeRef.current;
     if (s) {
-      setFeeMode(s.convenienceFeeMode);
-      setFeePercent(bpToPercent(s.convenienceFeePercentBp));
-      setFeeFixed(centsToDollarStr(s.convenienceFeeFixedCents));
-      setFeeGlCodeId(s.convenienceFeeGlCodeId ?? null);
       const cap = s.contributionCapCents == null ? "" : centsToDollarStr(s.contributionCapCents);
-      setAchPercent(bpToPercent(s.achFeePercentBp));
-      setAchFixed(centsToDollarStr(s.achFeeFixedCents));
-      setAchCap(centsToDollarStr(s.achFeeCapCents));
-      setContributionCap(cap);
-      setSavedFee(
-        [
-          s.convenienceFeeMode,
-          bpToPercent(s.convenienceFeePercentBp),
-          centsToDollarStr(s.convenienceFeeFixedCents),
-          s.convenienceFeeGlCodeId ?? "",
-          bpToPercent(s.achFeePercentBp),
-          centsToDollarStr(s.achFeeFixedCents),
-          centsToDollarStr(s.achFeeCapCents),
-          cap,
-        ].join("|"),
-      );
-    } else {
+      const next: FeeDraft = {
+        feeMode: s.convenienceFeeMode,
+        feePercent: bpToPercent(s.convenienceFeePercentBp),
+        feeFixed: centsToDollarStr(s.convenienceFeeFixedCents),
+        feeGlCodeId: s.convenienceFeeGlCodeId ?? null,
+        achPercent: bpToPercent(s.achFeePercentBp),
+        achFixed: centsToDollarStr(s.achFeeFixedCents),
+        achCap: centsToDollarStr(s.achFeeCapCents),
+        contributionCap: cap,
+      };
+      savedFeeRef.current = snapshotFee(next);
+      if (isClean) {
+        feeDraftRef.current = next;
+        setFeeMode(next.feeMode);
+        setFeePercent(next.feePercent);
+        setFeeFixed(next.feeFixed);
+        setFeeGlCodeId(next.feeGlCodeId);
+        setAchPercent(next.achPercent);
+        setAchFixed(next.achFixed);
+        setAchCap(next.achCap);
+        setContributionCap(next.contributionCap);
+      }
+    } else if (savedFeeRef.current === "") {
       // No row yet: the form holds the server's defaults, so it starts clean too.
-      setSavedFee([feeMode, feePercent, feeFixed, feeGlCodeId ?? "", achPercent, achFixed, achCap, contributionCap].join("|"));
+      savedFeeRef.current = snapshotFee(feeDraftRef.current);
     }
     setLoaded(true);
   }, []);
@@ -236,47 +268,93 @@ export default function AdminFinances() {
     });
   }
 
-  async function saveFee(e: FormEvent) {
-    e.preventDefault();
-    fe.clearField("feeGlCode");
-    const percentBp = percentToBp(feePercent);
-    const fixedCents = dollarStrToCents(feeFixed);
-    const achPercentBp = percentToBp(achPercent);
-    const achFixedCents = dollarStrToCents(achFixed);
-    const achCapCents = dollarStrToCents(achCap);
-    const capCents = contributionCap.trim() === "" ? null : dollarStrToCents(contributionCap);
-    if (payerMayPayFee && !feeGlCodeId) {
-      fe.setFieldError("feeGlCode", "Choose a GL code for the fee the payer covers.");
-      flash.error("Choose a GL code for the fee the payer covers.");
-      return;
+  const { setFieldError, clearField } = fe;
+
+  const validateFee = useCallback((): boolean => {
+    const d = feeDraftRef.current;
+    let valid = true;
+    const checks: Array<[keyof FeeDraft, string, boolean]> = [
+      ["contributionCap", "Enter an amount of 0 or more, or leave it blank.", true],
+      ["feePercent", "Enter a number that is 0 or more.", false],
+      ["feeFixed", "Enter a number that is 0 or more.", false],
+      ["achPercent", "Enter a number that is 0 or more.", false],
+      ["achFixed", "Enter a number that is 0 or more.", false],
+      ["achCap", "Enter a number that is 0 or more.", false],
+    ];
+    for (const [key, msg, allowEmpty] of checks) {
+      if (parseNonNegNumber(String(d[key] ?? ""), allowEmpty) === "invalid") {
+        setFieldError(key, msg);
+        valid = false;
+      }
     }
-    const amounts = [percentBp, fixedCents, achPercentBp, achFixedCents, achCapCents, capCents ?? 0];
-    if (amounts.some((n) => Number.isNaN(n) || n < 0)) {
-      flash.error("Enter a valid fee (0 or more).");
-      return;
+    const needsGl = d.feeMode === "pass_through" || d.contributionCap.trim() !== "";
+    if (needsGl && !d.feeGlCodeId) {
+      setFieldError("feeGlCode", "Choose a GL code for the fee the payer covers.");
+      valid = false;
     }
-    setSavingFee(true);
-    await apiCall(
-      () =>
-        api.PUT("/admin/finance-settings", {
-          body: {
-            convenienceFeeMode: feeMode,
-            convenienceFeePercentBp: percentBp,
-            convenienceFeeFixedCents: fixedCents,
-            convenienceFeeGlCodeId: payerMayPayFee ? feeGlCodeId : null,
-            achFeePercentBp: achPercentBp,
-            achFeeFixedCents: achFixedCents,
-            achFeeCapCents: achCapCents,
-            contributionCapCents: capCents,
-          },
-        }),
-      {
-        flash,
-        success: "Convenience fee saved.",
-        onSuccess: () => setSavedFee(feeSnapshot),
+    return valid;
+  }, [setFieldError]);
+
+  const saveFee = useCallback(async () => {
+    const d = feeDraftRef.current;
+    const snap = snapshotFee(d);
+    if (savedFeeRef.current !== "" && snap === savedFeeRef.current) return { ok: true };
+    const needsGl = d.feeMode === "pass_through" || d.contributionCap.trim() !== "";
+    const capCents = d.contributionCap.trim() === "" ? null : dollarStrToCents(d.contributionCap);
+    const res = await api.PUT("/admin/finance-settings", {
+      body: {
+        convenienceFeeMode: d.feeMode,
+        convenienceFeePercentBp: percentToBp(d.feePercent),
+        convenienceFeeFixedCents: dollarStrToCents(d.feeFixed),
+        convenienceFeeGlCodeId: needsGl ? d.feeGlCodeId : null,
+        achFeePercentBp: percentToBp(d.achPercent),
+        achFeeFixedCents: dollarStrToCents(d.achFixed),
+        achFeeCapCents: dollarStrToCents(d.achCap),
+        contributionCapCents: capCents,
       },
-    );
-    setSavingFee(false);
+    });
+    if (!res.response.ok) {
+      const msg = serverMessage(res.error) ?? "Could not save convenience fee.";
+      if (serverField(res.error) === "convenienceFeeGlCodeId") {
+        setFieldError("feeGlCode", msg);
+        return { ok: false, error: "Could not save convenience fee." };
+      }
+      return { ok: false, error: msg };
+    }
+    savedFeeRef.current = snap;
+    return { ok: true };
+  }, [setFieldError]);
+
+  const feeAutosave = useAutosave({
+    save: saveFee,
+    validate: validateFee,
+  });
+
+  function updateFeeNumberField(
+    field: "contributionCap" | "feePercent" | "feeFixed" | "achPercent" | "achFixed" | "achCap",
+    val: string,
+    setter: (v: string) => void,
+    allowEmpty = false,
+  ) {
+    feeDraftRef.current = { ...feeDraftRef.current, [field]: val };
+    setter(val);
+    if (parseNonNegNumber(val, allowEmpty) === "invalid") {
+      setFieldError(
+        field,
+        allowEmpty ? "Enter an amount of 0 or more, or leave it blank." : "Enter a number that is 0 or more.",
+      );
+      return;
+    }
+    clearField(field);
+    if (field === "contributionCap") {
+      const needsGl = feeDraftRef.current.feeMode === "pass_through" || val.trim() !== "";
+      if (!needsGl) clearField("feeGlCode");
+      else if (!feeDraftRef.current.feeGlCodeId) {
+        setFieldError("feeGlCode", "Choose a GL code for the fee the payer covers.");
+        return;
+      }
+    }
+    feeAutosave.schedule();
   }
 
   const statusLine = (st: FinanceStatus) => {
@@ -596,9 +674,31 @@ export default function AdminFinances() {
               cover it, or pass it through to the payer as a line item at online checkout (paying by check or
               cash never carries the fee).
             </p>
-            <form onSubmit={saveFee} className="space-y-4">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void feeAutosave.flush();
+              }}
+              className="space-y-4"
+            >
               <label className="flex items-start gap-2 text-sm text-slate-700">
-                <input type="radio" name="feeMode" className="mt-0.5" checked={feeMode === "absorb"} onChange={() => setFeeMode("absorb")} />
+                <input
+                  type="radio"
+                  name="feeMode"
+                  className="mt-0.5"
+                  checked={feeMode === "absorb"}
+                  onChange={() => {
+                    feeDraftRef.current = { ...feeDraftRef.current, feeMode: "absorb" };
+                    setFeeMode("absorb");
+                    const needsGl = feeDraftRef.current.contributionCap.trim() !== "";
+                    if (!needsGl) clearField("feeGlCode");
+                    else if (!feeDraftRef.current.feeGlCodeId) {
+                      setFieldError("feeGlCode", "Choose a GL code for the fee the payer covers.");
+                      return;
+                    }
+                    void feeAutosave.saveNow();
+                  }}
+                />
                 <span>
                   <span className="font-medium">The municipality covers it</span> — customers pay face value, up to any
                   limit you set.
@@ -612,12 +712,14 @@ export default function AdminFinances() {
                     </span>
                     <input
                       aria-label="Cover processing fees up to"
-                      className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                      className={`w-full rounded-md border ${fieldBorder(fe.errors.contributionCap)} px-3 py-2 text-sm`}
                       inputMode="decimal"
                       placeholder="Leave blank to cover them all"
                       value={contributionCap}
-                      onChange={(e) => setContributionCap(e.target.value)}
+                      onChange={(e) => updateFeeNumberField("contributionCap", e.target.value, setContributionCap, true)}
+                      onBlur={() => void feeAutosave.flush()}
                     />
+                    <FieldError msg={fe.errors.contributionCap} />
                   </label>
                   <p className="text-xs text-slate-500">
                     Leave blank to cover them all. Above the cap, the payer covers the rest. Each payer sees their
@@ -626,7 +728,22 @@ export default function AdminFinances() {
                 </div>
               )}
               <label className="flex items-start gap-2 text-sm text-slate-700">
-                <input type="radio" name="feeMode" className="mt-0.5" checked={feeMode === "pass_through"} onChange={() => setFeeMode("pass_through")} />
+                <input
+                  type="radio"
+                  name="feeMode"
+                  className="mt-0.5"
+                  checked={feeMode === "pass_through"}
+                  onChange={() => {
+                    feeDraftRef.current = { ...feeDraftRef.current, feeMode: "pass_through" };
+                    setFeeMode("pass_through");
+                    if (!feeDraftRef.current.feeGlCodeId) {
+                      setFieldError("feeGlCode", "Choose a GL code for the fee the payer covers.");
+                      return;
+                    }
+                    clearField("feeGlCode");
+                    void feeAutosave.saveNow();
+                  }}
+                />
                 <span>
                   <span className="font-medium">Pass it through to the payer</span> — an extra checkout line item.
                 </span>
@@ -636,52 +753,62 @@ export default function AdminFinances() {
                   <span className="block text-sm text-slate-600 mb-1">Card fee percent (%)</span>
                   <input
                     aria-label="Card fee percent"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className={`w-full rounded-md border ${fieldBorder(fe.errors.feePercent)} px-3 py-2 text-sm`}
                     inputMode="decimal"
                     value={feePercent}
-                    onChange={(e) => setFeePercent(e.target.value)}
+                    onChange={(e) => updateFeeNumberField("feePercent", e.target.value, setFeePercent)}
+                    onBlur={() => void feeAutosave.flush()}
                   />
+                  <FieldError msg={fe.errors.feePercent} />
                 </label>
                 <label className="block">
                   <span className="block text-sm text-slate-600 mb-1">Card fee fixed part ($)</span>
                   <input
                     aria-label="Card fee fixed part"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className={`w-full rounded-md border ${fieldBorder(fe.errors.feeFixed)} px-3 py-2 text-sm`}
                     inputMode="decimal"
                     value={feeFixed}
-                    onChange={(e) => setFeeFixed(e.target.value)}
+                    onChange={(e) => updateFeeNumberField("feeFixed", e.target.value, setFeeFixed)}
+                    onBlur={() => void feeAutosave.flush()}
                   />
+                  <FieldError msg={fe.errors.feeFixed} />
                 </label>
                 <div />
                 <label className="block">
                   <span className="block text-sm text-slate-600 mb-1">Bank fee percent (%)</span>
                   <input
                     aria-label="Bank fee percent"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className={`w-full rounded-md border ${fieldBorder(fe.errors.achPercent)} px-3 py-2 text-sm`}
                     inputMode="decimal"
                     value={achPercent}
-                    onChange={(e) => setAchPercent(e.target.value)}
+                    onChange={(e) => updateFeeNumberField("achPercent", e.target.value, setAchPercent)}
+                    onBlur={() => void feeAutosave.flush()}
                   />
+                  <FieldError msg={fe.errors.achPercent} />
                 </label>
                 <label className="block">
                   <span className="block text-sm text-slate-600 mb-1">Bank fee fixed part ($)</span>
                   <input
                     aria-label="Bank fee fixed part"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className={`w-full rounded-md border ${fieldBorder(fe.errors.achFixed)} px-3 py-2 text-sm`}
                     inputMode="decimal"
                     value={achFixed}
-                    onChange={(e) => setAchFixed(e.target.value)}
+                    onChange={(e) => updateFeeNumberField("achFixed", e.target.value, setAchFixed)}
+                    onBlur={() => void feeAutosave.flush()}
                   />
+                  <FieldError msg={fe.errors.achFixed} />
                 </label>
                 <label className="block">
                   <span className="block text-sm text-slate-600 mb-1">Bank fee cap ($)</span>
                   <input
                     aria-label="Bank fee cap"
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    className={`w-full rounded-md border ${fieldBorder(fe.errors.achCap)} px-3 py-2 text-sm`}
                     inputMode="decimal"
                     value={achCap}
-                    onChange={(e) => setAchCap(e.target.value)}
+                    onChange={(e) => updateFeeNumberField("achCap", e.target.value, setAchCap)}
+                    onBlur={() => void feeAutosave.flush()}
                   />
+                  <FieldError msg={fe.errors.achCap} />
                 </label>
               </div>
               {payerMayPayFee && (
@@ -692,8 +819,14 @@ export default function AdminFinances() {
                     codes={codes}
                     value={feeGlCodeId}
                     onChange={(id) => {
-                      fe.clearField("feeGlCode");
+                      feeDraftRef.current = { ...feeDraftRef.current, feeGlCodeId: id };
                       setFeeGlCodeId(id);
+                      if (!id) {
+                        setFieldError("feeGlCode", "Choose a GL code for the fee the payer covers.");
+                        return;
+                      }
+                      clearField("feeGlCode");
+                      void feeAutosave.saveNow();
                     }}
                     onCreate={createGLCode}
                     error={fe.errors.feeGlCode}
@@ -701,7 +834,7 @@ export default function AdminFinances() {
                   <FieldError msg={fe.errors.feeGlCode} />
                 </div>
               )}
-              <SaveButton dirty={feeDirty} busy={savingFee} label="Save convenience fee" />
+              <SaveStatus status={feeAutosave.status} error={feeAutosave.error} onRetry={() => void feeAutosave.retry()} />
             </form>
           </section>
         </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -6,9 +6,10 @@ import { useFlash } from "../flash/FlashProvider";
 import { serverField, serverMessage } from "../lib/apiCall";
 import { centsToDollars, dollarsToCents, money } from "../lib/format";
 import { glCodeUsable } from "../lib/glCode";
+import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
-import { SaveButton } from "../ui/SaveButton";
+import { SaveStatus } from "../ui/SaveStatus";
 import { GLCodeSelect } from "../ui/GLCodeSelect";
 
 type Product = components["schemas"]["Product"];
@@ -136,6 +137,7 @@ export default function AdminProducts() {
                     product={p}
                     codes={codes}
                     onCreateCode={createGLCode}
+                    onDone={() => setEditing(null)}
                     onSaved={(saved) => {
                       setProducts((prev) => (prev ?? []).map((x) => (x.id === saved.id ? saved : x)));
                     }}
@@ -150,45 +152,135 @@ export default function AdminProducts() {
   );
 }
 
-// ProductForm creates a product (no `product`) or edits one in place. An edit keeps the form
-// open and its SaveButton shows that the change was kept (convention #18).
+// ProductForm creates a product (explicit Add product button) or edits one in place.
+// Edits autosave and Done flushes pending changes before closing the panel.
 function ProductForm({
   product,
   codes,
   onCreateCode,
   onSaved,
+  onDone,
   onCancel,
 }: {
   product?: Product;
   codes: GLCode[];
   onCreateCode: (code: string) => Promise<GLCode | null>;
   onSaved: (p: Product) => void;
+  onDone?: () => void;
   onCancel?: () => void;
 }) {
   const flash = useFlash();
-  const [saved, setSaved] = useState<Draft>(product ? draftOf(product) : EMPTY);
-  const [d, setD] = useState<Draft>(saved);
+  const initialDraft = product ? draftOf(product) : EMPTY;
+  const [, setSaved] = useState<Draft>(initialDraft);
+  const savedRef = useRef<Draft>(initialDraft);
+  const [d, setD] = useState<Draft>(initialDraft);
+  const draftRef = useRef<Draft>(initialDraft);
   const [activeTouched, setActiveTouched] = useState(!!product);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<{ field?: string; message: string } | null>(null);
   const idp = product ? `p-${product.id}` : "p-new";
 
-  const dirty = JSON.stringify(d) !== JSON.stringify(saved);
   const glOk = glCodeUsable(codes.find((c) => c.id === d.glCodeId));
-  const set = (patch: Partial<Draft>) => setD((prev) => ({ ...prev, ...patch }));
+  const set = (patch: Partial<Draft>) => {
+    const next = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    setD(next);
+    return next;
+  };
 
-  async function submit(e: FormEvent) {
+  const validateDraft = useCallback((): boolean => {
+    const cur = draftRef.current;
+    const cents = dollarsToCents(cur.price.trim() || "0");
+    if (!cur.name.trim()) {
+      setErr({ field: "name", message: "Enter a name." });
+      return false;
+    }
+    if (Number.isNaN(cents) || cents < 0) {
+      setErr({ field: "priceCents", message: "Enter a price of $0.00 or more." });
+      return false;
+    }
+    if (!cur.glCodeId) {
+      setErr({ field: "glCodeId", message: "Choose a GL code." });
+      return false;
+    }
+    return true;
+  }, []);
+
+  const saveEdit = useCallback(async () => {
+    if (!product) return { ok: true };
+    const cur = draftRef.current;
+    if (JSON.stringify(cur) === JSON.stringify(savedRef.current)) return { ok: true };
+    const cents = dollarsToCents(cur.price.trim() || "0");
+    const body = {
+      name: cur.name.trim(),
+      unit: cur.unit.trim() || "each",
+      priceCents: cents,
+      glCodeId: cur.glCodeId!,
+      active: cur.active,
+      onlineSale: cur.onlineSale,
+    };
+    const res = await api.PUT("/admin/products/{id}", { params: { path: { id: product.id } }, body });
+    if (!res.response.ok || !res.data) {
+      const message = serverMessage(res.error) ?? "Couldn't save the product.";
+      const field = serverField(res.error);
+      if (field && INLINE_FIELDS.has(field)) {
+        setErr({ field, message });
+        return { ok: false, error: "Could not save the product." };
+      }
+      setErr(null);
+      return { ok: false, error: message };
+    }
+    const next = draftOf(res.data);
+    savedRef.current = next;
+    setSaved(next);
+    if (JSON.stringify(draftRef.current) === JSON.stringify(cur)) {
+      draftRef.current = next;
+      setD(next);
+      setErr(null);
+    }
+    onSaved(res.data);
+    return { ok: true };
+  }, [onSaved, product]);
+
+  const autosave = useAutosave({
+    save: saveEdit,
+    validate: validateDraft,
+    enabled: !!product,
+  });
+  const { reset: resetAutosave } = autosave;
+
+  const prevProductId = useRef(product?.id);
+  useEffect(() => {
+    if (prevProductId.current === product?.id) return;
+    prevProductId.current = product?.id;
+    const next = product ? draftOf(product) : EMPTY;
+    savedRef.current = next;
+    setSaved(next);
+    draftRef.current = next;
+    setD(next);
+    setActiveTouched(!!product);
+    setErr(null);
+    resetAutosave();
+  }, [product, resetAutosave]);
+
+  async function submitCreate(e: FormEvent) {
     e.preventDefault();
     setErr(null);
-    const cents = dollarsToCents(d.price || "0");
-    if (!d.name.trim()) return setErr({ field: "name", message: "Enter a name." });
+    const cur = draftRef.current;
+    const cents = dollarsToCents(cur.price.trim() || "0");
+    if (!cur.name.trim()) return setErr({ field: "name", message: "Enter a name." });
     if (Number.isNaN(cents) || cents < 0) return setErr({ field: "priceCents", message: "Enter a price of $0.00 or more." });
-    if (!d.glCodeId) return setErr({ field: "glCodeId", message: "Choose a GL code." });
-    const body = { name: d.name.trim(), unit: d.unit.trim() || "each", priceCents: cents, glCodeId: d.glCodeId, active: d.active, onlineSale: d.onlineSale };
+    if (!cur.glCodeId) return setErr({ field: "glCodeId", message: "Choose a GL code." });
+    const body = {
+      name: cur.name.trim(),
+      unit: cur.unit.trim() || "each",
+      priceCents: cents,
+      glCodeId: cur.glCodeId,
+      active: cur.active,
+      onlineSale: cur.onlineSale,
+    };
     setBusy(true);
-    const res = product
-      ? await api.PUT("/admin/products/{id}", { params: { path: { id: product.id } }, body })
-      : await api.POST("/admin/products", { body });
+    const res = await api.POST("/admin/products", { body });
     setBusy(false);
     if (!res.response.ok || !res.data) {
       const message = serverMessage(res.error) ?? "Couldn't save the product.";
@@ -198,32 +290,106 @@ function ProductForm({
       if (!field || !INLINE_FIELDS.has(field)) flash.error(message);
       return;
     }
-    flash.success(product ? "Product saved." : `${res.data.name} added.`);
+    flash.success(`${res.data.name} added.`);
     const next = draftOf(res.data);
+    savedRef.current = next;
     setSaved(next);
+    draftRef.current = next;
     setD(next);
     onSaved(res.data);
+  }
+
+  async function handleDone() {
+    if (await autosave.flush()) {
+      onDone?.();
+    }
   }
 
   const msg = (f: string) => (err?.field === f ? <p className="mt-1 text-xs text-red-600">{err.message}</p> : null);
   const border = (f: string) => (err?.field === f ? "border-red-500" : "border-slate-300");
 
   return (
-    <form onSubmit={(e) => void submit(e)} className="space-y-3 rounded-lg border bg-slate-50 p-4" aria-label={product ? `Edit ${product.name}` : "New product"}>
+    <form
+      onSubmit={(e) => {
+        if (product) {
+          e.preventDefault();
+          void autosave.flush();
+          return;
+        }
+        void submitCreate(e);
+      }}
+      className="space-y-3 rounded-lg border bg-slate-50 p-4"
+      aria-label={product ? `Edit ${product.name}` : "New product"}
+    >
       <div className="grid gap-3 sm:grid-cols-3">
         <label className="text-sm sm:col-span-2">
           <span className="mb-1 block text-slate-600">Name</span>
-          <input className={`w-full rounded-lg border px-3 py-2 ${border("name")}`} value={d.name} onChange={(e) => set({ name: e.target.value })} aria-label="Name" maxLength={100} />
+          <input
+            className={`w-full rounded-lg border px-3 py-2 ${border("name")}`}
+            value={d.name}
+            onChange={(e) => {
+              const val = e.target.value;
+              set({ name: val });
+              if (!product) return;
+              if (!val.trim()) {
+                setErr({ field: "name", message: "Enter a name." });
+                return;
+              }
+              if (err?.field === "name") setErr(null);
+              autosave.schedule();
+            }}
+            onBlur={() => {
+              if (product) void autosave.flush();
+            }}
+            aria-label="Name"
+            maxLength={100}
+          />
           {msg("name")}
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-slate-600">Unit</span>
-          <input className={`w-full rounded-lg border px-3 py-2 ${border("unit")}`} value={d.unit} onChange={(e) => set({ unit: e.target.value })} aria-label="Unit" placeholder="each, bag, hour" maxLength={30} />
+          <input
+            className={`w-full rounded-lg border px-3 py-2 ${border("unit")}`}
+            value={d.unit}
+            onChange={(e) => {
+              set({ unit: e.target.value });
+              if (!product) return;
+              if (err?.field === "unit") setErr(null);
+              autosave.schedule();
+            }}
+            onBlur={() => {
+              if (product) void autosave.flush();
+            }}
+            aria-label="Unit"
+            placeholder="each, bag, hour"
+            maxLength={30}
+          />
           {msg("unit")}
         </label>
         <label className="text-sm">
           <span className="mb-1 block text-slate-600">Price (USD per unit)</span>
-          <input className={`w-full rounded-lg border px-3 py-2 ${border("priceCents")}`} inputMode="decimal" value={d.price} onChange={(e) => set({ price: e.target.value })} aria-label="Price" placeholder="5.00" />
+          <input
+            className={`w-full rounded-lg border px-3 py-2 ${border("priceCents")}`}
+            inputMode="decimal"
+            value={d.price}
+            onChange={(e) => {
+              const val = e.target.value;
+              set({ price: val });
+              if (!product) return;
+              const cents = dollarsToCents(val.trim() || "0");
+              if (Number.isNaN(cents) || cents < 0) {
+                setErr({ field: "priceCents", message: "Enter a price of $0.00 or more." });
+                return;
+              }
+              if (err?.field === "priceCents") setErr(null);
+              autosave.schedule();
+            }}
+            onBlur={() => {
+              if (product) void autosave.flush();
+            }}
+            aria-label="Price"
+            placeholder="5.00"
+          />
           {msg("priceCents")}
         </label>
         <div className="text-sm sm:col-span-2">
@@ -238,7 +404,20 @@ function ProductForm({
               const entry = codes.find((c) => c.id === id) ?? (id ? { code, active: true } : null);
               // A new product turns Active on by itself when a usable code is chosen, until set by hand.
               const usable = glCodeUsable(entry);
-              setD((prev) => ({ ...prev, glCodeId: id, active: !activeTouched && usable ? true : prev.active }));
+              const next = {
+                ...draftRef.current,
+                glCodeId: id,
+                active: !activeTouched && usable ? true : draftRef.current.active,
+              };
+              draftRef.current = next;
+              setD(next);
+              if (!product) return;
+              if (!id) {
+                setErr({ field: "glCodeId", message: "Choose a GL code." });
+                return;
+              }
+              if (err?.field === "glCodeId") setErr(null);
+              void autosave.saveNow();
             }}
           />
           {msg("glCodeId")}
@@ -250,7 +429,12 @@ function ProductForm({
           id={`${idp}-online`}
           className={`w-full rounded-lg border px-3 py-2 ${border("onlineSale")}`}
           value={d.onlineSale}
-          onChange={(e) => set({ onlineSale: e.target.value as OnlineSale })}
+          onChange={(e) => {
+            set({ onlineSale: e.target.value as OnlineSale });
+            if (!product) return;
+            if (err?.field === "onlineSale") setErr(null);
+            void autosave.saveNow();
+          }}
         >
           {(Object.keys(ONLINE_SALE_LABELS) as OnlineSale[]).map((v) => (
             <option key={v} value={v}>{ONLINE_SALE_LABELS[v]}</option>
@@ -270,6 +454,7 @@ function ProductForm({
             onChange={(e) => {
               setActiveTouched(true);
               set({ active: e.target.checked });
+              if (product) void autosave.saveNow();
             }}
           />
           Active (on sale)
@@ -285,18 +470,25 @@ function ProductForm({
           {err.message}
         </p>
       )}
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         {product ? (
-          <SaveButton dirty={dirty} busy={busy} />
+          <>
+            <Button type="button" size="sm" onClick={() => void handleDone()}>
+              Done
+            </Button>
+            <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
+          </>
         ) : (
-          <Button type="submit" disabled={busy}>
-            {busy ? "Adding…" : "Add product"}
-          </Button>
-        )}
-        {onCancel && (
-          <button type="button" className="text-sm underline text-slate-500" onClick={onCancel}>
-            Cancel
-          </button>
+          <>
+            <Button type="submit" disabled={busy}>
+              {busy ? "Adding…" : "Add product"}
+            </Button>
+            {onCancel && (
+              <button type="button" className="text-sm underline text-slate-500" onClick={onCancel}>
+                Cancel
+              </button>
+            )}
+          </>
         )}
       </div>
     </form>
