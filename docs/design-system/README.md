@@ -168,6 +168,13 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
   and the legends (z-10), so an open menu or panel is never behind the side box. On a phone the side box
   leaves 4.5 rem on the right for the control column.
   Switching bases preserves the view, harbor overlays and drawing state. Streets remains underneath imagery outside its coverage.
+- Every interactive map shows a **3D** button in the upper right (`web/src/map/view3d.ts`).
+  It matches the 29 px square control buttons (`#334155` text, `#f1f5f9` hover).
+  Every map starts in 2D at `0°` pitch and `0°` bearing.
+  Click **3D** to tilt the map to `55°` pitch and unlock dragging to orbit and pitch rotation.
+  When the 3D view is active, the button uses the brand color (`var(--brand, #0f172a)`), white text, and the **2D** label.
+  Click **2D** to return the map to `0°` pitch and `0°` bearing.
+  Small thumbnail maps (`size="thumb"`) stay in 2D and do not show the button.
 - The depth legend's scale shows only the three band ticks (1, 5 and 25 ft). The deepest surveyed
   depth is its own line ("Deepest surveyed: 57 ft"), never a fourth label on the scale, where it collides
   with the 25 tick.

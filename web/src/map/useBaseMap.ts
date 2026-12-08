@@ -7,6 +7,7 @@ import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { osmStyle, chartStyle, ensurePmtilesProtocol, addBaseMapSelector } from "./basemap";
 import { buildGraticule } from "./graticule";
+import { addView3DToggle, MAX_PITCH } from "./view3d";
 import type { StartView } from "./startView";
 
 maplibregl.setWorkerUrl(workerUrl);
@@ -26,10 +27,11 @@ export function useBaseMap(opts: {
   interactive?: boolean;
   compact?: boolean;
   baseStyle?: "chart" | "osm";
-}): { mapRef: RefObject<maplibregl.Map | null>; ready: boolean } {
+}): { mapRef: RefObject<maplibregl.Map | null>; ready: boolean; is3D: boolean } {
   const { containerRef, start, interactive = true, compact = false, baseStyle = "osm" } = opts;
   const mapRef = useRef<maplibregl.Map | null>(null);
   const [ready, setReady] = useState(false);
+  const [is3D, setIs3D] = useState(false);
   // Read once, when the map is created.
   const startRef = useRef(start);
   startRef.current = start;
@@ -51,7 +53,12 @@ export function useBaseMap(opts: {
         style: isChart ? chartStyle : osmStyle,
         center: s.center,
         zoom: s.zoom,
+        pitch: 0,
+        bearing: 0,
+        maxPitch: MAX_PITCH,
         interactive,
+        dragRotate: false,
+        touchPitch: false,
         attributionControl: false,
       });
     } catch (err) {
@@ -77,7 +84,10 @@ export function useBaseMap(opts: {
         ),
       );
     };
-    if (interactive) map.addControl(new maplibregl.NavigationControl({}), "top-right");
+    if (interactive) {
+      map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
+    }
+    const view3d = interactive ? addView3DToggle(map, (next) => setIs3D(next)) : null;
     map.addControl(new maplibregl.AttributionControl({ compact }), "bottom-right");
     map.once("style.load", () => {
       // Measure the container again. A container that had no size when the map was made (the
@@ -93,13 +103,15 @@ export function useBaseMap(opts: {
     mapRef.current = map;
     return () => {
       if (isChart) map.off("moveend", updateGraticule);
+      view3d?.remove();
       map.remove();
       mapRef.current = null;
       setReady(false);
+      setIs3D(false);
     };
     // The map is created once; interactive, compact, and baseStyle are read then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [created]);
 
-  return { mapRef, ready };
+  return { mapRef, ready, is3D };
 }

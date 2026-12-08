@@ -44,8 +44,16 @@ turns features on with props and never adds a source, a layer, a marker or a con
   requires it.
 - **The pieces** (each reads its callbacks through refs, so the map is never rebuilt):
   **`useBaseMap`** — the ONLY `new maplibregl.Map`; it creates the map once (the first time its
-  start view is known), adds the navigation control (interactive maps only), the base map control
-  (`map/basemap.ts`: one icon button that opens a menu of the base maps) and the attribution, and removes the map on unmount; only `HarborMap` uses it. `ready` turns
+  start view is known) in flat 2D (`pitch: 0`, `bearing: 0`, `maxPitch: 60`, `dragRotate: false`,
+  `touchPitch: false`). On interactive maps, it adds `NavigationControl({ visualizePitch: true })`
+  and the 3D view toggle (`view3d.ts`), and returns `{ mapRef, ready, is3D }`. It adds the base map control
+  (`map/basemap.ts`: one icon button that opens a menu of the base maps) and the attribution, and removes the map on unmount; only `HarborMap` uses it.
+  **`view3d.ts`** — `addView3DToggle` mounts a **3D** / **2D** button in `"top-right"` on
+  interactive maps (`thumb` maps stay in 2D without this button). Clicking **3D** tilts the map
+  to `55°` (`PITCH_3D`) and enables `dragRotate`, `touchPitch`, and touch rotation (`setMapInput(map, on, allow3D)`
+  in `map/mapInput.ts`). Clicking **2D** resets the map to `0°` pitch and `0°` bearing and disables
+  orbit and pitch rotation. Switching base maps or toggling layers keeps the active pitch and bearing.
+  `ready` turns
   true on `style.load`, NOT `load`: `load` waits for every first basemap tile, and one stalled
   tile (OpenStreetMap throttling) kept the harbor from ever drawing. It also calls `map.resize()`
   then: MapLibre skips its first resize check, so a container with no size at creation (the

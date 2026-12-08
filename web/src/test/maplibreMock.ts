@@ -8,6 +8,8 @@
 // and `mapMock.popups`. A test asserts on them, or clicks a recorded handler. Call
 // `mapMock.reset()` in beforeEach.
 
+import { vi } from "vitest";
+
 type Handler = (...args: unknown[]) => void;
 
 // A fake of one MapLibre input handler (dragPan, scrollZoom, ...).
@@ -24,6 +26,16 @@ export class FakeHandler {
   }
 }
 
+export class FakeTouchZoomRotateHandler extends FakeHandler {
+  rotationEnabled = true;
+  enableRotation = vi.fn(() => {
+    this.rotationEnabled = true;
+  });
+  disableRotation = vi.fn(() => {
+    this.rotationEnabled = false;
+  });
+}
+
 export class FakeMap {
   options: Record<string, unknown>;
   controls: { control: unknown; position?: string; element: HTMLElement | null }[] = [];
@@ -33,24 +45,31 @@ export class FakeMap {
   filters = new Map<string, unknown>();
   handlers: { event: string; layer?: string; fn: Handler }[] = [];
   removed = false;
-  // The input handlers of the map. `interactive` is true when all of them are on.
+  // The input handlers of the map. `interactive` is true when all 6 core 2D handlers are on.
+  // `canTilt3D` is true when both dragRotate and touchPitch are enabled.
   dragPan = new FakeHandler();
   scrollZoom = new FakeHandler();
   boxZoom = new FakeHandler();
   dragRotate = new FakeHandler();
   keyboard = new FakeHandler();
   doubleClickZoom = new FakeHandler();
-  touchZoomRotate = new FakeHandler();
+  touchZoomRotate = new FakeTouchZoomRotateHandler();
   touchPitch = new FakeHandler();
   get interactive() {
-    return [this.dragPan, this.scrollZoom, this.boxZoom, this.dragRotate, this.keyboard, this.doubleClickZoom, this.touchZoomRotate, this.touchPitch].every((h) => h.enabled);
+    return [this.dragPan, this.scrollZoom, this.boxZoom, this.keyboard, this.doubleClickZoom, this.touchZoomRotate].every((h) => h.enabled);
   }
-  // Every easeTo call, in order (the drift), and the number of stop() calls. easeTo does not
-  // move the fake camera: a test moves it with jumpTo.
-  eases: { center?: [number, number]; duration?: number; easing?: (t: number) => number; essential?: boolean }[] = [];
+  get canTilt3D() {
+    return this.dragRotate.enabled && this.touchPitch.enabled;
+  }
+  // Every easeTo call, in order (the drift and 3D pitch changes), and the number of stop() calls.
+  // easeTo does not move center/zoom on the fake camera (a test moves them with jumpTo), but
+  // updates pitch and bearing when provided.
+  eases: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number; duration?: number; easing?: (t: number) => number; essential?: boolean }[] = [];
   stops = 0;
-  easeTo(o: { center?: [number, number]; duration?: number; easing?: (t: number) => number; essential?: boolean }) {
+  easeTo(o: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number; duration?: number; easing?: (t: number) => number; essential?: boolean }) {
     this.eases.push(o);
+    if (o.pitch != null) this.pitch = o.pitch;
+    if (o.bearing != null) this.bearing = o.bearing;
     return this;
   }
   stop() {
@@ -60,6 +79,8 @@ export class FakeMap {
   private canvas = { style: {} as Record<string, string> };
   private center = { lng: 0, lat: 0 };
   private zoom = 0;
+  private pitch = 0;
+  private bearing = 0;
 
   constructor(options: Record<string, unknown>) {
     if (mapMock.failCreate) throw new Error("WebGL2 is required to display this map.");
@@ -67,6 +88,15 @@ export class FakeMap {
     const c = options.center as [number, number] | undefined;
     if (c) this.center = { lng: c[0], lat: c[1] };
     this.zoom = (options.zoom as number | undefined) ?? 0;
+    this.pitch = (options.pitch as number | undefined) ?? 0;
+    this.bearing = (options.bearing as number | undefined) ?? 0;
+    const interactive = options.interactive !== false;
+    for (const h of [this.dragPan, this.scrollZoom, this.boxZoom, this.keyboard, this.doubleClickZoom, this.touchZoomRotate]) {
+      h.enabled = interactive;
+    }
+    this.dragRotate.enabled = Boolean(options.dragRotate ?? interactive);
+    this.touchPitch.enabled = Boolean(options.touchPitch ?? interactive);
+    if (!this.dragRotate.enabled) this.touchZoomRotate.rotationEnabled = false;
     const style = options.style as { sources?: Record<string, { data?: unknown }>; layers?: Record<string, unknown>[] } | undefined;
     if (style?.sources) {
       for (const [id, spec] of Object.entries(style.sources)) {
@@ -104,7 +134,8 @@ export class FakeMap {
     this.controls.push({ control, position, element });
     return this;
   }
-  removeControl(control: unknown) {
+  removeControl(control: { onRemove?: (m: unknown) => void }) {
+    control.onRemove?.(this);
     this.controls = this.controls.filter((c) => c.control !== control);
     return this;
   }
@@ -162,6 +193,20 @@ export class FakeMap {
   getZoom() {
     return this.zoom;
   }
+  getPitch() {
+    return this.pitch;
+  }
+  setPitch(pitch: number) {
+    this.pitch = pitch;
+    return this;
+  }
+  getBearing() {
+    return this.bearing;
+  }
+  setBearing(bearing: number) {
+    this.bearing = bearing;
+    return this;
+  }
   // The last fitBounds call (bounds and options), or null.
   fitted: { bounds: [[number, number], [number, number]]; options: unknown } | null = null;
   fitBounds(bounds: [[number, number], [number, number]], options?: unknown) {
@@ -176,9 +221,11 @@ export class FakeMap {
     const d = 360 / 2 ** (this.zoom + 1);
     return { getWest: () => lng - d, getSouth: () => lat - d / 2, getEast: () => lng + d, getNorth: () => lat + d / 2 };
   }
-  jumpTo(o: { center?: [number, number]; zoom?: number }) {
+  jumpTo(o: { center?: [number, number]; zoom?: number; pitch?: number; bearing?: number }) {
     if (o.center) this.center = { lng: o.center[0], lat: o.center[1] };
     if (o.zoom != null) this.zoom = o.zoom;
+    if (o.pitch != null) this.pitch = o.pitch;
+    if (o.bearing != null) this.bearing = o.bearing;
   }
   isStyleLoaded() {
     return true;

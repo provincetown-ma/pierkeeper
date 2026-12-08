@@ -1189,3 +1189,104 @@ describe("HarborMap Tideline town outlines, onSelectTown, and flyTo", () => {
     expect(errorMap.layout.get("osm")?.visibility).toBe("none");
   });
 });
+
+describe("HarborMap 3D view toggle", () => {
+  const view3DButton = () =>
+    controlEls()
+      .map((el) => el.querySelector<HTMLButtonElement>("button.pk-3d-btn"))
+      .find((btn): btn is HTMLButtonElement => btn != null);
+
+  it("starts interactive maps in 2D with visualizePitch and a 3D toggle button", () => {
+    for (const size of ["full", "panel"] as const) {
+      mapMock.reset();
+      const { unmount } = render(<HarborMap size={size} data={noSurvey} brand="#0f172a" />);
+      const map = mapMock.last();
+      expect(map.options.pitch).toBe(0);
+      expect(map.options.bearing).toBe(0);
+      expect(map.options.maxPitch).toBe(60);
+      expect(map.options.dragRotate).toBe(false);
+      expect(map.options.touchPitch).toBe(false);
+      expect(map.getPitch()).toBe(0);
+      expect(map.getBearing()).toBe(0);
+      expect(map.canTilt3D).toBe(false);
+      const [nav] = map.controlsOf(FakeNavigationControl);
+      expect(nav.options).toEqual({ visualizePitch: true });
+
+      const btn = view3DButton();
+      expect(btn).toBeTruthy();
+      expect(btn!.textContent).toBe("3D");
+      expect(btn).toHaveAttribute("aria-label", "Switch to 3D view");
+      expect(btn).toHaveAttribute("aria-pressed", "false");
+      unmount();
+    }
+  });
+
+  it("keeps thumb maps in 2D without showing the 3D toggle button", () => {
+    render(<HarborMap size="thumb" data={noSurvey} brand="#0f172a" />);
+    const map = mapMock.last();
+    expect(view3DButton()).toBeUndefined();
+    expect(map.getPitch()).toBe(0);
+    expect(map.getBearing()).toBe(0);
+    expect(map.interactive).toBe(false);
+    expect(map.canTilt3D).toBe(false);
+  });
+
+  it("tilts to 3D on click, returns to flat north-up 2D, and keeps 3D tilt across basemap and layer changes", () => {
+    render(<HarborMap size="full" data={withSurvey()} brand="#0f172a" />);
+    const map = mapMock.last();
+    const btn = view3DButton()!;
+
+    fireEvent.click(btn);
+    expect(btn.textContent).toBe("2D");
+    expect(btn).toHaveAttribute("aria-label", "Switch to 2D view");
+    expect(btn).toHaveAttribute("aria-pressed", "true");
+    expect(map.getPitch()).toBe(55);
+    expect(map.canTilt3D).toBe(true);
+    expect(map.touchZoomRotate.enableRotation).toHaveBeenCalled();
+
+    // Simulate user orbiting to a bearing while in 3D, then switch base map and toggle Depth.
+    act(() => {
+      map.setBearing(30);
+    });
+    chooseBaseMap("satellite");
+    expect(map.getPitch()).toBe(55);
+    expect(map.getBearing()).toBe(30);
+    expect(btn.textContent).toBe("2D");
+
+    const cb = layerPanel()!.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    act(() => {
+      cb.checked = false;
+      cb.dispatchEvent(new Event("change"));
+    });
+    expect(map.getPitch()).toBe(55);
+    expect(map.getBearing()).toBe(30);
+    expect(btn.textContent).toBe("2D");
+
+    // Click 2D to return to flat north-up view.
+    fireEvent.click(btn);
+    expect(btn.textContent).toBe("3D");
+    expect(btn).toHaveAttribute("aria-pressed", "false");
+    expect(map.getPitch()).toBe(0);
+    expect(map.getBearing()).toBe(0);
+    expect(map.canTilt3D).toBe(false);
+    expect(map.touchZoomRotate.disableRotation).toHaveBeenCalled();
+  });
+
+  it("disables 3D orbit when locked and restores the current 2D or 3D input state when unlocked", () => {
+    const { rerender } = render(<HarborMap size="full" data={noSurvey} brand="#0f172a" locked={false} />);
+    const map = mapMock.last();
+    const btn = view3DButton()!;
+
+    fireEvent.click(btn);
+    expect(map.interactive).toBe(true);
+    expect(map.canTilt3D).toBe(true);
+
+    rerender(<HarborMap size="full" data={noSurvey} brand="#0f172a" locked />);
+    expect(map.interactive).toBe(false);
+    expect(map.canTilt3D).toBe(false);
+
+    rerender(<HarborMap size="full" data={noSurvey} brand="#0f172a" locked={false} />);
+    expect(map.interactive).toBe(true);
+    expect(map.canTilt3D).toBe(true);
+  });
+});

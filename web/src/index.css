@@ -111,6 +111,31 @@
   visibility: visible;
 }
 
+/* The 3D view toggle control (map/view3d.ts): matches MapLibre's 29px square control buttons. */
+.maplibregl-ctrl-group button.pk-3d-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 700 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  letter-spacing: 0.02em;
+  color: #334155;
+}
+
+.maplibregl-ctrl-group button.pk-3d-btn:not(:disabled):hover {
+  background-color: #f1f5f9;
+}
+
+.maplibregl-ctrl-group button.pk-3d-btn--active {
+  background-color: var(--brand, #0f172a);
+  color: #fff;
+  border-radius: inherit;
+}
+
+.maplibregl-ctrl-group button.pk-3d-btn--active:not(:disabled):hover {
+  background-color: var(--brand, #0f172a);
+  color: #fff;
+}
+
 /* The map's control corner sits just above the page's map overlays (z-10: the side box and the
    legends), so an opened Base map menu or Map layers panel on a phone is never drawn behind the
    side box. It stays under the admin drawer (z-20) and the bar's menus (z-30, z-40). */
