@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const adminTownsFeatureCollection = `-- name: AdminTownsFeatureCollection :one
@@ -68,6 +69,57 @@ func (q *Queries) GetTown(ctx context.Context, geoid string) (GetTownRow, error)
 	return i, err
 }
 
+const getTownWithBounds = `-- name: GetTownWithBounds :one
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.website,
+  t.hidden,
+  m.slug AS municipality_slug,
+  ST_XMin(ST_Envelope(t.geom))::double precision AS min_lng,
+  ST_YMin(ST_Envelope(t.geom))::double precision AS min_lat,
+  ST_XMax(ST_Envelope(t.geom))::double precision AS max_lng,
+  ST_YMax(ST_Envelope(t.geom))::double precision AS max_lat
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE t.geoid = $1
+`
+
+type GetTownWithBoundsRow struct {
+	Geoid            string  `json:"geoid"`
+	Name             string  `json:"name"`
+	State            string  `json:"state"`
+	SuggestedSlug    string  `json:"suggested_slug"`
+	Website          *string `json:"website"`
+	Hidden           bool    `json:"hidden"`
+	MunicipalitySlug *string `json:"municipality_slug"`
+	MinLng           float64 `json:"min_lng"`
+	MinLat           float64 `json:"min_lat"`
+	MaxLng           float64 `json:"max_lng"`
+	MaxLat           float64 `json:"max_lat"`
+}
+
+func (q *Queries) GetTownWithBounds(ctx context.Context, geoid string) (GetTownWithBoundsRow, error) {
+	row := q.db.QueryRow(ctx, getTownWithBounds, geoid)
+	var i GetTownWithBoundsRow
+	err := row.Scan(
+		&i.Geoid,
+		&i.Name,
+		&i.State,
+		&i.SuggestedSlug,
+		&i.Website,
+		&i.Hidden,
+		&i.MunicipalitySlug,
+		&i.MinLng,
+		&i.MinLat,
+		&i.MaxLng,
+		&i.MaxLat,
+	)
+	return i, err
+}
+
 const getTownsImportHash = `-- name: GetTownsImportHash :one
 
 SELECT sha256 FROM towns_import WHERE id
@@ -81,6 +133,70 @@ func (q *Queries) GetTownsImportHash(ctx context.Context) (string, error) {
 	var sha256 string
 	err := row.Scan(&sha256)
 	return sha256, err
+}
+
+const listAuthorityTowns = `-- name: ListAuthorityTowns :many
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.hidden,
+  m.id AS authority_id,
+  m.slug AS authority_slug,
+  m.name AS authority_name,
+  m.primary_color AS authority_primary_color
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+ORDER BY
+  CASE WHEN m.id IS NOT NULL THEN 0 WHEN NOT t.hidden THEN 1 ELSE 2 END,
+  t.name,
+  t.state,
+  t.geoid
+`
+
+type ListAuthorityTownsRow struct {
+	Geoid                 string      `json:"geoid"`
+	Name                  string      `json:"name"`
+	State                 string      `json:"state"`
+	SuggestedSlug         string      `json:"suggested_slug"`
+	Hidden                bool        `json:"hidden"`
+	AuthorityID           pgtype.UUID `json:"authority_id"`
+	AuthoritySlug         *string     `json:"authority_slug"`
+	AuthorityName         *string     `json:"authority_name"`
+	AuthorityPrimaryColor *string     `json:"authority_primary_color"`
+}
+
+// Every New England town with its Authority state, without geometry columns.
+// Active towns come first, then visible towns, then hidden towns.
+func (q *Queries) ListAuthorityTowns(ctx context.Context) ([]ListAuthorityTownsRow, error) {
+	rows, err := q.db.Query(ctx, listAuthorityTowns)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAuthorityTownsRow
+	for rows.Next() {
+		var i ListAuthorityTownsRow
+		if err := rows.Scan(
+			&i.Geoid,
+			&i.Name,
+			&i.State,
+			&i.SuggestedSlug,
+			&i.Hidden,
+			&i.AuthorityID,
+			&i.AuthoritySlug,
+			&i.AuthorityName,
+			&i.AuthorityPrimaryColor,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const searchTowns = `-- name: SearchTowns :many

@@ -15,7 +15,16 @@ creation (`internal/platform`).
   **never** `WithTenantTx`. A municipality's *admins* live in the RLS'd `users` table, so
   the detail view reads them via the auth service (`WithTenantTx`). Cross-tenant counts on
   RLS'd tables would return 0 as `harbor_app`, so the list intentionally avoids them.
-- **Endpoints:** `GET/POST /admin/tenants` (`POST` accepts optional `townGeoid` to link and unhide a town in the same transaction; 409 on `slug` or `townGeoid`), `GET/PATCH /admin/tenants/{id}` (slug is
+- **Endpoints:** `GET /admin/authorities` returns every New England town with its Authority state
+  (without geometry columns, ordered active first, visible towns next, hidden towns last).
+  `POST /admin/authorities/activate` (`{ townGeoid, primaryColor? }`) creates an Authority from
+  an unlinked town in one transaction: it uses the town name, sets the slug from
+  `suggestedSlug`, applies `primaryColor` (default `#0ea5e9`), links `town_geoid`, unhides a
+  hidden town, sets the start view in `harbor_settings` from `ST_Envelope(towns.geom)`, writes
+  `platform_audit_log` (`tenant.activate`) and `activity_feed` (`setup.municipality`, link
+  `/console/harbor`), and seeds the default permit type, vessel types, and profile fields.
+  `GET/POST /admin/tenants` (`POST` accepts optional `townGeoid` to link and unhide a town in the
+  same transaction; 409 on `slug` or `townGeoid`), `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `PUT /admin/tenants/{id}/location` (sets the harbor
   map start view — center+zoom — in that tenant's `harbor_settings` via `WithTenantTx`,
   preserving radius/visibility). First-admin invite **reuses** `POST /admin/users`
@@ -33,10 +42,12 @@ creation (`internal/platform`).
   map (linked town → 409 on `hidden`). Audited: `town.hide`, `town.unhide`. `TownRef` also
   carries `suggestedSlug` (computed by `internal/towns` in `name-st` form, with Census kind or
   GEOID suffixes on collisions).
-  `PUT /admin/tenants/{id}/town` (`{ townGeoid, website }`) links the municipality to one town
-  (null removes the link; another municipality's town → 409 on `townGeoid`; an unknown town →
-  400 on `townGeoid`) and sets the town's website (absent or null keeps it, `""` clears it, else
-  an http or https address → 400 on `website`). Linking a hidden town unhides it. Audited: `tenant.town`, `tenant.town.remove`.
+  `PUT /admin/tenants/{id}/town` (`{ townGeoid, website }`) links the Authority to one town
+  (linking requires a `townGeoid`; the API does not unlink while `tenants.town_geoid` stays
+  nullable in SQL for private marinas; another Authority's town → 409 on `townGeoid`; an
+  unknown town → 400 on `townGeoid`) and sets the town website (absent or null keeps it, `""`
+  clears it, else an http or https address → 400 on `website`). Linking a hidden town unhides
+  it. Audited: `tenant.town`.
   The detail records `previousTownGeoid` when the change removes or replaces a link.
   `MunicipalityDetail.town` carries the linked town. See "Towns of New England" in `maps.md`.
   The console has no domains
@@ -55,14 +66,21 @@ creation (`internal/platform`).
   the `role` filter says, so the console never reads customer data. A town cannot lose its last
   active admin: a block (`POST /admin/users/{id}/deactivate`) answers 409 `A town needs at least one
   admin.` (field `role`).
-- **Web (`RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/console/municipalities`,
-  list + create + sign-out) and `pages/Municipality.tsx` (`/console/municipalities/{slug}`,
-  branding + **town on the map** (`pages/MunicipalityTown.tsx`: search, link, remove, the
-  town's website) + **harbor location** + admins; fetched by slug). Both routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`, `Compliance`, and `Tracker` for Superusers everywhere. The list and the detail page show
-  each town's address, `<platform host>/<slug>`, as a link to `/<slug>` (the **Address** line). Both screens use the
-  reusable `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
-  center+zoom). **Root
-  behavior:** logged-out → the marketing `Landing`; a signed-in person at `/` sees `Region`. At sign-in (`landingFor`), a super-admin goes to `/console/municipalities`. A town's root, `/<slug>`, is the map.
+- **Web (`RequireSuperAdmin`):** `pages/Municipalities.tsx` (`/console/authorities`, title
+  `Authority`, `max-w-none` full-width list of all towns with search, optional brand color
+  picker, and one-click Activate) and `pages/Municipality.tsx` (`/console/authorities/{slug}`,
+  title `Authority`, `max-w-none`, branding + **town on the map** (`pages/MunicipalityTown.tsx`:
+  search, link, and town website; no unlink button) + **harbor location** + admins; fetched by
+  slug). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
+  saved navigation entries normalize `/console/municipalities` to `/console/authorities`. Both
+  routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`
+  (with `Authority` and `Accounts`), `Compliance`, and `Tracker` for Superusers everywhere. The
+  list and the detail page show each town's address, `<platform host>/<slug>`, as a link to
+  `/<slug>` (the **Address** line). The detail screen uses the reusable
+  `map/LocationPicker.tsx` (a `HarborMap` with `layers="none"` + a fixed center pin →
+  center+zoom). **Root behavior:** logged-out → the marketing `Landing`; a signed-in person at
+  `/` sees `Region`. At sign-in (`landingFor`), a super-admin goes to `/console/authorities`. A
+  town's root, `/<slug>`, is the map.
 - **MapLibre maps are created ONCE** (`map/useBaseMap.ts`, used only by `HarborMap`): the map is
   created the first time its start view is known, never again, and handlers read live values via
   refs — recreating a map on every edit/refetch reset the view to its start position.

@@ -372,26 +372,21 @@ describe("Region (the map of the towns at the root)", () => {
     await waitFor(() => expect(within(hiddenSheet).getByText("Listed harbor")).toBeInTheDocument());
   });
 
-  it("lets a super user add an unlinked town to Pierkeeper from the map and handles slug conflicts inline", async () => {
+  it("lets a super user activate an unlinked town from the map without a free slug input", async () => {
     const superMe = { ...defaultMe, isPlatformAdmin: true, realm: "platform" };
-    const createdBodies: unknown[] = [];
-    let failedDefaultSlug = false;
+    const activatedBodies: unknown[] = [];
 
     server.use(
       http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
       http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
-      http.post("*/api/v1/admin/tenants", async ({ request }) => {
-        const body = (await request.json()) as { slug: string; townGeoid?: string };
-        createdBodies.push(body);
-        if (body.slug === "truro" || (body.slug === "truro-ma" && !failedDefaultSlug)) {
-          if (body.slug === "truro-ma") failedDefaultSlug = true;
-          return HttpResponse.json({ message: "That slug is already in use.", field: "slug" }, { status: 409 });
-        }
+      http.post("*/api/v1/admin/authorities/activate", async ({ request }) => {
+        const body = (await request.json()) as { townGeoid: string; primaryColor?: string };
+        activatedBodies.push(body);
         return HttpResponse.json({
           id: "00000000-0000-0000-0000-000000000099",
-          slug: body.slug,
+          slug: "truro-ma",
           name: "Truro",
-          primaryColor: "#0369a1",
+          primaryColor: body.primaryColor ?? "#0ea5e9",
           admins: [],
           createdAt: "2026-12-07T00:00:00Z",
         });
@@ -402,7 +397,7 @@ describe("Region (the map of the towns at the root)", () => {
       apex: true,
       routes: [
         { path: "/", element: <Region /> },
-        { path: "/console/municipalities/:slug", element: <h1>Municipality Detail</h1> },
+        { path: "/console/authorities/:slug", element: <h1>Authority Detail</h1> },
       ],
     });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
@@ -413,33 +408,43 @@ describe("Region (the map of the towns at the root)", () => {
     const sheet = await screen.findByRole("region", { name: "Truro" });
 
     await user.click(within(sheet).getByRole("button", { name: "Add this to Pierkeeper" }));
-    const dialog = await screen.findByRole("dialog", { name: "Add Truro, MA to Pierkeeper" });
+    const dialog = await screen.findByRole("dialog", { name: "Activate Truro, MA" });
     expect(document.querySelectorAll("form form")).toHaveLength(0);
 
-    const nameInput = within(dialog).getByLabelText(/Name/) as HTMLInputElement;
-    const slugInput = within(dialog).getByLabelText(/Slug/) as HTMLInputElement;
-    expect(nameInput.value).toBe("Truro");
-    expect(slugInput.value).toBe("truro-ma");
+    expect(within(dialog).queryByLabelText(/Name/i)).toBeNull();
+    expect(within(dialog).queryByLabelText(/Slug/i)).toBeNull();
+    expect(within(dialog).getByText("Truro, MA")).toBeInTheDocument();
+    expect(within(dialog).getByText(/\/truro-ma$/)).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: "Add to Pierkeeper" }));
-    expect(await within(dialog).findByText("That slug is already in use.")).toBeInTheDocument();
-    expect(within(dialog).queryByText(/truro-ma-ma/)).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Activate" }));
 
-    await user.clear(slugInput);
-    await user.type(slugInput, "truro");
-    await user.click(within(dialog).getByRole("button", { name: "Add to Pierkeeper" }));
-    expect(await within(dialog).findByText(/That slug is already in use\. Try truro-ma\./)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Authority Detail" })).toBeInTheDocument();
+    expect(activatedBodies).toEqual([{ townGeoid: "2500170605", primaryColor: "#0ea5e9" }]);
+  });
 
-    await user.clear(slugInput);
-    await user.type(slugInput, "truro-ma");
-    await user.click(within(dialog).getByRole("button", { name: "Add to Pierkeeper" }));
+  it("closes AddTownDialog and shows the server message on 409 conflict", async () => {
+    const superMe = { ...defaultMe, isPlatformAdmin: true, realm: "platform" };
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.post("*/api/v1/admin/authorities/activate", () =>
+        HttpResponse.json({ message: "This town already has an active Authority.", field: "townGeoid" }, { status: 409 }),
+      ),
+    );
 
-    expect(await screen.findByRole("heading", { name: "Municipality Detail" })).toBeInTheDocument();
-    expect(createdBodies.at(-1)).toMatchObject({
-      name: "Truro",
-      slug: "truro-ma",
-      townGeoid: "2500170605",
-      location: { centerLng: -70.05, centerLat: 41.99, zoom: 12 },
-    });
+    const { user } = renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[1].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    const sheet = await screen.findByRole("region", { name: "Truro" });
+
+    await user.click(within(sheet).getByRole("button", { name: "Add this to Pierkeeper" }));
+    const dialog = await screen.findByRole("dialog", { name: "Activate Truro, MA" });
+    await user.click(within(dialog).getByRole("button", { name: "Activate" }));
+
+    expect(await screen.findByText("This town already has an active Authority.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Activate Truro, MA" })).not.toBeInTheDocument());
   });
 });

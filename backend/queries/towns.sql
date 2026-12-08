@@ -86,6 +86,44 @@ FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE t.geoid = $1;
 
+-- name: GetTownWithBounds :one
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.website,
+  t.hidden,
+  m.slug AS municipality_slug,
+  ST_XMin(ST_Envelope(t.geom))::double precision AS min_lng,
+  ST_YMin(ST_Envelope(t.geom))::double precision AS min_lat,
+  ST_XMax(ST_Envelope(t.geom))::double precision AS max_lng,
+  ST_YMax(ST_Envelope(t.geom))::double precision AS max_lat
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE t.geoid = $1;
+
+-- name: ListAuthorityTowns :many
+-- Every New England town with its Authority state, without geometry columns.
+-- Active towns come first, then visible towns, then hidden towns.
+SELECT
+  t.geoid,
+  t.name,
+  t.state,
+  t.suggested_slug,
+  t.hidden,
+  m.id AS authority_id,
+  m.slug AS authority_slug,
+  m.name AS authority_name,
+  m.primary_color AS authority_primary_color
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+ORDER BY
+  CASE WHEN m.id IS NOT NULL THEN 0 WHEN NOT t.hidden THEN 1 ELSE 2 END,
+  t.name,
+  t.state,
+  t.geoid;
+
 -- name: SetTenantTown :exec
 UPDATE tenants SET town_geoid = sqlc.narg(town_geoid) WHERE id = $1;
 

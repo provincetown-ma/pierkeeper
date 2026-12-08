@@ -84,14 +84,14 @@ describe("Login hands over to a town", () => {
     const assign = stubAssign();
     server.use(http.post(`${API}/auth/login`, () => HttpResponse.json({})));
     renderWithProviders(<></>, {
-      route: "/login?next=%2Fconsole%2Fmunicipalities",
+      route: "/login?next=%2Fconsole%2Fauthorities",
       routes: [
         { path: "/login", element: <Login /> },
-        { path: "/console/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/console/authorities", element: <div>AUTHORITIES PAGE</div> },
       ],
     });
     await signIn();
-    expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
+    expect(await screen.findByText("AUTHORITIES PAGE")).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
   });
 });
@@ -106,12 +106,12 @@ describe("Login lands by role when the link names no page", () => {
       route: "/login",
       routes: [
         { path: "/login", element: <Login /> },
-        { path: "/console/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/console/authorities", element: <div>AUTHORITIES PAGE</div> },
         { path: "/", element: <div>HOME PAGE</div> },
       ],
     });
     await signIn();
-    expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
+    expect(await screen.findByText("AUTHORITIES PAGE")).toBeInTheDocument();
   });
 
   it("sends a person with activity in one town to that town with a document load", async () => {
@@ -142,12 +142,12 @@ describe("Login lands by role when the link names no page", () => {
       route: "/login",
       routes: [
         { path: "/login", element: <Login /> },
-        { path: "/console/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/console/authorities", element: <div>AUTHORITIES PAGE</div> },
         { path: "/", element: <div>HOME PAGE</div> },
       ],
     });
     await userEvent.click(await screen.findByRole("button", { name: "Sign in as Platform reviewer (platform@example.test)" }));
-    expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
+    expect(await screen.findByText("AUTHORITIES PAGE")).toBeInTheDocument();
   });
 });
 
@@ -357,14 +357,14 @@ describe("Test-user picker and the town in next", () => {
       http.post(`${TOWN}/auth/test-login/select`, () => { hits.push("town select"); return HttpResponse.json(defaultMe); }),
     );
     renderWithProviders(<></>, {
-      route: "/login?next=%2Fconsole%2Fmunicipalities",
+      route: "/login?next=%2Fconsole%2Fauthorities",
       routes: [
         { path: "/login", element: <Login /> },
-        { path: "/console/municipalities", element: <div>MUNICIPALITIES PAGE</div> },
+        { path: "/console/authorities", element: <div>AUTHORITIES PAGE</div> },
       ],
     });
     await userEvent.click(await screen.findByRole("button", { name: "Sign in as Platform reviewer (platform@example.test)" }));
-    expect(await screen.findByText("MUNICIPALITIES PAGE")).toBeInTheDocument();
+    expect(await screen.findByText("AUTHORITIES PAGE")).toBeInTheDocument();
     expect(hits).toEqual(["root", "root select"]);
   });
 });

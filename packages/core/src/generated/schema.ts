@@ -1687,6 +1687,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/authorities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List all New England towns with Authority activation state (super-admin only) */
+        get: operations["listAuthorityTowns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/authorities/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Activate an Authority from a town in one click (super-admin only) */
+        post: operations["activateAuthority"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/tenants/{id}/town": {
         parameters: {
             query?: never;
@@ -1696,8 +1730,8 @@ export interface paths {
         };
         get?: never;
         /**
-         * Link a municipality to its town on the map and set the town's website (super-admin only)
-         * @description townGeoid null removes the link. One town has at most one municipality (409). website is stored on the town; absent or null keeps it, an empty string clears it. The server ignores website when townGeoid is null. Audited (tenant.town, tenant.town.remove).
+         * Link an Authority to its town on the map and set the town website (super-admin only)
+         * @description Linking requires a townGeoid (no unlink via API while tenants.town_geoid stays nullable in SQL). One town has at most one Authority (409). website is stored on the town; absent or null keeps it, an empty string clears it. Audited (tenant.town).
          */
         put: operations["setTenantTown"];
         post?: never;
@@ -8361,9 +8395,30 @@ export interface components {
             /** @description true to hide the town from the public map; false to show it */
             hidden: boolean;
         };
+        AuthorityTown: {
+            /** @description the Census county-subdivision id (10 digits) */
+            geoid: string;
+            name: string;
+            /** @description CT, RI, MA, NH, VT or ME */
+            state: string;
+            suggestedSlug: string;
+            hidden: boolean;
+            active: boolean;
+            /** Format: uuid */
+            authorityId?: string | null;
+            authoritySlug?: string | null;
+            authorityName?: string | null;
+            primaryColor?: string | null;
+        };
+        ActivateAuthorityRequest: {
+            /** @description the Census county-subdivision id (10 digits) of the town to activate */
+            townGeoid: string;
+            /** @description optional #rrggbb brand color; defaults to #0ea5e9 */
+            primaryColor?: string | null;
+        };
         SetMunicipalityTownRequest: {
-            /** @description the town to link; null removes the link */
-            townGeoid: string | null;
+            /** @description the town to link; linking requires a town (no unlink via API while tenants.town_geoid stays nullable in SQL) */
+            townGeoid: string;
             /** @description the town's own site (http or https). Absent or null keeps it; an empty string clears it. */
             website?: string | null;
         };
@@ -13420,6 +13475,96 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listAuthorityTowns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description towns */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorityTown"][];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    activateAuthority: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateAuthorityRequest"];
+            };
+        };
+        responses: {
+            /** @description activated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MunicipalityDetail"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description town already active or slug conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
         };
     };

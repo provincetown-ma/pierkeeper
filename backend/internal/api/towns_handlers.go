@@ -11,6 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 )
 
@@ -198,8 +201,95 @@ func (s *Server) SetTownHidden(ctx context.Context, req SetTownHiddenRequestObje
 	return SetTownHidden200JSONResponse(townRef(row.Geoid, row.Name, row.State, row.SuggestedSlug, row.Website, row.Hidden, row.MunicipalitySlug)), nil
 }
 
-// SetTenantTown links a municipality to its town on the map, or removes the link, and sets
-// the town's website (super admin). Audited by the platform service.
+// ListAuthorityTowns lists every New England town with its Authority state (super admin).
+func (s *Server) ListAuthorityTowns(ctx context.Context, _ ListAuthorityTownsRequestObject) (ListAuthorityTownsResponseObject, error) {
+	if _, ok := platformActor(ctx); !ok {
+		return ListAuthorityTowns401Response{}, nil
+	}
+	rows, err := s.platform.ListAuthorityTowns(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AuthorityTown, 0, len(rows))
+	for _, r := range rows {
+		var authorityID *openapi_types.UUID
+		if r.AuthorityID.Valid {
+			id := uuid.UUID(r.AuthorityID.Bytes)
+			authorityID = &id
+		}
+		out = append(out, AuthorityTown{
+			Geoid:         r.Geoid,
+			Name:          r.Name,
+			State:         r.State,
+			SuggestedSlug: r.SuggestedSlug,
+			Hidden:        r.Hidden,
+			Active:        authorityID != nil,
+			AuthorityId:   authorityID,
+			AuthoritySlug: r.AuthoritySlug,
+			AuthorityName: r.AuthorityName,
+			PrimaryColor:  r.AuthorityPrimaryColor,
+		})
+	}
+	return ListAuthorityTowns200JSONResponse(out), nil
+}
+
+// ActivateAuthority creates an active Authority from a town in one click (super admin).
+func (s *Server) ActivateAuthority(ctx context.Context, req ActivateAuthorityRequestObject) (ActivateAuthorityResponseObject, error) {
+	actor, ok := platformActor(ctx)
+	if !ok {
+		return ActivateAuthority401Response{}, nil
+	}
+	if req.Body == nil {
+		return ActivateAuthority400JSONResponse{Message: "The request has no body."}, nil
+	}
+	t, err := s.platform.ActivateTown(ctx, actor, platform.ActivateTownParams{
+		TownGeoid:    req.Body.TownGeoid,
+		PrimaryColor: req.Body.PrimaryColor,
+	})
+	switch {
+	case errors.Is(err, platform.ErrTownRequired):
+		return ActivateAuthority400JSONResponse{
+			Message: "Choose a town to activate.",
+			Field:   fieldPtr("townGeoid"),
+		}, nil
+	case errors.Is(err, platform.ErrTownNotFound):
+		return ActivateAuthority400JSONResponse{
+			Message: "No town has that id. Choose a town from the list.",
+			Field:   fieldPtr("townGeoid"),
+		}, nil
+	case errors.Is(err, platform.ErrInvalidColor):
+		return ActivateAuthority400JSONResponse{
+			Message: "Choose a valid hex color such as #0ea5e9.",
+			Field:   fieldPtr("primaryColor"),
+		}, nil
+	case errors.Is(err, platform.ErrInvalidSlug):
+		return ActivateAuthority400JSONResponse{
+			Message: "The suggested slug for this town is reserved or invalid.",
+			Field:   fieldPtr("townGeoid"),
+		}, nil
+	case errors.Is(err, platform.ErrTownTaken):
+		return ActivateAuthority409JSONResponse{
+			Message: "This town already has an active Authority.",
+			Field:   fieldPtr("townGeoid"),
+		}, nil
+	case errors.Is(err, platform.ErrConflict):
+		return ActivateAuthority409JSONResponse{
+			Message: "That Authority address is already in use.",
+			Field:   fieldPtr("townGeoid"),
+		}, nil
+	case err != nil:
+		return nil, err
+	}
+	s.clearTownsCaches()
+	detail, err := s.buildDetail(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return ActivateAuthority200JSONResponse(detail), nil
+}
+
+// SetTenantTown links an Authority to its town on the map and sets the town website (super admin).
+// Audited by the platform service.
 func (s *Server) SetTenantTown(ctx context.Context, req SetTenantTownRequestObject) (SetTenantTownResponseObject, error) {
 	actor, ok := platformActor(ctx)
 	if !ok {
@@ -208,10 +298,12 @@ func (s *Server) SetTenantTown(ctx context.Context, req SetTenantTownRequestObje
 	if req.Body == nil {
 		return SetTenantTown400JSONResponse{Message: "The request has no body."}, nil
 	}
-	t, err := s.platform.SetTown(ctx, actor, req.Id, platform.TownParams{TownGeoid: req.Body.TownGeoid, Website: req.Body.Website})
+	t, err := s.platform.SetTown(ctx, actor, req.Id, platform.TownParams{TownGeoid: &req.Body.TownGeoid, Website: req.Body.Website})
 	switch {
 	case errors.Is(err, platform.ErrNotFound):
 		return SetTenantTown404Response{}, nil
+	case errors.Is(err, platform.ErrTownRequired):
+		return SetTenantTown400JSONResponse{Message: "Choose a town to link.", Field: fieldPtr("townGeoid")}, nil
 	case errors.Is(err, platform.ErrTownNotFound):
 		return SetTenantTown400JSONResponse{Message: "No town has that id. Search for the town again.", Field: fieldPtr("townGeoid")}, nil
 	case errors.Is(err, platform.ErrInvalidWebsite):
@@ -221,7 +313,7 @@ func (s *Server) SetTenantTown(ctx context.Context, req SetTenantTownRequestObje
 		}, nil
 	case errors.Is(err, platform.ErrTownTaken):
 		return SetTenantTown409JSONResponse{
-			Message: "Another municipality is linked to that town. Remove that link first.",
+			Message: "Another Authority is linked to that town.",
 			Field:   fieldPtr("townGeoid"),
 		}, nil
 	case err != nil:

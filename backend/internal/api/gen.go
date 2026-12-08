@@ -3394,6 +3394,15 @@ type ActionItems struct {
 	Items []ActionItem `json:"items"`
 }
 
+// ActivateAuthorityRequest defines model for ActivateAuthorityRequest.
+type ActivateAuthorityRequest struct {
+	// PrimaryColor optional #rrggbb brand color; defaults to #0ea5e9
+	PrimaryColor *string `json:"primaryColor,omitempty"`
+
+	// TownGeoid the Census county-subdivision id (10 digits) of the town to activate
+	TownGeoid string `json:"townGeoid"`
+}
+
 // ActivityCounts defines model for ActivityCounts.
 type ActivityCounts struct {
 	// Counts category → number of rows
@@ -3898,6 +3907,24 @@ type AudienceRecipient struct {
 type AudienceRequest struct {
 	// Audience Who receives a message. everyone = every active customer of the town. Otherwise every filter that is set must match; userIds are always added. A permit type with no status means holders of an ACTIVE permit.
 	Audience Audience `json:"audience"`
+}
+
+// AuthorityTown defines model for AuthorityTown.
+type AuthorityTown struct {
+	Active        bool                `json:"active"`
+	AuthorityId   *openapi_types.UUID `json:"authorityId,omitempty"`
+	AuthorityName *string             `json:"authorityName,omitempty"`
+	AuthoritySlug *string             `json:"authoritySlug,omitempty"`
+
+	// Geoid the Census county-subdivision id (10 digits)
+	Geoid        string  `json:"geoid"`
+	Hidden       bool    `json:"hidden"`
+	Name         string  `json:"name"`
+	PrimaryColor *string `json:"primaryColor,omitempty"`
+
+	// State CT, RI, MA, NH, VT or ME
+	State         string `json:"state"`
+	SuggestedSlug string `json:"suggestedSlug"`
 }
 
 // AvailableInventory What one inventory permit type sells, as a resident sees it. Never a holder.
@@ -6782,8 +6809,8 @@ type SetComplianceEmailsRequest struct {
 
 // SetMunicipalityTownRequest defines model for SetMunicipalityTownRequest.
 type SetMunicipalityTownRequest struct {
-	// TownGeoid the town to link; null removes the link
-	TownGeoid *string `json:"townGeoid"`
+	// TownGeoid the town to link; linking requires a town (no unlink via API while tenants.town_geoid stays nullable in SQL)
+	TownGeoid string `json:"townGeoid"`
 
 	// Website the town's own site (http or https). Absent or null keeps it; an empty string clears it.
 	Website *string `json:"website,omitempty"`
@@ -8394,6 +8421,9 @@ type StartReviewApplicationJSONRequestBody = TransitionRequest
 // WaitlistApplicationJSONRequestBody defines body for WaitlistApplication for application/json ContentType.
 type WaitlistApplicationJSONRequestBody = TransitionRequest
 
+// ActivateAuthorityJSONRequestBody defines body for ActivateAuthority for application/json ContentType.
+type ActivateAuthorityJSONRequestBody = ActivateAuthorityRequest
+
 // RecordChargePaymentJSONRequestBody defines body for RecordChargePayment for application/json ContentType.
 type RecordChargePaymentJSONRequestBody RecordChargePaymentJSONBody
 
@@ -8813,6 +8843,12 @@ type ServerInterface interface {
 	// WaitlistApplication HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
 	// (POST /admin/applications/{id}/waitlist)
 	WaitlistApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// ListAuthorityTowns List all New England towns with Authority activation state (super-admin only)
+	// (GET /admin/authorities)
+	ListAuthorityTowns(w http.ResponseWriter, r *http.Request)
+	// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
+	// (POST /admin/authorities/activate)
+	ActivateAuthority(w http.ResponseWriter, r *http.Request)
 	// ListCharges All charges for the tenant (admin), optionally filtered by status
 	// (GET /admin/charges)
 	ListCharges(w http.ResponseWriter, r *http.Request, params ListChargesParams)
@@ -9218,7 +9254,7 @@ type ServerInterface interface {
 	// SetTenantLocation Set a municipality's harbor map start view — center + zoom (super-admin only)
 	// (PUT /admin/tenants/{id}/location)
 	SetTenantLocation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// SetTenantTown Link a municipality to its town on the map and set the town's website (super-admin only)
+	// SetTenantTown Link an Authority to its town on the map and set the town website (super-admin only)
 	// (PUT /admin/tenants/{id}/town)
 	SetTenantTown(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
@@ -9796,6 +9832,18 @@ func (_ Unimplemented) StartReviewApplication(w http.ResponseWriter, r *http.Req
 // WaitlistApplication HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
 // (POST /admin/applications/{id}/waitlist)
 func (_ Unimplemented) WaitlistApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ListAuthorityTowns List all New England towns with Authority activation state (super-admin only)
+// (GET /admin/authorities)
+func (_ Unimplemented) ListAuthorityTowns(w http.ResponseWriter, r *http.Request) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
+// (POST /admin/authorities/activate)
+func (_ Unimplemented) ActivateAuthority(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -10593,7 +10641,7 @@ func (_ Unimplemented) SetTenantLocation(w http.ResponseWriter, r *http.Request,
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
-// SetTenantTown Link a municipality to its town on the map and set the town's website (super-admin only)
+// SetTenantTown Link an Authority to its town on the map and set the town website (super-admin only)
 // (PUT /admin/tenants/{id}/town)
 func (_ Unimplemented) SetTenantTown(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
 	w.WriteHeader(http.StatusNotImplemented)
@@ -12235,6 +12283,34 @@ func (siw *ServerInterfaceWrapper) WaitlistApplication(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.WaitlistApplication(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAuthorityTowns operation middleware
+func (siw *ServerInterfaceWrapper) ListAuthorityTowns(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAuthorityTowns(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ActivateAuthority operation middleware
+func (siw *ServerInterfaceWrapper) ActivateAuthority(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ActivateAuthority(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19512,6 +19588,12 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 		r.Put(options.BaseURL+"/admin/tenants/{id}/location", wrapper.SetTenantLocation)
 	})
 	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/authorities", wrapper.ListAuthorityTowns)
+	})
+	r.Group(func(r chi.Router) {
+		r.Post(options.BaseURL+"/admin/authorities/activate", wrapper.ActivateAuthority)
+	})
+	r.Group(func(r chi.Router) {
 		r.Put(options.BaseURL+"/admin/tenants/{id}/town", wrapper.SetTenantTown)
 	})
 	r.Group(func(r chi.Router) {
@@ -20945,6 +21027,109 @@ type WaitlistApplication409Response struct {
 func (response WaitlistApplication409Response) VisitWaitlistApplicationResponse(w http.ResponseWriter) error {
 	w.WriteHeader(409)
 	return nil
+}
+
+type ListAuthorityTownsRequestObject struct {
+}
+
+type ListAuthorityTownsResponseObject interface {
+	VisitListAuthorityTownsResponse(w http.ResponseWriter) error
+}
+
+type ListAuthorityTowns200JSONResponse []AuthorityTown
+
+func (response ListAuthorityTowns200JSONResponse) VisitListAuthorityTownsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListAuthorityTowns401Response struct {
+}
+
+func (response ListAuthorityTowns401Response) VisitListAuthorityTownsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ListAuthorityTowns403Response struct {
+}
+
+func (response ListAuthorityTowns403Response) VisitListAuthorityTownsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ActivateAuthorityRequestObject struct {
+	Body *ActivateAuthorityJSONRequestBody
+}
+
+type ActivateAuthorityResponseObject interface {
+	VisitActivateAuthorityResponse(w http.ResponseWriter) error
+}
+
+type ActivateAuthority200JSONResponse MunicipalityDetail
+
+func (response ActivateAuthority200JSONResponse) VisitActivateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ActivateAuthority400JSONResponse ErrorResponse
+
+func (response ActivateAuthority400JSONResponse) VisitActivateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ActivateAuthority401Response struct {
+}
+
+func (response ActivateAuthority401Response) VisitActivateAuthorityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type ActivateAuthority403Response struct {
+}
+
+func (response ActivateAuthority403Response) VisitActivateAuthorityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
+type ActivateAuthority409JSONResponse ErrorResponse
+
+func (response ActivateAuthority409JSONResponse) VisitActivateAuthorityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
 }
 
 type ListChargesRequestObject struct {
@@ -34639,6 +34824,12 @@ type StrictServerInterface interface {
 	// WaitlistApplication HM moves an application onto the waitlist (→ waitlisted) and opens the type's waitlist
 	// (POST /admin/applications/{id}/waitlist)
 	WaitlistApplication(ctx context.Context, request WaitlistApplicationRequestObject) (WaitlistApplicationResponseObject, error)
+	// ListAuthorityTowns List all New England towns with Authority activation state (super-admin only)
+	// (GET /admin/authorities)
+	ListAuthorityTowns(ctx context.Context, request ListAuthorityTownsRequestObject) (ListAuthorityTownsResponseObject, error)
+	// ActivateAuthority Activate an Authority from a town in one click (super-admin only)
+	// (POST /admin/authorities/activate)
+	ActivateAuthority(ctx context.Context, request ActivateAuthorityRequestObject) (ActivateAuthorityResponseObject, error)
 	// ListCharges All charges for the tenant (admin), optionally filtered by status
 	// (GET /admin/charges)
 	ListCharges(ctx context.Context, request ListChargesRequestObject) (ListChargesResponseObject, error)
@@ -35044,7 +35235,7 @@ type StrictServerInterface interface {
 	// SetTenantLocation Set a municipality's harbor map start view — center + zoom (super-admin only)
 	// (PUT /admin/tenants/{id}/location)
 	SetTenantLocation(ctx context.Context, request SetTenantLocationRequestObject) (SetTenantLocationResponseObject, error)
-	// SetTenantTown Link a municipality to its town on the map and set the town's website (super-admin only)
+	// SetTenantTown Link an Authority to its town on the map and set the town website (super-admin only)
 	// (PUT /admin/tenants/{id}/town)
 	SetTenantTown(ctx context.Context, request SetTenantTownRequestObject) (SetTenantTownResponseObject, error)
 	// SearchTowns Search the New England towns by name and state, at most 20 (super-admin only)
@@ -36109,6 +36300,61 @@ func (sh *strictHandler) WaitlistApplication(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(WaitlistApplicationResponseObject); ok {
 		if err := validResponse.VisitWaitlistApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListAuthorityTowns operation middleware
+func (sh *strictHandler) ListAuthorityTowns(w http.ResponseWriter, r *http.Request) {
+	var request ListAuthorityTownsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ListAuthorityTowns(ctx, request.(ListAuthorityTownsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListAuthorityTowns")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListAuthorityTownsResponseObject); ok {
+		if err := validResponse.VisitListAuthorityTownsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ActivateAuthority operation middleware
+func (sh *strictHandler) ActivateAuthority(w http.ResponseWriter, r *http.Request) {
+	var request ActivateAuthorityRequestObject
+
+	var body ActivateAuthorityJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.ActivateAuthority(ctx, request.(ActivateAuthorityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ActivateAuthority")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ActivateAuthorityResponseObject); ok {
+		if err := validResponse.VisitActivateAuthorityResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

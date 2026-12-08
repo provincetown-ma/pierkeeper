@@ -1585,14 +1585,37 @@ paths:
         "401": { description: not authenticated }
         "403": { description: forbidden }
         "404": { description: municipality not found }
+  /admin/authorities:
+    get:
+      operationId: listAuthorityTowns
+      summary: List all New England towns with Authority activation state (super-admin only)
+      responses:
+        "200": { description: towns, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/AuthorityTown" } } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/authorities/activate:
+    post:
+      operationId: activateAuthority
+      summary: Activate an Authority from a town in one click (super-admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActivateAuthorityRequest" }
+      responses:
+        "200": { description: activated, content: { application/json: { schema: { $ref: "#/components/schemas/MunicipalityDetail" } } } }
+        "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "409": { description: town already active or slug conflict, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/tenants/{id}/town:
     put:
       operationId: setTenantTown
-      summary: Link a municipality to its town on the map and set the town's website (super-admin only)
+      summary: Link an Authority to its town on the map and set the town website (super-admin only)
       description: >
-        townGeoid null removes the link. One town has at most one municipality (409). website
-        is stored on the town; absent or null keeps it, an empty string clears it. The server
-        ignores website when townGeoid is null. Audited (tenant.town, tenant.town.remove).
+        Linking requires a townGeoid (no unlink via API while tenants.town_geoid stays nullable in
+        SQL). One town has at most one Authority (409). website is stored on the town; absent or
+        null keeps it, an empty string clears it. Audited (tenant.town).
       parameters: [{ in: path, name: id, required: true, schema: { type: string, format: uuid } }]
       requestBody:
         required: true
@@ -7005,9 +7028,29 @@ components:
       required: [hidden]
       properties:
         hidden: { type: boolean, description: "true to hide the town from the public map; false to show it" }
+    AuthorityTown:
+      type: object
+      required: [geoid, name, state, suggestedSlug, hidden, active]
+      properties:
+        geoid: { type: string, description: "the Census county-subdivision id (10 digits)" }
+        name: { type: string }
+        state: { type: string, description: "CT, RI, MA, NH, VT or ME" }
+        suggestedSlug: { type: string }
+        hidden: { type: boolean }
+        active: { type: boolean }
+        authorityId: { type: string, format: uuid, nullable: true }
+        authoritySlug: { type: string, nullable: true }
+        authorityName: { type: string, nullable: true }
+        primaryColor: { type: string, nullable: true }
+    ActivateAuthorityRequest:
+      type: object
+      required: [townGeoid]
+      properties:
+        townGeoid: { type: string, description: "the Census county-subdivision id (10 digits) of the town to activate" }
+        primaryColor: { type: string, nullable: true, description: "optional #rrggbb brand color; defaults to #0ea5e9" }
     SetMunicipalityTownRequest:
       type: object
       required: [townGeoid]
       properties:
-        townGeoid: { type: string, nullable: true, description: "the town to link; null removes the link" }
+        townGeoid: { type: string, description: "the town to link; linking requires a town (no unlink via API while tenants.town_geoid stays nullable in SQL)" }
         website: { type: string, nullable: true, maxLength: 300, description: "the town's own site (http or https). Absent or null keeps it; an empty string clears it." }

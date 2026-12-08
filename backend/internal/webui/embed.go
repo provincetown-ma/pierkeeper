@@ -156,8 +156,10 @@ var routeTable = []route{
 	{[]string{"checkout", "return"}, "Payment", "Permits, moorings & payments — {M}."},
 	{[]string{"console", "applications"}, "Permits & applications", "Harbor administration — {M}."}, // → redirects to the console
 	{[]string{"console", "applications", ":id"}, "Review applications", "Harbor administration — {M}."},
-	{[]string{"console", "municipalities"}, "Municipalities", "PierKeeper platform administration."},
-	{[]string{"console", "municipalities", ":slug"}, "Municipalities", "PierKeeper platform administration."},
+	{[]string{"console", "authorities"}, "Authority", "PierKeeper platform administration."},
+	{[]string{"console", "authorities", ":slug"}, "Authority", "PierKeeper platform administration."},
+	{[]string{"console", "municipalities"}, "Authority", "PierKeeper platform administration."},
+	{[]string{"console", "municipalities", ":slug"}, "Authority", "PierKeeper platform administration."},
 	{[]string{"console", "platform", "people"}, "Accounts", "PierKeeper platform administration."},
 	{[]string{"console", "compliance"}, "Compliance", "PierKeeper platform administration."},
 	{[]string{"console", "compliance", "program"}, "Security program", "PierKeeper platform administration."},

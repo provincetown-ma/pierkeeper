@@ -19,10 +19,10 @@ export function townLabel(t: Pick<Town, "name" | "state">): string {
 }
 
 /**
- * The municipality's town on the map of New England (super admin). Search the Census towns,
- * link one, remove the link, and set the town's website (stored on the town). Two sibling
- * forms, never one inside the other (convention 19). The parent remounts this card when the
- * linked town changes (`key`), so the website field starts from that town.
+ * The Authority's town on the map of New England (super admin). Search the Census towns,
+ * link one, and set the town website (stored on the town). Two sibling forms, never one
+ * inside the other (convention 19). The parent remounts this card when the linked town
+ * changes (`key`), so the website field starts from that town.
  */
 export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detail) => void }) {
   const flash = useFlash();
@@ -96,19 +96,9 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
     <div className="rounded-xl border bg-white p-5 space-y-4">
       <h2 className="font-semibold text-slate-700">Town on the map</h2>
       {m.town ? (
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-slate-700">
-            This municipality is <strong>{townLabel(m.town)}</strong> on the map.
-          </p>
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={busy}
-            onClick={() => void put({ townGeoid: null }, "The link to the town is removed.")}
-          >
-            Remove the link
-          </Button>
-        </div>
+        <p className="text-sm text-slate-700">
+          This Authority is <strong>{townLabel(m.town)}</strong> on the map.
+        </p>
       ) : (
         <p className="text-sm text-slate-500">No town is linked.</p>
       )}
@@ -156,7 +146,7 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
                       aria-label={`Link ${townLabel(t)}`}
                       disabled={busy}
                       onClick={() =>
-                        void put({ townGeoid: t.geoid }, `${townLabel(t)} is linked to this municipality.`)
+                        void put({ townGeoid: t.geoid }, `${townLabel(t)} is linked to this Authority.`)
                       }
                     >
                       Link

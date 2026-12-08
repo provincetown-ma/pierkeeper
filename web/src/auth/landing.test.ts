@@ -8,9 +8,9 @@ const list = (municipalities: MembershipList["municipalities"], isPlatformAdmin 
 
 describe("landingFor (the landing at sign-in)", () => {
   it("sends a super admin to the platform console, also with town admin grants", () => {
-    expect(landingFor(list([], true))).toBe("/console/municipalities");
-    expect(landingFor(list([town("provincetown", "admin")], true))).toBe("/console/municipalities");
-    expect(landingFor(list([town("provincetown", "admin"), town("truro", "admin")], true))).toBe("/console/municipalities");
+    expect(landingFor(list([], true))).toBe("/console/authorities");
+    expect(landingFor(list([town("provincetown", "admin")], true))).toBe("/console/authorities");
+    expect(landingFor(list([town("provincetown", "admin"), town("truro", "admin")], true))).toBe("/console/authorities");
   });
 
   it("sends an admin of exactly one town to the queue of that town", () => {

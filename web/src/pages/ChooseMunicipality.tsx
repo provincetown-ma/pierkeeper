@@ -27,7 +27,7 @@ export default function ChooseMunicipality() {
   const [known, setKnown] = useState<KnownMunicipality[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const goToConsole = useCallback(() => navigate("/console/municipalities"), [navigate]);
+  const goToConsole = useCallback(() => navigate("/console/authorities"), [navigate]);
 
   useEffect(() => {
     let cancelled = false;

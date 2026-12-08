@@ -10,7 +10,7 @@ describe("tenantSlugFromPath", () => {
     expect(tenantSlugFromPath("/well-fleet/apply")).toBe("well-fleet");
   });
   it("is null at the root and on a reserved page", () => {
-    for (const p of ["/", "", "/login", "/console/municipalities", "/admin/municipalities", "/api/v1/map", "/assets/x.js"]) {
+    for (const p of ["/", "", "/login", "/console/authorities", "/console/municipalities", "/admin/municipalities", "/api/v1/map", "/assets/x.js"]) {
       expect(tenantSlugFromPath(p)).toBeNull();
     }
   });

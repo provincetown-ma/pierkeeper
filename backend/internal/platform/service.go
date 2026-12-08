@@ -218,27 +218,23 @@ func (s *Service) Create(ctx context.Context, actor Actor, p CreateParams) (gen.
 	if err != nil {
 		return gen.Tenant{}, err
 	}
-	// Seed the built-in Mooring permit type AFTER the tenant row is committed. WithTenantTx
-	// (inside SeedMooringType) uses a separate pooled connection, so the FK
-	// permit_types.tenant_id -> tenants(id) needs the tenant visible there. A seed failure
-	// does NOT roll back tenant creation (separate tx); it's idempotent, so report and retry.
-	if err := s.permits.SeedMooringType(ctx, out.ID); err != nil {
-		return gen.Tenant{}, err
-	}
-	// Seed the built-in vessel types + their field schemas for the new tenant (same
-	// post-commit rationale as SeedMooringType: a separate pooled connection needs the
-	// tenant row visible; idempotent, so a failure can be retried). Additive — runs AFTER
-	// the mooring-type seed, never replacing it.
-	if err := s.vessels.SeedDefaults(ctx, out.ID); err != nil {
-		return gen.Tenant{}, err
-	}
-	// Seed the built-in applicant profile-field schema (same post-commit rationale as the
-	// mooring/vessel seeds: a separate pooled connection needs the tenant row visible;
-	// idempotent, so a failure can be retried).
-	if err := s.profile.SeedDefaults(ctx, out.ID); err != nil {
+	if err := s.seedTenantDefaults(ctx, out.ID); err != nil {
 		return gen.Tenant{}, err
 	}
 	return out, nil
+}
+
+// seedTenantDefaults writes the built-in permit type, vessel types, and applicant profile
+// fields after a tenant row commits. WithTenantTx uses a separate pooled connection, so the
+// foreign keys need the committed tenant row. Each seed is idempotent.
+func (s *Service) seedTenantDefaults(ctx context.Context, tenantID uuid.UUID) error {
+	if err := s.permits.SeedMooringType(ctx, tenantID); err != nil {
+		return err
+	}
+	if err := s.vessels.SeedDefaults(ctx, tenantID); err != nil {
+		return err
+	}
+	return s.profile.SeedDefaults(ctx, tenantID)
 }
 
 type UpdateParams struct {
@@ -264,7 +260,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, id uuid.UUID, p Updat
 	return out, nil
 }
 
-func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID *uuid.UUID, detail map[string]any) error {
+func insertPlatformAudit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID *uuid.UUID, detail map[string]any) error {
 	b, err := json.Marshal(detail)
 	if err != nil {
 		return err
@@ -276,7 +272,11 @@ func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID
 	if tenantID != nil {
 		p.TenantID = pgtype.UUID{Bytes: *tenantID, Valid: true}
 	}
-	if err := q.InsertPlatformAudit(ctx, p); err != nil {
+	return q.InsertPlatformAudit(ctx, p)
+}
+
+func audit(ctx context.Context, q *gen.Queries, a Actor, action string, tenantID *uuid.UUID, detail map[string]any) error {
+	if err := insertPlatformAudit(ctx, q, a, action, tenantID, detail); err != nil {
 		return err
 	}
 	if tenantID == nil || action == "tenant.create" {
@@ -306,8 +306,6 @@ func municipalitySentence(action string, d map[string]any) string {
 		return "moved the start view of the harbor map"
 	case "tenant.town":
 		return "linked the municipality to its town on the map"
-	case "tenant.town.remove":
-		return "removed the link between the municipality and its town on the map"
 	}
 	return strings.ReplaceAll(action, ".", " ")
 }

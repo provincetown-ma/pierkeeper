@@ -86,9 +86,15 @@ function RedirectPermit() {
 }
 
 // ConsoleIndex sends /console to the town queue in a town, or the platform list at the root.
-function ConsoleIndex() {
+export function ConsoleIndex() {
   const slug = useContextSlug();
-  return <Navigate to={slug ? "/console/permits?tab=queue" : "/console/municipalities"} replace />;
+  return <Navigate to={slug ? "/console/permits?tab=queue" : "/console/authorities"} replace />;
+}
+
+// RedirectLegacyAuthority forwards legacy /console/municipalities/:slug to /console/authorities/:slug.
+export function RedirectLegacyAuthority() {
+  const { slug } = useParams<{ slug: string }>();
+  return <Navigate to={`/console/authorities/${slug}`} replace />;
 }
 
 // RedirectAdminToConsole forwards legacy /admin and /admin/* URLs to /console/*, keeping query and hash.
@@ -456,7 +462,7 @@ export default function App() {
             }
           />
           <Route
-            path="/console/municipalities"
+            path="/console/authorities"
             element={
               <RequireSuperAdmin>
                 <Municipalities />
@@ -464,13 +470,15 @@ export default function App() {
             }
           />
           <Route
-            path="/console/municipalities/:slug"
+            path="/console/authorities/:slug"
             element={
               <RequireSuperAdmin>
                 <Municipality />
               </RequireSuperAdmin>
             }
           />
+          <Route path="/console/municipalities" element={<Navigate to="/console/authorities" replace />} />
+          <Route path="/console/municipalities/:slug" element={<RedirectLegacyAuthority />} />
           <Route path="/console/platform/people" element={<RequireSuperAdmin><PlatformPeople /></RequireSuperAdmin>} />
           <Route path="/console/compliance" element={<RequireSuperAdmin><ComplianceOverview /></RequireSuperAdmin>} />
           <Route path="/console/compliance/program" element={<RequireSuperAdmin><ProgramPage /></RequireSuperAdmin>} />

@@ -1,182 +1,167 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect } from "vitest";
+import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import Municipalities from "./Municipalities";
 import { renderWithProviders, screen, within } from "../test/renderWithProviders";
 import { server } from "../test/server";
 import { appHost } from "../lib/appBase";
 
-// LocationPicker creates a real MapLibre map, which can't initialize WebGL under
-// jsdom (the map UI isn't under test here). Stub it with a placeholder; vi.mock is
-// hoisted above the page import, so the page picks up the mock.
-vi.mock("../map/LocationPicker", () => ({
-  DEFAULT_LOCATION: { centerLng: -70.5, centerLat: 42.3, zoom: 8 },
-  LocationPicker: () => <div data-testid="location-picker" />,
-}));
-
-// A minimal Municipality (server list shape) for the list fixture.
-const aMunicipality = {
-  id: "m1",
-  slug: "ptown",
-  name: "Provincetown Harbor",
+const activeTown = {
+  geoid: "2500155500",
+  name: "Provincetown",
+  state: "MA",
+  suggestedSlug: "provincetown-ma",
+  hidden: false,
+  active: true,
+  authorityId: "m1",
+  authoritySlug: "ptown",
+  authorityName: "Provincetown Harbor",
   primaryColor: "#0ea5e9",
-  createdAt: "2026-01-01T00:00:00Z",
 };
 
-describe("Municipalities", () => {
-  it("creates a municipality and flashes success", async () => {
-    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
+const openTown = {
+  geoid: "2500174385",
+  name: "Wellfleet",
+  state: "MA",
+  suggestedSlug: "wellfleet-ma",
+  hidden: false,
+  active: false,
+  authorityId: null,
+  authoritySlug: null,
+  authorityName: null,
+  primaryColor: null,
+};
 
-    const { user } = renderWithProviders(<Municipalities />, {
-      route: "/console/municipalities",
-      path: "/console/municipalities",
+const hiddenTown = {
+  geoid: "2500170605",
+  name: "Truro",
+  state: "MA",
+  suggestedSlug: "truro-ma",
+  hidden: true,
+  active: false,
+  authorityId: null,
+  authoritySlug: null,
+  authorityName: null,
+  primaryColor: null,
+};
+
+describe("Municipalities (Authority)", () => {
+  it("uses full-width Authority layout without legacy create form or admin queue section", async () => {
+    server.use(
+      http.get("*/api/v1/admin/authorities", () => HttpResponse.json([activeTown, openTown, hiddenTown])),
+    );
+
+    renderWithProviders(<Municipalities />, {
+      route: "/console/authorities",
+      path: "/console/authorities",
       apex: true,
     });
 
-    await screen.findByText("Provincetown Harbor");
+    const heading = await screen.findByRole("heading", { name: "Authority" });
+    expect(document.title).toContain("Authority");
+    expect(heading.parentElement).toHaveClass("max-w-none");
+    expect(screen.queryByText("Towns you administer")).toBeNull();
+    expect(screen.queryByText("New municipality")).toBeNull();
+    expect(screen.queryByLabelText(/Slug/i)).toBeNull();
+  });
 
-    // The POST returns a new tenant detail; re-stub the GET to include it so the
-    // refreshed list reflects the create.
-    const created = { ...aMunicipality, id: "m2", slug: "gloucester", name: "Gloucester Harbor" };
+  it("lists active, not-active, and hidden towns with status, address, and search filter", async () => {
     server.use(
-      http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality, created])),
+      http.get("*/api/v1/admin/authorities", () => HttpResponse.json([activeTown, openTown, hiddenTown])),
+    );
+
+    const { user } = renderWithProviders(<Municipalities />, {
+      route: "/console/authorities",
+      path: "/console/authorities",
+      apex: true,
+    });
+
+    const ptownLink = await screen.findByRole("link", { name: "Provincetown Harbor" });
+    expect(ptownLink).toHaveAttribute("href", "/console/authorities/ptown");
+    const addrLink = screen.getByRole("link", { name: `${appHost()}/ptown` });
+    expect(addrLink).toHaveAttribute("href", "/ptown");
+
+    const wellfleetRow = screen.getByText("Wellfleet, MA").closest("tr")!;
+    expect(within(wellfleetRow).getByText("wellfleet-ma")).toBeInTheDocument();
+    expect(within(wellfleetRow).getByText("Not active")).toBeInTheDocument();
+    expect(within(wellfleetRow).getByRole("button", { name: /Activate Wellfleet, MA/i })).toBeInTheDocument();
+
+    const truroRow = screen.getByText("Truro, MA").closest("tr")!;
+    expect(within(truroRow).getByText("truro-ma")).toBeInTheDocument();
+    expect(within(truroRow).getByText("Not active")).toBeInTheDocument();
+    expect(within(truroRow).getByText("Hidden")).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("Search towns"), "truro-ma");
+    expect(screen.queryByText("Provincetown Harbor")).toBeNull();
+    expect(screen.queryByText("Wellfleet, MA")).toBeNull();
+    expect(screen.getByText("Truro, MA")).toBeInTheDocument();
+  });
+
+  it("activates a town in one click with optional brand color and navigates to its detail page", async () => {
+    server.use(
+      http.get("*/api/v1/admin/authorities", () => HttpResponse.json([activeTown, openTown])),
     );
 
     let posted: Record<string, unknown> | null = null;
     server.use(
-      http.post("*/api/v1/admin/tenants", async ({ request }) => {
+      http.post("*/api/v1/admin/authorities/activate", async ({ request }) => {
         posted = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json(created, { status: 200 });
+        return HttpResponse.json({
+          id: "m2",
+          slug: "wellfleet-ma",
+          name: "Wellfleet",
+          primaryColor: "#123456",
+          admins: [],
+          createdAt: "2026-12-08T00:00:00Z",
+        });
       }),
     );
 
-    await user.type(document.getElementById("muni-name") as HTMLInputElement, "Gloucester Harbor");
-    await user.type(document.getElementById("muni-slug") as HTMLInputElement, "gloucester");
-    await user.click(screen.getByRole("button", { name: /create municipality/i }));
-
-    expect(await screen.findByText("Municipality created.")).toBeInTheDocument();
-    expect(posted).not.toBeNull();
-    expect(posted).not.toHaveProperty("hostname");
-    expect(posted).toMatchObject({ name: "Gloucester Harbor", slug: "gloucester" });
-    expect(await screen.findByText("Gloucester Harbor")).toBeInTheDocument();
-  });
-
-  it("shows inline validation for a bad slug and blocks the call", async () => {
-    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
-
     const { user } = renderWithProviders(<Municipalities />, {
-      route: "/console/municipalities",
-      path: "/console/municipalities",
+      route: "/console/authorities",
+      routes: [
+        { path: "/console/authorities", element: <Municipalities /> },
+        { path: "/console/authorities/:slug", element: <h1>Authority Detail</h1> },
+      ],
       apex: true,
     });
 
-    await screen.findByText("Provincetown Harbor");
+    await screen.findByText("Wellfleet, MA");
+    const colorInput = screen.getByLabelText("Brand color") as HTMLInputElement;
+    fireEvent.change(colorInput, { target: { value: "#123456" } });
 
-    await user.type(document.getElementById("muni-name") as HTMLInputElement, "Bad Town");
-    await user.type(document.getElementById("muni-slug") as HTMLInputElement, "Bad Slug!");
-    await user.click(screen.getByRole("button", { name: /create municipality/i }));
+    await user.click(screen.getByRole("button", { name: "Activate Wellfleet, MA" }));
 
-    expect(
-      await screen.findByText("Use lowercase letters, numbers, and hyphens."),
-    ).toBeInTheDocument();
-    expect(await screen.findByText("Please fix the highlighted fields.")).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Authority Detail" })).toBeInTheDocument();
+    expect(await screen.findByText("Authority activated.")).toBeInTheDocument();
+    expect(posted).toEqual({ townGeoid: "2500174385", primaryColor: "#123456" });
   });
 
-  it("municipality row is a link to the detail page", async () => {
-    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
-
-    renderWithProviders(<Municipalities />, {
-      route: "/console/municipalities",
-      path: "/console/municipalities",
-      apex: true,
-    });
-
-    const nameEl = await screen.findByText("Provincetown Harbor");
-    // RowLink wraps children in a React Router <Link> which renders as <a>.
-    // The closest <a> from the name text should point to the detail path.
-    expect(nameEl.closest("a")).toHaveAttribute("href", `/console/municipalities/${aMunicipality.slug}`);
-  });
-
-  it("flashes a duplicate error on a 409 conflict", async () => {
-    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
-
-    const { user } = renderWithProviders(<Municipalities />, {
-      route: "/console/municipalities",
-      path: "/console/municipalities",
-      apex: true,
-    });
-
-    await screen.findByText("Provincetown Harbor");
-
-    server.use(http.post("*/api/v1/admin/tenants", () => new HttpResponse(null, { status: 409 })));
-
-    await user.type(document.getElementById("muni-name") as HTMLInputElement, "Provincetown Harbor");
-    await user.type(document.getElementById("muni-slug") as HTMLInputElement, "ptown");
-    await user.click(screen.getByRole("button", { name: /create municipality/i }));
-
-    expect(
-      await screen.findByText("That slug is already in use."),
-    ).toBeInTheDocument();
-  });
-
-  it("shows the server's message as the slug error on a 400 with field slug", async () => {
-    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
-
-    const { user } = renderWithProviders(<Municipalities />, {
-      route: "/console/municipalities",
-      path: "/console/municipalities",
-      apex: true,
-    });
-
-    await screen.findByText("Provincetown Harbor");
-
+  it("flashes an error and reloads the list when activation returns 409", async () => {
+    let calls = 0;
     server.use(
-      http.post("*/api/v1/admin/tenants", () =>
-        HttpResponse.json({ message: "That slug is reserved.", field: "slug" }, { status: 400 }),
+      http.get("*/api/v1/admin/authorities", () => {
+        calls += 1;
+        return HttpResponse.json(calls === 1 ? [openTown] : [{ ...openTown, active: true, authoritySlug: "wellfleet-ma", authorityName: "Wellfleet", primaryColor: "#0ea5e9" }]);
+      }),
+      http.post("*/api/v1/admin/authorities/activate", () =>
+        HttpResponse.json(
+          { message: "This town already has an active Authority.", field: "townGeoid" },
+          { status: 409 },
+        ),
       ),
     );
 
-    await user.type(document.getElementById("muni-name") as HTMLInputElement, "Admin Town");
-    await user.type(document.getElementById("muni-slug") as HTMLInputElement, "admin");
-    await user.click(screen.getByRole("button", { name: /create municipality/i }));
-
-    // The message sits in the slug field, and it is the only place the page shows it (no flash).
-    const slugLabel = document.getElementById("muni-slug")!.closest("label")!;
-    expect(await within(slugLabel).findByText("That slug is reserved.")).toBeInTheDocument();
-    expect(screen.getAllByText("That slug is reserved.")).toHaveLength(1);
-  });
-
-  it("shows each town's address as a link to its path", async () => {
-    server.use(http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])));
-
-    renderWithProviders(<Municipalities />, {
-      route: "/console/municipalities",
-      path: "/console/municipalities",
+    const { user } = renderWithProviders(<Municipalities />, {
+      route: "/console/authorities",
+      path: "/console/authorities",
       apex: true,
     });
 
-    const link = await screen.findByRole("link", { name: `${appHost()}/ptown` });
-    expect(link).toHaveAttribute("href", "/ptown");
-  });
+    await user.click(await screen.findByRole("button", { name: "Activate Wellfleet, MA" }));
 
-  it("shows quick links to the admin queue of each town where the super user has a grant", async () => {
-    server.use(
-      http.get("*/api/v1/admin/tenants", () => HttpResponse.json([aMunicipality])),
-      http.get("*/api/v1/auth/memberships", () =>
-        HttpResponse.json({
-          identity: { displayName: "Ada", email: "ada@x.test" },
-          isPlatformAdmin: true,
-          municipalities: [
-            { tenantId: "t1", slug: "ptown", name: "Provincetown Harbor", role: "admin", hasActivity: false },
-            { tenantId: "t2", slug: "truro", name: "Truro Harbor", role: "user", hasActivity: true },
-          ],
-        }),
-      ),
-    );
-
-    renderWithProviders(<Municipalities />, { route: "/console/municipalities", path: "/console/municipalities", apex: true });
-
-    const link = await screen.findByRole("link", { name: "Provincetown Harbor admin queue" });
-    expect(link).toHaveAttribute("href", "/ptown/console/permits?tab=queue");
-    expect(screen.queryByRole("link", { name: /Truro Harbor/ })).toBeNull();
+    expect(await screen.findByText("This town already has an active Authority.")).toBeInTheDocument();
+    expect(await screen.findByText("Active")).toBeInTheDocument();
+    expect(calls).toBeGreaterThanOrEqual(2);
   });
 });
