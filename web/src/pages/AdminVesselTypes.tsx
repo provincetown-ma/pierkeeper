@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate } from "react-router";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
 import { slugify } from "../lib/slugify";
+import { useAutosave } from "../lib/useAutosave";
 import { useChangeTracker } from "../lib/useChangeTracker";
 import { PageShell } from "../ui/PageShell";
 import { RowLink } from "../ui/RowLink";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
+import { SaveStatus } from "../ui/SaveStatus";
 import { useListDetail } from "../lib/useListDetail";
 import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
@@ -109,6 +111,47 @@ function toDraft(t: AdminVesselType): Draft {
   };
 }
 
+function computeVesselTypeErrors(d: Draft): Record<string, string> {
+  const errs: Record<string, string> = {};
+  if (!d.name.trim()) errs.name = "Name is required.";
+
+  d.fields.forEach((f, i) => {
+    if (!f.builtIn) {
+      if (!f.label.trim()) errs[`field.${i}.label`] = "Label is required.";
+      if (f.type === "select" && splitCSV(f.options).length === 0) {
+        errs[`field.${i}.options`] = "Add at least one option.";
+      }
+    }
+  });
+
+  const trimmedSlug = d.slug.trim();
+  if (!d.builtIn && d.slugTouched && trimmedSlug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmedSlug)) {
+    errs.slug = "Use lowercase letters, numbers, and hyphens.";
+  }
+  return errs;
+}
+
+function buildVesselTypeBody(d: Draft): VesselTypeInput {
+  const trimmedSlug = d.slug.trim();
+  return {
+    name: d.name.trim(),
+    slug: d.builtIn ? undefined : trimmedSlug || undefined,
+    active: d.active,
+    insuranceShow: d.insuranceShow,
+    insuranceRequired: d.insuranceRequired,
+    fields: d.fields.map((f) => ({
+      key: f.key || undefined,
+      label: f.builtIn ? undefined : f.label.trim(),
+      type: f.type,
+      show: f.show,
+      requirement: f.requirement,
+      options: f.type === "select" && !f.builtIn ? splitCSV(f.options) : undefined,
+      config: f.type === "document" ? (f.config as NonNullable<VesselTypeInput["fields"]>[number]["config"]) : undefined,
+      builtIn: f.builtIn,
+    })),
+  };
+}
+
 export default function AdminVesselTypes() {
   const brand = useBrand();
   const { key: routeSlug, returnToList } = useListDetail("/console/vessel-types", "slug");
@@ -117,10 +160,74 @@ export default function AdminVesselTypes() {
   const [builtInFields, setBuiltInFields] = useState<BuiltInVesselField[]>([]);
   const [listLoaded, setListLoaded] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const draftRef = useRef<Draft | null>(null);
+  const openedSlugRef = useRef<string | null>(null);
   const [addBuiltInKey, setAddBuiltInKey] = useState("");
   const flash = useFlash();
   const fe = useFormErrors();
   usePageTitle(draft?.name || "Vessel types");
+
+  const setDraftBoth = useCallback((next: Draft | null) => {
+    draftRef.current = next;
+    setDraft(next);
+  }, []);
+
+  const updateDraft = useCallback((updater: (d: Draft) => Draft): Draft | null => {
+    const cur = draftRef.current;
+    if (!cur) return null;
+    const next = updater(cur);
+    draftRef.current = next;
+    setDraft(next);
+    return next;
+  }, []);
+
+  const validateEditDraft = useCallback((): boolean => {
+    const cur = draftRef.current;
+    if (!cur?.id) return true;
+    const errs = computeVesselTypeErrors(cur);
+    fe.setErrors(errs);
+    return Object.keys(errs).length === 0;
+  }, [fe]);
+
+  const saveEditDraft = useCallback(async () => {
+    const cur = draftRef.current;
+    if (!cur?.id) return { ok: true };
+    const body = buildVesselTypeBody(cur);
+    const res = await api.PUT("/admin/vessel-types/{id}", {
+      params: { path: { id: cur.id } },
+      body,
+    });
+    if (!res.response.ok) {
+      if (res.response.status === 409) {
+        const msg = "That link is already in use — pick another.";
+        fe.setFieldError("slug", msg);
+        return { ok: false, error: msg };
+      }
+      const msg = serverMessage(res.error);
+      if (res.response.status === 400) {
+        const field = serverField(res.error);
+        if (field && msg) fe.setFieldError(field, msg);
+        return { ok: false, error: msg ?? "Could not save changes." };
+      }
+      return { ok: false, error: msg ?? "Could not save changes." };
+    }
+    const saved = res.data as AdminVesselType | undefined;
+    if (saved) {
+      setList((prev) => prev.map((x) => (x.id === saved.id ? saved : x)));
+      if (saved.slug && openedSlugRef.current && saved.slug !== openedSlugRef.current) {
+        openedSlugRef.current = saved.slug;
+        nav(`/console/vessel-types/${saved.slug}`, { replace: true });
+      }
+    }
+    return { ok: true };
+  }, [fe, nav]);
+
+  const autosave = useAutosave({
+    save: saveEditDraft,
+    validate: validateEditDraft,
+    enabled: !!draft?.id,
+  });
+  const { reset: resetAutosave } = autosave;
 
   const load = useCallback(async () => {
     const { data } = await api.GET("/admin/vessel-types");
@@ -138,76 +245,124 @@ export default function AdminVesselTypes() {
   // URL changes to the list (useChangeTracker): this effect also runs when the list loads.
   const slugChange = useChangeTracker(routeSlug);
   useEffect(() => {
+    let cancelled = false;
     const slugChanged = slugChange();
     if (!routeSlug) {
-      if (slugChanged) setDraft(null);
+      if (slugChanged) {
+        resetAutosave();
+        fe.clearAll();
+        openedSlugRef.current = null;
+        setDraftBoth(null);
+      }
       return;
     }
-    // Already showing the requested type — don't clobber in-progress edits.
-    if (draft?.slug === routeSlug && draft.id) return;
+    // Already showing the requested type — do not overwrite in-progress edits or re-open on list updates.
+    if (draftRef.current?.id && (!slugChanged || draftRef.current.slug === routeSlug || openedSlugRef.current === routeSlug)) {
+      return;
+    }
     if (!listLoaded) return;
     const found = list.find((t) => t.slug === routeSlug);
     if (found) {
-      fe.clearField("slug");
-      setDraft(toDraft(found));
+      resetAutosave();
+      fe.clearAll();
+      openedSlugRef.current = found.slug;
+      setDraftBoth(toDraft(found));
       return;
     }
     // Not in the loaded list — fetch by slug (covers stale lists / direct links).
     void api
       .GET("/admin/vessel-types/by-slug/{slug}", { params: { path: { slug: routeSlug } } })
       .then(({ data, response }) => {
+        if (cancelled) return;
         if (response.status === 200 && data) {
-          fe.clearField("slug");
-          setDraft(toDraft(data as AdminVesselType));
+          const loaded = data as AdminVesselType;
+          resetAutosave();
+          fe.clearAll();
+          openedSlugRef.current = loaded.slug;
+          setDraftBoth(toDraft(loaded));
         } else {
           flash.error("That vessel type wasn't found.");
-          setDraft(null);
+          resetAutosave();
+          openedSlugRef.current = null;
+          setDraftBoth(null);
         }
       });
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeSlug, listLoaded, list]);
 
-  const up = (patch: Partial<Draft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
+  const upText = (updater: (d: Draft) => Draft, fieldKey?: string) => {
+    const next = updateDraft(updater);
+    if (!next) return;
+    if (!next.id) {
+      if (fieldKey) fe.clearField(fieldKey);
+      return;
+    }
+    const errs = computeVesselTypeErrors(next);
+    if (fieldKey && errs[fieldKey]) {
+      fe.setFieldError(fieldKey, errs[fieldKey]);
+      if (autosave.status === "saved" || autosave.status === "pending") autosave.reset();
+      return;
+    }
+    if (fieldKey) fe.clearField(fieldKey);
+    if (Object.keys(errs).length > 0) {
+      if (autosave.status === "saved" || autosave.status === "pending") autosave.reset();
+      return;
+    }
+    fe.clearAll();
+    autosave.schedule();
+  };
+
+  const upDiscrete = (updater: (d: Draft) => Draft) => {
+    const next = updateDraft(updater);
+    if (next?.id) void autosave.saveNow();
+  };
 
   function setName(name: string) {
-    setDraft((d) => {
-      if (!d) return d;
+    upText((d) => {
       const next = { ...d, name };
       if (!d.id && !d.slugTouched && !d.builtIn) next.slug = slugify(name);
       return next;
-    });
+    }, "name");
   }
   function setSlug(slug: string) {
-    fe.clearField("slug");
-    up({ slug, slugTouched: true });
+    upText((d) => ({ ...d, slug, slugTouched: true }), "slug");
   }
 
-  function updField(i: number, patch: Partial<EditorField>) {
-    if (!draft) return;
-    up({ fields: draft.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) });
+  function updFieldDiscrete(i: number, patch: Partial<EditorField>) {
+    upDiscrete((d) => ({ ...d, fields: d.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) }));
+  }
+  function updFieldText(i: number, patch: Partial<EditorField>, fieldKey?: string) {
+    upText((d) => ({ ...d, fields: d.fields.map((f, j) => (j === i ? { ...f, ...patch } : f)) }), fieldKey);
   }
   function removeField(i: number) {
-    if (!draft) return;
+    if (!draftRef.current) return;
     fe.clearPrefix("field.");
-    up({ fields: draft.fields.filter((_, j) => j !== i) });
+    upDiscrete((d) => ({ ...d, fields: d.fields.filter((_, j) => j !== i) }));
   }
   function moveField(i: number, dir: -1 | 1) {
-    if (!draft) return;
+    if (!draftRef.current) return;
     const j = i + dir;
-    if (j < 0 || j >= draft.fields.length) return;
+    if (j < 0 || j >= draftRef.current.fields.length) return;
     fe.clearPrefix("field.");
-    const f = [...draft.fields];
-    [f[i], f[j]] = [f[j], f[i]];
-    up({ fields: f });
+    upDiscrete((d) => {
+      const f = [...d.fields];
+      [f[i], f[j]] = [f[j], f[i]];
+      return { ...d, fields: f };
+    });
   }
   function addBuiltInField() {
-    if (!draft || !addBuiltInKey) return;
+    if (!draftRef.current || !addBuiltInKey) return;
     const cf = builtInFields.find((b) => b.key === addBuiltInKey);
     if (!cf) return;
     fe.clearPrefix("field.");
-    up({
+    setAddBuiltInKey("");
+    upDiscrete((d) => ({
+      ...d,
       fields: [
-        ...draft.fields,
+        ...d.fields,
         {
           key: cf.key,
           label: cf.label,
@@ -218,47 +373,36 @@ export default function AdminVesselTypes() {
           builtIn: true,
         },
       ],
-    });
-    setAddBuiltInKey("");
+    }));
   }
   function addCustomField() {
-    if (!draft) return;
+    if (!draftRef.current) return;
     fe.clearPrefix("field.");
-    up({
+    updateDraft((d) => ({
+      ...d,
       fields: [
-        ...draft.fields,
+        ...d.fields,
         { key: "", label: "", type: "text", show: "always", requirement: "optional", options: "", builtIn: false },
       ],
-    });
+    }));
+    // Do not save yet: the new row starts with an empty label.
+    if (draftRef.current.id && (autosave.status === "saved" || autosave.status === "pending")) {
+      autosave.reset();
+    }
   }
 
-  async function save(e: FormEvent) {
+  async function createVesselType(e: FormEvent) {
     e.preventDefault();
-    if (!draft) return;
+    const cur = draftRef.current;
+    if (!cur || cur.id) return;
     fe.clearAll();
 
-    const errs: Record<string, string> = {};
-    if (!draft.name.trim()) errs.name = "Name is required.";
-
-    draft.fields.forEach((f, i) => {
-      if (!f.builtIn) {
-        if (!f.label.trim()) errs[`field.${i}.label`] = "Label is required.";
-        if (f.type === "select" && splitCSV(f.options).length === 0) {
-          errs[`field.${i}.options`] = "Add at least one option.";
-        }
-      }
-    });
-
-    const trimmedSlug = draft.slug.trim();
-    if (!draft.builtIn && draft.slugTouched && trimmedSlug && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(trimmedSlug)) {
-      errs.slug = "Use lowercase letters, numbers, and hyphens.";
-    }
-
+    const errs = computeVesselTypeErrors(cur);
     if (Object.keys(errs).length > 0) {
       for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
       flash.error("Please fix the highlighted fields.");
       const order = ["name", "slug"];
-      draft.fields.forEach((_, i) => order.push(`field.${i}.label`, `field.${i}.options`));
+      cur.fields.forEach((_, i) => order.push(`field.${i}.label`, `field.${i}.options`));
       const firstKey = order.find((k) => k in errs);
       const idFor = (k: string) =>
         k.startsWith("field.") ? `vt-${k.replace(/\./g, "-")}` : `vt-${k}`;
@@ -270,37 +414,15 @@ export default function AdminVesselTypes() {
       return;
     }
 
-    const body: VesselTypeInput = {
-      name: draft.name.trim(),
-      slug: draft.builtIn ? undefined : trimmedSlug || undefined,
-      active: draft.active,
-      insuranceShow: draft.insuranceShow,
-      insuranceRequired: draft.insuranceRequired,
-      fields: draft.fields.map((f) => ({
-        key: f.key || undefined,
-        label: f.builtIn ? undefined : f.label.trim(),
-        type: f.type,
-        show: f.show,
-        requirement: f.requirement,
-        options: f.type === "select" && !f.builtIn ? splitCSV(f.options) : undefined,
-        config: f.type === "document" ? (f.config as NonNullable<VesselTypeInput["fields"]>[number]["config"]) : undefined,
-        builtIn: f.builtIn,
-      })),
-    };
-
+    const body = buildVesselTypeBody(cur);
     await apiCall(
-      () =>
-        draft.id
-          ? api.PUT("/admin/vessel-types/{id}", { params: { path: { id: draft.id } }, body })
-          : api.POST("/admin/vessel-types", { body }),
+      () => api.POST("/admin/vessel-types", { body }),
       {
         flash,
         success: "Vessel type saved.",
         onSuccess: () => {
-          // Close the editor here: a new type is saved from the list URL, so returning to
-          // it changes nothing.
           void load();
-          setDraft(null);
+          setDraftBoth(null);
           returnToList();
         },
         onError: (status) => {
@@ -315,6 +437,15 @@ export default function AdminVesselTypes() {
         },
       },
     );
+  }
+
+  async function doneEdit() {
+    const ok = await autosave.flush();
+    if (ok) {
+      openedSlugRef.current = null;
+      setDraftBoth(null);
+      returnToList();
+    }
   }
 
   async function del(id: string, slug: string) {
@@ -342,7 +473,15 @@ export default function AdminVesselTypes() {
     >
       {!draft && (
         <>
-          <Button onClick={() => setDraft(blankDraft())} className="mb-4">
+          <Button
+            onClick={() => {
+              resetAutosave();
+              fe.clearAll();
+              openedSlugRef.current = null;
+              setDraftBoth(blankDraft());
+            }}
+            className="mb-4"
+          >
             New vessel type
           </Button>
           <ul className="divide-y rounded-xl border bg-white">
@@ -383,7 +522,17 @@ export default function AdminVesselTypes() {
       )}
 
       {draft && (
-        <form onSubmit={save} className="rounded-xl border bg-white p-5 space-y-5">
+        <form
+          onSubmit={(e) => {
+            if (draft.id) {
+              e.preventDefault();
+              void autosave.flush();
+              return;
+            }
+            void createVesselType(e);
+          }}
+          className="rounded-xl border bg-white p-5 space-y-5"
+        >
           <div className="text-sm mb-3">
             <Link to="/console/vessel-types" className="hover:underline" style={{ color: brand }}>
               Vessel types
@@ -401,9 +550,9 @@ export default function AdminVesselTypes() {
                 id="vt-name"
                 required
                 value={draft.name}
-                onChange={(e) => {
-                  fe.clearField("name");
-                  setName(e.target.value);
+                onChange={(e) => setName(e.target.value)}
+                onBlur={() => {
+                  if (draft.id) void autosave.flush();
                 }}
                 placeholder="Powerboat"
                 error={fe.errors.name}
@@ -416,6 +565,9 @@ export default function AdminVesselTypes() {
                 className={`w-full rounded-lg border px-3 py-2 ${fieldBorder(fe.errors.slug)} ${draft.builtIn ? "bg-slate-100 text-slate-500" : ""}`}
                 value={draft.slug}
                 onChange={(e) => setSlug(e.target.value)}
+                onBlur={() => {
+                  if (draft.id) void autosave.flush();
+                }}
                 placeholder="powerboat"
                 disabled={draft.builtIn}
                 readOnly={draft.builtIn}
@@ -432,7 +584,12 @@ export default function AdminVesselTypes() {
                 toggle only applies when editing an existing type. */}
             {draft.id && (
               <label className="flex items-center gap-2 text-sm text-slate-600">
-                <input type="checkbox" checked={draft.active} onChange={(e) => up({ active: e.target.checked })} /> Active
+                <input
+                  type="checkbox"
+                  checked={draft.active}
+                  onChange={(e) => upDiscrete((d) => ({ ...d, active: e.target.checked }))}
+                />{" "}
+                Active
               </label>
             )}
           </div>
@@ -446,7 +603,7 @@ export default function AdminVesselTypes() {
                 id="vt-insuranceShow"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2"
                 value={draft.insuranceShow}
-                onChange={(e) => up({ insuranceShow: e.target.value as InsuranceShow })}
+                onChange={(e) => upDiscrete((d) => ({ ...d, insuranceShow: e.target.value as InsuranceShow }))}
               >
                 {INSURANCE_SHOW_OPTIONS.map(([v, l]) => (
                   <option key={v} value={v}>
@@ -461,7 +618,7 @@ export default function AdminVesselTypes() {
                 id="vt-insuranceRequired"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2"
                 value={draft.insuranceRequired}
-                onChange={(e) => up({ insuranceRequired: e.target.value as InsuranceRequirement })}
+                onChange={(e) => upDiscrete((d) => ({ ...d, insuranceRequired: e.target.value as InsuranceRequirement }))}
               >
                 {REQUIREMENT_OPTIONS.map(([v, l]) => (
                   <option key={v} value={v}>
@@ -494,16 +651,16 @@ export default function AdminVesselTypes() {
                           className={`flex-1 min-w-0 rounded-sm border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.label`])}`}
                           placeholder="Field label (e.g. Sail number)"
                           value={f.label}
-                          onChange={(e) => {
-                            fe.clearField(`field.${i}.label`);
-                            updField(i, { label: e.target.value });
+                          onChange={(e) => updFieldText(i, { label: e.target.value }, `field.${i}.label`)}
+                          onBlur={() => {
+                            if (draft.id) void autosave.flush();
                           }}
                         />
                         <select
                           aria-label="Field type"
                           className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
                           value={f.type}
-                          onChange={(e) => updField(i, { type: e.target.value as FieldType })}
+                          onChange={(e) => updFieldDiscrete(i, { type: e.target.value as FieldType })}
                         >
                           {FIELD_TYPES.map((t) => (
                             <option key={t} value={t}>
@@ -520,7 +677,7 @@ export default function AdminVesselTypes() {
                         aria-label="Show"
                         className="rounded-sm border border-slate-300 px-1 py-1 text-sm"
                         value={f.show}
-                        onChange={(e) => updField(i, { show: e.target.value as ShowMode })}
+                        onChange={(e) => updFieldDiscrete(i, { show: e.target.value as ShowMode })}
                       >
                         {SHOW_OPTIONS.map(([v, l]) => (
                           <option key={v} value={v}>
@@ -536,7 +693,7 @@ export default function AdminVesselTypes() {
                         aria-label="Required"
                         className="rounded-sm border border-slate-300 px-1 py-1 text-sm"
                         value={f.requirement}
-                        onChange={(e) => updField(i, { requirement: e.target.value as Requirement })}
+                        onChange={(e) => updFieldDiscrete(i, { requirement: e.target.value as Requirement })}
                       >
                         {REQUIREMENT_OPTIONS.map(([v, l]) => (
                           <option key={v} value={v}>
@@ -563,16 +720,23 @@ export default function AdminVesselTypes() {
                         className={`w-full rounded-sm border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`}
                         placeholder="Options, comma-separated (e.g. Small, Medium, Large)"
                         value={f.options}
-                        onChange={(e) => {
-                          fe.clearField(`field.${i}.options`);
-                          updField(i, { options: e.target.value });
+                        onChange={(e) => updFieldText(i, { options: e.target.value }, `field.${i}.options`)}
+                        onBlur={() => {
+                          if (draft.id) void autosave.flush();
                         }}
                       />
                       <FieldError msg={fe.errors[`field.${i}.options`]} />
                     </>
                   )}
                   {f.type === "document" && (
-                    <DocumentConfigEditor config={f.config as DocumentConfig} onChange={(c) => updField(i, { config: c })} />
+                    <DocumentConfigEditor
+                      config={f.config as DocumentConfig}
+                      onChange={(c) => updFieldDiscrete(i, { config: c })}
+                      onTextChange={(c) => updFieldText(i, { config: c })}
+                      onBlur={() => {
+                        if (draft.id) void autosave.flush();
+                      }}
+                    />
                   )}
                 </div>
               ))}
@@ -611,11 +775,29 @@ export default function AdminVesselTypes() {
             </div>
           </div>
 
-          <div className="flex gap-2 pt-2 border-t">
-            <Button type="submit">{draft.id ? "Save changes" : "Create vessel type"}</Button>
-            <Button type="button" variant="secondary" onClick={() => nav("/console/vessel-types")}>
-              Cancel
-            </Button>
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t">
+            {draft.id ? (
+              <>
+                <Button type="button" onClick={() => void doneEdit()}>
+                  Done
+                </Button>
+                <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
+              </>
+            ) : (
+              <>
+                <Button type="submit">Create vessel type</Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    if (!routeSlug) setDraftBoth(null);
+                    nav("/console/vessel-types");
+                  }}
+                >
+                  Cancel
+                </Button>
+              </>
+            )}
           </div>
         </form>
       )}

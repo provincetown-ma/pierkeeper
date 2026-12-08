@@ -60,12 +60,13 @@ describe("AdminProfileFields", () => {
     expect(removes).toHaveLength(1);
   });
 
-  it("toggles a built-in field's requirement and PUTs the schema", async () => {
-    let putBody: { fields?: Array<{ key?: string; requirement?: string }> } | null = null;
+  it("toggles a built-in field's requirement and autosaves at once", async () => {
+    const puts: Array<{ fields?: Array<{ key?: string; requirement?: string }> }> = [];
     server.use(
       loadHandler(),
       http.put("*/api/v1/admin/profile-fields", async ({ request }) => {
-        putBody = (await request.json()) as typeof putBody;
+        const body = (await request.json()) as { fields?: Array<{ key?: string; requirement?: string }> };
+        puts.push(body);
         return HttpResponse.json(schema, { status: 200 });
       }),
     );
@@ -74,26 +75,42 @@ describe("AdminProfileFields", () => {
     });
 
     await screen.findByText("Full name");
+    expect(screen.queryByRole("button", { name: /^save$/i })).toBeNull();
 
     // Flip the built-in mailing_address (position 1) from optional → required.
     const reqSelect = document.getElementById("pf-field-1-requirement") as HTMLSelectElement;
     await user.selectOptions(reqSelect, "required_to_submit");
 
-    await user.click(screen.getByRole("button", { name: /save/i }));
-
-    expect(await screen.findByText(/saved/i)).toBeInTheDocument();
-    await waitFor(() => expect(putBody).not.toBeNull());
-    const addr = putBody!.fields!.find((f) => f.key === "mailing_address");
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+    const addr = puts[0]!.fields!.find((f) => f.key === "mailing_address");
     expect(addr!.requirement).toBe("required_to_submit");
   });
 
-  it("adds a custom field and PUTs it", async () => {
-    let putBody: { fields?: Array<{ key?: string; label?: string }> } | null = null;
+  it("adds a custom field, debounces typing, backfills its key, and flushes on blur", async () => {
+    const puts: Array<{ fields?: Array<{ key?: string; label?: string }> }> = [];
     server.use(
       loadHandler(),
       http.put("*/api/v1/admin/profile-fields", async ({ request }) => {
-        putBody = (await request.json()) as typeof putBody;
-        return HttpResponse.json(schema, { status: 200 });
+        const body = (await request.json()) as { fields?: Array<{ key?: string; label?: string }> };
+        puts.push(body);
+        return HttpResponse.json(
+          {
+            ...schema,
+            fields: [
+              ...schema.fields,
+              {
+                key: "emergency_contact",
+                label: "Emergency contact",
+                type: "text",
+                requirement: "optional",
+                builtIn: false,
+                position: 3,
+              },
+            ],
+          },
+          { status: 200 },
+        );
       }),
     );
     const { user } = renderWithProviders(<AdminProfileFields />, {
@@ -102,23 +119,33 @@ describe("AdminProfileFields", () => {
 
     await screen.findByText("Full name");
 
+    // Empty label does not autosave yet.
     await user.click(screen.getByRole("button", { name: /add custom field/i }));
-    // The new field's label input is the last field row (index 3).
+    expect(puts).toHaveLength(0);
+
+    // Typing schedules debounce; blur flushes immediately.
     await user.type(document.getElementById("pf-field-3-label") as HTMLInputElement, "Emergency contact");
+    expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
+    await user.tab();
 
-    await user.click(screen.getByRole("button", { name: /save/i }));
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+    expect(puts[0]!.fields!.some((f) => f.label === "Emergency contact")).toBe(true);
 
-    expect(await screen.findByText(/saved/i)).toBeInTheDocument();
-    await waitFor(() => expect(putBody).not.toBeNull());
-    expect(putBody!.fields!.some((f) => f.label === "Emergency contact")).toBe(true);
+    // A follow-up change uses the backfilled server key rather than an empty key.
+    await user.selectOptions(document.getElementById("pf-field-3-requirement") as HTMLSelectElement, "required_to_approve");
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]!.fields![3]?.key).toBe("emergency_contact");
   });
 
-  it("adds a built-in field from the catalog menu", async () => {
-    let putBody: { fields?: Array<{ key?: string }> } | null = null;
+  it("adds a built-in field from the catalog menu and autosaves at once", async () => {
+    const puts: Array<{ fields?: Array<{ key?: string }> }> = [];
     server.use(
       loadHandler(),
       http.put("*/api/v1/admin/profile-fields", async ({ request }) => {
-        putBody = (await request.json()) as typeof putBody;
+        const body = (await request.json()) as { fields?: Array<{ key?: string }> };
+        puts.push(body);
         return HttpResponse.json(schema, { status: 200 });
       }),
     );
@@ -130,10 +157,122 @@ describe("AdminProfileFields", () => {
 
     await user.selectOptions(screen.getByLabelText(/add built-in field/i), "phone");
     await user.click(screen.getByRole("button", { name: /^add built-in$/i }));
-    await user.click(screen.getByRole("button", { name: /save/i }));
 
-    expect(await screen.findByText(/saved/i)).toBeInTheDocument();
-    await waitFor(() => expect(putBody).not.toBeNull());
-    expect(putBody!.fields!.some((f) => f.key === "phone")).toBe(true);
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+    expect(puts[0]!.fields!.some((f) => f.key === "phone")).toBe(true);
+  });
+
+  it("autosaves debounced edits, reordering, removal, and document config", async () => {
+    const puts: Array<{
+      fields?: Array<{ key?: string; label?: string; type?: string; config?: { expires?: boolean; instructions?: string } }>;
+    }> = [];
+    server.use(
+      loadHandler(),
+      http.put("*/api/v1/admin/profile-fields", async ({ request }) => {
+        const body = (await request.json()) as (typeof puts)[number];
+        puts.push(body);
+        return HttpResponse.json(schema, { status: 200 });
+      }),
+    );
+    const { user } = renderWithProviders(<AdminProfileFields />, {
+      route: "/console/profile-fields",
+    });
+
+    await screen.findByText("Full name");
+
+    // Debounced typing save without blur.
+    const labelInput = document.getElementById("pf-field-2-label") as HTMLInputElement;
+    await user.clear(labelInput);
+    await user.type(labelInput, "Residency status");
+    expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 });
+    expect(puts[0]!.fields![2]?.label).toBe("Residency status");
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    // Switch custom field to document and update options + instructions.
+    await user.selectOptions(screen.getByLabelText("Field type"), "document");
+    await waitFor(() => expect(puts).toHaveLength(2));
+    await user.click(screen.getByLabelText("Collect expiry date"));
+    await waitFor(() => expect(puts).toHaveLength(3));
+    expect(puts[2]!.fields![2]?.config?.expires).toBe(true);
+    await user.type(screen.getByPlaceholderText(/instructions \/ help text/i), "Upload ID");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(4));
+    expect(puts[3]!.fields![2]?.config?.instructions).toBe("Upload ID");
+
+    // Reorder field 2 up and remove it.
+    const upButtons = screen.getAllByRole("button", { name: "↑" });
+    await user.click(upButtons[2]);
+    await waitFor(() => expect(puts).toHaveLength(5));
+    expect(puts[4]!.fields!.map((f) => f.key)).toEqual(["full_name", "boater_status", "mailing_address"]);
+
+    await user.click(screen.getByRole("button", { name: /^remove$/i }));
+    await waitFor(() => expect(puts).toHaveLength(6));
+    expect(puts[5]!.fields!.map((f) => f.key)).toEqual(["full_name", "mailing_address"]);
+  });
+
+  it("pauses autosave on invalid drafts while preserving input, and recovers from errors via Retry", async () => {
+    let failMode: "none" | "400" | "500" = "none";
+    const puts: Array<{ fields?: Array<{ label?: string }> }> = [];
+    server.use(
+      loadHandler(),
+      http.put("*/api/v1/admin/profile-fields", async ({ request }) => {
+        const body = (await request.json()) as { fields?: Array<{ label?: string }> };
+        puts.push(body);
+        if (failMode === "400") {
+          return HttpResponse.json({ message: "Duplicate option.", field: "field.2.options" }, { status: 400 });
+        }
+        if (failMode === "500") {
+          return HttpResponse.json({ message: "Could not update profile fields." }, { status: 500 });
+        }
+        return HttpResponse.json(schema, { status: 200 });
+      }),
+    );
+    const { user } = renderWithProviders(<AdminProfileFields />, {
+      route: "/console/profile-fields",
+    });
+
+    await screen.findByText("Full name");
+
+    // Clearing custom field label clears pending state, shows inline error, and skips PUT.
+    const labelInput = document.getElementById("pf-field-2-label") as HTMLInputElement;
+    await user.type(labelInput, "?");
+    expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
+    await user.clear(labelInput);
+    expect(await screen.findByText("Label is required.")).toBeInTheDocument();
+    expect(screen.queryByText("Changes waiting to be saved")).toBeNull();
+    expect(labelInput.value).toBe("");
+    await user.tab();
+    expect(puts).toHaveLength(0);
+
+    // Fix label, but simulate a server 400 with field error + Retry.
+    failMode = "400";
+    await user.type(labelInput, "Residency");
+    await user.tab();
+    expect(await screen.findAllByText("Duplicate option.")).toHaveLength(2);
+    expect(puts).toHaveLength(1);
+
+    failMode = "500";
+    await user.click(screen.getByRole("button", { name: /^retry$/i }));
+    expect(await screen.findByText("Could not update profile fields.")).toBeInTheDocument();
+    expect(puts).toHaveLength(2);
+
+    failMode = "none";
+    await user.click(screen.getByRole("button", { name: /^retry$/i }));
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(3);
+  });
+
+  it("shows an inline error when initial load fails", async () => {
+    server.use(
+      http.get("*/api/v1/admin/profile-fields", () => new HttpResponse(null, { status: 500 })),
+    );
+    renderWithProviders(<AdminProfileFields />, {
+      route: "/console/profile-fields",
+    });
+
+    expect(await screen.findByText("Couldn't load the applicant fields. Please try again.")).toBeInTheDocument();
   });
 });

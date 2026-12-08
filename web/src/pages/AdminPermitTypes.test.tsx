@@ -1,8 +1,50 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { act } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import AdminPermitTypes from "./AdminPermitTypes";
 import { renderWithProviders, screen, waitFor } from "../test/renderWithProviders";
 import { server } from "../test/server";
+import { mapMock } from "../test/maplibreMock";
+
+vi.mock("maplibre-gl", async () => (await import("../test/maplibreMock")).maplibreModule);
+
+const mapEditor = vi.hoisted(() => ({
+  features: {} as Record<
+    string,
+    {
+      kind: string;
+      geometry: "point" | "polygon";
+      onCreate: (g: unknown) => Promise<void>;
+      onUpdate: (id: string, g: unknown) => Promise<void>;
+    }
+  >,
+  startDraw: vi.fn(),
+  startEdit: vi.fn(),
+  clear: vi.fn(),
+}));
+
+vi.mock("../map/useMapEditor", () => {
+  const stable = {
+    target: null,
+    coordText: "",
+    setCoordText: () => {},
+    startDraw: (...args: unknown[]) => mapEditor.startDraw(...args),
+    startEdit: (...args: unknown[]) => mapEditor.startEdit(...args),
+    exitEdit: () => {},
+    clear: () => mapEditor.clear(),
+    saveDragged: async () => true,
+    applyCoordText: async () => true,
+    draggedGeometry: () => null,
+    parseCoordText: () => null,
+    setFeatureGeometry: () => true,
+  };
+  return {
+    useMapEditor: (opts: { features: typeof mapEditor.features }) => {
+      mapEditor.features = opts.features;
+      return stable;
+    },
+  };
+});
 
 // A minimal valid PermitType (server read shape) for the list fixture.
 const aPermitType = {
@@ -32,7 +74,24 @@ const aPermitType = {
 
 // The page reads GET /map (useMapData) for the area editor; answer it so MSW
 // reports no unhandled requests.
-const mapHandler = http.get("*/api/v1/map", () => HttpResponse.json({ settings: {} }));
+const emptyCollection = { type: "FeatureCollection", features: [] };
+const mapData = {
+  settings: {
+    centerLng: -70.2,
+    centerLat: 42.05,
+    defaultZoom: 13,
+    defaultReservedRadiusM: 15,
+    ownershipVisibility: "occupancy_only",
+    mooringSwingAllowanceM: 5,
+    depthSafetyMarginM: 0.5,
+    hasDepthSurvey: false,
+  },
+  harbors: emptyCollection,
+  restrictedAreas: emptyCollection,
+  mooringFields: emptyCollection,
+  moorings: emptyCollection,
+};
+const mapHandler = http.get("*/api/v1/map", () => HttpResponse.json(mapData));
 
 // The GL-code registry the GLCodeSelect combobox loads + its find-or-create POST.
 const glHandlers = [
@@ -84,6 +143,14 @@ async function fillRequired(user: ReturnType<typeof renderWithProviders>["user"]
 }
 
 describe("AdminPermitTypes", () => {
+  beforeEach(() => {
+    mapMock.reset();
+    mapEditor.features = {};
+    mapEditor.startDraw.mockReset();
+    mapEditor.startEdit.mockReset();
+    mapEditor.clear.mockReset();
+  });
+
   it("opens the editor when a row is clicked", async () => {
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
@@ -176,13 +243,14 @@ describe("AdminPermitTypes", () => {
 
   it("warns that held permits stay valid when a saved node is unchecked", async () => {
     const rack = { ...aPermitType, spatialMode: "inventory", capacityMode: "inventory", inventoryNodeIds: ["r1"] };
-    let put: { inventoryNodeIds?: string[] } | undefined;
+    const puts: Array<{ inventoryNodeIds?: string[] }> = [];
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([rack])),
       http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(rack)),
       http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
-        put = (await request.json()) as typeof put;
-        return HttpResponse.json(rack);
+        const body = (await request.json()) as { inventoryNodeIds?: string[] };
+        puts.push(body);
+        return HttpResponse.json({ ...rack, inventoryNodeIds: body.inventoryNodeIds ?? [] });
       }),
       mapHandler,
       ...glHandlers,
@@ -196,25 +264,30 @@ describe("AdminPermitTypes", () => {
 
     await user.click(r1);
     expect(screen.getByText("1 spot under Rack 1 is held by an active permit. It stays valid; this permit stops selling the rest.")).toBeInTheDocument();
+    expect(await screen.findByText("Choose at least one location.")).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
 
-    // Checking the whole beach sells Rack 1 again, so the warning goes.
+    // Checking the whole beach sells Rack 1 again, so the warning clears and autosave runs.
     await user.click(screen.getByRole("checkbox", { name: "Town Beach" }));
     expect(screen.queryByText(/stays valid|stay valid/)).toBeNull();
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.inventoryNodeIds).toEqual(["beach"]);
 
-    await user.click(screen.getByRole("button", { name: /save changes/i }));
-    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
-    expect(put?.inventoryNodeIds).toEqual(["beach"]);
+    await user.click(screen.getByRole("button", { name: /^done$/i }));
+    expect(await screen.findByRole("button", { name: /^new permit$/i })).toBeInTheDocument();
   });
 
   it("lists a saved place that no longer exists and removes it", async () => {
     const rack = { ...aPermitType, spatialMode: "inventory", capacityMode: "inventory", inventoryNodeIds: ["r1", "gone"] };
-    let put: { inventoryNodeIds?: string[] } | undefined;
+    const puts: Array<{ inventoryNodeIds?: string[] }> = [];
     server.use(
       http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([rack])),
       http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(rack)),
       http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
-        put = (await request.json()) as typeof put;
-        return HttpResponse.json(rack);
+        const body = (await request.json()) as { inventoryNodeIds?: string[] };
+        puts.push(body);
+        return HttpResponse.json({ ...rack, inventoryNodeIds: body.inventoryNodeIds ?? [] });
       }),
       mapHandler,
       ...glHandlers,
@@ -226,10 +299,12 @@ describe("AdminPermitTypes", () => {
 
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(screen.queryByText("A location that no longer exists")).toBeNull();
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+    expect(puts[0]?.inventoryNodeIds).toEqual(["r1"]);
 
-    await user.click(screen.getByRole("button", { name: /save changes/i }));
-    expect(await screen.findByText("Permit type saved.")).toBeInTheDocument();
-    expect(put?.inventoryNodeIds).toEqual(["r1"]);
+    await user.click(screen.getByRole("button", { name: /^done$/i }));
+    expect(await screen.findByRole("button", { name: /^new permit$/i })).toBeInTheDocument();
   });
 
   it("keeps a New form that was opened before the list arrived", async () => {
@@ -801,5 +876,244 @@ describe("AdminPermitTypes", () => {
     await user.click(screen.getByRole("tab", { name: "Settings" }));
     expect(await screen.findByRole("radio", { name: "Locations and spots" })).toBeChecked();
     expect(screen.getByText(/The locations set the quantity/)).toBeInTheDocument();
+  });
+
+  it("autosaves debounced typing, flushes on blur, and updates the route on slug change", async () => {
+    const puts: Array<{ name?: string; slug?: string; priceCents?: number; description?: string }> = [];
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(aPermitType)),
+      http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
+        const body = (await request.json()) as { name?: string; slug?: string; priceCents?: number; description?: string };
+        puts.push(body);
+        return HttpResponse.json({
+          ...aPermitType,
+          name: body.name ?? aPermitType.name,
+          slug: body.slug ?? aPermitType.slug,
+          priceCents: body.priceCents ?? aPermitType.priceCents,
+          description: body.description ?? aPermitType.description,
+        });
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types/kayak-rack", routes: detailRoutes });
+    await screen.findByRole("heading", { name: /^edit permit$/i });
+
+    expect(screen.getByRole("button", { name: /^done$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save changes/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^cancel$/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /create permit/i })).toBeNull();
+
+    const nameInput = document.getElementById("pt-name") as HTMLInputElement;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Harbor kayak");
+    expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
+
+    // Debounced save runs after the delay without needing blur.
+    await waitFor(() => expect(puts).toHaveLength(1), { timeout: 2500 });
+    expect(puts[0]?.name).toBe("Harbor kayak");
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    // Blur flushes pending text changes at once, and a changed slug keeps the editor open.
+    const slugInput = document.getElementById("pt-slug") as HTMLInputElement;
+    await user.clear(slugInput);
+    await user.type(slugInput, "harbor-kayak");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]?.slug).toBe("harbor-kayak");
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^edit permit$/i })).toBeInTheDocument();
+
+    // Done flushes pending edits before returning to the list.
+    const priceInput = document.getElementById("pt-priceDollars") as HTMLInputElement;
+    await user.clear(priceInput);
+    await user.type(priceInput, "135");
+    await user.click(screen.getByRole("button", { name: /^done$/i }));
+    await waitFor(() => expect(puts).toHaveLength(3));
+    expect(puts[2]?.priceCents).toBe(13500);
+    expect(await screen.findByRole("button", { name: /^new permit$/i })).toBeInTheDocument();
+  });
+
+  it("autosaves discrete controls, custom fields, document config, and PermitMapEditor edits", async () => {
+    const puts: Array<{
+      billingPeriod?: string;
+      requiresVessel?: boolean;
+      pricingMode?: string;
+      spatialMode?: string;
+      areaGeom?: unknown;
+      fields?: Array<{ label: string; type: string; requirement: string; config?: { acceptedTypes?: string[]; expires?: boolean; instructions?: string } }>;
+    }> = [];
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(aPermitType)),
+      http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
+        const body = (await request.json()) as (typeof puts)[number];
+        puts.push(body);
+        return HttpResponse.json({
+          ...aPermitType,
+          ...body,
+          areaGeom: body.areaGeom ?? null,
+        });
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types/kayak-rack", routes: detailRoutes });
+    await screen.findByRole("heading", { name: /^edit permit$/i });
+
+    // Discrete control saves immediately.
+    await user.selectOptions(screen.getByLabelText(/billing frequency/i), "monthly");
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]?.billingPeriod).toBe("monthly");
+
+    // Add a custom field: empty label does not save yet.
+    await user.click(screen.getByRole("button", { name: /add field/i }));
+    expect(puts).toHaveLength(1);
+    const label0 = document.getElementById("pt-field-0-label") as HTMLInputElement;
+    await user.type(label0, "Proof of residency");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(2));
+    expect(puts[1]?.fields?.[0]?.label).toBe("Proof of residency");
+
+    // Switch field to document and toggle discrete/text DocumentConfigEditor options.
+    await user.selectOptions(screen.getByLabelText("Field type"), "document");
+    await waitFor(() => expect(puts).toHaveLength(3));
+    await user.click(screen.getByLabelText("PDF"));
+    await waitFor(() => expect(puts).toHaveLength(4));
+    expect(puts[3]?.fields?.[0]?.config?.acceptedTypes).toEqual(["pdf"]);
+
+    const helpInput = screen.getByPlaceholderText(/instructions \/ help text/i);
+    await user.type(helpInput, "Attach current bill");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(5));
+    expect(puts[4]?.fields?.[0]?.config?.instructions).toBe("Attach current bill");
+
+    // Add a second field, reorder it up, and remove it.
+    await user.click(screen.getByRole("button", { name: /add field/i }));
+    await user.type(document.getElementById("pt-field-1-label") as HTMLInputElement, "Boat sticker");
+    await user.tab();
+    await waitFor(() => expect(puts).toHaveLength(6));
+    const upButtons = screen.getAllByRole("button", { name: "↑" });
+    await user.click(upButtons[1]);
+    await waitFor(() => expect(puts).toHaveLength(7));
+    expect(puts[6]?.fields?.map((f) => f.label)).toEqual(["Boat sticker", "Proof of residency"]);
+    const removeButtons = screen.getAllByRole("button", { name: /^remove$/i });
+    await user.click(removeButtons[0]);
+    await waitFor(() => expect(puts).toHaveLength(8));
+    expect(puts[7]?.fields?.map((f) => f.label)).toEqual(["Proof of residency"]);
+
+    // Switch to One designated area: missing map geometry pauses autosave with inline error.
+    await user.click(screen.getByRole("radio", { name: "One designated area" }));
+    expect(await screen.findByText("Area mode needs a marker or zone on the map.")).toBeInTheDocument();
+    expect(puts).toHaveLength(8);
+
+    // Drop a marker and drag it in PermitMapEditor -> both save at once.
+    const marker = { type: "Point", coordinates: [-70.2, 42.05] };
+    await act(async () => {
+      await mapEditor.features["area-marker"].onCreate(marker);
+    });
+    await waitFor(() => expect(puts).toHaveLength(9));
+    expect(puts[8]?.spatialMode).toBe("area");
+    expect(puts[8]?.areaGeom).toEqual(marker);
+
+    const moved = { type: "Point", coordinates: [-70.21, 42.06] };
+    await act(async () => {
+      await mapEditor.features["area-marker"].onUpdate("area", moved);
+    });
+    await waitFor(() => expect(puts).toHaveLength(10));
+    expect(puts[9]?.areaGeom).toEqual(moved);
+
+    // Clearing the area shows the inline error and pauses autosave.
+    await user.click(screen.getByRole("button", { name: /^clear$/i }));
+    expect(await screen.findByText("Area mode needs a marker or zone on the map.")).toBeInTheDocument();
+    expect(puts).toHaveLength(10);
+  });
+
+  it("pauses autosave on inline validation, keeps the draft, and recovers via Retry", async () => {
+    let failPut = false;
+    const puts: Array<{ name?: string }> = [];
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(aPermitType)),
+      http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
+        const body = (await request.json()) as { name?: string };
+        puts.push(body);
+        if (failPut) {
+          return HttpResponse.json({ message: "Server unavailable." }, { status: 500 });
+        }
+        return HttpResponse.json({ ...aPermitType, name: body.name ?? aPermitType.name });
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types/kayak-rack", routes: detailRoutes });
+    await screen.findByRole("heading", { name: /^edit permit$/i });
+
+    // Make a valid edit first (pending), then clear Name -> pauses autosave and clears pending status.
+    const nameInput = document.getElementById("pt-name") as HTMLInputElement;
+    await user.type(nameInput, " 2");
+    expect(screen.getByText("Changes waiting to be saved")).toBeInTheDocument();
+    await user.clear(nameInput);
+    expect(await screen.findByText("Name is required.")).toBeInTheDocument();
+    expect(screen.queryByText("Changes waiting to be saved")).toBeNull();
+    expect(nameInput.value).toBe("");
+
+    // Clicking Done while invalid keeps the editor open and sends no PUT.
+    await user.click(screen.getByRole("button", { name: /^done$/i }));
+    expect(puts).toHaveLength(0);
+    expect(screen.getByRole("heading", { name: /^edit permit$/i })).toBeInTheDocument();
+
+    // Fix the name and fail on the server -> SaveStatus shows error + Retry, Done stays open.
+    failPut = true;
+    await user.type(nameInput, "Harbor rack");
+    await user.tab();
+    expect(await screen.findByText("Server unavailable.")).toBeInTheDocument();
+    expect(puts).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: /^done$/i }));
+    expect(puts).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: /^edit permit$/i })).toBeInTheDocument();
+
+    // Retry succeeds and Done returns to the list.
+    failPut = false;
+    await user.click(screen.getByRole("button", { name: /^retry$/i }));
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts).toHaveLength(3);
+
+    await user.click(screen.getByRole("button", { name: /^done$/i }));
+    expect(await screen.findByRole("button", { name: /^new permit$/i })).toBeInTheDocument();
+  });
+
+  it("flushes pending Settings edits before switching to the Locations tab", async () => {
+    const puts: Array<{ name?: string }> = [];
+    server.use(
+      http.get("*/api/v1/admin/permit-types", () => HttpResponse.json([aPermitType])),
+      http.get("*/api/v1/admin/permit-types/by-slug/kayak-rack", () => HttpResponse.json(aPermitType)),
+      http.get("*/api/v1/admin/inventory", () => HttpResponse.json([])),
+      http.put("*/api/v1/admin/permit-types/1", async ({ request }) => {
+        const body = (await request.json()) as { name?: string };
+        puts.push(body);
+        return HttpResponse.json({ ...aPermitType, name: body.name ?? aPermitType.name });
+      }),
+      mapHandler,
+      ...glHandlers,
+    );
+
+    const { user } = renderWithProviders(<></>, { route: "/console/permit-types/kayak-rack", routes: detailRoutes });
+    await screen.findByRole("heading", { name: /^edit permit$/i });
+
+    const nameInput = document.getElementById("pt-name") as HTMLInputElement;
+    await user.clear(nameInput);
+    await user.type(nameInput, "Rack North");
+
+    await user.click(screen.getByRole("tab", { name: "Locations" }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]?.name).toBe("Rack North");
+    expect(await screen.findByText("This permit has no locations.")).toBeInTheDocument();
   });
 });

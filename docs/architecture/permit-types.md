@@ -270,7 +270,8 @@ Code lives in `internal/permits` (the catalog; future invoicing = a separate bil
   **Sells from** checkbox tree (`inventory/InventoryTreePicker.tsx`; a node under a checked node
   shows checked + locked). Unchecking a saved node that holds permits warns that those permits
   stay valid and new sales stop; a saved id whose node no longer exists is listed with
-  **Remove**. One atomic Save.
+  **Remove**. Creating a new permit type uses **Create permit**; editing an existing permit type
+  autosaves through `useAutosave` and `SaveStatus`, and **Done** flushes pending edits before returning to the list.
   Linked as **"Permit types"** from the harbor map admin overlay (`Harbor.tsx`). The builder
   has a **Link / slug** field (auto-fills from the name for a NEW untouched draft via
   `lib/slugify`; an existing type's slug stays put once loaded). **Deep linking (B1):** the

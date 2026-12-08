@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useBrand } from "../auth/ui";
-import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors, fieldBorder, FieldError } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
-import { Button } from "../ui/Button";
+import { SaveStatus } from "../ui/SaveStatus";
 import { DocumentConfigEditor } from "../ui/DocumentConfigEditor";
 import type { DocumentConfig } from "../ui/DocumentField";
 
@@ -52,101 +52,53 @@ function toEditor(f: ProfileField): EditorField {
   };
 }
 
+function computeFieldErrors(list: EditorField[]): Record<string, string> {
+  const errs: Record<string, string> = {};
+  list.forEach((f, i) => {
+    if (!f.builtIn) {
+      if (!f.label.trim()) errs[`field.${i}.label`] = "Label is required.";
+      if (f.type === "select" && splitCSV(f.options).length === 0) {
+        errs[`field.${i}.options`] = "Add at least one option.";
+      }
+    }
+  });
+  return errs;
+}
+
 export default function AdminProfileFields() {
   usePageTitle("Applicant info");
   const brand = useBrand();
-  const flash = useFlash();
   const fe = useFormErrors();
 
   const [fields, setFields] = useState<EditorField[]>([]);
+  const fieldsRef = useRef<EditorField[]>([]);
   const [builtInMenu, setBuiltInMenu] = useState<ProfileField[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [addBuiltInKey, setAddBuiltInKey] = useState("");
 
-  const load = useCallback(async () => {
-    const { data, response } = await api.GET("/admin/profile-fields");
-    if (!response.ok) {
-      setLoadError(true);
-      setLoaded(true);
-      return;
-    }
-    const sch = data as ProfileSchema | undefined;
-    setFields((sch?.fields ?? []).map(toEditor));
-    setBuiltInMenu(sch?.builtInFields ?? []);
-    setLoaded(true);
+  const setFieldsBoth = useCallback((next: EditorField[]) => {
+    fieldsRef.current = next;
+    setFields(next);
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const updateFields = useCallback((updater: (fs: EditorField[]) => EditorField[]) => {
+    const next = updater(fieldsRef.current);
+    fieldsRef.current = next;
+    setFields(next);
+    return next;
+  }, []);
 
-  const updField = (i: number, patch: Partial<EditorField>) =>
-    setFields((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+  const validateFields = useCallback((): boolean => {
+    const errs = computeFieldErrors(fieldsRef.current);
+    fe.setErrors(errs);
+    return Object.keys(errs).length === 0;
+  }, [fe]);
 
-  const removeField = (i: number) => {
-    fe.clearPrefix("field.");
-    setFields((fs) => fs.filter((_, j) => j !== i));
-  };
-
-  const moveField = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= fields.length) return;
-    fe.clearPrefix("field.");
-    setFields((fs) => {
-      const next = [...fs];
-      [next[i], next[j]] = [next[j], next[i]];
-      return next;
-    });
-  };
-
-  const addBuiltInField = () => {
-    if (!addBuiltInKey) return;
-    const cf = builtInMenu.find((b) => b.key === addBuiltInKey);
-    if (!cf) return;
-    fe.clearPrefix("field.");
-    setFields((fs) => [...fs, toEditor({ ...cf, requirement: "optional" })]);
-    setAddBuiltInKey("");
-  };
-
-  const addCustomField = () => {
-    fe.clearPrefix("field.");
-    setFields((fs) => [
-      ...fs,
-      { key: "", label: "", type: "text", requirement: "optional", options: "", builtIn: false },
-    ]);
-  };
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    fe.clearAll();
-
-    const errs: Record<string, string> = {};
-    fields.forEach((f, i) => {
-      if (!f.builtIn) {
-        if (!f.label.trim()) errs[`field.${i}.label`] = "Label is required.";
-        if (f.type === "select" && splitCSV(f.options).length === 0) {
-          errs[`field.${i}.options`] = "Add at least one option.";
-        }
-      }
-    });
-
-    if (Object.keys(errs).length > 0) {
-      for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
-      flash.error("Please fix the highlighted fields.");
-      const order: string[] = [];
-      fields.forEach((_, i) => order.push(`field.${i}.label`, `field.${i}.options`));
-      const firstKey = order.find((k) => k in errs);
-      if (firstKey) {
-        const el = document.getElementById(`pf-${firstKey.replace(/\./g, "-")}`);
-        el?.scrollIntoView({ block: "center" });
-        el?.focus();
-      }
-      return;
-    }
-
+  const saveFields = useCallback(async () => {
+    const snapshot = fieldsRef.current;
     const body: { fields: ProfileFieldInput[] } = {
-      fields: fields.map((f) => ({
+      fields: snapshot.map((f) => ({
         key: f.key,
         label: f.builtIn ? undefined : f.label.trim(),
         type: f.type,
@@ -157,13 +109,115 @@ export default function AdminProfileFields() {
       })),
     };
 
-    await apiCall(() => api.PUT("/admin/profile-fields", { body }), {
-      flash,
-      success: "Applicant info saved.",
-      errors: { 400: "Please check the highlighted fields and try again." },
-      onSuccess: () => void load(),
+    const res = await api.PUT("/admin/profile-fields", { body });
+    if (!res.response.ok) {
+      const msg = serverMessage(res.error);
+      if (res.response.status === 400) {
+        const field = serverField(res.error);
+        if (field && msg) fe.setFieldError(field, msg);
+        return { ok: false, error: msg ?? "Please check the highlighted fields and try again." };
+      }
+      return { ok: false, error: msg ?? "Could not save changes." };
+    }
+
+    // Backfill server-assigned keys for newly created custom fields without overwriting concurrent edits.
+    const saved = (res.data as ProfileSchema | undefined)?.fields;
+    if (saved) {
+      updateFields((cur) =>
+        cur.map((f, i) => {
+          const s = saved[i];
+          if (!f.key && !f.builtIn && s && !s.builtIn && s.key && s.label === f.label.trim()) {
+            return { ...f, key: s.key };
+          }
+          return f;
+        }),
+      );
+    }
+    return { ok: true };
+  }, [fe, updateFields]);
+
+  const autosave = useAutosave({
+    save: saveFields,
+    validate: validateFields,
+    enabled: loaded && !loadError,
+  });
+
+  const load = useCallback(async () => {
+    const { data, response } = await api.GET("/admin/profile-fields");
+    if (!response.ok) {
+      setLoadError(true);
+      setLoaded(true);
+      return;
+    }
+    const sch = data as ProfileSchema | undefined;
+    setFieldsBoth((sch?.fields ?? []).map(toEditor));
+    setBuiltInMenu(sch?.builtInFields ?? []);
+    setLoaded(true);
+  }, [setFieldsBoth]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const updFieldDiscrete = (i: number, patch: Partial<EditorField>) => {
+    updateFields((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+    void autosave.saveNow();
+  };
+
+  const updFieldText = (i: number, patch: Partial<EditorField>, fieldKey?: string) => {
+    const next = updateFields((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)));
+    const errs = computeFieldErrors(next);
+    if (fieldKey && errs[fieldKey]) {
+      fe.setFieldError(fieldKey, errs[fieldKey]);
+      if (autosave.status === "saved" || autosave.status === "pending") autosave.reset();
+      return;
+    }
+    if (fieldKey) fe.clearField(fieldKey);
+    if (Object.keys(errs).length > 0) {
+      if (autosave.status === "saved" || autosave.status === "pending") autosave.reset();
+      return;
+    }
+    fe.clearAll();
+    autosave.schedule();
+  };
+
+  const removeField = (i: number) => {
+    fe.clearPrefix("field.");
+    updateFields((fs) => fs.filter((_, j) => j !== i));
+    void autosave.saveNow();
+  };
+
+  const moveField = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= fieldsRef.current.length) return;
+    fe.clearPrefix("field.");
+    updateFields((fs) => {
+      const next = [...fs];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
     });
-  }
+    void autosave.saveNow();
+  };
+
+  const addBuiltInField = () => {
+    if (!addBuiltInKey) return;
+    const cf = builtInMenu.find((b) => b.key === addBuiltInKey);
+    if (!cf) return;
+    fe.clearPrefix("field.");
+    updateFields((fs) => [...fs, toEditor({ ...cf, requirement: "optional" })]);
+    setAddBuiltInKey("");
+    void autosave.saveNow();
+  };
+
+  const addCustomField = () => {
+    fe.clearPrefix("field.");
+    updateFields((fs) => [
+      ...fs,
+      { key: "", label: "", type: "text", requirement: "optional", options: "", builtIn: false },
+    ]);
+    // Do not save yet: the new row starts with an empty label.
+    if (autosave.status === "saved" || autosave.status === "pending") autosave.reset();
+  };
 
   // Built-in fields available to add (not already on the schema).
   const availableBuiltIns = builtInMenu.filter((b) => !fields.some((f) => f.key === b.key));
@@ -179,7 +233,13 @@ export default function AdminProfileFields() {
       ) : loadError ? (
         <p className="text-slate-400 text-sm">Couldn't load the applicant fields. Please try again.</p>
       ) : (
-        <form onSubmit={save} className="rounded-xl border bg-white p-5 space-y-5">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void autosave.flush();
+          }}
+          className="rounded-xl border bg-white p-5 space-y-5"
+        >
           <div className="space-y-2">
             {fields.map((f, i) => (
               <div key={i} className="rounded-lg border border-slate-200 p-2 space-y-2">
@@ -197,16 +257,14 @@ export default function AdminProfileFields() {
                         className={`flex-1 min-w-0 rounded-sm border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.label`])}`}
                         placeholder="Field label (e.g. Emergency contact)"
                         value={f.label}
-                        onChange={(e) => {
-                          fe.clearField(`field.${i}.label`);
-                          updField(i, { label: e.target.value });
-                        }}
+                        onChange={(e) => updFieldText(i, { label: e.target.value }, `field.${i}.label`)}
+                        onBlur={() => void autosave.flush()}
                       />
                       <select
                         aria-label="Field type"
                         className="rounded-sm border border-slate-300 px-2 py-1 text-sm"
                         value={f.type}
-                        onChange={(e) => updField(i, { type: e.target.value as FieldType })}
+                        onChange={(e) => updFieldDiscrete(i, { type: e.target.value as FieldType })}
                       >
                         {FIELD_TYPES.map((t) => (
                           <option key={t} value={t}>
@@ -223,7 +281,7 @@ export default function AdminProfileFields() {
                       aria-label="Required"
                       className="rounded-sm border border-slate-300 px-1 py-1 text-sm"
                       value={f.requirement}
-                      onChange={(e) => updField(i, { requirement: e.target.value as Requirement })}
+                      onChange={(e) => updFieldDiscrete(i, { requirement: e.target.value as Requirement })}
                     >
                       {REQUIREMENT_OPTIONS.map(([v, l]) => (
                         <option key={v} value={v}>
@@ -252,16 +310,19 @@ export default function AdminProfileFields() {
                       className={`w-full rounded-sm border px-2 py-1 text-sm ${fieldBorder(fe.errors[`field.${i}.options`])}`}
                       placeholder="Options, comma-separated (e.g. Resident, Non-resident)"
                       value={f.options}
-                      onChange={(e) => {
-                        fe.clearField(`field.${i}.options`);
-                        updField(i, { options: e.target.value });
-                      }}
+                      onChange={(e) => updFieldText(i, { options: e.target.value }, `field.${i}.options`)}
+                      onBlur={() => void autosave.flush()}
                     />
                     <FieldError msg={fe.errors[`field.${i}.options`]} />
                   </>
                 )}
                 {f.type === "document" && (
-                  <DocumentConfigEditor config={f.config as DocumentConfig} onChange={(c) => updField(i, { config: c })} />
+                  <DocumentConfigEditor
+                    config={f.config as DocumentConfig}
+                    onChange={(c) => updFieldDiscrete(i, { config: c })}
+                    onTextChange={(c) => updFieldText(i, { config: c })}
+                    onBlur={() => void autosave.flush()}
+                  />
                 )}
               </div>
             ))}
@@ -299,8 +360,8 @@ export default function AdminProfileFields() {
             </button>
           </div>
 
-          <div className="flex gap-2 pt-2 border-t">
-            <Button type="submit">Save</Button>
+          <div className="flex items-center gap-2 pt-2 border-t">
+            <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
           </div>
         </form>
       )}
