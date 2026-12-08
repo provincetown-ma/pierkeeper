@@ -822,7 +822,8 @@ describe("GitHub mirror (#353)", () => {
     // The board takes the full width; the columns keep a minimum width and scroll sideways (#371).
     const board = await screen.findByLabelText("Tracker board");
     expect(board.closest(".max-w-none")).not.toBeNull();
-    expect(board).toHaveClass("grid-flow-col", "auto-cols-[minmax(15rem,1fr)]", "overflow-x-auto", "xl:grid-flow-row", "xl:grid-cols-7");
+    // `relative` keeps sr-only labels inside the scroll container so narrow viewports do not scroll the whole page sideways.
+    expect(board).toHaveClass("relative", "grid-flow-col", "auto-cols-[minmax(15rem,1fr)]", "overflow-x-auto", "xl:grid-flow-row", "xl:grid-cols-7");
     // A narrow screen never stacks the columns one under the other.
     expect(board).not.toHaveClass("sm:grid-cols-2");
     expect(board).not.toHaveClass("lg:grid-cols-4");

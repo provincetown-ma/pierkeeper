@@ -229,8 +229,9 @@ export default function TrackerList() {
       ) : (
         // Below xl, each column keeps a minimum width of 15rem and the board scrolls sideways, so a
         // phone shows one column at a time and never stacks the columns. From xl, seven columns fit.
+        // `relative` keeps absolute sr-only labels inside the scroll container so the page stays 390 px wide.
         <div aria-label="Tracker board"
-          className="grid min-w-0 snap-x snap-proximity auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain pb-2 xl:snap-none xl:auto-cols-auto xl:grid-flow-row xl:grid-cols-7 xl:overflow-visible xl:pb-0">
+          className="relative grid min-w-0 snap-x snap-proximity auto-cols-[minmax(15rem,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain pb-2 xl:snap-none xl:auto-cols-auto xl:grid-flow-row xl:grid-cols-7 xl:overflow-visible xl:pb-0">
           {BOARD_COLUMNS.map((col) => {
             const colItems = rows?.filter((r) => r.status === col.value) ?? [];
             const colPulls = col.value === "in_progress" && rows !== null ? pulls : [];
