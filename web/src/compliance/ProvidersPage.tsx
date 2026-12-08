@@ -184,7 +184,7 @@ function ProviderForm({ provider, onDone }: { provider?: Provider; onDone: (save
         <TextField label="Next review" type="date" value={form.nextReviewOn ?? ""} onChange={set("nextReviewOn")} error={fe.errors.nextReviewOn} />
       </div>
       <div className="flex gap-2">
-        <Button disabled={busy}>{busy ? "Saving…" : provider ? "Save the review" : "Add the provider"}</Button>
+        <Button disabled={busy}>{busy ? "Saving…" : provider ? "Record the review" : "Add the provider"}</Button>
         <Button type="button" variant="secondary" onClick={() => onDone(false)}>Cancel</Button>
       </div>
     </form>

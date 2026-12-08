@@ -130,14 +130,24 @@ describe("a new item", () => {
 });
 
 describe("the item page", () => {
-  it("saves the status, priority, areas and labels in place", async () => {
-    let body: Record<string, unknown> | null = null;
+  it("autosaves the status, priority, areas, labels, and text fields in place with debounce and retry", async () => {
+    const bodies: Record<string, unknown>[] = [];
     let current = item();
+    let fail = false;
     server.use(
       http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(current)),
       http.put(`${API}/admin/tracker/items/12`, async ({ request }) => {
-        body = (await request.json()) as Record<string, unknown>;
-        current = item({ status: "in_progress", priority: "P1", areas: ["maps", "mobile"], verified: true, updatedAt: "2026-12-05T12:00:00Z" });
+        const b = (await request.json()) as Record<string, unknown>;
+        bodies.push(b);
+        if (fail) return HttpResponse.json({ message: "Temporary error." }, { status: 500 });
+        current = item({
+          title: String(b.title ?? current.title),
+          status: b.status as TrackerItem["status"],
+          priority: b.priority as TrackerItem["priority"],
+          areas: (b.areas as TrackerItem["areas"]) ?? current.areas,
+          verified: Boolean(b.verified),
+          updatedAt: "2026-12-05T12:00:00Z",
+        });
         return HttpResponse.json(current);
       }),
     );
@@ -145,37 +155,61 @@ describe("the item page", () => {
     expect(await screen.findByRole("heading", { name: "#12 The map is blank" })).toBeInTheDocument();
     const form = screen.getByRole("form", { name: "Edit the item" });
     expect(within(form).getByLabelText(/^What happened/)).toHaveValue("The map shows nothing.");
-    const save = within(form).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
+    expect(within(form).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+
+    // Discrete controls save immediately.
     await user.selectOptions(within(form).getByLabelText("Status"), "in_progress");
+    await waitFor(() => expect(bodies).toHaveLength(1));
     await user.selectOptions(within(form).getByLabelText("Priority"), "P1");
+    await waitFor(() => expect(bodies).toHaveLength(2));
     await user.click(within(form).getByLabelText("mobile"));
+    await waitFor(() => expect(bodies).toHaveLength(3));
     await user.click(within(form).getByLabelText("verified"));
-    await user.click(save);
-    expect(await within(form).findByRole("button", { name: "Saved ✓" })).toBeInTheDocument();
-    expect(body).toMatchObject({ status: "in_progress", priority: "P1", areas: ["maps", "mobile"], verified: true, partlyBuilt: false });
-    expect(body).not.toHaveProperty("duplicateOf");
+    expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();
+    expect(bodies.at(-1)).toMatchObject({ status: "in_progress", priority: "P1", areas: ["maps", "mobile"], verified: true, partlyBuilt: false });
+    expect(bodies.at(-1)).not.toHaveProperty("duplicateOf");
     expect(screen.getAllByText("In progress").length).toBeGreaterThan(0);
+
+    // Inline validation blocks invalid title without sending a request or losing the draft.
+    const countBefore = bodies.length;
+    const titleInput = within(form).getByLabelText(/^Title/);
+    await user.clear(titleInput);
+    fireEvent.blur(titleInput);
+    expect(within(form).getByText("Enter a title.")).toBeInTheDocument();
+    expect(bodies).toHaveLength(countBefore);
+
+    // Debounced typing saves after ~800ms without blurring, and recovers via Retry on error.
+    fail = true;
+    await user.type(titleInput, "Harbor map is blank");
+    expect(await within(form).findByText("Temporary error.")).toBeInTheDocument();
+    fail = false;
+    await user.click(within(form).getByRole("button", { name: "Retry" }));
+    expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();
+    expect(bodies.at(-1)).toMatchObject({ title: "Harbor map is blank" });
   });
 
-  it("closes an item as a duplicate of another item", async () => {
-    let body: Record<string, unknown> | null = null;
+  it("closes an item as a duplicate of another item once a duplicate number is entered", async () => {
+    const bodies: Record<string, unknown>[] = [];
     server.use(
       http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())),
       http.put(`${API}/admin/tracker/items/12`, async ({ request }) => {
-        body = (await request.json()) as Record<string, unknown>;
+        const b = (await request.json()) as Record<string, unknown>;
+        bodies.push(b);
         return HttpResponse.json(item({ status: "duplicate", duplicateOf: 7, closedAt: "2026-12-05T12:00:00Z" }));
       }),
     );
     const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const form = await screen.findByRole("form", { name: "Edit the item" });
     await user.selectOptions(within(form).getByLabelText("Status"), "duplicate");
-    await user.click(within(form).getByRole("button", { name: "Save" }));
     expect(within(form).getByText("Enter the number of the item that this item duplicates.")).toBeInTheDocument();
-    await user.type(within(form).getByLabelText(/^A duplicate of item/), "#7");
-    await user.click(within(form).getByRole("button", { name: "Save" }));
+    expect(bodies).toHaveLength(0);
+
+    const dupInput = within(form).getByLabelText(/^A duplicate of item/);
+    await user.type(dupInput, "#7");
+    fireEvent.blur(dupInput);
     expect(await screen.findByRole("link", { name: "item 7" })).toHaveAttribute("href", "/console/tracker/7");
-    expect(body).toMatchObject({ status: "duplicate", duplicateOf: 7 });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ status: "duplicate", duplicateOf: 7 });
   });
 
   it("adds and removes a link, and shows a refused address", async () => {
@@ -281,15 +315,23 @@ describe("the comments and the history (#303)", () => {
 
     await user.click(within(own).getByRole("button", { name: /Edit/ }));
     const form = within(own).getByRole("form", { name: "Edit the comment" });
-    await user.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(within(form).queryByRole("button", { name: "Save the comment" })).not.toBeInTheDocument();
+    await user.click(within(form).getByRole("button", { name: "Done" }));
     expect(within(own).queryByRole("form", { name: "Edit the comment" })).toBeNull();
+
     await user.click(within(own).getByRole("button", { name: /Edit/ }));
     const form2 = within(own).getByRole("form", { name: "Edit the comment" });
     await user.clear(within(form2).getByLabelText(/^Your comment/));
-    await user.click(within(form2).getByRole("button", { name: "Save the comment" }));
+    await user.click(within(form2).getByRole("button", { name: "Done" }));
     expect(within(form2).getByText("Write the comment.")).toBeInTheDocument();
+    expect(within(own).getByRole("form", { name: "Edit the comment" })).toBeInTheDocument();
+    expect(edited).toBeNull();
+
     await user.type(within(form2).getByLabelText(/^Your comment/), "Fixed on staging.");
-    await user.click(within(form2).getByRole("button", { name: "Save the comment" }));
+    fireEvent.blur(within(form2).getByLabelText(/^Your comment/));
+    expect(await within(form2).findByText("Saved ✓")).toBeInTheDocument();
+    await user.click(within(form2).getByRole("button", { name: "Done" }));
+    expect(within(own).queryByRole("form", { name: "Edit the comment" })).toBeNull();
     expect(await within(timeline).findByText("Fixed on staging.")).toBeInTheDocument();
     expect(edited).toEqual({ body: "Fixed on staging." });
     expect(within(within(timeline).getByRole("article", { name: "Comment by ops@x.test" })).getByText("(edited)")).toBeInTheDocument();
@@ -309,8 +351,10 @@ describe("the comments and the history (#303)", () => {
     const own = await screen.findByRole("article", { name: "Comment by ops@x.test" });
     await user.click(within(own).getByRole("button", { name: /Edit/ }));
     await user.type(within(own).getByLabelText(/^Your comment/), " more");
-    await user.click(within(own).getByRole("button", { name: "Save the comment" }));
+    await user.click(within(own).getByRole("button", { name: "Done" }));
     expect(await within(own).findByText("Write a comment of at most 20000 characters.")).toBeInTheDocument();
+    expect(within(own).getByRole("form", { name: "Edit the comment" })).toBeInTheDocument();
+    expect(within(own).getByRole("button", { name: "Retry" })).toBeInTheDocument();
     // The server refuses a new comment too: the message shows under the box.
     const add = screen.getByRole("form", { name: "Add a comment" });
     await user.type(within(add).getByLabelText(/^Add a comment/), "Too long");
@@ -318,20 +362,30 @@ describe("the comments and the history (#303)", () => {
     expect(await within(add).findByText("Write a comment of at most 20000 characters.")).toBeInTheDocument();
   });
 
-  it("flashes a refusal that names no field", async () => {
+  it("shows an inline refusal that names no field and allows Retry", async () => {
+    let fail = true;
     server.use(
       http.get(`${API}/admin/tracker/items/12`, () => HttpResponse.json(item())),
       http.get(`${API}/admin/tracker/items/12/timeline`, () => HttpResponse.json([filed, mine("Mine")])),
-      http.put(`${API}/admin/tracker/items/12/comments/c2`, () =>
-        HttpResponse.json({ message: "You can edit only your own comments." }, { status: 403 })),
+      http.put(`${API}/admin/tracker/items/12/comments/c2`, () => {
+        if (fail) return HttpResponse.json({ message: "You can edit only your own comments." }, { status: 403 });
+        return HttpResponse.json([filed, mine("Mine more", "2026-12-05T12:10:00Z")]);
+      }),
       http.post(`${API}/admin/tracker/items/12/comments`, () => new HttpResponse(null, { status: 404 })),
     );
     const { user } = renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/12", path: "/console/tracker/:number", apex: true });
     const own = await screen.findByRole("article", { name: "Comment by ops@x.test" });
     await user.click(within(own).getByRole("button", { name: /Edit/ }));
     await user.type(within(own).getByLabelText(/^Your comment/), " more");
-    await user.click(within(own).getByRole("button", { name: "Save the comment" }));
-    expect(await screen.findByText("You can edit only your own comments.")).toBeInTheDocument();
+    await user.click(within(own).getByRole("button", { name: "Done" }));
+    expect(await within(own).findByText("You can edit only your own comments.")).toBeInTheDocument();
+    expect(within(own).getByRole("form", { name: "Edit the comment" })).toBeInTheDocument();
+    expect(within(own).getByLabelText(/^Your comment/)).toHaveValue("Mine more");
+    fail = false;
+    await user.click(within(own).getByRole("button", { name: "Retry" }));
+    expect(await within(own).findByText("Saved ✓")).toBeInTheDocument();
+    await user.click(within(own).getByRole("button", { name: "Done" }));
+    expect(within(own).queryByRole("form", { name: "Edit the comment" })).toBeNull();
     const add = screen.getByRole("form", { name: "Add a comment" });
     await user.type(within(add).getByLabelText(/^Add a comment/), "Hello");
     await user.click(within(add).getByRole("button", { name: "Add the comment" }));
@@ -886,12 +940,14 @@ describe("GitHub mirror (#353)", () => {
     expect(within(list).queryByText("No items match.")).not.toBeInTheDocument();
   });
 
-  it("shows GitHub mirror item detail and moves its board column", async () => {
+  it("shows GitHub mirror item detail and autosaves its board column", async () => {
     let movedTo: string | null = null;
+    let fail = false;
     server.use(
       http.get(`${API}/admin/tracker/items/50`, () => HttpResponse.json(ghItem)),
       http.put(`${API}/admin/tracker/items/50/column`, async ({ request }) => {
         const body = (await request.json()) as { status: string };
+        if (fail) return HttpResponse.json({ message: "GitHub error." }, { status: 502 });
         movedTo = body.status;
         return HttpResponse.json({ ...ghItem, status: body.status });
       }),
@@ -903,14 +959,18 @@ describe("GitHub mirror (#353)", () => {
     expect(screen.getByRole("region", { name: "Pull requests" })).toHaveTextContent("#410 Mirror PR");
 
     const form = screen.getByRole("form", { name: "Move board column" });
+    expect(within(form).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     await user.selectOptions(within(form).getByLabelText("Board column"), "staging_review");
-    await user.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(movedTo).toBe("staging_review"));
-    expect(await screen.findByText("Moved to Staging review.")).toBeInTheDocument();
-    const nextForm = screen.getByRole("form", { name: "Move board column" });
-    await user.selectOptions(within(nextForm).getByLabelText("Board column"), "ready_to_promote");
-    await user.click(within(nextForm).getByRole("button", { name: "Save" }));
+    expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();
+
+    fail = true;
+    await user.selectOptions(within(form).getByLabelText("Board column"), "ready_to_promote");
+    expect(await within(form).findByText("GitHub error.")).toBeInTheDocument();
+    fail = false;
+    await user.click(within(form).getByRole("button", { name: "Retry" }));
     await waitFor(() => expect(movedTo).toBe("ready_to_promote"));
+    expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 });

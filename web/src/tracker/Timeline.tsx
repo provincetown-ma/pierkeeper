@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { formatMoment } from "../lib/format";
+import { useAutosave } from "../lib/useAutosave";
 import { Button } from "../ui/Button";
+import { SaveStatus } from "../ui/SaveStatus";
 import { TextArea } from "./ItemFields";
 import { kindLabel, statusLabel, type TrackerItem, type TrackerKind, type TrackerStatus } from "./shared";
 import { AttachmentList, FilePicker, uploadFiles, type TrackerAttachment } from "./Attachments";
@@ -84,37 +86,75 @@ function EventEntry({ e }: { e: Entry }) {
 function CommentEntry({ e, number, files, onChanged, onItemChanged }: {
   e: Entry; number: number; files: TrackerAttachment[]; onChanged: (tl: Entry[]) => void; onItemChanged: (it: TrackerItem) => void;
 }) {
-  const flash = useFlash();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(e.body ?? "");
+  const textRef = useRef(e.body ?? "");
+  const savedTextRef = useRef(e.body ?? "");
   const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
 
-  async function save(ev: FormEvent) {
-    ev.preventDefault();
-    if (!text.trim()) {
-      setError("Write the comment.");
-      return;
+  useEffect(() => {
+    if (!editing) {
+      const body = e.body ?? "";
+      savedTextRef.current = body;
+      textRef.current = body;
+      setText(body);
     }
-    setBusy(true);
-    await apiCall(() => api.PUT("/admin/tracker/items/{number}/comments/{commentId}", {
-      params: { path: { number, commentId: e.id } }, body: { body: text },
-    }), {
-      flash,
-      success: "Comment saved.",
-      onSuccess: (tl) => {
-        setEditing(false);
-        if (tl) onChanged(tl);
-      },
-      onError: (_s, err) => {
-        if (serverField(err) === "body") {
-          setError(serverMessage(err));
-          return true;
+  }, [e.body, editing]);
+
+  const validateComment = useCallback((): boolean => {
+    if (!textRef.current.trim()) {
+      setError("Write the comment.");
+      return false;
+    }
+    return true;
+  }, []);
+
+  const saveComment = useCallback(async () => {
+    const snapshot = textRef.current;
+    if (snapshot === savedTextRef.current) return { ok: true };
+    setError(undefined);
+    try {
+      const res = await api.PUT("/admin/tracker/items/{number}/comments/{commentId}", {
+        params: { path: { number, commentId: e.id } },
+        body: { body: snapshot },
+      });
+      if (!res.response.ok || !res.data) {
+        const msg = serverMessage(res.error) ?? "Could not save comment.";
+        if (serverField(res.error) === "body") {
+          setError(msg);
+          return { ok: false, error: "Could not save comment." };
         }
-        return false;
-      },
-    });
-    setBusy(false);
+        return { ok: false, error: msg };
+      }
+      savedTextRef.current = snapshot;
+      onChanged(res.data);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not save comment." };
+    }
+  }, [e.id, number, onChanged]);
+
+  const autosave = useAutosave({
+    save: saveComment,
+    validate: validateComment,
+    enabled: editing,
+  });
+
+  function startEdit() {
+    const body = e.body ?? "";
+    textRef.current = body;
+    savedTextRef.current = body;
+    setText(body);
+    setError(undefined);
+    autosave.reset();
+    setEditing(true);
+  }
+
+  async function handleDone() {
+    const ok = await autosave.flush();
+    if (ok) {
+      setEditing(false);
+    }
   }
 
   return (
@@ -125,17 +165,41 @@ function CommentEntry({ e, number, files, onChanged, onItemChanged }: {
           <span>{formatMoment(e.at)}</span>
           {e.editedAt && <span title={`Edited ${formatMoment(e.editedAt)}`}>(edited)</span>}
           {e.mine && !editing && (
-            <Button type="button" size="sm" variant="secondary" className="ml-auto" onClick={() => { setText(e.body ?? ""); setError(undefined); setEditing(true); }}>
+            <Button type="button" size="sm" variant="secondary" className="ml-auto" onClick={startEdit}>
               Edit <span className="sr-only">your comment</span>
             </Button>
           )}
         </div>
         {editing ? (
-          <form onSubmit={save} aria-label="Edit the comment">
-            <TextArea label="Your comment" value={text} onChange={(v) => { setError(undefined); setText(v); }} error={error} />
-            <div className="flex gap-2">
-              <Button disabled={busy}>{busy ? "Saving…" : "Save the comment"}</Button>
-              <Button type="button" variant="secondary" onClick={() => setEditing(false)}>Cancel</Button>
+          <form
+            onSubmit={(ev) => {
+              ev.preventDefault();
+              void autosave.flush();
+            }}
+            aria-label="Edit the comment"
+          >
+            <TextArea
+              label="Your comment"
+              value={text}
+              onChange={(v) => {
+                textRef.current = v;
+                setText(v);
+                if (!v.trim()) {
+                  setError("Write the comment.");
+                  if (autosave.status === "saved" || autosave.status === "pending") {
+                    autosave.reset();
+                  }
+                } else {
+                  setError(undefined);
+                  autosave.schedule();
+                }
+              }}
+              onBlur={() => void autosave.flush()}
+              error={error}
+            />
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" onClick={() => void handleDone()}>Done</Button>
+              <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
             </div>
           </form>
         ) : (

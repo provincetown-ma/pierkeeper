@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { useParams } from "react-router";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { LocationPicker, DEFAULT_LOCATION, type LatLngZoom } from "../map/LocationPicker";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { appHost } from "../lib/appBase";
 import { useFormErrors } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
+import { SaveStatus } from "../ui/SaveStatus";
 import { MunicipalityTown } from "./MunicipalityTown";
 import { ContextLink } from "../tenant/ContextLink";
 import { useAuth } from "../auth/AuthProvider";
@@ -26,6 +28,8 @@ export default function Municipality() {
   const fe = useFormErrors();
   const { me } = useAuth();
   const [m, setM] = useState<Detail | null>(null);
+  const mRef = useRef<Detail | null>(null);
+  mRef.current = m;
   // Terminal not-found flag: drives the page body when `m` is null. NOT a flash —
   // routing it through flash would leave the body stuck on "Loading…".
   const [notFound, setNotFound] = useState(false);
@@ -34,11 +38,116 @@ export default function Municipality() {
   const [name, setName] = useState("");
   const [color, setColor] = useState("#0ea5e9");
   const [logoUrl, setLogoUrl] = useState("");
+  const brandingRef = useRef({ name: "", color: "#0ea5e9", logoUrl: "" });
+  const savedBrandingRef = useRef<{ name: string; color: string; logoUrl: string } | null>(null);
   // invite form
   const [inviteEmail, setInviteEmail] = useState("");
   // harbor location (start view)
   const [loc, setLoc] = useState<LatLngZoom>(DEFAULT_LOCATION);
-  const [locSaving, setLocSaving] = useState(false);
+  const locRef = useRef<LatLngZoom>(DEFAULT_LOCATION);
+  const seededIdRef = useRef<string | null>(null);
+
+  const validateBranding = useCallback((): boolean => {
+    if (!brandingRef.current.name.trim()) {
+      fe.setFieldError("brandName", "Name is required.");
+      return false;
+    }
+    return true;
+  }, [fe]);
+
+  const saveBranding = useCallback(async () => {
+    const current = mRef.current;
+    if (!current) return { ok: true };
+    const snap = brandingRef.current;
+    const trimmedName = snap.name.trim();
+    const trimmedLogo = snap.logoUrl.trim();
+    const saved = savedBrandingRef.current;
+    if (
+      saved &&
+      trimmedName === saved.name &&
+      snap.color === saved.color &&
+      trimmedLogo === saved.logoUrl
+    ) {
+      return { ok: true };
+    }
+    fe.clearField("brandName");
+    fe.clearField("logoUrl");
+    try {
+      const res = await api.PATCH("/admin/tenants/{id}", {
+        params: { path: { id: current.id } },
+        body: {
+          name: trimmedName,
+          primaryColor: snap.color,
+          ...(trimmedLogo || saved?.logoUrl ? { logoUrl: trimmedLogo } : {}),
+        },
+      });
+      if (!res.response.ok || !res.data) {
+        const msg = serverMessage(res.error) ?? "Could not save branding.";
+        const field = serverField(res.error);
+        if (field === "name" && msg) {
+          fe.setFieldError("brandName", msg);
+          return { ok: false, error: "Could not save branding." };
+        }
+        if (field === "logoUrl" && msg) {
+          fe.setFieldError("logoUrl", msg);
+          return { ok: false, error: "Could not save branding." };
+        }
+        return { ok: false, error: msg };
+      }
+      const nextSaved = {
+        name: res.data.name,
+        color: res.data.primaryColor,
+        logoUrl: res.data.logoUrl ?? "",
+      };
+      savedBrandingRef.current = nextSaved;
+      setM(res.data);
+      if (
+        brandingRef.current.name === snap.name &&
+        brandingRef.current.color === snap.color &&
+        brandingRef.current.logoUrl === snap.logoUrl
+      ) {
+        brandingRef.current = nextSaved;
+        setName(nextSaved.name);
+        setColor(nextSaved.color);
+        setLogoUrl(nextSaved.logoUrl);
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not save branding." };
+    }
+  }, [fe]);
+
+  const brandingAutosave = useAutosave({
+    save: saveBranding,
+    validate: validateBranding,
+    enabled: !!m,
+  });
+
+  const saveLocation = useCallback(async () => {
+    const current = mRef.current;
+    if (!current) return { ok: true };
+    const snap = locRef.current;
+    try {
+      const res = await api.PUT("/admin/tenants/{id}/location", {
+        params: { path: { id: current.id } },
+        body: { centerLat: snap.centerLat, centerLng: snap.centerLng, zoom: snap.zoom },
+      });
+      if (!res.response.ok) {
+        return { ok: false, error: serverMessage(res.error) ?? "Could not save harbor location." };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not save harbor location." };
+    }
+  }, []);
+
+  const locAutosave = useAutosave({
+    save: saveLocation,
+    enabled: !!m,
+  });
+
+  const { reset: resetBranding } = brandingAutosave;
+  const { reset: resetLoc } = locAutosave;
 
   const load = useCallback(async () => {
     const { data, response } = await api.GET("/admin/tenants/by-slug/{slug}", { params: { path: { slug } } });
@@ -47,47 +156,49 @@ export default function Municipality() {
       return;
     }
     setM(data);
-    setName(data.name);
-    setColor(data.primaryColor);
-    setLogoUrl(data.logoUrl ?? "");
-    setLoc(data.location ?? DEFAULT_LOCATION);
-  }, [slug]);
+    if (seededIdRef.current !== data.id) {
+      seededIdRef.current = data.id;
+      const nextBranding = {
+        name: data.name,
+        color: data.primaryColor,
+        logoUrl: data.logoUrl ?? "",
+      };
+      brandingRef.current = nextBranding;
+      savedBrandingRef.current = nextBranding;
+      setName(nextBranding.name);
+      setColor(nextBranding.color);
+      setLogoUrl(nextBranding.logoUrl);
+      const nextLoc = data.location ?? DEFAULT_LOCATION;
+      locRef.current = nextLoc;
+      setLoc(nextLoc);
+      resetBranding();
+      resetLoc();
+    }
+  }, [resetBranding, resetLoc, slug]);
 
-  async function saveLocation() {
-    if (!m) return;
-    setLocSaving(true);
-    await apiCall(
-      () =>
-        api.PUT("/admin/tenants/{id}/location", {
-          params: { path: { id: m.id } },
-          body: { centerLat: loc.centerLat, centerLng: loc.centerLng, zoom: loc.zoom },
-        }),
-      { flash, success: "Harbor location saved.", onSuccess: () => void load() },
-    );
-    setLocSaving(false);
-  }
-
+  const prevSlugRef = useRef(slug);
   useEffect(() => {
+    if (prevSlugRef.current !== slug) {
+      prevSlugRef.current = slug;
+      seededIdRef.current = null;
+      savedBrandingRef.current = null;
+      setM(null);
+      setNotFound(false);
+      fe.clearAll();
+      resetBranding();
+      resetLoc();
+    }
     void load();
-  }, [load]);
+  }, [fe, load, resetBranding, resetLoc, slug]);
 
-  async function saveBranding(e: FormEvent) {
-    e.preventDefault();
-    if (!m) return;
-    fe.clearField("brandName");
-    if (!name.trim()) {
-      fe.setFieldError("brandName", "Name is required.");
-      flash.error("Please fix the highlighted fields.");
+  function handleLocationChange(next: LatLngZoom) {
+    const prev = locRef.current;
+    if (prev.centerLat === next.centerLat && prev.centerLng === next.centerLng && prev.zoom === next.zoom) {
       return;
     }
-    await apiCall(
-      () =>
-        api.PATCH("/admin/tenants/{id}", {
-          params: { path: { id: m.id } },
-          body: { name: name.trim(), primaryColor: color, ...(logoUrl.trim() ? { logoUrl: logoUrl.trim() } : {}) },
-        }),
-      { flash, success: "Branding saved.", onSuccess: () => void load() },
-    );
+    locRef.current = next;
+    setLoc(next);
+    void locAutosave.saveNow();
   }
 
   // One grant call for the invite form and the "Add me as admin" button.
@@ -144,46 +255,92 @@ export default function Municipality() {
 
       <div className="space-y-6">
         {/* Branding */}
-        <form onSubmit={saveBranding} className="rounded-xl border bg-white p-5 space-y-4">
+        <form
+          aria-label="Branding"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void brandingAutosave.flush();
+          }}
+          className="rounded-xl border bg-white p-5 space-y-4"
+        >
           <h2 className="font-semibold text-slate-700">Branding</h2>
           <TextField
             label="Name"
             id="muni-brandName"
             value={name}
-            onChange={(e) => { fe.clearField("brandName"); setName(e.target.value); }}
+            onChange={(e) => {
+              const val = e.target.value;
+              brandingRef.current = { ...brandingRef.current, name: val };
+              setName(val);
+              if (!val.trim()) {
+                fe.setFieldError("brandName", "Name is required.");
+                if (brandingAutosave.status === "saved" || brandingAutosave.status === "pending") {
+                  brandingAutosave.reset();
+                }
+              } else {
+                fe.clearField("brandName");
+                brandingAutosave.schedule();
+              }
+            }}
+            onBlur={() => void brandingAutosave.flush()}
             error={fe.errors.brandName}
           />
           <div className="flex gap-4 items-end">
             <label className="block">
               <span className="block text-sm text-slate-600 mb-1">Brand color</span>
-              <input type="color" className="h-10 w-20 rounded-sm border border-slate-300" value={color} onChange={(e) => setColor(e.target.value)} />
+              <input
+                type="color"
+                className="h-10 w-20 rounded-sm border border-slate-300"
+                value={color}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  brandingRef.current = { ...brandingRef.current, color: val };
+                  setColor(val);
+                  void brandingAutosave.saveNow();
+                }}
+              />
             </label>
             <div className="flex-1">
               <TextField
                 label="Logo URL (optional)"
+                id="muni-logoUrl"
                 value={logoUrl}
-                onChange={(e) => setLogoUrl(e.target.value)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  fe.clearField("logoUrl");
+                  brandingRef.current = { ...brandingRef.current, logoUrl: val };
+                  setLogoUrl(val);
+                  brandingAutosave.schedule();
+                }}
+                onBlur={() => void brandingAutosave.flush()}
+                error={fe.errors.logoUrl}
                 placeholder="https://…"
               />
             </div>
           </div>
-          <Button type="submit">Save branding</Button>
+          <SaveStatus
+            status={brandingAutosave.status}
+            error={brandingAutosave.error}
+            onRetry={() => void brandingAutosave.retry()}
+          />
         </form>
 
         {/* Town on the map (the Census town this Authority is) */}
         <MunicipalityTown key={m.town?.geoid ?? "none"} m={m} onSaved={setM} />
 
         {/* Location */}
-        <div className="rounded-xl border bg-white p-5 space-y-3">
+        <section aria-label="Harbor location" className="rounded-xl border bg-white p-5 space-y-3">
           <h2 className="font-semibold text-slate-700">Harbor location</h2>
           <p className="text-xs text-slate-400">Pan &amp; zoom so the pin sits over the harbor; this sets the map's starting view for this Authority.</p>
-          <LocationPicker value={loc} onChange={setLoc} height={300} />
-          <div className="flex items-center gap-3">
-            <Button onClick={() => void saveLocation()} disabled={locSaving} className="disabled:opacity-60">
-              {locSaving ? "Saving…" : "Save location"}
-            </Button>
+          <LocationPicker value={loc} onChange={handleLocationChange} height={300} />
+          <div>
+            <SaveStatus
+              status={locAutosave.status}
+              error={locAutosave.error}
+              onRetry={() => void locAutosave.retry()}
+            />
           </div>
-        </div>
+        </section>
 
         {/* Admins */}
         <div className="rounded-xl border bg-white p-5 space-y-4">

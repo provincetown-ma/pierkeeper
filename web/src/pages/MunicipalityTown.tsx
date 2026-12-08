@@ -1,12 +1,13 @@
-import { useState, type FormEvent } from "react";
+import { useCallback, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { useFrameTowns } from "../map/MapFrame";
 import { Button } from "../ui/Button";
-import { SaveButton } from "../ui/SaveButton";
+import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
 
 type Detail = components["schemas"]["MunicipalityDetail"];
@@ -16,6 +17,18 @@ type TownBody = components["schemas"]["SetMunicipalityTownRequest"];
 /** A town as people write it: "Provincetown, MA". */
 export function townLabel(t: Pick<Town, "name" | "state">): string {
   return `${t.name}, ${t.state}`;
+}
+
+function validWebsite(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed === "") return true;
+  if (trimmed.length > 300) return false;
+  try {
+    const url = new URL(trimmed);
+    return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.host);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -33,6 +46,8 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
   const [busy, setBusy] = useState(false);
   const savedWebsite = m.town?.website ?? "";
   const [website, setWebsite] = useState(savedWebsite);
+  const websiteRef = useRef(savedWebsite);
+  const savedWebsiteRef = useRef(savedWebsite);
 
   /** Run the search. The server drops commas and repeated spaces, so the 2-letter check does too. */
   async function runSearch() {
@@ -85,12 +100,54 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
     }
   }
 
-  function saveWebsite(e: FormEvent) {
-    e.preventDefault();
-    if (!m.town) return;
+  const validateWebsite = useCallback((): boolean => {
+    if (!validWebsite(websiteRef.current)) {
+      fe.setFieldError(
+        "townWebsite",
+        "Enter the full address of the website, for example https://www.provincetown-ma.gov.",
+      );
+      return false;
+    }
+    return true;
+  }, [fe]);
+
+  const saveWebsite = useCallback(async () => {
+    if (!m.town) return { ok: true };
+    const trimmed = websiteRef.current.trim();
+    if (trimmed === savedWebsiteRef.current) return { ok: true };
     fe.clearField("townWebsite");
-    void put({ townGeoid: m.town.geoid, website: website.trim() }, "Website saved.");
-  }
+    try {
+      const res = await api.PUT("/admin/tenants/{id}/town", {
+        params: { path: { id: m.id } },
+        body: { townGeoid: m.town.geoid, website: trimmed },
+      });
+      if (!res.response.ok || !res.data) {
+        const msg = serverMessage(res.error) ?? "Could not save town website.";
+        if (serverField(res.error) === "website") {
+          fe.setFieldError("townWebsite", msg);
+          return { ok: false, error: "Could not save town website." };
+        }
+        return { ok: false, error: msg };
+      }
+      const kept = res.data.town?.website ?? "";
+      savedWebsiteRef.current = kept;
+      onSaved(res.data);
+      refreshTowns();
+      if (websiteRef.current.trim() === trimmed) {
+        websiteRef.current = kept;
+        setWebsite(kept);
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not save town website." };
+    }
+  }, [fe, m.id, m.town, onSaved, refreshTowns]);
+
+  const websiteAutosave = useAutosave({
+    save: saveWebsite,
+    validate: validateWebsite,
+    enabled: !!m.town,
+  });
 
   return (
     <div className="rounded-xl border bg-white p-5 space-y-4">
@@ -159,7 +216,14 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
       </div>
 
       {m.town && (
-        <form onSubmit={saveWebsite} className="space-y-2">
+        <form
+          aria-label="Edit town website"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void websiteAutosave.flush();
+          }}
+          className="space-y-2"
+        >
           <TextField
             label="Town website"
             id="muni-townWebsite"
@@ -167,13 +231,21 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
             maxLength={300}
             value={website}
             onChange={(e) => {
+              const val = e.target.value;
               fe.clearField("townWebsite");
-              setWebsite(e.target.value);
+              websiteRef.current = val;
+              setWebsite(val);
+              websiteAutosave.schedule();
             }}
+            onBlur={() => void websiteAutosave.flush()}
             placeholder="https://www.provincetown-ma.gov"
             error={fe.errors.townWebsite}
           />
-          <SaveButton dirty={website.trim() !== savedWebsite} busy={busy} label="Save website" />
+          <SaveStatus
+            status={websiteAutosave.status}
+            error={websiteAutosave.error}
+            onRetry={() => void websiteAutosave.retry()}
+          />
         </form>
       )}
     </div>

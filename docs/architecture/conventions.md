@@ -106,7 +106,7 @@
     editor has a **"Permit types / {name}" breadcrumb** for single ↔ all navigation.
 15. **DRY — build for reuse from the start.** Anything used more than once is extracted, never
     copy-pasted: pages render through a shared shell/template, repeated UI is a component
-    (`web/src/ui` primitives — `PageShell`, `TextField`/`Button`/`Card`/`SaveStatus`/`SaveButton`, form partials), repeated
+    (`web/src/ui` primitives — `PageShell`, `TextField`/`Button`/`Card`/`SaveStatus`, form partials), repeated
     logic is a helper (`web/src/lib/*` — `format` money/dates, `slugify`, `apiCall`, `useAutosave`; backend
     `internal/slug`, `internal/pgerr`). **Consume the generated contract types** (`@harbor/core`)
     in the web app — do NOT hand-redefine API shapes or `as never`-cast request bodies (that
@@ -165,18 +165,20 @@
 18. **A saved form must show it, not only flash it.** A flash disappears, and it leaves
     the form looking exactly as it did before, so the person cannot tell later whether the
     change was kept. Every form therefore changes state on success, by kind:
-    - **Autosave panels** (`AdminHarbor`, `InventoryShapeEditor`, `InventoryNodePanel`, `InventoryTraitsEditor`,
-      `AdminFinances`, `AdminProducts` edit mode, `CustomerAccountSection`, `AdminMenu`): use `useAutosave`
-      (`web/src/lib/useAutosave.ts`) and `SaveStatus` (`web/src/ui/SaveStatus.tsx`). Text and number fields save after 800 ms or on blur.
-      Dropdowns and dragged map shapes save at once. `SaveStatus` shows `Changes waiting to be saved`,
-      `Saving…`, `Saved ✓`, or an inline error with `Retry`. Clicking `Done` flushes pending edits before
-      closing the panel. If validation or the save fails, the panel stays open and shows the error.
-    - **Edit in place**: the Save control is **`web/src/ui/SaveButton.tsx`**. It is disabled while the form matches what was last
-      saved, reads "Saving…" in flight, and "Saved ✓" briefly afterwards. The page keeps a
-      snapshot of the last accepted values and passes `dirty`. The disabled state is the
-      lasting answer; the label is only the moment of confirmation.
-    - **Add or create** (New invoice, Add a policy, Add a boat): collapse the form and show
-      the new item in the list.
+    - **Edit panels** (all edit-in-place forms and map editors, including `AdminHarbor`, `InventoryShapeEditor`,
+      `InventoryNodePanel`, `InventoryTraitsEditor`, `AdminFinances`, `AdminProducts` edit mode,
+      `CustomerAccountSection`, `AdminMenu`, `AdminPermitTypes` edit mode, `AdminVesselTypes` edit mode,
+      `AdminProfileFields`, `ProfileForm`, `PersonContactSection`, `VesselForm` edit mode, `PolicyForm`
+      edit mode, `VesselPhotos` captions, `Municipality`, `MunicipalityTown`, `TrackerItemPage`, `Timeline`
+      comment edits, `ProgramPage`, and `OffboardingPage`): use `useAutosave` (`web/src/lib/useAutosave.ts`)
+      and `SaveStatus` (`web/src/ui/SaveStatus.tsx`). Text, URL, date, and number fields save after 800 ms
+      or on blur. Selects, checkboxes, radios, color pickers, map pins, and dragged map shapes save at once.
+      `SaveStatus` shows `Changes waiting to be saved`, `Saving…`, `Saved ✓`, or an inline error with `Retry`.
+      Clicking `Done` flushes pending edits before closing the panel. If validation or the save fails,
+      the panel stays open and shows the error.
+    - **Add, create, or consequential actions** (New invoice, Add a policy, Add a boat, Record the review):
+      use an explicit action button that names the action, never `Save`. Add or create forms collapse and
+      show the new item in the list.
     - **Single-form detail page**: return to the list (`returnToList()`, convention #15).
     Do not leave a form unchanged after a successful save.
 19. **Never nest a `<form>` inside another `<form>`.** HTML forbids it: a real browser's

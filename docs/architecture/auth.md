@@ -559,4 +559,4 @@ the `AdminUser`.
 - **Audit and Logbook.** Each change writes a `member.contact` audit row (`field` is `email` or
   `phone`) and a Logbook row ("X added an email for Y", "X changed the phone of Y").
 - The person page (`web/src/people/PersonContactSection.tsx`) shows the phone, edits it in
-  place with `SaveButton`, and shows "Add email" (`AddEmailForm`) for a person with no email.
+  place with `useAutosave` and `SaveStatus`, and shows "Add email" (`AddEmailForm`) for a person with no email.

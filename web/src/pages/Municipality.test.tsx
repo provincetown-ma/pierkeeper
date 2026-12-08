@@ -1,14 +1,21 @@
 import { describe, it, expect, vi } from "vitest";
+import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import Municipality from "./Municipality";
 import { appHost } from "../lib/appBase";
-import { renderWithProviders, screen } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 
-// MapLibre cannot start under jsdom. Stub the picker, as Municipalities.test.tsx does.
+// MapLibre cannot start under jsdom. Stub the picker with a move button so tests can exercise location autosave.
 vi.mock("../map/LocationPicker", () => ({
   DEFAULT_LOCATION: { centerLng: -70.5, centerLat: 42.3, zoom: 8 },
-  LocationPicker: () => <div data-testid="location-picker" />,
+  LocationPicker: ({ onChange }: { onChange: (v: { centerLng: number; centerLat: number; zoom: number }) => void }) => (
+    <div data-testid="location-picker">
+      <button type="button" onClick={() => onChange({ centerLng: -70.18, centerLat: 42.05, zoom: 13 })}>
+        Move harbor pin
+      </button>
+    </div>
+  ),
 }));
 
 const detail = {
@@ -84,24 +91,33 @@ describe("Municipality", () => {
     expect(bodies[0]).toEqual({ townGeoid: "2500155500" });
 
     await user.type(screen.getByLabelText("Town website"), "https://www.provincetown-ma.gov");
-    await user.click(screen.getByRole("button", { name: "Save website" }));
-    expect(await screen.findByRole("button", { name: "Saved ✓" })).toBeInTheDocument();
+    fireEvent.blur(screen.getByLabelText("Town website"));
+    const websiteForm = screen.getByRole("form", { name: "Edit town website" });
+    expect(await within(websiteForm).findByText("Saved ✓")).toBeInTheDocument();
     expect(bodies[1]).toEqual({ townGeoid: "2500155500", website: "https://www.provincetown-ma.gov" });
+    expect(screen.queryByRole("button", { name: "Save website" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Remove the link" })).not.toBeInTheDocument();
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
-  it("shows the server's reason under the website field, and asks for 2 letters before a search", async () => {
+  it("blocks invalid town website format without losing the draft, shows server errors with Retry, and asks for 2 letters before a search", async () => {
+    let putCalls = 0;
+    let failNext = true;
     server.use(
       http.get("*/api/v1/admin/tenants/by-slug/ptown", () =>
         HttpResponse.json({ ...detail, town: { ...ptown, municipalitySlug: "ptown" } }),
       ),
-      http.put("*/api/v1/admin/tenants/m1/town", () =>
-        HttpResponse.json(
-          { message: "Enter the full address of the website, for example https://www.provincetown-ma.gov.", field: "website" },
-          { status: 400 },
-        ),
-      ),
+      http.put("*/api/v1/admin/tenants/m1/town", async ({ request }) => {
+        putCalls += 1;
+        const body = (await request.json()) as { townGeoid: string; website?: string };
+        if (failNext) {
+          return HttpResponse.json(
+            { message: "Enter the full address of the website, for example https://www.provincetown-ma.gov.", field: "website" },
+            { status: 400 },
+          );
+        }
+        return HttpResponse.json({ ...detail, town: { ...ptown, website: body.website || null, municipalitySlug: "ptown" } });
+      }),
     );
 
     const { user } = renderWithProviders(<Municipality />, {
@@ -114,11 +130,109 @@ describe("Municipality", () => {
     await user.click(screen.getByRole("button", { name: "Search" }));
     expect(await screen.findByText("Type at least 2 letters of the town's name.")).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Town website"), "provincetown");
-    await user.click(screen.getByRole("button", { name: "Save website" }));
+    const websiteInput = screen.getByLabelText("Town website");
+    await user.type(websiteInput, "provincetown");
+    fireEvent.blur(websiteInput);
     expect(
       await screen.findByText("Enter the full address of the website, for example https://www.provincetown-ma.gov."),
     ).toBeInTheDocument();
+    expect(websiteInput).toHaveValue("provincetown");
+    expect(putCalls).toBe(0);
+
+    await user.clear(websiteInput);
+    await user.type(websiteInput, "https://www.provincetown-ma.gov");
+    fireEvent.blur(websiteInput);
+    const websiteForm = screen.getByRole("form", { name: "Edit town website" });
+    expect(await within(websiteForm).findByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(putCalls).toBe(1);
+
+    failNext = false;
+    await user.click(within(websiteForm).getByRole("button", { name: "Retry" }));
+    expect(await within(websiteForm).findByText("Saved ✓")).toBeInTheDocument();
+    expect(putCalls).toBe(2);
+  });
+
+  it("autosaves branding fields, color picker, and harbor location with validation and retry", async () => {
+    const patches: unknown[] = [];
+    const locs: unknown[] = [];
+    let failPatch = false;
+    let failLoc = true;
+    server.use(
+      http.get("*/api/v1/admin/tenants/by-slug/ptown", () => HttpResponse.json(detail)),
+      http.patch("*/api/v1/admin/tenants/m1", async ({ request }) => {
+        const body = (await request.json()) as { name?: string; primaryColor?: string; logoUrl?: string };
+        patches.push(body);
+        if (failPatch) return HttpResponse.json({ message: "Server busy." }, { status: 500 });
+        return HttpResponse.json({
+          ...detail,
+          name: body.name ?? detail.name,
+          primaryColor: body.primaryColor ?? detail.primaryColor,
+          ...(body.logoUrl ? { logoUrl: body.logoUrl } : {}),
+        });
+      }),
+      http.put("*/api/v1/admin/tenants/m1/location", async ({ request }) => {
+        const body = await request.json();
+        locs.push(body);
+        if (failLoc) return HttpResponse.json({ message: "Location error." }, { status: 500 });
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Municipality />, {
+      route: "/console/authorities/ptown",
+      path: "/console/authorities/:slug",
+      apex: true,
+    });
+
+    const brandingForm = await screen.findByRole("form", { name: "Branding" });
+    expect(screen.queryByRole("button", { name: "Save branding" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save location" })).not.toBeInTheDocument();
+
+    // Clearing Name blocks invalid PATCH without losing draft or sending a request.
+    const nameInput = within(brandingForm).getByLabelText("Name");
+    await user.clear(nameInput);
+    fireEvent.blur(nameInput);
+    expect(within(brandingForm).getByText("Name is required.")).toBeInTheDocument();
+    expect(patches).toHaveLength(0);
+
+    await user.type(nameInput, "Provincetown Harbormaster");
+    // Debounced typing autosaves after ~800ms without blurring.
+    expect(await within(brandingForm).findByText("Saved ✓")).toBeInTheDocument();
+    expect(patches[0]).toEqual({ name: "Provincetown Harbormaster", primaryColor: "#0ea5e9" });
+
+    // Color picker saves immediately without waiting for debounce.
+    fireEvent.change(within(brandingForm).getByLabelText("Brand color"), { target: { value: "#0369a1" } });
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toEqual({ name: "Provincetown Harbormaster", primaryColor: "#0369a1" });
+
+    // Branding error keeps draft and recovers on Retry.
+    failPatch = true;
+    const logoInput = within(brandingForm).getByLabelText("Logo URL (optional)");
+    await user.type(logoInput, "https://ptown.example/logo.png");
+    fireEvent.blur(logoInput);
+    expect(await within(brandingForm).findByText("Server busy.")).toBeInTheDocument();
+    expect(logoInput).toHaveValue("https://ptown.example/logo.png");
+
+    failPatch = false;
+    await user.click(within(brandingForm).getByRole("button", { name: "Retry" }));
+    expect(await within(brandingForm).findByText("Saved ✓")).toBeInTheDocument();
+    expect(patches[3]).toEqual({
+      name: "Provincetown Harbormaster",
+      primaryColor: "#0369a1",
+      logoUrl: "https://ptown.example/logo.png",
+    });
+
+    // Moving the harbor pin autosaves immediately and recovers via Retry on error.
+    const locSection = screen.getByRole("region", { name: "Harbor location" });
+    await user.click(within(locSection).getByRole("button", { name: "Move harbor pin" }));
+    expect(await within(locSection).findByText("Location error.")).toBeInTheDocument();
+    expect(locs).toHaveLength(1);
+
+    failLoc = false;
+    await user.click(within(locSection).getByRole("button", { name: "Retry" }));
+    expect(await within(locSection).findByText("Saved ✓")).toBeInTheDocument();
+    expect(locs).toHaveLength(2);
+    expect(locs[1]).toEqual({ centerLat: 42.05, centerLng: -70.18, zoom: 13 });
   });
 
   it("shows the server's message on a 409 and then marks the town as used", async () => {

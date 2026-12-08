@@ -212,8 +212,15 @@ describe("PermitRecord — personal view", () => {
     expect(screen.queryByRole("button", { name: "Renew" })).not.toBeInTheDocument();
   });
 
-  it("shows outstanding requirements on an application record", async () => {
-    mountKey("55555555-5555-5555-5555-555555555555", {
+  it("shows and submits outstanding requirements on an application record", async () => {
+    let putBody: unknown = null;
+    server.use(
+      http.put("*/api/v1/me/profile", async ({ request }) => {
+        putBody = await request.json();
+        return HttpResponse.json({ values: {} });
+      }),
+    );
+    const { user } = mountKey("55555555-5555-5555-5555-555555555555", {
       phase: "application",
       applicationId: "55555555-5555-5555-5555-555555555555",
       reference: "2026-0008",
@@ -224,10 +231,14 @@ describe("PermitRecord — personal view", () => {
       charges: [],
       balanceCents: 0,
       holderEmail: "jane@x.test",
-      outstanding: [{ fieldKey: "insurance_doc", label: "Insurance document", type: "document" }],
+      outstanding: [{ fieldKey: "emergency_contact", label: "Emergency contact", type: "text" }],
     });
     expect(await screen.findByText("Outstanding requirements")).toBeInTheDocument();
-    expect(screen.getByText("Insurance document")).toBeInTheDocument();
+    expect(screen.getByText("Emergency contact")).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/^Emergency contact/), "Pat 508-555-0199");
+    await user.click(screen.getByRole("button", { name: "Submit requirements" }));
+    expect(await screen.findByText("Saved — thanks. We'll review your application.")).toBeInTheDocument();
+    expect(putBody).toEqual({ values: { emergency_contact: "Pat 508-555-0199" } });
     // The holder can write to the harbormaster from the History.
     expect(screen.getByRole("textbox", { name: "Message to the harbormaster" })).toBeInTheDocument();
   });

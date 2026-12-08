@@ -373,7 +373,7 @@ owner or not**. A person **removes** a vessel from their account; the harbormast
   the photo manager in both modes (upload with a caption and, admin, "Share these with the owner";
   the source line: "Added by the {municipality} harbormaster" for the owner, "Shared with the
   owner" / "Not shared with the owner · {name}" for the admin; a dialog with the full image,
-  caption `SaveButton`, **Make profile photo** (personal only), the share checkbox (admin, own
+  caption autosave field (`SaveStatus`), **Make profile photo** (personal only), the share checkbox (admin, own
   photos), Delete (click twice); a 4xx shows the server's message in a `role="alert"`).
   **`VesselPage`** (`mode`): `/account/vessels/:id` (`RequireAuth`: the header with the `lg`
   avatar, facts with an in-place `VesselForm` editor, the combined Logbook,

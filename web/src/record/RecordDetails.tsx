@@ -212,7 +212,7 @@ export function OutstandingRequirements({
             className="rounded-sm px-4 py-2 text-white text-sm font-medium disabled:opacity-40"
             style={{ background: brand }}
           >
-            {saving ? "Saving…" : "Save & submit"}
+            {saving ? "Submitting…" : "Submit requirements"}
           </button>
         </div>
       ) : (

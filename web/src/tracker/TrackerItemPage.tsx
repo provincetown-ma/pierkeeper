@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
@@ -6,16 +6,17 @@ import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { FieldError, useFormErrors } from "../lib/formErrors";
 import { formatMoment } from "../lib/format";
+import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
 import { Button } from "../ui/Button";
-import { SaveButton } from "../ui/SaveButton";
+import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
 import { ItemFields, draftBody, draftErrors, draftOf, useMunicipalities, type ItemDraft } from "./ItemFields";
 import { Timeline } from "./Timeline";
 import { AttachmentList, FilePicker, uploadFiles } from "./Attachments";
 import {
   AreaBadges, BOARD_COLUMNS, GitHubStateBadge, KindBadge, PriorityBadge, PullRequestBadge,
-  STATUSES, StatusBadge, selectClass, statusLabel,
+  STATUSES, StatusBadge, selectClass,
   type TrackerBoardColumn, type TrackerItem, type TrackerStatus,
 } from "./shared";
 
@@ -25,6 +26,20 @@ const editOf = (it: TrackerItem): Edit => ({
   ...draftOf(it), status: it.status, duplicateOf: it.duplicateOf ? String(it.duplicateOf) : "",
   verified: it.verified, partlyBuilt: it.partlyBuilt,
 });
+
+const DISCRETE_FIELDS = new Set<string>([
+  "kind",
+  "priority",
+  "municipalityId",
+  "areas",
+  "status",
+  "verified",
+  "partlyBuilt",
+]);
+
+function boardColumnOf(status: TrackerStatus): TrackerBoardColumn {
+  return BOARD_COLUMNS.some((c) => c.value === status) ? (status as TrackerBoardColumn) : "backlog";
+}
 
 // One tracker item (#301, #353): for a GitHub mirror item, shows the GitHub link, open/closed
 // state, assignees, pull requests, and moves the column on GitHub. For a local item, edits in
@@ -84,7 +99,7 @@ export default function TrackerItemPage() {
         <div data-testid="tracker-item-layout" className="grid min-w-0 items-start gap-6 lg:grid-cols-12">
           <div className="min-w-0 space-y-6 lg:col-span-6 xl:col-span-7">
             <GitHubSummary item={item} />
-            <GitHubColumnForm key={`${item.number}-${item.status}`} item={item} onMoved={setItem} />
+            <GitHubColumnForm key={item.number} item={item} onMoved={setItem} />
             <GitHubPullRequests item={item} />
             {item.links.length > 0 && <Links item={item} onChanged={setItem} />}
           </div>
@@ -130,43 +145,62 @@ function GitHubSummary({ item }: { item: TrackerItem }) {
 }
 
 function GitHubColumnForm({ item, onMoved }: { item: TrackerItem; onMoved: (it: TrackerItem) => void }) {
-  const flash = useFlash();
-  const [saved, setSaved] = useState<TrackerBoardColumn>(
-    BOARD_COLUMNS.some((c) => c.value === item.status) ? (item.status as TrackerBoardColumn) : "backlog",
-  );
-  const [column, setColumn] = useState<TrackerBoardColumn>(saved);
-  const [busy, setBusy] = useState(false);
-  const dirty = column !== saved;
+  const initialCol = boardColumnOf(item.status);
+  const [column, setColumn] = useState<TrackerBoardColumn>(initialCol);
+  const columnRef = useRef<TrackerBoardColumn>(initialCol);
+  const savedRef = useRef<TrackerBoardColumn>(initialCol);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    await apiCall(() => api.PUT("/admin/tracker/items/{number}/column", {
-      params: { path: { number: item.number } },
-      body: { status: column },
-    }), {
-      flash,
-      success: `Moved to ${statusLabel(column)}.`,
-      onSuccess: (next) => {
-        if (!next) return;
-        const nextCol = BOARD_COLUMNS.some((c) => c.value === next.status) ? (next.status as TrackerBoardColumn) : "backlog";
-        setSaved(nextCol);
-        setColumn(nextCol);
-        onMoved(next);
-      },
-    });
-    setBusy(false);
-  }
+  const saveColumn = useCallback(async () => {
+    const nextCol = columnRef.current;
+    if (nextCol === savedRef.current) return { ok: true };
+    try {
+      const res = await api.PUT("/admin/tracker/items/{number}/column", {
+        params: { path: { number: item.number } },
+        body: { status: nextCol },
+      });
+      if (!res.response.ok || !res.data) {
+        return { ok: false, error: serverMessage(res.error) ?? "Could not move board column." };
+      }
+      const kept = boardColumnOf(res.data.status);
+      savedRef.current = kept;
+      if (columnRef.current === nextCol) {
+        columnRef.current = kept;
+        setColumn(kept);
+      }
+      onMoved(res.data);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not move board column." };
+    }
+  }, [item.number, onMoved]);
+
+  const autosave = useAutosave({ save: saveColumn });
 
   return (
-    <form onSubmit={submit} aria-label="Move board column" className="rounded-xl border bg-white p-5">
-      <label className="mb-4 block max-w-xs">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void autosave.flush();
+      }}
+      aria-label="Move board column"
+      className="rounded-xl border bg-white p-5"
+    >
+      <label className="mb-3 block max-w-xs">
         <span className="mb-1 block text-sm font-medium text-slate-700">Board column</span>
-        <select className={selectClass} value={column} onChange={(e) => setColumn(e.target.value as TrackerBoardColumn)}>
+        <select
+          className={selectClass}
+          value={column}
+          onChange={(e) => {
+            const next = e.target.value as TrackerBoardColumn;
+            columnRef.current = next;
+            setColumn(next);
+            void autosave.saveNow();
+          }}
+        >
           {BOARD_COLUMNS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
         </select>
       </label>
-      <SaveButton dirty={dirty} busy={busy} />
+      <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
     </form>
   );
 }
@@ -316,77 +350,148 @@ function GitHubIssues({ item, onChanged }: { item: TrackerItem; onChanged: (it: 
 }
 
 function ItemEditor({ item, onSaved }: { item: TrackerItem; onSaved: (it: TrackerItem) => void }) {
-  const flash = useFlash();
   const fe = useFormErrors();
   const municipalities = useMunicipalities();
-  const [saved, setSaved] = useState<Edit>(() => editOf(item));
-  const [edit, setEdit] = useState<Edit>(saved);
-  const [busy, setBusy] = useState(false);
-  const dirty = JSON.stringify(edit) !== JSON.stringify(saved);
-  const set = <K extends keyof Edit>(field: K, value: Edit[K]) => { fe.clearField(field); setEdit({ ...edit, [field]: value }); };
+  const initialEdit = editOf(item);
+  const [edit, setEdit] = useState<Edit>(initialEdit);
+  const editRef = useRef<Edit>(initialEdit);
+  const savedRef = useRef<Edit>(initialEdit);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    fe.clearAll();
-    const errs = draftErrors(edit);
-    if (edit.status === "duplicate" && !edit.duplicateOf.trim()) errs.duplicateOf = "Enter the number of the item that this item duplicates.";
+  const validateEdit = useCallback((): boolean => {
+    const cur = editRef.current;
+    const errs = draftErrors(cur);
+    if (cur.status === "duplicate") {
+      const raw = cur.duplicateOf.trim().replace(/^#/, "");
+      const dup = Number(raw);
+      if (!raw || !Number.isInteger(dup) || dup < 1) {
+        errs.duplicateOf = "Enter the number of the item that this item duplicates.";
+      }
+    }
     if (Object.keys(errs).length > 0) {
       fe.setErrors(errs);
-      return;
+      return false;
     }
-    setBusy(true);
-    const dup = Number(edit.duplicateOf.replace(/^#/, ""));
-    await apiCall(() => api.PUT("/admin/tracker/items/{number}", {
-      params: { path: { number: item.number } },
-      body: {
-        ...draftBody(edit), areas: edit.areas, status: edit.status, verified: edit.verified, partlyBuilt: edit.partlyBuilt,
-        ...(edit.status === "duplicate" && Number.isInteger(dup) ? { duplicateOf: dup } : {}),
-      },
-    }), {
-      flash,
-      success: "Item saved.",
-      onSuccess: (next) => {
-        if (!next) return;
-        // Show what the server kept: the form becomes clean, and SaveButton says "Saved ✓".
-        const kept = editOf(next);
-        setSaved(kept);
+    return true;
+  }, [fe]);
+
+  const saveEdit = useCallback(async () => {
+    const snap = editRef.current;
+    if (JSON.stringify(snap) === JSON.stringify(savedRef.current)) return { ok: true };
+    fe.clearAll();
+    const dup = Number(snap.duplicateOf.trim().replace(/^#/, ""));
+    try {
+      const res = await api.PUT("/admin/tracker/items/{number}", {
+        params: { path: { number: item.number } },
+        body: {
+          ...draftBody(snap),
+          areas: snap.areas,
+          status: snap.status,
+          verified: snap.verified,
+          partlyBuilt: snap.partlyBuilt,
+          ...(snap.status === "duplicate" && Number.isInteger(dup) ? { duplicateOf: dup } : {}),
+        },
+      });
+      if (!res.response.ok || !res.data) {
+        const msg = serverMessage(res.error) ?? "Could not save item.";
+        const field = serverField(res.error);
+        if (field && msg) {
+          fe.setFieldError(field, msg);
+          return { ok: false, error: "Could not save item." };
+        }
+        return { ok: false, error: msg };
+      }
+      const kept = editOf(res.data);
+      savedRef.current = kept;
+      if (JSON.stringify(editRef.current) === JSON.stringify(snap)) {
+        editRef.current = kept;
         setEdit(kept);
-        onSaved(next);
-      },
-      onError: (_status, err) => {
-        const field = serverField(err);
-        if (field) fe.setFieldError(field, serverMessage(err) ?? "Check this field.");
-        return false;
-      },
-    });
-    setBusy(false);
-  }
+      }
+      onSaved(res.data);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not save item." };
+    }
+  }, [fe, item.number, onSaved]);
+
+  const autosave = useAutosave({
+    save: saveEdit,
+    validate: validateEdit,
+  });
+
+  const applyChange = (patch: Partial<Edit>, field: keyof Edit) => {
+    fe.clearField(field);
+    const next = { ...editRef.current, ...patch };
+    editRef.current = next;
+    setEdit(next);
+    if (DISCRETE_FIELDS.has(field)) {
+      void autosave.saveNow();
+    } else {
+      autosave.schedule();
+    }
+  };
 
   return (
-    <form onSubmit={submit} aria-label="Edit the item" className="rounded-xl border bg-white p-5">
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void autosave.flush();
+      }}
+      aria-label="Edit the item"
+      className="rounded-xl border bg-white p-5"
+    >
       <div className="grid gap-x-4 sm:grid-cols-2">
         <label className="mb-4 block">
           <span className="mb-1 block text-sm font-medium text-slate-700">Status</span>
-          <select className={selectClass} value={edit.status} onChange={(e) => set("status", e.target.value as TrackerStatus)}>
+          <select
+            className={selectClass}
+            value={edit.status}
+            onChange={(e) => applyChange({ status: e.target.value as TrackerStatus }, "status")}
+          >
             {STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
           <FieldError msg={fe.errors.status} />
         </label>
         {edit.status === "duplicate" && (
-          <TextField label="A duplicate of item" inputMode="numeric" placeholder="12" value={edit.duplicateOf}
-            onChange={(e) => set("duplicateOf", e.target.value)} error={fe.errors.duplicateOf} />
+          <TextField
+            label="A duplicate of item"
+            inputMode="numeric"
+            placeholder="12"
+            value={edit.duplicateOf}
+            onChange={(e) => applyChange({ duplicateOf: e.target.value }, "duplicateOf")}
+            onBlur={() => void autosave.flush()}
+            error={fe.errors.duplicateOf}
+          />
         )}
       </div>
-      <ItemFields draft={edit} errors={fe.errors} municipalities={municipalities}
-        onChange={(next, field) => { fe.clearField(field); setEdit({ ...edit, ...next }); }} />
+      <ItemFields
+        draft={edit}
+        errors={fe.errors}
+        municipalities={municipalities}
+        onChange={(next, field) => applyChange(next, field)}
+        onBlur={() => void autosave.flush()}
+      />
       <fieldset className="mb-4">
         <legend className="mb-1 text-sm font-medium text-slate-700">Labels</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={edit.verified} onChange={(e) => set("verified", e.target.checked)} />verified</label>
-          <label className="flex items-center gap-1.5"><input type="checkbox" checked={edit.partlyBuilt} onChange={(e) => set("partlyBuilt", e.target.checked)} />partly built</label>
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={edit.verified}
+              onChange={(e) => applyChange({ verified: e.target.checked }, "verified")}
+            />
+            verified
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={edit.partlyBuilt}
+              onChange={(e) => applyChange({ partlyBuilt: e.target.checked }, "partlyBuilt")}
+            />
+            partly built
+          </label>
         </div>
       </fieldset>
-      <SaveButton dirty={dirty} busy={busy} />
+      <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
     </form>
   );
 }

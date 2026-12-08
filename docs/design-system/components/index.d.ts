@@ -9,17 +9,6 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 }
 export declare function Button(props: ButtonProps): JSX.Element;
 
-export interface SaveButtonProps extends Omit<ButtonProps, "children" | "disabled"> {
-  /** True when the form differs from what was last saved. */
-  dirty: boolean;
-  /** True while the request is in flight. */
-  busy?: boolean;
-  /** Preview only: shows the "Saved ✓" moment (the source tracks it internally). */
-  saved?: boolean;
-  label?: string;
-}
-export declare function SaveButton(props: SaveButtonProps): JSX.Element;
-
 export interface SegmentedProps<V extends string = string> {
   label: string;
   value: V;

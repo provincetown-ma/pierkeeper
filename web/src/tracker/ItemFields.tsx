@@ -52,14 +52,14 @@ export function draftErrors(d: ItemDraft): Record<string, string> {
   return errs;
 }
 
-export function TextArea({ label, hint, value, onChange, error, rows = 4 }: {
-  label: string; hint?: string; value: string; onChange: (v: string) => void; error?: string; rows?: number;
+export function TextArea({ label, hint, value, onChange, onBlur, error, rows = 4 }: {
+  label: string; hint?: string; value: string; onChange: (v: string) => void; onBlur?: () => void; error?: string; rows?: number;
 }) {
   return (
     <label className="mb-4 block">
       <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
       {hint && <span className="mb-1 block text-xs text-slate-500">{hint}</span>}
-      <textarea rows={rows} maxLength={20000} value={value} onChange={(e) => onChange(e.target.value)}
+      <textarea rows={rows} maxLength={20000} value={value} onChange={(e) => onChange(e.target.value)} onBlur={onBlur}
         className={`w-full rounded-lg border px-3 py-2 outline-hidden focus:ring-2 focus:ring-slate-400 ${fieldBorder(error)}`} />
       <FieldError msg={error} />
     </label>
@@ -79,13 +79,15 @@ export function useMunicipalities() {
  * The fields of an item. A feature shows the two parts of the feature template, a bug the
  * three parts of the bug template (docs/process/issues.md).
  */
-export function ItemFields({ draft, onChange, errors, municipalities }: {
+export function ItemFields({ draft, onChange, onBlur, errors, municipalities }: {
   draft: ItemDraft;
   onChange: (next: ItemDraft, field: keyof ItemDraft) => void;
+  onBlur?: (field: keyof ItemDraft) => void;
   errors: Record<string, string | undefined>;
   municipalities: Municipality[];
 }) {
   const set = <K extends keyof ItemDraft>(field: K, value: ItemDraft[K]) => onChange({ ...draft, [field]: value }, field);
+  const blur = (field: keyof ItemDraft) => () => onBlur?.(field);
   const toggleArea = (a: TrackerArea, on: boolean) =>
     set("areas", AREAS.filter((x) => (x === a ? on : draft.areas.includes(x))));
   return (
@@ -102,17 +104,17 @@ export function ItemFields({ draft, onChange, errors, municipalities }: {
         </div>
         <FieldError msg={errors.kind} />
       </fieldset>
-      <TextField label="Title" maxLength={200} value={draft.title} onChange={(e) => set("title", e.target.value)} error={errors.title} />
+      <TextField label="Title" maxLength={200} value={draft.title} onChange={(e) => set("title", e.target.value)} onBlur={blur("title")} error={errors.title} />
       {draft.kind === "feature" ? (
         <>
-          <TextArea label="What it does" hint="What the feature does, for whom." value={draft.whatItDoes} onChange={(v) => set("whatItDoes", v)} error={errors.whatItDoes} />
-          <TextArea label="How it does it (optional)" hint="The pages, buttons and rules." value={draft.howItDoesIt} onChange={(v) => set("howItDoesIt", v)} error={errors.howItDoesIt} />
+          <TextArea label="What it does" hint="What the feature does, for whom." value={draft.whatItDoes} onChange={(v) => set("whatItDoes", v)} onBlur={blur("whatItDoes")} error={errors.whatItDoes} />
+          <TextArea label="How it does it (optional)" hint="The pages, buttons and rules." value={draft.howItDoesIt} onChange={(v) => set("howItDoesIt", v)} onBlur={blur("howItDoesIt")} error={errors.howItDoesIt} />
         </>
       ) : (
         <>
-          <TextArea label="What happened" value={draft.whatHappened} onChange={(v) => set("whatHappened", v)} error={errors.whatHappened} />
-          <TextArea label="What should have happened (optional)" value={draft.whatShouldHaveHappened} onChange={(v) => set("whatShouldHaveHappened", v)} error={errors.whatShouldHaveHappened} rows={3} />
-          <TextArea label="Steps to recreate (optional)" value={draft.stepsToRecreate} onChange={(v) => set("stepsToRecreate", v)} error={errors.stepsToRecreate} />
+          <TextArea label="What happened" value={draft.whatHappened} onChange={(v) => set("whatHappened", v)} onBlur={blur("whatHappened")} error={errors.whatHappened} />
+          <TextArea label="What should have happened (optional)" value={draft.whatShouldHaveHappened} onChange={(v) => set("whatShouldHaveHappened", v)} onBlur={blur("whatShouldHaveHappened")} error={errors.whatShouldHaveHappened} rows={3} />
+          <TextArea label="Steps to recreate (optional)" value={draft.stepsToRecreate} onChange={(v) => set("stepsToRecreate", v)} onBlur={blur("stepsToRecreate")} error={errors.stepsToRecreate} />
         </>
       )}
       <div className="grid gap-x-4 sm:grid-cols-2">
@@ -134,7 +136,7 @@ export function ItemFields({ draft, onChange, errors, municipalities }: {
         </label>
       </div>
       <TextField label="Address of the page (optional)" type="url" maxLength={2000} placeholder="https://pierkeeper.com/provincetown/admin/permits"
-        value={draft.pageUrl} onChange={(e) => set("pageUrl", e.target.value)} error={errors.pageUrl} />
+        value={draft.pageUrl} onChange={(e) => set("pageUrl", e.target.value)} onBlur={blur("pageUrl")} error={errors.pageUrl} />
       <fieldset className="mb-4">
         <legend className="mb-1 text-sm font-medium text-slate-700">Areas</legend>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
