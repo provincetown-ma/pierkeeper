@@ -819,10 +819,15 @@ describe("GitHub mirror (#353)", () => {
 
     const { user } = renderWithProviders(<TrackerList />, { route: "/console/tracker?view=board", path: "/console/tracker", apex: true });
 
-    // The board takes the full width; the columns keep a minimum width and scroll sideways.
+    // The board takes the full width; the columns keep a minimum width and scroll sideways (#371).
     const board = await screen.findByLabelText("Tracker board");
     expect(board.closest(".max-w-none")).not.toBeNull();
+    expect(board).toHaveClass("grid-flow-col", "auto-cols-[minmax(15rem,1fr)]", "overflow-x-auto", "xl:grid-flow-row", "xl:grid-cols-7");
+    // A narrow screen never stacks the columns one under the other.
+    expect(board).not.toHaveClass("sm:grid-cols-2");
+    expect(board).not.toHaveClass("lg:grid-cols-4");
     const inProgress = within(board).getByRole("region", { name: "In progress" });
+    expect(inProgress).toHaveClass("snap-start");
     const ready = within(board).getByRole("region", { name: "Ready to build" });
     expect(await within(inProgress).findByRole("article", { name: "Pull request #410" })).toBeInTheDocument();
     expect(within(inProgress).getByRole("article", { name: "Pull request #411" })).toBeInTheDocument();
@@ -834,6 +839,12 @@ describe("GitHub mirror (#353)", () => {
     // Drag the item from Ready to build and drop it on Staging review.
     const card = within(ready).getByRole("article", { name: "Item #50" });
     expect(card).toHaveAttribute("draggable", "true");
+    // A pull request label fits its card: parts wrap cleanly inside narrow cards, and long
+    // branches shorten with an ellipsis (#371).
+    const prLabel = within(card).getByRole("link", { name: /PR #410/ });
+    expect(prLabel).toHaveClass("max-w-full", "min-w-0", "flex-wrap");
+    expect(prLabel).toHaveAttribute("title", "PR #410 → staging · open");
+    expect(within(prLabel).getByText("→ staging")).toHaveClass("truncate");
     const stagingReview = within(board).getByRole("region", { name: "Staging review" });
     const dataTransfer = { setData: vi.fn(), getData: () => "50", effectAllowed: "", dropEffect: "" };
     fireEvent.dragStart(card, { dataTransfer });
@@ -1038,7 +1049,7 @@ describe("full-width responsive tracker layouts (#386)", () => {
     await user.click(screen.getByRole("button", { name: "Board" }));
     const board = await screen.findByLabelText("Tracker board");
     expect(board.closest("main")!.firstElementChild).toHaveClass("max-w-none");
-    expect(board).toHaveClass("sm:grid-cols-2", "lg:grid-cols-4", "xl:grid-cols-7");
+    expect(board).toHaveClass("auto-cols-[minmax(15rem,1fr)]", "overflow-x-auto", "xl:grid-cols-7");
   });
 
   it("renders a local tracker item full width in a responsive multi-column layout", async () => {

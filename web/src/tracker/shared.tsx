@@ -122,11 +122,13 @@ export function PullRequestBadge({ pr }: { pr: TrackerGitHubPullRequest }) {
       ? "border-emerald-200 bg-emerald-50 text-emerald-800"
       : "border-slate-200 bg-slate-100 text-slate-600";
   return (
-    <a href={pr.url} target="_blank" rel="noreferrer"
-      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap hover:underline ${cls}`}>
-      <span>PR #{pr.number}</span>
-      <span>{branch}</span>
-      <span>· {stateLabel}</span>
+    // On wide views the label stays on one line; in a narrow card it wraps cleanly between parts,
+    // and long branch names shorten with an ellipsis.
+    <a href={pr.url} target="_blank" rel="noreferrer" title={`PR #${pr.number} ${branch} · ${stateLabel}`}
+      className={`inline-flex max-w-full min-w-0 flex-wrap items-center gap-x-1 rounded-xl border px-2 py-0.5 text-xs font-medium hover:underline ${cls}`}>
+      <span className="whitespace-nowrap">PR #{pr.number}</span>
+      <span className="min-w-0 truncate">{branch}</span>
+      <span className="whitespace-nowrap">· {stateLabel}</span>
     </a>
   );
 }
