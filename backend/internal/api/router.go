@@ -274,6 +274,8 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Put("/admin/tenants/{id}/location", si.SetTenantLocation)
 			r.Put("/admin/tenants/{id}/town", si.SetTenantTown)
 			r.Get("/admin/towns", si.SearchTowns)
+			r.Get("/admin/towns/geojson", server.handleAdminTowns)
+			r.Put("/admin/towns/{geoid}/hidden", si.SetTownHidden)
 			// Super users and the compliance section (#10, #266).
 			r.Get("/admin/platform/people", si.SearchPlatformPeople)
 			r.Put("/admin/platform/people/{id}/super-user", si.SetPlatformSuperUser)

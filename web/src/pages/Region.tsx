@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { usePageTitle } from "../usePageTitle";
 import { useAuth, type MembershipList } from "../auth/AuthProvider";
+import { clientFor } from "../auth/csrf";
+import { useFlash } from "../flash/FlashProvider";
+import { apiCall } from "../lib/apiCall";
 import { activityBounds, bboxOf } from "../lib/geoBounds";
 import { useFrameMap } from "../map/useFrameMap";
 import { useFrameTowns } from "../map/MapFrame";
@@ -9,6 +13,7 @@ import type { MapData } from "../map/useMapData";
 import type { StartView } from "../map/startView";
 import { contextHref, switchContext } from "../tenant/context";
 import { preloadTown, townIsCached } from "../tenant/townCache";
+import { AddTownDialog } from "../tideline/AddTownDialog";
 import { ChartControls, type ChartRegion } from "../tideline/ChartControls";
 import { TownSheet, type TownSheetTown } from "../tideline/TownSheet";
 
@@ -46,6 +51,7 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
     municipality: str("municipality"),
     color: str("color"),
     website: str("website"),
+    hidden: props.hidden === true ? true : undefined,
     vhfChannel: str("vhfChannel") ?? str("vhf_channel"),
     season: str("season"),
     description: str("description"),
@@ -54,8 +60,8 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
 }
 
 // Manage town selection, public harbor loading, and camera fly-to transitions on the chart.
-export function useChartSelection(identity: string) {
-  const [selectedFeature, setSelectedFeature] = useState<GeoJSON.Feature | null>(null);
+export function useChartSelection(identity: string, towns?: GeoJSON.FeatureCollection | null) {
+  const [rawSelectedFeature, setSelectedFeature] = useState<GeoJSON.Feature | null>(null);
   const [harborState, setHarborState] = useState<{
     slug: string;
     data: MapData | null;
@@ -67,7 +73,12 @@ export function useChartSelection(identity: string) {
   );
   const switchingRef = useRef(false);
 
-  const selectedTownId = useMemo(() => featureTownId(selectedFeature), [selectedFeature]);
+  const selectedTownId = useMemo(() => featureTownId(rawSelectedFeature), [rawSelectedFeature]);
+  const selectedFeature = useMemo(() => {
+    if (!rawSelectedFeature) return null;
+    if (!towns?.features?.length || !selectedTownId) return rawSelectedFeature;
+    return towns.features.find((f) => featureTownId(f) === selectedTownId) ?? rawSelectedFeature;
+  }, [rawSelectedFeature, towns, selectedTownId]);
   const selectedTown = useMemo(
     () => (selectedFeature ? townFromFeature(selectedFeature) : null),
     [selectedFeature],
@@ -167,9 +178,17 @@ export function useChartSelection(identity: string) {
 // frame (useFrameMap) and renders the slot where the map goes.
 export default function Region() {
   usePageTitle("Map");
-  const { towns, failed } = useFrameTowns();
+  const navigate = useNavigate();
+  const flash = useFlash();
+  const { towns, failed, includeHidden, setIncludeHidden, refreshTowns } = useFrameTowns();
   const { me, loading, fetchMemberships } = useAuth();
+  const isSuperAdmin = Boolean(me?.isPlatformAdmin);
   const [memberships, setMemberships] = useState<MembershipList | null>(null);
+  const [curationBusy, setCurationBusy] = useState(false);
+  const [addTarget, setAddTarget] = useState<{
+    feature: GeoJSON.Feature;
+    town: TownSheetTown;
+  } | null>(null);
   const viewerIdentity = me?.id ?? "anon";
   const {
     selectedFeature,
@@ -183,7 +202,41 @@ export default function Region() {
     selectRegion,
     clearSelection,
     openTown,
-  } = useChartSelection(viewerIdentity);
+  } = useChartSelection(viewerIdentity, towns);
+
+  useEffect(() => {
+    if (!isSuperAdmin && includeHidden) setIncludeHidden(false);
+  }, [isSuperAdmin, includeHidden, setIncludeHidden]);
+
+  const handleSetHidden = useCallback(
+    async (town: TownSheetTown, hidden: boolean) => {
+      if (!town.geoid) return;
+      setCurationBusy(true);
+      try {
+        await apiCall(
+          () =>
+            clientFor(null).PUT("/admin/towns/{geoid}/hidden", {
+              params: { path: { geoid: town.geoid! } },
+              body: { hidden },
+            }),
+          {
+            flash,
+            success: hidden
+              ? `${town.name} is hidden from Pierkeeper.`
+              : `${town.name} is visible in Pierkeeper.`,
+            errors: { 409: "Remove the municipality link before hiding this town." },
+            onSuccess: () => {
+              if (hidden && !includeHidden) clearSelection();
+              refreshTowns();
+            },
+          },
+        );
+      } finally {
+        setCurationBusy(false);
+      }
+    },
+    [flash, includeHidden, clearSelection, refreshTowns],
+  );
 
   // Load the memberships once, for the frame. With none (or an error) the map stays on New England.
   useEffect(() => {
@@ -227,6 +280,26 @@ export default function Region() {
         showIntro={!selectedFeature}
         onSelectTown={selectTownFromSearch}
         onSelectRegion={selectRegion}
+        bottomLeftSlot={
+          isSuperAdmin ? (
+            <button
+              type="button"
+              aria-pressed={includeHidden}
+              onClick={() => {
+                const next = !includeHidden;
+                if (!next && selectedTown?.hidden) clearSelection();
+                setIncludeHidden(next);
+              }}
+              className={`pointer-events-auto inline-flex min-h-11 items-center rounded-full px-4 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8197C] ${
+                includeHidden
+                  ? "bg-[#0D1B1E] text-white shadow-md hover:bg-[#0D1B1E]/90"
+                  : "tideline-glass-place text-[#0D1B1E] hover:text-[#A8146A]"
+              }`}
+            >
+              Show hidden towns
+            </button>
+          ) : undefined
+        }
       />
       {selectedTown && (
         <TownSheet
@@ -235,6 +308,27 @@ export default function Region() {
           loadingHarbor={loadingHarbor}
           onClose={clearSelection}
           onShowMoorings={openTown}
+          superAdmin={isSuperAdmin}
+          curationBusy={curationBusy}
+          onAddToPierKeeper={(town) => {
+            if (selectedFeature) setAddTarget({ feature: selectedFeature, town });
+          }}
+          onSetHidden={(town, hidden) => {
+            void handleSetHidden(town, hidden);
+          }}
+        />
+      )}
+      {addTarget && (
+        <AddTownDialog
+          feature={addTarget.feature}
+          town={addTarget.town}
+          onClose={() => setAddTarget(null)}
+          onCreated={(detail) => {
+            setAddTarget(null);
+            clearSelection();
+            refreshTowns();
+            navigate(`/admin/municipalities/${detail.slug}`);
+          }}
         />
       )}
     </div>

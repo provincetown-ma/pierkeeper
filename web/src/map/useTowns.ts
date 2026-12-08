@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
-import { api } from "../auth/csrf";
+import { api, clientFor } from "../auth/csrf";
 
-// useTowns reads the towns of New England once (GET /towns, public). It gives null until the
-// answer arrives, and `failed` when the read fails. The map frame (map/MapFrame.tsx) uses it, and
-// reads only after the first page that shows the one map (`enabled`).
-export function useTowns(enabled = true): { towns: GeoJSON.FeatureCollection | null; failed: boolean } {
+// useTowns reads the towns of New England (GET /towns, public, or GET /admin/towns/geojson
+// when a super user toggles hidden towns on). It keeps the previous towns while reloading so the
+// map never flickers. The map frame (map/MapFrame.tsx) uses it, and reads only after the first
+// page that shows the one map (`enabled`).
+export function useTowns(
+  enabled = true,
+  includeHidden = false,
+  version = 0,
+): { towns: GeoJSON.FeatureCollection | null; failed: boolean } {
   const [towns, setTowns] = useState<GeoJSON.FeatureCollection | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -12,10 +17,13 @@ export function useTowns(enabled = true): { towns: GeoJSON.FeatureCollection | n
     let cancelled = false;
     void (async () => {
       try {
-        const { data, response } = await api.GET("/towns");
+        const res = includeHidden
+          ? await clientFor(null).GET("/admin/towns/geojson", { cache: "no-store" })
+          : await api.GET("/towns", version > 0 ? { cache: "no-store" } : undefined);
         if (cancelled) return;
-        if (!response.ok || !data) throw new Error("towns unavailable");
-        setTowns(data as unknown as GeoJSON.FeatureCollection);
+        if (!res.response.ok || !res.data) throw new Error("towns unavailable");
+        setFailed(false);
+        setTowns(res.data as unknown as GeoJSON.FeatureCollection);
       } catch {
         if (!cancelled) setFailed(true);
       }
@@ -23,6 +31,6 @@ export function useTowns(enabled = true): { towns: GeoJSON.FeatureCollection | n
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, includeHidden, version]);
   return { towns, failed };
 }

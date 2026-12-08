@@ -264,12 +264,12 @@ paths:
   /towns:
     get:
       operationId: listTowns
-      summary: Every New England town as GeoJSON, for the map of the region (public; the root and any town)
+      summary: Every visible New England town as GeoJSON, for the map of the region (public; the root and any town)
       description: >
-        A FeatureCollection of the simplified boundary (display_geom) of every town, from the
-        Census county subdivisions (internal/towns). Each feature's id is the geoid. Its
-        properties are geoid, name and state, and website when the town has one. A town that a
-        municipality links also has slug, municipality (the municipality's name) and color
+        A FeatureCollection of the simplified boundary (display_geom) of every visible town, from the
+        Census county subdivisions (internal/towns). Hidden unlinked towns are excluded. Each feature's
+        id is the geoid. Its properties are geoid, name and state, and website when the town has one. A
+        town that a municipality links also has slug, municipality (the municipality's name) and color
         (its brand color). The server keeps the body in memory for one minute and sends
         Cache-Control private, max-age=300. Hand-mounted (handleTowns; excluded from the
         generated Go server), so it can send the cached bytes gzip-compressed.
@@ -1490,7 +1490,7 @@ paths:
         "400": { description: invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
-        "409": { description: slug already in use }
+        "409": { description: slug already in use or town already linked, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
   /admin/tenants/{id}:
     get:
       operationId: getTenantDetail
@@ -1573,6 +1573,36 @@ paths:
         "400": { description: the query is too short, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "401": { description: not authenticated }
         "403": { description: forbidden }
+  /admin/towns/geojson:
+    get:
+      operationId: listAdminTownsGeoJSON
+      summary: Every New England town as GeoJSON, including hidden towns (super-admin only)
+      description: >
+        Same FeatureCollection shape as GET /towns, but includes hidden towns with hidden=true.
+        Sends Cache-Control private, no-store. Hand-mounted (handleAdminTowns; excluded from the
+        generated Go server).
+      responses:
+        "200": { description: towns, content: { application/json: { schema: { $ref: "#/components/schemas/TownCollection" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+  /admin/towns/{geoid}/hidden:
+    put:
+      operationId: setTownHidden
+      summary: Hide or show an unlinked town on the public map (super-admin only)
+      parameters:
+        - { in: path, name: geoid, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetTownHiddenRequest" }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/TownRef" } } } }
+        "400": { description: invalid town id, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: town not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "409": { description: linked town cannot be hidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /map:
     get:
@@ -6826,6 +6856,7 @@ components:
         primaryColor: { type: string, nullable: true }
         logoUrl: { type: string, nullable: true }
         location: { $ref: "#/components/schemas/Location" }
+        townGeoid: { type: string, nullable: true, description: "Census geoid of the town to link when creating the municipality" }
     UpdateMunicipalityRequest:
       type: object
       properties:
@@ -6835,7 +6866,7 @@ components:
     TownCollection:
       type: object
       additionalProperties: true
-      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, slug?, municipality?, color?"
+      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, website?, hidden?, slug?, municipality?, color?"
     TownRef:
       type: object
       required: [geoid, name, state]
@@ -6844,7 +6875,13 @@ components:
         name: { type: string }
         state: { type: string, description: "CT, RI, MA, NH, VT or ME" }
         website: { type: string, nullable: true, description: "the town's own site" }
+        hidden: { type: boolean, description: "whether the town is hidden from the public map" }
         municipalitySlug: { type: string, nullable: true, description: "the slug of the municipality linked to this town, if one is" }
+    SetTownHiddenRequest:
+      type: object
+      required: [hidden]
+      properties:
+        hidden: { type: boolean, description: "true to hide the town from the public map; false to show it" }
     SetMunicipalityTownRequest:
       type: object
       required: [townGeoid]

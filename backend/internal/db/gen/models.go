@@ -837,6 +837,7 @@ type Town struct {
 	DisplayGeom interface{}        `json:"display_geom"`
 	Website     *string            `json:"website"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+	Hidden      bool               `json:"hidden"`
 }
 
 type TownsImport struct {

@@ -17,9 +17,22 @@ import { preloadTown, townIsCached } from "../tenant/townCache";
 // page the map stays mounted, parked in a hidden box, and resizes when it shows again.
 
 export const FrameStoreCtx = createContext<FrameStore | null>(null);
-const FrameTownsCtx = createContext<{ towns: GeoJSON.FeatureCollection | null; failed: boolean }>({ towns: null, failed: false });
+const FrameTownsCtx = createContext<{
+  towns: GeoJSON.FeatureCollection | null;
+  failed: boolean;
+  includeHidden: boolean;
+  setIncludeHidden: (next: boolean) => void;
+  refreshTowns: () => void;
+}>({
+  towns: null,
+  failed: false,
+  includeHidden: false,
+  setIncludeHidden: () => {},
+  refreshTowns: () => {},
+});
 
-// useFrameTowns gives the towns of New England that the frame reads (GET /towns, once).
+// useFrameTowns gives the towns of New England that the frame reads, plus controls to refresh
+// or include hidden towns for super users.
 export function useFrameTowns() {
   return useContext(FrameTownsCtx);
 }
@@ -41,9 +54,15 @@ const noSubscribe = () => () => {};
 export function FrameMapProvider({ children }: { children: ReactNode }) {
   const [store] = useState(() => new FrameStore());
   const snap = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+  const [includeHidden, setIncludeHidden] = useState(false);
+  const [version, setVersion] = useState(0);
+  const refreshTowns = useCallback(() => setVersion((v) => v + 1), []);
   // The towns are read when the first page shows the map, not on every page of the app.
-  const { towns, failed } = useTowns(snap.everShown);
-  const townsValue = useMemo(() => ({ towns, failed }), [towns, failed]);
+  const { towns, failed } = useTowns(snap.everShown, includeHidden, version);
+  const townsValue = useMemo(
+    () => ({ towns, failed, includeHidden, setIncludeHidden, refreshTowns }),
+    [towns, failed, includeHidden, refreshTowns],
+  );
   return (
     <FrameStoreCtx value={store}>
       <FrameTownsCtx value={townsValue}>

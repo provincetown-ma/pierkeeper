@@ -19,7 +19,7 @@ creation (`internal/platform`).
   **never** `WithTenantTx`. A municipality's *admins* live in the RLS'd `users` table, so
   the detail view reads them via the auth service (`WithTenantTx`). Cross-tenant counts on
   RLS'd tables would return 0 as `harbor_app`, so the list intentionally avoids them.
-- **Endpoints:** `GET/POST /admin/tenants`, `GET/PATCH /admin/tenants/{id}` (slug is
+- **Endpoints:** `GET/POST /admin/tenants` (`POST` accepts optional `townGeoid` to link and unhide a town in the same transaction; 409 on `slug` or `townGeoid`), `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `PUT /admin/tenants/{id}/location` (sets the harbor
   map start view — center+zoom — in that tenant's `harbor_settings` via `WithTenantTx`,
   preserving radius/visibility). First-admin invite **reuses** `POST /admin/users`
@@ -30,11 +30,14 @@ creation (`internal/platform`).
   `tenancy.Reserved` with a 400 on the `slug` field ("This slug is reserved or invalid.");
   duplicate slug → 409 (unique-violation), unknown id/slug → 404.
   `GET /admin/towns?q=` searches the New England towns by name and state (at least 2
-  characters, at most 20 rows, each with the slug of the municipality that uses it).
+  characters, at most 20 rows, each with `hidden` and the slug of the municipality that uses it).
+  `GET /admin/towns/geojson` returns every New England town as GeoJSON including hidden towns.
+  `PUT /admin/towns/{geoid}/hidden` (`{ hidden }`) hides or shows an unlinked town on the public
+  map (linked town → 409 on `hidden`). Audited: `town.hide`, `town.unhide`.
   `PUT /admin/tenants/{id}/town` (`{ townGeoid, website }`) links the municipality to one town
   (null removes the link; another municipality's town → 409 on `townGeoid`; an unknown town →
   400 on `townGeoid`) and sets the town's website (absent or null keeps it, `""` clears it, else
-  an http or https address → 400 on `website`). Audited: `tenant.town`, `tenant.town.remove`.
+  an http or https address → 400 on `website`). Linking a hidden town unhides it. Audited: `tenant.town`, `tenant.town.remove`.
   The detail records `previousTownGeoid` when the change removes or replaces a link.
   `MunicipalityDetail.town` carries the linked town. See "Towns of New England" in `maps.md`.
   The console has no domains

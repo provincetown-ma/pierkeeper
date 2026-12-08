@@ -23,6 +23,8 @@ const EMPTY: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: 
 
 // A town that uses PierKeeper has a slug (GET /towns).
 const linked: maplibregl.ExpressionSpecification = ["to-boolean", ["get", "slug"]];
+// A town hidden by a super user (GET /admin/towns/geojson).
+const hidden: maplibregl.ExpressionSpecification = ["==", ["get", "hidden"], true];
 // The town's brand color; a missing or bad value falls back to slate-900.
 const brand: maplibregl.ExpressionSpecification = ["to-color", ["get", "color"], TOWN_STYLES.linkedFallback];
 
@@ -69,10 +71,11 @@ export function useTownLayers(opts: {
   // The paint that depends on the current town and chart outline mode. A change updates paint
   // properties with setPaintProperty: no layer is removed or added.
   const paintFor = (cur: string | null | undefined, marks: boolean) => ({
-    // Keep towns-fill transparent (0.01) when showTownMarks is true so chart/satellite waters stay clear.
-    fillOpacity:
-      marks || cur
-        ? TOWN_STYLES.otherFillOpacity
+    // Keep non-hidden towns-fill transparent (0.01) when showTownMarks is true so chart/satellite waters stay clear.
+    fillOpacity: cur
+      ? TOWN_STYLES.otherFillOpacity
+      : marks
+        ? (["case", hidden, TIDELINE_TOWN_OUTLINES.hiddenFillOpacity, TOWN_STYLES.otherFillOpacity] as maplibregl.ExpressionSpecification)
         : ([
             "interpolate",
             ["linear"],
@@ -85,15 +88,15 @@ export function useTownLayers(opts: {
     // The town of the page has the strong outline, linked towns a quiet boundary, others thinner.
     lineWidth: marks
       ? cur
-        ? (["case", ["==", ["get", "slug"], cur], TOWN_CURRENT_LINE_WIDTH, linked, TIDELINE_TOWN_OUTLINES.activeLineWidth, TIDELINE_TOWN_OUTLINES.listedLineWidth] as maplibregl.ExpressionSpecification)
-        : (["case", linked, TIDELINE_TOWN_OUTLINES.activeLineWidth, TIDELINE_TOWN_OUTLINES.listedLineWidth] as maplibregl.ExpressionSpecification)
+        ? (["case", ["==", ["get", "slug"], cur], TOWN_CURRENT_LINE_WIDTH, linked, TIDELINE_TOWN_OUTLINES.activeLineWidth, hidden, TIDELINE_TOWN_OUTLINES.hiddenLineWidth, TIDELINE_TOWN_OUTLINES.listedLineWidth] as maplibregl.ExpressionSpecification)
+        : (["case", linked, TIDELINE_TOWN_OUTLINES.activeLineWidth, hidden, TIDELINE_TOWN_OUTLINES.hiddenLineWidth, TIDELINE_TOWN_OUTLINES.listedLineWidth] as maplibregl.ExpressionSpecification)
       : cur
         ? (["case", ["==", ["get", "slug"], cur], TOWN_CURRENT_LINE_WIDTH, linked, TOWN_OTHER_LINE_WIDTH, TOWN_STYLES.otherLineWidth] as maplibregl.ExpressionSpecification)
         : (["case", linked, TOWN_STYLES.linkedLineWidth, TOWN_STYLES.otherLineWidth] as maplibregl.ExpressionSpecification),
     lineOpacity: marks
       ? cur
-        ? (["case", ["==", ["get", "slug"], cur], 0.85, linked, TIDELINE_TOWN_OUTLINES.activeLineOpacity, TIDELINE_TOWN_OUTLINES.listedLineOpacity] as maplibregl.ExpressionSpecification)
-        : (["case", linked, TIDELINE_TOWN_OUTLINES.activeLineOpacity, TIDELINE_TOWN_OUTLINES.listedLineOpacity] as maplibregl.ExpressionSpecification)
+        ? (["case", ["==", ["get", "slug"], cur], 0.85, linked, TIDELINE_TOWN_OUTLINES.activeLineOpacity, hidden, TIDELINE_TOWN_OUTLINES.hiddenLineOpacity, TIDELINE_TOWN_OUTLINES.listedLineOpacity] as maplibregl.ExpressionSpecification)
+        : (["case", linked, TIDELINE_TOWN_OUTLINES.activeLineOpacity, hidden, TIDELINE_TOWN_OUTLINES.hiddenLineOpacity, TIDELINE_TOWN_OUTLINES.listedLineOpacity] as maplibregl.ExpressionSpecification)
       : cur
         ? (["case", ["==", ["get", "slug"], cur], 1, OTHER_TOWN_FADE] as maplibregl.ExpressionSpecification)
         : 1,
@@ -120,7 +123,7 @@ export function useTownLayers(opts: {
         type: "fill",
         source: "towns",
         paint: {
-          "fill-color": ["case", linked, brand, TOWN_STYLES.otherFill],
+          "fill-color": ["case", linked, brand, hidden, TIDELINE_TOWN_OUTLINES.hiddenFill, TOWN_STYLES.otherFill],
           "fill-opacity": p.fillOpacity,
         },
       });
@@ -129,7 +132,7 @@ export function useTownLayers(opts: {
         type: "line",
         source: "towns",
         paint: {
-          "line-color": ["case", linked, brand, TOWN_STYLES.otherLine],
+          "line-color": ["case", linked, brand, hidden, TIDELINE_TOWN_OUTLINES.hiddenLineColor, TOWN_STYLES.otherLine],
           "line-width": p.lineWidth,
           "line-opacity": p.lineOpacity,
         },

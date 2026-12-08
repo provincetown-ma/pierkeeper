@@ -44,3 +44,26 @@ func TestSearchTownsNeedsTwoCharacters(t *testing.T) {
 		}
 	}
 }
+
+// Create refuses a blank name and a bad town geoid before any database work.
+func TestCreateRefusesBadNameAndTownGeoid(t *testing.T) {
+	svc := platform.NewService(nil, nil, nil, nil)
+	if _, err := svc.Create(context.Background(), platform.Actor{}, platform.CreateParams{Slug: "truro", Name: "   "}); !errors.Is(err, platform.ErrInvalidName) {
+		t.Fatalf("blank name: err=%v, want ErrInvalidName", err)
+	}
+	for _, bad := range []string{"25001", "250017060x", "25001706051"} {
+		if _, err := svc.Create(context.Background(), platform.Actor{}, platform.CreateParams{Slug: "truro", Name: "Truro", TownGeoid: &bad}); !errors.Is(err, platform.ErrTownNotFound) {
+			t.Fatalf("bad geoid %q: err=%v, want ErrTownNotFound", bad, err)
+		}
+	}
+}
+
+// SetTownHidden refuses a geoid that is not 10 digits before any database work.
+func TestSetTownHiddenRefusesBadGeoid(t *testing.T) {
+	svc := platform.NewService(nil, nil, nil, nil)
+	for _, bad := range []string{"", "25001", "250017060x", "25001706051"} {
+		if _, err := svc.SetTownHidden(context.Background(), platform.Actor{}, bad, true); !errors.Is(err, platform.ErrInvalidGeoid) {
+			t.Fatalf("geoid %q: err=%v, want ErrInvalidGeoid", bad, err)
+		}
+	}
+}

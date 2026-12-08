@@ -1010,13 +1010,16 @@ describe("HarborMap Tideline town outlines, onSelectTown, and flyTo", () => {
     expect(map.getLayer("towns-selected-halo")).toBeUndefined();
 
     const fill = map.getLayer("towns-fill") as { paint: Record<string, unknown> };
-    expect(fill.paint["fill-opacity"]).toBe(0.01);
+    expect(JSON.stringify(fill.paint["fill-opacity"])).toContain(String(TIDELINE_TOWN_OUTLINES.hiddenFillOpacity));
+    expect(JSON.stringify(fill.paint["fill-opacity"])).toContain("0.01");
 
     const line = map.getLayer("towns-line") as { type: string; paint: Record<string, unknown> };
     expect(line.type).toBe("line");
     expect(JSON.stringify(line.paint["line-width"])).toContain(String(TIDELINE_TOWN_OUTLINES.activeLineWidth));
+    expect(JSON.stringify(line.paint["line-width"])).toContain(String(TIDELINE_TOWN_OUTLINES.hiddenLineWidth));
     expect(JSON.stringify(line.paint["line-width"])).toContain(String(TIDELINE_TOWN_OUTLINES.listedLineWidth));
     expect(JSON.stringify(line.paint["line-opacity"])).toContain(String(TIDELINE_TOWN_OUTLINES.activeLineOpacity));
+    expect(JSON.stringify(line.paint["line-opacity"])).toContain(String(TIDELINE_TOWN_OUTLINES.hiddenLineOpacity));
     expect(JSON.stringify(line.paint["line-opacity"])).toContain(String(TIDELINE_TOWN_OUTLINES.listedLineOpacity));
 
     const hoverFill = map.getLayer("towns-hover-fill") as { type: string; paint: Record<string, unknown> };

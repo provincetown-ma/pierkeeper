@@ -47,7 +47,7 @@ func (s *Server) buildDetail(ctx context.Context, t gen.Tenant) (MunicipalityDet
 		if err != nil {
 			return MunicipalityDetail{}, err
 		}
-		ref := townRef(row.Geoid, row.Name, row.State, row.Website, row.MunicipalitySlug)
+		ref := townRef(row.Geoid, row.Name, row.State, row.Website, row.Hidden, row.MunicipalitySlug)
 		town = &ref
 	}
 	return MunicipalityDetail{
@@ -88,16 +88,34 @@ func (s *Server) CreateTenant(ctx context.Context, req CreateTenantRequestObject
 		color = *b.PrimaryColor
 	}
 	t, err := s.platform.Create(ctx, actor, platform.CreateParams{
-		Slug: b.Slug, Name: b.Name, PrimaryColor: color, LogoURL: b.LogoUrl,
+		Slug: b.Slug, Name: b.Name, PrimaryColor: color, LogoURL: b.LogoUrl, TownGeoid: b.TownGeoid,
 	})
 	switch {
+	case errors.Is(err, platform.ErrInvalidName):
+		return CreateTenant400JSONResponse{
+			Message: "Name is required.",
+			Field:   fieldPtr("name"),
+		}, nil
 	case errors.Is(err, platform.ErrInvalidSlug):
 		return CreateTenant400JSONResponse{
 			Message: "Use lowercase letters, digits and hyphens. This slug is reserved or invalid.",
 			Field:   fieldPtr("slug"),
 		}, nil
+	case errors.Is(err, platform.ErrTownNotFound):
+		return CreateTenant400JSONResponse{
+			Message: "No town has that id. Search for the town again.",
+			Field:   fieldPtr("townGeoid"),
+		}, nil
 	case errors.Is(err, platform.ErrConflict):
-		return CreateTenant409Response{}, nil
+		return CreateTenant409JSONResponse{
+			Message: "That slug is already in use.",
+			Field:   fieldPtr("slug"),
+		}, nil
+	case errors.Is(err, platform.ErrTownTaken):
+		return CreateTenant409JSONResponse{
+			Message: "Another municipality is linked to that town.",
+			Field:   fieldPtr("townGeoid"),
+		}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -106,6 +124,7 @@ func (s *Server) CreateTenant(ctx context.Context, req CreateTenantRequestObject
 			return nil, err
 		}
 	}
+	s.clearTownsCaches()
 	detail, err := s.buildDetail(ctx, t)
 	if err != nil {
 		return nil, err
@@ -167,7 +186,7 @@ func (s *Server) UpdateTenant(ctx context.Context, req UpdateTenantRequestObject
 		return nil, err
 	}
 	// The map of the region shows the name and color of a linked municipality.
-	s.townsCache.clear()
+	s.clearTownsCaches()
 	detail, err := s.buildDetail(ctx, t)
 	if err != nil {
 		return nil, err
