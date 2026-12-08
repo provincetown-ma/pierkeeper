@@ -11,7 +11,7 @@ import { RowLink } from "../ui/RowLink";
 import { Button } from "../ui/Button";
 import { EmailSetting } from "./EmailSetting";
 import { TransferButtons } from "./Transfer";
-import { GitHubPanel } from "./GitHubPanel";
+import { GitHubSyncStatus, OpenPullRequests } from "./GitHubPanel";
 import {
   AREAS, AreaBadges, BOARD_COLUMNS, GitHubStateBadge, KINDS, KindBadge, PRIORITIES, PriorityBadge,
   PullRequestBadge, SOURCES, STATUSES, StatusBadge, selectClass, statusLabel,
@@ -110,7 +110,8 @@ export default function TrackerList() {
   }
 
   return (
-    <PageShell title="Tracker" subtitle="Every GitHub issue, pull request, idea and feedback item. Only super users see the tracker." maxWidth="max-w-none">
+    <PageShell title="Tracker" subtitle="Every GitHub issue, pull request, idea and feedback item. Only super users see the tracker." maxWidth="max-w-none"
+      actions={<GitHubSyncStatus status={ghStatus} onSynced={() => setReload((n) => n + 1)} />}>
       <div className="mb-4 flex flex-wrap items-end gap-3">
         <form role="search" className="min-w-52 flex-1 basis-64" onSubmit={(e) => { e.preventDefault(); setFilter("q", search.trim()); }}>
           <label className="block">
@@ -142,7 +143,7 @@ export default function TrackerList() {
         </div>
       </div>
 
-      <GitHubPanel status={ghStatus} pullRequests={openPRs} onSynced={() => setReload((n) => n + 1)} />
+      <OpenPullRequests pullRequests={openPRs} />
       <EmailSetting />
 
       {view === "list" ? (

@@ -7,6 +7,7 @@ import TrackerList from "./TrackerList";
 import TrackerNew from "./TrackerNew";
 import TrackerItemPage from "./TrackerItemPage";
 import TrackerApiKeys from "./TrackerApiKeys";
+import { ago, syncState } from "./GitHubPanel";
 import type { TrackerItem } from "./shared";
 import type { components } from "@harbor/core";
 
@@ -723,8 +724,17 @@ describe("GitHub mirror (#353)", () => {
     await user.selectOptions(screen.getByLabelText("Source"), "all");
     await waitFor(() => expect(queries.at(-1)).toBe("status=open"));
 
-    await user.click(screen.getByRole("button", { name: "Sync GitHub" }));
+    const indicator = screen.getByRole("button", { name: /^GitHub sync: Synced/ });
+    expect(indicator).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Sync GitHub" })).not.toBeInTheDocument();
+    await user.click(indicator);
+    const details = screen.getByRole("dialog", { name: "GitHub sync" });
+    expect(within(details).getByText("arelplane/harbormaster")).toBeInTheDocument();
+    expect(within(details).getByText("Live updates")).toBeInTheDocument();
+    await user.click(within(details).getByRole("button", { name: "Sync GitHub" }));
     await waitFor(() => expect(synced).toBe(true));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "GitHub sync" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Board" }));
     const board = await screen.findByLabelText("Tracker board");
@@ -754,6 +764,41 @@ describe("GitHub mirror (#353)", () => {
     await user.click(within(form).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(movedTo).toBe("in_review"));
     expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+});
+
+describe("GitHub sync indicator in the page header", () => {
+  const base = { configured: true, webhookConfigured: false, repo: "arelplane/harbormaster", issuesSynced: 3, prsSynced: 1 };
+  const now = Date.parse("2026-12-08T12:00:00Z");
+
+  it("gives one state and one short word for each case", () => {
+    expect(syncState({ ...base, configured: false }, now)).toBe("off");
+    expect(syncState(base, now)).toBe("never");
+    expect(syncState({ ...base, lastSyncedAt: "2026-12-06T12:00:00Z" }, now)).toBe("stale");
+    expect(syncState({ ...base, webhookConfigured: true, lastSyncedAt: "2026-12-06T12:00:00Z" }, now)).toBe("synced");
+    expect(syncState({ ...base, lastSyncedAt: "2026-12-08T11:57:00Z" }, now)).toBe("synced");
+    expect(ago("2026-12-08T11:59:30Z", now)).toBe("just now");
+    expect(ago("2026-12-08T11:57:00Z", now)).toBe("3m ago");
+    expect(ago("2026-12-08T09:00:00Z", now)).toBe("3h ago");
+    expect(ago("2026-12-04T12:00:00Z", now)).toBe("4d ago");
+  });
+
+  it("asks for a sync when the mirror was never synced, and shows the state when sync is off", async () => {
+    server.use(http.get(`${API}/admin/tracker/github/status`, () => HttpResponse.json(base)));
+    const { user, unmount } = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    const indicator = await screen.findByRole("button", { name: "GitHub sync: Not synced" });
+    await user.click(indicator);
+    expect(within(screen.getByRole("dialog", { name: "GitHub sync" })).getByText("Never")).toBeInTheDocument();
+    await user.click(document.body);
+    expect(screen.queryByRole("dialog", { name: "GitHub sync" })).not.toBeInTheDocument();
+    unmount();
+
+    server.use(http.get(`${API}/admin/tracker/github/status`, () => HttpResponse.json({ ...base, configured: false })));
+    const second = renderWithProviders(<TrackerList />, { route: "/admin/tracker", path: "/admin/tracker", apex: true });
+    await second.user.click(await screen.findByRole("button", { name: "GitHub sync: GitHub off" }));
+    const details = screen.getByRole("dialog", { name: "GitHub sync" });
+    expect(within(details).getByText("GitHub sync is not configured.")).toBeInTheDocument();
+    expect(within(details).queryByRole("button", { name: "Sync GitHub" })).not.toBeInTheDocument();
   });
 });
 

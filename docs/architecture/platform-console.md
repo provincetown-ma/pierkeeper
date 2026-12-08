@@ -303,12 +303,17 @@ creation (`internal/platform`).
     through `done`). For a GitHub item, the server updates the `status: <column>` label on GitHub
     first and leaves Postgres unchanged if GitHub fails. Full-form `PUT /admin/tracker/items/{number}`
     refuses body edits on GitHub items.
+  - The sync indicator shows one glyph and a short word: a filled dot "Synced 3m ago", a
+    magenta ring "Not synced" (or a stale mirror: no webhook and more than 24 hours since the
+    last sync), and a dashed ring "GitHub off". A click opens the repository, the counts, the
+    webhook state and the "Sync GitHub" button. `PageShell` takes `actions` for this slot.
   - `GET /admin/tracker/items` and `GET /api/v1/tracker/items` accept `source=all|github|other`.
     `GET /admin/tracker/github/status` returns sync status, and
     `GET /admin/tracker/github/pull-requests` lists pull requests grouped by target branch (`staging`
     first, then `master`).
   - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
-    (sync button + open pull requests by target branch), and per-item column moves; `TrackerItemPage.tsx`
+    (`GitHubSyncStatus`, a small indicator at the top right of the page header, and
+    `OpenPullRequests`, the open pull requests by target branch), and per-item column moves; `TrackerItemPage.tsx`
     shows the GitHub link, open/closed state, assignees, pull requests, and board column form for
     GitHub items.
 - **Create and link GitHub issues from an idea (#354, migration 0124):** `tracker_item_github_issues`
