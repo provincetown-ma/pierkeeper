@@ -12,7 +12,6 @@
 #   OUT_DIR           Output directory for .pmtiles files (default: <repo>/dist/chart-tiles)
 #   PROTOMAPS_SOURCE  Protomaps PMTiles URL or local path (default: latest Protomaps build)
 #   NOAA_ENC_URLS     Space-separated NOAA ENC zip URLs (default: CT, MA, ME, NH, RI ENCs)
-#   NE_BATHY_URL      Natural Earth 10 m bathymetry L_0 zip URL
 #   S3_BUCKET         Target bucket name; when set, uploads both files to s3://$S3_BUCKET/chart-tiles/
 #   S3_ENDPOINT       Optional S3 endpoint URL for aws s3 cp (for example Cloudflare R2)
 #
@@ -28,7 +27,6 @@ repo_root=$(cd "$script_dir/../.." && pwd)
 out_dir="${OUT_DIR:-$repo_root/dist/chart-tiles}"
 bbox="-74.0,40.5,-66.5,47.6"
 bbox_args=(-74.0 40.5 -66.5 47.6)
-ne_bathy_url="${NE_BATHY_URL:-https://naciscdn.org/naturalearth/10m/physical/ne_10m_bathymetry_L_0.zip}"
 noaa_enc_urls="${NOAA_ENC_URLS:-https://charts.noaa.gov/ENCs/ME_ENCs.zip https://charts.noaa.gov/ENCs/NH_ENCs.zip https://charts.noaa.gov/ENCs/MA_ENCs.zip https://charts.noaa.gov/ENCs/RI_ENCs.zip https://charts.noaa.gov/ENCs/CT_ENCs.zip}"
 
 for tool in pmtiles tippecanoe ogr2ogr curl unzip jq; do
@@ -61,23 +59,10 @@ echo "build: extracting Protomaps New England archive from $protomaps_source"
 protomaps_out="$out_dir/protomaps-new-england.pmtiles"
 pmtiles extract "$protomaps_source" "$protomaps_out" --bbox="$bbox" --maxzoom=14
 
-echo "build: downloading Natural Earth 10 m bathymetry"
-ne_zip="$work/ne_10m_bathymetry_L_0.zip"
-curl -fsSL -o "$ne_zip" "$ne_bathy_url"
-mkdir -p "$work/ne"
-unzip -q "$ne_zip" -d "$work/ne"
-ne_shp=$(find "$work/ne" -name "*.shp" | head -n 1)
-if [ -z "$ne_shp" ]; then
-  echo "build: Natural Earth shapefile is missing from $ne_bathy_url." >&2
-  exit 1
-fi
-
-ogr2ogr -f GeoJSONSeq -t_srs EPSG:4326 -clipdst "${bbox_args[@]}" \
-  "$work/ne_bathy.geojsonl" "$ne_shp"
-
+# The shoals layer holds only NOAA ENC depth areas. The Natural Earth 0 m contour covered
+# the whole ocean, so the chart lost its deep water.
 combined="$work/shoals.geojsonl"
-jq -c '. + {"properties": {}, "tippecanoe": {"layer": "shoals", "minzoom": 0, "maxzoom": 7}}' \
-  "$work/ne_bathy.geojsonl" > "$combined"
+: > "$combined"
 
 echo "build: downloading and extracting NOAA ENC DEPARE shoals (DRVAL2 <= 5.5 m)"
 mkdir -p "$work/enc"
