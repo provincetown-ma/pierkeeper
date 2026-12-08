@@ -2,6 +2,13 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../tenant/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../tenant/context")>()),
+  switchContext: vi.fn(),
+}));
+
+import { switchContext } from "../tenant/context";
 import { TownSheet, type TownSheetHarborData, type TownSheetTown } from "./TownSheet";
 
 function renderTownSheet(
@@ -86,6 +93,10 @@ describe("TownSheet", () => {
     const applyLink = screen.getByRole("link", { name: "Request a mooring" });
     expect(applyLink).toHaveAttribute("href", "/provincetown/apply");
     expect(applyLink).toHaveClass("bg-tideline-magenta", "hover:bg-tideline-magenta-hover", "text-white");
+    vi.mocked(switchContext).mockClear();
+    await user.click(applyLink);
+    expect(switchContext).toHaveBeenCalledTimes(1);
+    expect(switchContext).toHaveBeenCalledWith("/provincetown/apply");
 
     const showMooringsBtn = screen.getByRole("button", { name: "Show the moorings" });
     await user.click(showMooringsBtn);
@@ -97,7 +108,8 @@ describe("TownSheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("renders Show the moorings as a town link when onShowMoorings is omitted", () => {
+  it("renders Show the moorings as a cross-context link when onShowMoorings is omitted", async () => {
+    const user = userEvent.setup();
     renderTownSheet({
       town: {
         name: "Chatham",
@@ -113,7 +125,11 @@ describe("TownSheet", () => {
     expect(screen.queryByText(/VHF Ch/)).not.toBeInTheDocument();
 
     const showLink = screen.getByRole("link", { name: "Show the moorings" });
-    expect(showLink).toHaveAttribute("href", "/chatham");
+    expect(showLink).toHaveAttribute("href", "/chatham/");
+    vi.mocked(switchContext).mockClear();
+    await user.click(showLink);
+    expect(switchContext).toHaveBeenCalledTimes(1);
+    expect(switchContext).toHaveBeenCalledWith("/chatham/");
 
     const dashes = screen.queryAllByText("—");
     expect(dashes).toHaveLength(0);

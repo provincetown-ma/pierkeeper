@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/minio/minio-go/v7"
@@ -94,7 +96,7 @@ func (s *Server) handleChartTile(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, info.Size))
 		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
 		w.WriteHeader(http.StatusPartialContent)
-		if _, err := io.Copy(w, rc); err != nil {
+		if _, err := io.Copy(w, rc); err != nil && !isClientDisconnect(r.Context(), err) {
 			slog.ErrorContext(r.Context(), "chart tiles: stream range", "key", key, "start", start, "end", end, "err", err)
 		}
 		return
@@ -114,9 +116,16 @@ func (s *Server) handleChartTile(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
 	w.WriteHeader(http.StatusOK)
-	if _, err := io.Copy(w, rc); err != nil {
+	if _, err := io.Copy(w, rc); err != nil && !isClientDisconnect(r.Context(), err) {
 		slog.ErrorContext(r.Context(), "chart tiles: stream object", "key", key, "err", err)
 	}
+}
+
+func isClientDisconnect(ctx context.Context, err error) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	return errors.Is(err, context.Canceled) || errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
 }
 
 func isChartTileNotFound(err error) bool {
