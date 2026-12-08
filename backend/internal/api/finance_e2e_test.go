@@ -546,10 +546,13 @@ func TestStripeConnectE2E(t *testing.T) {
 func TestStripeConnectExpiredCreationIntentFailsClosed(t *testing.T) {
 	e := setupMapAPI(t)
 	ctx := context.Background()
+	// One day past the 30-day window. A seed of exactly 30 days sits on the boundary: the
+	// database clock writes it and the Go clock checks it, so a database clock that runs
+	// ahead by one second made the intent look unexpired.
 	if _, err := e.superPool.Exec(ctx, `
 		INSERT INTO tenant_stripe_account_creation_intents
 		    (tenant_id, municipality_name, contact_email, created_at)
-		VALUES ($1, 'Provincetown', $2, now() - interval '30 days')`,
+		VALUES ($1, 'Provincetown', $2, now() - interval '31 days')`,
 		e.tenantID, e.adminEmail); err != nil {
 		t.Fatalf("seed expired creation intent: %v", err)
 	}
