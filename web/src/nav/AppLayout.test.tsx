@@ -68,7 +68,12 @@ describe("resident bar", () => {
     expect(header).toHaveClass("tideline-glass-place", "fixed", "inset-x-3", "rounded-2xl");
     expect(header).not.toHaveClass("ocean-bar");
     expect(within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" })).toBeInTheDocument();
-    expect(within(bar).getByRole("link", { name: "Provincetown Harbor" })).toHaveAttribute("href", "/");
+    const brandLink = within(bar).getByRole("link", { name: "Provincetown Harbor" });
+    expect(brandLink).toHaveAttribute("href", "/");
+    expect(brandLink).toHaveClass("sm:max-w-56");
+    const brandLabel = within(brandLink).getByText("Provincetown Harbor");
+    expect(brandLabel).toHaveClass("sm:truncate");
+    expect(brandLabel).not.toHaveClass("truncate");
     expect(await within(bar).findByRole("link", { name: "Create account" })).toHaveClass("bg-tideline-magenta");
 
     app("/explore");

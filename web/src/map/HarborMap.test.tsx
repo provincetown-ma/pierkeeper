@@ -16,7 +16,8 @@ import { chartStyle } from "./basemap";
 import { TIDELINE_COLORS } from "../tideline/tokens";
 import { layerId } from "./harborLayers";
 import { mooringStatusFilter } from "./layerToggles";
-import { DepthReadout } from "./DepthOverlays";
+import { DepthLegend, DepthReadout } from "./DepthOverlays";
+import { useBottomSheetInset } from "../lib/cornerInset";
 import { mapMock, FakeAttributionControl, FakeNavigationControl } from "../test/maplibreMock";
 import { OTHER_TOWN_FADE, TIDELINE_TOWN_OUTLINES } from "./featureStyles";
 
@@ -1030,6 +1031,49 @@ describe("DepthReadout", () => {
   it("formats the depth in meters when unit is m", () => {
     render(<DepthReadout depthM={1.5} unit="m" />);
     expect(screen.getByText(/1\.5 m/)).toBeInTheDocument();
+  });
+
+  it("registers non-compact readout as a narrow-screen bottom obstacle and skips compact mode", async () => {
+    function InsetProbe() {
+      const inset = useBottomSheetInset();
+      return <span data-testid="bottom-inset">{inset}</span>;
+    }
+    const origWidth = window.innerWidth;
+    const origRect = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = function () {
+      if (this.classList.contains("depth-readout")) {
+        return { top: window.innerHeight - 60, bottom: window.innerHeight - 24, left: 12, right: 344, width: 332, height: 36, x: 12, y: window.innerHeight - 60, toJSON: () => ({}) } as DOMRect;
+      }
+      return origRect.call(this);
+    };
+    try {
+      Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+      const { rerender, unmount } = render(
+        <>
+          <InsetProbe />
+          <DepthReadout depthM={undefined} unit="ft" />
+        </>,
+      );
+      await waitFor(() => expect(screen.getByTestId("bottom-inset")).toHaveTextContent("60"));
+
+      rerender(
+        <>
+          <InsetProbe />
+          <DepthReadout depthM={undefined} unit="ft" compact />
+        </>,
+      );
+      await waitFor(() => expect(screen.getByTestId("bottom-inset")).toHaveTextContent("0"));
+      unmount();
+    } finally {
+      Object.defineProperty(window, "innerWidth", { value: origWidth, configurable: true, writable: true });
+      HTMLElement.prototype.getBoundingClientRect = origRect;
+    }
+  });
+
+  it("offsets FullDepthLegend above the lifted Feedback button on narrow screens", () => {
+    const { container } = render(<DepthLegend range={{ minM: 0.3, maxM: 17 }} unit="ft" />);
+    const legend = container.querySelector("[data-corner-legend]");
+    expect(legend).toHaveClass("bottom-32", "md:bottom-6");
   });
 });
 
