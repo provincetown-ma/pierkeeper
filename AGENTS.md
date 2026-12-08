@@ -20,10 +20,12 @@ Production is `pierkeeper.com`. Staging is `staging.pierkeeper.com`.
 3. **Run `scripts/check.sh`** on the committed, clean tree. It must pass.
 4. **Rebase on `origin/staging` before you push** (`git fetch origin && git rebase origin/staging`),
    then run `scripts/check.sh` again. Never force-push a shared branch. Never use `--no-verify`.
-5. **Open a pull request into `staging`, never `master`.** Fill in the template. Do not assign
-   anyone. Do not request reviewers. Share the link.
-6. **Pete reviews and merges into `staging`.** When it deploys, move the issue to
-   **staging review** with a comment that names the commit.
+5. **Open and merge the pull request into `staging`, never `master`.** Fill in the template.
+   Do not assign anyone. Do not request reviewers. After `scripts/check.sh` passes on the
+   rebased head commit, merge the pull request into `staging` yourself. Share the link.
+6. **Move the issue to staging review.** After the pull request merges into `staging`, move the
+   issue to **staging review**, remove its priority label, and add a comment that names the
+   merged commit.
 7. **Releases:** only `staging` goes to `master`, by fast-forward. Arel approves and promotes.
    Agents never push to `master`.
 

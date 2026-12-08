@@ -23,11 +23,13 @@ same change as the code it describes (convention #12).
 3. **Run `scripts/check.sh`** on the clean tree (below).
 4. **Rebase before you push:** `git fetch origin && git rebase origin/staging`. Run
    `scripts/check.sh` again after the rebase. Never force-push a shared branch.
-5. **Open a pull request into `staging`.** Fill in `.github/pull_request_template.md`. Do not
-   assign anyone. Do not request reviewers.
-6. **Pete reviews and merges.** After the merge deploys, move each issue to **staging review**
-   with a comment that names the commit. Say in the issue what production still needs, for
-   example a missing variable.
+5. **Open and merge the pull request into `staging`.** Fill in `.github/pull_request_template.md`.
+   Do not assign anyone. Do not request reviewers. After `scripts/check.sh` passes on the
+   rebased head commit, merge the pull request into `staging` yourself. Share the link.
+6. **Move the issue to staging review.** After the pull request merges into `staging`, move
+   each issue to **staging review**, remove its priority label, and add a comment that names
+   the merged commit. Say in the issue what production still needs, for example a missing
+   variable.
 
 A pull request names its issue (`Fixes #N` or `Refs #N`, else the label `no-issue`) and
 changes at most about 1,000 lines, not counting generated code, lockfiles and docs (else the
