@@ -1,8 +1,11 @@
-import { useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ContextLink } from "../tenant/ContextLink";
 import { contextHref } from "../tenant/context";
+import { useAutosave } from "../lib/useAutosave";
 import { useBottomSheetObstacle } from "../lib/cornerInset";
+import { FieldError, fieldBorder, useFormErrors } from "../lib/formErrors";
 import type { MapData } from "../map/useMapData";
+import { SaveStatus } from "../ui/SaveStatus";
 import { StateGlyph } from "./StateGlyph";
 
 /**
@@ -12,6 +15,8 @@ export interface TownSheetTown {
   geoid?: string;
   name: string;
   state?: string;
+  censusKind?: string;
+  center?: [number, number];
   suggestedSlug?: string;
   slug?: string;
   municipality?: string;
@@ -25,7 +30,7 @@ export interface TownSheetTown {
 }
 
 /**
- * Harbor map payload read by TownSheet for mooring counts.
+ * Harbor map payload read by TownSheet for mooring counts and public details.
  * Compatible with MapData from web/src/map/useMapData.ts.
  */
 export interface TownSheetHarborData {
@@ -33,6 +38,7 @@ export interface TownSheetHarborData {
   harbors?: unknown;
   moorings?: unknown;
   mooringFields?: unknown;
+  waitlistCount?: number;
 }
 
 export interface TownSheetProps {
@@ -46,8 +52,29 @@ export interface TownSheetProps {
   curationBusy?: boolean;
   onAddToPierKeeper?: (town: TownSheetTown) => void;
   onSetHidden?: (town: TownSheetTown, hidden: boolean) => void;
+  onSetWebsite?: (
+    town: TownSheetTown,
+    website: string,
+  ) => Promise<{ ok: boolean; error?: string; fieldError?: string }>;
   className?: string;
 }
+
+const STATE_NAMES: Record<string, string> = {
+  CT: "Connecticut",
+  MA: "Massachusetts",
+  ME: "Maine",
+  NH: "New Hampshire",
+  RI: "Rhode Island",
+  VT: "Vermont",
+};
+
+const MUNICIPAL_KINDS = new Set([
+  "town",
+  "city",
+  "plantation",
+  "borough",
+  "village",
+]);
 
 const PRIMARY_CTA_CLASS =
   "flex min-h-11 w-full items-center justify-center rounded-xl bg-tideline-magenta px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-tideline-magenta-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta motion-reduce:transition-none";
@@ -80,6 +107,11 @@ interface MooringFeatureLike {
   } | null;
 }
 
+function featureCount(collection: unknown): number {
+  const features = (collection as { features?: unknown } | undefined)?.features;
+  return Array.isArray(features) ? features.length : 0;
+}
+
 function computeMooringCounts(harborData?: TownSheetHarborData | null): {
   total: number;
   open: number;
@@ -102,11 +134,136 @@ function computeMooringCounts(harborData?: TownSheetHarborData | null): {
   return { total: features.length, open };
 }
 
-function formatTownMeta(state?: string, season?: string): string | null {
-  const parts = [state?.trim(), season?.trim()].filter(
-    (part): part is string => Boolean(part && part.length > 0),
+function extractHarborNames(harbors: unknown, displayTitle: string): string[] {
+  const features = (harbors as { features?: unknown } | undefined)?.features;
+  if (!Array.isArray(features)) return [];
+  const titleLower = displayTitle.trim().toLowerCase();
+  const seen = new Set<string>();
+  const names: string[] = [];
+  for (const feature of features) {
+    const raw = (feature as { properties?: { name?: unknown } } | null)
+      ?.properties?.name;
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const lower = trimmed.toLowerCase();
+    if (titleLower.includes(lower) || seen.has(lower)) continue;
+    seen.add(lower);
+    names.push(trimmed);
+  }
+  return names;
+}
+
+function formatSeason(raw?: string): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  return /^season\b/i.test(trimmed) ? trimmed : `Season ${trimmed}`;
+}
+
+function formatVhfChannel(raw: string): string {
+  const trimmed = raw.trim();
+  return /^vhf\b/i.test(trimmed) ? trimmed : `VHF Ch ${trimmed}`;
+}
+
+function formatMunicipalityFact(town: TownSheetTown): string {
+  const abbr = town.state?.trim().toUpperCase() ?? "";
+  const stateFull = STATE_NAMES[abbr] ?? town.state?.trim() ?? "";
+  const suffix = stateFull ? `, ${stateFull}` : "";
+  const rawKind = town.censusKind?.trim();
+  if (!rawKind) return `${town.name}${suffix}`;
+  const lower = rawKind.toLowerCase();
+  if (MUNICIPAL_KINDS.has(lower)) {
+    const label = lower.charAt(0).toUpperCase() + lower.slice(1);
+    return `${label} of ${town.name}${suffix}`;
+  }
+  return `${town.name} (${rawKind})${suffix}`;
+}
+
+function formatCoordinates([lng, lat]: [number, number]): string {
+  const latDir = lat >= 0 ? "N" : "S";
+  const lngDir = lng >= 0 ? "E" : "W";
+  return `${Math.abs(lat).toFixed(4)}° ${latDir}, ${Math.abs(lng).toFixed(4)}° ${lngDir}`;
+}
+
+function TownWebsiteEditor({
+  town,
+  onSetWebsite,
+}: {
+  town: TownSheetTown;
+  onSetWebsite: NonNullable<TownSheetProps["onSetWebsite"]>;
+}) {
+  const [value, setValue] = useState(town.website ?? "");
+  const valueRef = useRef(value);
+  const prevPropRef = useRef(town.website ?? "");
+  const { errors, setErrors, setFieldError, clearField } = useFormErrors();
+
+  const validateWebsite = useCallback(() => {
+    const trimmed = valueRef.current.trim();
+    return trimmed === "" || safeWebsiteUrl(trimmed) !== null;
+  }, []);
+
+  const autosave = useAutosave({
+    save: async () => {
+      const res = await onSetWebsite(town, valueRef.current.trim());
+      if (!res.ok) {
+        if (res.fieldError) {
+          setFieldError("website", res.fieldError);
+        }
+        return { ok: false, error: res.error };
+      }
+      clearField("website");
+      return { ok: true };
+    },
+    validate: validateWebsite,
+  });
+
+  useEffect(() => {
+    const nextProp = town.website ?? "";
+    if (nextProp !== prevPropRef.current) {
+      prevPropRef.current = nextProp;
+      if (valueRef.current.trim() !== nextProp) {
+        setValue(nextProp);
+        valueRef.current = nextProp;
+      }
+      setErrors({});
+    }
+  }, [town.website, setErrors]);
+
+  return (
+    <div className="mb-1 space-y-1">
+      <label className="block text-xs font-medium text-tideline-slate">
+        Town website
+        <input
+          type="url"
+          value={value}
+          placeholder="https://www.chatham-ma.gov"
+          className={`mt-1 w-full rounded-lg border bg-tideline-paper/90 px-2.5 py-1.5 text-xs font-normal text-tideline-abyss ${fieldBorder(errors.website)}`}
+          onChange={(e) => {
+            const next = e.target.value;
+            setValue(next);
+            valueRef.current = next;
+            const trimmed = next.trim();
+            if (trimmed && safeWebsiteUrl(trimmed) === null) {
+              setFieldError(
+                "website",
+                "Enter the full address of the website, for example https://www.chatham-ma.gov.",
+              );
+              return;
+            }
+            clearField("website");
+            autosave.schedule();
+          }}
+          onBlur={() => void autosave.flush()}
+        />
+      </label>
+      <FieldError msg={errors.website} />
+      <SaveStatus
+        status={autosave.status}
+        error={autosave.error}
+        onRetry={() => void autosave.retry()}
+      />
+    </div>
   );
-  return parts.length > 0 ? parts.join(" · ") : null;
 }
 
 /**
@@ -123,6 +280,7 @@ export function TownSheet({
   curationBusy = false,
   onAddToPierKeeper,
   onSetHidden,
+  onSetWebsite,
   className,
 }: TownSheetProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
@@ -131,18 +289,94 @@ export function TownSheet({
   const slug = town.slug?.trim() || "";
   const isActive = slug.length > 0;
   const townColor = town.color?.trim() || undefined;
-  const metaLine = formatTownMeta(town.state, town.season);
-  const vhfChannel = town.vhfChannel?.trim() || undefined;
-  const description = town.description?.trim() || undefined;
+  const stateAbbr = town.state?.trim();
+  const kicker = stateAbbr
+    ? `${town.name}, ${stateAbbr}`
+    : town.name !== displayTitle
+      ? town.name
+      : null;
+
+  const harborNames = isActive
+    ? extractHarborNames(harborData?.harbors, displayTitle)
+    : [];
+  const rawSeason = harborData?.settings?.season?.trim() || town.season?.trim();
+  const seasonLabel = formatSeason(rawSeason);
+  const subtitleParts = isActive
+    ? [harborNames.join(", "), seasonLabel].filter(Boolean)
+    : [seasonLabel].filter(Boolean);
+  const subtitle = subtitleParts.length > 0 ? subtitleParts.join(" · ") : null;
+
+  const vhfChannel =
+    harborData?.settings?.vhfChannel?.trim() ||
+    town.vhfChannel?.trim() ||
+    undefined;
+  const explicitDescription =
+    harborData?.settings?.description?.trim() ||
+    town.description?.trim() ||
+    undefined;
+  const fieldCount = featureCount(harborData?.mooringFields);
+  const harborFeatureCount = featureCount(harborData?.harbors);
+  const derivedDescription =
+    isActive && !explicitDescription && !loadingHarbor && harborData
+      ? fieldCount > 0
+        ? fieldCount === 1
+          ? "Town moorings in 1 mooring field."
+          : `Town moorings in ${fieldCount} mooring fields.`
+        : harborFeatureCount > 0
+          ? "Harbor waters mapped on PierKeeper."
+          : undefined
+      : undefined;
+  const description = explicitDescription ?? derivedDescription;
   const websiteUrl = safeWebsiteUrl(town.website);
+  const websiteHost = websiteUrl
+    ? new URL(websiteUrl).hostname.replace(/^www\./, "")
+    : null;
 
   const counts = computeMooringCounts(harborData);
+  const waitlistCount = harborData?.waitlistCount ?? town.waitlistCount ?? 0;
   const formatCount = (value: number) =>
     loadingHarbor ? "—" : value.toLocaleString("en-US");
   const stats = [
     { label: "Moorings", value: formatCount(counts.total) },
     { label: "Open", value: formatCount(counts.open) },
-    { label: "Waitlist", value: formatCount(town.waitlistCount ?? 0) },
+    { label: "Waitlist", value: formatCount(waitlistCount) },
+  ];
+
+  const publicFacts: Array<{
+    label: string;
+    value: string;
+    source: string;
+    mono?: boolean;
+  }> = [
+    {
+      label: "Municipality",
+      value: formatMunicipalityFact(town),
+      source: "U.S. Census Bureau",
+    },
+    ...(town.center
+      ? [
+          {
+            label: "Coordinates",
+            value: formatCoordinates(town.center),
+            source: "Chart boundary",
+            mono: true,
+          },
+        ]
+      : []),
+    {
+      label: "Nautical chart",
+      value: "Charted coastline and shoals",
+      source: "NOAA ENC",
+    },
+    ...(websiteHost
+      ? [
+          {
+            label: "Official website",
+            value: websiteHost,
+            source: "Town directory",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -151,14 +385,19 @@ export function TownSheet({
       role="region"
       aria-label={displayTitle}
       className={[
-        "tideline-glass-place tideline-type pointer-events-auto absolute inset-x-3 bottom-3 z-20 max-h-[52dvh] overflow-y-auto rounded-2xl p-5 shadow-lg md:inset-x-auto md:top-20 md:left-3 md:right-auto md:bottom-auto md:max-h-[calc(100%-6rem)] md:w-96",
+        "tideline-glass-place tideline-type pointer-events-auto absolute inset-x-3 bottom-3 z-20 flex max-h-[58dvh] flex-col rounded-2xl shadow-lg md:inset-x-auto md:top-20 md:left-3 md:right-auto md:bottom-auto md:max-h-[calc(100%-9.75rem)] md:w-96",
         className,
       ]
         .filter(Boolean)
         .join(" ")}
     >
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex shrink-0 items-start justify-between gap-3 px-5 pt-5 pb-3">
         <div className="min-w-0 flex-1">
+          {kicker && (
+            <p className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-tideline-muted">
+              {kicker}
+            </p>
+          )}
           <div className="flex items-center gap-2">
             {townColor && (
               <span
@@ -172,9 +411,9 @@ export function TownSheet({
               {displayTitle}
             </h2>
           </div>
-          {metaLine && (
+          {subtitle && (
             <p className="mt-0.5 text-xs font-medium text-tideline-slate">
-              {metaLine}
+              {subtitle}
             </p>
           )}
         </div>
@@ -200,129 +439,175 @@ export function TownSheet({
         </button>
       </div>
 
-      {isActive ? (
-        <>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <StateGlyph state="held" size="sm" label="Runs on PierKeeper" />
-            {vhfChannel && (
-              <span className="tideline-mono inline-flex items-center rounded-full border border-tideline-line bg-tideline-paper/80 px-2.5 py-0.5 text-xs font-medium text-tideline-slate md:hidden">
-                VHF Ch {vhfChannel}
-              </span>
-            )}
-          </div>
-
-          {description && (
-            <p className="mt-2.5 text-[13.5px] leading-[1.45] text-tideline-slate">
-              {description}
-            </p>
-          )}
-
-          <dl
-            aria-busy={loadingHarbor || undefined}
-            className="mt-4 grid grid-cols-3 gap-2"
-          >
-            {stats.map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-xl border border-tideline-line/80 bg-tideline-paper/65 px-3 py-2.5"
-              >
-                <dt className="text-xs font-medium text-tideline-slate">
-                  {stat.label}
-                </dt>
-                <dd className="tideline-tabular mt-0.5 text-lg font-semibold leading-tight text-tideline-abyss">
-                  {stat.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {loadingHarbor && (
-            <p role="status" className="sr-only">
-              Loading harbor counts.
-            </p>
-          )}
-
-          <div className="mt-4 flex flex-col gap-2">
-            <ContextLink href={contextHref(slug, "/apply")} className={PRIMARY_CTA_CLASS}>
-              Request a mooring
-            </ContextLink>
-            {onShowMoorings ? (
-              <button
-                type="button"
-                onClick={() => onShowMoorings(slug)}
-                className={SECONDARY_CTA_CLASS}
-              >
-                Show the moorings
-              </button>
-            ) : (
-              <ContextLink href={contextHref(slug, "/")} className={SECONDARY_CTA_CLASS}>
-                Show the moorings
-              </ContextLink>
-            )}
-            {canManage && (
-              <ContextLink
-                href={contextHref(slug, "/console/permits?tab=queue")}
-                className={SECONDARY_CTA_CLASS}
-              >
-                Manage {displayTitle}
-              </ContextLink>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="mt-3">
-            <StateGlyph
-              state="open"
-              size="sm"
-              label={town.hidden ? "Hidden from Pierkeeper" : "Listed harbor"}
-            />
-          </div>
-
-          {description && (
-            <p className="mt-2.5 text-[13.5px] leading-[1.45] text-tideline-slate">
-              {description}
-            </p>
-          )}
-
-          <p className="mt-3 text-[13.5px] leading-[1.45] text-tideline-slate">
-            {town.hidden
-              ? "This town is hidden from the public map."
-              : "This harbor is listed on the chart and does not run on PierKeeper yet."}
-          </p>
-
-          {websiteUrl && (
-            <a
-              href={websiteUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`mt-4 ${SECONDARY_CTA_CLASS}`}
-            >
-              Visit town website
-            </a>
-          )}
-
-          {superAdmin && (
-            <div className="mt-4 flex flex-col gap-2 border-t border-tideline-line/80 pt-4">
-              <button
-                type="button"
-                disabled={curationBusy}
-                onClick={() => onAddToPierKeeper?.(town)}
-                className={`${PRIMARY_CTA_CLASS} disabled:opacity-50`}
-              >
-                Add this to Pierkeeper
-              </button>
-              <button
-                type="button"
-                disabled={curationBusy || !town.geoid}
-                onClick={() => onSetHidden?.(town, !town.hidden)}
-                className={`${SECONDARY_CTA_CLASS} disabled:opacity-50`}
-              >
-                {town.hidden ? "Show in Pierkeeper" : "Hide from Pierkeeper"}
-              </button>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
+        {isActive ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
+              <StateGlyph state="held" size="sm" label="Runs on PierKeeper" />
             </div>
-          )}
-        </>
-      )}
+
+            {description && (
+              <p className="mt-2.5 text-[13.5px] leading-[1.45] text-tideline-slate">
+                {description}
+              </p>
+            )}
+
+            <dl
+              aria-busy={loadingHarbor || undefined}
+              className="mt-4 grid grid-cols-3 gap-2"
+            >
+              {stats.map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-xl border border-tideline-line/80 bg-tideline-paper/65 px-3 py-2.5"
+                >
+                  <dt className="text-xs font-medium text-tideline-slate">
+                    {stat.label}
+                  </dt>
+                  <dd className="tideline-tabular mt-0.5 text-lg font-semibold leading-tight text-tideline-abyss">
+                    {stat.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            {loadingHarbor && (
+              <p role="status" className="sr-only">
+                Loading harbor counts.
+              </p>
+            )}
+
+            <div className="mt-4 flex flex-col gap-2">
+              <ContextLink
+                href={contextHref(slug, "/apply")}
+                className={PRIMARY_CTA_CLASS}
+              >
+                Request a mooring
+              </ContextLink>
+              {onShowMoorings ? (
+                <button
+                  type="button"
+                  onClick={() => onShowMoorings(slug)}
+                  className={SECONDARY_CTA_CLASS}
+                >
+                  Show the moorings
+                </button>
+              ) : (
+                <ContextLink
+                  href={contextHref(slug, "/")}
+                  className={SECONDARY_CTA_CLASS}
+                >
+                  Show the moorings
+                </ContextLink>
+              )}
+              {vhfChannel && (
+                <p className="flex items-center justify-center gap-1.5 rounded-xl border border-tideline-line/80 bg-tideline-paper/65 px-3 py-2 text-xs font-medium text-tideline-slate md:hidden">
+                  <span>Harbormaster on</span>
+                  <span className="tideline-mono font-semibold text-tideline-abyss">
+                    {formatVhfChannel(vhfChannel)}
+                  </span>
+                </p>
+              )}
+              {canManage && (
+                <ContextLink
+                  href={contextHref(slug, "/console/permits?tab=queue")}
+                  className={SECONDARY_CTA_CLASS}
+                >
+                  Manage {displayTitle}
+                </ContextLink>
+              )}
+            </div>
+          </>
+        ) : (
+          <>
+            <div>
+              <StateGlyph
+                state="open"
+                size="sm"
+                label={town.hidden ? "Hidden from Pierkeeper" : "Listed harbor"}
+              />
+            </div>
+
+            {description && (
+              <p className="mt-2.5 text-[13.5px] leading-[1.45] text-tideline-slate">
+                {description}
+              </p>
+            )}
+
+            <p className="mt-3 text-[13.5px] leading-[1.45] text-tideline-slate">
+              {town.hidden
+                ? "This town is hidden from the public map."
+                : "This harbor is listed on the chart and does not run on PierKeeper yet."}
+            </p>
+
+            <dl
+              aria-label="Public facts"
+              className="mt-3 divide-y divide-tideline-line/60 rounded-xl border border-tideline-line/80 bg-tideline-paper/65 px-3"
+            >
+              {publicFacts.map((fact) => (
+                <div key={fact.label} className="py-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <dt className="text-[11px] font-medium text-tideline-muted">
+                      {fact.label}
+                    </dt>
+                    <span className="text-[11px] text-tideline-muted">
+                      {fact.source}
+                    </span>
+                  </div>
+                  <dd
+                    className={[
+                      "mt-0.5 text-xs font-medium text-tideline-abyss",
+                      fact.mono ? "tideline-mono" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                  >
+                    {fact.value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+
+            {websiteUrl && (
+              <a
+                href={websiteUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`mt-4 ${SECONDARY_CTA_CLASS}`}
+              >
+                Visit town website
+              </a>
+            )}
+
+            {superAdmin && (
+              <div className="mt-4 flex flex-col gap-2 border-t border-tideline-line/80 pt-4">
+                {onSetWebsite && town.geoid && (
+                  <TownWebsiteEditor
+                    key={town.geoid}
+                    town={town}
+                    onSetWebsite={onSetWebsite}
+                  />
+                )}
+                <button
+                  type="button"
+                  disabled={curationBusy}
+                  onClick={() => onAddToPierKeeper?.(town)}
+                  className={`${PRIMARY_CTA_CLASS} disabled:opacity-50`}
+                >
+                  Add this to Pierkeeper
+                </button>
+                <button
+                  type="button"
+                  disabled={curationBusy || !town.geoid}
+                  onClick={() => onSetHidden?.(town, !town.hidden)}
+                  className={`${SECONDARY_CTA_CLASS} disabled:opacity-50`}
+                >
+                  {town.hidden ? "Show in Pierkeeper" : "Hide from Pierkeeper"}
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </section>
   );
 }

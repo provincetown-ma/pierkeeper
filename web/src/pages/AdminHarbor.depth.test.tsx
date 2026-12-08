@@ -329,4 +329,57 @@ describe("AdminHarbor — measurement units and autosave settings", () => {
     await waitFor(() => expect(puts).toHaveLength(3));
     expect(await screen.findByText("Map start view updated.")).toBeInTheDocument();
   });
+
+  it("seeds public harbor card fields, validates max length inline, and autosaves trimmed values", async () => {
+    const puts: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get("*/api/v1/map", () =>
+        HttpResponse.json({
+          ...mapData,
+          settings: {
+            ...mapData.settings,
+            description: "Existing overview",
+            season: "May 1 – Oct 15",
+            vhfChannel: "16",
+          },
+        }),
+      ),
+      http.put("*/api/v1/admin/harbor/settings", async ({ request }) => {
+        puts.push((await request.json()) as Record<string, unknown>);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+
+    const { user } = renderWithProviders(<AdminHarbor />);
+
+    const description = (await screen.findByLabelText(/Short description/)) as HTMLTextAreaElement;
+    const season = screen.getByLabelText(/^Season$/) as HTMLInputElement;
+    const vhf = screen.getByLabelText(/Harbormaster VHF channel/) as HTMLInputElement;
+
+    await waitFor(() => expect(description.value).toBe("Existing overview"));
+    expect(season.value).toBe("May 1 – Oct 15");
+    expect(vhf.value).toBe("16");
+
+    await user.clear(vhf);
+    await user.type(vhf, "1".repeat(41));
+    expect(screen.getByText("Enter at most 40 characters.")).toBeInTheDocument();
+    await user.tab();
+    expect(puts).toHaveLength(0);
+
+    await user.clear(vhf);
+    await user.type(vhf, "  12  ");
+    await user.clear(season);
+    await user.type(season, "  Apr 15 – Nov 15  ");
+    await user.clear(description);
+    await user.type(description, "  Protected outer harbor.  ");
+    await user.tab();
+
+    await waitFor(() => expect(puts.length).toBeGreaterThanOrEqual(1));
+    expect(puts.at(-1)).toMatchObject({
+      description: "Protected outer harbor.",
+      season: "Apr 15 – Nov 15",
+      vhfChannel: "12",
+    });
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+  });
 });

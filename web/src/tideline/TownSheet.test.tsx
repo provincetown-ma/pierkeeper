@@ -60,20 +60,22 @@ describe("TownSheet", () => {
 
     const region = screen.getByRole("region", { name: "Provincetown Harbor" });
     expect(region).toHaveClass("tideline-glass-place", "tideline-type");
+    expect(screen.getByText("Provincetown, MA")).toHaveClass("text-tideline-muted");
     expect(screen.getByRole("heading", { name: "Provincetown Harbor" })).toHaveClass(
       "text-tideline-abyss",
       "font-semibold",
       "text-base",
     );
-    expect(screen.getByText("MA · Apr 15 – Oct 31")).toHaveClass("text-tideline-slate");
+    expect(screen.getByText("Season Apr 15 – Oct 31")).toHaveClass("text-tideline-slate");
     expect(screen.getByText("Runs on PierKeeper")).toBeVisible();
 
     const swatch = screen.getByTestId("town-color-swatch");
     expect(swatch).toHaveAttribute("aria-hidden", "true");
     expect(swatch).toHaveStyle({ backgroundColor: "rgb(3, 105, 161)" });
 
-    const vhfBadge = screen.getByText("VHF Ch 9");
-    expect(vhfBadge).toHaveClass("md:hidden");
+    const vhfRow = screen.getByText("Harbormaster on").closest("p") as HTMLElement;
+    expect(vhfRow).toHaveClass("md:hidden");
+    expect(within(vhfRow).getByText("VHF Ch 9")).toHaveClass("tideline-mono");
 
     const mooringTerm = screen.getByText("Moorings");
     const openTerm = screen.getByText("Open");
@@ -150,12 +152,93 @@ describe("TownSheet", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Loading harbor counts.");
   });
 
-  it("renders a listed harbor with a safe external town website link", () => {
+  it("prefers harborData.settings public fields, deduplicates harbor names, and derives factual overview fallbacks", () => {
+    const { rerender } = renderTownSheet({
+      town: {
+        geoid: "2500155500",
+        name: "Provincetown",
+        municipality: "Provincetown Harbor",
+        state: "MA",
+        slug: "provincetown",
+        waitlistCount: 0,
+      },
+      harborData: {
+        settings: {
+          defaultZoom: 14,
+          defaultReservedRadiusM: 15,
+          ownershipVisibility: "occupancy_only",
+          description: "Protected harbor behind Long Point.",
+          season: "Season May 1 – Oct 31",
+          vhfChannel: "VHF 12",
+        },
+        harbors: {
+          type: "FeatureCollection",
+          features: [
+            { type: "Feature", properties: { name: "Provincetown Harbor" } },
+            { type: "Feature", properties: { name: "MacMillan Pier" } },
+            { type: "Feature", properties: { name: "MacMillan Pier" } },
+          ],
+        },
+        mooringFields: {
+          type: "FeatureCollection",
+          features: [{ type: "Feature", properties: { id: "f1" } }],
+        },
+        moorings: SAMPLE_HARBOR_DATA.moorings,
+        waitlistCount: 14,
+      },
+      onClose: vi.fn(),
+    });
+
+    expect(
+      screen.getByText("MacMillan Pier · Season May 1 – Oct 31"),
+    ).toBeVisible();
+    expect(
+      screen.getByText("Protected harbor behind Long Point."),
+    ).toBeVisible();
+    expect(screen.getByText("VHF 12")).toBeVisible();
+    const waitlistValue = screen.getByText("Waitlist").nextElementSibling as HTMLElement;
+    expect(waitlistValue).toHaveTextContent("14");
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ name: "Provincetown", state: "MA", slug: "provincetown" }}
+          harborData={{
+            harbors: { type: "FeatureCollection", features: [{ type: "Feature", properties: { name: "West Harbor" } }] },
+            mooringFields: { type: "FeatureCollection", features: [{ type: "Feature", properties: {} }] },
+            moorings: { type: "FeatureCollection", features: [] },
+          }}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Town moorings in 1 mooring field.")).toBeVisible();
+    expect(screen.getByText("West Harbor")).toBeVisible();
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ name: "Provincetown", state: "MA", slug: "provincetown" }}
+          harborData={{
+            harbors: { type: "FeatureCollection", features: [{ type: "Feature", properties: { name: "East Harbor" } }] },
+            mooringFields: { type: "FeatureCollection", features: [] },
+            moorings: { type: "FeatureCollection", features: [] },
+          }}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Harbor waters mapped on PierKeeper.")).toBeVisible();
+  });
+
+  it("renders a listed harbor with public facts and a safe external town website link", () => {
     renderTownSheet({
       town: {
         geoid: "2500174210",
         name: "Wellfleet",
         state: "MA",
+        censusKind: "town",
+        center: [-70.031, 41.9306],
         website: "https://www.wellfleet-ma.gov/harbormaster",
         description: "Town pier and seasonal moorings on Cape Cod Bay.",
       },
@@ -164,6 +247,7 @@ describe("TownSheet", () => {
 
     const region = screen.getByRole("region", { name: "Wellfleet" });
     expect(region).toHaveClass("tideline-glass-place", "tideline-type");
+    expect(screen.getByText("Wellfleet, MA")).toBeVisible();
     expect(screen.getByText("Listed harbor")).toBeVisible();
     expect(
       screen.getByText(
@@ -173,6 +257,16 @@ describe("TownSheet", () => {
     expect(
       screen.getByText("Town pier and seasonal moorings on Cape Cod Bay."),
     ).toBeVisible();
+
+    const facts = within(region).getByLabelText("Public facts");
+    expect(within(facts).getByText("Town of Wellfleet, Massachusetts")).toBeVisible();
+    expect(within(facts).getByText("U.S. Census Bureau")).toBeVisible();
+    expect(within(facts).getByText("41.9306° N, 70.0310° W")).toHaveClass("tideline-mono");
+    expect(within(facts).getByText("Chart boundary")).toBeVisible();
+    expect(within(facts).getByText("Charted coastline and shoals")).toBeVisible();
+    expect(within(facts).getByText("NOAA ENC")).toBeVisible();
+    expect(within(facts).getByText("wellfleet-ma.gov")).toBeVisible();
+    expect(within(facts).getByText("Town directory")).toBeVisible();
 
     const websiteLink = screen.getByRole("link", { name: "Visit town website" });
     expect(websiteLink).toHaveAttribute(
@@ -214,14 +308,21 @@ describe("TownSheet", () => {
     }
   });
 
-  it("positions itself absolutely inside the chart overlay so the environment banner does not clip it", () => {
+  it("positions itself absolutely inside the chart overlay and clears bottom-left pills", () => {
     renderTownSheet({
       town: ACTIVE_TOWN,
       harborData: SAMPLE_HARBOR_DATA,
       onClose: vi.fn(),
     });
     const region = screen.getByRole("region", { name: "Provincetown Harbor" });
-    expect(region).toHaveClass("absolute", "pointer-events-auto", "md:top-20", "md:left-3", "md:right-auto");
+    expect(region).toHaveClass(
+      "absolute",
+      "pointer-events-auto",
+      "md:top-20",
+      "md:left-3",
+      "md:right-auto",
+      "md:max-h-[calc(100%-9.75rem)]",
+    );
     expect(region).not.toHaveClass("fixed");
   });
 
@@ -325,5 +426,39 @@ describe("TownSheet", () => {
     );
     expect(screen.queryByRole("button", { name: "Add this to Pierkeeper" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Hide from Pierkeeper" })).not.toBeInTheDocument();
+  });
+
+  it("validates and autosaves a listed town website for a superuser without nested forms", async () => {
+    const user = userEvent.setup();
+    const onSetWebsite = vi.fn().mockResolvedValue({ ok: true });
+
+    renderTownSheet({
+      town: { geoid: "2500112995", name: "Chatham", state: "MA", censusKind: "UT" },
+      superAdmin: true,
+      onSetWebsite,
+      onClose: vi.fn(),
+    });
+
+    expect(screen.getByText("Chatham (UT), Massachusetts")).toBeVisible();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    const input = screen.getByLabelText("Town website") as HTMLInputElement;
+    await user.type(input, "javascript:alert(1)");
+    await user.tab();
+    expect(
+      screen.getByText(
+        "Enter the full address of the website, for example https://www.chatham-ma.gov.",
+      ),
+    ).toBeVisible();
+    expect(onSetWebsite).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, "https://www.chatham-ma.gov");
+    await user.tab();
+    expect(onSetWebsite).toHaveBeenCalledWith(
+      expect.objectContaining({ geoid: "2500112995" }),
+      "https://www.chatham-ma.gov",
+    );
+    expect(await screen.findByText("Saved ✓")).toBeVisible();
   });
 });

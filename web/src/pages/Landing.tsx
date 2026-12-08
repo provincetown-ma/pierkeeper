@@ -134,7 +134,7 @@ export default function Landing({ explore = false }: { explore?: boolean }) {
         <div
           role="region"
           aria-label="Explore the harbors"
-          className="tideline-type pointer-events-none fixed inset-x-0 bottom-0 top-[var(--env-banner-h,0px)] z-10"
+          className="tideline-type pointer-events-none fixed inset-x-0 bottom-0 top-[var(--env-banner-h,0px)] z-20"
         >
           <h1 ref={heading} tabIndex={-1} className="sr-only">
             Explore the harbors

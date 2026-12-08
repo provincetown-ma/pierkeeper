@@ -4,7 +4,7 @@ import { usePageTitle } from "../usePageTitle";
 import { useAuth } from "../auth/AuthProvider";
 import { clientFor } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
-import { apiCall } from "../lib/apiCall";
+import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { activityBounds, bboxOf } from "../lib/geoBounds";
 import { useFrameMap } from "../map/useFrameMap";
 import { useFrameTowns, useRegisterChartSearch, useViewerMemberships } from "../map/MapFrame";
@@ -43,10 +43,29 @@ export function townFromFeature(feature: GeoJSON.Feature): TownSheetTown {
   const geoid =
     str("geoid") ??
     (typeof feature.id === "string" && feature.id.trim() ? feature.id.trim() : undefined);
+  let center: [number, number] | undefined;
+  const rawCenter = props.center;
+  if (
+    Array.isArray(rawCenter) &&
+    rawCenter.length >= 2 &&
+    typeof rawCenter[0] === "number" &&
+    Number.isFinite(rawCenter[0]) &&
+    typeof rawCenter[1] === "number" &&
+    Number.isFinite(rawCenter[1])
+  ) {
+    center = [rawCenter[0], rawCenter[1]];
+  } else if (feature.geometry) {
+    const box = bboxOf(feature.geometry);
+    if (box) {
+      center = [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2];
+    }
+  }
   return {
     geoid,
     name,
     state: str("state"),
+    censusKind: str("censusKind"),
+    center,
     suggestedSlug: str("suggestedSlug"),
     slug: str("slug"),
     municipality: str("municipality"),
@@ -209,6 +228,32 @@ export function useTownCuration({
     [flash, includeHidden, clearSelection, refreshTowns],
   );
 
+  const handleSetWebsite = useCallback(
+    async (
+      town: TownSheetTown,
+      website: string,
+    ): Promise<{ ok: boolean; error?: string; fieldError?: string }> => {
+      if (!town.geoid) {
+        return { ok: false, error: "Invalid town id." };
+      }
+      const res = await clientFor(null).PUT("/admin/towns/{geoid}/website", {
+        params: { path: { geoid: town.geoid } },
+        body: { website },
+      });
+      if (!res.response.ok) {
+        const msg = serverMessage(res.error) ?? "Could not save the town website.";
+        return {
+          ok: false,
+          error: msg,
+          fieldError: serverField(res.error) === "website" ? msg : undefined,
+        };
+      }
+      refreshTowns();
+      return { ok: true };
+    },
+    [refreshTowns],
+  );
+
   const curationDialog = addTarget ? (
     <AddTownDialog
       town={addTarget.town}
@@ -222,7 +267,7 @@ export function useTownCuration({
     />
   ) : null;
 
-  return { curationBusy, setAddTarget, handleSetHidden, curationDialog };
+  return { curationBusy, setAddTarget, handleSetHidden, handleSetWebsite, curationDialog };
 }
 
 // Region shows the map of all towns at the root for a signed-in person.
@@ -252,7 +297,7 @@ export default function Region() {
     if (!isSuperAdmin && includeHidden) setIncludeHidden(false);
   }, [isSuperAdmin, includeHidden, setIncludeHidden]);
 
-  const { curationBusy, setAddTarget, handleSetHidden, curationDialog } = useTownCuration({
+  const { curationBusy, setAddTarget, handleSetHidden, handleSetWebsite, curationDialog } = useTownCuration({
     includeHidden,
     clearSelection,
     refreshTowns,
@@ -325,6 +370,7 @@ export default function Region() {
           onSetHidden={(town, hidden) => {
             void handleSetHidden(town, hidden);
           }}
+          onSetWebsite={handleSetWebsite}
         />
       )}
       {curationDialog}

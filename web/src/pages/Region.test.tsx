@@ -42,8 +42,8 @@ async function framedFrom(slugs: string[]) {
 const towns = {
   type: "FeatureCollection",
   features: [
-    { type: "Feature", id: "2500155500", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { geoid: "2500155500", name: "Provincetown", state: "MA", suggestedSlug: "provincetown-ma", slug: "provincetown", municipality: "Provincetown Harbor", color: "#0369a1" } },
-    { type: "Feature", id: "2500170605", geometry: { type: "Point", coordinates: [-70.05, 41.99] }, properties: { geoid: "2500170605", name: "Truro", state: "MA", suggestedSlug: "truro-ma", website: "https://www.truro-ma.gov" } },
+    { type: "Feature", id: "2500155500", geometry: { type: "Point", coordinates: [-70.2, 42.05] }, properties: { geoid: "2500155500", name: "Provincetown", state: "MA", censusKind: "town", center: [-70.1845, 42.0584], suggestedSlug: "provincetown-ma", slug: "provincetown", municipality: "Provincetown Harbor", color: "#0369a1" } },
+    { type: "Feature", id: "2500170605", geometry: { type: "Point", coordinates: [-70.05, 41.99] }, properties: { geoid: "2500170605", name: "Truro", state: "MA", censusKind: "town", center: [-70.05, 41.99], suggestedSlug: "truro-ma", website: "https://www.truro-ma.gov" } },
   ],
 };
 
@@ -114,7 +114,19 @@ describe("Region (the map of the towns at the root)", () => {
       http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
       http.get("*/provincetown/api/v1/map", () =>
         HttpResponse.json({
-          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          settings: {
+            centerLng: -70.2,
+            centerLat: 42.05,
+            defaultZoom: 13,
+            description: "Town moorings in outer harbor waters.",
+            season: "May 1 – Oct 15",
+            vhfChannel: "12",
+          },
+          waitlistCount: 7,
+          harbors: {
+            type: "FeatureCollection",
+            features: [{ type: "Feature", properties: { name: "MacMillan Harbor" } }],
+          },
           restrictedAreas: null,
           mooringFields: null,
           moorings: {
@@ -139,7 +151,11 @@ describe("Region (the map of the towns at the root)", () => {
     const sheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
     await waitFor(() => expect(within(sheet).getByText("2")).toBeInTheDocument());
     expect(within(sheet).getByText("1")).toBeInTheDocument();
-    expect(within(sheet).getByText("0")).toBeInTheDocument();
+    expect(within(sheet).getByText("7")).toBeInTheDocument();
+    expect(within(sheet).getByText("Provincetown, MA")).toBeInTheDocument();
+    expect(within(sheet).getByText("MacMillan Harbor · Season May 1 – Oct 15")).toBeInTheDocument();
+    expect(within(sheet).getByText("Town moorings in outer harbor waters.")).toBeInTheDocument();
+    expect(within(sheet).getByText("VHF Ch 12")).toBeInTheDocument();
     expect(JSON.stringify(map.filters.get("towns-selected-glow"))).toContain("2500155500");
 
     await user.click(within(sheet).getByRole("button", { name: "Show the moorings" }));
@@ -374,6 +390,9 @@ describe("Region (the map of the towns at the root)", () => {
     const sheet = await screen.findByRole("region", { name: "Truro" });
     expect(within(sheet).getByText("Listed harbor")).toBeInTheDocument();
     expect(within(sheet).getByText("This harbor is listed on the chart and does not run on PierKeeper yet.")).toBeInTheDocument();
+    const facts = within(sheet).getByLabelText("Public facts");
+    expect(within(facts).getByText("Town of Truro, Massachusetts")).toBeInTheDocument();
+    expect(within(facts).getByText("41.9900° N, 70.0500° W")).toBeInTheDocument();
     const website = within(sheet).getByRole("link", { name: "Visit town website" });
     expect(website).toHaveAttribute("href", "https://www.truro-ma.gov/");
     expect(website).toHaveAttribute("target", "_blank");
@@ -704,5 +723,65 @@ describe("Region (the map of the towns at the root)", () => {
     await user.click(await within(bar).findByRole("option", { name: /M-101/i }));
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/?mooring=m-101&lng=-70.181&lat=42.049"));
+  });
+
+  it("lets a super user set a listed town website from TownSheet and refreshes towns", async () => {
+    const superMe = { ...defaultMe, isPlatformAdmin: true, realm: "platform" };
+    let currentWebsite: string | undefined;
+    const truroNoSite = {
+      type: "Feature",
+      id: "2500170605",
+      geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+      properties: { geoid: "2500170605", name: "Truro", state: "MA", censusKind: "town", suggestedSlug: "truro-ma" },
+    };
+    const putPayloads: unknown[] = [];
+
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+      http.get("*/api/v1/towns", () =>
+        HttpResponse.json({
+          type: "FeatureCollection",
+          features: [
+            towns.features[0],
+            currentWebsite
+              ? { ...truroNoSite, properties: { ...truroNoSite.properties, website: currentWebsite } }
+              : truroNoSite,
+          ],
+        }),
+      ),
+      http.put("*/api/v1/admin/towns/2500170605/website", async ({ request }) => {
+        const body = (await request.json()) as { website: string };
+        putPayloads.push(body);
+        currentWebsite = body.website || undefined;
+        return HttpResponse.json({
+          geoid: "2500170605",
+          name: "Truro",
+          state: "MA",
+          suggestedSlug: "truro-ma",
+          website: currentWebsite,
+          hidden: false,
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toBeTruthy());
+
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: truroNoSite.properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+
+    const sheet = await screen.findByRole("region", { name: "Truro" });
+    expect(within(sheet).queryByRole("link", { name: "Visit town website" })).not.toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    const input = within(sheet).getByLabelText("Town website") as HTMLInputElement;
+    await user.type(input, "https://www.truro-ma.gov");
+    await user.tab();
+
+    await waitFor(() => expect(putPayloads).toEqual([{ website: "https://www.truro-ma.gov" }]));
+    expect(await within(sheet).findByText("Saved ✓")).toBeInTheDocument();
+    const websiteLink = await within(sheet).findByRole("link", { name: "Visit town website" });
+    expect(websiteLink).toHaveAttribute("href", "https://www.truro-ma.gov/");
   });
 });
