@@ -224,8 +224,12 @@ WHERE NOT EXISTS (SELECT 1 FROM profile_fields pf WHERE pf.tenant_id = t.id);
 -- ---------------------------------------------------------------------------
 
 -- Provincetown (~ -70.182, 42.049)
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14 FROM seed_tenants WHERE slug='provincetown-ma'
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, description, season, vhf_channel)
+SELECT id, 15, 'occupancy_only', -70.182, 42.049, 14,
+       'Town moorings in Provincetown Harbor behind the breakwater.',
+       'Apr 15 – Nov 15',
+       '12'
+FROM seed_tenants WHERE slug='provincetown-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
@@ -258,8 +262,12 @@ FROM seed_tenants t WHERE t.slug='provincetown-ma'
   AND (SELECT count(*) FROM moorings m WHERE m.tenant_id=t.id) < 3;
 
 -- Gloucester (~ -70.667, 42.607)
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.667, 42.607, 14 FROM seed_tenants WHERE slug='gloucester-ma'
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, description, season, vhf_channel)
+SELECT id, 15, 'occupancy_only', -70.667, 42.607, 14,
+       'Municipal moorings across Gloucester Harbor.',
+       'May 1 – Oct 31',
+       '16'
+FROM seed_tenants WHERE slug='gloucester-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
@@ -289,8 +297,12 @@ FROM seed_tenants t WHERE t.slug='gloucester-ma'
 
 -- Truro: Pamet Harbor (~ -70.0732, 41.9916). A narrow tidal basin: the map opens closer
 -- (zoom 16), and the 5 moorings stand in one line along the basin.
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.0732, 41.9916, 16 FROM seed_tenants WHERE slug='truro-ma'
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, description, season, vhf_channel)
+SELECT id, 15, 'occupancy_only', -70.0732, 41.9916, 16,
+       'Tidal basin moorings in Pamet Harbor.',
+       'May 15 – Oct 15',
+       '9'
+FROM seed_tenants WHERE slug='truro-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
@@ -325,8 +337,12 @@ WHERE t.slug='truro-ma'
 
 -- Wellfleet: Wellfleet Harbor, off Mayo Beach (~ -70.0370, 41.9274). Open water: the 9
 -- moorings stand in 3 rows, and the channel to the town pier is the restricted area.
-INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom)
-SELECT id, 15, 'occupancy_only', -70.0370, 41.9274, 15 FROM seed_tenants WHERE slug='wellfleet-ma'
+INSERT INTO harbor_settings (tenant_id, default_reserved_radius_m, ownership_visibility, center_lng, center_lat, default_zoom, description, season, vhf_channel)
+SELECT id, 15, 'occupancy_only', -70.0370, 41.9274, 15,
+       'Town moorings in Wellfleet Harbor off Mayo Beach.',
+       'May 1 – Oct 31',
+       '9'
+FROM seed_tenants WHERE slug='wellfleet-ma'
 ON CONFLICT (tenant_id) DO NOTHING;
 
 INSERT INTO harbors (tenant_id, name, geom)
@@ -362,3 +378,10 @@ CROSS JOIN (VALUES
 ) AS v (label, lng, lat, status)
 WHERE t.slug='wellfleet-ma'
   AND NOT EXISTS (SELECT 1 FROM moorings m WHERE m.tenant_id=t.id);
+
+-- Give Chatham a listed town website in full demo environments without touching PR existing rows.
+UPDATE towns
+SET website = 'https://www.chatham-ma.gov', updated_at = now()
+WHERE geoid = '2500112995'
+  AND website IS NULL
+  AND COALESCE(current_setting('seed.new_only', true), '') <> 'on';

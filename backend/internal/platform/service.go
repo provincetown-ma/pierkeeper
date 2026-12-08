@@ -111,12 +111,14 @@ func (s *Service) SetLocation(ctx context.Context, actor Actor, tenantID uuid.UU
 		// safety margin 0.5 m, depth unit ft) so a location-only update never zeroes a NOT NULL knob.
 		allowance, margin := 5.0, 0.5
 		depthUnit := "ft"
+		var description, season, vhfChannel string
 		if cur, e := q.GetHarborSettings(ctx, tenantID); e == nil {
 			radius, visibility = cur.DefaultReservedRadiusM, cur.OwnershipVisibility
 			allowance, margin = cur.MooringSwingAllowanceM, cur.DepthSafetyMarginM
 			if cur.DepthUnit == "m" {
 				depthUnit = "m"
 			}
+			description, season, vhfChannel = cur.Description, cur.Season, cur.VhfChannel
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
 		}
@@ -125,6 +127,7 @@ func (s *Service) SetLocation(ctx context.Context, actor Actor, tenantID uuid.UU
 			TenantID: tenantID, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
 			CenterLng: &lngp, CenterLat: &latp, DefaultZoom: zoom,
 			MooringSwingAllowanceM: allowance, DepthSafetyMarginM: margin, DepthUnit: depthUnit,
+			Description: description, Season: season, VhfChannel: vhfChannel,
 		}); e != nil {
 			return e
 		}

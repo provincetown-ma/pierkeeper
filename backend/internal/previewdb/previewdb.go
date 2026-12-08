@@ -330,6 +330,23 @@ func seedStaging(ctx context.Context, cfg Config) (Result, error) {
 				return fmt.Errorf("demo moorings of %s: %w", slug, err)
 			}
 		}
+		// Fill empty public details for Provincetown on staging without overwriting admin edits.
+		if _, err := tx.Exec(ctx, `
+			UPDATE harbor_settings
+			SET description = 'Town moorings in Provincetown Harbor behind the breakwater.',
+			    season = 'Apr 15 – Nov 15',
+			    vhf_channel = '12',
+			    updated_at = now()
+			WHERE tenant_id = (SELECT id FROM tenants WHERE slug = 'provincetown-ma')
+			  AND description = '' AND season = '' AND vhf_channel = ''`); err != nil {
+			return fmt.Errorf("provincetown public details: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE towns
+			SET website = 'https://www.chatham-ma.gov', updated_at = now()
+			WHERE geoid = '2500112995' AND website IS NULL`); err != nil {
+			return fmt.Errorf("chatham town website: %w", err)
+		}
 		return nil
 	})
 	if err != nil {

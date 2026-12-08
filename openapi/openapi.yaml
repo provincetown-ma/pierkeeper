@@ -1679,6 +1679,23 @@ paths:
         "403": { description: forbidden }
         "404": { description: town not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
         "409": { description: linked town cannot be hidden, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+  /admin/towns/{geoid}/website:
+    put:
+      operationId: setTownWebsite
+      summary: Set or clear a town's official website on the public chart (super-admin only)
+      parameters:
+        - { in: path, name: geoid, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetTownWebsiteRequest" }
+      responses:
+        "200": { description: updated, content: { application/json: { schema: { $ref: "#/components/schemas/TownRef" } } } }
+        "400": { description: invalid town id or website, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: not authenticated }
+        "403": { description: forbidden }
+        "404": { description: town not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
 
   /map:
     get:
@@ -1735,7 +1752,11 @@ paths:
     put:
       operationId: putHarborSettings
       requestBody: { required: true, content: { application/json: { schema: { $ref: "#/components/schemas/SettingsInput" } } } }
-      responses: { "204": { description: saved }, "401": { description: unauth }, "403": { description: forbidden } }
+      responses:
+        "204": { description: saved }
+        "400": { description: invalid settings, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
+        "401": { description: unauth }
+        "403": { description: forbidden }
   /admin/depth-survey:
     get:
       operationId: getDepthSurvey
@@ -4164,6 +4185,9 @@ components:
           properties:
             minM: { type: number, description: "Shallowest charted depth (m)." }
             maxM: { type: number, description: "Deepest charted depth (m)." }
+        description: { type: string, description: "Short public description of the harbor shown on the town sheet." }
+        season: { type: string, description: "Public mooring season summary (for example Apr 15 – Nov 15)." }
+        vhfChannel: { type: string, description: "Harbormaster VHF radio channel (for example 12 or 9 / 16)." }
     MapData:
       type: object
       required: [settings, restrictedAreas, moorings, mooringFields]
@@ -4177,6 +4201,7 @@ components:
         eelgrass: { type: object, additionalProperties: true, description: "FeatureCollection of survey eelgrass beds (display-only, NOT a placement gate)" }
         mooringBlocks: { type: object, additionalProperties: true, description: "FeatureCollection of survey mooring blocks (display-only, NOT a placement gate)" }
         structures: { type: object, additionalProperties: true, description: "FeatureCollection of 3D waterfront structures (display-only)" }
+        waitlistCount: { type: integer, description: "Applications currently waiting or offered on this municipality's waitlists." }
     SurveyLayerInput:
       type: object
       additionalProperties: true
@@ -4289,6 +4314,9 @@ components:
         mooringSwingAllowanceM: { type: number }
         depthSafetyMarginM: { type: number, description: "Under-keel safety margin in meters (default 0.5); omit to keep the current value." }
         depthUnit: { type: string, enum: [ft, m], description: "Per-municipality depth display unit (ft default); omit to keep the current value." }
+        description: { type: string, maxLength: 400, description: "Short public description; omit to keep the current value." }
+        season: { type: string, maxLength: 120, description: "Public season label; omit to keep the current value." }
+        vhfChannel: { type: string, maxLength: 40, description: "Harbormaster VHF channel; omit to keep the current value." }
     Area:
       type: object
       required: [id, name, geom]
@@ -7028,7 +7056,7 @@ components:
     TownCollection:
       type: object
       additionalProperties: true
-      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, website?, hidden?, slug?, municipality?, color?"
+      description: "A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, censusKind?, center?, website?, hidden?, slug?, municipality?, color?"
     TownRef:
       type: object
       required: [geoid, name, state, suggestedSlug]
@@ -7045,6 +7073,11 @@ components:
       required: [hidden]
       properties:
         hidden: { type: boolean, description: "true to hide the town from the public map; false to show it" }
+    SetTownWebsiteRequest:
+      type: object
+      required: [website]
+      properties:
+        website: { type: string, maxLength: 300, description: "The town's own website (http or https), or an empty string to clear it." }
     AuthorityTown:
       type: object
       required: [geoid, name, state, suggestedSlug, hidden, active]

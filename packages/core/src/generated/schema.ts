@@ -1798,6 +1798,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/towns/{geoid}/website": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set or clear a town's official website on the public chart (super-admin only) */
+        put: operations["setTownWebsite"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/map": {
         parameters: {
             query?: never;
@@ -4729,6 +4746,12 @@ export interface components {
                 /** @description Deepest charted depth (m). */
                 maxM: number;
             } | null;
+            /** @description Short public description of the harbor shown on the town sheet. */
+            description?: string;
+            /** @description Public mooring season summary (for example Apr 15 – Nov 15). */
+            season?: string;
+            /** @description Harbormaster VHF radio channel (for example 12 or 9 / 16). */
+            vhfChannel?: string;
         };
         MapData: {
             settings: components["schemas"]["MapSettings"];
@@ -4760,6 +4783,8 @@ export interface components {
             structures?: {
                 [key: string]: unknown;
             };
+            /** @description Applications currently waiting or offered on this municipality's waitlists. */
+            waitlistCount?: number;
         };
         /** @description A GeoJSON FeatureCollection of survey display features (may carry a native CRS). */
         SurveyLayerInput: {
@@ -4896,6 +4921,12 @@ export interface components {
              * @enum {string}
              */
             depthUnit?: "ft" | "m";
+            /** @description Short public description; omit to keep the current value. */
+            description?: string;
+            /** @description Public season label; omit to keep the current value. */
+            season?: string;
+            /** @description Harbormaster VHF channel; omit to keep the current value. */
+            vhfChannel?: string;
         };
         Area: {
             /** Format: uuid */
@@ -8385,7 +8416,7 @@ export interface components {
             primaryColor?: string;
             logoUrl?: string;
         };
-        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, website?, hidden?, slug?, municipality?, color? */
+        /** @description A GeoJSON FeatureCollection of towns. Feature id = geoid; properties: geoid, name, state, suggestedSlug, censusKind?, center?, website?, hidden?, slug?, municipality?, color? */
         TownCollection: {
             [key: string]: unknown;
         };
@@ -8407,6 +8438,10 @@ export interface components {
         SetTownHiddenRequest: {
             /** @description true to hide the town from the public map; false to show it */
             hidden: boolean;
+        };
+        SetTownWebsiteRequest: {
+            /** @description The town's own website (http or https), or an empty string to clear it. */
+            website: string;
         };
         AuthorityTown: {
             /** @description the Census county-subdivision id (10 digits) */
@@ -13823,6 +13858,64 @@ export interface operations {
             };
         };
     };
+    setTownWebsite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                geoid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetTownWebsiteRequest"];
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TownRef"];
+                };
+            };
+            /** @description invalid town id or website */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description not authenticated */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description town not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getMap: {
         parameters: {
             query?: never;
@@ -13966,6 +14059,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description invalid settings */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
             };
             /** @description unauth */
             401: {

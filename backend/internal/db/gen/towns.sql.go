@@ -21,6 +21,8 @@ SELECT json_build_object(
     'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
     'properties', json_strip_nulls(json_build_object(
       'geoid', t.geoid, 'name', t.name, 'state', t.state, 'suggestedSlug', t.suggested_slug,
+      'censusKind', NULLIF(t.census_kind, ''),
+      'center', json_build_array(round(ST_X(ST_PointOnSurface(t.display_geom))::numeric, 4), round(ST_Y(ST_PointOnSurface(t.display_geom))::numeric, 4)),
       'website', t.website, 'hidden', CASE WHEN t.hidden THEN true END,
       'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
   ) ORDER BY t.geoid), '[]'::json)
@@ -316,6 +318,8 @@ SELECT json_build_object(
     'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
     'properties', json_strip_nulls(json_build_object(
       'geoid', t.geoid, 'name', t.name, 'state', t.state, 'suggestedSlug', t.suggested_slug,
+      'censusKind', NULLIF(t.census_kind, ''),
+      'center', json_build_array(round(ST_X(ST_PointOnSurface(t.display_geom))::numeric, 4), round(ST_Y(ST_PointOnSurface(t.display_geom))::numeric, 4)),
       'website', t.website, 'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body

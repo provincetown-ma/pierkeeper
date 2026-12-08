@@ -372,6 +372,9 @@ type HarborSetting struct {
 	MooringSwingAllowanceM float64            `json:"mooring_swing_allowance_m"`
 	DepthSafetyMarginM     float64            `json:"depth_safety_margin_m"`
 	DepthUnit              string             `json:"depth_unit"`
+	Description            string             `json:"description"`
+	Season                 string             `json:"season"`
+	VhfChannel             string             `json:"vhf_channel"`
 }
 
 type Identity struct {

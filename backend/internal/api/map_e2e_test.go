@@ -10,6 +10,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -690,5 +691,123 @@ func TestWaterfrontStructuresE2E(t *testing.T) {
 	}
 	if feedCount != 4 {
 		t.Fatalf("feedCount = %d, want 4", feedCount)
+	}
+}
+
+func TestHarborPublicDetailsAndWaitlistCountE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	const ptown = "ptown"
+
+	admin := e.client(t, ptown)
+	admin.ensureCSRF()
+	if r := admin.post("/api/v1/auth/login", obj("email", e.adminEmail, "password", e.adminPass)); r.StatusCode != 200 {
+		t.Fatalf("admin login: %d", r.StatusCode)
+	}
+
+	// Over-limit public detail fields return 400 with the matching field name.
+	for _, tc := range []struct {
+		field string
+		key   string
+		val   string
+	}{
+		{"description", "description", strings.Repeat("a", 401)},
+		{"season", "season", strings.Repeat("b", 121)},
+		{"vhfChannel", "vhfChannel", strings.Repeat("c", 41)},
+	} {
+		r := putJSON(admin, "/api/v1/admin/harbor/settings", obj(
+			"defaultReservedRadiusM", 15,
+			"ownershipVisibility", "occupancy_only",
+			"defaultZoom", 14,
+			tc.key, tc.val,
+		))
+		if r.StatusCode != 400 {
+			t.Fatalf("%s > max: got status %d, want 400", tc.field, r.StatusCode)
+		}
+		var errBody struct {
+			Field string `json:"field"`
+		}
+		decode(t, r, &errBody)
+		if errBody.Field != tc.field {
+			t.Fatalf("%s > max: got field %q, want %q", tc.field, errBody.Field, tc.field)
+		}
+	}
+
+	// Save valid public harbor details.
+	if r := putJSON(admin, "/api/v1/admin/harbor/settings", obj(
+		"defaultReservedRadiusM", 15,
+		"ownershipVisibility", "occupancy_only",
+		"defaultZoom", 14,
+		"description", "  Town moorings behind the breakwater.  ",
+		"season", "  Apr 15 – Nov 15  ",
+		"vhfChannel", "  12  ",
+	)); r.StatusCode != 204 {
+		t.Fatalf("put public settings: %d", r.StatusCode)
+	}
+
+	// Omitting public detail fields preserves the stored values.
+	if r := putJSON(admin, "/api/v1/admin/harbor/settings", obj(
+		"defaultReservedRadiusM", 18,
+		"ownershipVisibility", "occupancy_only",
+		"defaultZoom", 14,
+	)); r.StatusCode != 204 {
+		t.Fatalf("put settings omitting public details: %d", r.StatusCode)
+	}
+
+	// Submit one waitlisted application so GET /map returns a live waitlistCount.
+	var pt struct {
+		ID     string `json:"id"`
+		Fields []struct {
+			ID string `json:"id"`
+		} `json:"fields"`
+	}
+	decode(t, admin.post("/api/v1/admin/permit-types", obj(
+		"name", "Waitlist permit",
+		"priceCents", 5000,
+		"glCodeId", glCodeID(t, admin, "4000-MOORING"),
+		"active", true,
+		"billingPeriod", "seasonal",
+		"spatialMode", "none",
+		"waitlistMode", "always",
+		"capacityMode", "unlimited",
+		"fields", []any{obj("label", "Notes", "type", "text", "requirement", "required_to_submit")},
+	)), &pt)
+	user := e.client(t, ptown)
+	user.ensureCSRF()
+	if r := user.post("/api/v1/auth/register", obj("email", "waitlister@x.test", "password", "supersecret12")); r.StatusCode != 200 && r.StatusCode != 201 {
+		t.Fatalf("register waitlister: %d", r.StatusCode)
+	}
+	completeProfile(t, user)
+	var appRes struct {
+		ID string `json:"id"`
+	}
+	decode(t, user.post("/api/v1/applications", obj(
+		"permitTypeId", pt.ID,
+		"fieldValues", obj(pt.Fields[0].ID, "waiting"),
+	)), &appRes)
+	var appStatus string
+	if err := e.superPool.QueryRow(context.Background(), `SELECT status FROM permit_applications WHERE id = $1`, appRes.ID).Scan(&appStatus); err != nil {
+		t.Fatalf("query persisted application status: %v", err)
+	}
+	if appStatus != "waitlisted" {
+		t.Fatalf("application status = %q, want waitlisted", appStatus)
+	}
+
+	anon := e.client(t, ptown)
+	var pubMap struct {
+		WaitlistCount int `json:"waitlistCount"`
+		Settings      struct {
+			Description string `json:"description"`
+			Season      string `json:"season"`
+			VhfChannel  string `json:"vhfChannel"`
+		} `json:"settings"`
+	}
+	decode(t, anon.get("/api/v1/map"), &pubMap)
+	if pubMap.Settings.Description != "Town moorings behind the breakwater." ||
+		pubMap.Settings.Season != "Apr 15 – Nov 15" ||
+		pubMap.Settings.VhfChannel != "12" {
+		t.Fatalf("unexpected public details in /map: %+v", pubMap.Settings)
+	}
+	if pubMap.WaitlistCount != 1 {
+		t.Fatalf("waitlistCount = %d, want 1", pubMap.WaitlistCount)
 	}
 }

@@ -161,6 +161,10 @@ type MapSettings struct {
 	// DepthRange is the active survey's MLLW-relative depth range (positive-down meters),
 	// driving the depth-tile legend; nil when no survey.
 	DepthRange *DepthRange `json:"depthRange,omitempty"`
+	// Public harbor summary fields displayed on the Tideline town sheet (#344).
+	Description string `json:"description,omitempty"`
+	Season      string `json:"season,omitempty"`
+	VHFChannel  string `json:"vhfChannel,omitempty"`
 }
 
 // DepthRange is the shallow→deep span (meters, positive-down below MLLW) of the active survey.
@@ -182,6 +186,8 @@ type MapData struct {
 	MooringBlocks FeatureCollection `json:"mooringBlocks"`
 	// 3D waterfront structures (display-only polygons with base/top elevations).
 	Structures FeatureCollection `json:"structures"`
+	// Applications currently waiting or offered across the municipality's waitlists.
+	WaitlistCount int `json:"waitlistCount"`
 }
 
 // GetMap assembles the full harbor render payload for the tenant. asAdmin controls
@@ -198,6 +204,7 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 				DefaultReservedRadiusM: st.DefaultReservedRadiusM, OwnershipVisibility: st.OwnershipVisibility,
 				MooringSwingAllowanceM: st.MooringSwingAllowanceM, DepthSafetyMarginM: st.DepthSafetyMarginM,
 				DepthUnit: depthUnitOr(st.DepthUnit),
+				Description: st.Description, Season: st.Season, VHFChannel: st.VhfChannel,
 			}
 		} else if !errors.Is(e, pgx.ErrNoRows) {
 			return e
@@ -332,6 +339,11 @@ func (s *Service) GetMap(ctx context.Context, tenantID uuid.UUID, asAdmin bool) 
 				"color":          st.Color,
 			}))
 		}
+		wc, e := q.CountWaitlistedApplications(ctx)
+		if e != nil {
+			return e
+		}
+		out.WaitlistCount = int(wc)
 		return nil
 	})
 	return out, err
@@ -455,18 +467,47 @@ func (s *Service) GetDepthUnit(ctx context.Context, tid uuid.UUID) (string, erro
 	return unit, err
 }
 
-func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM, marginM float64, depthUnit string) error {
+// PublicDetails holds the public summary fields shown on the Tideline town sheet.
+type PublicDetails struct {
+	Description string
+	Season      string
+	VHFChannel  string
+}
+
+// GetPublicDetails returns the tenant's public harbor summary fields, or empty strings when no row exists.
+func (s *Service) GetPublicDetails(ctx context.Context, tid uuid.UUID) (PublicDetails, error) {
+	var out PublicDetails
+	err := s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
+		st, e := q.GetHarborSettings(ctx, tid)
+		if errors.Is(e, pgx.ErrNoRows) {
+			return nil
+		} else if e != nil {
+			return e
+		}
+		out = PublicDetails{
+			Description: st.Description,
+			Season:      st.Season,
+			VHFChannel:  st.VhfChannel,
+		}
+		return nil
+	})
+	return out, err
+}
+
+func (s *Service) UpsertSettings(ctx context.Context, tid uuid.UUID, radius float64, visibility string, centerLng, centerLat *float64, zoom float64, allowanceM, marginM float64, depthUnit string, details PublicDetails) error {
 	return s.store.WithTenantTx(ctx, tid, func(q *gen.Queries) error {
 		if e := q.UpsertHarborSettings(ctx, gen.UpsertHarborSettingsParams{
 			TenantID: tid, DefaultReservedRadiusM: radius, OwnershipVisibility: visibility,
 			CenterLng: centerLng, CenterLat: centerLat, DefaultZoom: zoom,
 			MooringSwingAllowanceM: allowanceM, DepthSafetyMarginM: marginM, DepthUnit: depthUnitOr(depthUnit),
+			Description: details.Description, Season: details.Season, VhfChannel: details.VHFChannel,
 		}); e != nil {
 			return e
 		}
 		return recordHarbor(ctx, q, tid, "changed the harbor settings", map[string]any{
 			"defaultReservedRadiusM": radius, "ownershipVisibility": visibility, "swingAllowanceM": allowanceM,
-			"depthSafetyMarginM": marginM, "depthUnit": depthUnitOr(depthUnit)})
+			"depthSafetyMarginM": marginM, "depthUnit": depthUnitOr(depthUnit),
+			"description": details.Description, "season": details.Season, "vhfChannel": details.VHFChannel})
 	})
 }
 

@@ -201,6 +201,33 @@ func (s *Server) SetTownHidden(ctx context.Context, req SetTownHiddenRequestObje
 	return SetTownHidden200JSONResponse(townRef(row.Geoid, row.Name, row.State, row.SuggestedSlug, row.Website, row.Hidden, row.MunicipalitySlug)), nil
 }
 
+// SetTownWebsite sets or clears a town's official website on the public chart (super admin).
+func (s *Server) SetTownWebsite(ctx context.Context, req SetTownWebsiteRequestObject) (SetTownWebsiteResponseObject, error) {
+	actor, ok := platformActor(ctx)
+	if !ok {
+		return SetTownWebsite401Response{}, nil
+	}
+	if req.Body == nil {
+		return SetTownWebsite400JSONResponse{Message: "The request has no body."}, nil
+	}
+	row, err := s.platform.SetTownWebsite(ctx, actor, req.Geoid, req.Body.Website)
+	switch {
+	case errors.Is(err, platform.ErrInvalidGeoid):
+		return SetTownWebsite400JSONResponse{Message: "Invalid town id.", Field: fieldPtr("geoid")}, nil
+	case errors.Is(err, platform.ErrInvalidWebsite):
+		return SetTownWebsite400JSONResponse{
+			Message: "Enter the full address of the website, for example https://www.chatham-ma.gov.",
+			Field:   fieldPtr("website"),
+		}, nil
+	case errors.Is(err, platform.ErrTownNotFound):
+		return SetTownWebsite404JSONResponse{Message: "No town has that id.", Field: fieldPtr("geoid")}, nil
+	case err != nil:
+		return nil, err
+	}
+	s.clearTownsCaches()
+	return SetTownWebsite200JSONResponse(townRef(row.Geoid, row.Name, row.State, row.SuggestedSlug, row.Website, row.Hidden, row.MunicipalitySlug)), nil
+}
+
 // ListAuthorityTowns lists every New England town with its Authority state (super admin).
 func (s *Server) ListAuthorityTowns(ctx context.Context, _ ListAuthorityTownsRequestObject) (ListAuthorityTownsResponseObject, error) {
 	if _, ok := platformActor(ctx); !ok {
