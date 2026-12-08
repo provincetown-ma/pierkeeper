@@ -7264,7 +7264,10 @@ type TrackerItem struct {
 	CreatedAt   time.Time           `json:"createdAt"`
 
 	// DuplicateOf The number of the item that this item duplicates.
-	DuplicateOf       *int32 `json:"duplicateOf,omitempty"`
+	DuplicateOf *int32 `json:"duplicateOf,omitempty"`
+
+	// GithubBody The Markdown description from GitHub for a mirrored GitHub issue (#441).
+	GithubBody        string `json:"githubBody"`
 	GithubIssueNumber *int32 `json:"githubIssueNumber,omitempty"`
 
 	// GithubIssues GitHub issues created from or linked to this item (#354), with progress from the mirror.
@@ -7293,6 +7296,9 @@ type TrackerItem struct {
 
 	// Source console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305). github: mirrored from GitHub (#353).
 	Source TrackerSource `json:"source"`
+
+	// SourceItems Local tracker items that link to this GitHub issue (#441).
+	SourceItems []TrackerSourceItem `json:"sourceItems"`
 
 	// Status The columns of the board, then the two ways to close an item without the work.
 	Status TrackerStatus `json:"status"`
@@ -7458,6 +7464,21 @@ type TrackerSource string
 
 // TrackerSourceFilter all: every item. github: only GitHub issues. other: ideas and feedback.
 type TrackerSourceFilter string
+
+// TrackerSourceItem defines model for TrackerSourceItem.
+type TrackerSourceItem struct {
+	CreatedAt    time.Time   `json:"createdAt"`
+	Kind         TrackerKind `json:"kind"`
+	Number       int32       `json:"number"`
+	ReporterName string      `json:"reporterName"`
+
+	// Source console: filed on the tracker page. feedback: the feedback button (#25). import: copied from GitHub (#305). github: mirrored from GitHub (#353).
+	Source TrackerSource `json:"source"`
+
+	// Status The columns of the board, then the two ways to close an item without the work.
+	Status TrackerStatus `json:"status"`
+	Title  string        `json:"title"`
+}
 
 // TrackerStatus The columns of the board, then the two ways to close an item without the work.
 type TrackerStatus string

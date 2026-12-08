@@ -81,9 +81,11 @@ func (f *fakeGitHubClient) CreateIssue(_ context.Context, title, body string, la
 		ghLabels = append(ghLabels, tracker.GitHubLabel{Name: l})
 	}
 	now := time.Now().UTC()
+	bodyCopy := body
 	created := tracker.GitHubIssue{
 		Number:    n,
 		Title:     title,
+		Body:      &bodyCopy,
 		State:     "open",
 		User:      tracker.GitHubUser{Login: "pierkeeper-app"},
 		Labels:    ghLabels,
@@ -653,8 +655,13 @@ func TestTrackerCreateAndLinkGitHubIssuesE2E(t *testing.T) {
 	}
 	var byTrackerNum []trackerItemJSON
 	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items?q=%d", idea.Number)), 200, &byTrackerNum)
-	if len(byTrackerNum) != 1 || byTrackerNum[0].Number != idea.Number {
-		t.Fatalf("search by tracker number = %+v, want #%d", byTrackerNum, idea.Number)
+	if len(byTrackerNum) != 2 || !((byTrackerNum[0].Number == mirror510 && byTrackerNum[1].Number == idea.Number) || (byTrackerNum[0].Number == idea.Number && byTrackerNum[1].Number == mirror510)) {
+		t.Fatalf("search by tracker number = %+v, want #%d and mirrored #%d (whose github_body names Tracker item #%d)", byTrackerNum, idea.Number, mirror510, idea.Number)
+	}
+	var localByTrackerNum []trackerItemJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items?source=other&q=%d", idea.Number)), 200, &localByTrackerNum)
+	if len(localByTrackerNum) != 1 || localByTrackerNum[0].Number != idea.Number {
+		t.Fatalf("search local by tracker number = %+v, want #%d", localByTrackerNum, idea.Number)
 	}
 	var none []trackerItemJSON
 	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?q=999999"), 200, &none)
@@ -1277,5 +1284,241 @@ func TestTrackerGitHubMoveAndWebhookOrderingE2E(t *testing.T) {
 	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d/timeline", tr705)), 200, &tlAfterStale)
 	if len(tlAfterStale) != len(tl705) {
 		t.Fatalf("timeline length changed after stale webhook: got %d, want %d", len(tlAfterStale), len(tl705))
+	}
+}
+
+func TestTrackerGitHubBodyAndSourceItemsE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("super login: %d", r.StatusCode)
+	}
+
+	type sourceItemJSON struct {
+		Number       int    `json:"number"`
+		Kind         string `json:"kind"`
+		Title        string `json:"title"`
+		Status       string `json:"status"`
+		Source       string `json:"source"`
+		ReporterName string `json:"reporterName"`
+	}
+	type detailJSON struct {
+		Number            int              `json:"number"`
+		Source            string           `json:"source"`
+		GithubIssueNumber *int             `json:"githubIssueNumber"`
+		GithubBody        string           `json:"githubBody"`
+		SourceItems       []sourceItemJSON `json:"sourceItems"`
+		GithubIssues      []struct {
+			GithubIssueNumber int  `json:"githubIssueNumber"`
+			TrackerNumber     *int `json:"trackerNumber"`
+		} `json:"githubIssues"`
+	}
+
+	// Local item starts with empty githubBody and empty sourceItems.
+	var idea1, idea2 detailJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "feature", "title", "Local request one", "whatItDoes", "Needs read-only body.",
+	)), 201, &idea1)
+	if idea1.GithubBody != "" || len(idea1.SourceItems) != 0 {
+		t.Fatalf("local item defaults = %+v", idea1)
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "bug", "title", "Local request two", "whatHappened", "Missing context card.",
+	)), 201, &idea2)
+
+	const webhookSecret = "gh-body-secret"
+	now := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
+	mdBody := "## What it does\r\n\r\nShows **100% safe** markdown_preview.\r\n\r\n- [x] Synced body"
+	oversized := strings.Repeat("Z", tracker.MaxGitHubBody+40)
+	fakeGH := &fakeGitHubClient{
+		repo:         "arelplane/harbormaster",
+		nextIssueNum: 900,
+		issues: []tracker.GitHubIssue{
+			{
+				Number: 801, Title: "Mirrored with markdown", Body: &mdBody, State: "open",
+				User: tracker.GitHubUser{Login: "petergene"}, Labels: []tracker.GitHubLabel{{Name: "status: ready to build"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/801", CreatedAt: now, UpdatedAt: now,
+			},
+			{
+				Number: 802, Title: "Mirrored empty body", Body: nil, State: "open",
+				User: tracker.GitHubUser{Login: "arel"}, Labels: []tracker.GitHubLabel{{Name: "status: backlog"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/802", CreatedAt: now, UpdatedAt: now,
+			},
+			{
+				Number: 803, Title: "Mirrored long body", Body: &oversized, State: "open",
+				User: tracker.GitHubUser{Login: "arel"}, Labels: []tracker.GitHubLabel{{Name: "status: backlog"}},
+				HTMLURL: "https://github.com/arelplane/harbormaster/issues/803", CreatedAt: now, UpdatedAt: now,
+			},
+		},
+	}
+	e.tracker.SetGitHub(fakeGH)
+	e.srv.SetGitHubWebhookSecret(webhookSecret)
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/github/sync", obj()), 200, &map[string]any{})
+
+	// Lookup tracker numbers for mirrored #801, #802, #803.
+	var synced []struct {
+		Number            int  `json:"number"`
+		GithubIssueNumber *int `json:"githubIssueNumber"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?source=github"), 200, &synced)
+	byGH := map[int]int{}
+	for _, it := range synced {
+		if it.GithubIssueNumber != nil {
+			byGH[*it.GithubIssueNumber] = it.Number
+		}
+	}
+
+	var got801, got802, got803 detailJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", byGH[801])), 200, &got801)
+	if got801.GithubBody != "## What it does\n\nShows **100% safe** markdown_preview.\n\n- [x] Synced body" {
+		t.Fatalf("got801.GithubBody = %q", got801.GithubBody)
+	}
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", byGH[802])), 200, &got802)
+	if got802.GithubBody != "" {
+		t.Fatalf("got802.GithubBody = %q, want empty", got802.GithubBody)
+	}
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", byGH[803])), 200, &got803)
+	if len([]rune(got803.GithubBody)) != tracker.MaxGitHubBody || !strings.HasSuffix(got803.GithubBody, "(The text is longer on GitHub.)") {
+		t.Fatalf("got803.GithubBody runes = %d", len([]rune(got803.GithubBody)))
+	}
+
+	// Search matches text in github_body (including literal % and _).
+	for _, query := range []string{"?q=100%25+safe", "?q=markdown_preview"} {
+		var found []struct {
+			Number int `json:"number"`
+		}
+		decodeStatus(t, ops.get("/api/v1/admin/tracker/items"+query), 200, &found)
+		if len(found) != 1 || found[0].Number != byGH[801] {
+			t.Fatalf("search %s = %+v, want only #%d", query, found, byGH[801])
+		}
+	}
+	var noMatch []struct {
+		Number int `json:"number"`
+	}
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?q=markdownXpreview"), 200, &noMatch)
+	if len(noMatch) != 0 {
+		t.Fatalf("escaped underscore matched unexpectedly: %+v", noMatch)
+	}
+
+	// issues webhook updates github_body and clears it when body becomes null.
+	sendHook := func(issueNum int32, body *string, at time.Time) {
+		t.Helper()
+		payload, err := json.Marshal(map[string]any{
+			"action":     "edited",
+			"repository": map[string]any{"full_name": "arelplane/harbormaster"},
+			"issue": map[string]any{
+				"number":     issueNum,
+				"title":      "Mirrored with markdown",
+				"body":       body,
+				"state":      "open",
+				"user":       map[string]any{"login": "petergene"},
+				"labels":     []map[string]string{{"name": "status: ready to build"}},
+				"html_url":   fmt.Sprintf("https://github.com/arelplane/harbormaster/issues/%d", issueNum),
+				"created_at": now.Format(time.RFC3339),
+				"updated_at": at.UTC().Format(time.RFC3339),
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequest(http.MethodPost, "http://"+e.addr+"/api/v1/webhooks/github", bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-GitHub-Event", "issues")
+		req.Header.Set("X-Hub-Signature-256", signGitHubPayload(webhookSecret, payload))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Fatalf("webhook status=%d, want 200", resp.StatusCode)
+		}
+	}
+	updatedBody := "Updated via webhook keyword needle."
+	sendHook(801, &updatedBody, now.Add(time.Minute))
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", byGH[801])), 200, &got801)
+	if got801.GithubBody != updatedBody {
+		t.Fatalf("after webhook update = %q, want %q", got801.GithubBody, updatedBody)
+	}
+	var hookFound []struct{ Number int }
+	decodeStatus(t, ops.get("/api/v1/admin/tracker/items?q=needle"), 200, &hookFound)
+	if len(hookFound) != 1 || hookFound[0].Number != byGH[801] {
+		t.Fatalf("search for webhook body = %+v", hookFound)
+	}
+	sendHook(801, nil, now.Add(2*time.Minute))
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", byGH[801])), 200, &got801)
+	if got801.GithubBody != "" {
+		t.Fatalf("after null webhook body = %q, want empty", got801.GithubBody)
+	}
+
+	// CreateGitHubIssue saves github_body on the new mirror row and populates sourceItems.
+	var createdOut detailJSON
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea1.Number), obj()), 201, &createdOut)
+	mirror900 := *createdOut.GithubIssues[0].TrackerNumber
+	var got900 detailJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", mirror900)), 200, &got900)
+	if !strings.Contains(got900.GithubBody, "Needs read-only body.") {
+		t.Fatalf("created mirror githubBody = %q", got900.GithubBody)
+	}
+	if len(got900.SourceItems) != 1 || got900.SourceItems[0].Number != idea1.Number || got900.SourceItems[0].ReporterName != "ops@harbor.app" {
+		t.Fatalf("created mirror sourceItems = %+v", got900.SourceItems)
+	}
+
+	// Link an unmirrored GitHub issue (#804) from two local items -> stores githubBody and lists both sourceItems ordered by number.
+	unmirroredBody := "Looked up body from GitHub."
+	fakeGH.issues = append(fakeGH.issues, tracker.GitHubIssue{
+		Number: 804, Title: "Unmirrored issue 804", Body: &unmirroredBody, State: "open",
+		User: tracker.GitHubUser{Login: "petergene"}, HTMLURL: "https://github.com/arelplane/harbormaster/issues/804",
+		CreatedAt: now, UpdatedAt: now,
+	})
+	var linkOut detailJSON
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea2.Number), obj("githubIssueNumber", 804)), 200, &linkOut)
+	mirror804 := *linkOut.GithubIssues[0].TrackerNumber
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues", idea1.Number), obj("githubIssueNumber", 804)), 200, &linkOut)
+
+	var got804 detailJSON
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", mirror804)), 200, &got804)
+	if got804.GithubBody != unmirroredBody {
+		t.Fatalf("linked unmirrored githubBody = %q, want %q", got804.GithubBody, unmirroredBody)
+	}
+	if len(got804.SourceItems) != 2 || got804.SourceItems[0].Number != idea1.Number || got804.SourceItems[1].Number != idea2.Number {
+		t.Fatalf("linked mirror sourceItems = %+v, want [%d, %d]", got804.SourceItems, idea1.Number, idea2.Number)
+	}
+
+	// Unlinking removes the entry from sourceItems; Agent API sees both githubBody and sourceItems.
+	decodeStatus(t, ops.del(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/804", idea1.Number)), 200, &linkOut)
+	var keyResp struct {
+		Token string `json:"token"`
+	}
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/api-keys", obj("name", "Agent")), 201, &keyResp)
+	req, err := http.NewRequest(http.MethodGet, fmt.Sprintf("http://%s/api/v1/tracker/items/%d", e.addr, mirror804), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+keyResp.Token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var agentOut struct {
+		Item detailJSON `json:"item"`
+	}
+	decodeStatus(t, resp, 200, &agentOut)
+	if agentOut.Item.GithubBody != unmirroredBody || len(agentOut.Item.SourceItems) != 1 || agentOut.Item.SourceItems[0].Number != idea2.Number {
+		t.Fatalf("agent item = %+v", agentOut.Item)
 	}
 }

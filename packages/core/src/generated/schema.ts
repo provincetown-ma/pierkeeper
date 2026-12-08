@@ -6313,6 +6313,17 @@ export interface components {
             /** Format: date-time */
             updatedAt?: string;
         };
+        TrackerSourceItem: {
+            /** Format: int32 */
+            number: number;
+            kind: components["schemas"]["TrackerKind"];
+            title: string;
+            status: components["schemas"]["TrackerStatus"];
+            source: components["schemas"]["TrackerSource"];
+            reporterName: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         TrackerLinkGitHubIssueInput: {
             /** Format: int32 */
             githubIssueNumber: number;
@@ -6328,6 +6339,8 @@ export interface components {
             whatShouldHaveHappened: string;
             /** @description A bug: the steps to recreate it. */
             stepsToRecreate: string;
+            /** @description The Markdown description from GitHub for a mirrored GitHub issue (#441). */
+            githubBody: string;
             /**
              * Format: int32
              * @description The number of the item that this item duplicates.
@@ -6342,6 +6355,8 @@ export interface components {
             links: components["schemas"]["TrackerLink"][];
             /** @description GitHub issues created from or linked to this item (#354), with progress from the mirror. */
             githubIssues: components["schemas"]["TrackerLinkedGitHubIssue"][];
+            /** @description Local tracker items that link to this GitHub issue (#441). */
+            sourceItems: components["schemas"]["TrackerSourceItem"][];
             /** @description The files of the item and of its comments, oldest first. */
             attachments: components["schemas"]["TrackerAttachment"][];
         };

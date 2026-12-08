@@ -192,8 +192,9 @@ creation (`internal/platform`).
     fragment or a tab such as `/files`, and keeps one copy of each address.
   - Endpoints (`RequireSuperAdmin`, and `trackerActor` again): `GET/POST /admin/tracker/items`
     (filters `kind`, `status` (a status, `open` or `closed`), `priority`, `area`, `q` (the
-    tracker number, the GitHub issue number, the title or the text; `%` and `_` match only themselves); last changed first, at
-    most 1000), `GET/PUT /admin/tracker/items/{number}`, `POST /admin/tracker/items/{number}/links`,
+    tracker number, the GitHub issue number, the title, the item text, or `github_body`; `%` and
+    `_` match only themselves); last changed first, at most 1000), `GET/PUT
+    /admin/tracker/items/{number}`, `POST /admin/tracker/items/{number}/links`,
     `DELETE /admin/tracker/items/{number}/links/{linkId}`. A refusal is a 400 with the field.
   - Audit: `tracker.item.create`, `tracker.item.update` (`detail.changes` names each changed
     field with `from` and `to`; a save that changes nothing writes nothing),
@@ -332,12 +333,14 @@ creation (`internal/platform`).
     and unchanged).
 - **Reachability needs no operations:** a new municipality serves at `/<slug>` as soon as the
   console creates it. It needs no DNS record and no Railway custom domain.
-- **GitHub mirror of the tracker (#353, migration 0123):** every issue and pull request of the
-  GitHub repository (`arelplane/harbormaster`, configurable via `GITHUB_REPO`) appears in the
-  tracker alongside ideas and feedback (`source` `github`, with `github_state`, `github_assignees`,
-  and `github_url` on `tracker_items`, plus `tracker_github_pull_requests` and
-  `tracker_github_sync_state`). The tracker is the board for all work while GitHub Issues hold
-  the full text. Move work in the tracker or by its `status: <column>` label on GitHub; both
+- **GitHub mirror of the tracker (#353, #441, migrations 0123 and 0132):** every issue and pull
+  request of the GitHub repository (`arelplane/harbormaster`, configurable via `GITHUB_REPO`)
+  appears in the tracker alongside ideas and feedback (`source` `github`, with `github_state`,
+  `github_assignees`, `github_url`, and `github_body` on `tracker_items`, plus
+  `tracker_github_pull_requests` and `tracker_github_sync_state`). The mirror saves `github_body`
+  (capped at 65,536 characters) on full sync, `issues` webhooks, and create or link calls. The
+  tracker shows the board and a read-only copy of the issue description while GitHub holds edits
+  and issue comments. Move work in the tracker or by its `status: <column>` label on GitHub; both
   stay the same. "HMDB Kanban" is no longer used, and `backend/cmd/github-to-tracker` (#334)
   was removed in #335 because the mirror loads GitHub issues directly.
   - A GitHub App installation (`GITHUB_APP_ID`, `GITHUB_APP_INSTALLATION_ID`,
@@ -369,8 +372,10 @@ creation (`internal/platform`).
   - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
     (`GitHubSyncStatus`, a small indicator at the top right of the page header, and
     `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves; `TrackerItemPage.tsx`
-    shows the GitHub link, open/closed state, assignees, pull requests, and board column autosave panel for
-    GitHub items.
+    shows the read-only Markdown description (`web/src/tracker/Markdown.tsx`, no raw HTML, only
+    `http` and `https` links), related local tracker items (`TrackerItem.sourceItems`), the GitHub
+    link, open/closed state, assignees, pull requests, and board column autosave panel for GitHub
+    items.
   - The board and the pull requests (December 7, 2026). The board uses the full page width
     (#386). It has seven columns (#413). On every screen, each column keeps a minimum width of
     15rem. When the columns do not fit, the board scrolls sideways (#371). A phone shows one column
@@ -393,6 +398,8 @@ creation (`internal/platform`).
     `DELETE /admin/tracker/items/{number}/github-issues/{issueNumber}` unlinks it and records
     `github_issue_unlinked`.
   - `TrackerItem.githubIssues` returns live status, assignees, and pull requests from the mirror.
+    `TrackerItem.sourceItems` returns local items linked to a mirrored GitHub issue via
+    `tracker_item_github_issues`.
   - Web: `TrackerItemPage.tsx` renders the "GitHub issues" section on non-GitHub items with
     "Create GitHub issue", the linked issue list with live progress, and "Link a GitHub issue".
     `Timeline.tsx` renders `github_issue_created`, `github_issue_linked`, and `github_issue_unlinked`.

@@ -1440,6 +1440,7 @@ table tracker_items column closed_at timestamp with time zone
 table tracker_items column created_at timestamp with time zone not null default now()
 table tracker_items column duplicate_of_id uuid
 table tracker_items column github_assignees text[] not null default '{}'::text[]
+table tracker_items column github_body text not null default ''::text
 table tracker_items column github_issue_number integer
 table tracker_items column github_state text
 table tracker_items column github_url text not null default ''::text

@@ -976,6 +976,7 @@ type TrackerItem struct {
 	GithubState            *string            `json:"github_state"`
 	GithubAssignees        []string           `json:"github_assignees"`
 	GithubUrl              string             `json:"github_url"`
+	GithubBody             string             `json:"github_body"`
 }
 
 type TrackerItemEvent struct {

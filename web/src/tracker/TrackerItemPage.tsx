@@ -12,12 +12,13 @@ import { Button } from "../ui/Button";
 import { SaveStatus } from "../ui/SaveStatus";
 import { TextField } from "../ui/TextField";
 import { ItemFields, draftBody, draftErrors, draftOf, useMunicipalities, type ItemDraft } from "./ItemFields";
+import { Markdown } from "./Markdown";
 import { Timeline } from "./Timeline";
 import { AttachmentList, FilePicker, uploadFiles } from "./Attachments";
 import {
   AreaBadges, BOARD_COLUMNS, GitHubStateBadge, KindBadge, PriorityBadge, PullRequestBadge,
   STATUSES, StatusBadge, selectClass,
-  type TrackerBoardColumn, type TrackerItem, type TrackerStatus,
+  type TrackerBoardColumn, type TrackerItem, type TrackerSourceItem, type TrackerStatus,
 } from "./shared";
 
 type Edit = ItemDraft & { status: TrackerStatus; duplicateOf: string; verified: boolean; partlyBuilt: boolean };
@@ -41,9 +42,9 @@ function boardColumnOf(status: TrackerStatus): TrackerBoardColumn {
   return BOARD_COLUMNS.some((c) => c.value === status) ? (status as TrackerBoardColumn) : "backlog";
 }
 
-// One tracker item (#301, #353): for a GitHub mirror item, shows the GitHub link, open/closed
-// state, assignees, pull requests, and moves the column on GitHub. For a local item, edits in
-// place with files, links, comments and history.
+// Shows one tracker item (#301, #353, #441). For a GitHub item, shows the read-only
+// GitHub description, related local items, pull requests, and moves the column on GitHub. For a
+// local item, edits in place with files, links, comments, and history.
 export default function TrackerItemPage() {
   usePageTitle("Tracker item");
   const { number } = useParams();
@@ -98,7 +99,8 @@ export default function TrackerItemPage() {
       {isGitHub ? (
         <div data-testid="tracker-item-layout" className="grid min-w-0 items-start gap-6 lg:grid-cols-12">
           <div className="min-w-0 space-y-6 lg:col-span-6 xl:col-span-7">
-            <GitHubSummary item={item} />
+            <GitHubDescription item={item} />
+            {item.sourceItems.length > 0 && <RelatedTrackerItems items={item.sourceItems} />}
             <GitHubColumnForm key={item.number} item={item} onMoved={setItem} />
             <GitHubPullRequests item={item} />
             {item.links.length > 0 && <Links item={item} onChanged={setItem} />}
@@ -129,17 +131,53 @@ export default function TrackerItemPage() {
   );
 }
 
-function GitHubSummary({ item }: { item: TrackerItem }) {
+function GitHubDescription({ item }: { item: TrackerItem }) {
+  const hasBody = item.githubBody.trim().length > 0;
   return (
-    <section aria-label="GitHub issue" className="rounded-xl border bg-white p-5 text-sm text-slate-700">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p>The full text and discussion of this issue stay on GitHub.</p>
+    <section aria-label="Description" className="min-w-0 rounded-xl border bg-white p-5">
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+        <div>
+          <h2 className="font-semibold text-slate-700">Description</h2>
+          <p className="text-xs text-slate-500">Read-only from GitHub. Open the issue on GitHub to edit or comment.</p>
+        </div>
         {item.githubUrl && (
-          <a href={item.githubUrl} target="_blank" rel="noreferrer" className="font-medium text-slate-900 underline">
+          <a href={item.githubUrl} target="_blank" rel="noreferrer" className="shrink-0 text-sm font-medium text-slate-900 underline">
             Open issue #{item.githubIssueNumber} on GitHub →
           </a>
         )}
       </div>
+      {hasBody ? (
+        <Markdown text={item.githubBody} />
+      ) : (
+        <p className="text-sm text-slate-500">This issue has no description on GitHub.</p>
+      )}
+    </section>
+  );
+}
+
+function RelatedTrackerItems({ items }: { items: TrackerSourceItem[] }) {
+  return (
+    <section aria-label="Related tracker items" className="min-w-0 rounded-xl border bg-white p-5">
+      <h2 className="mb-2 font-semibold text-slate-700">Related tracker items</h2>
+      <ul className="divide-y text-sm">
+        {items.map((src) => (
+          <li key={src.number} className="py-2.5 first:pt-0 last:pb-0">
+            <Link to={`/console/tracker/${src.number}`} className="font-medium text-slate-800 underline wrap-break-word">
+              #{src.number} {src.title}
+            </Link>
+            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+              <KindBadge kind={src.kind} />
+              <StatusBadge status={src.status} />
+              {src.source === "feedback" && (
+                <span className="inline-block rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium whitespace-nowrap text-slate-700">
+                  Feedback
+                </span>
+              )}
+              <span className="wrap-break-word">Filed by {src.reporterName}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

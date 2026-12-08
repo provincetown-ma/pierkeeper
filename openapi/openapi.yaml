@@ -5402,6 +5402,17 @@ components:
         pullRequests: { type: array, items: { $ref: "#/components/schemas/TrackerGitHubPullRequest" } }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    TrackerSourceItem:
+      type: object
+      required: [number, kind, title, status, source, reporterName, createdAt]
+      properties:
+        number: { type: integer, format: int32 }
+        kind: { $ref: "#/components/schemas/TrackerKind" }
+        title: { type: string }
+        status: { $ref: "#/components/schemas/TrackerStatus" }
+        source: { $ref: "#/components/schemas/TrackerSource" }
+        reporterName: { type: string }
+        createdAt: { type: string, format: date-time }
     TrackerLinkGitHubIssueInput:
       type: object
       required: [githubIssueNumber]
@@ -5411,13 +5422,14 @@ components:
       allOf:
         - $ref: "#/components/schemas/TrackerItemSummary"
         - type: object
-          required: [whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, pageUrl, links, githubIssues, attachments]
+          required: [whatItDoes, howItDoesIt, whatHappened, whatShouldHaveHappened, stepsToRecreate, githubBody, pageUrl, links, githubIssues, sourceItems, attachments]
           properties:
             whatItDoes: { type: string, description: "A feature: what it does." }
             howItDoesIt: { type: string, description: "A feature: how it does it." }
             whatHappened: { type: string, description: "A bug: what happened." }
             whatShouldHaveHappened: { type: string, description: "A bug: what should have happened." }
             stepsToRecreate: { type: string, description: "A bug: the steps to recreate it." }
+            githubBody: { type: string, description: "The Markdown description from GitHub for a mirrored GitHub issue (#441)." }
             duplicateOf: { type: integer, format: int32, description: "The number of the item that this item duplicates." }
             municipality: { $ref: "#/components/schemas/TrackerMunicipality" }
             pageUrl: { type: string }
@@ -5425,6 +5437,7 @@ components:
             githubIssueNumber: { type: integer, format: int32 }
             links: { type: array, items: { $ref: "#/components/schemas/TrackerLink" } }
             githubIssues: { type: array, items: { $ref: "#/components/schemas/TrackerLinkedGitHubIssue" }, description: "GitHub issues created from or linked to this item (#354), with progress from the mirror." }
+            sourceItems: { type: array, items: { $ref: "#/components/schemas/TrackerSourceItem" }, description: "Local tracker items that link to this GitHub issue (#441)." }
             attachments: { type: array, items: { $ref: "#/components/schemas/TrackerAttachment" }, description: "The files of the item and of its comments, oldest first." }
     TrackerAttachment:
       type: object

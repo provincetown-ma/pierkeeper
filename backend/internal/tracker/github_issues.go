@@ -160,10 +160,14 @@ func (s *Service) CreateGitHubIssue(ctx context.Context, a Actor, number int32) 
 		return Item{}, &Refusal{Status: http.StatusServiceUnavailable, Message: "GitHub is not configured on this server."}
 	}
 
-	created, err := s.gh.CreateIssue(ctx, it.Title, FormatGitHubIssueBody(it), FormatGitHubIssueLabels(it))
+	formattedBody := FormatGitHubIssueBody(it)
+	created, err := s.gh.CreateIssue(ctx, it.Title, formattedBody, FormatGitHubIssueLabels(it))
 	if err != nil {
 		slog.ErrorContext(ctx, "tracker: create github issue", "item", number, "err", err)
 		return Item{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not create the issue. Please try again."}
+	}
+	if created.Body == nil && formattedBody != "" {
+		created.Body = &formattedBody
 	}
 	repo := s.effectiveRepo()
 	issueURL := strings.TrimSpace(created.HTMLURL)

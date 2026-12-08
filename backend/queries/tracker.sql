@@ -3,8 +3,8 @@
 
 -- name: ListTrackerItems :many
 -- The filters are optional (NULL is any). open: true lists the open items, false the closed
--- ones. q matches the tracker number, the GitHub issue number (mirrored or linked), the title
--- and the text (the caller escapes % and _).
+-- ones. q matches the tracker number, the GitHub issue number (mirrored or linked), the title,
+-- the item text, and the GitHub description (the caller escapes % and _).
 SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.verified, i.partly_built,
   i.reporter_name, i.source, i.created_at, i.updated_at, i.closed_at, i.github_issue_number,
   i.github_state, i.github_assignees, i.github_url
@@ -26,7 +26,7 @@ WHERE (sqlc.narg('kind')::text IS NULL OR i.kind = sqlc.narg('kind')::text)
           )
        OR i.title ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
        OR concat_ws(' ', i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened,
-            i.steps_to_recreate) ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\')
+            i.steps_to_recreate, i.github_body) ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\')
 ORDER BY i.updated_at DESC, i.number DESC
 LIMIT 1000;
 
@@ -243,13 +243,13 @@ VALUES ($1, sqlc.narg('actor_identity_id'), $2, $3, $4, sqlc.arg('at')::timestam
 INSERT INTO tracker_items (
   kind, title, status, priority, areas, verified, partly_built,
   reporter_name, source, github_issue_number, origin_key,
-  github_state, github_assignees, github_url,
+  github_state, github_assignees, github_url, github_body,
   created_at, updated_at, closed_at
 )
 VALUES (
   $1, $2, $3, sqlc.narg('priority'), $4, $5, $6,
   $7, 'github', $8, $9,
-  sqlc.narg('github_state'), $10, $11,
+  sqlc.narg('github_state'), $10, $11, $12,
   sqlc.arg('created_at')::timestamptz, sqlc.arg('updated_at')::timestamptz, sqlc.narg('closed_at')
 )
 ON CONFLICT DO NOTHING
@@ -271,6 +271,7 @@ UPDATE tracker_items SET
   github_state = sqlc.narg('github_state'),
   github_assignees = $9,
   github_url = $10,
+  github_body = $11,
   updated_at = sqlc.arg('updated_at')::timestamptz,
   closed_at = sqlc.narg('closed_at')
 WHERE id = $1
@@ -371,3 +372,12 @@ RETURNING *;
 DELETE FROM tracker_item_github_issues
 WHERE item_id = $1 AND github_issue_number = $2
 RETURNING *;
+
+-- name: ListTrackerSourceItemsForGitHubIssue :many
+SELECT
+  i.number, i.kind, i.title, i.status, i.source, i.reporter_name, i.created_at
+FROM tracker_item_github_issues l
+JOIN tracker_items i ON i.id = l.item_id
+WHERE l.github_issue_number = $1
+  AND i.source <> 'github'
+ORDER BY i.number ASC;

@@ -25,6 +25,7 @@ const PTOWN = "33333333-3333-3333-3333-333333333333";
 const item = (over: Partial<TrackerItem> = {}): TrackerItem => ({
   id: "i1", number: 12, kind: "bug", title: "The map is blank", status: "backlog", areas: ["maps"], verified: false,
   partlyBuilt: false, reporterName: "ops@x.test", source: "console", assignees: [], pullRequests: [], githubIssues: [],
+  sourceItems: [], githubBody: "",
   createdAt: "2026-12-05T10:00:00Z", updatedAt: "2026-12-05T11:00:00Z", whatItDoes: "", howItDoesIt: "",
   whatHappened: "The map shows nothing.", whatShouldHaveHappened: "The moorings show.",
   stepsToRecreate: "Open the map.", pageUrl: "", links: [], attachments: [], ...over,
@@ -1148,7 +1149,8 @@ describe("full-width responsive tracker layouts (#386)", () => {
     const layout = await screen.findByTestId("tracker-item-layout");
     expect(layout.closest("main")!.firstElementChild).toHaveClass("max-w-none");
     expect(layout).toHaveClass("lg:grid-cols-12");
-    expect(within(layout).getByRole("region", { name: "GitHub issue" })).toBeInTheDocument();
+    expect(within(layout).getByRole("region", { name: "Description" })).toBeInTheDocument();
+    expect(screen.queryByText("The full text and discussion of this issue stay on GitHub.")).not.toBeInTheDocument();
     expect(within(layout).getByRole("form", { name: "Move board column" })).toBeInTheDocument();
     expect(within(layout).getByRole("region", { name: "Pull requests" })).toBeInTheDocument();
     expect(within(layout).getByRole("region", { name: "Comments and history" })).toBeInTheDocument();
@@ -1176,5 +1178,178 @@ describe("full-width responsive tracker layouts (#386)", () => {
     const keysShell = keyForm.closest("main")!.firstElementChild as HTMLElement;
     expect(keysShell).toHaveClass("max-w-none");
     expect(keysShell).not.toHaveClass("max-w-3xl");
+  });
+});
+
+describe("GitHub issue description and context (#441)", () => {
+  const ghDetail = (over: Partial<TrackerItem> = {}): TrackerItem => item({
+    id: "gh-441",
+    number: 88,
+    kind: "feature",
+    title: "Show GitHub description",
+    status: "ready",
+    source: "github",
+    githubIssueNumber: 441,
+    githubState: "open",
+    githubUrl: "https://github.com/arelplane/harbormaster/issues/441",
+    assignees: ["petergene"],
+    reporterName: "petergene",
+    ...over,
+  });
+
+  it("renders formatted Markdown safely and hides the old placeholder", async () => {
+    const md = [
+      "## What it does",
+      "",
+      "Shows **bold**, *italic*, ~~old~~, `inlineCode`, and [docs](https://pierkeeper.com/docs).",
+      "Visit (http://example.com/a(b)). Also see https://staging.pierkeeper.com/console/tracker.",
+      "",
+      "### Subheading",
+      "",
+      "#### Minor heading",
+      "",
+      "> > > > Deep quote",
+      "",
+      "- Bullet one",
+      "- Bullet two",
+      "",
+      "3. Third step",
+      "4. Fourth step",
+      "",
+      "- [x] Sync description",
+      "- [ ] Verify on staging",
+      "- Plain note inside task list",
+      "",
+      "```ts",
+      "const safe = '<script>nope</script>';",
+      "```",
+      "",
+      "~~~",
+      "tilde fence",
+      "~~~",
+      "",
+      "---",
+      "",
+      "Trailing *unclosed and [not a link](https://missing-close",
+    ].join("\n");
+
+    server.use(
+      http.get(`${API}/admin/tracker/items/88`, () => HttpResponse.json(ghDetail({ githubBody: md }))),
+      http.get(`${API}/admin/tracker/items/88/timeline`, () => HttpResponse.json([])),
+    );
+
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/88", path: "/console/tracker/:number", apex: true });
+
+    const desc = await screen.findByRole("region", { name: "Description" });
+    expect(screen.queryByText("The full text and discussion of this issue stay on GitHub.")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Related tracker items" })).not.toBeInTheDocument();
+    expect(within(desc).getByRole("link", { name: "Open issue #441 on GitHub →" })).toHaveAttribute(
+      "href",
+      "https://github.com/arelplane/harbormaster/issues/441",
+    );
+    expect(within(desc).getByRole("heading", { level: 3, name: "What it does" })).toBeInTheDocument();
+    expect(within(desc).getByRole("heading", { level: 4, name: "Subheading" })).toBeInTheDocument();
+    expect(within(desc).getByRole("heading", { level: 5, name: "Minor heading" })).toBeInTheDocument();
+    expect(within(desc).getByText("bold").tagName).toBe("STRONG");
+    expect(within(desc).getByText("italic").tagName).toBe("EM");
+    expect(within(desc).getByText("old").tagName).toBe("DEL");
+    expect(within(desc).getByText("inlineCode").tagName).toBe("CODE");
+    expect(within(desc).getByRole("link", { name: "docs" })).toHaveAttribute("href", "https://pierkeeper.com/docs");
+    expect(within(desc).getByRole("link", { name: "http://example.com/a(b)" })).toHaveAttribute("href", "http://example.com/a(b)");
+    expect(within(desc).getByRole("link", { name: "https://staging.pierkeeper.com/console/tracker" })).toHaveAttribute(
+      "href",
+      "https://staging.pierkeeper.com/console/tracker",
+    );
+    expect(within(desc).getByText("Deep quote")).toBeInTheDocument();
+    expect(within(desc).getByText("Bullet one").closest("ul")).toBeInTheDocument();
+    expect(within(desc).getByText("Third step").closest("ol")).toHaveAttribute("start", "3");
+
+    const doneBox = within(desc).getByRole("checkbox", { name: "Completed task" });
+    const todoBox = within(desc).getByRole("checkbox", { name: "Incomplete task" });
+    expect(doneBox).toBeChecked();
+    expect(doneBox).toBeDisabled();
+    expect(todoBox).not.toBeChecked();
+    expect(todoBox).toBeDisabled();
+    expect(within(desc).getByText("Plain note inside task list")).toBeInTheDocument();
+    expect(within(desc).getByText("const safe = '<script>nope</script>';")).toBeInTheDocument();
+    expect(within(desc).getByText("tilde fence")).toBeInTheDocument();
+    expect(within(desc).getByRole("separator")).toBeInTheDocument();
+    expect(within(desc).getByText(/Trailing \*unclosed/)).toBeInTheDocument();
+    expect(desc.querySelector("script")).toBeNull();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("shows the empty-description message when the GitHub body is empty or whitespace", async () => {
+    server.use(
+      http.get(`${API}/admin/tracker/items/88`, () => HttpResponse.json(ghDetail({ githubBody: "  \n\t " }))),
+      http.get(`${API}/admin/tracker/items/88/timeline`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/88", path: "/console/tracker/:number", apex: true });
+    const desc = await screen.findByRole("region", { name: "Description" });
+    expect(within(desc).getByText("This issue has no description on GitHub.")).toBeInTheDocument();
+  });
+
+  it("renders raw HTML and non-http links as plain text", async () => {
+    const unsafe = [
+      `<script>alert("xss")</script> <img src=x onerror=alert(1)> <a href="https://evil.test">raw</a>`,
+      "",
+      `[Click me](javascript:alert(1)) and [data](data:text/html,hi) and [local](/admin/delete) and [bad](http://[invalid).`,
+    ].join("\n");
+
+    server.use(
+      http.get(`${API}/admin/tracker/items/88`, () => HttpResponse.json(ghDetail({ githubBody: unsafe }))),
+      http.get(`${API}/admin/tracker/items/88/timeline`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/88", path: "/console/tracker/:number", apex: true });
+    const desc = await screen.findByRole("region", { name: "Description" });
+
+    expect(desc.querySelector("script")).toBeNull();
+    expect(desc.querySelector("img")).toBeNull();
+    expect(within(desc).getByText(/<script>alert\("xss"\)<\/script>/)).toBeInTheDocument();
+    expect(within(desc).getByText(/<img src=x onerror=alert\(1\)>/)).toBeInTheDocument();
+    expect(within(desc).getByText(/Click me/)).toBeInTheDocument();
+    expect(within(desc).queryByRole("link", { name: "Click me" })).not.toBeInTheDocument();
+    expect(within(desc).queryByRole("link", { name: "data" })).not.toBeInTheDocument();
+    expect(within(desc).queryByRole("link", { name: "local" })).not.toBeInTheDocument();
+    expect(within(desc).queryByRole("link", { name: "bad" })).not.toBeInTheDocument();
+    expect(within(desc).queryByRole("link", { name: "raw" })).not.toBeInTheDocument();
+  });
+
+  it("shows related local tracker items with links, badges, and reporter names", async () => {
+    const ghWithSources = ghDetail({
+      githubBody: "Context test.",
+      sourceItems: [
+        {
+          number: 23,
+          kind: "feature",
+          title: "Tracker item #361 feedback",
+          status: "backlog",
+          source: "feedback",
+          reporterName: "pete@pierkeeper.com",
+          createdAt: "2026-12-04T10:00:00Z",
+        },
+        {
+          number: 31,
+          kind: "bug",
+          title: "Console note about markdown",
+          status: "in_progress",
+          source: "console",
+          reporterName: "ops@x.test",
+          createdAt: "2026-12-05T10:00:00Z",
+        },
+      ],
+    });
+    server.use(
+      http.get(`${API}/admin/tracker/items/88`, () => HttpResponse.json(ghWithSources)),
+      http.get(`${API}/admin/tracker/items/88/timeline`, () => HttpResponse.json([])),
+    );
+    renderWithProviders(<TrackerItemPage />, { route: "/console/tracker/88", path: "/console/tracker/:number", apex: true });
+
+    const related = await screen.findByRole("region", { name: "Related tracker items" });
+    expect(within(related).getByRole("link", { name: "#23 Tracker item #361 feedback" })).toHaveAttribute("href", "/console/tracker/23");
+    expect(within(related).getByRole("link", { name: "#31 Console note about markdown" })).toHaveAttribute("href", "/console/tracker/31");
+    expect(within(related).getByText("Feedback")).toBeInTheDocument();
+    expect(within(related).getByText("Filed by pete@pierkeeper.com")).toBeInTheDocument();
+    expect(within(related).getByText("Filed by ops@x.test")).toBeInTheDocument();
   });
 });

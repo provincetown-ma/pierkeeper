@@ -67,3 +67,22 @@ func TestFromGitHub(t *testing.T) {
 		t.Fatalf("issue 15 legacy verified = %+v, want ready_to_promote + verified", f.Items[5])
 	}
 }
+
+func TestNormalizeGitHubBody(t *testing.T) {
+	if got := normalizeGitHubBody(nil); got != "" {
+		t.Fatalf("nil body = %q, want empty", got)
+	}
+	ws := "  \r\n\t  "
+	if got := normalizeGitHubBody(&ws); got != "" {
+		t.Fatalf("whitespace body = %q, want empty", got)
+	}
+	crlf := "\n## What it does\r\n\r\nLine 1\rLine 2\r\n\n"
+	if got := normalizeGitHubBody(&crlf); got != "## What it does\n\nLine 1\nLine 2" {
+		t.Fatalf("normalized crlf body = %q", got)
+	}
+	long := strings.Repeat("a", MaxGitHubBody+25)
+	gotLong := normalizeGitHubBody(&long)
+	if len([]rune(gotLong)) != MaxGitHubBody || !strings.HasSuffix(gotLong, "(The text is longer on GitHub.)") {
+		t.Fatalf("long body runes = %d, suffix = %v", len([]rune(gotLong)), strings.HasSuffix(gotLong, "(The text is longer on GitHub.)"))
+	}
+}
