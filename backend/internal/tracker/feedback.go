@@ -1,8 +1,10 @@
 package tracker
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -19,12 +21,33 @@ import (
 
 // The limits of a feedback message.
 const (
-	MaxFeedbackMessage   = 5000
-	MaxFeedbackBrowser   = 300
-	FeedbackPerHour      = 100 // the default; FEEDBACK_PER_HOUR changes it (SetFeedbackPerHour)
-	feedbackTitleRunes   = 80
-	maxFeedbackDimension = 100000
+	MaxFeedbackMessage    = 5000
+	MaxFeedbackBrowser    = 300
+	MaxFeedbackImages     = 5
+	MaxFeedbackImageBytes = 10 << 20 // 10 MB
+	FeedbackPerHour       = 100      // the default; FEEDBACK_PER_HOUR changes it (SetFeedbackPerHour)
+	feedbackTitleRunes    = 80
+	maxFeedbackDimension  = 100000
 )
+
+// feedbackImageTypes lists the image MIME types that feedback messages accept.
+var feedbackImageTypes = map[string]bool{
+	"image/png":  true,
+	"image/jpeg": true,
+}
+
+// FeedbackImage is one screenshot or image attached to a feedback message.
+type FeedbackImage struct {
+	Filename string
+	File     []byte
+}
+
+type preparedFeedbackImage struct {
+	key         string
+	filename    string
+	contentType string
+	data        []byte
+}
 
 // Sender is the signed-in person who sends feedback.
 type Sender struct {
@@ -43,6 +66,7 @@ type Feedback struct {
 	ScreenWidth  *int
 	ScreenHeight *int
 	TenantID     *uuid.UUID
+	Images       []FeedbackImage
 }
 
 // SetFeedbackPerHour sets how many messages one person can send in one hour. A value below 1
@@ -99,6 +123,10 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 			return 0, bad(d.field, "Send the size of the window in pixels.")
 		}
 	}
+	prepared, err := prepareFeedbackImages(f.Images)
+	if err != nil {
+		return 0, err
+	}
 	text := msg + feedbackContext(browser, f.ScreenWidth, f.ScreenHeight)
 	p := gen.InsertTrackerFeedbackItemParams{
 		Kind: kind, Title: FeedbackTitle(msg), PageUrl: page, TenantID: pgID(f.TenantID),
@@ -108,6 +136,31 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 		p.WhatHappened = text
 	} else {
 		p.WhatItDoes = text
+	}
+
+	var uploadedKeys []string
+	if len(prepared) > 0 {
+		// Check the hourly limit before uploading blobs so rate-limited calls store nothing.
+		n, err := s.store.Queries().CountRecentTrackerFeedback(ctx, from.IdentityID)
+		if err != nil {
+			return 0, err
+		}
+		if limit := s.feedbackLimit(); int(n) >= limit {
+			return 0, &Refusal{Status: http.StatusTooManyRequests, Message: fmt.Sprintf(
+				"You sent %d messages in the last hour. Send this message later.", limit)}
+		}
+		if s.blob == nil {
+			return 0, ErrNoStorage
+		}
+		for i := range prepared {
+			key := "tracker/" + uuid.NewString()
+			if err := s.blob.Put(ctx, key, bytes.NewReader(prepared[i].data), int64(len(prepared[i].data))); err != nil {
+				s.deleteBlobs(ctx, uploadedKeys)
+				return 0, fmt.Errorf("tracker: store feedback image: %w", err)
+			}
+			prepared[i].key = key
+			uploadedKeys = append(uploadedKeys, key)
+		}
 	}
 
 	var number int32
@@ -139,10 +192,22 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 			return err
 		}
 		number = row.Number
-		if err := audit(ctx, q, actor, "tracker.item.create", map[string]any{
+		for _, img := range prepared {
+			if _, err := q.InsertTrackerAttachment(ctx, gen.InsertTrackerAttachmentParams{
+				ItemID: row.ID, StorageKey: img.key, Filename: img.filename, ContentType: img.contentType,
+				SizeBytes: int64(len(img.data)), UploaderIdentityID: pgID(&from.IdentityID), UploaderName: p.ReporterName,
+			}); err != nil {
+				return err
+			}
+		}
+		detail := map[string]any{
 			"item": row.ID, "number": row.Number, "kind": row.Kind, "title": row.Title,
 			"status": row.Status, "source": row.Source,
-		}); err != nil {
+		}
+		if len(prepared) > 0 {
+			detail["attachments"] = len(prepared)
+		}
+		if err := audit(ctx, q, actor, "tracker.item.create", detail); err != nil {
 			return err
 		}
 		// The history starts with the filing (#303).
@@ -153,11 +218,53 @@ func (s *Service) SendFeedback(ctx context.Context, from Sender, f Feedback) (in
 		return err
 	})
 	if err != nil {
+		if len(uploadedKeys) > 0 {
+			s.deleteBlobs(ctx, uploadedKeys)
+		}
 		return 0, err
 	}
 	// The super users get the email about a new item (#303).
 	s.emailNewItem(ctx, actor, item)
 	return number, nil
+}
+
+func prepareFeedbackImages(images []FeedbackImage) ([]preparedFeedbackImage, error) {
+	if len(images) > MaxFeedbackImages {
+		return nil, bad("images", fmt.Sprintf("Attach at most %d images.", MaxFeedbackImages))
+	}
+	out := make([]preparedFeedbackImage, 0, len(images))
+	for i, img := range images {
+		switch {
+		case len(img.File) == 0:
+			return nil, bad("images", "Each image must not be empty.")
+		case len(img.File) > MaxFeedbackImageBytes:
+			return nil, bad("images", "Each image must be at most 10 MB.")
+		}
+		ctype := http.DetectContentType(img.File)
+		if !feedbackImageTypes[ctype] {
+			return nil, bad("images", "Attach PNG or JPEG images only.")
+		}
+		name := strings.TrimSpace(img.Filename)
+		if name == "" {
+			ext := ".png"
+			if ctype == "image/jpeg" {
+				ext = ".jpg"
+			}
+			name = fmt.Sprintf("screenshot-%d%s", i+1, ext)
+		} else {
+			name = CleanFilename(name)
+		}
+		out = append(out, preparedFeedbackImage{filename: name, contentType: ctype, data: img.File})
+	}
+	return out, nil
+}
+
+func (s *Service) deleteBlobs(ctx context.Context, keys []string) {
+	for _, key := range keys {
+		if derr := s.blob.Delete(context.WithoutCancel(ctx), key); derr != nil {
+			slog.ErrorContext(ctx, "tracker: delete unused feedback image", "key", key, "err", derr)
+		}
+	}
 }
 
 // FeedbackTitle is the title of a feedback item: the first line of the message, at most 80

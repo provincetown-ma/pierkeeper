@@ -55,7 +55,7 @@ export interface paths {
         put?: never;
         /**
          * Send feedback about PierKeeper (signed in; tenant optional)
-         * @description The feedback button (#25). Any signed-in person sends a problem or an idea from any page. The server files a new item in the backlog of the super-user tracker, with source "feedback", the municipality of the request's path (if any), the page and the sender. The sender never sees the tracker. A person can send at most 10 messages in one hour.
+         * @description The feedback button (#25). Any signed-in person sends a problem or an idea from any page, with up to 5 optional PNG or JPEG images (at most 10 MB each). The server files a new item in the backlog of the super-user tracker, with source "feedback", the municipality of the request's path (if any), the page, the sender, and any attached images. The sender never sees the tracker. A person can send at most 100 messages in one hour by default (`FEEDBACK_PER_HOUR` changes this limit).
          */
         post: operations["sendFeedback"];
         delete?: never;
@@ -8455,6 +8455,25 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["FeedbackInput"];
+                "multipart/form-data": {
+                    /**
+                     * @description problem files a bug, idea files a feature request
+                     * @enum {string}
+                     */
+                    kind: "problem" | "idea";
+                    /** @description what the person wants to say */
+                    message: string;
+                    /** @description the full address of the page (the server drops the query and the fragment) */
+                    pageUrl: string;
+                    /** @description navigator.userAgent */
+                    browser?: string;
+                    /** @description the width of the window in CSS pixels */
+                    screenWidth?: number;
+                    /** @description the height of the window in CSS pixels */
+                    screenHeight?: number;
+                    /** @description Up to 5 PNG or JPEG images, at most 10 MB each. The server checks the real image type. */
+                    images?: string[];
+                };
             };
         };
         responses: {
@@ -8465,7 +8484,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description the message is not valid (the field names the input) */
+            /** @description the message or image is not valid (the field names the input) */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -8481,7 +8500,16 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description the person sent 10 messages in the last hour */
+            /** @description the request body is larger than 55 MB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description the person reached the hourly feedback limit */
             429: {
                 headers: {
                     [name: string]: unknown;

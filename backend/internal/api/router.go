@@ -124,9 +124,10 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 		// address and body-capped; it only logs and counts.
 		r.With(server.limitClientErrors).Post("/client-errors", si.ReportClientError)
 
-		// The feedback button (#25): any signed-in person, at the root or in a town (tenant
-		// optional). It files a tracker item; the service limits each person to 10 an hour.
-		r.With(auth.RequireAuth).Post("/feedback", si.SendFeedback)
+		// The feedback button (#25, #434): any signed-in person, at the root or in a town (tenant
+		// optional). Hand-mounted to support both JSON and multipart with up to 5 images; the
+		// service limits each person to 100 messages an hour by default.
+		r.With(auth.RequireAuth).Post("/feedback", server.handleSendFeedback)
 
 		// The agent API of the tracker (#305): a tracker API key in the Authorization header, at
 		// the platform root only. It never reads the session; auth.CSRF exempts the path.
