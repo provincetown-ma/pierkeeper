@@ -272,6 +272,84 @@ describe("VesselPage — personal", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Edit vessel details" })).toBeInTheDocument());
   });
 
+  it("autosaves document uploads and keeps embedded policy forms unnested in edit mode", async () => {
+    const powerboat = {
+      id: "vt-power",
+      name: "Powerboat",
+      slug: "powerboat",
+      insuranceShow: "always",
+      insuranceRequired: "optional",
+      fields: [
+        { key: "registration_doc", label: "Registration document", type: "document", show: "always", requirement: "required_to_submit" },
+      ],
+    };
+    const existing = { ...vessel, vesselTypeId: "vt-power", typeName: "Powerboat", fieldValues: {} };
+    const puts: Array<Record<string, unknown>> = [];
+    mountHandlers([
+      http.get("*/api/v1/vessel-types", () => HttpResponse.json([powerboat])),
+      http.get("*/api/v1/vessels/v1", () => HttpResponse.json(existing)),
+      http.post("*/api/v1/documents", () => HttpResponse.json({ id: "doc99", originalFilename: "reg.pdf" }, { status: 201 })),
+      http.put("*/api/v1/vessels/v1", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        return HttpResponse.json({ ...existing, ...body });
+      }),
+    ]);
+
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Edit vessel details" }));
+
+    await user.upload(await screen.findByLabelText(/Registration document/), new File(["%PDF-1.4"], "reg.pdf", { type: "application/pdf" }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0].fieldValues).toEqual({ registration_doc: "doc99" });
+    expect(await screen.findByText("Saved ✓")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add a policy" }));
+    expect(await screen.findByRole("button", { name: "Add policy" })).toBeInTheDocument();
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+  });
+
+  it("autosaves owner photo captions, retries failures, and flushes pending edits on Close", async () => {
+    let list = [ownerPhoto, hmPhoto];
+    let patches = 0;
+    const captions: string[] = [];
+    mountHandlers([
+      http.get("*/api/v1/vessels/v1/photos", () => HttpResponse.json(list)),
+      http.patch("*/api/v1/vessels/v1/photos/p1", async ({ request }) => {
+        patches++;
+        const body = (await request.json()) as { caption: string };
+        captions.push(body.caption);
+        if (patches === 1) return HttpResponse.json({ message: "Caption could not be saved." }, { status: 503 });
+        list = list.map((p) => (p.id === "p1" ? { ...p, caption: body.caption } : p));
+        return HttpResponse.json(list[0]);
+      }),
+    ]);
+
+    const { user } = renderPage();
+    await user.click(await screen.findByRole("button", { name: "Photos (2)" }));
+    const gallery = await screen.findByRole("list", { name: "Photos" });
+    await user.click(within(gallery).getByRole("button", { name: /At the dock/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("button", { name: /^Save$/ })).toBeNull();
+
+    const caption = within(dialog).getByLabelText("Caption");
+    await user.clear(caption);
+    await user.type(caption, "Morning dock");
+    await user.tab();
+    await within(dialog).findByText("Caption could not be saved.");
+    expect(caption).toHaveValue("Morning dock");
+
+    await user.click(within(dialog).getByRole("button", { name: "Retry" }));
+    await within(dialog).findByText("Saved ✓");
+
+    await user.clear(caption);
+    await user.type(caption, "Sunset dock");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Changes waiting to be saved");
+    await user.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(captions).toEqual(["Morning dock", "Morning dock", "Sunset dock"]));
+  });
+
   it("the overlay on the profile photo uploads a photo and makes it the profile photo", async () => {
     let posted = false;
     let heroBody: unknown = null;

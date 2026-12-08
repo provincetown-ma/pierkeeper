@@ -91,6 +91,7 @@ export function VesselPhotos({
   const [editCaption, setEditCaption] = useState("");
   const editCaptionRef = useRef("");
   const openRef = useRef<VesselPhoto | null>(null);
+  const captionTargetRef = useRef<VesselPhoto | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const invoker = useRef<HTMLElement | null>(null);
   const loadVersion = useRef(0);
@@ -112,6 +113,7 @@ export function VesselPhotos({
       setOpen((o) => {
         const next = o ? list.find((p) => p.id === o.id) ?? null : null;
         openRef.current = next;
+        if (next) captionTargetRef.current = next;
         return next;
       });
       return list;
@@ -124,7 +126,7 @@ export function VesselPhotos({
   }, [load, onChanged]);
 
   const saveCaption = useCallback(async () => {
-    const target = openRef.current;
+    const target = openRef.current ?? captionTargetRef.current;
     if (!target) return { ok: true };
     const body = { caption: editCaptionRef.current };
     const res =
@@ -152,7 +154,8 @@ export function VesselPhotos({
 
   function closeViewer() {
     if (captionAutosave.status === "pending") {
-      void captionAutosave.flush();
+      // Save synchronously before clearing open state so an in-flight request still queues this draft.
+      void captionAutosave.saveNow();
     }
     ++dialogVersion.current;
     openRef.current = null;
@@ -163,6 +166,7 @@ export function VesselPhotos({
 
   useEffect(() => {
     openRef.current = null;
+    captionTargetRef.current = null;
     setOpen(null);
     editCaptionRef.current = "";
     setEditCaption("");
@@ -251,6 +255,7 @@ export function VesselPhotos({
     resetCaptionAutosave();
     invoker.current = origin;
     openRef.current = p;
+    captionTargetRef.current = p;
     setOpen(p);
     editCaptionRef.current = p.caption;
     setEditCaption(p.caption);
@@ -264,6 +269,7 @@ export function VesselPhotos({
       origin.focus();
       resetCaptionAutosave();
       openRef.current = null;
+      captionTargetRef.current = null;
       setOpen(null);
       setFiles([]);
       setCaption("");
@@ -317,6 +323,7 @@ export function VesselPhotos({
       onSuccess: () => {
         resetCaptionAutosave();
         openRef.current = null;
+        captionTargetRef.current = null;
         setOpen(null);
         returnFocusRef?.current?.focus();
         void changed();

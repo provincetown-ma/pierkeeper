@@ -189,7 +189,6 @@ export function VesselForm({
   );
 
   const validateEdit = useCallback((): boolean => {
-    if (uploadingRef.current) return false;
     const { errs } = analyzeDraft(draftRef.current);
     if (Object.keys(errs).length > 0) {
       for (const [k, v] of Object.entries(errs)) fe.setFieldError(k, v);
