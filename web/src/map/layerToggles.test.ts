@@ -189,11 +189,17 @@ describe("one row per inventory tree", () => {
     expect(none["inventory-groups-label"]).toEqual(INVENTORY_GROUP_ZOOM_FILTER);
     expect(none["inventory-units-pt"]).toBeNull();
     expect(none["inventory-units-label"]).toBeNull();
+    expect(none["inventory-unit-areas-fill"]).toBeNull();
+    expect(none["inventory-unit-areas-line"]).toBeNull();
+    expect(none["inventory-unit-areas-label"]).toBeNull();
     const tree = ["!", ["in", ["get", "rootId"], ["literal", ["dock"]]]];
     const some = inventoryLayerFilters(["dock"]);
     expect(some["inventory-groups-pt"]).toEqual(["all", INVENTORY_GROUP_ZOOM_FILTER, tree]);
     expect(some["inventory-units-pt"]).toEqual(tree);
     expect(some["inventory-units-label"]).toEqual(tree);
+    expect(some["inventory-unit-areas-fill"]).toEqual(tree);
+    expect(some["inventory-unit-areas-line"]).toEqual(tree);
+    expect(some["inventory-unit-areas-label"]).toEqual(tree);
   });
 });
 
