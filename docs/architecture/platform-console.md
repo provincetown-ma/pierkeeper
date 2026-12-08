@@ -71,7 +71,7 @@ creation (`internal/platform`).
   picker, and one-click Activate) and `pages/Municipality.tsx` (`/console/authorities/{slug}`,
   title `Authority`, `max-w-none`, branding + **town on the map** (`pages/MunicipalityTown.tsx`:
   search, link, and town website; no unlink button) + **harbor location** + admins; fetched by
-  slug). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
+  slug; branding, town website, and harbor location autosave with `SaveStatus`). Legacy `/console/municipalities*` routes redirect to `/console/authorities*`, and
   saved navigation entries normalize `/console/municipalities` to `/console/authorities`. Both
   routes work at the apex and inside `/<slug>/console/*`, and the sidebar shows `Platform`
   (with `Authority` and `Accounts`), `Compliance`, and `Tracker` for Superusers everywhere. The
@@ -130,18 +130,18 @@ creation (`internal/platform`).
   adds the platform tables (no RLS) and sets Menantic Aviation LLC, Arel English
   (responsible) and Pete Whinn (backup, made a super user). Pages: Overview (`Evaluate` in
   `compliance/status.go` gives each requirement OK, due soon, late or not done), Program
-  (the legal entity, the two people, adoption, the yearly review with its checklist),
+  (the legal entity, the two people, adoption, and settings that autosave with `SaveStatus`, plus the yearly review recorded with `Record the review`),
   Evidence (the register; files in the bucket under `compliance/`, at most 25 MB, PDF,
   PNG, JPEG or text, sniffed), Providers (each provider's purpose, data, certifications,
-  security terms, incident terms, open actions and https links; a save is a review, and the
-  next one is due within a year; the name does not change), Devices (each computer that can
+  security terms, incident terms, open actions and https links; recording a review via `Record the review` sets the
+  next review within a year; the name does not change), Devices (each computer that can
   reach personal information: owner (an active super user), disk encryption, automatic
   updates, firewall, malware protection; a failed check is an open action on the
   Overview). Migration 0102 adds the providers reviewed on November 2, 2026, the check of
   Arel's Mac, and the record of who can reach production data. Training (the briefing
   text is `web/src/compliance/briefing.ts`; each super user confirms it once a year; a
   confirmation records `BriefingVersion`, which must match in `compliance/people.go`, and a
-  web test checks that), Offboarding (nine steps, each open, done or not applicable; the
+  web test checks that), Offboarding (nine steps, each open, done or not applicable, and notes that autosave with `SaveStatus`; the
   record is complete when none is open; an open record is an Overview item; migration 0103
   adds Seth Webster's record), Incidents and drills (a drill is due once a year; a real
   incident with personal information shows the chapter 93H notice duties). Every email
@@ -201,7 +201,7 @@ creation (`internal/platform`).
     Logbook belongs to a municipality, and the tracker belongs to none.
   - Web: `tracker/TrackerList.tsx` (the filters live in the address; open items by default),
     `tracker/TrackerNew.tsx` (opens the new item after the save), `tracker/TrackerItemPage.tsx`
-    (one form saved in place with `SaveButton`, then separate forms for GitHub issues and links),
+    (the item fields and GitHub board column autosave with `SaveStatus`, then separate forms for GitHub issues, files, and links),
     and `tracker/TrackerApiKeys.tsx` all use full-width responsive layouts (`max-w-none`).
     `TrackerItemPage.tsx` arranges sections in two columns from `lg`, and three columns for
     local items from `1800px`.
@@ -226,7 +226,7 @@ creation (`internal/platform`).
   - Audit (#303): `tracker.comment.create` (with the text), `tracker.comment.edit` (`from`
     and `to`; the same text writes nothing), `tracker.emails.set` (since #387).
   - Web (#303): `tracker/Timeline.tsx` at the bottom of the item page (an event is one line,
-    a long text change opens "Show the change"; a comment is a card with Edit for its author;
+    a long text change opens "Show the change"; a comment is a card with Edit for its author that autosaves with `SaveStatus` and closes with `Done`;
     the form "Add a comment" is last). `tracker/EmailSetting.tsx` is the check box on the list.
   - **The emails by kind, and the unsubscribe link (#387, migration 0126).** A super user turns
     the emails about new items and the emails about new comments on or off one by one: two
@@ -365,7 +365,7 @@ creation (`internal/platform`).
   - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
     (`GitHubSyncStatus`, a small indicator at the top right of the page header, and
     `PullRequestCard`, one open pull request on the board or in the list), and per-item column moves; `TrackerItemPage.tsx`
-    shows the GitHub link, open/closed state, assignees, pull requests, and board column form for
+    shows the GitHub link, open/closed state, assignees, pull requests, and board column autosave panel for
     GitHub items.
   - The board and the pull requests (December 7, 2026). The board uses the full page width, with
     seven columns on a wide screen (`xl` and up, #386, #413). Below `xl`, each column keeps a

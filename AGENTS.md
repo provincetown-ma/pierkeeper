@@ -137,16 +137,17 @@ The full text of each convention, with its reasons and examples, is in
     change, update `routeTable` in `internal/webui`.
 14. **Transient feedback uses the flash system; persistent states stay inline.** Forms show
     field-level errors with `web/src/lib/formErrors.tsx`.
-15. **DRY — build for reuse from the start.** Use the shared shell, `web/src/ui` controls (`SaveStatus`, `SaveButton`), and
+15. **DRY — build for reuse from the start.** Use the shared shell, `web/src/ui` controls (`SaveStatus`), and
     `web/src/lib` helpers (`useAutosave`). Consume the generated `@harbor/core` types. List → detail pages use
     `useListDetail` and `RowLink`. One view per kind of data (`web/src/people/`).
 16. **Sensitive data is never stored in the clear.** Passwords are argon2id. Tokens are
     stored as hashes. Secrets live only in env/Railway vars, never in git.
 17. **All code ships with tests.** Go tests against a real PostGIS, a down test for each
     migration, and page integration tests (Vitest + RTL + MSW), not component unit tests.
-18. **A saved form must show it, not only flash it.** Autosave panels use `useAutosave` and `SaveStatus`
-    to show pending, saving, saved (`Saved ✓`), and error states with `Retry`. Explicit edit-in-place
-    forms use `SaveButton`. Add collapses the form and shows the new item. A single-form detail page returns to the list.
+18. **A saved form must show it, not only flash it.** Edit panels save automatically with `useAutosave` and
+    `SaveStatus` to show pending, saving, saved (`Saved ✓`), and error states with `Retry`. Add collapses the
+    form and shows the new item, and uses an action button not named `Save`. A single-form detail page
+    returns to the list.
 19. **Never nest a `<form>` inside another `<form>`.** Embeddable forms take `embedded` and
     render through `FormShell`. Test with `document.querySelectorAll("form form")`.
 20. **Navigation lives in one place: `web/src/nav/`.** Links are data in `nav/navLinks.ts`.

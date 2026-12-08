@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"HarborMaster","components":[{"name":"Button"},{"name":"SaveButton"},{"name":"Segmented"},{"name":"Tabs"},{"name":"ActionMenu"},{"name":"TextField"},{"name":"FormStep"},{"name":"Notice"},{"name":"Flash"},{"name":"StatusBadge"},{"name":"CountBadge"},{"name":"Card"},{"name":"PageShell"},{"name":"DetailGrid"},{"name":"DetailRow"},{"name":"RecordCard"},{"name":"ResidentBar"},{"name":"AdminBar"}]} */
+/* @ds-bundle: {"format":4,"namespace":"HarborMaster","components":[{"name":"Button"},{"name":"Segmented"},{"name":"Tabs"},{"name":"ActionMenu"},{"name":"TextField"},{"name":"FormStep"},{"name":"Notice"},{"name":"Flash"},{"name":"StatusBadge"},{"name":"CountBadge"},{"name":"Card"},{"name":"PageShell"},{"name":"DetailGrid"},{"name":"DetailRow"},{"name":"RecordCard"},{"name":"ResidentBar"},{"name":"AdminBar"}]} */
 (function () {
   var React = window.React;
   var h = React.createElement;
@@ -12,14 +12,6 @@
     var rest = omit(p, ["variant", "size", "className", "children"]);
     rest.className = cx("hm-btn", size === "sm" && "hm-btn-sm", variant === "secondary" ? "hm-btn-secondary" : "hm-btn-primary", p.className);
     return h("button", rest, p.children);
-  }
-
-  // web/src/ui/SaveButton.tsx — `saved` stands in for the source's internal "just saved" moment.
-  function SaveButton(p) {
-    var rest = omit(p, ["dirty", "busy", "saved", "label"]);
-    rest.type = "submit";
-    rest.disabled = !!p.busy || !p.dirty;
-    return h(Button, rest, p.busy ? "Saving…" : p.saved ? "Saved ✓" : (p.label || "Save"));
   }
 
   // web/src/ui/Segmented.tsx
@@ -225,7 +217,7 @@
   }
 
   window.HarborMaster = Object.assign(window.HarborMaster || {}, {
-    Button: Button, SaveButton: SaveButton, Segmented: Segmented, Tabs: Tabs, ActionMenu: ActionMenu,
+    Button: Button, Segmented: Segmented, Tabs: Tabs, ActionMenu: ActionMenu,
     TextField: TextField, FormStep: FormStep, Notice: Notice, Flash: Flash, StatusBadge: StatusBadge,
     CountBadge: CountBadge, Card: Card, PageShell: PageShell, DetailGrid: DetailGrid, DetailItem: DetailItem,
     DetailRow: DetailRow, RecordCard: RecordCard, ResidentBar: ResidentBar, AdminBar: AdminBar

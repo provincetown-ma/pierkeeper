@@ -218,6 +218,7 @@ export function useAutosave(opts: UseAutosaveOptions): AutosaveControls {
 
     if (validateRef.current && !validateRef.current()) {
       clearTimer();
+      if (inFlightRef.current === null) setStatusSafe("idle");
       return false;
     }
 

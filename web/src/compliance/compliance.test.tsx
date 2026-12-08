@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
+import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { renderWithProviders, screen, within } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import ComplianceOverview from "./ComplianceOverview";
 import PlatformPeople from "./PlatformPeople";
@@ -227,13 +228,14 @@ describe("program", () => {
     expect(document.querySelectorAll("form form")).toHaveLength(0);
   });
 
-  it("shows and saves the program (AC 5)", async () => {
-    let saved: Record<string, unknown> | null = null;
+  it("shows and autosaves the program (AC 5)", async () => {
+    const puts: Record<string, unknown>[] = [];
     server.use(
       http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
       http.put(`${API}/admin/compliance/program`, async ({ request }) => {
-        saved = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json({ ...program, ...saved });
+        const body = (await request.json()) as Record<string, unknown>;
+        puts.push(body);
+        return HttpResponse.json({ ...program, ...body });
       }),
     );
     const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
@@ -241,24 +243,55 @@ describe("program", () => {
     expect(entity).toHaveValue("Menantic Aviation LLC");
     expect(screen.getByLabelText("Responsible person")).toHaveDisplayValue("Arel English");
     expect(screen.getByLabelText("Backup")).toHaveDisplayValue("Pete Whinn");
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+
+    // Clearing Legal entity blocks invalid requests without losing the draft.
     await user.clear(entity);
+    fireEvent.blur(entity);
+    expect(await screen.findByText("Enter the legal entity that operates PierKeeper.")).toBeInTheDocument();
+    expect(puts).toHaveLength(0);
+
     await user.type(entity, "PierKeeper Inc.");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Program saved.")).toBeInTheDocument();
-    expect(saved).toMatchObject({ legalEntity: "PierKeeper Inc.", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE });
+    fireEvent.blur(entity);
+    const form = screen.getByRole("form", { name: "Security program" });
+    expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();
+    expect(puts[0]).toMatchObject({ legalEntity: "PierKeeper Inc.", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "", responsibleId: OPS, backupId: PETE });
     expect(screen.getByLabelText("Legal entity that operates PierKeeper")).toHaveValue("PierKeeper Inc.");
   });
 
-  it("shows the server's field error under the field", async () => {
+  it("blocks same backup inline and shows the server's field error with Retry", async () => {
+    const SAM = "33333333-3333-3333-3333-333333333333";
+    let putCalls = 0;
+    let fail = true;
     server.use(
-      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
-      http.put(`${API}/admin/compliance/program`, () => HttpResponse.json({ message: "The backup must be a different person.", field: "backupId" }, { status: 400 })),
+      http.get(`${API}/admin/compliance/program`, () => HttpResponse.json({
+        ...program,
+        superUsers: [...program.superUsers, { id: SAM, name: "Sam Super", email: "sam@x.test" }],
+      })),
+      http.put(`${API}/admin/compliance/program`, async ({ request }) => {
+        putCalls += 1;
+        const body = (await request.json()) as Record<string, unknown>;
+        if (fail) {
+          return HttpResponse.json({ message: "Choose an active super user.", field: "backupId" }, { status: 400 });
+        }
+        return HttpResponse.json({ ...program, ...body });
+      }),
     );
     const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
     await user.selectOptions(await screen.findByLabelText("Backup"), OPS);
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findAllByText("The backup must be a different person.")).not.toHaveLength(0);
+    expect(screen.getByText("The backup must be a different person.")).toBeInTheDocument();
+    expect(putCalls).toBe(0);
+
+    await user.selectOptions(screen.getByLabelText(/^Backup/), SAM);
+    expect(await screen.findByText("Choose an active super user.")).toBeInTheDocument();
+    const form = screen.getByRole("form", { name: "Security program" });
+    expect(within(form).getByRole("button", { name: "Retry" })).toBeInTheDocument();
+    expect(putCalls).toBe(1);
+
+    fail = false;
+    await user.click(within(form).getByRole("button", { name: "Retry" }));
+    expect(await within(form).findByText("Saved ✓")).toBeInTheDocument();
+    expect(putCalls).toBe(2);
   });
 
   it("records a review with the checklist and a default next date one year later (AC 6)", async () => {
@@ -275,7 +308,7 @@ describe("program", () => {
     const form = screen.getByRole("form", { name: "Record a review" });
     await user.click(within(form).getByLabelText("The program still describes how we work."));
     await user.type(within(form).getByLabelText("Notes: what changed, and what to fix"), "Remove Seth from GitHub.");
-    await user.click(within(form).getByRole("button", { name: "Save the review" }));
+    await user.click(within(form).getByRole("button", { name: "Record the review" }));
     expect(await screen.findByText("Review recorded.")).toBeInTheDocument();
     const today = todayInMassachusetts();
     expect(body).toEqual({ reviewedOn: today, nextReviewOn: oneYearAfter(today), answers: { program_text: true, access: false }, notes: "Remove Seth from GitHub." });
@@ -406,7 +439,7 @@ describe("compliance forms: the other paths", () => {
     const form = screen.getByRole("form", { name: "Record a review" });
     await user.clear(within(form).getByLabelText(/^Reviewed on/));
     await user.type(within(form).getByLabelText(/^Reviewed on/), "2026-10-01");
-    await user.click(within(form).getByRole("button", { name: "Save the review" }));
+    await user.click(within(form).getByRole("button", { name: "Record the review" }));
     expect(await screen.findAllByText("Review the program at least once a year.")).not.toHaveLength(0);
     await user.click(within(form).getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("form", { name: "Record a review" })).not.toBeInTheDocument();
@@ -444,29 +477,37 @@ describe("compliance forms: the other paths", () => {
 });
 
 describe("program: legal applicability and incident contacts", () => {
-  it("saves the lawyer's confirmation and the contacts", async () => {
+  it("autosaves the lawyer's confirmation and the contacts, and blocks missing lawyer name", async () => {
     const program = {
       legalEntity: "Menantic Aviation LLC", legalConfirmedBy: "", legalNotes: "", backupContact: "", counselContact: "", municipalContacts: "",
       superUsers: [], reviewQuestions: [], reviews: [],
     };
-    let saved: Record<string, unknown> | null = null;
+    const saves: Record<string, unknown>[] = [];
     server.use(
       http.get(`${API}/admin/compliance/program`, () => HttpResponse.json(program)),
       http.put(`${API}/admin/compliance/program`, async ({ request }) => {
-        saved = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json({ ...program, ...saved });
+        const body = (await request.json()) as Record<string, unknown>;
+        saves.push(body);
+        return HttpResponse.json({ ...program, ...body });
       }),
     );
     const { user } = renderWithProviders(<ProgramPage />, { route: "/console/compliance/program", path: "/console/compliance/program", apex: true });
-    await user.type(await screen.findByLabelText("Confirmed by (lawyer or firm)"), "Firm LLP");
-    await user.type(screen.getByLabelText("Confirmed on"), "2026-11-01");
+    const confirmedOn = await screen.findByLabelText("Confirmed on");
+    await user.type(confirmedOn, "2026-11-01");
+    fireEvent.blur(confirmedOn);
+    expect(screen.getByText("Name the lawyer or firm who confirmed it.")).toBeInTheDocument();
+    expect(saves).toHaveLength(0);
+
+    await user.type(screen.getByLabelText(/^Confirmed by \(lawyer or firm\)/), "Firm LLP");
     await user.type(screen.getByLabelText("What applies, and the data it covers"), "Applies: license scans.");
     await user.type(screen.getByLabelText("How to reach the backup (phone, email)"), "Pete: 555-0100");
     await user.type(screen.getByLabelText("The lawyer (name, phone, email)"), "Firm LLP: 555-0101");
-    await user.type(screen.getByLabelText("Each municipality's security contact"), "Provincetown: the harbormaster");
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Program saved.")).toBeInTheDocument();
-    expect(saved).toMatchObject({ legalConfirmedBy: "Firm LLP", legalConfirmedOn: "2026-11-01", legalNotes: "Applies: license scans.",
+    const municipal = screen.getByLabelText("Each municipality's security contact");
+    await user.type(municipal, "Provincetown: the harbormaster");
+    fireEvent.blur(municipal);
+    const form = screen.getByRole("form", { name: "Security program" });
+    await waitFor(() => expect(within(form).getByText("Saved ✓")).toBeInTheDocument());
+    expect(saves.at(-1)).toMatchObject({ legalConfirmedBy: "Firm LLP", legalConfirmedOn: "2026-11-01", legalNotes: "Applies: license scans.",
       backupContact: "Pete: 555-0100", counselContact: "Firm LLP: 555-0101", municipalContacts: "Provincetown: the harbormaster" });
   });
 });

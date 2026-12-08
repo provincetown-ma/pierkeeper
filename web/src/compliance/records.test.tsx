@@ -45,7 +45,7 @@ describe("providers (AC 10)", () => {
     await user.click(within(form).getByRole("button", { name: "Add a link" }));
     await user.type(within(form).getByLabelText("Link 2 label"), "SOC 3");
     await user.type(within(form).getByLabelText("Link 2 address"), "https://trust.railway.com/");
-    await user.click(within(form).getByRole("button", { name: "Save the review" }));
+    await user.click(within(form).getByRole("button", { name: "Record the review" }));
     expect(await screen.findByText("Railway saved.")).toBeInTheDocument();
     const today = todayInMassachusetts();
     expect(body).toMatchObject({ termsAccepted: true, actions: "", reviewedOn: today, nextReviewOn: oneYearAfter(today),

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors, FieldError } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
-import { SaveButton } from "../ui/SaveButton";
+import { SaveStatus } from "../ui/SaveStatus";
 import { formatDay, oneYearAfter, selectClass, todayInMassachusetts } from "./shared";
 
 type Program = components["schemas"]["ComplianceProgram"];
@@ -25,6 +26,8 @@ const formOf = (p: Program): Form => ({
   backupContact: p.backupContact, counselContact: p.counselContact, municipalContacts: p.municipalContacts,
 });
 
+const DISCRETE_FIELDS = new Set<keyof Form>(["responsibleId", "backupId"]);
+
 // The Program page (#266): who operates PierKeeper, who is responsible, the adoption, and
 // the yearly review (201 CMR 17.03(2)(a) and (i)).
 export default function ProgramPage() {
@@ -33,57 +36,122 @@ export default function ProgramPage() {
   const fe = useFormErrors();
   const [program, setProgram] = useState<Program | null>(null);
   const [form, setForm] = useState<Form | null>(null);
-  const [busy, setBusy] = useState(false);
+  const formRef = useRef<Form | null>(null);
+  const savedFormRef = useRef<Form | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [emailsBusy, setEmailsBusy] = useState(false);
 
-  const show = useCallback((p: Program) => {
-    setProgram(p);
-    setForm(formOf(p));
-  }, []);
+  const validateProgram = useCallback((): boolean => {
+    const cur = formRef.current;
+    if (!cur) return true;
+    const errs: Record<string, string> = {};
+    const today = todayInMassachusetts();
+    if (!cur.legalEntity.trim()) {
+      errs.legalEntity = "Enter the legal entity that operates PierKeeper.";
+    }
+    if (cur.responsibleId && cur.backupId && cur.responsibleId === cur.backupId) {
+      errs.backupId = "The backup must be a different person.";
+    }
+    if (cur.adoptedOn && cur.adoptedOn > today) {
+      errs.adoptedOn = "The adoption date cannot be in the future.";
+    }
+    if (cur.legalConfirmedOn && cur.legalConfirmedOn > today) {
+      errs.legalConfirmedOn = "The date cannot be in the future.";
+    }
+    if (cur.legalConfirmedOn && !cur.legalConfirmedBy.trim()) {
+      errs.legalConfirmedBy = "Name the lawyer or firm who confirmed it.";
+    }
+    if (Object.keys(errs).length > 0) {
+      fe.setErrors(errs);
+      return false;
+    }
+    return true;
+  }, [fe]);
+
+  const saveProgram = useCallback(async () => {
+    const snap = formRef.current;
+    if (!snap) return { ok: true };
+    if (savedFormRef.current && JSON.stringify(snap) === JSON.stringify(savedFormRef.current)) {
+      return { ok: true };
+    }
+    fe.clearAll();
+    try {
+      const res = await api.PUT("/admin/compliance/program", {
+        body: {
+          legalEntity: snap.legalEntity,
+          ...(snap.responsibleId ? { responsibleId: snap.responsibleId } : {}),
+          ...(snap.backupId ? { backupId: snap.backupId } : {}),
+          ...(snap.adoptedOn ? { adoptedOn: snap.adoptedOn } : {}),
+          ...(snap.nextReviewOn ? { nextReviewOn: snap.nextReviewOn } : {}),
+          ...(snap.legalConfirmedOn ? { legalConfirmedOn: snap.legalConfirmedOn } : {}),
+          legalConfirmedBy: snap.legalConfirmedBy,
+          legalNotes: snap.legalNotes,
+          backupContact: snap.backupContact,
+          counselContact: snap.counselContact,
+          municipalContacts: snap.municipalContacts,
+        },
+      });
+      if (!res.response.ok || !res.data) {
+        const msg = serverMessage(res.error) ?? "Could not save program.";
+        const field = serverField(res.error);
+        if (field && msg) {
+          fe.setFieldError(field, msg);
+          return { ok: false, error: "Could not save program." };
+        }
+        return { ok: false, error: msg };
+      }
+      const nextSaved = formOf(res.data);
+      savedFormRef.current = nextSaved;
+      setProgram(res.data);
+      if (JSON.stringify(formRef.current) === JSON.stringify(snap)) {
+        formRef.current = nextSaved;
+        setForm(nextSaved);
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not save program." };
+    }
+  }, [fe]);
+
+  const autosave = useAutosave({
+    save: saveProgram,
+    validate: validateProgram,
+    enabled: !!form,
+  });
+  const { reset: resetAutosave } = autosave;
 
   useEffect(() => {
-    void api.GET("/admin/compliance/program").then(({ data }) => data && show(data));
-  }, [show]);
+    void api.GET("/admin/compliance/program").then(({ data }) => {
+      if (!data) return;
+      const next = formOf(data);
+      setProgram(data);
+      formRef.current = next;
+      savedFormRef.current = next;
+      setForm(next);
+      resetAutosave();
+    });
+  }, [resetAutosave]);
 
   if (!program || !form) return <PageShell title="Security program"><p className="text-sm text-slate-500">Loading…</p></PageShell>;
-  const dirty = JSON.stringify(form) !== JSON.stringify(formOf(program));
+
   const set = (k: keyof Form) => (e: { target: { value: string } }) => {
     fe.clearField(k);
-    setForm({ ...form, [k]: e.target.value });
+    if (k === "responsibleId" || k === "backupId") {
+      fe.clearField("backupId");
+    }
+    if (k === "legalConfirmedBy" || k === "legalConfirmedOn") {
+      fe.clearField("legalConfirmedBy");
+    }
+    const base = formRef.current ?? form;
+    const next = { ...base, [k]: e.target.value };
+    formRef.current = next;
+    setForm(next);
+    if (DISCRETE_FIELDS.has(k)) {
+      void autosave.saveNow();
+    } else {
+      autosave.schedule();
+    }
   };
-
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    if (!form) return;
-    fe.clearAll();
-    setBusy(true);
-    await apiCall(
-      () => api.PUT("/admin/compliance/program", {
-        body: {
-          legalEntity: form.legalEntity,
-          ...(form.responsibleId ? { responsibleId: form.responsibleId } : {}),
-          ...(form.backupId ? { backupId: form.backupId } : {}),
-          ...(form.adoptedOn ? { adoptedOn: form.adoptedOn } : {}),
-          ...(form.nextReviewOn ? { nextReviewOn: form.nextReviewOn } : {}),
-          ...(form.legalConfirmedOn ? { legalConfirmedOn: form.legalConfirmedOn } : {}),
-          legalConfirmedBy: form.legalConfirmedBy, legalNotes: form.legalNotes,
-          backupContact: form.backupContact, counselContact: form.counselContact, municipalContacts: form.municipalContacts,
-        },
-      }),
-      {
-        flash,
-        success: "Program saved.",
-        onSuccess: (p) => p && show(p),
-        onError: (_status, body) => {
-          const field = serverField(body);
-          if (field) fe.setFieldError(field, serverMessage(body) ?? "Check this field.");
-          return false;
-        },
-      },
-    );
-    setBusy(false);
-  }
 
   // The switch of the compliance emails saves at once. It keeps the unsaved edits of the form.
   async function setEmails(enabled: boolean) {
@@ -103,9 +171,16 @@ export default function ProgramPage() {
       subtitle="The written information security program (201 CMR 17.00). The full text is docs/security/wisp.md in the repository."
       maxWidth="max-w-3xl"
     >
-      <form onSubmit={save} className="mb-8 rounded-xl border bg-white p-5">
+      <form
+        aria-label="Security program"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void autosave.flush();
+        }}
+        className="mb-8 rounded-xl border bg-white p-5"
+      >
         <TextField label="Legal entity that operates PierKeeper" id="program-legalEntity" required maxLength={200}
-          value={form.legalEntity} onChange={set("legalEntity")} error={fe.errors.legalEntity} />
+          value={form.legalEntity} onChange={set("legalEntity")} onBlur={() => void autosave.flush()} error={fe.errors.legalEntity} />
         <div className="grid gap-x-4 sm:grid-cols-2">
           <label className="mb-4 block">
             <span className="mb-1 block text-sm font-medium text-slate-700">Responsible person</span>
@@ -124,9 +199,9 @@ export default function ProgramPage() {
             <FieldError msg={fe.errors.backupId} />
           </label>
           <TextField label="Adopted on" id="program-adoptedOn" type="date" max={todayInMassachusetts()}
-            value={form.adoptedOn} onChange={set("adoptedOn")} error={fe.errors.adoptedOn} />
+            value={form.adoptedOn} onChange={set("adoptedOn")} onBlur={() => void autosave.flush()} error={fe.errors.adoptedOn} />
           <TextField label="Next review" id="program-nextReviewOn" type="date"
-            value={form.nextReviewOn} onChange={set("nextReviewOn")} error={fe.errors.nextReviewOn} />
+            value={form.nextReviewOn} onChange={set("nextReviewOn")} onBlur={() => void autosave.flush()} error={fe.errors.nextReviewOn} />
         </div>
         {program.adoptedOn && (
           <p className="mb-4 text-sm text-slate-600">
@@ -140,13 +215,13 @@ export default function ProgramPage() {
           <p className="mb-3 text-xs text-slate-500">A lawyer confirms that 201 CMR 17.00 applies to the company and which data it covers. Record it here.</p>
           <div className="grid gap-x-4 sm:grid-cols-2">
             <TextField label="Confirmed by (lawyer or firm)" id="program-legalConfirmedBy" maxLength={200}
-              value={form.legalConfirmedBy} onChange={set("legalConfirmedBy")} error={fe.errors.legalConfirmedBy} />
+              value={form.legalConfirmedBy} onChange={set("legalConfirmedBy")} onBlur={() => void autosave.flush()} error={fe.errors.legalConfirmedBy} />
             <TextField label="Confirmed on" id="program-legalConfirmedOn" type="date" max={todayInMassachusetts()}
-              value={form.legalConfirmedOn} onChange={set("legalConfirmedOn")} error={fe.errors.legalConfirmedOn} />
+              value={form.legalConfirmedOn} onChange={set("legalConfirmedOn")} onBlur={() => void autosave.flush()} error={fe.errors.legalConfirmedOn} />
           </div>
           <label className="mb-4 block">
             <span className="mb-1 block text-sm font-medium text-slate-700">What applies, and the data it covers</span>
-            <textarea id="program-legalNotes" rows={2} maxLength={5000} className={selectClass} value={form.legalNotes} onChange={set("legalNotes")} />
+            <textarea id="program-legalNotes" rows={2} maxLength={5000} className={selectClass} value={form.legalNotes} onChange={set("legalNotes")} onBlur={() => void autosave.flush()} />
             <FieldError msg={fe.errors.legalNotes} />
           </label>
         </fieldset>
@@ -158,12 +233,12 @@ export default function ProgramPage() {
             ["municipalContacts", "Each municipality's security contact"]] as const).map(([k, label]) => (
             <label key={k} className="mb-4 block">
               <span className="mb-1 block text-sm font-medium text-slate-700">{label}</span>
-              <textarea id={`program-${k}`} rows={2} maxLength={5000} className={selectClass} value={form[k]} onChange={set(k)} />
+              <textarea id={`program-${k}`} rows={2} maxLength={5000} className={selectClass} value={form[k]} onChange={set(k)} onBlur={() => void autosave.flush()} />
               <FieldError msg={fe.errors[k]} />
             </label>
           ))}
         </fieldset>
-        <SaveButton dirty={dirty} busy={busy} />
+        <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
       </form>
 
       <section aria-labelledby="emails-heading" className="mb-8 rounded-xl border bg-white p-5">
@@ -191,7 +266,22 @@ export default function ProgramPage() {
           {!reviewOpen && <Button size="sm" onClick={() => setReviewOpen(true)}>Record a review</Button>}
         </div>
         {reviewOpen && (
-          <ReviewForm program={program} onDone={(p) => { if (p) show(p); setReviewOpen(false); }} />
+          <ReviewForm
+            program={program}
+            onDone={(p) => {
+              if (p) {
+                setProgram(p);
+                const next = formOf(p);
+                if (savedFormRef.current) savedFormRef.current.nextReviewOn = next.nextReviewOn;
+                if (formRef.current && formRef.current.nextReviewOn === (program.nextReviewOn ?? "")) {
+                  const updated = { ...formRef.current, nextReviewOn: next.nextReviewOn };
+                  formRef.current = updated;
+                  setForm(updated);
+                }
+              }
+              setReviewOpen(false);
+            }}
+          />
         )}
         <ul className="divide-y rounded-xl border bg-white">
           {program.reviews.map((r) => {
@@ -262,7 +352,7 @@ function ReviewForm({ program, onDone }: { program: Program; onDone: (p?: Progra
         <TextField label="Next review (at most one year later)" type="date" value={nextReviewOn} onChange={(e) => setNextReviewOn(e.target.value)} error={fe.errors.nextReviewOn} required />
       </div>
       <div className="flex gap-2">
-        <Button disabled={busy}>{busy ? "Saving…" : "Save the review"}</Button>
+        <Button disabled={busy}>{busy ? "Saving…" : "Record the review"}</Button>
         <Button type="button" variant="secondary" onClick={() => onDone()}>Cancel</Button>
       </div>
     </form>

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import type { components } from "@harbor/core";
 import { usePageTitle } from "../usePageTitle";
 import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors, FieldError } from "../lib/formErrors";
+import { useAutosave } from "../lib/useAutosave";
 import { PageShell } from "../ui/PageShell";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
-import { SaveButton } from "../ui/SaveButton";
+import { SaveStatus } from "../ui/SaveStatus";
 import { formatDay, selectClass, todayInMassachusetts } from "./shared";
 
 type List = components["schemas"]["ComplianceOffboardingList"];
@@ -50,35 +51,73 @@ export default function OffboardingPage() {
         <div className="mb-4"><Button onClick={() => setStarting(true)}>Someone is leaving</Button></div>
       )}
       <ul className="space-y-4">
-        {data?.records.map((r) => <Record key={r.id + (r.completedOn ?? "")} record={r} steps={data.steps} onSaved={() => void load()} />)}
+        {data?.records.map((r) => (
+          <Record
+            key={r.id}
+            record={r}
+            steps={data.steps}
+            onSaved={(updated) =>
+              setData((prev) =>
+                prev ? { ...prev, records: prev.records.map((x) => (x.id === updated.id ? updated : x)) } : prev,
+              )
+            }
+          />
+        ))}
         {data?.records.length === 0 && <li className="rounded-xl border bg-white px-4 py-3 text-sm text-slate-500">No one has left yet.</li>}
       </ul>
     </PageShell>
   );
 }
 
-function Record({ record, steps, onSaved }: { record: Rec; steps: Step[]; onSaved: () => void }) {
-  const flash = useFlash();
+function Record({ record, steps, onSaved }: { record: Rec; steps: Step[]; onSaved: (updated: Rec) => void }) {
   const [state, setState] = useState(record.steps);
   const [notes, setNotes] = useState(record.notes);
-  const [busy, setBusy] = useState(false);
-  const dirty = notes !== record.notes || steps.some((s) => state[s.key] !== record.steps[s.key]);
+  const [notesError, setNotesError] = useState<string>();
+  const draftRef = useRef({ steps: record.steps, notes: record.notes });
+  const savedRef = useRef({ steps: record.steps, notes: record.notes });
   const open = steps.filter((s) => (state[s.key] ?? "open") === "open").length;
 
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    await apiCall(() => api.PUT("/admin/compliance/offboarding/{id}", { params: { path: { id: record.id } }, body: { steps: state, notes } }), {
-      flash,
-      success: open === 0 ? `${record.personName}'s access removal is complete.` : "Saved.",
-      onSuccess: onSaved,
-    });
-    setBusy(false);
-  }
+  const saveRecord = useCallback(async () => {
+    const snap = draftRef.current;
+    if (
+      snap.notes === savedRef.current.notes &&
+      steps.every((s) => (snap.steps[s.key] ?? "open") === (savedRef.current.steps[s.key] ?? "open"))
+    ) {
+      return { ok: true };
+    }
+    setNotesError(undefined);
+    try {
+      const res = await api.PUT("/admin/compliance/offboarding/{id}", {
+        params: { path: { id: record.id } },
+        body: { steps: snap.steps, notes: snap.notes },
+      });
+      if (!res.response.ok || !res.data) {
+        const msg = serverMessage(res.error) ?? "Could not save offboarding.";
+        if (serverField(res.error) === "notes") {
+          setNotesError(msg);
+          return { ok: false, error: "Could not save offboarding." };
+        }
+        return { ok: false, error: msg };
+      }
+      savedRef.current = { steps: res.data.steps, notes: res.data.notes };
+      onSaved(res.data);
+      return { ok: true };
+    } catch {
+      return { ok: false, error: "Could not save offboarding." };
+    }
+  }, [onSaved, record.id, steps]);
+
+  const autosave = useAutosave({ save: saveRecord });
 
   return (
     <li className="rounded-xl border bg-white p-5 text-sm">
-      <form onSubmit={save} aria-label={`Offboarding of ${record.personName}`}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void autosave.flush();
+        }}
+        aria-label={`Offboarding of ${record.personName}`}
+      >
         <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-slate-800">{record.personName}</h2>
@@ -99,8 +138,18 @@ function Record({ record, steps, onSaved }: { record: Rec; steps: Step[]; onSave
                 <div className="flex flex-wrap gap-4">
                   {STATES.map((opt) => (
                     <label key={opt.value} className="flex items-center gap-1 text-slate-600">
-                      <input type="radio" name={`${record.id}-${s.key}`} value={opt.value} checked={(state[s.key] ?? "open") === opt.value}
-                        onChange={() => setState({ ...state, [s.key]: opt.value })} />
+                      <input
+                        type="radio"
+                        name={`${record.id}-${s.key}`}
+                        value={opt.value}
+                        checked={(state[s.key] ?? "open") === opt.value}
+                        onChange={() => {
+                          const nextSteps = { ...draftRef.current.steps, [s.key]: opt.value };
+                          draftRef.current = { ...draftRef.current, steps: nextSteps };
+                          setState(nextSteps);
+                          void autosave.saveNow();
+                        }}
+                      />
                       {opt.label}
                     </label>
                   ))}
@@ -109,11 +158,25 @@ function Record({ record, steps, onSaved }: { record: Rec; steps: Step[]; onSave
             </li>
           ))}
         </ol>
-        <label className="mb-4 block">
+        <label className="mb-3 block">
           <span className="mb-1 block font-medium text-slate-700">Notes: what was removed, and when</span>
-          <textarea rows={3} maxLength={5000} className={selectClass} value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <textarea
+            rows={3}
+            maxLength={5000}
+            className={selectClass}
+            value={notes}
+            onChange={(e) => {
+              const val = e.target.value;
+              setNotesError(undefined);
+              draftRef.current = { ...draftRef.current, notes: val };
+              setNotes(val);
+              autosave.schedule();
+            }}
+            onBlur={() => void autosave.flush()}
+          />
+          <FieldError msg={notesError} />
         </label>
-        <SaveButton dirty={dirty} busy={busy} />
+        <SaveStatus status={autosave.status} error={autosave.error} onRetry={() => void autosave.retry()} />
       </form>
     </li>
   );

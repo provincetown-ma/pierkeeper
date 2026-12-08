@@ -1,8 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { fireEvent } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
-import { renderWithProviders, screen, within } from "../test/renderWithProviders";
+import { renderWithProviders, screen, waitFor, within } from "../test/renderWithProviders";
 import { server, defaultMe } from "../test/server";
 import TrainingPage from "./TrainingPage";
 import OffboardingPage from "./OffboardingPage";
@@ -66,28 +67,42 @@ describe("offboarding (AC 13)", () => {
   ];
   const seth = { id: "o1", personName: "Seth Webster", personEmail: "", steps: { app_account: "open", github: "done" } as Record<string, string>, notes: "Removed from GitHub.", startedOn: "2026-11-02", recordedByEmail: "x" };
 
-  it("shows the open steps, saves a step, and shows the record complete", async () => {
-    let body: { steps: Record<string, string>; notes: string } | null = null;
+  it("shows the open steps, autosaves a step and notes, and shows the record complete with retry on failure", async () => {
+    const bodies: { steps: Record<string, string>; notes: string }[] = [];
     let rec: typeof seth & { completedOn?: string } = seth;
+    let fail = false;
     server.use(
       http.get(`${API}/admin/compliance/offboarding`, () => HttpResponse.json({ steps, records: [rec] })),
       http.put(`${API}/admin/compliance/offboarding/o1`, async ({ request }) => {
-        body = (await request.json()) as typeof body;
-        rec = { ...seth, steps: body!.steps, notes: body!.notes, completedOn: "2026-11-02" };
+        const body = (await request.json()) as { steps: Record<string, string>; notes: string };
+        bodies.push(body);
+        if (fail) return HttpResponse.json({ message: "Could not reach server." }, { status: 500 });
+        const allClosed = Object.values(body.steps).every((v) => v !== "open");
+        rec = { ...seth, steps: body.steps, notes: body.notes, ...(allClosed ? { completedOn: "2026-11-02" } : {}) };
         return HttpResponse.json(rec);
       }),
     );
     const { user } = renderWithProviders(<OffboardingPage />, { route: "/console/compliance/offboarding", path: "/console/compliance/offboarding", apex: true });
     const card = (await screen.findByRole("heading", { name: "Seth Webster" })).closest("li")!;
     expect(within(card).getByText("1 step open")).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(within(card).queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+
     const app = within(card).getByRole("group", { name: /Deactivate their PierKeeper account/ });
     await user.click(within(app).getByLabelText("Not applicable"));
-    await user.type(within(card).getByLabelText("Notes: what was removed, and when"), " No account.");
-    await user.click(within(card).getByRole("button", { name: "Save" }));
-    expect(await screen.findByText("Seth Webster's access removal is complete.")).toBeInTheDocument();
-    expect(body).toEqual({ steps: { app_account: "not_applicable", github: "done" }, notes: "Removed from GitHub. No account." });
-    expect(await screen.findByText("Complete")).toBeInTheDocument();
+    expect(await within(card).findByText("Saved ✓")).toBeInTheDocument();
+    expect(await within(card).findByText("Complete")).toBeInTheDocument();
+    expect(bodies[0]).toEqual({ steps: { app_account: "not_applicable", github: "done" }, notes: "Removed from GitHub." });
+
+    fail = true;
+    const notesBox = within(card).getByLabelText("Notes: what was removed, and when");
+    await user.type(notesBox, " No account.");
+    fireEvent.blur(notesBox);
+    expect(await within(card).findByText("Could not reach server.")).toBeInTheDocument();
+
+    fail = false;
+    await user.click(within(card).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(within(card).getByText("Saved ✓")).toBeInTheDocument());
+    expect(bodies.at(-1)).toEqual({ steps: { app_account: "not_applicable", github: "done" }, notes: "Removed from GitHub. No account." });
   });
 
   it("starts a checklist for a person who leaves", async () => {
