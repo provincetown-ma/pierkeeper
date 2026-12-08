@@ -1,6 +1,6 @@
 import type * as maplibregl from "maplibre-gl";
 import { apiUrl } from "../lib/appBase";
-import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText } from "./featureStyles";
+import { FEATURE_STYLES, OTHER_TOWN_FADE, MOORING_STATUS_COLORS, mooringStatusColor, MOORING_STATUS_LABELS, mooringMarkerText, SPOT_POLYGON_COLORS } from "./featureStyles";
 import { applyInventoryFilters, hiddenInventoryRoots } from "./layerToggles";
 import { loadLayerPrefs } from "./layerPrefs";
 import { circlePolygon } from "../lib/circle";
@@ -26,7 +26,7 @@ export { HARBOR_SOURCE_NAMES, HARBOR_LAYER_NAMES, HARBOR_RASTER_SOURCE_NAMES, HA
 export type { HarborSourceName, HarborLayerName } from "./layerIds";
 
 // The inventory layers a click (and the pointer cursor) responds to (names, see layerId).
-export const INVENTORY_CLICK_LAYERS = ["inventory-units-pt", "inventory-groups-pt"] as const satisfies readonly HarborLayerName[];
+export const INVENTORY_CLICK_LAYERS = ["inventory-units-pt", "inventory-unit-areas-fill", "inventory-groups-pt"] as const satisfies readonly HarborLayerName[];
 
 export function presentLayers(map: maplibregl.Map, ids: string[]): string[] {
   return ids.filter((id) => map.getLayer(id));
@@ -120,6 +120,9 @@ const OPACITY: Record<HarborLayerName, Record<string, number>> = {
   "inventory-groups-label": { "text-opacity": 1 },
   "inventory-units-pt": { "circle-opacity": 1, "circle-stroke-opacity": 1 },
   "inventory-units-label": { "text-opacity": 1 },
+  "inventory-unit-areas-fill": { "fill-extrusion-opacity": 0.78 },
+  "inventory-unit-areas-line": { "line-opacity": 1 },
+  "inventory-unit-areas-label": { "text-opacity": 1 },
   "depth-raster": { "raster-opacity": 0.6 },
   "sonar-raster": { "raster-opacity": 0.85 },
 };
@@ -136,6 +139,17 @@ export function setHarborStrength(map: maplibregl.Map, prefix: string, strength:
   }
 }
 
+export const SPOT_POLYGON_HEIGHT_M = 0.3;
+
+// setHarbor3D sets the extrusion height of spot polygons for one harbor (0.3 m in 3D, 0 in 2D)
+// without touching layer visibility.
+export function setHarbor3D(map: maplibregl.Map, prefix: string, is3D: boolean): void {
+  const id = layerId(prefix, "inventory-unit-areas-fill");
+  if (map.getLayer(id)) {
+    map.setPaintProperty(id, "fill-extrusion-height", is3D ? SPOT_POLYGON_HEIGHT_M : 0);
+  }
+}
+
 // renderHarborLayers draws/updates the read-only harbor layers on a map. `rasters: false` skips
 // the depth and sonar rasters: a map without the layer panel (the thumb) must not color the water
 // with no legend and no switch. `prefix` (default "") goes in front of every source and layer id
@@ -148,12 +162,12 @@ export function renderHarborLayers(
   map: maplibregl.Map,
   data: MapData,
   brand: string,
-  opts: { rasters?: boolean; prefix?: string; faded?: boolean; strength?: number; current?: boolean } = {},
+  opts: { rasters?: boolean; prefix?: string; faded?: boolean; strength?: number; current?: boolean; is3D?: boolean } = {},
 ) {
   const prefix = opts.prefix ?? OWN_PREFIX;
   const own = !prefix || !!opts.current;
   const strength = opts.strength ?? (opts.faded ? OTHER_TOWN_FADE : 1);
-  applyData(map, data, brand, own ? (opts.rasters ?? true) : false, prefix, strength, own);
+  applyData(map, data, brand, own ? (opts.rasters ?? true) : false, prefix, strength, own, !!opts.is3D);
 }
 
 // removeHarborLayers removes the layers of one prefix, then its sources. Safe to call when some
@@ -230,7 +244,7 @@ function addSonarRaster(map: maplibregl.Map, data: MapData, prefix: string, stre
   }
 }
 
-function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean, prefix: string, strength: number, own: boolean) {
+function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: boolean, prefix: string, strength: number, own: boolean, is3D: boolean) {
   const faded = strength !== 1;
   // f scales an opacity of a faded harbor. x gives the opacity paint properties of a layer that
   // has none of its own (an unfaded layer keeps the default, so its paint does not change).
@@ -439,9 +453,58 @@ function applyData(map: maplibregl.Map, data: MapData, brand: string, rasters: b
         paint: { "text-color": "#334155", "text-halo-color": "#ffffff", "text-halo-width": 1.5, ...x("text-opacity") },
       });
   }
+  // Spot polygons: active units with a polygon or multipolygon shape, green when open and blue when
+  // taken, rising slightly above the water in 3D view. Labels sit at each polygon's markerPoint.
+  if (data.inventoryUnitAreas) {
+    upsertSource(map, id("inventory-unit-areas"), asFC(data.inventoryUnitAreas));
+    if (!map.getLayer(id("inventory-unit-areas-fill")))
+      add({
+        id: id("inventory-unit-areas-fill"),
+        type: "fill-extrusion",
+        source: id("inventory-unit-areas"),
+        minzoom: 15,
+        paint: {
+          "fill-extrusion-color": ["match", ["get", "status"], "open", SPOT_POLYGON_COLORS.open, SPOT_POLYGON_COLORS.taken],
+          "fill-extrusion-base": 0,
+          "fill-extrusion-height": is3D ? SPOT_POLYGON_HEIGHT_M : 0,
+          "fill-extrusion-opacity": f(0.78),
+        },
+      });
+    else setHarbor3D(map, prefix, is3D);
+    if (!map.getLayer(id("inventory-unit-areas-line")))
+      add({
+        id: id("inventory-unit-areas-line"),
+        type: "line",
+        source: id("inventory-unit-areas"),
+        minzoom: 15,
+        paint: {
+          "line-color": ["match", ["get", "status"], "open", SPOT_POLYGON_COLORS.openStroke, SPOT_POLYGON_COLORS.takenStroke],
+          "line-width": 1.5,
+          ...x("line-opacity"),
+        },
+      });
+  }
+  if (data.inventoryUnitAreaLabels) {
+    upsertSource(map, id("inventory-unit-area-labels"), asFC(data.inventoryUnitAreaLabels));
+    if (!map.getLayer(id("inventory-unit-areas-label")))
+      add({
+        id: id("inventory-unit-areas-label"),
+        type: "symbol",
+        source: id("inventory-unit-area-labels"),
+        minzoom: 16,
+        layout: {
+          "text-field": ["get", "code"],
+          "text-font": ["Noto Sans Regular"],
+          "text-size": 11,
+          "text-anchor": "center",
+          "text-optional": true,
+        },
+        paint: { "text-color": "#0f172a", "text-halo-color": "#ffffff", "text-halo-width": 1.5, ...x("text-opacity") },
+      });
+  }
   // The filters: the trees the person turned off, and the group markers' zoom rule. The saved
   // choices belong to the current town, so another town (a prefix) keeps every tree on.
-  if (data.inventoryGroups || data.inventoryUnits) {
+  if (data.inventoryGroups || data.inventoryUnits || data.inventoryUnitAreas || data.inventoryUnitAreaLabels) {
     const hidden = !own ? [] : hiddenInventoryRoots(data.inventoryTrees, loadLayerPrefs());
     applyInventoryFilters(map, hidden, prefix);
   }

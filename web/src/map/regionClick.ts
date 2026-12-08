@@ -17,7 +17,7 @@ export function prefixSlug(id: string): string | null {
 }
 
 // The layers of another town that answer a click (they name the town that was hit).
-export const REGION_CLICK_NAMES = ["inventory-units-pt", "inventory-groups-pt", "moorings-pt", "approved-fill"] as const satisfies readonly HarborLayerName[];
+export const REGION_CLICK_NAMES = ["inventory-units-pt", "inventory-unit-areas-fill", "inventory-groups-pt", "moorings-pt", "approved-fill"] as const satisfies readonly HarborLayerName[];
 
 type Hit = { layer: { id: string }; properties?: Record<string, unknown> | null };
 

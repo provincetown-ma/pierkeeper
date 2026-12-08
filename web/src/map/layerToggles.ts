@@ -87,7 +87,7 @@ export const LAYER_TOGGLE_GROUPS: ToggleGroup[] = [
 // The inventory layers. The group layers also keep a zoom rule: a group whose units all have
 // their own point hides its marker from zoom 16, where its unit dots take over.
 export const INVENTORY_GROUP_LAYERS = ["inventory-groups-pt", "inventory-groups-label"] as const satisfies readonly HarborLayerName[];
-export const INVENTORY_UNIT_LAYERS = ["inventory-units-pt", "inventory-units-label"] as const satisfies readonly HarborLayerName[];
+export const INVENTORY_UNIT_LAYERS = ["inventory-units-pt", "inventory-units-label", "inventory-unit-areas-fill", "inventory-unit-areas-line", "inventory-unit-areas-label"] as const satisfies readonly HarborLayerName[];
 export const INVENTORY_GROUP_ZOOM_FILTER: unknown[] = ["any", ["!", ["to-boolean", ["get", "pointed"]]], ["<", ["zoom"], 16]];
 
 // The prefix of a tree's key in the layer panel and in the saved choices: "inventory:<rootId>".

@@ -1,5 +1,5 @@
 import type { AvailableInventory, InventoryNode } from "@harbor/core";
-import { childrenOf, unitOpen, unitTitle } from "./tree";
+import { childrenOf, ownPoint, unitOpen, unitTitle } from "./tree";
 import type { MapData } from "../map/useMapData";
 
 // unitPoint returns a unit's own map point ([lng, lat]): its geom when that is a GeoJSON Point.
@@ -11,6 +11,19 @@ export function unitPoint(n: InventoryNode): [number, number] | null {
   return typeof lng === "number" && typeof lat === "number" ? [lng, lat] : null;
 }
 
+// unitPolygon returns a unit's own polygon or multipolygon geometry, or null when it has none.
+export function unitPolygon(n: InventoryNode): GeoJSON.Polygon | GeoJSON.MultiPolygon | null {
+  const g = n.geom as { type?: string; coordinates?: unknown } | null | undefined;
+  if (!g || (g.type !== "Polygon" && g.type !== "MultiPolygon")) return null;
+  if (!Array.isArray(g.coordinates) || g.coordinates.length === 0) return null;
+  return g as GeoJSON.Polygon | GeoJSON.MultiPolygon;
+}
+
+// unitHasShape reports whether a unit has its own map point or area polygon.
+export function unitHasShape(n: InventoryNode): boolean {
+  return unitPoint(n) !== null || unitPolygon(n) !== null;
+}
+
 // typeIdsProp and parseTypeIds carry the permit types that sell a map feature. MapLibre gives
 // array properties back as text, so the list is stored as one comma-separated string.
 export function typeIdsProp(ids: string[]): string {
@@ -20,17 +33,17 @@ export function parseTypeIds(v: unknown): string[] {
   return typeof v === "string" && v !== "" ? v.split(",") : [];
 }
 
-// pointedNodes returns the ids of the nodes whose units ALL have their own map point (a node
-// with no unit at or under it is not in the set). Then the map shows the unit dots close up,
-// and the group marker only from further out. It indexes the nodes once and walks each unit's
-// parents, so the cost grows with units × depth, not units × nodes.
+// pointedNodes returns the ids of the nodes whose units ALL have their own map shape (point or
+// polygon; a node with no unit at or under it is not in the set). Then the map shows the unit
+// shapes close up, and the group marker only from further out. It indexes the nodes once and walks
+// each unit's parents, so the cost grows with units × depth, not units × nodes.
 export function pointedNodes(nodes: InventoryNode[]): Set<string> {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const hasUnit = new Set<string>();
   const unpointed = new Set<string>();
   for (const unit of nodes) {
     if (unit.kind !== "unit") continue;
-    const pointed = unitPoint(unit) !== null;
+    const pointed = unitHasShape(unit);
     let cur: InventoryNode | undefined = unit;
     for (let steps = 0; cur && steps <= nodes.length; steps++) {
       hasUnit.add(cur.id);
@@ -45,8 +58,8 @@ export function pointedNodes(nodes: InventoryNode[]): Set<string> {
 // none. A group gets a marker when:
 //   - it has its own geom: a Point gives that point; a Polygon or MultiPolygon gives its
 //     markerPoint (the server puts it on the surface of the group's own shape); or
-//   - it has no own geom, but at least one DIRECT unit child has its own point: then the marker
-//     goes at its markerPoint.
+//   - it has no own geom, but at least one DIRECT unit child has its own shape (point or polygon):
+//     then the marker goes at its markerPoint.
 // Every other group gets no marker. A root with no own geom gets none, so each location in a
 // tree shows on its own and not as one marker for the whole tree.
 export function groupMarkerAt(g: InventoryNode, nodes: InventoryNode[]): [number, number] | null {
@@ -57,8 +70,8 @@ export function groupMarkerAt(g: InventoryNode, nodes: InventoryNode[]): [number
   const geomType = (g.geom as { type?: string } | null | undefined)?.type;
   if (geomType === "Polygon" || geomType === "MultiPolygon") return mp;
   if (geomType) return null; // another shape: no marker
-  const pointedUnit = childrenOf(nodes, g.id).some((c) => c.kind === "unit" && unitPoint(c) !== null);
-  return pointedUnit ? mp : null;
+  const placedUnit = childrenOf(nodes, g.id).some((c) => c.kind === "unit" && (unitHasShape(c) || ownPoint(c) !== null));
+  return placedUnit ? mp : null;
 }
 
 // rootSlugs maps the id of each root node in the list to its slug.
@@ -78,7 +91,7 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
   for (const t of list) {
     const pointedIds = pointedNodes(t.nodes);
     const slugs = rootSlugs(t.nodes);
-    const unitParents = new Set(t.nodes.filter((n) => n.kind === "unit" && unitPoint(n) !== null).map((n) => n.parentId));
+    const unitParents = new Set(t.nodes.filter((n) => n.kind === "unit" && (unitHasShape(n) || ownPoint(n) !== null)).map((n) => n.parentId));
     for (const g of t.nodes) {
       if (g.kind !== "group") continue;
       // A cheap check first, so a large tree does not scan its children for every group.
@@ -111,29 +124,69 @@ export function inventoryGroupFeatures(list: AvailableInventory[]): GeoJSON.Feat
   return { type: "FeatureCollection", features };
 }
 
+function unitProps(unit: InventoryNode, typeIds: string[], treeSlug: string) {
+  return {
+    id: unit.id,
+    code: unitTitle(unit),
+    status: unitOpen(unit) ? "open" : "taken",
+    typeIds: typeIdsProp(typeIds),
+    rootId: unit.rootId,
+    treeSlug,
+  };
+}
+
+function collectUnits<G>(list: AvailableInventory[], shapeOf: (n: InventoryNode) => G | null) {
+  const byUnit = new Map<string, { unit: InventoryNode; shape: G; typeIds: string[]; treeSlug: string }>();
+  for (const t of list) {
+    const slugs = rootSlugs(t.nodes);
+    for (const n of t.nodes) {
+      if (n.kind !== "unit" || !n.active) continue;
+      const shape = shapeOf(n);
+      if (shape === null) continue;
+      const entry = byUnit.get(n.id) ?? { unit: n, shape, typeIds: [], treeSlug: slugs.get(n.rootId) ?? "" };
+      entry.typeIds.push(t.permitTypeId);
+      byUnit.set(n.id, entry);
+    }
+  }
+  return [...byUnit.values()];
+}
+
 // inventoryUnitFeatures builds the unit dots: one point per active unit that has its own point,
 // with its title (the code, else the name), "open" or "taken", and the permit types that sell
 // it, and its tree (`rootId`, and `treeSlug`, the slug of the tree's root node). The same unit
 // sold by two types gives one dot. Never a holder: the map is public.
 export function inventoryUnitFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
-  const byUnit = new Map<string, { unit: InventoryNode; at: [number, number]; typeIds: string[]; treeSlug: string }>();
-  for (const t of list) {
-    const slugs = rootSlugs(t.nodes);
-    for (const n of t.nodes) {
-      if (n.kind !== "unit" || !n.active) continue;
-      const at = unitPoint(n);
-      if (!at) continue;
-      const entry = byUnit.get(n.id) ?? { unit: n, at, typeIds: [], treeSlug: slugs.get(n.rootId) ?? "" };
-      entry.typeIds.push(t.permitTypeId);
-      byUnit.set(n.id, entry);
-    }
-  }
   return {
     type: "FeatureCollection",
-    features: [...byUnit.values()].map(({ unit, at, typeIds, treeSlug }) => ({
+    features: collectUnits(list, unitPoint).map(({ unit, shape, typeIds, treeSlug }) => ({
       type: "Feature",
-      geometry: { type: "Point", coordinates: at },
-      properties: { id: unit.id, code: unitTitle(unit), status: unitOpen(unit) ? "open" : "taken", typeIds: typeIdsProp(typeIds), rootId: unit.rootId, treeSlug },
+      geometry: { type: "Point", coordinates: shape },
+      properties: unitProps(unit, typeIds, treeSlug),
+    })),
+  };
+}
+
+// inventoryUnitAreaFeatures builds the unit polygons: one polygon or multipolygon per active unit
+// that has its own area shape. The same unit sold by two types gives one feature.
+export function inventoryUnitAreaFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Polygon | GeoJSON.MultiPolygon> {
+  return {
+    type: "FeatureCollection",
+    features: collectUnits(list, unitPolygon).map(({ unit, shape, typeIds, treeSlug }) => ({
+      type: "Feature",
+      geometry: shape,
+      properties: unitProps(unit, typeIds, treeSlug),
+    })),
+  };
+}
+
+// inventoryUnitAreaLabelFeatures builds centered Point labels at each polygon unit's markerPoint.
+export function inventoryUnitAreaLabelFeatures(list: AvailableInventory[]): GeoJSON.FeatureCollection<GeoJSON.Point> {
+  return {
+    type: "FeatureCollection",
+    features: collectUnits(list, (n) => (unitPolygon(n) ? ownPoint(n) : null)).map(({ unit, shape, typeIds, treeSlug }) => ({
+      type: "Feature",
+      geometry: { type: "Point", coordinates: shape },
+      properties: unitProps(unit, typeIds, treeSlug),
     })),
   };
 }
@@ -161,5 +214,12 @@ export function inventoryTrees(list: AvailableInventory[]): InventoryTree[] {
 // it gives the data back unchanged.
 export function withInventory(data: MapData, list: AvailableInventory[] | null | undefined): MapData {
   if (!list || list.length === 0) return data;
-  return { ...data, inventoryGroups: inventoryGroupFeatures(list), inventoryUnits: inventoryUnitFeatures(list), inventoryTrees: inventoryTrees(list) };
+  return {
+    ...data,
+    inventoryGroups: inventoryGroupFeatures(list),
+    inventoryUnits: inventoryUnitFeatures(list),
+    inventoryUnitAreas: inventoryUnitAreaFeatures(list),
+    inventoryUnitAreaLabels: inventoryUnitAreaLabelFeatures(list),
+    inventoryTrees: inventoryTrees(list),
+  };
 }

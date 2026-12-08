@@ -40,6 +40,10 @@ export type MapData = {
   inventoryGroups?: unknown;
   // The unit dots: one point per unit that has its own point (inventory/mapLayer.ts).
   inventoryUnits?: unknown;
+  // The unit polygons: one polygon per active unit with a polygon (inventory/mapLayer.ts).
+  inventoryUnitAreas?: GeoJSON.FeatureCollection;
+  // Centered label points for unit polygons (inventory/mapLayer.ts).
+  inventoryUnitAreaLabels?: GeoJSON.FeatureCollection;
   // The inventory trees, one row each in the layer panel (inventory/mapLayer.ts inventoryTrees).
   inventoryTrees?: { rootId: string; name: string }[];
 };
