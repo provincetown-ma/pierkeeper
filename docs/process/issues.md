@@ -16,7 +16,7 @@ Template "Feature" (`.github/ISSUE_TEMPLATE/feature.md`):
 | Section | What it says |
 |---|---|
 | What it does | What the feature does for the person who uses it. |
-| How it does it | How the feature works for that person: the page, the steps, the rules and the result. When a design exists, name its folder: `docs/designs/<feature>/`. |
+| How it does it | How the feature works for that person: the page, the steps, the rules and the result. When a design or mockup exists, name its folder: `docs/designs/<feature>/`. |
 
 ### A bug report
 

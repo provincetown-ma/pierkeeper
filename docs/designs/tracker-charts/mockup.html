@@ -1,0 +1,3419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PierKeeper Tracker · Interactive Mockup</title>
+  <style>
+/*! tailwindcss v4.3.5 | MIT License | https://tailwindcss.com */
+@layer properties;
+@layer theme, base, components, utilities;
+@layer theme {
+  :root, :host {
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+      "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
+      "Segoe UI Symbol", "Noto Color Emoji";
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+      "Courier New", monospace;
+    --color-red-100: oklch(93.6% 0.032 17.717);
+    --color-red-700: oklch(50.5% 0.213 27.518);
+    --color-amber-100: oklch(96.2% 0.059 95.617);
+    --color-amber-800: oklch(47.3% 0.137 46.201);
+    --color-green-100: oklch(96.2% 0.044 156.743);
+    --color-green-800: oklch(44.8% 0.119 151.328);
+    --color-emerald-50: oklch(97.9% 0.021 166.113);
+    --color-emerald-100: oklch(95% 0.052 163.051);
+    --color-emerald-200: oklch(90.5% 0.093 164.15);
+    --color-emerald-300: oklch(84.5% 0.143 164.978);
+    --color-emerald-800: oklch(43.2% 0.095 166.913);
+    --color-emerald-900: oklch(37.8% 0.077 168.94);
+    --color-teal-100: oklch(95.3% 0.051 180.801);
+    --color-teal-800: oklch(43.7% 0.078 188.216);
+    --color-sky-50: oklch(97.7% 0.013 236.62);
+    --color-sky-100: oklch(95.1% 0.026 236.824);
+    --color-sky-800: oklch(44.3% 0.11 240.79);
+    --color-blue-100: oklch(93.2% 0.032 255.585);
+    --color-blue-800: oklch(42.4% 0.199 265.638);
+    --color-violet-100: oklch(94.3% 0.029 294.588);
+    --color-violet-700: oklch(49.1% 0.27 292.581);
+    --color-violet-800: oklch(43.2% 0.232 292.759);
+    --color-slate-50: oklch(98.4% 0.003 247.858);
+    --color-slate-100: oklch(96.8% 0.007 247.896);
+    --color-slate-200: oklch(92.9% 0.013 255.508);
+    --color-slate-300: oklch(86.9% 0.022 252.894);
+    --color-slate-400: oklch(70.4% 0.04 256.788);
+    --color-slate-500: oklch(55.4% 0.046 257.417);
+    --color-slate-600: oklch(44.6% 0.043 257.281);
+    --color-slate-700: oklch(37.2% 0.044 257.287);
+    --color-slate-800: oklch(27.9% 0.041 260.031);
+    --color-slate-900: oklch(20.8% 0.042 265.755);
+    --color-white: #fff;
+    --spacing: 0.25rem;
+    --text-xs: 0.75rem;
+    --text-xs--line-height: calc(1 / 0.75);
+    --text-sm: 0.875rem;
+    --text-sm--line-height: calc(1.25 / 0.875);
+    --text-base: 1rem;
+    --text-base--line-height: calc(1.5 / 1);
+    --text-lg: 1.125rem;
+    --text-lg--line-height: calc(1.75 / 1.125);
+    --text-xl: 1.25rem;
+    --text-xl--line-height: calc(1.75 / 1.25);
+    --text-2xl: 1.5rem;
+    --text-2xl--line-height: calc(2 / 1.5);
+    --font-weight-normal: 400;
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --tracking-wide: 0.025em;
+    --tracking-wider: 0.05em;
+    --radius-sm: 0.25rem;
+    --radius-md: 0.375rem;
+    --radius-lg: 0.5rem;
+    --radius-xl: 0.75rem;
+    --blur-sm: 8px;
+    --default-transition-duration: 150ms;
+    --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+    --default-font-family: var(--font-sans);
+    --default-mono-font-family: var(--font-mono);
+  }
+}
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  html, :host {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    font-family: var(--default-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
+    font-feature-settings: var(--default-font-feature-settings, normal);
+    font-variation-settings: var(--default-font-variation-settings, normal);
+    -webkit-tap-highlight-color: transparent;
+  }
+  hr {
+    height: 0;
+    color: inherit;
+    border-top-width: 1px;
+  }
+  abbr:where([title]) {
+    -webkit-text-decoration: underline dotted;
+    text-decoration: underline dotted;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  a {
+    color: inherit;
+    -webkit-text-decoration: inherit;
+    text-decoration: inherit;
+  }
+  b, strong {
+    font-weight: bolder;
+  }
+  code, kbd, samp, pre {
+    font-family: var(--default-mono-font-family, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace);
+    font-feature-settings: var(--default-mono-font-feature-settings, normal);
+    font-variation-settings: var(--default-mono-font-variation-settings, normal);
+    font-size: 1em;
+  }
+  small {
+    font-size: 80%;
+  }
+  sub, sup {
+    font-size: 75%;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+  }
+  sub {
+    bottom: -0.25em;
+  }
+  sup {
+    top: -0.5em;
+  }
+  table {
+    text-indent: 0;
+    border-color: inherit;
+    border-collapse: collapse;
+  }
+  :-moz-focusring:where(:not(iframe)) {
+    outline: auto;
+  }
+  progress {
+    vertical-align: baseline;
+  }
+  summary {
+    display: list-item;
+  }
+  ol, ul, menu {
+    list-style: none;
+  }
+  img, svg, video, canvas, audio, iframe, embed, object {
+    display: block;
+    vertical-align: middle;
+  }
+  img, video {
+    max-width: 100%;
+    height: auto;
+  }
+  button, input, select, optgroup, textarea, ::file-selector-button {
+    font: inherit;
+    font-feature-settings: inherit;
+    font-variation-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+  :where(select:is([multiple], [size])) optgroup {
+    font-weight: bolder;
+  }
+  :where(select:is([multiple], [size])) optgroup option {
+    padding-inline-start: 20px;
+  }
+  ::file-selector-button {
+    margin-inline-end: 4px;
+  }
+  ::placeholder {
+    opacity: 1;
+  }
+  @supports (not (-webkit-appearance: -apple-pay-button))  or (contain-intrinsic-size: 1px) {
+    ::placeholder {
+      color: currentcolor;
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, currentcolor 50%, transparent);
+      }
+    }
+  }
+  textarea {
+    resize: vertical;
+  }
+  ::-webkit-search-decoration {
+    -webkit-appearance: none;
+  }
+  ::-webkit-date-and-time-value {
+    min-height: 1lh;
+    text-align: inherit;
+  }
+  ::-webkit-datetime-edit {
+    display: inline-flex;
+  }
+  ::-webkit-datetime-edit-fields-wrapper {
+    padding: 0;
+  }
+  ::-webkit-datetime-edit, ::-webkit-datetime-edit-year-field, ::-webkit-datetime-edit-month-field, ::-webkit-datetime-edit-day-field, ::-webkit-datetime-edit-hour-field, ::-webkit-datetime-edit-minute-field, ::-webkit-datetime-edit-second-field, ::-webkit-datetime-edit-millisecond-field, ::-webkit-datetime-edit-meridiem-field {
+    padding-block: 0;
+  }
+  ::-webkit-calendar-picker-indicator {
+    line-height: 1;
+  }
+  :-moz-ui-invalid {
+    box-shadow: none;
+  }
+  button, input:where([type="button"], [type="reset"], [type="submit"]), ::file-selector-button {
+    appearance: button;
+  }
+  ::-webkit-inner-spin-button, ::-webkit-outer-spin-button {
+    height: auto;
+  }
+  [hidden]:where(:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
+@layer utilities {
+  .pointer-events-auto {
+    pointer-events: auto;
+  }
+  .pointer-events-none {
+    pointer-events: none;
+  }
+  .visible {
+    visibility: visible;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border-width: 0;
+  }
+  .absolute {
+    position: absolute;
+  }
+  .fixed {
+    position: fixed;
+  }
+  .relative {
+    position: relative;
+  }
+  .static {
+    position: static;
+  }
+  .sticky {
+    position: sticky;
+  }
+  .inset-x-0 {
+    inset-inline: 0px;
+  }
+  .top-0 {
+    top: 0px;
+  }
+  .top-12 {
+    top: calc(var(--spacing) * 12);
+  }
+  .right-0 {
+    right: 0px;
+  }
+  .z-30 {
+    z-index: 30;
+  }
+  .z-50 {
+    z-index: 50;
+  }
+  .container {
+    width: 100%;
+    @media (width >= 40rem) {
+      max-width: 40rem;
+    }
+    @media (width >= 48rem) {
+      max-width: 48rem;
+    }
+    @media (width >= 64rem) {
+      max-width: 64rem;
+    }
+    @media (width >= 80rem) {
+      max-width: 80rem;
+    }
+    @media (width >= 96rem) {
+      max-width: 96rem;
+    }
+  }
+  .m-0 {
+    margin: 0px;
+  }
+  .-mx-1\.5 {
+    margin-inline: calc(var(--spacing) * -1.5);
+  }
+  .mx-auto {
+    margin-inline: auto;
+  }
+  .mt-0\.5 {
+    margin-top: calc(var(--spacing) * 0.5);
+  }
+  .mt-1 {
+    margin-top: var(--spacing);
+  }
+  .mt-1\.5 {
+    margin-top: calc(var(--spacing) * 1.5);
+  }
+  .mt-2 {
+    margin-top: calc(var(--spacing) * 2);
+  }
+  .mt-3 {
+    margin-top: calc(var(--spacing) * 3);
+  }
+  .mb-1 {
+    margin-bottom: var(--spacing);
+  }
+  .mb-2 {
+    margin-bottom: calc(var(--spacing) * 2);
+  }
+  .mb-2\.5 {
+    margin-bottom: calc(var(--spacing) * 2.5);
+  }
+  .mb-4 {
+    margin-bottom: calc(var(--spacing) * 4);
+  }
+  .mb-6 {
+    margin-bottom: calc(var(--spacing) * 6);
+  }
+  .ml-1 {
+    margin-left: var(--spacing);
+  }
+  .ml-auto {
+    margin-left: auto;
+  }
+  .block {
+    display: block;
+  }
+  .flex {
+    display: flex;
+  }
+  .grid {
+    display: grid;
+  }
+  .hidden {
+    display: none;
+  }
+  .inline-block {
+    display: inline-block;
+  }
+  .inline-flex {
+    display: inline-flex;
+  }
+  .table {
+    display: table;
+  }
+  .h-1\.5 {
+    height: calc(var(--spacing) * 1.5);
+  }
+  .h-2 {
+    height: calc(var(--spacing) * 2);
+  }
+  .h-2\.5 {
+    height: calc(var(--spacing) * 2.5);
+  }
+  .h-14 {
+    height: calc(var(--spacing) * 14);
+  }
+  .h-auto {
+    height: auto;
+  }
+  .h-full {
+    height: 100%;
+  }
+  .min-h-16 {
+    min-height: calc(var(--spacing) * 16);
+  }
+  .w-2 {
+    width: calc(var(--spacing) * 2);
+  }
+  .w-2\.5 {
+    width: calc(var(--spacing) * 2.5);
+  }
+  .w-14 {
+    width: calc(var(--spacing) * 14);
+  }
+  .w-32 {
+    width: calc(var(--spacing) * 32);
+  }
+  .w-60 {
+    width: calc(var(--spacing) * 60);
+  }
+  .w-72 {
+    width: calc(var(--spacing) * 72);
+  }
+  .w-full {
+    width: 100%;
+  }
+  .max-w-48 {
+    max-width: calc(var(--spacing) * 48);
+  }
+  .max-w-none {
+    max-width: none;
+  }
+  .min-w-0 {
+    min-width: 0px;
+  }
+  .min-w-52 {
+    min-width: calc(var(--spacing) * 52);
+  }
+  .flex-1 {
+    flex: 1;
+  }
+  .shrink-0 {
+    flex-shrink: 0;
+  }
+  .basis-64 {
+    flex-basis: calc(var(--spacing) * 64);
+  }
+  .cursor-crosshair {
+    cursor: crosshair;
+  }
+  .resize {
+    resize: both;
+  }
+  .grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .flex-col {
+    flex-direction: column;
+  }
+  .flex-wrap {
+    flex-wrap: wrap;
+  }
+  .items-baseline {
+    align-items: baseline;
+  }
+  .items-center {
+    align-items: center;
+  }
+  .items-end {
+    align-items: flex-end;
+  }
+  .items-start {
+    align-items: flex-start;
+  }
+  .justify-between {
+    justify-content: space-between;
+  }
+  .justify-center {
+    justify-content: center;
+  }
+  .gap-1 {
+    gap: var(--spacing);
+  }
+  .gap-1\.5 {
+    gap: calc(var(--spacing) * 1.5);
+  }
+  .gap-2 {
+    gap: calc(var(--spacing) * 2);
+  }
+  .gap-2\.5 {
+    gap: calc(var(--spacing) * 2.5);
+  }
+  .gap-3 {
+    gap: calc(var(--spacing) * 3);
+  }
+  .gap-4 {
+    gap: calc(var(--spacing) * 4);
+  }
+  :where(.space-y-0\.5 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 0.5) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 0.5) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-1 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(var(--spacing) * var(--tw-space-y-reverse));
+    margin-block-end: calc(var(--spacing) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-2 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 2) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 2) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  :where(.space-y-5 > :not(:last-child)) {
+    --tw-space-y-reverse: 0;
+    margin-block-start: calc(calc(var(--spacing) * 5) * var(--tw-space-y-reverse));
+    margin-block-end: calc(calc(var(--spacing) * 5) * calc(1 - var(--tw-space-y-reverse)));
+  }
+  .gap-x-2 {
+    column-gap: calc(var(--spacing) * 2);
+  }
+  .gap-x-5 {
+    column-gap: calc(var(--spacing) * 5);
+  }
+  .gap-x-6 {
+    column-gap: calc(var(--spacing) * 6);
+  }
+  .gap-y-1 {
+    row-gap: var(--spacing);
+  }
+  .gap-y-2 {
+    row-gap: calc(var(--spacing) * 2);
+  }
+  :where(.divide-y > :not(:last-child)) {
+    --tw-divide-y-reverse: 0;
+    border-bottom-style: var(--tw-border-style);
+    border-top-style: var(--tw-border-style);
+    border-top-width: calc(1px * var(--tw-divide-y-reverse));
+    border-bottom-width: calc(1px * calc(1 - var(--tw-divide-y-reverse)));
+  }
+  :where(.divide-\[\#EDF0EF\] > :not(:last-child)) {
+    border-color: #EDF0EF;
+  }
+  :where(.divide-slate-200 > :not(:last-child)) {
+    border-color: var(--color-slate-200);
+  }
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .overflow-hidden {
+    overflow: hidden;
+  }
+  .overflow-x-auto {
+    overflow-x: auto;
+  }
+  .rounded {
+    border-radius: 0.25rem;
+  }
+  .rounded-full {
+    border-radius: calc(infinity * 1px);
+  }
+  .rounded-lg {
+    border-radius: var(--radius-lg);
+  }
+  .rounded-md {
+    border-radius: var(--radius-md);
+  }
+  .rounded-sm {
+    border-radius: var(--radius-sm);
+  }
+  .rounded-xl {
+    border-radius: var(--radius-xl);
+  }
+  .border {
+    border-style: var(--tw-border-style);
+    border-width: 1px;
+  }
+  .border-t {
+    border-top-style: var(--tw-border-style);
+    border-top-width: 1px;
+  }
+  .border-r {
+    border-right-style: var(--tw-border-style);
+    border-right-width: 1px;
+  }
+  .border-b {
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 1px;
+  }
+  .border-l {
+    border-left-style: var(--tw-border-style);
+    border-left-width: 1px;
+  }
+  .border-\[\#3F5157\] {
+    border-color: #3F5157;
+  }
+  .border-\[\#C8197C\] {
+    border-color: #C8197C;
+  }
+  .border-\[\#C8197C\]\/50 {
+    border-color: color-mix(in oklab, #C8197C 50%, transparent);
+  }
+  .border-\[\#D9E0E0\] {
+    border-color: #D9E0E0;
+  }
+  .border-emerald-200 {
+    border-color: var(--color-emerald-200);
+  }
+  .border-emerald-300 {
+    border-color: var(--color-emerald-300);
+  }
+  .border-slate-200 {
+    border-color: var(--color-slate-200);
+  }
+  .border-slate-300 {
+    border-color: var(--color-slate-300);
+  }
+  .bg-\[\#0D1B1E\] {
+    background-color: #0D1B1E;
+  }
+  .bg-\[\#C8197C\] {
+    background-color: #C8197C;
+  }
+  .bg-\[\#D2E4EB\] {
+    background-color: #D2E4EB;
+  }
+  .bg-\[\#EDF0EF\] {
+    background-color: #EDF0EF;
+  }
+  .bg-\[\#FBFCFB\] {
+    background-color: #FBFCFB;
+  }
+  .bg-\[\#FDF2F8\] {
+    background-color: #FDF2F8;
+  }
+  .bg-\[\#FDF2F8\]\/40 {
+    background-color: color-mix(in oklab, #FDF2F8 40%, transparent);
+  }
+  .bg-\[\#e2e8f0\] {
+    background-color: #e2e8f0;
+  }
+  .bg-\[\#f8fafc\] {
+    background-color: #f8fafc;
+  }
+  .bg-amber-100 {
+    background-color: var(--color-amber-100);
+  }
+  .bg-blue-100 {
+    background-color: var(--color-blue-100);
+  }
+  .bg-emerald-50 {
+    background-color: var(--color-emerald-50);
+  }
+  .bg-emerald-100 {
+    background-color: var(--color-emerald-100);
+  }
+  .bg-green-100 {
+    background-color: var(--color-green-100);
+  }
+  .bg-red-100 {
+    background-color: var(--color-red-100);
+  }
+  .bg-sky-100 {
+    background-color: var(--color-sky-100);
+  }
+  .bg-slate-50 {
+    background-color: var(--color-slate-50);
+  }
+  .bg-slate-100 {
+    background-color: var(--color-slate-100);
+  }
+  .bg-slate-900 {
+    background-color: var(--color-slate-900);
+  }
+  .bg-teal-100 {
+    background-color: var(--color-teal-100);
+  }
+  .bg-violet-100 {
+    background-color: var(--color-violet-100);
+  }
+  .bg-white {
+    background-color: var(--color-white);
+  }
+  .bg-white\/15 {
+    background-color: color-mix(in srgb, #fff 15%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-white) 15%, transparent);
+    }
+  }
+  .bg-white\/95 {
+    background-color: color-mix(in srgb, #fff 95%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-white) 95%, transparent);
+    }
+  }
+  .p-0 {
+    padding: 0px;
+  }
+  .p-0\.5 {
+    padding: calc(var(--spacing) * 0.5);
+  }
+  .p-2 {
+    padding: calc(var(--spacing) * 2);
+  }
+  .p-2\.5 {
+    padding: calc(var(--spacing) * 2.5);
+  }
+  .p-3 {
+    padding: calc(var(--spacing) * 3);
+  }
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
+  }
+  .p-5 {
+    padding: calc(var(--spacing) * 5);
+  }
+  .p-6 {
+    padding: calc(var(--spacing) * 6);
+  }
+  .px-1 {
+    padding-inline: var(--spacing);
+  }
+  .px-1\.5 {
+    padding-inline: calc(var(--spacing) * 1.5);
+  }
+  .px-2 {
+    padding-inline: calc(var(--spacing) * 2);
+  }
+  .px-2\.5 {
+    padding-inline: calc(var(--spacing) * 2.5);
+  }
+  .px-3 {
+    padding-inline: calc(var(--spacing) * 3);
+  }
+  .px-3\.5 {
+    padding-inline: calc(var(--spacing) * 3.5);
+  }
+  .px-4 {
+    padding-inline: calc(var(--spacing) * 4);
+  }
+  .py-0\.5 {
+    padding-block: calc(var(--spacing) * 0.5);
+  }
+  .py-1 {
+    padding-block: var(--spacing);
+  }
+  .py-1\.5 {
+    padding-block: calc(var(--spacing) * 1.5);
+  }
+  .py-2 {
+    padding-block: calc(var(--spacing) * 2);
+  }
+  .py-2\.5 {
+    padding-block: calc(var(--spacing) * 2.5);
+  }
+  .py-3 {
+    padding-block: calc(var(--spacing) * 3);
+  }
+  .py-4 {
+    padding-block: calc(var(--spacing) * 4);
+  }
+  .pt-3 {
+    padding-top: calc(var(--spacing) * 3);
+  }
+  .pt-4 {
+    padding-top: calc(var(--spacing) * 4);
+  }
+  .pb-8 {
+    padding-bottom: calc(var(--spacing) * 8);
+  }
+  .text-center {
+    text-align: center;
+  }
+  .text-left {
+    text-align: left;
+  }
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+  .text-2xl {
+    font-size: var(--text-2xl);
+    line-height: var(--tw-leading, var(--text-2xl--line-height));
+  }
+  .text-base {
+    font-size: var(--text-base);
+    line-height: var(--tw-leading, var(--text-base--line-height));
+  }
+  .text-lg {
+    font-size: var(--text-lg);
+    line-height: var(--tw-leading, var(--text-lg--line-height));
+  }
+  .text-sm {
+    font-size: var(--text-sm);
+    line-height: var(--tw-leading, var(--text-sm--line-height));
+  }
+  .text-xl {
+    font-size: var(--text-xl);
+    line-height: var(--tw-leading, var(--text-xl--line-height));
+  }
+  .text-xs {
+    font-size: var(--text-xs);
+    line-height: var(--tw-leading, var(--text-xs--line-height));
+  }
+  .font-bold {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  .font-medium {
+    --tw-font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-medium);
+  }
+  .font-normal {
+    --tw-font-weight: var(--font-weight-normal);
+    font-weight: var(--font-weight-normal);
+  }
+  .font-semibold {
+    --tw-font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-semibold);
+  }
+  .tracking-wide {
+    --tw-tracking: var(--tracking-wide);
+    letter-spacing: var(--tracking-wide);
+  }
+  .tracking-wider {
+    --tw-tracking: var(--tracking-wider);
+    letter-spacing: var(--tracking-wider);
+  }
+  .whitespace-nowrap {
+    white-space: nowrap;
+  }
+  .text-\[\#0D1B1E\] {
+    color: #0D1B1E;
+  }
+  .text-\[\#3F5157\] {
+    color: #3F5157;
+  }
+  .text-\[\#5F7075\] {
+    color: #5F7075;
+  }
+  .text-\[\#C8197C\] {
+    color: #C8197C;
+  }
+  .text-amber-800 {
+    color: var(--color-amber-800);
+  }
+  .text-blue-800 {
+    color: var(--color-blue-800);
+  }
+  .text-emerald-800 {
+    color: var(--color-emerald-800);
+  }
+  .text-emerald-900 {
+    color: var(--color-emerald-900);
+  }
+  .text-green-800 {
+    color: var(--color-green-800);
+  }
+  .text-red-700 {
+    color: var(--color-red-700);
+  }
+  .text-sky-50 {
+    color: var(--color-sky-50);
+  }
+  .text-sky-100 {
+    color: var(--color-sky-100);
+  }
+  .text-sky-800 {
+    color: var(--color-sky-800);
+  }
+  .text-slate-400 {
+    color: var(--color-slate-400);
+  }
+  .text-slate-500 {
+    color: var(--color-slate-500);
+  }
+  .text-slate-600 {
+    color: var(--color-slate-600);
+  }
+  .text-slate-700 {
+    color: var(--color-slate-700);
+  }
+  .text-slate-800 {
+    color: var(--color-slate-800);
+  }
+  .text-slate-900 {
+    color: var(--color-slate-900);
+  }
+  .text-teal-800 {
+    color: var(--color-teal-800);
+  }
+  .text-violet-700 {
+    color: var(--color-violet-700);
+  }
+  .text-violet-800 {
+    color: var(--color-violet-800);
+  }
+  .text-white {
+    color: var(--color-white);
+  }
+  .uppercase {
+    text-transform: uppercase;
+  }
+  .tabular-nums {
+    --tw-numeric-spacing: tabular-nums;
+    font-variant-numeric: var(--tw-ordinal, ) var(--tw-slashed-zero, ) var(--tw-numeric-figure, ) var(--tw-numeric-spacing, ) var(--tw-numeric-fraction, );
+  }
+  .underline {
+    text-decoration-line: underline;
+  }
+  .decoration-\[\#D9E0E0\] {
+    text-decoration-color: #D9E0E0;
+  }
+  .underline-offset-4 {
+    text-underline-offset: 4px;
+  }
+  .antialiased {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  .accent-\[\#0D1B1E\] {
+    accent-color: #0D1B1E;
+  }
+  .accent-\[\#C8197C\] {
+    accent-color: #C8197C;
+  }
+  .accent-slate-900 {
+    accent-color: var(--color-slate-900);
+  }
+  .opacity-50 {
+    opacity: 50%;
+  }
+  .shadow-lg {
+    --tw-shadow: 0 10px 15px -3px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 4px 6px -4px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .ring {
+    --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .ring-1 {
+    --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(1px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .ring-\[\#C8197C\]\/20 {
+    --tw-ring-color: color-mix(in oklab, #C8197C 20%, transparent);
+  }
+  .ring-white\/15 {
+    --tw-ring-color: color-mix(in srgb, #fff 15%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      --tw-ring-color: color-mix(in oklab, var(--color-white) 15%, transparent);
+    }
+  }
+  .filter {
+    filter: var(--tw-blur, ) var(--tw-brightness, ) var(--tw-contrast, ) var(--tw-grayscale, ) var(--tw-hue-rotate, ) var(--tw-invert, ) var(--tw-saturate, ) var(--tw-sepia, ) var(--tw-drop-shadow, );
+  }
+  .backdrop-blur-sm {
+    --tw-backdrop-blur: blur(var(--blur-sm));
+    -webkit-backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
+    backdrop-filter: var(--tw-backdrop-blur, ) var(--tw-backdrop-brightness, ) var(--tw-backdrop-contrast, ) var(--tw-backdrop-grayscale, ) var(--tw-backdrop-hue-rotate, ) var(--tw-backdrop-invert, ) var(--tw-backdrop-opacity, ) var(--tw-backdrop-saturate, ) var(--tw-backdrop-sepia, );
+  }
+  .transition-colors {
+    transition-property: color, background-color, border-color, outline-color, text-decoration-color, fill, stroke, --tw-gradient-from, --tw-gradient-via, --tw-gradient-to;
+    transition-timing-function: var(--tw-ease, var(--default-transition-timing-function));
+    transition-duration: var(--tw-duration, var(--default-transition-duration));
+  }
+  .outline-none {
+    --tw-outline-style: none;
+    outline-style: none;
+  }
+  .select-none {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .ring-inset {
+    --tw-ring-inset: inset;
+  }
+  @media (hover: hover) {
+    .hover\:border-\[\#0D1B1E\]:hover {
+      border-color: #0D1B1E;
+    }
+    .hover\:bg-\[\#EDF0EF\]:hover {
+      background-color: #EDF0EF;
+    }
+    .hover\:bg-\[\#F6F9F9\]:hover {
+      background-color: #F6F9F9;
+    }
+    .hover\:bg-\[\#FDF2F8\]:hover {
+      background-color: #FDF2F8;
+    }
+    .hover\:bg-slate-50:hover {
+      background-color: var(--color-slate-50);
+    }
+    .hover\:bg-slate-50\/70:hover {
+      background-color: color-mix(in srgb, oklch(98.4% 0.003 247.858) 70%, transparent);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-slate-50\/70:hover {
+        background-color: color-mix(in oklab, var(--color-slate-50) 70%, transparent);
+      }
+    }
+    .hover\:bg-slate-100:hover {
+      background-color: var(--color-slate-100);
+    }
+    .hover\:bg-slate-200\/70:hover {
+      background-color: color-mix(in srgb, oklch(92.9% 0.013 255.508) 70%, transparent);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-slate-200\/70:hover {
+        background-color: color-mix(in oklab, var(--color-slate-200) 70%, transparent);
+      }
+    }
+    .hover\:bg-slate-800:hover {
+      background-color: var(--color-slate-800);
+    }
+    .hover\:bg-white\/10:hover {
+      background-color: color-mix(in srgb, #fff 10%, transparent);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-white\/10:hover {
+        background-color: color-mix(in oklab, var(--color-white) 10%, transparent);
+      }
+    }
+    .hover\:text-\[\#0D1B1E\]:hover {
+      color: #0D1B1E;
+    }
+    .hover\:text-\[\#C8197C\]:hover {
+      color: #C8197C;
+    }
+    .hover\:text-slate-900:hover {
+      color: var(--color-slate-900);
+    }
+    .hover\:underline:hover {
+      text-decoration-line: underline;
+    }
+    .hover\:decoration-\[\#C8197C\]:hover {
+      text-decoration-color: #C8197C;
+    }
+  }
+  .focus\:ring-2:focus {
+    --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .focus\:ring-slate-400:focus {
+    --tw-ring-color: var(--color-slate-400);
+  }
+  @media (width >= 40rem) {
+    .sm\:ml-auto {
+      margin-left: auto;
+    }
+    .sm\:block {
+      display: block;
+    }
+    .sm\:grid-cols-2 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .sm\:grid-cols-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @media (width >= 48rem) {
+    .md\:flex {
+      display: flex;
+    }
+    .md\:hidden {
+      display: none;
+    }
+  }
+  @media (width >= 64rem) {
+    .lg\:block {
+      display: block;
+    }
+    .lg\:grid-cols-4 {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  @media (width >= 80rem) {
+    .xl\:grid-cols-7 {
+      grid-template-columns: repeat(7, minmax(0, 1fr));
+    }
+  }
+}
+@property --tw-space-y-reverse {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+@property --tw-divide-y-reverse {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0;
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-tracking {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-ordinal {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-slashed-zero {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-numeric-figure {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-numeric-spacing {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-numeric-fraction {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-shadow-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-shadow-alpha {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --tw-inset-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-inset-shadow-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-inset-shadow-alpha {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --tw-ring-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-ring-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-inset-ring-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-inset-ring-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-ring-inset {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-ring-offset-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --tw-ring-offset-color {
+  syntax: "*";
+  inherits: false;
+  initial-value: #fff;
+}
+@property --tw-ring-offset-shadow {
+  syntax: "*";
+  inherits: false;
+  initial-value: 0 0 #0000;
+}
+@property --tw-blur {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-brightness {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-contrast {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-grayscale {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-hue-rotate {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-invert {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-opacity {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-saturate {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-sepia {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-drop-shadow {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-drop-shadow-color {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-drop-shadow-alpha {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 100%;
+}
+@property --tw-drop-shadow-size {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-blur {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-brightness {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-contrast {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-grayscale {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-hue-rotate {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-invert {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-opacity {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-saturate {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-backdrop-sepia {
+  syntax: "*";
+  inherits: false;
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    *, ::before, ::after, ::backdrop {
+      --tw-space-y-reverse: 0;
+      --tw-divide-y-reverse: 0;
+      --tw-border-style: solid;
+      --tw-font-weight: initial;
+      --tw-tracking: initial;
+      --tw-ordinal: initial;
+      --tw-slashed-zero: initial;
+      --tw-numeric-figure: initial;
+      --tw-numeric-spacing: initial;
+      --tw-numeric-fraction: initial;
+      --tw-shadow: 0 0 #0000;
+      --tw-shadow-color: initial;
+      --tw-shadow-alpha: 100%;
+      --tw-inset-shadow: 0 0 #0000;
+      --tw-inset-shadow-color: initial;
+      --tw-inset-shadow-alpha: 100%;
+      --tw-ring-color: initial;
+      --tw-ring-shadow: 0 0 #0000;
+      --tw-inset-ring-color: initial;
+      --tw-inset-ring-shadow: 0 0 #0000;
+      --tw-ring-inset: initial;
+      --tw-ring-offset-width: 0px;
+      --tw-ring-offset-color: #fff;
+      --tw-ring-offset-shadow: 0 0 #0000;
+      --tw-blur: initial;
+      --tw-brightness: initial;
+      --tw-contrast: initial;
+      --tw-grayscale: initial;
+      --tw-hue-rotate: initial;
+      --tw-invert: initial;
+      --tw-opacity: initial;
+      --tw-saturate: initial;
+      --tw-sepia: initial;
+      --tw-drop-shadow: initial;
+      --tw-drop-shadow-color: initial;
+      --tw-drop-shadow-alpha: 100%;
+      --tw-drop-shadow-size: initial;
+      --tw-backdrop-blur: initial;
+      --tw-backdrop-brightness: initial;
+      --tw-backdrop-contrast: initial;
+      --tw-backdrop-grayscale: initial;
+      --tw-backdrop-hue-rotate: initial;
+      --tw-backdrop-invert: initial;
+      --tw-backdrop-opacity: initial;
+      --tw-backdrop-saturate: initial;
+      --tw-backdrop-sepia: initial;
+    }
+  }
+}
+
+  </style>
+  <style>
+    /* Scope PierKeeper light surfaces to the mockup container so host dark/light themes never alter contrast. */
+    .pk-mockup-shell {
+      background-color: #e2e8f0;
+      color: #0D1B1E;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    .pk-mockup-app {
+      background-color: #f8fafc;
+      color: #0D1B1E;
+    }
+
+    .ocean-bar {
+      background: linear-gradient(110deg, #17466b 0%, #185a80 55%, #1b698c 100%);
+      box-shadow: 0 1px 0 rgb(10 48 73 / 16%), 0 2px 8px rgb(10 48 73 / 6%);
+    }
+
+    .ocean-bar__waves {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 3.5rem;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    /* Frame modes let Pete inspect exact 1440 px desktop and 390 px phone layouts inside any side pane width. */
+    .pk-frame-wrap {
+      width: 100%;
+    }
+
+    .pk-frame-wrap.mode-desktop .pk-frame {
+      width: 1440px;
+      margin: 16px auto;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(13, 27, 30, 0.14);
+    }
+
+    .pk-frame-wrap.mode-phone .pk-frame {
+      width: 390px;
+      margin: 16px auto;
+      border: 1px solid #94a3b8;
+      border-radius: 20px;
+      overflow: hidden;
+      box-shadow: 0 12px 32px rgba(13, 27, 30, 0.18);
+    }
+
+    /* Desktop-1440 forced layout rules inside narrow side panes */
+    .mode-desktop .pk-sidebar {
+      display: flex !important;
+      position: static !important;
+      box-shadow: none !important;
+    }
+    .mode-desktop .pk-mobile-menu-btn {
+      display: none !important;
+    }
+    .mode-desktop .pk-bar-email {
+      display: block !important;
+    }
+    .mode-desktop .pk-bar-signout {
+      display: block !important;
+    }
+    .mode-desktop .pk-kpi-grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    }
+    .mode-desktop .pk-aging-grid {
+      grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    }
+    .mode-desktop .pk-board-grid {
+      grid-template-columns: repeat(7, minmax(0, 1fr)) !important;
+    }
+    .mode-desktop .pk-filter-actions {
+      margin-left: auto !important;
+    }
+
+    /* Phone-390 forced layout rules inside wide desktop panes */
+    .mode-phone .pk-sidebar {
+      display: none;
+      position: absolute !important;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 30;
+      box-shadow: 0 10px 25px rgba(13, 27, 30, 0.22);
+    }
+    .mode-phone .pk-sidebar.is-open {
+      display: flex !important;
+    }
+    .mode-phone .pk-mobile-menu-btn {
+      display: inline-flex !important;
+    }
+    .mode-phone .pk-bar-email,
+    .mode-phone .pk-bar-signout {
+      display: none !important;
+    }
+    .mode-phone .pk-main {
+      padding: 16px !important;
+    }
+    .mode-phone .pk-kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    .mode-phone .pk-aging-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    }
+    .mode-phone .pk-board-grid {
+      grid-template-columns: repeat(1, minmax(0, 1fr)) !important;
+    }
+    .mode-phone .pk-filter-search {
+      flex-basis: 100% !important;
+    }
+    .mode-phone .pk-filter-select {
+      flex: 1 1 44%;
+      min-width: 140px;
+    }
+    .mode-phone .pk-filter-actions {
+      margin-left: 0 !important;
+      width: 100%;
+    }
+    .mode-phone .pk-strip-row {
+      flex-direction: column !important;
+      align-items: stretch !important;
+    }
+    .mode-phone .pk-burnup-header {
+      flex-direction: column !important;
+      align-items: flex-start !important;
+    }
+    .mode-phone .pk-charts-topbar {
+      flex-direction: column !important;
+      align-items: flex-start !important;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    button:not(:disabled),
+    select:not(:disabled) {
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body class="m-0 p-0 bg-[#e2e8f0] text-[#0D1B1E] antialiased">
+  <div class="pk-mockup-shell min-w-0 pb-8">
+    <!-- Thin mockup bar above the PierKeeper shell -->
+    <div id="mockup-toolbar" class="sticky top-0 z-50 border-b border-slate-300 bg-white/95 backdrop-blur-sm px-4 py-2 text-xs text-slate-700">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="inline-block h-2 w-2 rounded-full bg-[#C8197C]" aria-hidden="true"></span>
+          <span class="font-semibold text-[#0D1B1E]">Interactive mockup</span>
+          <span class="text-slate-500">· Sample data · Dec 8, 2026</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5" role="group" aria-label="Viewport width">
+            <button type="button" data-vp="full" class="vp-btn rounded-md px-2.5 py-1 text-xs font-medium">Full width</button>
+            <button type="button" data-vp="desktop" class="vp-btn rounded-md px-2.5 py-1 text-xs font-medium">Desktop 1440 px</button>
+            <button type="button" data-vp="phone" class="vp-btn rounded-md px-2.5 py-1 text-xs font-medium">Phone 390 px</button>
+          </div>
+          <button type="button" id="reset-btn" class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
+            Reset
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Transient flash banner (matches PierKeeper FlashProvider) -->
+    <div id="flash-wrap" class="pointer-events-none fixed inset-x-0 top-12 z-50 flex justify-center px-4"></div>
+
+    <!-- Viewport frame -->
+    <div id="frame-wrap" class="pk-frame-wrap mode-full overflow-x-auto">
+      <div id="app-frame" class="pk-frame pk-mockup-app">
+        <!-- OceanBar (matches web/src/nav/AdminNav.tsx + OceanBar.tsx) -->
+        <header class="ocean-bar relative z-30 text-white">
+          <svg class="ocean-bar__waves" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+            <path d="M0 50C180 82 330 12 540 40S850 84 1060 42S1300 12 1440 30V80H0Z" fill="currentColor" opacity=".05" />
+            <path d="M0 68C210 22 350 84 570 58S920 20 1110 52S1320 76 1440 48V80H0Z" fill="currentColor" opacity=".04" />
+            <path d="M0 50C180 82 330 12 540 40S850 84 1060 42S1300 12 1440 30" fill="none" stroke="currentColor" stroke-width="1" opacity=".12" vector-effect="non-scaling-stroke" />
+          </svg>
+          <nav aria-label="Admin" class="relative flex h-14 items-center gap-3 px-4">
+            <button type="button" id="mobile-menu-btn" aria-expanded="false" aria-label="Open admin menu"
+              class="pk-mobile-menu-btn inline-flex md:hidden shrink-0 rounded-md p-2 text-sky-100 hover:bg-white/10">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <line x1="4" y1="6" x2="20" y2="6" />
+                <line x1="4" y1="12" x2="20" y2="12" />
+                <line x1="4" y1="18" x2="20" y2="18" />
+              </svg>
+            </button>
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="truncate text-base font-bold">PierKeeper</span>
+              <span class="shrink-0 rounded-sm bg-white/15 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-sky-100 ring-1 ring-inset ring-white/15">
+                Platform
+              </span>
+            </div>
+            <div class="ml-auto flex shrink-0 items-center gap-2 text-sm">
+              <span class="pk-bar-email hidden lg:block max-w-48 truncate text-sky-100">pete@pierkeeper.com</span>
+              <button type="button" data-mockup-note="Exit admin goes back to /towns."
+                class="rounded-md px-3 py-1.5 font-medium text-sky-50 hover:bg-white/10">
+                ← Exit admin
+              </button>
+              <button type="button" data-mockup-note="Sign out ends your current session."
+                class="pk-bar-signout hidden sm:block rounded-md px-3 py-1.5 text-sky-100 hover:bg-white/10">
+                Sign out
+              </button>
+            </div>
+          </nav>
+        </header>
+
+        <!-- Body: Sidebar + PageShell -->
+        <div class="relative flex">
+          <!-- AdminSidebar (matches web/src/nav/AdminNav.tsx + AdminSection.tsx) -->
+          <aside id="sidebar" aria-label="Admin pages"
+            class="pk-sidebar hidden md:flex w-60 shrink-0 flex-col border-r border-slate-200 bg-white p-3">
+            <nav class="space-y-5 text-sm">
+              <div>
+                <h2 class="flex items-center gap-2 px-3 text-xs font-semibold uppercase tracking-wider text-violet-700">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m3 9 9-6 9 6H3Zm2 0v11m5-11v11m4-11v11m5-11v11M3 21h18" />
+                  </svg>
+                  Platform
+                </h2>
+                <ul class="mt-1.5 space-y-0.5">
+                  <li><button type="button" data-mockup-note="Opens /console/authorities." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Authority</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/platform/people." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Accounts</button></li>
+                </ul>
+              </div>
+
+              <div>
+                <h2 class="flex items-center gap-2 px-3 text-xs font-semibold uppercase tracking-wider text-violet-700">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3Z" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                  Compliance
+                </h2>
+                <ul class="mt-1.5 space-y-0.5">
+                  <li><button type="button" data-mockup-note="Opens /console/compliance." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Overview</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/compliance/program." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Program</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/compliance/evidence." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Evidence</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/compliance/providers." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Providers</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/compliance/devices." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Devices</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/compliance/training." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Training</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/compliance/offboarding." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Offboarding</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/compliance/incidents." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Incidents and drills</button></li>
+                  <li><button type="button" data-mockup-note="Opens /console/compliance/monitoring." class="w-full text-left rounded-md px-3 py-1.5 text-slate-700 hover:bg-slate-100">Monitoring</button></li>
+                </ul>
+              </div>
+
+              <div>
+                <h2 class="flex items-center gap-2 px-3 text-xs font-semibold uppercase tracking-wider text-violet-700">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="4" y="3" width="16" height="18" rx="2" />
+                    <path d="m8 8 1.5 1.5L12 7M8 14l1.5 1.5L12 13M14 8h2M14 14h2" />
+                  </svg>
+                  Tracker
+                </h2>
+                <ul class="mt-1.5 space-y-0.5">
+                  <li>
+                    <span class="block rounded-md bg-slate-100 px-3 py-1.5 font-medium text-slate-900">Items</span>
+                  </li>
+                </ul>
+              </div>
+            </nav>
+          </aside>
+
+          <!-- Main PageShell -->
+          <main class="pk-main min-w-0 flex-1 p-6">
+            <div class="mx-auto max-w-none">
+              <!-- Title + GitHubSyncStatus -->
+              <div class="mt-1 mb-1 flex flex-wrap items-start justify-between gap-3">
+                <h1 class="text-2xl font-bold text-[#0D1B1E]">Tracker</h1>
+                <div class="relative shrink-0" id="gh-sync-wrap">
+                  <button type="button" id="gh-sync-btn" aria-expanded="false" aria-haspopup="dialog"
+                    class="inline-flex items-center gap-2 rounded-full border border-[#D9E0E0] bg-white px-3 py-1.5 text-sm font-medium text-[#3F5157] hover:bg-slate-50">
+                    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                      <circle cx="6" cy="6" r="4.5" fill="#0D1B1E" />
+                    </svg>
+                    <span class="tabular-nums" id="gh-sync-word">Synced 3m ago</span>
+                  </button>
+                  <div id="gh-sync-popover" role="dialog" aria-label="GitHub sync"
+                    class="hidden absolute right-0 z-30 mt-2 w-72 rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] p-4 text-sm text-[#3F5157] shadow-lg">
+                    <p class="font-medium text-[#0D1B1E]">GitHub mirror</p>
+                    <p class="font-mono text-xs text-[#5F7075]">arelplane/harbormaster</p>
+                    <dl class="mt-3 space-y-1 text-xs">
+                      <div class="flex justify-between gap-2"><dt>Last synced</dt><dd class="tabular-nums text-[#0D1B1E]">Dec 8, 2026</dd></div>
+                      <div class="flex justify-between gap-2"><dt>Issues</dt><dd class="tabular-nums text-[#0D1B1E]" id="gh-issue-count">61</dd></div>
+                      <div class="flex justify-between gap-2"><dt>Pull requests</dt><dd class="tabular-nums text-[#0D1B1E]">52</dd></div>
+                      <div class="flex justify-between gap-2"><dt>Label history</dt><dd class="tabular-nums text-[#0D1B1E]">418 transitions</dd></div>
+                      <div class="flex justify-between gap-2"><dt>Live updates</dt><dd class="text-[#0D1B1E]">On</dd></div>
+                    </dl>
+                    <p class="mt-3 text-xs text-[#5F7075]">
+                      GitHub sends each change at once. Sync by hand only to load label history again.
+                    </p>
+                    <div class="mt-3">
+                      <button type="button" id="gh-sync-now"
+                        class="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100">
+                        Sync GitHub
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <p class="mb-6 text-sm text-slate-500">
+                Every GitHub issue, pull request, idea and feedback item. Only super users see the tracker.
+              </p>
+
+              <!-- Filter Bar + View Switch (matches TrackerList.tsx) -->
+              <div class="mb-4 flex flex-wrap items-end gap-3">
+                <form id="search-form" role="search" class="pk-filter-search min-w-52 flex-1 basis-64">
+                  <label class="block">
+                    <span class="mb-1 block text-sm font-medium text-slate-700">Search</span>
+                    <input id="filter-q" type="search" maxlength="200" placeholder="Title, text or number"
+                      class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-400" />
+                  </label>
+                </form>
+
+                <label class="pk-filter-select block">
+                  <span class="mb-1 block text-sm font-medium text-slate-700">Source</span>
+                  <select id="filter-source" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-400">
+                    <option value="all">All items</option>
+                    <option value="github">GitHub issues</option>
+                    <option value="pulls">Pull requests</option>
+                    <option value="other">Ideas and feedback</option>
+                  </select>
+                </label>
+
+                <label class="pk-filter-select block">
+                  <span class="mb-1 block text-sm font-medium text-slate-700">Kind</span>
+                  <select id="filter-kind" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-400">
+                    <option value="">Any kind</option>
+                    <option value="bug">Bug</option>
+                    <option value="feature">Feature</option>
+                  </select>
+                </label>
+
+                <label class="pk-filter-select block">
+                  <span class="mb-1 block text-sm font-medium text-slate-700">Status</span>
+                  <select id="filter-status" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-400">
+                    <option value="open">Open</option>
+                    <option value="closed">Closed</option>
+                    <option value="all">All</option>
+                    <option value="backlog">Backlog</option>
+                    <option value="refinement">Refinement</option>
+                    <option value="ready">Ready to build</option>
+                    <option value="in_progress">In progress</option>
+                    <option value="staging_review">Staging review</option>
+                    <option value="ready_to_promote">Ready to promote</option>
+                    <option value="done">Done</option>
+                    <option value="will_not_do">Will not do</option>
+                    <option value="duplicate">Duplicate</option>
+                  </select>
+                </label>
+
+                <label class="pk-filter-select block">
+                  <span class="mb-1 block text-sm font-medium text-slate-700">Priority</span>
+                  <select id="filter-priority" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-400">
+                    <option value="">Any priority</option>
+                    <option value="P1">P1</option>
+                    <option value="P2">P2</option>
+                    <option value="P3">P3</option>
+                  </select>
+                </label>
+
+                <label class="pk-filter-select block">
+                  <span class="mb-1 block text-sm font-medium text-slate-700">Area</span>
+                  <select id="filter-area" class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:ring-2 focus:ring-slate-400">
+                    <option value="">Any area</option>
+                    <option value="security">security</option>
+                    <option value="data">data</option>
+                    <option value="billing">billing</option>
+                    <option value="permits">permits</option>
+                    <option value="maps">maps</option>
+                    <option value="messaging">messaging</option>
+                    <option value="vessels">vessels</option>
+                    <option value="inventory">inventory</option>
+                    <option value="accounts">accounts</option>
+                    <option value="mobile">mobile</option>
+                    <option value="platform">platform</option>
+                  </select>
+                </label>
+
+                <div class="pk-filter-actions flex flex-wrap items-center gap-2 sm:ml-auto">
+                  <div class="flex rounded-lg border border-slate-300 bg-white p-0.5 text-sm" role="group" aria-label="View">
+                    <button type="button" data-view="list" class="view-btn rounded-md px-2.5 py-1.5 font-medium">List</button>
+                    <button type="button" data-view="board" class="view-btn rounded-md px-2.5 py-1.5 font-medium">Board</button>
+                    <button type="button" data-view="charts" class="view-btn rounded-md px-2.5 py-1.5 font-medium">Charts</button>
+                  </div>
+                  <button type="button" data-mockup-note="New item opens /console/tracker/new."
+                    class="rounded-lg bg-slate-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-slate-800">
+                    New item
+                  </button>
+                  <button type="button" data-mockup-note="API keys opens /console/tracker/api-keys."
+                    class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
+                    API keys
+                  </button>
+                  <button type="button" data-mockup-note="Export downloads a JSON file for production import."
+                    class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
+                    Export
+                  </button>
+                  <button type="button" data-mockup-note="Import loads a tracker export file."
+                    class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
+                    Import
+                  </button>
+                </div>
+              </div>
+
+              <!-- Email settings (matches EmailSetting.tsx) -->
+              <fieldset class="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm text-slate-700">
+                <legend class="sr-only">Tracker emails</legend>
+                <label class="flex items-center gap-2">
+                  <input type="checkbox" checked class="email-opt accent-slate-900" data-label="emails about new items" />
+                  Email me when another super user files an item
+                </label>
+                <label class="flex items-center gap-2">
+                  <input type="checkbox" checked class="email-opt accent-slate-900" data-label="emails about new comments" />
+                  Email me when another super user adds a comment
+                </label>
+              </fieldset>
+
+              <!-- Compact status strip (shown on List and Board, hidden on Charts) -->
+              <section id="status-strip" aria-label="Launch and review summary" class="hidden mb-4 rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] px-4 py-3"></section>
+
+              <!-- Main view outlet (List | Board | Charts) -->
+              <div id="view-outlet"></div>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const TODAY = "2026-12-08";
+      const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+      const BOARD_COLUMNS = [
+        { value: "backlog", label: "Backlog", short: "Backlog" },
+        { value: "refinement", label: "Refinement", short: "Refinement" },
+        { value: "ready", label: "Ready to build", short: "Ready" },
+        { value: "in_progress", label: "In progress", short: "In progress" },
+        { value: "staging_review", label: "Staging review", short: "Staging review" },
+        { value: "ready_to_promote", label: "Ready to promote", short: "Ready to promote" },
+        { value: "done", label: "Done", short: "Done" },
+      ];
+
+      const STATUS_LABELS = {
+        backlog: "Backlog",
+        refinement: "Refinement",
+        ready: "Ready to build",
+        in_progress: "In progress",
+        staging_review: "Staging review",
+        ready_to_promote: "Ready to promote",
+        done: "Done",
+        will_not_do: "Will not do",
+        duplicate: "Duplicate",
+      };
+
+      const STATUS_BADGE_CLS = {
+        backlog: "bg-slate-100 text-slate-800",
+        refinement: "bg-violet-100 text-violet-800",
+        ready: "bg-sky-100 text-sky-800",
+        in_progress: "bg-amber-100 text-amber-800",
+        staging_review: "bg-blue-100 text-blue-800",
+        ready_to_promote: "bg-teal-100 text-teal-800",
+        done: "bg-emerald-100 text-emerald-800",
+        will_not_do: "bg-slate-100 text-slate-600",
+        duplicate: "bg-slate-100 text-slate-600",
+      };
+
+      const CFD_SERIES = [
+        { key: "done", label: "Done (in range)", stroke: "#059669", fill: "#a7f3d0" },
+        { key: "ready_to_promote", label: "Ready to promote", stroke: "#0f766e", fill: "#99f6e4" },
+        { key: "staging_review", label: "Staging review", stroke: "#1d4ed8", fill: "#bfdbfe" },
+        { key: "in_progress", label: "In progress", stroke: "#b45309", fill: "#fde68a" },
+        { key: "ready", label: "Ready to build", stroke: "#0369a1", fill: "#bae6fd" },
+        { key: "refinement", label: "Refinement", stroke: "#6d28d9", fill: "#ddd6fe" },
+        { key: "backlog", label: "Backlog", stroke: "#475569", fill: "#cbd5e1" },
+      ];
+
+      // ---- Date helpers (UTC YYYY-MM-DD math so local timezones never shift dates) ----
+      function parseYMD(s) {
+        const [y, m, d] = s.split("-").map(Number);
+        return Date.UTC(y, m - 1, d);
+      }
+
+      function ymdFromMs(ms) {
+        const dt = new Date(ms);
+        const y = dt.getUTCFullYear();
+        const m = String(dt.getUTCMonth() + 1).padStart(2, "0");
+        const d = String(dt.getUTCDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      }
+
+      function addDays(s, days) {
+        return ymdFromMs(parseYMD(s) + days * 86400000);
+      }
+
+      function diffDays(later, earlier) {
+        return Math.round((parseYMD(later) - parseYMD(earlier)) / 86400000);
+      }
+
+      function formatShortDate(s) {
+        const [y, m, d] = s.split("-").map(Number);
+        return `${MONTHS[m - 1]} ${d}`;
+      }
+
+      function formatFullDate(s) {
+        const [y, m, d] = s.split("-").map(Number);
+        return `${MONTHS[m - 1]} ${d}, ${y}`;
+      }
+
+      function escHtml(s) {
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      // ---- Realistic dataset generator ----
+      // Every item carries chronological transitions [{ at, status, priority }].
+      // Moving to staging_review / ready_to_promote / done clears the GitHub priority label (priority: null),
+      // mirroring docs/process/issues.md. Effective priority keeps the last priority held before staging_review.
+      function buildItem(spec) {
+        const [number, source, kind, title, areas, reporter, assignees, createdAt, initPriority, steps] = spec;
+        const transitions = [{ at: createdAt, status: "backlog", priority: initPriority }];
+        let curP = initPriority;
+        let curStatus = "backlog";
+        let enteredColAt = createdAt;
+        for (const step of steps) {
+          const [at, nextStatus, explicitPriority] = step;
+          if (explicitPriority !== undefined) {
+            curP = explicitPriority;
+          } else if (nextStatus === "staging_review" || nextStatus === "ready_to_promote" || nextStatus === "done" || nextStatus === "will_not_do" || nextStatus === "duplicate") {
+            curP = null;
+          }
+          if (nextStatus !== curStatus) {
+            enteredColAt = at;
+          }
+          curStatus = nextStatus;
+          transitions.push({ at, status: nextStatus, priority: curP });
+        }
+        const last = transitions[transitions.length - 1];
+        const isClosed = last.status === "done" || last.status === "will_not_do" || last.status === "duplicate";
+        const ghNum = source === "github" ? number + 150 : null;
+        return {
+          id: `item-${number}`,
+          number,
+          source,
+          kind,
+          title,
+          areas,
+          reporterName: reporter,
+          assignees: assignees || [],
+          githubIssueNumber: ghNum,
+          githubState: source === "github" ? (isClosed ? "closed" : "open") : null,
+          githubUrl: ghNum ? `https://github.com/arelplane/harbormaster/issues/${ghNum}` : "",
+          createdAt,
+          updatedAt: last.at,
+          enteredColAt,
+          closedAt: isClosed ? last.at : null,
+          transitions,
+          pullRequests: spec[10] || [],
+        };
+      }
+
+      const INITIAL_SPECS = [
+        // ---- July / August historical items (visible in 6m and All ranges) ----
+        [170, "github", "feature", "Export daily mooring waitlist snapshot", ["permits", "data"], "arel", ["arelenglish"], "2026-07-18", null, [["2026-07-22", "ready"], ["2026-07-25", "in_progress"], ["2026-07-30", "staging_review"], ["2026-08-03", "done"]]],
+        [171, "github", "bug", "Fix map zoom reset when harbor settings save", ["maps"], "pete", ["petergene"], "2026-07-24", null, [["2026-07-27", "in_progress"], ["2026-08-01", "staging_review"], ["2026-08-04", "done"]]],
+        [172, "github", "feature", "Show town brand color on permit PDF header", ["permits"], "pete", ["petergene"], "2026-08-02", "P1", [["2026-08-05", "ready"], ["2026-08-09", "in_progress"], ["2026-08-14", "staging_review"], ["2026-08-17", "done"]]],
+        [173, "github", "bug", "Prevent duplicate charge when Stripe webhook retries", ["billing", "security"], "arel", ["arelenglish"], "2026-08-06", "P1", [["2026-08-07", "in_progress"], ["2026-08-11", "staging_review"], ["2026-08-17", "done"]]],
+        [174, "github", "feature", "Record admin role grant in platform audit log", ["platform", "security"], "arel", ["arelenglish"], "2026-08-12", "P1", [["2026-08-15", "ready"], ["2026-08-19", "in_progress"], ["2026-08-25", "staging_review"], ["2026-08-31", "done"]]],
+        [175, "github", "feature", "Filter vessels by hull registration number", ["vessels"], "pete", ["petergene"], "2026-08-15", "P2", [["2026-08-20", "ready"], ["2026-08-24", "in_progress"], ["2026-08-29", "staging_review"], ["2026-09-06", "done"]]],
+        [176, "console", "feature", "Add CSV column for seasonal dock wait time", ["inventory", "data"], "pete", [], "2026-08-22", "P3", []],
+        [177, "github", "bug", "Keep scroll position when returning to people list", ["accounts"], "pete", ["petergene"], "2026-08-25", "P2", [["2026-08-28", "ready"], ["2026-09-01", "in_progress"], ["2026-09-04", "staging_review"], ["2026-09-06", "done"]]],
+
+        // ---- Sep 20 promotion batch ----
+        [178, "github", "bug", "Verify email token expiry returns 400 on reuse", ["accounts", "security"], "arel", ["arelenglish"], "2026-09-02", "P1", [["2026-09-05", "ready"], ["2026-09-09", "in_progress"], ["2026-09-14", "staging_review"], ["2026-09-18", "ready_to_promote"], ["2026-09-20", "done"]]],
+        [179, "github", "feature", "Render intertidal crosshatch on depth chart", ["maps"], "pete", ["petergene"], "2026-09-04", "P1", [["2026-09-07", "refinement"], ["2026-09-10", "ready"], ["2026-09-12", "in_progress"], ["2026-09-16", "staging_review"], ["2026-09-19", "ready_to_promote"], ["2026-09-20", "done"]]],
+        [180, "github", "bug", "Correct footer margin in account setup email", ["accounts"], "pete", ["petergene"], "2026-09-08", null, [["2026-09-12", "in_progress"], ["2026-09-16", "staging_review"], ["2026-09-20", "done"]]],
+
+        // ---- Oct 4 promotion batch ----
+        [181, "github", "bug", "Enforce RLS check on vessel photo draft reads", ["security", "vessels"], "arel", ["arelenglish"], "2026-09-14", "P1", [["2026-09-16", "ready"], ["2026-09-20", "in_progress"], ["2026-09-26", "staging_review"], ["2026-10-01", "ready_to_promote"], ["2026-10-04", "done"]]],
+        [182, "github", "feature", "Show applicant vessel length in review queue", ["permits", "vessels"], "pete", ["petergene"], "2026-09-16", "P1", [["2026-09-19", "refinement"], ["2026-09-23", "ready"], ["2026-09-26", "in_progress"], ["2026-09-30", "staging_review"], ["2026-10-02", "ready_to_promote"], ["2026-10-04", "done"]]],
+        [183, "github", "feature", "Group GL codes by active and retired status", ["billing"], "pete", ["petergene"], "2026-09-17", "P2", [["2026-09-21", "ready"], ["2026-09-25", "in_progress"], ["2026-09-30", "staging_review"], ["2026-10-03", "ready_to_promote"], ["2026-10-04", "done"]]],
+        [184, "github", "bug", "Trim extra spaces on harbor search input", ["maps"], "pete", ["petergene"], "2026-09-21", null, [["2026-09-25", "in_progress"], ["2026-09-29", "staging_review"], ["2026-10-04", "done"]]],
+
+        // ---- Oct 18 promotion batch ----
+        [185, "github", "bug", "Reject expired insurance certificate upload with field error", ["vessels", "permits"], "arel", ["arelenglish"], "2026-09-24", "P1", [["2026-09-28", "ready"], ["2026-10-02", "in_progress"], ["2026-10-09", "staging_review"], ["2026-10-14", "ready_to_promote"], ["2026-10-18", "done"]]],
+        [186, "github", "feature", "Add counter sale receipt line to Logbook", ["billing", "platform"], "pete", ["petergene"], "2026-09-27", "P1", [["2026-10-01", "refinement"], ["2026-10-04", "ready"], ["2026-10-07", "in_progress"], ["2026-10-12", "staging_review"], ["2026-10-15", "ready_to_promote"], ["2026-10-18", "done"]]],
+        [187, "github", "feature", "Send password link when town admin creates person", ["accounts", "messaging"], "arel", ["arelenglish"], "2026-09-30", "P1", [["2026-10-04", "ready"], ["2026-10-08", "in_progress"], ["2026-10-13", "staging_review"], ["2026-10-16", "ready_to_promote"], ["2026-10-18", "done"]]],
+        [188, "console", "feature", "Sort spots numerically inside dock location list", ["inventory"], "pete", ["petergene"], "2026-10-02", "P2", [["2026-10-05", "ready"], ["2026-10-09", "in_progress"], ["2026-10-13", "staging_review"], ["2026-10-16", "ready_to_promote"], ["2026-10-18", "done"]]],
+        [189, "github", "bug", "Keep selected base map across harbor switches", ["maps"], "pete", ["petergene"], "2026-10-05", "P1", [["2026-10-08", "ready"], ["2026-10-10", "in_progress"], ["2026-10-14", "staging_review"], ["2026-10-16", "ready_to_promote"], ["2026-10-18", "done"]]],
+
+        // ---- Nov 1 promotion batch ----
+        [190, "github", "feature", "Build compliance overview status evaluator", ["security", "platform"], "arel", ["arelenglish"], "2026-10-08", "P1", [["2026-10-12", "refinement"], ["2026-10-16", "ready"], ["2026-10-20", "in_progress"], ["2026-10-25", "staging_review"], ["2026-10-29", "ready_to_promote"], ["2026-11-01", "done"]]],
+        [191, "github", "bug", "Fix negative refund balance check on partial credit", ["billing"], "arel", ["arelenglish"], "2026-10-11", "P1", [["2026-10-14", "ready"], ["2026-10-19", "in_progress"], ["2026-10-24", "staging_review"], ["2026-10-28", "ready_to_promote"], ["2026-11-01", "done"]]],
+        [192, "github", "feature", "Add vessel conversation photo attachments", ["messaging", "vessels"], "pete", ["petergene"], "2026-10-13", "P1", [["2026-10-17", "ready"], ["2026-10-21", "in_progress"], ["2026-10-27", "staging_review"], ["2026-10-30", "ready_to_promote"], ["2026-11-01", "done"]]],
+        [193, "feedback", "bug", "Make phone drawer menu close after link click", ["mobile", "platform"], "harbormaster@chatham", ["petergene"], "2026-10-15", "P1", [["2026-10-18", "ready"], ["2026-10-22", "in_progress"], ["2026-10-26", "staging_review"], ["2026-10-30", "ready_to_promote"], ["2026-11-01", "done"]]],
+        [194, "github", "feature", "Export provider security review table", ["security"], "arel", ["arelenglish"], "2026-10-16", "P2", [["2026-10-20", "ready"], ["2026-10-24", "in_progress"], ["2026-10-28", "staging_review"], ["2026-10-31", "ready_to_promote"], ["2026-11-01", "done"]]],
+        [195, "github", "feature", "Link town boundary GEOID in platform console", ["maps", "platform"], "pete", ["petergene"], "2026-10-18", "P2", [["2026-10-21", "ready"], ["2026-10-25", "in_progress"], ["2026-10-29", "staging_review"], ["2026-10-31", "ready_to_promote"], ["2026-11-01", "done"]]],
+
+        // ---- Nov 15 promotion batch (5 P1s + 2 P2s) ----
+        [196, "github", "bug", "Stop monitoring alert email when compliance emails are off", ["security", "messaging"], "arel", ["arelenglish"], "2026-10-22", "P1", [["2026-10-25", "ready"], ["2026-10-29", "in_progress"], ["2026-11-05", "staging_review"], ["2026-11-11", "ready_to_promote"], ["2026-11-15", "done"]]],
+        [197, "github", "feature", "Support waitlist position display for public harbors", ["permits"], "pete", ["petergene"], "2026-10-24", "P1", [["2026-10-28", "refinement"], ["2026-11-01", "ready"], ["2026-11-04", "in_progress"], ["2026-11-09", "staging_review"], ["2026-11-12", "ready_to_promote"], ["2026-11-15", "done"]]],
+        [198, "github", "feature", "Add GitHub webhook sync for tracker board columns", ["platform"], "arel", ["arelenglish"], "2026-10-27", "P1", [["2026-10-30", "ready"], ["2026-11-02", "in_progress"], ["2026-11-07", "staging_review"], ["2026-11-12", "ready_to_promote"], ["2026-11-15", "done"]]],
+        [199, "github", "bug", "Unlock account automatically when super user sets password", ["accounts", "security"], "arel", ["arelenglish"], "2026-10-29", "P1", [["2026-11-02", "ready"], ["2026-11-05", "in_progress"], ["2026-11-10", "staging_review"], ["2026-11-13", "ready_to_promote"], ["2026-11-15", "done"]]],
+        [200, "console", "bug", "Preserve uploaded photo captions when saving vessel edit", ["vessels"], "pete", ["petergene"], "2026-11-01", "P1", [["2026-11-04", "ready"], ["2026-11-06", "in_progress"], ["2026-11-11", "staging_review"], ["2026-11-14", "ready_to_promote"], ["2026-11-15", "done"]]],
+        [201, "github", "feature", "Add 3D structure height controls on harbor map", ["maps"], "pete", ["petergene"], "2026-10-30", "P2", [["2026-11-03", "ready"], ["2026-11-07", "in_progress"], ["2026-11-11", "staging_review"], ["2026-11-13", "ready_to_promote"], ["2026-11-15", "done"]]],
+        [202, "github", "feature", "Add unsubscribe header to tracker email notifications", ["platform", "messaging"], "pete", ["petergene"], "2026-11-02", "P2", [["2026-11-05", "ready"], ["2026-11-08", "in_progress"], ["2026-11-12", "staging_review"], ["2026-11-14", "ready_to_promote"], ["2026-11-15", "done"]]],
+
+        // ---- Nov 29 promotion batch (5 P1s + 1 P2 + 1 P3) ----
+        [203, "github", "bug", "Require replacement super user before revoking backup role", ["security", "platform"], "arel", ["arelenglish"], "2026-11-06", "P1", [["2026-11-09", "ready"], ["2026-11-14", "in_progress"], ["2026-11-20", "staging_review"], ["2026-11-25", "ready_to_promote"], ["2026-11-29", "done"]]],
+        [204, "github", "feature", "Add customer unknown mode to add vessel flow", ["vessels"], "pete", ["petergene"], "2026-11-08", "P1", [["2026-11-12", "refinement"], ["2026-11-16", "ready"], ["2026-11-19", "in_progress"], ["2026-11-24", "staging_review"], ["2026-11-27", "ready_to_promote"], ["2026-11-29", "done"]]],
+        [205, "github", "bug", "Validate Stripe webhook signature before recording payout", ["billing", "security"], "arel", ["arelenglish"], "2026-11-10", "P1", [["2026-11-13", "ready"], ["2026-11-17", "in_progress"], ["2026-11-22", "staging_review"], ["2026-11-26", "ready_to_promote"], ["2026-11-29", "done"]]],
+        [206, "github", "feature", "Create and link GitHub issues from tracker idea page", ["platform"], "pete", ["petergene"], "2026-11-12", "P1", [["2026-11-15", "ready"], ["2026-11-18", "in_progress"], ["2026-11-23", "staging_review"], ["2026-11-27", "ready_to_promote"], ["2026-11-29", "done"]]],
+        [207, "github", "bug", "Fix map popup overlap with bottom-right feedback pill", ["maps", "mobile"], "pete", ["petergene"], "2026-11-14", "P1", [["2026-11-17", "ready"], ["2026-11-20", "in_progress"], ["2026-11-25", "staging_review"], ["2026-11-28", "ready_to_promote"], ["2026-11-29", "done"]]],
+        [208, "github", "feature", "Show open pull request cards inside In progress column", ["platform"], "pete", ["petergene"], "2026-11-15", "P2", [["2026-11-18", "ready"], ["2026-11-21", "in_progress"], ["2026-11-25", "staging_review"], ["2026-11-28", "ready_to_promote"], ["2026-11-29", "done"]]],
+        [209, "feedback", "feature", "Remember last selected view mode in tracker URL", ["platform"], "pete", ["petergene"], "2026-11-16", "P3", [["2026-11-19", "ready"], ["2026-11-22", "in_progress"], ["2026-11-26", "staging_review"], ["2026-11-28", "ready_to_promote"], ["2026-11-29", "done"]]],
+
+        // ---- Dec 6 promotion batch (5 P1s + 2 P2s) ----
+        [210, "github", "bug", "Block bulk document download above 25 per day", ["security", "permits"], "arel", ["arelenglish"], "2026-11-18", "P1", [["2026-11-21", "ready"], ["2026-11-25", "in_progress"], ["2026-11-30", "staging_review"], ["2026-12-03", "ready_to_promote"], ["2026-12-06", "done"]]],
+        [211, "github", "feature", "Add Tideline glass tokens and fonts bundle", ["maps", "platform"], "pete", ["petergene"], "2026-11-20", "P1", [["2026-11-23", "refinement"], ["2026-11-26", "ready"], ["2026-11-28", "in_progress"], ["2026-12-01", "staging_review"], ["2026-12-04", "ready_to_promote"], ["2026-12-06", "done"]]],
+        [212, "github", "bug", "Prevent nested form error inside issue permit screen", ["permits"], "arel", ["arelenglish"], "2026-11-21", "P1", [["2026-11-24", "ready"], ["2026-11-27", "in_progress"], ["2026-12-01", "staging_review"], ["2026-12-04", "ready_to_promote"], ["2026-12-06", "done"]]],
+        [213, "github", "feature", "Support spot quantity limits for shared beaches", ["inventory", "permits"], "pete", ["petergene"], "2026-11-22", "P1", [["2026-11-25", "ready"], ["2026-11-28", "in_progress"], ["2026-12-02", "staging_review"], ["2026-12-05", "ready_to_promote"], ["2026-12-06", "done"]]],
+        [214, "github", "bug", "Format phone numbers consistently across admin screens", ["accounts"], "pete", ["petergene"], "2026-11-24", "P1", [["2026-11-27", "ready"], ["2026-11-30", "in_progress"], ["2026-12-03", "staging_review"], ["2026-12-05", "ready_to_promote"], ["2026-12-06", "done"]]],
+        [215, "github", "feature", "Add hidden towns toggle on public region chart", ["maps"], "pete", ["petergene"], "2026-11-23", "P2", [["2026-11-26", "ready"], ["2026-11-29", "in_progress"], ["2026-12-03", "staging_review"], ["2026-12-05", "ready_to_promote"], ["2026-12-06", "done"]]],
+        [216, "console", "feature", "Show GitHub sync dot and popover in tracker header", ["platform"], "pete", ["petergene"], "2026-11-25", "P2", [["2026-11-28", "ready"], ["2026-11-30", "in_progress"], ["2026-12-03", "staging_review"], ["2026-12-05", "ready_to_promote"], ["2026-12-06", "done"]]],
+
+        // ---- Closed without building (scope reduction visible on burnup) ----
+        [217, "github", "feature", "Sync legacy HMDB Kanban column colors", ["platform"], "pete", [], "2026-10-12", "P1", [["2026-10-18", "refinement"], ["2026-11-12", "duplicate"]]],
+        [218, "github", "feature", "Add custom per-town CSS override field", ["platform"], "pete", [], "2026-10-29", "P2", [["2026-11-21", "will_not_do"]]],
+        [219, "feedback", "feature", "Allow offline cache for harbor map tiles", ["maps", "mobile"], "harbormaster@wellfleet", [], "2026-11-08", "P3", [["2026-12-02", "will_not_do"]]],
+
+        // ---- OPEN: Ready to promote (5 items: 3 P1, 2 P2; oldest 6d, median 3d) ----
+        [220, "github", "bug", "Mooring renewal notice skips seasonal holders", ["permits", "messaging"], "arel", ["arelenglish"], "2026-11-19", "P1", [["2026-11-22", "ready"], ["2026-11-26", "in_progress"], ["2026-11-29", "staging_review"], ["2026-12-02", "ready_to_promote"]], [{ number: 416, title: "Release: Dec 8 promotion batch", headRef: "staging", baseRef: "master", state: "open", draft: false, url: "https://github.com/arelplane/harbormaster/pull/416" }]],
+        [221, "github", "feature", "Export monthly Stripe settlement ledger CSV", ["billing", "data"], "arel", ["arelenglish"], "2026-11-20", "P1", [["2026-11-24", "ready"], ["2026-11-27", "in_progress"], ["2026-11-30", "staging_review"], ["2026-12-02", "ready_to_promote"]]],
+        [222, "github", "bug", "Show exact field error on invalid GL code invoice edit", ["billing"], "pete", ["petergene"], "2026-11-25", "P1", [["2026-11-28", "ready"], ["2026-12-01", "in_progress"], ["2026-12-03", "staging_review"], ["2026-12-05", "ready_to_promote"]]],
+        [223, "github", "feature", "Add depth legend scale ticks on embedded maps", ["maps"], "pete", ["petergene"], "2026-11-27", "P2", [["2026-11-30", "ready"], ["2026-12-02", "in_progress"], ["2026-12-04", "staging_review"], ["2026-12-06", "ready_to_promote"]]],
+        [224, "github", "feature", "Record admin impersonation view in town Logbook", ["security", "platform"], "arel", ["arelenglish"], "2026-11-28", "P2", [["2026-12-01", "ready"], ["2026-12-03", "in_progress"], ["2026-12-05", "staging_review"], ["2026-12-07", "ready_to_promote"]]],
+
+        // ---- OPEN: Staging review (5 items: 2 P1, 2 P2, 1 P3; oldest 7d, median 3d) ----
+        [225, "github", "bug", "Prevent overlapping mooring swing radius warning bypass", ["maps", "permits"], "pete", ["petergene"], "2026-11-20", "P1", [["2026-11-23", "ready"], ["2026-11-27", "in_progress"], ["2026-12-01", "staging_review"]]],
+        [226, "github", "feature", "Verify account holder phone before waitlist transfer", ["accounts", "permits"], "arel", ["arelenglish"], "2026-11-24", "P1", [["2026-11-27", "ready"], ["2026-11-30", "in_progress"], ["2026-12-03", "staging_review"]]],
+        [227, "github", "bug", "Keep filter query parameters when moving board card", ["platform"], "pete", ["petergene"], "2026-11-28", "P2", [["2026-12-01", "ready"], ["2026-12-03", "in_progress"], ["2026-12-05", "staging_review"]]],
+        [228, "github", "feature", "Show vessel insurance expiry alert on permit card", ["vessels", "permits"], "pete", ["petergene"], "2026-11-29", "P2", [["2026-12-02", "ready"], ["2026-12-04", "in_progress"], ["2026-12-06", "staging_review"]]],
+        [229, "console", "feature", "Add keyboard arrow move inside tracker column menu", ["platform"], "pete", ["petergene"], "2026-12-01", "P3", [["2026-12-03", "ready"], ["2026-12-05", "in_progress"], ["2026-12-07", "staging_review"]]],
+
+        // ---- OPEN: In progress (4 items: 2 P1, 2 P2; oldest 4d, median 2d) ----
+        [230, "github", "bug", "Migrate region chart town outlines to Tideline tokens", ["maps"], "pete", ["petergene"], "2026-11-26", "P1", [["2026-11-29", "refinement"], ["2026-12-01", "ready"], ["2026-12-04", "in_progress"]], [{ number: 418, title: "Use Tideline tokens for region town outlines", headRef: "pete/tideline-towns", baseRef: "staging", state: "open", draft: false, url: "https://github.com/arelplane/harbormaster/pull/418" }]],
+        [231, "github", "feature", "Build burnup and aging charts in tracker console", ["platform"], "pete", ["petergene"], "2026-11-29", "P1", [["2026-12-02", "refinement"], ["2026-12-04", "ready"], ["2026-12-06", "in_progress"]]],
+        [232, "github", "bug", "Fix date sort order on resident payment receipts", ["billing"], "arel", ["arelenglish"], "2026-12-01", "P2", [["2026-12-04", "ready"], ["2026-12-06", "in_progress"]]],
+        [233, "github", "feature", "Add boat length unit toggle in town settings", ["vessels"], "pete", ["petergene"], "2026-12-02", "P2", [["2026-12-05", "ready"], ["2026-12-07", "in_progress"]]],
+
+        // ---- OPEN: Ready to build (6 items: 2 P1, 3 P2, 1 P3) ----
+        [234, "github", "bug", "Require post-deploy migration hash match check on startup", ["data", "security"], "arel", [], "2026-11-28", "P1", [["2026-12-01", "refinement"], ["2026-12-04", "ready"]]],
+        [235, "github", "feature", "Support batch waitlist offer emails with preview", ["permits", "messaging"], "pete", [], "2026-11-30", "P1", [["2026-12-03", "refinement"], ["2026-12-06", "ready"]]],
+        [236, "github", "feature", "Display sonar survey capture date in map layer menu", ["maps", "data"], "pete", [], "2026-12-01", "P2", [["2026-12-04", "refinement"], ["2026-12-06", "ready"]]],
+        [237, "github", "bug", "Preserve uploaded PDF attachment name in tracker timeline", ["platform"], "arel", [], "2026-12-02", "P2", [["2026-12-05", "ready"]]],
+        [238, "github", "feature", "Add search by boat name on town mooring map", ["maps", "vessels"], "pete", [], "2026-12-03", "P2", [["2026-12-06", "ready"]]],
+        [239, "console", "feature", "Show quick count of open feedback items in header", ["platform"], "pete", [], "2026-12-04", "P3", [["2026-12-07", "ready"]]],
+
+        // ---- OPEN: Refinement (5 items: 1 P1, 3 P2, 1 P3) ----
+        [240, "github", "feature", "Allow harbormaster to reassign spot without new invoice", ["permits", "inventory"], "arel", [], "2026-11-29", "P1", [["2026-12-02", "refinement"]]],
+        [241, "github", "feature", "Support multi-town vessel owner notifications", ["messaging", "vessels"], "pete", [], "2026-12-01", "P2", [["2026-12-04", "refinement"]]],
+        [242, "github", "bug", "Improve contrast of focus ring on resident banner on phone", ["mobile", "accounts"], "pete", [], "2026-12-02", "P2", [["2026-12-05", "refinement"]]],
+        [243, "github", "feature", "Archive retired inventory trees without breaking old permits", ["inventory", "data"], "arel", [], "2026-12-04", "P2", [["2026-12-06", "refinement"]]],
+        [244, "console", "feature", "Add printable receipt view for counter product sales", ["billing"], "pete", [], "2026-12-05", "P3", [["2026-12-07", "refinement"]]],
+
+        // ---- OPEN: Backlog (11 items: 2 P1, 5 P2, 4 P3) ----
+        [245, "github", "bug", "Check multi-factor recovery flow on super user unlock", ["security", "accounts"], "arel", [], "2026-12-01", "P1", []],
+        [246, "feedback", "bug", "Map legend hides zoom button on narrow iPad view", ["maps", "mobile"], "harbormaster@provincetown", [], "2026-12-05", "P1", []],
+        [247, "github", "feature", "Import initial town mooring GPS points from GeoJSON", ["maps", "data"], "pete", [], "2026-11-12", "P2", []],
+        [248, "github", "feature", "Send reminder 30 days before vessel policy expires", ["vessels", "messaging"], "pete", [], "2026-11-18", "P2", []],
+        [249, "console", "feature", "Allow custom fee waiver note on issued permit", ["permits", "billing"], "pete", [], "2026-11-24", "P2", []],
+        [250, "feedback", "bug", "Keep drafted message text if upload fails mid-send", ["messaging"], "harbormaster@wellfleet", [], "2026-11-28", "P2", []],
+        [251, "github", "feature", "Export annual excise tax summary per town", ["billing", "data"], "arel", [], "2026-12-03", "P2", []],
+        [252, "github", "feature", "Add keyboard shortcuts for common board columns", ["platform"], "pete", [], "2026-11-05", "P3", []],
+        [253, "feedback", "feature", "Show tide station link on harbor popup card", ["maps"], "resident@oakbluffs", [], "2026-11-21", "P3", []],
+        [254, "console", "feature", "Filter Logbook by automated monitoring actor", ["platform", "security"], "arel", [], "2026-11-30", "P3", []],
+        [255, "github", "feature", "Support SVG town seal upload in branding settings", ["platform"], "pete", [], "2026-12-06", "P3", []],
+      ];
+
+      const OPEN_PRS = [
+        {
+          number: 418,
+          title: "Use Tideline tokens for region town outlines",
+          state: "open",
+          draft: false,
+          headRef: "pete/tideline-towns",
+          baseRef: "staging",
+          authorLogin: "petergene",
+          url: "https://github.com/arelplane/harbormaster/pull/418",
+          linkedIssueNumbers: [380],
+        },
+        {
+          number: 416,
+          title: "Release: Dec 8 promotion batch",
+          state: "open",
+          draft: false,
+          headRef: "staging",
+          baseRef: "master",
+          authorLogin: "arelenglish",
+          url: "https://github.com/arelplane/harbormaster/pull/416",
+          linkedIssueNumbers: [370, 371],
+        },
+      ];
+
+      // ---- App State ----
+      let state = {
+        viewport: "full", // "full" | "desktop" | "phone"
+        view: "charts", // "list" | "board" | "charts"
+        q: "",
+        source: "all",
+        kind: "",
+        status: "open",
+        priority: "",
+        area: "",
+        range: "90d", // "30d" | "90d" | "6m" | "all"
+        burnupScope: "P1", // "P1" | "P1+P2" | "all"
+        keepEffectivePriority: true,
+        showStagingBand: true,
+        showBacklog: false,
+        showDoneInRange: true,
+        stagingAlertDays: 2,
+        promoteAlertDays: 5,
+        highlightCfdCol: null,
+        selectedCol: null,
+        sidebarOpen: false,
+        items: INITIAL_SPECS.map(buildItem),
+      };
+
+      function resetAll() {
+        state = {
+          ...state,
+          view: "charts",
+          q: "",
+          source: "all",
+          kind: "",
+          status: "open",
+          priority: "",
+          area: "",
+          range: "90d",
+          burnupScope: "P1",
+          keepEffectivePriority: true,
+          showStagingBand: true,
+          showBacklog: false,
+          showDoneInRange: true,
+          stagingAlertDays: 2,
+          promoteAlertDays: 5,
+          highlightCfdCol: null,
+          selectedCol: null,
+          items: INITIAL_SPECS.map(buildItem),
+        };
+        syncFilterInputs();
+        render();
+        flash("Mockup reset to default sample data.", "info");
+      }
+
+      // ---- Priority and Transition queries ----
+      function stateAt(item, ymd) {
+        if (item.createdAt > ymd) return null;
+        let status = item.transitions[0].status;
+        let currentPriority = item.transitions[0].priority;
+        let effectivePriority = item.transitions[0].priority;
+        for (const t of item.transitions) {
+          if (t.at > ymd) break;
+          status = t.status;
+          currentPriority = t.priority;
+          if (t.priority !== null) effectivePriority = t.priority;
+        }
+        return {
+          status,
+          currentPriority,
+          effectivePriority: state.keepEffectivePriority ? effectivePriority : currentPriority,
+        };
+      }
+
+      function currentItemInfo(item) {
+        const st = stateAt(item, TODAY);
+        const ageDays = Math.max(0, diffDays(TODAY, item.enteredColAt));
+        return {
+          ...item,
+          status: st.status,
+          currentPriority: st.currentPriority,
+          effectivePriority: st.effectivePriority,
+          ageDays,
+        };
+      }
+
+      function matchesTopFilters(item, opts) {
+        const ignoreStatus = opts && opts.ignoreStatus;
+        const ignorePriority = opts && opts.ignorePriority;
+        const info = currentItemInfo(item);
+        if (state.source === "pulls") return false;
+        if (state.source === "github" && item.source !== "github") return false;
+        if (state.source === "other" && item.source === "github") return false;
+        if (state.kind && item.kind !== state.kind) return false;
+        if (state.area && !item.areas.includes(state.area)) return false;
+        if (!ignorePriority && state.priority && info.effectivePriority !== state.priority) return false;
+        if (!ignoreStatus) {
+          if (state.status === "open" && item.closedAt !== null) return false;
+          if (state.status === "closed" && item.closedAt === null) return false;
+          if (!["open", "closed", "all"].includes(state.status) && info.status !== state.status) return false;
+        }
+        if (state.q) {
+          const q = state.q.toLowerCase();
+          const numMatch = String(item.number) === q || (item.githubIssueNumber && String(item.githubIssueNumber) === q);
+          const titleMatch = item.title.toLowerCase().includes(q);
+          const areaMatch = item.areas.some((a) => a.toLowerCase().includes(q));
+          if (!numMatch && !titleMatch && !areaMatch) return false;
+        }
+        return true;
+      }
+
+      function matchingOpenPRs() {
+        const showPulls = (state.source === "all" || state.source === "pulls")
+          && ["open", "all", "in_progress"].includes(state.status)
+          && !state.kind && !state.priority && !state.area;
+        if (!showPulls) return [];
+        const q = state.q.toLowerCase();
+        return OPEN_PRS.filter((pr) => !q || pr.title.toLowerCase().includes(q) || `#${pr.number}`.includes(q) || String(pr.number) === q);
+      }
+
+      function matchesBurnupScope(effPriority, scopeMode) {
+        if (state.priority) return effPriority === state.priority;
+        if (scopeMode === "P1") return effPriority === "P1";
+        if (scopeMode === "P1+P2") return effPriority === "P1" || effPriority === "P2";
+        return true;
+      }
+
+      function moveItemColumn(number, nextCol) {
+        const item = state.items.find((it) => it.number === number);
+        if (!item) return;
+        const cur = currentItemInfo(item);
+        if (cur.status === nextCol) return;
+        const nextPriority = (nextCol === "staging_review" || nextCol === "ready_to_promote" || nextCol === "done")
+          ? null
+          : cur.effectivePriority;
+        item.transitions.push({ at: TODAY, status: nextCol, priority: nextPriority });
+        item.enteredColAt = TODAY;
+        item.updatedAt = TODAY;
+        item.closedAt = nextCol === "done" ? TODAY : null;
+        if (item.source === "github") {
+          item.githubState = nextCol === "done" ? "closed" : "open";
+        }
+        render();
+        flash(`Moved #${number} to ${STATUS_LABELS[nextCol]}.`, "success");
+      }
+
+      // ---- Flash notifications ----
+      let flashTimer = null;
+      function flash(msg, kind) {
+        const wrap = document.getElementById("flash-wrap");
+        const cls = kind === "success"
+          ? "border-emerald-300 bg-emerald-50 text-emerald-900"
+          : "border-slate-300 bg-white text-slate-800";
+        wrap.innerHTML = `
+          <div role="status" class="pointer-events-auto flex items-center gap-3 rounded-xl border px-4 py-2.5 text-sm shadow-lg ${cls}">
+            <span>${escHtml(msg)}</span>
+            <button type="button" id="flash-close" class="text-slate-500 hover:text-slate-900" aria-label="Dismiss">×</button>
+          </div>
+        `;
+        document.getElementById("flash-close").onclick = () => { wrap.innerHTML = ""; };
+        if (flashTimer) clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => { wrap.innerHTML = ""; }, 3600);
+      }
+
+      // ---- Range calculation ----
+      function rangeStartYmd() {
+        if (state.range === "30d") return addDays(TODAY, -30);
+        if (state.range === "90d") return addDays(TODAY, -89);
+        if (state.range === "6m") return addDays(TODAY, -179);
+        let min = TODAY;
+        for (const it of state.items) {
+          if (it.createdAt < min) min = it.createdAt;
+        }
+        return min;
+      }
+
+      function computeBurnupSeries() {
+        const startYmd = rangeStartYmd();
+        const filtered = state.items.filter((it) => matchesTopFilters(it, { ignoreStatus: true, ignorePriority: true }));
+        const totalDays = diffDays(TODAY, startYmd);
+        const days = [];
+        for (let i = 0; i <= totalDays; i++) {
+          const ymd = addDays(startYmd, i);
+          let scope = 0;
+          let stagingOrDone = 0;
+          let done = 0;
+          for (const it of filtered) {
+            const st = stateAt(it, ymd);
+            if (!st) continue;
+            if (st.status === "will_not_do" || st.status === "duplicate") continue;
+            if (!matchesBurnupScope(st.effectivePriority, state.burnupScope)) continue;
+            scope++;
+            if (st.status === "done") {
+              done++;
+              stagingOrDone++;
+            } else if (st.status === "staging_review" || st.status === "ready_to_promote") {
+              stagingOrDone++;
+            }
+          }
+          days.push({ ymd, scope, stagingOrDone, done });
+        }
+
+        const latest = days[days.length - 1] || { ymd: TODAY, scope: 0, stagingOrDone: 0, done: 0 };
+        // Compute 4-week pace from the full 28-day window before TODAY
+        const d28Ymd = addDays(TODAY, -28);
+        let done28Ago = 0;
+        for (const it of filtered) {
+          const st = stateAt(it, d28Ymd);
+          if (!st || st.status === "will_not_do" || st.status === "duplicate") continue;
+          if (!matchesBurnupScope(st.effectivePriority, state.burnupScope)) continue;
+          if (st.status === "done") done28Ago++;
+        }
+        const closedLast28 = Math.max(0, latest.done - done28Ago);
+        const weeklyPace = closedLast28 / 4;
+        const remainingToProd = Math.max(0, latest.scope - latest.done);
+        const onStaging = Math.max(0, latest.stagingOrDone - latest.done);
+        const remainingToBuild = Math.max(0, latest.scope - latest.stagingOrDone);
+
+        let forecastYmd = null;
+        let forecastDays = 0;
+        if (weeklyPace > 0 && remainingToProd > 0) {
+          forecastDays = Math.min(84, Math.max(4, Math.round((remainingToProd / weeklyPace) * 7)));
+          const exactDays = Math.round((remainingToProd / weeklyPace) * 7);
+          forecastYmd = addDays(TODAY, exactDays);
+        }
+
+        return {
+          days,
+          latest,
+          onStaging,
+          remainingToBuild,
+          remainingToProd,
+          weeklyPace,
+          closedLast28,
+          forecastYmd,
+          forecastPlotEndYmd: forecastDays > 0 ? addDays(TODAY, forecastDays) : TODAY,
+          forecastTooFar: weeklyPace > 0 && remainingToProd > 0 && Math.round((remainingToProd / weeklyPace) * 7) > 84,
+        };
+      }
+
+      function computeColumnAging() {
+        const filtered = state.items.filter((it) => matchesTopFilters(it, { ignoreStatus: true }));
+        const recentCutoff = addDays(TODAY, -14);
+        const cols = BOARD_COLUMNS.map((col) => {
+          const items = filtered
+            .map(currentItemInfo)
+            .filter((it) => it.status === col.value && (col.value !== "done" || it.updatedAt >= recentCutoff));
+          const ages = items.map((it) => it.ageDays).sort((a, b) => a - b);
+          const count = items.length;
+          const median = count === 0 ? 0 : (count % 2 === 1 ? ages[(count - 1) >> 1] : Math.round((ages[count / 2 - 1] + ages[count / 2]) / 2));
+          const oldest = count === 0 ? 0 : ages[ages.length - 1];
+          const limit = col.value === "staging_review" ? state.stagingAlertDays : (col.value === "ready_to_promote" ? state.promoteAlertDays : null);
+          const staleItems = limit !== null ? items.filter((it) => it.ageDays > limit).sort((a, b) => b.ageDays - a.ageDays || a.number - b.number) : [];
+          return {
+            ...col,
+            count,
+            median,
+            oldest,
+            limit,
+            staleCount: staleItems.length,
+            needsAttention: staleItems.length > 0,
+            items: items.sort((a, b) => b.ageDays - a.ageDays || a.number - b.number),
+            staleItems,
+          };
+        });
+        return cols;
+      }
+
+      function computeCfdSeries() {
+        const startYmd = rangeStartYmd();
+        const filtered = state.items.filter((it) => matchesTopFilters(it, { ignoreStatus: true }));
+        const totalDays = diffDays(TODAY, startYmd);
+        const keys = CFD_SERIES.map((s) => s.key);
+        let baseDone = 0;
+        for (const it of filtered) {
+          const st0 = stateAt(it, startYmd);
+          if (st0 && st0.status === "done") baseDone++;
+        }
+
+        const rows = [];
+        for (let i = 0; i <= totalDays; i++) {
+          const ymd = addDays(startYmd, i);
+          const counts = {
+            done: 0,
+            ready_to_promote: 0,
+            staging_review: 0,
+            in_progress: 0,
+            ready: 0,
+            refinement: 0,
+            backlog: 0,
+          };
+          for (const it of filtered) {
+            const st = stateAt(it, ymd);
+            if (!st) continue;
+            if (counts[st.status] !== undefined) counts[st.status]++;
+          }
+          counts.done = state.showDoneInRange ? Math.max(0, counts.done - baseDone) : 0;
+          if (!state.showBacklog) counts.backlog = 0;
+          let total = 0;
+          for (const k of keys) total += counts[k];
+          rows.push({ ymd, counts, total });
+        }
+        return rows;
+      }
+
+      // ---- Badges (exact match to web/src/tracker/shared.tsx) ----
+      function renderKindBadge(kind) {
+        const cls = kind === "bug" ? "bg-red-100 text-red-700" : "bg-green-100 text-green-800";
+        return `<span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${cls}">${kind === "bug" ? "Bug" : "Feature"}</span>`;
+      }
+
+      function renderStatusBadge(st) {
+        return `<span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${STATUS_BADGE_CLS[st]}">${STATUS_LABELS[st]}</span>`;
+      }
+
+      function renderPriorityBadge(p, isEffectiveInferred) {
+        if (!p) return "";
+        const cls = p === "P1" ? "bg-red-100 text-red-700" : "bg-slate-100 text-slate-800";
+        return `<span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${cls}" title="${isEffectiveInferred ? "Priority before Staging review" : ""}">${p}</span>`;
+      }
+
+      function renderGitHubStateBadge(ghState) {
+        if (!ghState) return "";
+        const open = ghState === "open";
+        const cls = open ? "bg-green-100 text-green-800" : "bg-slate-100 text-slate-600";
+        return `<span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${cls}">${open ? "Open on GitHub" : "Closed on GitHub"}</span>`;
+      }
+
+      function renderAreas(areas) {
+        return areas.map((a) => `<span class="inline-block rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium whitespace-nowrap text-slate-700">${escHtml(a)}</span>`).join("");
+      }
+
+      function renderPullBadge(pr) {
+        const branch = pr.headRef === "staging" && pr.baseRef === "master" ? "staging → master" : `→ ${pr.baseRef}`;
+        return `<a href="${pr.url}" target="_blank" rel="noreferrer" class="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium whitespace-nowrap text-emerald-800 hover:underline">PR #${pr.number} ${escHtml(branch)} · open</a>`;
+      }
+
+      // ---- Compact Status Strip (shown above List & Board) ----
+      function renderStatusStrip() {
+        const el = document.getElementById("status-strip");
+        if (state.view === "charts") {
+          el.classList.add("hidden");
+          el.innerHTML = "";
+          return;
+        }
+        el.classList.remove("hidden");
+        const filtered = state.items.filter((it) => matchesTopFilters(it, { ignoreStatus: true, ignorePriority: true }));
+        let p1Scope = 0;
+        let p1Done = 0;
+        let p1Staging = 0;
+        for (const it of filtered) {
+          const info = currentItemInfo(it);
+          if (info.status === "will_not_do" || info.status === "duplicate") continue;
+          if (info.effectivePriority !== "P1") continue;
+          p1Scope++;
+          if (info.status === "done") p1Done++;
+          else if (info.status === "staging_review" || info.status === "ready_to_promote") p1Staging++;
+        }
+        const p1Left = Math.max(0, p1Scope - p1Done - p1Staging);
+        const pctDone = p1Scope > 0 ? Math.round((p1Done / p1Scope) * 100) : 0;
+        const pctStaging = p1Scope > 0 ? Math.round((p1Staging / p1Scope) * 100) : 0;
+
+        const aging = computeColumnAging();
+        const stg = aging.find((c) => c.value === "staging_review");
+        const pro = aging.find((c) => c.value === "ready_to_promote");
+
+        const ringSvg = (magenta) => `
+          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+            <circle cx="6" cy="6" r="4.2" fill="none" stroke="${magenta ? "#C8197C" : "#5F7075"}" stroke-width="${magenta ? "2" : "1.5"}" />
+          </svg>
+        `;
+
+        el.innerHTML = `
+          <div class="pk-strip-row flex flex-wrap items-center justify-between gap-3 text-xs">
+            <button type="button" id="strip-burnup-btn"
+              class="flex flex-wrap items-center gap-3 text-left rounded-lg px-1.5 py-1 -mx-1.5 hover:bg-[#EDF0EF] transition-colors">
+              <span class="font-semibold text-[#0D1B1E]">P1 launch</span>
+              <span class="inline-flex h-2.5 w-32 overflow-hidden rounded-full bg-[#EDF0EF] border border-[#D9E0E0]" aria-hidden="true">
+                <span style="width:${pctDone}%" class="bg-[#0D1B1E]"></span>
+                <span style="width:${pctStaging}%" class="bg-[#D2E4EB] border-l border-[#3F5157]"></span>
+              </span>
+              <span class="tabular-nums text-[#3F5157]">
+                <strong class="font-semibold text-[#0D1B1E]">${p1Done}</strong> / ${p1Scope} done · ${p1Staging} on staging · ${p1Left} left
+              </span>
+            </button>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" data-filter-col="staging_review"
+                class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium tabular-nums transition-colors ${stg.needsAttention ? "border-[#C8197C] text-[#C8197C] bg-white hover:bg-[#FDF2F8]" : "border-[#D9E0E0] text-[#3F5157] bg-white hover:bg-slate-50"}">
+                ${ringSvg(stg.needsAttention)}
+                <span>Staging review · ${stg.count}${stg.count > 0 ? ` (oldest ${stg.oldest}d)` : ""}</span>
+              </button>
+
+              <button type="button" data-filter-col="ready_to_promote"
+                class="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 font-medium tabular-nums transition-colors ${pro.needsAttention ? "border-[#C8197C] text-[#C8197C] bg-white hover:bg-[#FDF2F8]" : "border-[#D9E0E0] text-[#3F5157] bg-white hover:bg-slate-50"}">
+                ${ringSvg(pro.needsAttention)}
+                <span>Ready to promote · ${pro.count}${pro.count > 0 ? ` (oldest ${pro.oldest}d)` : ""}</span>
+              </button>
+
+              <button type="button" id="strip-open-charts"
+                class="ml-1 font-medium text-[#0D1B1E] underline decoration-[#D9E0E0] underline-offset-4 hover:text-[#C8197C] hover:decoration-[#C8197C]">
+                Open charts →
+              </button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById("strip-burnup-btn").onclick = () => {
+          state.view = "charts";
+          state.burnupScope = "P1";
+          render();
+        };
+        document.getElementById("strip-open-charts").onclick = () => {
+          state.view = "charts";
+          render();
+        };
+        el.querySelectorAll("[data-filter-col]").forEach((btn) => {
+          btn.onclick = () => {
+            state.status = btn.dataset.filterCol;
+            syncFilterInputs();
+            render();
+          };
+        });
+      }
+
+      // ---- List View ----
+      function renderListView(outlet) {
+        const items = state.items
+          .filter((it) => matchesTopFilters(it))
+          .map(currentItemInfo)
+          .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number);
+        const prs = matchingOpenPRs();
+
+        const rowsHtml = items.map((it) => {
+          const colSelect = `
+            <label class="shrink-0">
+              <span class="sr-only">Column for #${it.number}</span>
+              <select data-move-num="${it.number}" aria-label="Column for #${it.number}"
+                class="move-col-select rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700">
+                ${BOARD_COLUMNS.map((c) => `<option value="${c.value}" ${it.status === c.value ? "selected" : ""}>${c.label}</option>`).join("")}
+              </select>
+            </label>
+          `;
+          const priorityTag = renderPriorityBadge(it.effectivePriority, it.effectivePriority && !it.currentPriority);
+          const prBadges = it.pullRequests.map(renderPullBadge).join("");
+          return `
+            <li class="px-4 py-3 hover:bg-slate-50/70">
+              <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0 flex-1">
+                  <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <span class="text-sm text-slate-400 tabular-nums">#${it.number}</span>
+                    <button type="button" data-item-num="${it.number}" class="item-link text-left font-medium text-slate-800 hover:underline">${escHtml(it.title)}</button>
+                    ${it.githubUrl ? `<a href="${it.githubUrl}" target="_blank" rel="noreferrer" class="text-xs text-slate-600 underline">GitHub #${it.githubIssueNumber}</a>` : ""}
+                  </div>
+                  <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
+                    ${renderKindBadge(it.kind)}
+                    ${renderGitHubStateBadge(it.githubState)}
+                    ${renderStatusBadge(it.status)}
+                    ${priorityTag}
+                    ${renderAreas(it.areas)}
+                    ${it.assignees.length ? `<span>Assigned to ${escHtml(it.assignees.join(", "))}</span>` : ""}
+                    ${prBadges}
+                    <span class="ml-1 tabular-nums">Filed by ${escHtml(it.reporterName)} · ${formatFullDate(it.updatedAt)}</span>
+                  </div>
+                </div>
+                ${colSelect}
+              </div>
+            </li>
+          `;
+        }).join("");
+
+        const prRowsHtml = prs.map((pr) => `
+          <li class="px-4 py-3 text-sm hover:bg-slate-50/70">
+            <div class="mb-1 flex flex-wrap items-center justify-between gap-1 text-slate-500">
+              <span class="font-medium text-emerald-800">PR #${pr.number}</span>
+              <span class="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Open</span>
+            </div>
+            <a href="${pr.url}" target="_blank" rel="noreferrer" class="block font-medium text-slate-800 hover:underline">${escHtml(pr.title)}</a>
+            <div class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+              <span class="font-medium text-slate-700">${pr.baseRef === "staging" ? "Waiting for staging" : "Waiting for master"}</span>
+              <span class="font-mono">${escHtml(pr.headRef)} → ${escHtml(pr.baseRef)}</span>
+              <span>by ${escHtml(pr.authorLogin)}</span>
+            </div>
+          </li>
+        `).join("");
+
+        outlet.innerHTML = `
+          <ul aria-label="Tracker items" class="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
+            ${rowsHtml}
+            ${prRowsHtml}
+            ${items.length === 0 && prs.length === 0 ? `<li class="px-4 py-4 text-sm text-slate-500">No items match.</li>` : ""}
+          </ul>
+        `;
+
+        bindItemAndMoveHandlers(outlet);
+      }
+
+      // ---- Board View ----
+      function renderBoardView(outlet) {
+        const items = state.items
+          .filter((it) => matchesTopFilters(it))
+          .map(currentItemInfo);
+        const prs = matchingOpenPRs();
+
+        const colsHtml = BOARD_COLUMNS.map((col) => {
+          const colItems = items.filter((it) => it.status === col.value).sort((a, b) => b.ageDays - a.ageDays || a.number - b.number);
+          const colPulls = col.value === "in_progress" ? prs : [];
+          const limit = col.value === "staging_review" ? state.stagingAlertDays : (col.value === "ready_to_promote" ? state.promoteAlertDays : null);
+          const colOver = limit !== null && colItems.some((it) => it.ageDays > limit);
+
+          const cardsHtml = colItems.map((it) => {
+            const stale = limit !== null && it.ageDays > limit;
+            return `
+              <article aria-label="Item #${it.number}" class="min-w-0 rounded-lg border ${stale ? "border-[#C8197C]" : "border-slate-200"} bg-white p-2.5 text-xs">
+                <div class="mb-1 flex items-center justify-between gap-1 text-slate-400">
+                  <span class="tabular-nums">#${it.number}</span>
+                  <span class="tabular-nums font-medium ${stale ? "text-[#C8197C]" : "text-slate-500"}" title="${it.ageDays} days in column">${it.ageDays}d</span>
+                </div>
+                <button type="button" data-item-num="${it.number}" class="item-link block text-left font-medium text-slate-800 hover:underline">
+                  ${escHtml(it.title)}
+                </button>
+                <div class="mt-1.5 flex flex-wrap gap-1">
+                  ${renderKindBadge(it.kind)}
+                  ${renderPriorityBadge(it.effectivePriority, it.effectivePriority && !it.currentPriority)}
+                  ${renderAreas(it.areas)}
+                </div>
+                ${it.githubUrl ? `<a href="${it.githubUrl}" target="_blank" rel="noreferrer" class="mt-1.5 inline-block text-slate-600 underline">GitHub #${it.githubIssueNumber}</a>` : ""}
+                <label class="mt-2 block">
+                  <span class="sr-only">Column for #${it.number}</span>
+                  <select data-move-num="${it.number}" aria-label="Column for #${it.number}"
+                    class="move-col-select w-full rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700">
+                    ${BOARD_COLUMNS.map((c) => `<option value="${c.value}" ${it.status === c.value ? "selected" : ""}>${c.label}</option>`).join("")}
+                  </select>
+                </label>
+              </article>
+            `;
+          }).join("");
+
+          const prCardsHtml = colPulls.map((pr) => `
+            <article aria-label="Pull request #${pr.number}" class="rounded-lg border border-emerald-200 bg-white p-2.5 text-xs">
+              <div class="mb-1 flex items-center justify-between gap-1">
+                <span class="font-medium text-emerald-800">PR #${pr.number}</span>
+                <span class="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800">Open</span>
+              </div>
+              <a href="${pr.url}" target="_blank" rel="noreferrer" class="block font-medium text-slate-800 hover:underline">${escHtml(pr.title)}</a>
+              <p class="mt-1.5 text-slate-500">${pr.baseRef === "staging" ? "Waiting for staging" : "Waiting for master"}</p>
+            </article>
+          `).join("");
+
+          return `
+            <section aria-label="${col.label}" class="flex min-w-0 flex-col rounded-xl border ${colOver ? "border-[#C8197C] bg-[#FDF2F8]/40" : "border-slate-200 bg-slate-100"} p-2.5">
+              <header class="mb-2 flex items-center justify-between px-1">
+                <h2 class="text-xs font-semibold uppercase tracking-wide ${colOver ? "text-[#C8197C]" : "text-slate-700"}">${col.label}</h2>
+                <span class="rounded-full bg-white px-2 py-0.5 text-xs font-medium tabular-nums text-slate-600">${colItems.length + colPulls.length}</span>
+              </header>
+              <div class="min-h-16 space-y-2">
+                ${cardsHtml}
+                ${prCardsHtml}
+                ${colItems.length === 0 && colPulls.length === 0 ? `<p class="px-1 py-2 text-xs text-slate-500">No items.</p>` : ""}
+              </div>
+            </section>
+          `;
+        }).join("");
+
+        outlet.innerHTML = `
+          <div aria-label="Tracker board" class="pk-board-grid grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+            ${colsHtml}
+          </div>
+        `;
+
+        bindItemAndMoveHandlers(outlet);
+      }
+
+      function bindItemAndMoveHandlers(root) {
+        root.querySelectorAll(".move-col-select").forEach((sel) => {
+          sel.onchange = () => moveItemColumn(Number(sel.dataset.moveNum), sel.value);
+        });
+        root.querySelectorAll(".item-link").forEach((btn) => {
+          btn.onclick = () => {
+            const it = state.items.find((x) => x.number === Number(btn.dataset.itemNum));
+            if (it) flash(`Item #${it.number} opens /console/tracker/${it.number} in the live app.`, "info");
+          };
+        });
+      }
+
+      // ---- Charts View ----
+      function renderChartsView(outlet) {
+        const burn = computeBurnupSeries();
+        const aging = computeColumnAging();
+        const cfd = computeCfdSeries();
+        const scopeLocked = Boolean(state.priority);
+        const activeScope = scopeLocked ? state.priority : state.burnupScope;
+
+        const scopeLabel = activeScope === "P1" ? "P1" : (activeScope === "P1+P2" ? "P1 + P2" : "All items");
+        const paceText = burn.weeklyPace > 0 ? `${burn.weeklyPace.toFixed(1)} / week` : "0 / week";
+        const forecastNote = burn.remainingToProd === 0
+          ? "Complete"
+          : (burn.weeklyPace === 0 ? "No recent promotions" : (burn.forecastTooFar ? "Past 12 weeks" : `Est. ${formatFullDate(burn.forecastYmd)}`));
+
+        // Build waiting-longest items from Staging review and Ready to promote
+        const staleList = [
+          ...aging.find((c) => c.value === "staging_review").staleItems.map((it) => ({ ...it, colLabel: "Staging review" })),
+          ...aging.find((c) => c.value === "ready_to_promote").staleItems.map((it) => ({ ...it, colLabel: "Ready to promote" })),
+        ].sort((a, b) => b.ageDays - a.ageDays || a.number - b.number);
+
+        outlet.innerHTML = `
+          <div class="space-y-5">
+            <!-- Charts top bar: Range + live design-question comparison controls -->
+            <div class="pk-charts-topbar flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] px-4 py-3 text-xs">
+              <div class="flex flex-wrap items-center gap-3">
+                <span class="font-medium text-[#3F5157]">Range</span>
+                <div class="inline-flex rounded-lg border border-[#D9E0E0] bg-[#EDF0EF] p-0.5" role="group" aria-label="Date range">
+                  ${[
+                    { v: "30d", l: "30d" },
+                    { v: "90d", l: "90d" },
+                    { v: "6m", l: "6m" },
+                    { v: "all", l: "All" },
+                  ].map((r) => `
+                    <button type="button" data-range="${r.v}"
+                      class="range-btn rounded-md px-2.5 py-1 font-medium tabular-nums ${state.range === r.v ? "bg-[#0D1B1E] text-white" : "text-[#3F5157] hover:text-[#0D1B1E]"}">
+                      ${r.l}
+                    </button>
+                  `).join("")}
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-[#3F5157]">
+                <label class="inline-flex items-center gap-2 font-medium text-[#0D1B1E]">
+                  <input type="checkbox" id="opt-eff-priority" ${state.keepEffectivePriority ? "checked" : ""} class="accent-[#C8197C]" />
+                  Keep priority after Staging review
+                </label>
+                <label class="inline-flex items-center gap-1.5">
+                  <span>Staging review alert &gt;</span>
+                  <input id="opt-stg-days" type="number" min="1" max="30" value="${state.stagingAlertDays}"
+                    class="w-14 rounded-md border border-[#D9E0E0] bg-white px-2 py-0.5 text-center tabular-nums text-[#0D1B1E]" />
+                  <span>d</span>
+                </label>
+                <label class="inline-flex items-center gap-1.5">
+                  <span>Ready to promote alert &gt;</span>
+                  <input id="opt-pro-days" type="number" min="1" max="30" value="${state.promoteAlertDays}"
+                    class="w-14 rounded-md border border-[#D9E0E0] bg-white px-2 py-0.5 text-center tabular-nums text-[#0D1B1E]" />
+                  <span>d</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Card A: Launch burnup -->
+            <section aria-label="Launch burnup" class="rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] p-5">
+              <div class="pk-burnup-header flex flex-wrap items-start justify-between gap-3 mb-4">
+                <div>
+                  <h2 class="text-lg font-semibold text-[#0D1B1E]">Launch burnup</h2>
+                  <p class="text-xs text-[#5F7075]">Total scope against completed work over time (${escHtml(scopeLabel)}).</p>
+                </div>
+                <div class="flex flex-wrap items-center gap-3 text-xs">
+                  <div class="inline-flex rounded-lg border border-[#D9E0E0] bg-[#EDF0EF] p-0.5" role="group" aria-label="Burnup scope">
+                    ${[
+                      { v: "P1", l: "P1" },
+                      { v: "P1+P2", l: "P1 + P2" },
+                      { v: "all", l: "All items" },
+                    ].map((s) => `
+                      <button type="button" data-scope="${s.v}" ${scopeLocked ? "disabled" : ""}
+                        class="scope-btn rounded-md px-2.5 py-1 font-medium ${activeScope === s.v ? "bg-[#0D1B1E] text-white" : "text-[#3F5157] hover:text-[#0D1B1E]"} ${scopeLocked ? "opacity-50" : ""}">
+                        ${s.l}
+                      </button>
+                    `).join("")}
+                  </div>
+                  <label class="inline-flex items-center gap-1.5 text-[#3F5157]">
+                    <input type="checkbox" id="opt-staging-band" ${state.showStagingBand ? "checked" : ""} class="accent-[#0D1B1E]" />
+                    Show staging band
+                  </label>
+                </div>
+              </div>
+
+              ${!state.keepEffectivePriority && activeScope !== "all" ? `
+                <div role="status" class="mb-4 rounded-lg border border-[#C8197C] bg-[#FDF2F8] px-3 py-2 text-xs text-[#0D1B1E]">
+                  Showing current labels only. Because items lose their priority label at Staging review, finished items drop out of ${escHtml(scopeLabel)}.
+                </div>
+              ` : ""}
+
+              <!-- 4 KPI tiles -->
+              <div class="pk-kpi-grid grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
+                <div class="rounded-lg border border-[#D9E0E0] bg-white px-3.5 py-2.5">
+                  <div class="text-xs text-[#5F7075]">Done on production</div>
+                  <div class="mt-0.5 text-xl font-bold tabular-nums text-[#0D1B1E]">${burn.latest.done} <span class="text-xs font-normal text-[#5F7075]">of ${burn.latest.scope}</span></div>
+                </div>
+                <div class="rounded-lg border border-[#D9E0E0] bg-white px-3.5 py-2.5">
+                  <div class="text-xs text-[#5F7075]">On staging</div>
+                  <div class="mt-0.5 text-xl font-bold tabular-nums text-[#3F5157]">${burn.onStaging}</div>
+                </div>
+                <div class="rounded-lg border border-[#D9E0E0] bg-white px-3.5 py-2.5">
+                  <div class="text-xs text-[#5F7075]">Remaining to build</div>
+                  <div class="mt-0.5 text-xl font-bold tabular-nums text-[#0D1B1E]">${burn.remainingToBuild}</div>
+                </div>
+                <div class="rounded-lg border border-[#D9E0E0] bg-white px-3.5 py-2.5">
+                  <div class="text-xs text-[#5F7075]">4-week pace</div>
+                  <div class="mt-0.5 text-xl font-bold tabular-nums text-[#0D1B1E]">${paceText}</div>
+                  <div class="text-xs tabular-nums text-[#5F7075]">${forecastNote}</div>
+                </div>
+              </div>
+
+              <!-- Interactive readout bar -->
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#EDF0EF] px-3 py-1.5 text-xs">
+                <span class="font-medium text-[#3F5157]" id="burnup-hover-date">${formatFullDate(burn.latest.ymd)} · Today</span>
+                <span class="font-mono tabular-nums text-[#0D1B1E]" id="burnup-hover-vals"></span>
+              </div>
+
+              <div id="burnup-stage" class="w-full overflow-x-auto"></div>
+
+              <div class="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-[#D9E0E0] pt-3 text-xs text-[#5F7075]">
+                <div class="flex flex-wrap items-center gap-4">
+                  <span class="inline-flex items-center gap-1.5">
+                    <svg width="18" height="12" aria-hidden="true">
+                      <line x1="0" y1="6" x2="18" y2="6" stroke="#3F5157" stroke-width="2" stroke-dasharray="4 3" />
+                      <circle cx="9" cy="6" r="3" fill="#FBFCFB" stroke="#3F5157" stroke-width="1.8" />
+                    </svg>
+                    Total scope
+                  </span>
+                  ${state.showStagingBand ? `
+                    <span class="inline-flex items-center gap-1.5">
+                      <svg width="18" height="12" aria-hidden="true">
+                        <rect x="1" y="2" width="16" height="8" rx="1" fill="#D2E4EB" />
+                        <line x1="1" y1="2" x2="17" y2="2" stroke="#3F5157" stroke-width="1.5" />
+                        <polygon points="9,0 12,3 9,6 6,3" fill="#3F5157" />
+                      </svg>
+                      On staging or done
+                    </span>
+                  ` : ""}
+                  <span class="inline-flex items-center gap-1.5">
+                    <svg width="18" height="12" aria-hidden="true">
+                      <line x1="0" y1="6" x2="18" y2="6" stroke="#0D1B1E" stroke-width="2.5" />
+                      <circle cx="9" cy="6" r="3.5" fill="#0D1B1E" />
+                    </svg>
+                    Done on production
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <svg width="18" height="12" aria-hidden="true">
+                      <line x1="0" y1="6" x2="18" y2="6" stroke="#0D1B1E" stroke-width="2" stroke-dasharray="3 3" opacity="0.55" />
+                    </svg>
+                    Forecast
+                  </span>
+                </div>
+                <span>Reconstructed from GitHub label history and tracker events.</span>
+              </div>
+            </section>
+
+            <!-- Card B: Pipeline aging and flow -->
+            <section aria-label="Pipeline aging and flow" class="rounded-xl border border-[#D9E0E0] bg-[#FBFCFB] p-5 space-y-5">
+              <div>
+                <h2 class="text-lg font-semibold text-[#0D1B1E]">Pipeline aging and flow</h2>
+                <p class="text-xs text-[#5F7075]">Current items in each column and daily column counts over time.</p>
+              </div>
+
+              <!-- Sub-section 1: Live column aging -->
+              <div>
+                <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <h3 class="text-sm font-semibold text-[#0D1B1E]">Live column aging</h3>
+                  <span class="text-xs text-[#5F7075]">Click any column card to open its items on the board.</span>
+                </div>
+                <div class="pk-aging-grid grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2.5" id="aging-cards">
+                  ${renderAgingCardsHtml(aging)}
+                </div>
+
+                <!-- Waiting longest callout -->
+                <div class="mt-3 rounded-lg border ${staleList.length > 0 ? "border-[#C8197C]/50 bg-white" : "border-[#D9E0E0] bg-white"} px-3.5 py-2.5 text-xs">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 font-semibold text-[#0D1B1E]">
+                      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                        <circle cx="6" cy="6" r="4.2" fill="none" stroke="${staleList.length > 0 ? "#C8197C" : "#5F7075"}" stroke-width="2" />
+                      </svg>
+                      <span>Waiting longest</span>
+                    </div>
+                    <span class="text-[#5F7075]">Staging review &gt; ${state.stagingAlertDays}d or Ready to promote &gt; ${state.promoteAlertDays}d</span>
+                  </div>
+                  ${staleList.length > 0 ? `
+                    <ul class="mt-2 divide-y divide-[#EDF0EF]">
+                      ${staleList.slice(0, 3).map((it) => `
+                        <li class="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                          <div class="flex flex-wrap items-center gap-2 min-w-0">
+                            <span class="tabular-nums text-[#5F7075]">#${it.number}</span>
+                            <button type="button" data-view-item-col="${it.status}" class="stale-item-link truncate font-medium text-[#0D1B1E] hover:underline text-left">
+                              ${escHtml(it.title)}
+                            </button>
+                            ${renderPriorityBadge(it.effectivePriority, true)}
+                          </div>
+                          <div class="flex items-center gap-2 shrink-0 tabular-nums">
+                            <span class="text-[#5F7075]">${it.colLabel}</span>
+                            <span class="font-semibold text-[#C8197C]">${it.ageDays}d</span>
+                          </div>
+                        </li>
+                      `).join("")}
+                    </ul>
+                  ` : `<p class="mt-1.5 text-[#5F7075]">No items sit past the age limit right now.</p>`}
+                </div>
+              </div>
+
+              <!-- Sub-section 2: Cumulative Flow Diagram -->
+              <div class="border-t border-[#D9E0E0] pt-4">
+                <div class="mb-2.5 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 class="text-sm font-semibold text-[#0D1B1E]">Cumulative flow</h3>
+                    <p class="text-xs text-[#5F7075]">Wider bands show where items wait between steps.</p>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-4 text-xs text-[#3F5157]">
+                    <label class="inline-flex items-center gap-1.5">
+                      <input type="checkbox" id="opt-show-backlog" ${state.showBacklog ? "checked" : ""} class="accent-[#0D1B1E]" />
+                      Show backlog
+                    </label>
+                    <label class="inline-flex items-center gap-1.5">
+                      <input type="checkbox" id="opt-show-done" ${state.showDoneInRange ? "checked" : ""} class="accent-[#0D1B1E]" />
+                      Show done in range
+                    </label>
+                  </div>
+                </div>
+
+                <div class="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#EDF0EF] px-3 py-1.5 text-xs">
+                  <span class="font-medium text-[#3F5157]" id="cfd-hover-date"></span>
+                  <span class="font-mono tabular-nums text-[#0D1B1E]" id="cfd-hover-vals"></span>
+                </div>
+
+                <div id="cfd-stage" class="w-full overflow-x-auto"></div>
+
+                <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-[#D9E0E0] pt-3 text-xs" id="cfd-legend"></div>
+              </div>
+            </section>
+          </div>
+        `;
+
+        // Render SVGs & bind interactive chart events
+        drawBurnupSvg(burn);
+        drawCfdSvg(cfd);
+        bindChartsControls(outlet);
+      }
+
+      function renderAgingCardsHtml(aging) {
+        const maxCount = Math.max(1, ...aging.map((c) => c.count));
+        return aging.map((c) => {
+          const pct = Math.round((c.count / maxCount) * 100);
+          const title = c.value === "done" ? "Done (14d)" : c.label;
+          const borderCls = c.needsAttention ? "border-[#C8197C] ring-1 ring-[#C8197C]/20" : "border-[#D9E0E0]";
+          return `
+            <button type="button" data-col-card="${c.value}"
+              class="aging-card text-left rounded-lg border ${borderCls} bg-white p-3 hover:bg-[#F6F9F9] transition-colors">
+              <div class="flex items-center justify-between gap-1">
+                <span class="inline-block rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap ${STATUS_BADGE_CLS[c.value]}">${title}</span>
+                ${c.needsAttention ? `
+                  <svg width="12" height="12" viewBox="0 0 12 12" aria-label="Needs action">
+                    <circle cx="6" cy="6" r="4.2" fill="none" stroke="#C8197C" stroke-width="2" />
+                  </svg>
+                ` : ""}
+              </div>
+              <div class="mt-2 text-2xl font-bold tabular-nums text-[#0D1B1E]">${c.count}</div>
+              <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#EDF0EF]">
+                <div style="width:${pct}%" class="h-full rounded-full ${c.needsAttention ? "bg-[#C8197C]" : "bg-[#0D1B1E]"}"></div>
+              </div>
+              <div class="mt-2 text-xs tabular-nums text-[#5F7075]">
+                ${c.value === "done"
+                  ? "Promoted in last 14d"
+                  : (c.count === 0 ? "No items waiting" : `Median ${c.median}d · Oldest ${c.oldest}d`)}
+              </div>
+              ${c.staleCount > 0 ? `
+                <div class="mt-1 text-xs font-semibold tabular-nums text-[#C8197C]">
+                  ${c.staleCount} ${c.staleCount === 1 ? "item" : "items"} &gt; ${c.limit}d
+                </div>
+              ` : ""}
+            </button>
+          `;
+        }).join("");
+      }
+
+      function drawBurnupSvg(burn) {
+        const stage = document.getElementById("burnup-stage");
+        const dateEl = document.getElementById("burnup-hover-date");
+        const valsEl = document.getElementById("burnup-hover-vals");
+        const days = burn.days;
+        if (!days.length) return;
+
+        const updateReadout = (pt, isToday, isForecast) => {
+          dateEl.textContent = `${formatFullDate(pt.ymd)}${isToday ? " · Today" : (isForecast ? " · Forecast" : "")}`;
+          const rem = Math.max(0, pt.scope - pt.done);
+          const onStg = Math.max(0, pt.stagingOrDone - pt.done);
+          valsEl.textContent = state.showStagingBand
+            ? `Scope ${pt.scope} · On staging ${onStg} · Done ${pt.done} · Left to ship ${rem}`
+            : `Scope ${pt.scope} · Done ${pt.done} · Left to ship ${rem}`;
+        };
+        updateReadout(burn.latest, true, false);
+
+        const stageW = stage.clientWidth || (state.viewport === "phone" ? 318 : 840);
+        const compact = stageW < 500;
+        const W = compact ? 340 : 840;
+        const H = compact ? 220 : 290;
+        const pad = compact ? { l: 34, r: 16, t: 22, b: 28 } : { l: 44, r: 28, t: 22, b: 34 };
+        const plotW = W - pad.l - pad.r;
+        const plotH = H - pad.t - pad.b;
+
+        const minMs = parseYMD(days[0].ymd);
+        const maxMs = parseYMD(burn.forecastPlotEndYmd);
+        const spanMs = Math.max(86400000, maxMs - minMs);
+        const xForYmd = (ymd) => pad.l + ((parseYMD(ymd) - minMs) / spanMs) * plotW;
+
+        const maxVal = Math.max(8, ...days.map((d) => d.scope));
+        const yStep = maxVal <= 20 ? 5 : (maxVal <= 50 ? 10 : 15);
+        const maxY = Math.ceil((maxVal + 2) / yStep) * yStep;
+        const yFor = (v) => pad.t + plotH - (v / maxY) * plotH;
+
+        const gridVals = [];
+        for (let v = 0; v <= maxY; v += yStep) gridVals.push(v);
+
+        const gridSvg = gridVals.map((v) => `
+          <line x1="${pad.l}" y1="${yFor(v).toFixed(1)}" x2="${W - pad.r}" y2="${yFor(v).toFixed(1)}" stroke="#EDF0EF" stroke-width="1" />
+          <text x="${pad.l - 8}" y="${(yFor(v) + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="#5F7075">${v}</text>
+        `).join("");
+
+        // X ticks (fewer ticks on phone width so labels stay 12px and readable)
+        const totalSpanDays = Math.round(spanMs / 86400000);
+        const xTicks = [];
+        const tickCount = compact ? 3 : 6;
+        for (let i = 0; i <= tickCount; i++) {
+          const ymd = addDays(days[0].ymd, Math.round((i / tickCount) * totalSpanDays));
+          xTicks.push({ ymd, x: xForYmd(ymd) });
+        }
+        const xAxisSvg = xTicks.map((t, i) => {
+          const anchor = compact && i === 0 ? "start" : (compact && i === tickCount ? "end" : "middle");
+          return `<text x="${t.x.toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" font-size="12" fill="#5F7075">${formatShortDate(t.ymd)}</text>`;
+        }).join("");
+
+        // Line paths
+        const scopePath = days.map((d, i) => `${i === 0 ? "M" : "L"}${xForYmd(d.ymd).toFixed(1)},${yFor(d.scope).toFixed(1)}`).join(" ");
+        const stgPath = days.map((d, i) => `${i === 0 ? "M" : "L"}${xForYmd(d.ymd).toFixed(1)},${yFor(d.stagingOrDone).toFixed(1)}`).join(" ");
+        const donePath = days.map((d, i) => `${i === 0 ? "M" : "L"}${xForYmd(d.ymd).toFixed(1)},${yFor(d.done).toFixed(1)}`).join(" ");
+
+        const doneArea = [
+          `M${xForYmd(days[0].ymd).toFixed(1)},${yFor(0).toFixed(1)}`,
+          ...days.map((d) => `L${xForYmd(d.ymd).toFixed(1)},${yFor(d.done).toFixed(1)}`),
+          `L${xForYmd(days[days.length - 1].ymd).toFixed(1)},${yFor(0).toFixed(1)}`,
+          "Z",
+        ].join(" ");
+
+        const stgBandArea = [
+          ...days.map((d, i) => `${i === 0 ? "M" : "L"}${xForYmd(d.ymd).toFixed(1)},${yFor(d.stagingOrDone).toFixed(1)}`),
+          ...days.slice().reverse().map((d) => `L${xForYmd(d.ymd).toFixed(1)},${yFor(d.done).toFixed(1)}`),
+          "Z",
+        ].join(" ");
+
+        // Weekly marker points so shapes read cleanly without clutter
+        const markerIndices = [];
+        const stepDays = days.length <= 35 ? 5 : (days.length <= 100 ? 10 : 14);
+        for (let i = 0; i < days.length; i += stepDays) markerIndices.push(i);
+        if (markerIndices[markerIndices.length - 1] !== days.length - 1) markerIndices.push(days.length - 1);
+
+        const markersSvg = markerIndices.map((idx) => {
+          const d = days[idx];
+          const x = xForYmd(d.ymd).toFixed(1);
+          const yd = yFor(d.done).toFixed(1);
+          const ys = yFor(d.scope).toFixed(1);
+          const ystg = yFor(d.stagingOrDone).toFixed(1);
+          return `
+            <circle cx="${x}" cy="${ys}" r="3.5" fill="#FBFCFB" stroke="#3F5157" stroke-width="1.8" />
+            ${state.showStagingBand ? `<polygon points="${x},${Number(ystg) - 4} ${Number(x) + 4},${ystg} ${x},${Number(ystg) + 4} ${Number(x) - 4},${ystg}" fill="#3F5157" />` : ""}
+            <circle cx="${x}" cy="${yd}" r="3.8" fill="#0D1B1E" />
+          `;
+        }).join("");
+
+        // Today line + Forecast extension
+        const xToday = xForYmd(TODAY);
+        let forecastSvg = "";
+        if (burn.forecastPlotEndYmd > TODAY && burn.weeklyPace > 0 && burn.remainingToProd > 0) {
+          const xEnd = xForYmd(burn.forecastPlotEndYmd);
+          const targetDone = Math.min(burn.latest.scope, burn.latest.done + burn.weeklyPace * (diffDays(burn.forecastPlotEndYmd, TODAY) / 7));
+          forecastSvg = `
+            <line x1="${xToday.toFixed(1)}" y1="${yFor(burn.latest.scope).toFixed(1)}" x2="${xEnd.toFixed(1)}" y2="${yFor(burn.latest.scope).toFixed(1)}"
+              stroke="#3F5157" stroke-width="1.5" stroke-dasharray="3 4" opacity="0.55" />
+            <line x1="${xToday.toFixed(1)}" y1="${yFor(burn.latest.done).toFixed(1)}" x2="${xEnd.toFixed(1)}" y2="${yFor(targetDone).toFixed(1)}"
+              stroke="#0D1B1E" stroke-width="2" stroke-dasharray="5 4" opacity="0.6" />
+            <circle cx="${xEnd.toFixed(1)}" cy="${yFor(targetDone).toFixed(1)}" r="4" fill="#FBFCFB" stroke="#0D1B1E" stroke-width="2" />
+            ${!burn.forecastTooFar ? `
+              <text x="${(xEnd - 6).toFixed(1)}" y="${(yFor(targetDone) - 10).toFixed(1)}" text-anchor="end" font-size="12" font-weight="600" fill="#0D1B1E">
+                ${formatShortDate(burn.forecastYmd)}
+              </text>
+            ` : ""}
+          `;
+        }
+
+        const todayDivider = `
+          <line x1="${xToday.toFixed(1)}" y1="${pad.t}" x2="${xToday.toFixed(1)}" y2="${pad.t + plotH}"
+            stroke="#5F7075" stroke-width="1" stroke-dasharray="3 3" />
+          <text x="${xToday.toFixed(1)}" y="${pad.t - 6}" text-anchor="middle" font-size="12" font-weight="600" fill="#3F5157">Today</text>
+        `;
+
+        // Interactive hover columns
+        const colWidth = Math.max(4, (xForYmd(days[days.length - 1].ymd) - pad.l) / days.length);
+        const hoverRects = days.map((d, i) => `
+          <rect x="${(xForYmd(d.ymd) - colWidth / 2).toFixed(1)}" y="${pad.t}" width="${colWidth.toFixed(1)}" height="${plotH}"
+            fill="transparent" class="cursor-crosshair burn-hit" data-idx="${i}" />
+        `).join("");
+
+        stage.innerHTML = `
+          <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto select-none" role="img" aria-label="Launch burnup chart">
+            ${gridSvg}
+            <line x1="${pad.l}" y1="${pad.t + plotH}" x2="${W - pad.r}" y2="${pad.t + plotH}" stroke="#D9E0E0" stroke-width="1" />
+            ${xAxisSvg}
+            ${todayDivider}
+            ${state.showStagingBand ? `<path d="${stgBandArea}" fill="#D2E4EB" opacity="0.65" />` : ""}
+            <path d="${doneArea}" fill="#0D1B1E" opacity="0.06" />
+            <path d="${scopePath}" fill="none" stroke="#3F5157" stroke-width="2" stroke-dasharray="6 4" />
+            ${state.showStagingBand ? `<path d="${stgPath}" fill="none" stroke="#3F5157" stroke-width="1.5" />` : ""}
+            <path d="${donePath}" fill="none" stroke="#0D1B1E" stroke-width="2.5" />
+            ${forecastSvg}
+            ${markersSvg}
+            <g id="burn-crosshair" opacity="0" pointer-events="none">
+              <line id="burn-rule" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + plotH}" stroke="#C8197C" stroke-width="1.5" />
+              <circle id="burn-pt-scope" cx="0" cy="0" r="5" fill="#FBFCFB" stroke="#3F5157" stroke-width="2" />
+              ${state.showStagingBand ? `<circle id="burn-pt-stg" cx="0" cy="0" r="4.5" fill="#D2E4EB" stroke="#3F5157" stroke-width="1.8" />` : ""}
+              <circle id="burn-pt-done" cx="0" cy="0" r="5" fill="#C8197C" />
+            </g>
+            ${hoverRects}
+          </svg>
+        `;
+
+        const cross = stage.querySelector("#burn-crosshair");
+        const rule = stage.querySelector("#burn-rule");
+        const ptScope = stage.querySelector("#burn-pt-scope");
+        const ptStg = stage.querySelector("#burn-pt-stg");
+        const ptDone = stage.querySelector("#burn-pt-done");
+
+        stage.querySelectorAll(".burn-hit").forEach((rect) => {
+          rect.addEventListener("mouseenter", () => {
+            const d = days[Number(rect.dataset.idx)];
+            const x = xForYmd(d.ymd).toFixed(1);
+            rule.setAttribute("x1", x);
+            rule.setAttribute("x2", x);
+            ptScope.setAttribute("cx", x);
+            ptScope.setAttribute("cy", yFor(d.scope).toFixed(1));
+            if (ptStg) {
+              ptStg.setAttribute("cx", x);
+              ptStg.setAttribute("cy", yFor(d.stagingOrDone).toFixed(1));
+            }
+            ptDone.setAttribute("cx", x);
+            ptDone.setAttribute("cy", yFor(d.done).toFixed(1));
+            cross.setAttribute("opacity", "1");
+            updateReadout(d, d.ymd === TODAY, false);
+          });
+        });
+
+        stage.querySelector("svg").addEventListener("mouseleave", () => {
+          cross.setAttribute("opacity", "0");
+          updateReadout(burn.latest, true, false);
+        });
+      }
+
+      function drawCfdSvg(rows) {
+        const stage = document.getElementById("cfd-stage");
+        const legendEl = document.getElementById("cfd-legend");
+        const dateEl = document.getElementById("cfd-hover-date");
+        const valsEl = document.getElementById("cfd-hover-vals");
+        if (!rows.length) return;
+
+        const visibleSeries = CFD_SERIES.filter((s) => {
+          if (s.key === "backlog" && !state.showBacklog) return false;
+          if (s.key === "done" && !state.showDoneInRange) return false;
+          return true;
+        });
+
+        const updateReadout = (row, isToday) => {
+          dateEl.textContent = `${formatFullDate(row.ymd)}${isToday ? " · Today" : ""}`;
+          const parts = visibleSeries.slice().reverse().map((s) => `${s.label.replace(" (in range)", "")} ${row.counts[s.key]}`);
+          valsEl.textContent = parts.join(" · ");
+        };
+        updateReadout(rows[rows.length - 1], true);
+
+        const stageW = stage.clientWidth || (state.viewport === "phone" ? 318 : 840);
+        const compact = stageW < 500;
+        const W = compact ? 340 : 840;
+        const H = compact ? 210 : 260;
+        const pad = compact ? { l: 34, r: 12, t: 16, b: 28 } : { l: 44, r: 22, t: 16, b: 34 };
+        const plotW = W - pad.l - pad.r;
+        const plotH = H - pad.t - pad.b;
+
+        const maxTotal = Math.max(8, ...rows.map((r) => r.total));
+        const yStep = maxTotal <= 25 ? 5 : (maxTotal <= 60 ? 10 : 15);
+        const maxY = Math.ceil((maxTotal + 2) / yStep) * yStep;
+        const xFor = (i) => pad.l + (i / Math.max(1, rows.length - 1)) * plotW;
+        const yFor = (v) => pad.t + plotH - (v / maxY) * plotH;
+
+        // Compute stacked y0/y1 per series
+        const stacks = visibleSeries.map((s) => ({ ...s, pts: [] }));
+        for (let i = 0; i < rows.length; i++) {
+          let acc = 0;
+          for (const st of stacks) {
+            const y0 = acc;
+            acc += rows[i].counts[st.key];
+            st.pts.push({ x: xFor(i), y0, y1: acc });
+          }
+        }
+
+        const gridVals = [];
+        for (let v = 0; v <= maxY; v += yStep) gridVals.push(v);
+        const gridSvg = gridVals.map((v) => `
+          <line x1="${pad.l}" y1="${yFor(v).toFixed(1)}" x2="${W - pad.r}" y2="${yFor(v).toFixed(1)}" stroke="#EDF0EF" stroke-width="1" />
+          <text x="${pad.l - 8}" y="${(yFor(v) + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="#5F7075">${v}</text>
+        `).join("");
+
+        const tickCount = compact ? 3 : 6;
+        const xAxisSvg = Array.from({ length: tickCount + 1 }, (_, t) => {
+          const idx = Math.round((t / tickCount) * (rows.length - 1));
+          const anchor = compact && t === 0 ? "start" : (compact && t === tickCount ? "end" : "middle");
+          return `<text x="${xFor(idx).toFixed(1)}" y="${H - 8}" text-anchor="${anchor}" font-size="12" fill="#5F7075">${formatShortDate(rows[idx].ymd)}</text>`;
+        }).join("");
+
+        const areasSvg = stacks.map((st) => {
+          const topPts = st.pts.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${yFor(p.y1).toFixed(1)}`).join(" ");
+          const botPts = st.pts.slice().reverse().map((p) => `L${p.x.toFixed(1)},${yFor(p.y0).toFixed(1)}`).join(" ");
+          const dim = state.highlightCfdCol && state.highlightCfdCol !== st.key;
+          return `
+            <g class="cfd-band" data-band="${st.key}" style="opacity:${dim ? "0.28" : "1"}">
+              <path d="${topPts} ${botPts} Z" fill="${st.fill}" fill-opacity="0.88" />
+              <path d="${topPts}" fill="none" stroke="${st.stroke}" stroke-width="${state.highlightCfdCol === st.key ? "2.2" : "1.2"}" />
+            </g>
+          `;
+        }).join("");
+
+        const colW = Math.max(4, plotW / rows.length);
+        const hitRects = rows.map((r, i) => `
+          <rect x="${(xFor(i) - colW / 2).toFixed(1)}" y="${pad.t}" width="${colW.toFixed(1)}" height="${plotH}"
+            fill="transparent" class="cursor-crosshair cfd-hit" data-idx="${i}" />
+        `).join("");
+
+        stage.innerHTML = `
+          <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto select-none" role="img" aria-label="Cumulative flow diagram">
+            ${gridSvg}
+            ${areasSvg}
+            <line x1="${pad.l}" y1="${pad.t + plotH}" x2="${W - pad.r}" y2="${pad.t + plotH}" stroke="#D9E0E0" stroke-width="1" />
+            ${xAxisSvg}
+            <line id="cfd-rule" x1="0" y1="${pad.t}" x2="0" y2="${pad.t + plotH}" stroke="#0D1B1E" stroke-width="1.5" opacity="0" pointer-events="none" />
+            ${hitRects}
+          </svg>
+        `;
+
+        const rule = stage.querySelector("#cfd-rule");
+        stage.querySelectorAll(".cfd-hit").forEach((rect) => {
+          rect.addEventListener("mouseenter", () => {
+            const idx = Number(rect.dataset.idx);
+            const x = xFor(idx).toFixed(1);
+            rule.setAttribute("x1", x);
+            rule.setAttribute("x2", x);
+            rule.setAttribute("opacity", "0.7");
+            updateReadout(rows[idx], rows[idx].ymd === TODAY);
+          });
+        });
+        stage.querySelector("svg").addEventListener("mouseleave", () => {
+          rule.setAttribute("opacity", "0");
+          updateReadout(rows[rows.length - 1], true);
+        });
+
+        legendEl.innerHTML = visibleSeries.slice().reverse().map((s) => `
+          <button type="button" data-legend-band="${s.key}"
+            class="cfd-legend-btn inline-flex items-center gap-1.5 rounded-full border border-[#D9E0E0] bg-white px-2.5 py-0.5 text-xs text-[#3F5157] hover:border-[#0D1B1E]">
+            <span class="inline-block h-2.5 w-2.5 rounded-sm border" style="background:${s.fill}; border-color:${s.stroke};"></span>
+            <span>${s.label}</span>
+          </button>
+        `).join("");
+
+        legendEl.querySelectorAll(".cfd-legend-btn").forEach((btn) => {
+          btn.addEventListener("mouseenter", () => {
+            state.highlightCfdCol = btn.dataset.legendBand;
+            applyBandHighlight();
+          });
+          btn.addEventListener("mouseleave", () => {
+            state.highlightCfdCol = null;
+            applyBandHighlight();
+          });
+        });
+      }
+
+      function applyBandHighlight() {
+        document.querySelectorAll(".cfd-band").forEach((g) => {
+          const key = g.dataset.band;
+          g.style.opacity = state.highlightCfdCol && state.highlightCfdCol !== key ? "0.25" : "1";
+        });
+      }
+
+      function bindChartsControls(outlet) {
+        outlet.querySelectorAll(".range-btn").forEach((btn) => {
+          btn.onclick = () => {
+            state.range = btn.dataset.range;
+            render();
+          };
+        });
+        outlet.querySelectorAll(".scope-btn").forEach((btn) => {
+          btn.onclick = () => {
+            state.burnupScope = btn.dataset.scope;
+            render();
+          };
+        });
+
+        document.getElementById("opt-eff-priority").onchange = (e) => {
+          state.keepEffectivePriority = e.target.checked;
+          render();
+        };
+        document.getElementById("opt-staging-band").onchange = (e) => {
+          state.showStagingBand = e.target.checked;
+          render();
+        };
+        document.getElementById("opt-show-backlog").onchange = (e) => {
+          state.showBacklog = e.target.checked;
+          render();
+        };
+        document.getElementById("opt-show-done").onchange = (e) => {
+          state.showDoneInRange = e.target.checked;
+          render();
+        };
+
+        document.getElementById("opt-stg-days").onchange = (e) => {
+          state.stagingAlertDays = Math.max(1, Math.min(30, Number(e.target.value) || 2));
+          render();
+        };
+        document.getElementById("opt-pro-days").onchange = (e) => {
+          state.promoteAlertDays = Math.max(1, Math.min(30, Number(e.target.value) || 5));
+          render();
+        };
+
+        outlet.querySelectorAll(".aging-card").forEach((card) => {
+          const col = card.dataset.colCard;
+          card.addEventListener("mouseenter", () => {
+            state.highlightCfdCol = col;
+            applyBandHighlight();
+          });
+          card.addEventListener("mouseleave", () => {
+            state.highlightCfdCol = null;
+            applyBandHighlight();
+          });
+          card.addEventListener("click", () => {
+            state.view = "board";
+            state.status = col === "done" ? "done" : "open";
+            syncFilterInputs();
+            render();
+          });
+        });
+
+        outlet.querySelectorAll(".stale-item-link").forEach((btn) => {
+          btn.onclick = () => {
+            state.view = "list";
+            state.status = btn.dataset.viewItemCol;
+            syncFilterInputs();
+            render();
+          };
+        });
+      }
+
+      // ---- Main Render & Controls ----
+      function syncFilterInputs() {
+        document.getElementById("filter-q").value = state.q;
+        document.getElementById("filter-source").value = state.source;
+        document.getElementById("filter-kind").value = state.kind;
+        document.getElementById("filter-status").value = state.status;
+        document.getElementById("filter-priority").value = state.priority;
+        document.getElementById("filter-area").value = state.area;
+      }
+
+      function render() {
+        // Viewport buttons
+        const wrap = document.getElementById("frame-wrap");
+        wrap.classList.remove("mode-full", "mode-desktop", "mode-phone");
+        wrap.classList.add(`mode-${state.viewport}`);
+
+        document.querySelectorAll(".vp-btn").forEach((btn) => {
+          const on = btn.dataset.vp === state.viewport;
+          btn.className = "vp-btn rounded-md px-2.5 py-1 text-xs font-medium " + (on ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-200/70");
+        });
+
+        // View switch
+        document.querySelectorAll(".view-btn").forEach((btn) => {
+          const on = btn.dataset.view === state.view;
+          btn.className = "view-btn rounded-md px-2.5 py-1.5 font-medium " + (on ? "bg-slate-900 text-white" : "text-slate-700 hover:bg-slate-100");
+        });
+
+        // Mobile sidebar state
+        const sidebar = document.getElementById("sidebar");
+        if (state.sidebarOpen) sidebar.classList.add("is-open");
+        else sidebar.classList.remove("is-open");
+
+        // Sync GitHub issue count in header popover
+        const ghCountEl = document.getElementById("gh-issue-count");
+        if (ghCountEl) ghCountEl.textContent = String(state.items.filter((it) => it.source === "github").length);
+
+        renderStatusStrip();
+        const outlet = document.getElementById("view-outlet");
+        if (state.view === "charts") renderChartsView(outlet);
+        else if (state.view === "board") renderBoardView(outlet);
+        else renderListView(outlet);
+      }
+
+      // ---- Wire Static Listeners ----
+      document.querySelectorAll(".vp-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.viewport = btn.dataset.vp;
+          state.sidebarOpen = false;
+          render();
+        };
+      });
+
+      document.getElementById("reset-btn").onclick = resetAll;
+
+      document.getElementById("mobile-menu-btn").onclick = () => {
+        state.sidebarOpen = !state.sidebarOpen;
+        document.getElementById("mobile-menu-btn").setAttribute("aria-expanded", state.sidebarOpen ? "true" : "false");
+        render();
+      };
+
+      document.querySelectorAll(".view-btn").forEach((btn) => {
+        btn.onclick = () => {
+          state.view = btn.dataset.view;
+          render();
+        };
+      });
+
+      document.getElementById("search-form").onsubmit = (e) => {
+        e.preventDefault();
+        state.q = document.getElementById("filter-q").value.trim();
+        render();
+      };
+      document.getElementById("filter-q").oninput = (e) => {
+        state.q = e.target.value.trim();
+        render();
+      };
+      document.getElementById("filter-source").onchange = (e) => { state.source = e.target.value; render(); };
+      document.getElementById("filter-kind").onchange = (e) => { state.kind = e.target.value; render(); };
+      document.getElementById("filter-status").onchange = (e) => { state.status = e.target.value; render(); };
+      document.getElementById("filter-priority").onchange = (e) => { state.priority = e.target.value; render(); };
+      document.getElementById("filter-area").onchange = (e) => { state.area = e.target.value; render(); };
+
+      document.querySelectorAll("[data-mockup-note]").forEach((btn) => {
+        btn.onclick = () => flash(btn.dataset.mockupNote, "info");
+      });
+
+      document.querySelectorAll(".email-opt").forEach((box) => {
+        box.onchange = () => {
+          const on = box.checked;
+          flash(on ? `You will get the ${box.dataset.label}.` : `You will not get the ${box.dataset.label}.`, "success");
+        };
+      });
+
+      // GitHub Sync Status popover
+      const ghBtn = document.getElementById("gh-sync-btn");
+      const ghPop = document.getElementById("gh-sync-popover");
+      const ghWrap = document.getElementById("gh-sync-wrap");
+      ghBtn.onclick = () => {
+        const open = ghPop.classList.toggle("hidden") === false;
+        ghBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      };
+      document.addEventListener("mousedown", (e) => {
+        if (!ghWrap.contains(e.target)) {
+          ghPop.classList.add("hidden");
+          ghBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+      document.getElementById("gh-sync-now").onclick = () => {
+        document.getElementById("gh-sync-word").textContent = "Synced just now";
+        ghPop.classList.add("hidden");
+        ghBtn.setAttribute("aria-expanded", "false");
+        flash("GitHub synced: 0 added, 2 updated, 418 label events current.", "success");
+      };
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const qView = urlParams.get("view");
+      if (qView === "list" || qView === "board" || qView === "charts") {
+        state.view = qView;
+      }
+      if (urlParams.get("chrome") === "0") {
+        const tb = document.getElementById("mockup-toolbar");
+        if (tb) tb.classList.add("hidden");
+        const shell = document.querySelector(".pk-mockup-shell");
+        if (shell) {
+          shell.classList.remove("pb-8");
+          shell.classList.add("bg-[#f8fafc]");
+        }
+        document.body.className = "m-0 p-0 bg-[#f8fafc] text-[#0D1B1E] antialiased";
+      }
+
+      syncFilterInputs();
+      render();
+
+      if (typeof window !== "undefined") {
+        let resizeTimer = null;
+        window.addEventListener("resize", () => {
+          if (state.view !== "charts") return;
+          if (resizeTimer) clearTimeout(resizeTimer);
+          resizeTimer = setTimeout(() => render(), 120);
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

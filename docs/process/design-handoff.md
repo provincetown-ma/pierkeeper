@@ -1,9 +1,6 @@
 # Design handoff
 
-A design starts as a Claude Design canvas on claude.ai. The canvas is the working copy:
-edit and comment there. The canvas is private, and most agents cannot open it. So each
-design that an issue builds also has a copy in this repository, in `docs/designs/<feature>/`.
-That copy is the build copy. The issue names its folder.
+A design starts as a Claude Design canvas on claude.ai or as an interactive HTML mockup built with an agent. All designs and mockups that an issue builds live in this repository under `docs/designs/<feature>/` (`README.md`, `mockup.html`, `screens/` at 1440 px and 390 px, and `canvas/` when exported from Claude Design). That folder is the build copy, and every related GitHub issue names its `docs/designs/<feature>/` path.
 
 A new design follows the design brief, `docs/design-system/brief.md`.
 
