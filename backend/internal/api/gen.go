@@ -7993,7 +7993,7 @@ type ListTrackerItemsParams struct {
 	Area     *TrackerArea                  `form:"area,omitempty" json:"area,omitempty"`
 	Source   *TrackerSourceFilter          `form:"source,omitempty" json:"source,omitempty"`
 
-	// Q Matches the number, the title and the text.
+	// Q Matches the tracker number, the GitHub issue number, the title and the text.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 
@@ -8163,7 +8163,7 @@ type AgentListTrackerItemsParams struct {
 	Area     *TrackerArea                       `form:"area,omitempty" json:"area,omitempty"`
 	Source   *TrackerSourceFilter               `form:"source,omitempty" json:"source,omitempty"`
 
-	// Q Matches the number, the title and the text.
+	// Q Matches the tracker number, the GitHub issue number, the title and the text.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 }
 

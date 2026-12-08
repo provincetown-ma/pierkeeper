@@ -173,7 +173,7 @@ creation (`internal/platform`).
     fragment or a tab such as `/files`, and keeps one copy of each address.
   - Endpoints (`RequireSuperAdmin`, and `trackerActor` again): `GET/POST /admin/tracker/items`
     (filters `kind`, `status` (a status, `open` or `closed`), `priority`, `area`, `q` (the
-    number, the title or the text; `%` and `_` match only themselves); last changed first, at
+    tracker number, the GitHub issue number, the title or the text; `%` and `_` match only themselves); last changed first, at
     most 1000), `GET/PUT /admin/tracker/items/{number}`, `POST /admin/tracker/items/{number}/links`,
     `DELETE /admin/tracker/items/{number}/links/{linkId}`. A refusal is a 400 with the field.
   - Audit: `tracker.item.create`, `tracker.item.update` (`detail.changes` names each changed

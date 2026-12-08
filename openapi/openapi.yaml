@@ -1029,7 +1029,7 @@ paths:
         - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
         - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
         - { in: query, name: source, required: false, schema: { $ref: "#/components/schemas/TrackerSourceFilter" } }
-        - { in: query, name: q, required: false, description: "Matches the number, the title and the text.", schema: { type: string, maxLength: 200 } }
+        - { in: query, name: q, required: false, description: "Matches the tracker number, the GitHub issue number, the title and the text.", schema: { type: string, maxLength: 200 } }
       responses:
         "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerItemSummary" } } } } }
         "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
@@ -1389,7 +1389,7 @@ paths:
         - { in: query, name: priority, required: false, schema: { $ref: "#/components/schemas/TrackerPriority" } }
         - { in: query, name: area, required: false, schema: { $ref: "#/components/schemas/TrackerArea" } }
         - { in: query, name: source, required: false, schema: { $ref: "#/components/schemas/TrackerSourceFilter" } }
-        - { in: query, name: q, required: false, description: "Matches the number, the title and the text.", schema: { type: string, maxLength: 200 } }
+        - { in: query, name: q, required: false, description: "Matches the tracker number, the GitHub issue number, the title and the text.", schema: { type: string, maxLength: 200 } }
       responses:
         "200": { description: ok, content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/TrackerItemSummary" } } } } }
         "400": { description: invalid filter, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorResponse" } } } }
