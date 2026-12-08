@@ -1,5 +1,26 @@
 import type { ReactNode } from "react";
 import { useTenant } from "../tenant/TenantThemeProvider";
+import { ChartBackdrop } from "../tideline/ChartBackdrop";
+import { PierKeeperMark } from "../tideline/PierKeeperMark";
+
+/**
+ * Primary button classes for Tideline auth actions.
+ * The important background override beats Button's inline brand background.
+ */
+export const AUTH_PRIMARY_BUTTON_CLASS =
+  "bg-tideline-magenta! hover:bg-tideline-magenta-hover! text-white border border-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-60";
+
+/**
+ * Secondary button classes for Tideline auth actions.
+ */
+export const AUTH_SECONDARY_BUTTON_CLASS =
+  "border-tideline-line bg-tideline-paper/80 text-tideline-abyss! hover:bg-tideline-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta disabled:opacity-50";
+
+/**
+ * High-contrast link classes inside Tideline auth cards.
+ */
+export const AUTH_LINK_CLASS =
+  "inline-block py-1 font-medium text-tideline-slate hover:text-tideline-abyss hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tideline-magenta rounded-xs";
 
 export function useBrand(): string {
   const t = useTenant();
@@ -7,11 +28,18 @@ export function useBrand(): string {
 }
 
 export function AuthShell({ title, children }: { title: string; children: ReactNode }) {
-  const brand = useBrand();
+  const tenant = useTenant();
+  const brandLabel = tenant?.name ?? "PierKeeper";
+
   return (
-    <main className="grid place-items-center px-4 py-12">
-      <div className="w-full max-w-sm bg-white rounded-2xl shadow-xl p-8">
-        <h1 className="text-2xl font-bold mb-6" style={{ color: brand }}>
+    <main className="tideline-surface tideline-type relative isolate grid min-h-[calc(100vh-var(--env-banner-h,0px)-3.5rem)] place-items-center overflow-hidden px-4 py-8 sm:py-12">
+      <ChartBackdrop />
+      <div aria-hidden="true" className="tideline-veil-task pointer-events-none absolute inset-0 -z-10" />
+      <div className="tideline-glass-task relative w-full max-w-sm rounded-xl border border-tideline-line p-6 sm:p-8">
+        <div className="mb-5 flex items-center gap-2.5">
+          <PierKeeperMark label={brandLabel} markClassName="h-8 w-8 shrink-0" />
+        </div>
+        <h1 className="mb-6 text-2xl font-semibold tracking-tight text-tideline-abyss">
           {title}
         </h1>
         {children}
@@ -23,9 +51,9 @@ export function AuthShell({ title, children }: { title: string; children: ReactN
 export function Notice({ kind = "info", children }: { kind?: "info" | "error" | "success"; children: ReactNode }) {
   const cls =
     kind === "error"
-      ? "bg-red-50 text-red-700"
+      ? "border-tideline-magenta/40 border-l-4 border-l-tideline-magenta text-tideline-magenta"
       : kind === "success"
-        ? "bg-green-50 text-green-700"
-        : "bg-slate-100 text-slate-600";
-  return <div className={`rounded-lg px-3 py-2 text-sm mb-4 ${cls}`}>{children}</div>;
+        ? "border-emerald-700/35 border-l-4 border-l-emerald-700 text-tideline-abyss"
+        : "border-tideline-line border-l-4 border-l-tideline-slate text-tideline-slate";
+  return <div className={`mb-4 rounded-lg border bg-tideline-paper px-3.5 py-2.5 text-sm leading-relaxed ${cls}`}>{children}</div>;
 }

@@ -61,4 +61,22 @@ describe("SetPassword", () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith("/provincetown/"));
     expect(assign).not.toHaveBeenCalled();
   });
+
+  it("shows a Tideline error notice when the token is missing and styles the submit button in magenta", async () => {
+    server.use(loggedOutMeHandler);
+    renderWithProviders(<SetPassword />, {
+      route: "/set-password",
+      path: "/set-password",
+    });
+
+    const notice = await screen.findByText("Missing token. Use the link from your email.");
+    expect(notice).toHaveClass("bg-tideline-paper", "border-l-tideline-magenta", "text-tideline-magenta");
+    expect(screen.getByRole("link", { name: "Request a new link" })).toHaveAttribute("href", "/reset");
+
+    renderWithProviders(<SetPassword />, {
+      route: "/set-password?token=t4",
+      path: "/set-password",
+    });
+    expect(await screen.findByRole("button", { name: "Set password" })).toHaveClass("bg-tideline-magenta!");
+  });
 });

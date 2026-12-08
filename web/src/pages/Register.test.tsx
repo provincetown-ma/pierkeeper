@@ -30,7 +30,9 @@ async function fillAndSubmit(name?: string) {
 describe("Register at the root", () => {
   it("shows the form without a town and says nothing about a municipality", async () => {
     mountRegister("/register");
-    expect(await screen.findByRole("button", { name: /create account/i })).toBeInTheDocument();
+    const submit = await screen.findByRole("button", { name: /create account/i });
+    expect(submit).toBeInTheDocument();
+    expect(submit).toHaveClass("bg-tideline-magenta!");
     expect(screen.queryByText(/municipality/i)).not.toBeInTheDocument();
     expect(document.title).toMatch(/create account/i);
   });

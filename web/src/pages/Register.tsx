@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell, Notice } from "../auth/ui";
+import { AuthShell, AUTH_LINK_CLASS, AUTH_PRIMARY_BUTTON_CLASS, Notice } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
@@ -63,7 +63,7 @@ export default function Register() {
       {exists && (
         <Notice kind="info">
           An account with that email already exists.{" "}
-          <Link to={signInHref} className="underline font-medium">Sign in instead</Link>. If you never set a
+          <Link to={signInHref} className="font-medium text-tideline-abyss underline">Sign in instead</Link>. If you never set a
           password, use "Forgot / set password" on the sign-in page.
         </Notice>
       )}
@@ -71,11 +71,11 @@ export default function Register() {
         <TextField label="Name" value={displayName} onChange={(e) => setName(e.target.value)} />
         <TextField label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
         <TextField label="Password" type="password" minLength={10} value={password} onChange={(e) => setPassword(e.target.value)} required />
-        <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Creating…" : "Create account"}</Button>
+        <Button type="submit" className={`w-full ${AUTH_PRIMARY_BUTTON_CLASS}`} disabled={busy}>{busy ? "Creating…" : "Create account"}</Button>
       </form>
-      <div className="mt-4 text-sm text-slate-500">
+      <div className="mt-4 text-sm text-tideline-slate">
         Already have an account?{" "}
-        <Link to={signInHref} className="hover:underline">Sign in</Link>
+        <Link to={signInHref} className={AUTH_LINK_CLASS}>Sign in</Link>
       </div>
     </AuthShell>
   );

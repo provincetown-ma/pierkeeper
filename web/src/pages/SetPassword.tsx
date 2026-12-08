@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { usePageTitle } from "../usePageTitle";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useAuth } from "../auth/AuthProvider";
-import { AuthShell, Notice } from "../auth/ui";
+import { AuthShell, AUTH_LINK_CLASS, AUTH_PRIMARY_BUTTON_CLASS, Notice } from "../auth/ui";
 import { TextField } from "../ui/TextField";
 import { Button } from "../ui/Button";
 import { useFlash } from "../flash/FlashProvider";
@@ -47,7 +47,7 @@ export default function SetPassword() {
     return (
       <AuthShell title="Set password">
         <Notice kind="error">Missing token. Use the link from your email.</Notice>
-        <Link to="/reset" className="text-sm hover:underline">Request a new link</Link>
+        <Link to="/reset" className={`text-sm ${AUTH_LINK_CLASS}`}>Request a new link</Link>
       </AuthShell>
     );
   }
@@ -56,7 +56,7 @@ export default function SetPassword() {
     <AuthShell title="Set your password">
       <form onSubmit={onSubmit}>
         <TextField label="New password" type="password" minLength={10} value={password} onChange={(e) => setPw(e.target.value)} required />
-        <Button type="submit" className="w-full disabled:opacity-60" disabled={busy}>{busy ? "Saving…" : "Set password"}</Button>
+        <Button type="submit" className={`w-full ${AUTH_PRIMARY_BUTTON_CLASS}`} disabled={busy}>{busy ? "Saving…" : "Set password"}</Button>
       </form>
     </AuthShell>
   );
