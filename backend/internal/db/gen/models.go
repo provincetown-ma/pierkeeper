@@ -1120,3 +1120,17 @@ type VesselTypeField struct {
 	RequiredCommercialOnly bool               `json:"required_commercial_only"`
 	Config                 []byte             `json:"config"`
 }
+
+type WaterfrontStructure struct {
+	ID             uuid.UUID          `json:"id"`
+	TenantID       uuid.UUID          `json:"tenant_id"`
+	Name           string             `json:"name"`
+	StructureGroup string             `json:"structure_group"`
+	Kind           string             `json:"kind"`
+	Geom           interface{}        `json:"geom"`
+	BaseElevationM float64            `json:"base_elevation_m"`
+	TopElevationM  float64            `json:"top_elevation_m"`
+	Color          string             `json:"color"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+}

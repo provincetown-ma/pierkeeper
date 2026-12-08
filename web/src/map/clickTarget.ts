@@ -4,8 +4,8 @@
 //   2. a place (`places`) whose area was clicked;
 //   3. placing (`onPick`): a mooring is claimed, a mooring block shows its card, else the
 //      point in the water is the new place;
-//   4. the information pop-up: a mooring, else a mooring block (not on a drawing page, where
-//      the clicks draw shapes);
+//   4. the information pop-up: a mooring, else a 3D structure, else a mooring block (not on a
+//      drawing page, where the clicks draw shapes);
 //   5. another linked town (the gentle click): a click anywhere inside its boundary, or on any
 //      of its harbor layers, opens that town and does nothing else (whichTown; not while
 //      placing, not on a drawing page);
@@ -19,6 +19,7 @@ export type ClickHits = {
   inventoryGroup: boolean; // a group marker was hit AND the page handles group clicks
   place: boolean; // a selectable place's area was hit AND the page handles onSelect
   mooring: boolean;
+  structure?: boolean;
   block: boolean;
   picking: boolean; // the page set onPick
   drawing?: boolean; // a drawing page (useMapEditor) owns the clicks: no pop-ups
@@ -33,6 +34,7 @@ export type ClickTarget =
   | "pick-mooring"
   | "pick-point"
   | "popup-mooring"
+  | "popup-structure"
   | "popup-block"
   | "other-town"
   | "town"
@@ -48,6 +50,7 @@ export function clickTarget(h: ClickHits): ClickTarget {
     return "pick-point";
   }
   if (!h.drawing && h.mooring) return "popup-mooring";
+  if (!h.drawing && h.structure) return "popup-structure";
   if (!h.drawing && h.block) return "popup-block";
   if (!h.drawing && h.otherTown) return "other-town";
   if (!h.drawing && h.town) return "town";

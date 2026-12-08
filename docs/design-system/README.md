@@ -175,6 +175,10 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
   When the 3D view is active, the button uses the brand color (`var(--brand, #0f172a)`), white text, and the **2D** label.
   Click **2D** to return the map to `0°` pitch and `0°` bearing.
   Small thumbnail maps (`size="thumb"`) stay in 2D and do not show the button.
+- Physical waterfront structures render in 3D from `baseElevationM` to `topElevationM` (`structures-3d` in `web/src/map/harborLayers.ts`).
+  Default colors by kind live in `STRUCTURE_KIND_COLORS` (`web/src/map/featureStyles.ts`), and each part may override its fill color.
+  Clicking a structure opens a popup card with its name, optional group, kind, and elevation in the municipality unit.
+  The map layer panel shows a **Structures** switch when the municipality has at least one structure.
 - The depth legend's scale shows only the three band ticks (1, 5 and 25 ft). The deepest surveyed
   depth is its own line ("Deepest surveyed: 57 ft"), never a fourth label on the scale, where it collides
   with the 25 tick.

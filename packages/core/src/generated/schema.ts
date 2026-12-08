@@ -2096,6 +2096,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/structures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the municipality's 3D waterfront structures (admin) */
+        get: operations["listStructures"];
+        put?: never;
+        /** Create a 3D waterfront structure part (admin) */
+        post: operations["createStructure"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/structures/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update a 3D waterfront structure part (admin) */
+        put: operations["updateStructure"];
+        post?: never;
+        /** Delete a 3D waterfront structure part (admin) */
+        delete: operations["deleteStructure"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/gl-codes": {
         parameters: {
             query?: never;
@@ -4688,6 +4724,10 @@ export interface components {
             mooringBlocks?: {
                 [key: string]: unknown;
             };
+            /** @description FeatureCollection of 3D waterfront structures (display-only) */
+            structures?: {
+                [key: string]: unknown;
+            };
         };
         /** @description A GeoJSON FeatureCollection of survey display features (may carry a native CRS). */
         SurveyLayerInput: {
@@ -4878,6 +4918,40 @@ export interface components {
             /** Format: uuid */
             ownerUserId?: string | null;
             label?: string;
+        };
+        /** @enum {string} */
+        WaterfrontStructureKind: "pier_deck" | "finger_pier" | "floating_dock" | "wave_attenuator" | "building" | "other";
+        WaterfrontStructure: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            structureGroup: string;
+            kind: components["schemas"]["WaterfrontStructureKind"];
+            /** @description GeoJSON Polygon or MultiPolygon */
+            geom: {
+                [key: string]: unknown;
+            };
+            /** @description Base elevation above water (meters). */
+            baseElevationM: number;
+            /** @description Top elevation above water (meters). */
+            topElevationM: number;
+            /** @description Optional #RRGGBB fill color; empty string uses the kind default. */
+            color: string;
+        };
+        WaterfrontStructureInput: {
+            name: string;
+            structureGroup?: string;
+            kind: components["schemas"]["WaterfrontStructureKind"];
+            /** @description GeoJSON Polygon or MultiPolygon */
+            geom: {
+                [key: string]: unknown;
+            };
+            /** @description Base elevation above water (meters; defaults to 0). */
+            baseElevationM?: number;
+            /** @description Top elevation above water (meters). */
+            topElevationM: number;
+            /** @description Optional #RRGGBB fill color. */
+            color?: string;
         };
         PickerUser: {
             /** Format: uuid */
@@ -14613,6 +14687,184 @@ export interface operations {
         responses: {
             /** @description deleted */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    listStructures: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description structures */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaterfrontStructure"][];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    createStructure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaterfrontStructureInput"];
+            };
+        };
+        responses: {
+            /** @description created */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaterfrontStructure"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    updateStructure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WaterfrontStructureInput"];
+            };
+        };
+        responses: {
+            /** @description updated */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaterfrontStructure"];
+                };
+            };
+            /** @description invalid input */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteStructure: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description unauth */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

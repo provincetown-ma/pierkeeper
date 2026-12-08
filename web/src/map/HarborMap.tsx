@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import * as maplibregl from "maplibre-gl";
 import { useBaseMap } from "./useBaseMap";
 import { startView, FOCUS_ZOOM, type StartView } from "./startView";
-import { renderHarborLayers, setHarbor3D, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
+import { renderHarborLayers, setHarbor3D, INVENTORY_CLICK_LAYERS, presentLayers, mooringPopupHTML, blockPopupHTML, structurePopupHTML, townPopupHTML, layerId, OWN_PREFIX, type HarborLayerName } from "./harborLayers";
 import { townPrefix, whichTown, REGION_CLICK_NAMES } from "./regionClick";
 import { useOneMapLayers, type FrameHarbor } from "./useOneMapLayers";
 import { REGION_MIN_ZOOM } from "./useRegionTowns";
@@ -336,7 +336,7 @@ export function HarborMap(props: HarborMapProps) {
       if (p.locked) return;
       const own = ownOf(curPrefixRef.current);
       const ids = [
-        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("mooring-blocks-pt"), TOWN_FILL_LAYER]),
+        ...presentLayers(map, [...INVENTORY_CLICK_LAYERS.map(own), PLACE_AREA_LAYER, own("moorings-pt"), own("structures-3d"), own("mooring-blocks-pt"), TOWN_FILL_LAYER]),
         ...otherClickLayers(map),
       ];
       const hits = ids.length > 0 ? map.queryRenderedFeatures(ev.point, { layers: ids }) : [];
@@ -346,6 +346,7 @@ export function HarborMap(props: HarborMapProps) {
       const area = find(PLACE_AREA_LAYER);
       const place = area ? (p.places ?? []).find((x) => x.id === area.properties?.id && isSelectable(x)) : undefined;
       const mooring = find(own("moorings-pt"));
+      const structure = find(own("structures-3d"));
       const block = find(own("mooring-blocks-pt"));
       // Which town was hit (whichTown): inside the current town the click is the current town's.
       // Anywhere in another linked town (a mooring, a dot, the water, the land) opens that town.
@@ -361,6 +362,7 @@ export function HarborMap(props: HarborMapProps) {
         !(group && p.onInventoryGroupClick) &&
         !(place && p.onSelect) &&
         !mooring &&
+        !structure &&
         !block
       ) {
         const townHit = find(TOWN_FILL_LAYER);
@@ -388,6 +390,7 @@ export function HarborMap(props: HarborMapProps) {
         inventoryGroup: !!group && !!p.onInventoryGroupClick,
         place: !!place && !!p.onSelect,
         mooring: !!mooring,
+        structure: !!structure,
         block: !!block,
         picking: !!p.onPick,
         drawing: !!p.onReady,
@@ -422,6 +425,9 @@ export function HarborMap(props: HarborMapProps) {
         case "popup-mooring":
           popup(mooringPopupHTML(mooring!.properties ?? {}));
           return;
+        case "popup-structure":
+          popup(structurePopupHTML(structure!.properties ?? {}, depthUnitOf(p.data?.settings.depthUnit)));
+          return;
         case "popup-block":
           popup(blockPopupHTML(block!.properties ?? {}));
           return;
@@ -447,7 +453,8 @@ export function HarborMap(props: HarborMapProps) {
       map.getCanvas().style.cursor = propsRef.current.onPick ? "crosshair" : "";
     };
     const own = ownOf(curPrefix);
-    for (const name of INVENTORY_CLICK_LAYERS) {
+    const pointerLayers = [...INVENTORY_CLICK_LAYERS, "structures-3d"] as const;
+    for (const name of pointerLayers) {
       map.on("mouseenter", own(name), enter);
       map.on("mouseleave", own(name), leave);
     }
@@ -479,7 +486,7 @@ export function HarborMap(props: HarborMapProps) {
       map.off("moveend", moved);
       map.off("dragstart", onDrag);
       map.off("movestart", onMoveStart);
-      for (const name of INVENTORY_CLICK_LAYERS) {
+      for (const name of pointerLayers) {
         map.off("mouseenter", own(name), enter);
         map.off("mouseleave", own(name), leave);
       }

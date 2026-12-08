@@ -20,6 +20,37 @@ export const FEATURE_STYLES = {
   "mooring-block": { color: "#64748b", fillOpacity: 0, lineWidth: 4 },
 } as const satisfies Record<string, FeatureStyle>;
 
+// 3D waterfront structure kinds -> default fill colors and labels. Used by harborLayers
+// (fill-extrusion paint and click popups) and layerToggles (Structures legend swatch).
+export const STRUCTURE_KIND_COLORS = {
+  pier_deck: "#9ca3af",
+  finger_pier: "#a8a29e",
+  floating_dock: "#64748b",
+  wave_attenuator: "#475569",
+  building: "#cbd5e1",
+  other: "#94a3b8",
+} as const;
+
+export type WaterfrontStructureKind = keyof typeof STRUCTURE_KIND_COLORS;
+
+export const STRUCTURE_KIND_LABELS: Record<WaterfrontStructureKind, string> = {
+  pier_deck: "Pier deck",
+  finger_pier: "Finger pier",
+  floating_dock: "Floating dock",
+  wave_attenuator: "Wave attenuator",
+  building: "Building",
+  other: "Other",
+};
+
+export const STRUCTURE_OUTLINE_COLOR = "#334155";
+
+export function structureKindLabel(kind: unknown): string {
+  const key = String(kind ?? "");
+  return key in STRUCTURE_KIND_LABELS
+    ? STRUCTURE_KIND_LABELS[key as WaterfrontStructureKind]
+    : STRUCTURE_KIND_LABELS.other;
+}
+
 export type StyledKind = keyof typeof FEATURE_STYLES;
 
 // The towns of the map of the region (useTownLayers). A town that uses PierKeeper (it has a

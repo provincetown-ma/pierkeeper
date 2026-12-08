@@ -252,6 +252,31 @@ func (q *Queries) DeleteSurveyFeaturesByKind(ctx context.Context, arg DeleteSurv
 	return err
 }
 
+const deleteWaterfrontStructure = `-- name: DeleteWaterfrontStructure :one
+DELETE FROM waterfront_structures
+WHERE id = $1
+RETURNING id, name, structure_group, kind
+`
+
+type DeleteWaterfrontStructureRow struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	StructureGroup string    `json:"structure_group"`
+	Kind           string    `json:"kind"`
+}
+
+func (q *Queries) DeleteWaterfrontStructure(ctx context.Context, id uuid.UUID) (DeleteWaterfrontStructureRow, error) {
+	row := q.db.QueryRow(ctx, deleteWaterfrontStructure, id)
+	var i DeleteWaterfrontStructureRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StructureGroup,
+		&i.Kind,
+	)
+	return i, err
+}
+
 const depthAtPoint = `-- name: DepthAtPoint :one
 WITH p AS (SELECT ST_SetSRID(ST_GeomFromGeoJSON($1), 4326) AS geom),
      sv AS (SELECT id, source_srid, low_water_offset_m FROM depth_surveys LIMIT 1),
@@ -513,6 +538,40 @@ func (q *Queries) GetSonarSurveyForTenant(ctx context.Context, tenantID uuid.UUI
 	return i, err
 }
 
+const getWaterfrontStructure = `-- name: GetWaterfrontStructure :one
+SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+       base_elevation_m, top_elevation_m, color
+FROM waterfront_structures
+WHERE id = $1
+`
+
+type GetWaterfrontStructureRow struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	StructureGroup string    `json:"structure_group"`
+	Kind           string    `json:"kind"`
+	GeomJson       string    `json:"geom_json"`
+	BaseElevationM float64   `json:"base_elevation_m"`
+	TopElevationM  float64   `json:"top_elevation_m"`
+	Color          string    `json:"color"`
+}
+
+func (q *Queries) GetWaterfrontStructure(ctx context.Context, id uuid.UUID) (GetWaterfrontStructureRow, error) {
+	row := q.db.QueryRow(ctx, getWaterfrontStructure, id)
+	var i GetWaterfrontStructureRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StructureGroup,
+		&i.Kind,
+		&i.GeomJson,
+		&i.BaseElevationM,
+		&i.TopElevationM,
+		&i.Color,
+	)
+	return i, err
+}
+
 const insertDepthSurvey = `-- name: InsertDepthSurvey :one
 INSERT INTO depth_surveys (
   tenant_id, name, source_srid, vertical_datum, low_water_offset_m,
@@ -656,6 +715,63 @@ func (q *Queries) InsertSurveyFeature(ctx context.Context, arg InsertSurveyFeatu
 		arg.Properties,
 	)
 	return err
+}
+
+const insertWaterfrontStructure = `-- name: InsertWaterfrontStructure :one
+INSERT INTO waterfront_structures (
+  tenant_id, name, structure_group, kind, geom, base_elevation_m, top_elevation_m, color
+) VALUES (
+  $1, $2, $3, $4, ST_SetSRID(ST_GeomFromGeoJSON($8), 4326), $5, $6, $7
+)
+RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+          base_elevation_m, top_elevation_m, color
+`
+
+type InsertWaterfrontStructureParams struct {
+	TenantID       uuid.UUID   `json:"tenant_id"`
+	Name           string      `json:"name"`
+	StructureGroup string      `json:"structure_group"`
+	Kind           string      `json:"kind"`
+	BaseElevationM float64     `json:"base_elevation_m"`
+	TopElevationM  float64     `json:"top_elevation_m"`
+	Color          string      `json:"color"`
+	Geom           interface{} `json:"geom"`
+}
+
+type InsertWaterfrontStructureRow struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	StructureGroup string    `json:"structure_group"`
+	Kind           string    `json:"kind"`
+	GeomJson       string    `json:"geom_json"`
+	BaseElevationM float64   `json:"base_elevation_m"`
+	TopElevationM  float64   `json:"top_elevation_m"`
+	Color          string    `json:"color"`
+}
+
+func (q *Queries) InsertWaterfrontStructure(ctx context.Context, arg InsertWaterfrontStructureParams) (InsertWaterfrontStructureRow, error) {
+	row := q.db.QueryRow(ctx, insertWaterfrontStructure,
+		arg.TenantID,
+		arg.Name,
+		arg.StructureGroup,
+		arg.Kind,
+		arg.BaseElevationM,
+		arg.TopElevationM,
+		arg.Color,
+		arg.Geom,
+	)
+	var i InsertWaterfrontStructureRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StructureGroup,
+		&i.Kind,
+		&i.GeomJson,
+		&i.BaseElevationM,
+		&i.TopElevationM,
+		&i.Color,
+	)
+	return i, err
 }
 
 const listHarbors = `-- name: ListHarbors :many
@@ -970,6 +1086,55 @@ func (q *Queries) ListTenantUsersForPicker(ctx context.Context) ([]ListTenantUse
 	return items, nil
 }
 
+const listWaterfrontStructures = `-- name: ListWaterfrontStructures :many
+
+SELECT id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+       base_elevation_m, top_elevation_m, color
+FROM waterfront_structures
+ORDER BY structure_group, name, created_at, id
+`
+
+type ListWaterfrontStructuresRow struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	StructureGroup string    `json:"structure_group"`
+	Kind           string    `json:"kind"`
+	GeomJson       string    `json:"geom_json"`
+	BaseElevationM float64   `json:"base_elevation_m"`
+	TopElevationM  float64   `json:"top_elevation_m"`
+	Color          string    `json:"color"`
+}
+
+// ---------- 3D waterfront structures (display-only) ----------
+func (q *Queries) ListWaterfrontStructures(ctx context.Context) ([]ListWaterfrontStructuresRow, error) {
+	rows, err := q.db.Query(ctx, listWaterfrontStructures)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListWaterfrontStructuresRow
+	for rows.Next() {
+		var i ListWaterfrontStructuresRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.StructureGroup,
+			&i.Kind,
+			&i.GeomJson,
+			&i.BaseElevationM,
+			&i.TopElevationM,
+			&i.Color,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const renderSonarTile = `-- name: RenderSonarTile :one
 WITH env AS (
        SELECT ST_TileEnvelope($1::int, $2::int, $3::int) AS e3857
@@ -1243,6 +1408,68 @@ type UpdateRestrictedAreaParams struct {
 func (q *Queries) UpdateRestrictedArea(ctx context.Context, arg UpdateRestrictedAreaParams) error {
 	_, err := q.db.Exec(ctx, updateRestrictedArea, arg.ID, arg.Name, arg.Geom)
 	return err
+}
+
+const updateWaterfrontStructure = `-- name: UpdateWaterfrontStructure :one
+UPDATE waterfront_structures SET
+  name             = $2,
+  structure_group  = $3,
+  kind             = $4,
+  geom             = ST_SetSRID(ST_GeomFromGeoJSON($8), 4326),
+  base_elevation_m = $5,
+  top_elevation_m  = $6,
+  color            = $7,
+  updated_at       = now()
+WHERE id = $1
+RETURNING id, name, structure_group, kind, ST_AsGeoJSON(geom)::text AS geom_json,
+          base_elevation_m, top_elevation_m, color
+`
+
+type UpdateWaterfrontStructureParams struct {
+	ID             uuid.UUID   `json:"id"`
+	Name           string      `json:"name"`
+	StructureGroup string      `json:"structure_group"`
+	Kind           string      `json:"kind"`
+	BaseElevationM float64     `json:"base_elevation_m"`
+	TopElevationM  float64     `json:"top_elevation_m"`
+	Color          string      `json:"color"`
+	Geom           interface{} `json:"geom"`
+}
+
+type UpdateWaterfrontStructureRow struct {
+	ID             uuid.UUID `json:"id"`
+	Name           string    `json:"name"`
+	StructureGroup string    `json:"structure_group"`
+	Kind           string    `json:"kind"`
+	GeomJson       string    `json:"geom_json"`
+	BaseElevationM float64   `json:"base_elevation_m"`
+	TopElevationM  float64   `json:"top_elevation_m"`
+	Color          string    `json:"color"`
+}
+
+func (q *Queries) UpdateWaterfrontStructure(ctx context.Context, arg UpdateWaterfrontStructureParams) (UpdateWaterfrontStructureRow, error) {
+	row := q.db.QueryRow(ctx, updateWaterfrontStructure,
+		arg.ID,
+		arg.Name,
+		arg.StructureGroup,
+		arg.Kind,
+		arg.BaseElevationM,
+		arg.TopElevationM,
+		arg.Color,
+		arg.Geom,
+	)
+	var i UpdateWaterfrontStructureRow
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.StructureGroup,
+		&i.Kind,
+		&i.GeomJson,
+		&i.BaseElevationM,
+		&i.TopElevationM,
+		&i.Color,
+	)
+	return i, err
 }
 
 const upsertHarborSettings = `-- name: UpsertHarborSettings :exec

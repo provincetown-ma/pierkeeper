@@ -35,6 +35,8 @@ export type MapData = {
   // Survey display-only layers (FeatureCollections, loosely typed by the contract).
   eelgrass?: unknown; // FeatureCollection of LineStrings (eelgrass beds)
   mooringBlocks?: unknown; // FeatureCollection of Points (mooring blocks, w/ properties)
+  // 3D waterfront structures (display-only polygons with base/top elevations).
+  structures?: GeoJSON.FeatureCollection;
   // Not part of /map: the harbor map page adds the inventory layers (one marker per placed
   // inventory group, from /inventory/available — see inventory/mapLayer.ts).
   inventoryGroups?: unknown;

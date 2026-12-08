@@ -53,10 +53,23 @@ describe("presentToggleGroups", () => {
     const data: MapData = {
       settings: { ...baseSettings, hasDepthSurvey: true, hasSonarSurvey: true },
       harbors: fc(1), restrictedAreas: fc(1), mooringFields: fc(1), moorings: fc(1),
+      structures: fc(1) as unknown as GeoJSON.FeatureCollection,
       eelgrass: fc(1), mooringBlocks: fc(1),
     };
     expect(presentToggleGroups(data).map((g) => g.key)).toEqual([
-      "harbor", "restricted", "mooring-fields", "moorings", "depth", "sonar", "eelgrass", "mooring-blocks",
+      "harbor", "restricted", "mooring-fields", "moorings", "structures", "depth", "sonar", "eelgrass", "mooring-blocks",
+    ]);
+  });
+
+  it("includes Structures only when structures is non-empty", () => {
+    const empty: MapData = {
+      settings: baseSettings, restrictedAreas: {}, moorings: {}, mooringFields: {},
+      structures: fc(0) as unknown as GeoJSON.FeatureCollection,
+    };
+    expect(presentToggleGroups(empty)).toEqual([]);
+    const present = presentToggleGroups({ ...empty, structures: fc(2) as unknown as GeoJSON.FeatureCollection });
+    expect(present.map((g) => ({ key: g.key, label: g.label, layers: g.layers }))).toEqual([
+      { key: "structures", label: "Structures", layers: ["structures-3d", "structures-line"] },
     ]);
   });
 
