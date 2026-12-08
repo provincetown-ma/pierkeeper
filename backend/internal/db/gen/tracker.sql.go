@@ -392,6 +392,7 @@ VALUES (
   $13, $10, $11,
   $14::timestamptz, $15::timestamptz, $16
 )
+ON CONFLICT DO NOTHING
 RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
 `
 
@@ -1627,32 +1628,34 @@ UPDATE tracker_items SET
   verified = $6,
   partly_built = $7,
   reporter_name = $8,
-  origin_key = COALESCE(origin_key, $12),
-  github_state = $13,
+  github_issue_number = COALESCE(github_issue_number, $12),
+  origin_key = COALESCE(origin_key, $13),
+  github_state = $14,
   github_assignees = $9,
   github_url = $10,
-  updated_at = $14::timestamptz,
-  closed_at = $15
+  updated_at = $15::timestamptz,
+  closed_at = $16
 WHERE id = $1
 RETURNING id, number, kind, title, what_it_does, how_it_does_it, what_happened, what_should_have_happened, steps_to_recreate, status, duplicate_of_id, priority, areas, verified, partly_built, tenant_id, page_url, reporter_identity_id, reporter_name, source, github_issue_number, created_at, updated_at, closed_at, origin_key, github_state, github_assignees, github_url
 `
 
 type UpdateGitHubTrackerItemParams struct {
-	ID              uuid.UUID          `json:"id"`
-	Kind            string             `json:"kind"`
-	Title           string             `json:"title"`
-	Status          string             `json:"status"`
-	Areas           []string           `json:"areas"`
-	Verified        bool               `json:"verified"`
-	PartlyBuilt     bool               `json:"partly_built"`
-	ReporterName    string             `json:"reporter_name"`
-	GithubAssignees []string           `json:"github_assignees"`
-	GithubUrl       string             `json:"github_url"`
-	Priority        *string            `json:"priority"`
-	OriginKey       *string            `json:"origin_key"`
-	GithubState     *string            `json:"github_state"`
-	UpdatedAt       pgtype.Timestamptz `json:"updated_at"`
-	ClosedAt        pgtype.Timestamptz `json:"closed_at"`
+	ID                uuid.UUID          `json:"id"`
+	Kind              string             `json:"kind"`
+	Title             string             `json:"title"`
+	Status            string             `json:"status"`
+	Areas             []string           `json:"areas"`
+	Verified          bool               `json:"verified"`
+	PartlyBuilt       bool               `json:"partly_built"`
+	ReporterName      string             `json:"reporter_name"`
+	GithubAssignees   []string           `json:"github_assignees"`
+	GithubUrl         string             `json:"github_url"`
+	Priority          *string            `json:"priority"`
+	GithubIssueNumber *int32             `json:"github_issue_number"`
+	OriginKey         *string            `json:"origin_key"`
+	GithubState       *string            `json:"github_state"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	ClosedAt          pgtype.Timestamptz `json:"closed_at"`
 }
 
 func (q *Queries) UpdateGitHubTrackerItem(ctx context.Context, arg UpdateGitHubTrackerItemParams) (TrackerItem, error) {
@@ -1668,6 +1671,7 @@ func (q *Queries) UpdateGitHubTrackerItem(ctx context.Context, arg UpdateGitHubT
 		arg.GithubAssignees,
 		arg.GithubUrl,
 		arg.Priority,
+		arg.GithubIssueNumber,
 		arg.OriginKey,
 		arg.GithubState,
 		arg.UpdatedAt,

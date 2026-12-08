@@ -235,6 +235,7 @@ VALUES (
   sqlc.narg('github_state'), $10, $11,
   sqlc.arg('created_at')::timestamptz, sqlc.arg('updated_at')::timestamptz, sqlc.narg('closed_at')
 )
+ON CONFLICT DO NOTHING
 RETURNING *;
 
 -- name: UpdateGitHubTrackerItem :one
@@ -248,6 +249,7 @@ UPDATE tracker_items SET
   verified = $6,
   partly_built = $7,
   reporter_name = $8,
+  github_issue_number = COALESCE(github_issue_number, sqlc.narg('github_issue_number')),
   origin_key = COALESCE(origin_key, sqlc.narg('origin_key')),
   github_state = sqlc.narg('github_state'),
   github_assignees = $9,

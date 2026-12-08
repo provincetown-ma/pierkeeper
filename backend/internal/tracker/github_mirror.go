@@ -1,6 +1,7 @@
 package tracker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -133,6 +134,16 @@ func (s *Service) SyncGitHub(ctx context.Context, a Actor) (GitHubSyncResult, er
 		slog.ErrorContext(ctx, "tracker: github list pull requests", "err", err)
 		return GitHubSyncResult{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not be reached. Please try again."}
 	}
+
+	// Lock issues and pull requests in ascending number order across overlapping syncs.
+	issues = slices.Clone(issues)
+	slices.SortFunc(issues, func(a, b GitHubIssue) int {
+		return cmp.Compare(a.Number, b.Number)
+	})
+	prs = slices.Clone(prs)
+	slices.SortFunc(prs, func(a, b GitHubPullRequest) int {
+		return cmp.Compare(a.Number, b.Number)
+	})
 
 	repo := s.effectiveRepo()
 	now := time.Now().UTC()
@@ -345,14 +356,19 @@ func mapGitHubIssueFields(repo string, is GitHubIssue) (kind, title, status stri
 	return
 }
 
+func lockGitHubTrackerItem(ctx context.Context, q *gen.Queries, issueNumber int32, originKey string) (gen.TrackerItem, error) {
+	cur, err := q.LockTrackerItemByGithubIssue(ctx, &issueNumber)
+	if errors.Is(err, pgx.ErrNoRows) {
+		cur, err = q.LockTrackerItemByOriginKey(ctx, &originKey)
+	}
+	return cur, err
+}
+
 func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo string, is GitHubIssue) (bool, error) {
 	kind, title, status, priority, areas, verified, state, assignees, htmlURL, reporter, createdAt, updatedAt, closedAt := mapGitHubIssueFields(repo, is)
 	originKey := GitHubItemKey(repo, is.Number)
 
-	cur, err := q.LockTrackerItemByGithubIssue(ctx, &is.Number)
-	if errors.Is(err, pgx.ErrNoRows) {
-		cur, err = q.LockTrackerItemByOriginKey(ctx, &originKey)
-	}
+	cur, err := lockGitHubTrackerItem(ctx, q, is.Number, originKey)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
 	}
@@ -375,41 +391,49 @@ func (s *Service) upsertGitHubIssue(ctx context.Context, q *gen.Queries, repo st
 			UpdatedAt:         pgtype.Timestamptz{Time: updatedAt, Valid: true},
 			ClosedAt:          closedAt,
 		})
+		if err == nil {
+			b, err := json.Marshal([]Change{{Field: "source", To: fmt.Sprintf("GitHub %s#%d", repo, is.Number)}})
+			if err != nil {
+				return false, err
+			}
+			if err := q.InsertTrackerItemEventAt(ctx, gen.InsertTrackerItemEventAtParams{
+				ItemID:    row.ID,
+				ActorName: "GitHub",
+				Kind:      "imported",
+				Changes:   b,
+				At:        row.CreatedAt,
+			}); err != nil {
+				return false, err
+			}
+			return true, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return false, err
+		}
+		// A concurrent webhook or sync inserted this issue first; lock and update it.
+		cur, err = lockGitHubTrackerItem(ctx, q, is.Number, originKey)
 		if err != nil {
 			return false, err
 		}
-		b, err := json.Marshal([]Change{{Field: "source", To: fmt.Sprintf("GitHub %s#%d", repo, is.Number)}})
-		if err != nil {
-			return false, err
-		}
-		if err := q.InsertTrackerItemEventAt(ctx, gen.InsertTrackerItemEventAtParams{
-			ItemID:    row.ID,
-			ActorName: "GitHub",
-			Kind:      "imported",
-			Changes:   b,
-			At:        row.CreatedAt,
-		}); err != nil {
-			return false, err
-		}
-		return true, nil
 	}
 
 	if _, err := q.UpdateGitHubTrackerItem(ctx, gen.UpdateGitHubTrackerItemParams{
-		ID:              cur.ID,
-		Kind:            kind,
-		Title:           title,
-		Status:          status,
-		Areas:           areas,
-		Verified:        verified,
-		PartlyBuilt:     cur.PartlyBuilt,
-		ReporterName:    reporter,
-		GithubAssignees: assignees,
-		GithubUrl:       htmlURL,
-		Priority:        priority,
-		OriginKey:       &originKey,
-		GithubState:     &state,
-		UpdatedAt:       pgtype.Timestamptz{Time: updatedAt, Valid: true},
-		ClosedAt:        closedAt,
+		ID:                cur.ID,
+		Kind:              kind,
+		Title:             title,
+		Status:            status,
+		Areas:             areas,
+		Verified:          verified,
+		PartlyBuilt:       cur.PartlyBuilt,
+		ReporterName:      reporter,
+		GithubIssueNumber: &is.Number,
+		OriginKey:         &originKey,
+		GithubAssignees:   assignees,
+		GithubUrl:         htmlURL,
+		Priority:          priority,
+		GithubState:       &state,
+		UpdatedAt:         pgtype.Timestamptz{Time: updatedAt, Valid: true},
+		ClosedAt:          closedAt,
 	}); err != nil {
 		return false, err
 	}

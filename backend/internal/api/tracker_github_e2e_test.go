@@ -6,8 +6,10 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
@@ -30,6 +32,7 @@ type fakeGitHubClient struct {
 	createdLabels [][]string
 	labelErr      error
 	labelOps      []string
+	onCreate      func(tracker.GitHubIssue)
 }
 
 func (f *fakeGitHubClient) Repo() string { return f.repo }
@@ -76,6 +79,9 @@ func (f *fakeGitHubClient) CreateIssue(_ context.Context, title, body string, la
 		UpdatedAt: now,
 	}
 	f.issues = append(f.issues, created)
+	if f.onCreate != nil {
+		f.onCreate(created)
+	}
 	return created, nil
 }
 func (f *fakeGitHubClient) GetIssue(_ context.Context, issueNumber int32) (tracker.GitHubIssue, bool, error) {
@@ -644,3 +650,334 @@ func TestTrackerCreateAndLinkGitHubIssuesE2E(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
+
+func TestTrackerGitHubUpsertRaceE2E(t *testing.T) {
+	e := setupMapAPI(t)
+	ctx := context.Background()
+	hash, err := auth.Hash("superadminpw12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.superPool.Exec(ctx, `INSERT INTO identities (email,password_hash,email_verified_at,display_name,is_platform_admin,status)
+		VALUES ('ops@harbor.app',$1,now(),'Olive Ops',true,'active')`, hash); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := e.anon(t, "")
+	if r := ops.post("/api/v1/auth/login", obj("email", "ops@harbor.app", "password", "superadminpw12")); r.StatusCode != 200 {
+		t.Fatalf("super login: %d", r.StatusCode)
+	}
+
+	const webhookSecret = "gh-race-webhook-secret"
+	fakeGH := &fakeGitHubClient{
+		repo:         "arelplane/harbormaster",
+		nextIssueNum: 520,
+	}
+	e.tracker.SetGitHub(fakeGH)
+	e.srv.SetGitHubWebhookSecret(webhookSecret)
+
+	sendWebhook := func(event string, body []byte) (int, error) {
+		req, err := http.NewRequest(http.MethodPost, "http://"+e.addr+"/api/v1/webhooks/github", bytes.NewReader(body))
+		if err != nil {
+			return 0, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-GitHub-Event", event)
+		req.Header.Set("X-Hub-Signature-256", signGitHubPayload(webhookSecret, body))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return 0, err
+		}
+		resp.Body.Close()
+		return resp.StatusCode, nil
+	}
+
+	openedPayload := func(issueNum int32, title string) []byte {
+		b, err := json.Marshal(map[string]any{
+			"action":     "opened",
+			"repository": map[string]any{"full_name": "arelplane/harbormaster"},
+			"issue": map[string]any{
+				"number":     issueNum,
+				"title":      title,
+				"state":      "open",
+				"user":       map[string]any{"login": "pierkeeper-app"},
+				"labels":     []map[string]any{{"name": "enhancement"}, {"name": "status: backlog"}},
+				"html_url":   fmt.Sprintf("https://github.com/arelplane/harbormaster/issues/%d", issueNum),
+				"created_at": "2026-12-07T12:00:00Z",
+				"updated_at": "2026-12-07T12:00:00Z",
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+
+	type itemWithGHIssues struct {
+		Number       int `json:"number"`
+		GithubIssues []struct {
+			GithubIssueNumber int   `json:"githubIssueNumber"`
+			InMirror          bool  `json:"inMirror"`
+			TrackerNumber     *int  `json:"trackerNumber"`
+		} `json:"githubIssues"`
+	}
+
+	// 1. Webhook commits the mirror row before CreateGitHubIssue saves.
+	var idea1 trackerItemJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "feature", "title", "Webhook before create saves",
+		"whatItDoes", "Links the new GitHub issue even when the webhook commits first.",
+	)), 201, &idea1)
+
+	var hookErr error
+	var hookCode int
+	fakeGH.onCreate = func(created tracker.GitHubIssue) {
+		hookCode, hookErr = sendWebhook("issues", openedPayload(created.Number, created.Title))
+	}
+	var out1 itemWithGHIssues
+	decodeStatus(t, ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea1.Number), obj()), 201, &out1)
+	if hookErr != nil || hookCode != 200 {
+		t.Fatalf("onCreate webhook: code=%d err=%v, want 200 nil", hookCode, hookErr)
+	}
+	if len(out1.GithubIssues) != 1 || out1.GithubIssues[0].GithubIssueNumber != 520 || !out1.GithubIssues[0].InMirror || out1.GithubIssues[0].TrackerNumber == nil {
+		t.Fatalf("after webhook-first create = %+v", out1.GithubIssues)
+	}
+	if len(fakeGH.createdBodies) != 1 {
+		t.Fatalf("createdBodies = %d, want 1", len(fakeGH.createdBodies))
+	}
+	var count520 int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM tracker_items WHERE github_issue_number = 520`).Scan(&count520); err != nil {
+		t.Fatal(err)
+	}
+	if count520 != 1 {
+		t.Fatalf("tracker_items count for #520 = %d, want 1", count520)
+	}
+
+	// Helper to gate two concurrent INSERT INTO tracker_items transactions for a target GitHub issue.
+	runInsertGate := func(issueNum int32, lockKey int32, fn1 func() (int, []byte, error), fn2 func() (int, []byte, error)) (int, []byte, int, []byte) {
+		t.Helper()
+		gate, err := e.superPool.Acquire(ctx)
+		if err != nil {
+			t.Fatalf("acquire gate connection: %v", err)
+		}
+		defer gate.Release()
+		if _, err := gate.Exec(ctx, `SELECT pg_advisory_lock($1)`, lockKey); err != nil {
+			t.Fatalf("lock gate: %v", err)
+		}
+		gateHeld := true
+		defer func() {
+			if gateHeld {
+				_, _ = gate.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, lockKey)
+			}
+		}()
+
+		if _, err := e.superPool.Exec(ctx, `
+			CREATE OR REPLACE FUNCTION test_gate_tracker_github_insert() RETURNS trigger
+			LANGUAGE plpgsql AS $fn$
+			BEGIN
+			  IF NEW.github_issue_number = TG_ARGV[0]::integer THEN
+			    PERFORM pg_advisory_xact_lock(TG_ARGV[1]::bigint);
+			  END IF;
+			  RETURN NEW;
+			END;
+			$fn$`); err != nil {
+			t.Fatalf("create insert gate function: %v", err)
+		}
+		if _, err := e.superPool.Exec(ctx, fmt.Sprintf(
+			`CREATE TRIGGER aaa_test_gate_tracker_github_insert BEFORE INSERT ON tracker_items
+			 FOR EACH ROW EXECUTE FUNCTION test_gate_tracker_github_insert('%d','%d')`, issueNum, lockKey)); err != nil {
+			t.Fatalf("create insert gate trigger: %v", err)
+		}
+		defer func() {
+			_, _ = e.superPool.Exec(context.Background(), `DROP TRIGGER IF EXISTS aaa_test_gate_tracker_github_insert ON tracker_items`)
+			_, _ = e.superPool.Exec(context.Background(), `DROP FUNCTION IF EXISTS test_gate_tracker_github_insert()`)
+		}()
+
+		type result struct {
+			code int
+			body []byte
+			err  error
+		}
+		ch1 := make(chan result, 1)
+		ch2 := make(chan result, 1)
+		go func() {
+			code, body, err := fn1()
+			ch1 <- result{code: code, body: body, err: err}
+		}()
+
+		waitForInsertLocks := func(want int) {
+			t.Helper()
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				var waiting int
+				if err := e.superPool.QueryRow(ctx, `
+					SELECT count(*) FROM pg_stat_activity
+					WHERE datname = current_database()
+					  AND wait_event_type = 'Lock'
+					  AND position('INSERT INTO tracker_items' in query) > 0`).Scan(&waiting); err != nil {
+					t.Fatalf("inspect insert locks: %v", err)
+				}
+				if waiting >= want {
+					return
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("timed out waiting for %d insert locks (saw %d)", want, waiting)
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+
+		waitForInsertLocks(1)
+		go func() {
+			code, body, err := fn2()
+			ch2 <- result{code: code, body: body, err: err}
+		}()
+		waitForInsertLocks(2)
+
+		var unlocked bool
+		if err := gate.QueryRow(ctx, `SELECT pg_advisory_unlock($1)`, lockKey).Scan(&unlocked); err != nil || !unlocked {
+			t.Fatalf("unlock gate: unlocked=%v err=%v", unlocked, err)
+		}
+		gateHeld = false
+
+		var r1, r2 result
+		select {
+		case r1 = <-ch1:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for first concurrent request")
+		}
+		select {
+		case r2 = <-ch2:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for second concurrent request")
+		}
+		if r1.err != nil {
+			t.Fatalf("first concurrent request error: %v", r1.err)
+		}
+		if r2.err != nil {
+			t.Fatalf("second concurrent request error: %v", r2.err)
+		}
+		return r1.code, r1.body, r2.code, r2.body
+	}
+
+	// 2. Simultaneous CreateGitHubIssue and "opened" webhook insert race on issue #521.
+	var idea2 trackerItemJSON
+	decodeStatus(t, ops.post("/api/v1/admin/tracker/items", obj(
+		"kind", "feature", "title", "Concurrent webhook and create",
+		"whatItDoes", "Both enter insert at the same time without failing.",
+	)), 201, &idea2)
+
+	fakeGH.onCreate = nil
+	fakeGH.nextIssueNum = 521
+	code1, _, code2, body2 := runInsertGate(
+		521,
+		400001,
+		func() (int, []byte, error) {
+			c, err := sendWebhook("issues", openedPayload(521, "Concurrent webhook and create"))
+			return c, nil, err
+		},
+		func() (int, []byte, error) {
+			r := ops.post(fmt.Sprintf("/api/v1/admin/tracker/items/%d/github-issues/create", idea2.Number), obj())
+			defer r.Body.Close()
+			b, err := io.ReadAll(r.Body)
+			return r.StatusCode, b, err
+		},
+	)
+	if code1 != 200 {
+		t.Fatalf("concurrent webhook status = %d, want 200", code1)
+	}
+	if code2 != 201 {
+		t.Fatalf("concurrent create status = %d, want 201 (body: %s)", code2, string(body2))
+	}
+	var out2 itemWithGHIssues
+	if err := json.Unmarshal(body2, &out2); err != nil {
+		t.Fatal(err)
+	}
+	if len(out2.GithubIssues) != 1 || out2.GithubIssues[0].GithubIssueNumber != 521 || !out2.GithubIssues[0].InMirror {
+		t.Fatalf("after concurrent create = %+v", out2.GithubIssues)
+	}
+	var count521, importedEvents521 int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM tracker_items WHERE github_issue_number = 521`).Scan(&count521); err != nil {
+		t.Fatal(err)
+	}
+	if count521 != 1 {
+		t.Fatalf("tracker_items count for #521 = %d, want 1", count521)
+	}
+	if err := e.superPool.QueryRow(ctx, `
+		SELECT count(*) FROM tracker_item_events ev
+		JOIN tracker_items it ON it.id = ev.item_id
+		WHERE it.github_issue_number = 521 AND ev.kind = 'imported'`).Scan(&importedEvents521); err != nil {
+		t.Fatal(err)
+	}
+	if importedEvents521 != 1 {
+		t.Fatalf("imported events for #521 = %d, want 1", importedEvents521)
+	}
+
+	// 3. Simultaneous SyncGitHub and "opened" webhook insert race on issue #522.
+	now := time.Now().UTC()
+	fakeGH.issues = append(fakeGH.issues, tracker.GitHubIssue{
+		Number: 522, Title: "Concurrent sync and webhook", State: "open",
+		User: tracker.GitHubUser{Login: "petergene"},
+		Labels: []tracker.GitHubLabel{{Name: "status: backlog"}},
+		HTMLURL: "https://github.com/arelplane/harbormaster/issues/522",
+		CreatedAt: now, UpdatedAt: now,
+	})
+	syncHookCode, _, syncCode, syncBody := runInsertGate(
+		522,
+		400002,
+		func() (int, []byte, error) {
+			c, err := sendWebhook("issues", openedPayload(522, "Concurrent sync and webhook"))
+			return c, nil, err
+		},
+		func() (int, []byte, error) {
+			r := ops.post("/api/v1/admin/tracker/github/sync", obj())
+			defer r.Body.Close()
+			b, err := io.ReadAll(r.Body)
+			return r.StatusCode, b, err
+		},
+	)
+	if syncHookCode != 200 {
+		t.Fatalf("sync race webhook status = %d, want 200", syncHookCode)
+	}
+	if syncCode != 200 {
+		t.Fatalf("sync race status = %d, want 200 (body: %s)", syncCode, string(syncBody))
+	}
+	var syncRes struct {
+		IssuesAdded   int `json:"issuesAdded"`
+		IssuesUpdated int `json:"issuesUpdated"`
+	}
+	if err := json.Unmarshal(syncBody, &syncRes); err != nil {
+		t.Fatal(err)
+	}
+	if syncRes.IssuesAdded+syncRes.IssuesUpdated != len(fakeGH.issues) {
+		t.Fatalf("syncRes = %+v, want added+updated=%d", syncRes, len(fakeGH.issues))
+	}
+	var count522 int
+	if err := e.superPool.QueryRow(ctx, `SELECT count(*) FROM tracker_items WHERE github_issue_number = 522`).Scan(&count522); err != nil {
+		t.Fatal(err)
+	}
+	if count522 != 1 {
+		t.Fatalf("tracker_items count for #522 = %d, want 1", count522)
+	}
+
+	// 4. origin_key-matched row missing github_issue_number gets upgraded with github_issue_number.
+	if _, err := e.superPool.Exec(ctx, `
+		INSERT INTO tracker_items (kind, title, status, reporter_name, source, origin_key)
+		VALUES ('feature', 'Origin only 523', 'backlog', 'petergene', 'import', 'github:arelplane/harbormaster#523')`); err != nil {
+		t.Fatal(err)
+	}
+	code523, err := sendWebhook("issues", openedPayload(523, "Origin only 523"))
+	if err != nil || code523 != 200 {
+		t.Fatalf("origin upgrade webhook: code=%d err=%v, want 200 nil", code523, err)
+	}
+	var src523 string
+	var ghNum523 *int32
+	if err := e.superPool.QueryRow(ctx, `
+		SELECT source, github_issue_number FROM tracker_items
+		WHERE origin_key = 'github:arelplane/harbormaster#523'`).Scan(&src523, &ghNum523); err != nil {
+		t.Fatal(err)
+	}
+	if src523 != "github" || ghNum523 == nil || *ghNum523 != 523 {
+		t.Fatalf("upgraded origin row = (source=%q, github_issue_number=%v), want (github, 523)", src523, ghNum523)
+	}
+}
