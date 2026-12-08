@@ -115,7 +115,10 @@ parallel mechanism.**
      When the handler error is `context.Canceled` and the request's own context is canceled,
      the person left the page before the answer. The server logs an Info line and answers
      499, so it makes no Sentry issue and no 5xx alert. A `context.Canceled` while the
-     request is still live stays a 500 issue.
+     request is still live stays a 500 issue. A write of the answer that fails with
+     "broken pipe" (`EPIPE`) or "connection reset by peer" (`ECONNRESET`) is the same case:
+     the client closed the connection. It also gets the Info line and 499 (since
+     December 8, 2026).
    - The background work (the sweeps, the ingest worker, the emails after a commit, the
      Stripe and Postmark webhooks) logs each failure with `slog.ErrorContext` too. The message
      is fixed ("bank failure sweep: tenant"), so Sentry groups by the place of the failure;

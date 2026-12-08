@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"syscall"
 
 	"github.com/alexedwards/scs/v2"
 	sentryhttp "github.com/getsentry/sentry-go/http"
@@ -569,11 +570,12 @@ const statusClientClosedRequest = 499
 // something generic, since an internal error can carry schema or data details that
 // shouldn't leave the server.
 //
-// One exception: the client closed the request (the person left the page), so the
-// request's context is canceled and the query stopped with "context canceled". Nothing
+// One exception: the client closed the request (the person left the page). Then the
+// request's context is canceled and the query stopped with "context canceled", or the
+// write of the answer failed with "broken pipe" or "connection reset by peer". Nothing
 // failed on the server, and nobody reads the answer. That is an Info line, not an issue.
 func handlerError(w http.ResponseWriter, r *http.Request, err error) {
-	if errors.Is(err, context.Canceled) && errors.Is(r.Context().Err(), context.Canceled) {
+	if clientClosed(r, err) {
 		slog.InfoContext(r.Context(), "api: the client closed the request", "req", middleware.GetReqID(r.Context()),
 			"method", r.Method, "path", r.URL.Path)
 		writeAPIError(w, statusClientClosedRequest, "The request was canceled.")
@@ -584,6 +586,16 @@ func handlerError(w http.ResponseWriter, r *http.Request, err error) {
 		"method", r.Method, "path", r.URL.Path, "err", err)
 	writeAPIError(w, http.StatusInternalServerError,
 		"Something went wrong on our end. The harbormaster's team has been notified.")
+}
+
+// clientClosed reports whether err comes from a client that closed the request: a query
+// stopped by the canceled request context, or a write to a connection that the client
+// closed. The write error can come before the server cancels the context.
+func clientClosed(r *http.Request, err error) bool {
+	if errors.Is(err, context.Canceled) && errors.Is(r.Context().Err(), context.Canceled) {
+		return true
+	}
+	return errors.Is(err, syscall.EPIPE) || errors.Is(err, syscall.ECONNRESET)
 }
 
 func writeAPIError(w http.ResponseWriter, status int, message string) {

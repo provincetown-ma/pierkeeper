@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/getsentry/sentry-go"
@@ -151,5 +154,26 @@ func TestHandlerErrorOfAClosedRequestIsNoIssue(t *testing.T) {
 	got := issues()
 	if len(got) != 2 || got[0].Message != "api: handler error" || got[1].Message != "api: handler error" {
 		t.Fatalf("issues = %d %+v", len(got), got)
+	}
+}
+
+// The client closed the connection while the server wrote the answer, for example a survey
+// layer that the map stopped loading. The write fails with "broken pipe" or "connection
+// reset by peer", and the request context can still be live. That is no Sentry issue and
+// no 5xx either.
+func TestHandlerErrorOfAClosedConnectionIsNoIssue(t *testing.T) {
+	issues := sentryIssues(t)
+	for _, errno := range []syscall.Errno{syscall.EPIPE, syscall.ECONNRESET} {
+		err := fmt.Errorf("survey layer: %w", &net.OpError{Op: "write", Net: "tcp",
+			Err: os.NewSyscallError("write", errno)})
+		h := logRefusals(nil)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			handlerError(w, r, err)
+		}))
+		if code := serve(h, http.MethodGet, "/api/v1/admin/survey/layer"); code != statusClientClosedRequest {
+			t.Fatalf("%v: status = %d, want %d", errno, code, statusClientClosedRequest)
+		}
+	}
+	if got := issues(); len(got) != 0 {
+		t.Fatalf("closed connection: issues = %d %+v", len(got), got)
 	}
 }
