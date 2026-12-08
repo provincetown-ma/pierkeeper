@@ -317,6 +317,7 @@ func NewRouter(server *Server, resolver tenancy.Resolver, sessions *scs.SessionM
 			r.Get("/admin/compliance/evidence/{id}/file", server.handleComplianceEvidenceFile) // a stream
 			// The tracker of bugs and feature requests about PierKeeper (#301).
 			r.Get("/admin/tracker/items", si.ListTrackerItems)
+			r.Get("/admin/tracker/charts", si.GetTrackerCharts)
 			r.Post("/admin/tracker/items", si.CreateTrackerItem)
 			r.Get("/admin/tracker/items/{number}", si.GetTrackerItem)
 			r.Put("/admin/tracker/items/{number}", si.UpdateTrackerItem)

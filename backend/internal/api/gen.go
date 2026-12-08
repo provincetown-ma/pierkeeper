@@ -2335,6 +2335,51 @@ func (e TrackerBoardColumn) Valid() bool {
 	}
 }
 
+// Defines values for TrackerChartRange.
+const (
+	TrackerChartRangeAll  TrackerChartRange = "all"
+	TrackerChartRangeN30d TrackerChartRange = "30d"
+	TrackerChartRangeN6m  TrackerChartRange = "6m"
+	TrackerChartRangeN90d TrackerChartRange = "90d"
+)
+
+// Valid indicates whether the value is a known member of the TrackerChartRange enum.
+func (e TrackerChartRange) Valid() bool {
+	switch e {
+	case TrackerChartRangeAll:
+		return true
+	case TrackerChartRangeN30d:
+		return true
+	case TrackerChartRangeN6m:
+		return true
+	case TrackerChartRangeN90d:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TrackerChartScope.
+const (
+	TrackerChartScopeAll  TrackerChartScope = "all"
+	TrackerChartScopeP1   TrackerChartScope = "P1"
+	TrackerChartScopeP1P2 TrackerChartScope = "P1+P2"
+)
+
+// Valid indicates whether the value is a known member of the TrackerChartScope enum.
+func (e TrackerChartScope) Valid() bool {
+	switch e {
+	case TrackerChartScopeAll:
+		return true
+	case TrackerChartScopeP1:
+		return true
+	case TrackerChartScopeP1P2:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TrackerEmailUnsubscribedKind.
 const (
 	NewComments TrackerEmailUnsubscribedKind = "new_comments"
@@ -2430,19 +2475,19 @@ func (e TrackerLinkKind) Valid() bool {
 
 // Defines values for TrackerPriority.
 const (
-	P1 TrackerPriority = "P1"
-	P2 TrackerPriority = "P2"
-	P3 TrackerPriority = "P3"
+	TrackerPriorityP1 TrackerPriority = "P1"
+	TrackerPriorityP2 TrackerPriority = "P2"
+	TrackerPriorityP3 TrackerPriority = "P3"
 )
 
 // Valid indicates whether the value is a known member of the TrackerPriority enum.
 func (e TrackerPriority) Valid() bool {
 	switch e {
-	case P1:
+	case TrackerPriorityP1:
 		return true
-	case P2:
+	case TrackerPriorityP2:
 		return true
-	case P3:
+	case TrackerPriorityP3:
 		return true
 	default:
 		return false
@@ -3061,6 +3106,51 @@ func (e SearchPlatformPeopleParamsFilter) Valid() bool {
 	case SuperUsers:
 		return true
 	case Unverified:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetTrackerChartsParamsStatus.
+const (
+	GetTrackerChartsParamsStatusBacklog        GetTrackerChartsParamsStatus = "backlog"
+	GetTrackerChartsParamsStatusClosed         GetTrackerChartsParamsStatus = "closed"
+	GetTrackerChartsParamsStatusDone           GetTrackerChartsParamsStatus = "done"
+	GetTrackerChartsParamsStatusDuplicate      GetTrackerChartsParamsStatus = "duplicate"
+	GetTrackerChartsParamsStatusInProgress     GetTrackerChartsParamsStatus = "in_progress"
+	GetTrackerChartsParamsStatusOpen           GetTrackerChartsParamsStatus = "open"
+	GetTrackerChartsParamsStatusReady          GetTrackerChartsParamsStatus = "ready"
+	GetTrackerChartsParamsStatusReadyToPromote GetTrackerChartsParamsStatus = "ready_to_promote"
+	GetTrackerChartsParamsStatusRefinement     GetTrackerChartsParamsStatus = "refinement"
+	GetTrackerChartsParamsStatusStagingReview  GetTrackerChartsParamsStatus = "staging_review"
+	GetTrackerChartsParamsStatusWillNotDo      GetTrackerChartsParamsStatus = "will_not_do"
+)
+
+// Valid indicates whether the value is a known member of the GetTrackerChartsParamsStatus enum.
+func (e GetTrackerChartsParamsStatus) Valid() bool {
+	switch e {
+	case GetTrackerChartsParamsStatusBacklog:
+		return true
+	case GetTrackerChartsParamsStatusClosed:
+		return true
+	case GetTrackerChartsParamsStatusDone:
+		return true
+	case GetTrackerChartsParamsStatusDuplicate:
+		return true
+	case GetTrackerChartsParamsStatusInProgress:
+		return true
+	case GetTrackerChartsParamsStatusOpen:
+		return true
+	case GetTrackerChartsParamsStatusReady:
+		return true
+	case GetTrackerChartsParamsStatusReadyToPromote:
+		return true
+	case GetTrackerChartsParamsStatusRefinement:
+		return true
+	case GetTrackerChartsParamsStatusStagingReview:
+		return true
+	case GetTrackerChartsParamsStatusWillNotDo:
 		return true
 	default:
 		return false
@@ -7115,6 +7205,131 @@ type TrackerChange struct {
 	To string `json:"to"`
 }
 
+// TrackerChartAging defines model for TrackerChartAging.
+type TrackerChartAging struct {
+	Columns []TrackerChartColumnAging `json:"columns"`
+	Done14d TrackerChartColumnAging   `json:"done14d"`
+}
+
+// TrackerChartAgingItem defines model for TrackerChartAgingItem.
+type TrackerChartAgingItem struct {
+	// AgeDays UTC calendar days since this item entered the column.
+	AgeDays int32 `json:"ageDays"`
+
+	// EffectivePriority P1 needed to launch, P2 soon after launch, P3 nice to have.
+	EffectivePriority *TrackerPriority `json:"effectivePriority,omitempty"`
+
+	// EnteredAt Timestamp when this item entered the column.
+	EnteredAt         time.Time `json:"enteredAt"`
+	GithubIssueNumber *int32    `json:"githubIssueNumber,omitempty"`
+	GithubUrl         *string   `json:"githubUrl,omitempty"`
+	Number            int32     `json:"number"`
+
+	// Priority P1 needed to launch, P2 soon after launch, P3 nice to have.
+	Priority *TrackerPriority `json:"priority,omitempty"`
+
+	// Status The columns of the board, then the two ways to close an item without the work.
+	Status TrackerStatus `json:"status"`
+	Title  string        `json:"title"`
+}
+
+// TrackerChartBurnup defines model for TrackerChartBurnup.
+type TrackerChartBurnup struct {
+	Series  []TrackerChartBurnupPoint `json:"series"`
+	Summary TrackerChartBurnupSummary `json:"summary"`
+}
+
+// TrackerChartBurnupPoint defines model for TrackerChartBurnupPoint.
+type TrackerChartBurnupPoint struct {
+	// Date The UTC calendar date in YYYY-MM-DD format.
+	Date string `json:"date"`
+
+	// Done Items in scope that reached done by this UTC day.
+	Done int32 `json:"done"`
+
+	// Scope Active and completed items in scope on this UTC day.
+	Scope int32 `json:"scope"`
+
+	// StagingPlus Items in scope that reached staging_review, ready_to_promote, or done by this UTC day.
+	StagingPlus int32 `json:"stagingPlus"`
+}
+
+// TrackerChartBurnupSummary defines model for TrackerChartBurnupSummary.
+type TrackerChartBurnupSummary struct {
+	// ClosedLast28Days Net gain in done items over the last 28 UTC days.
+	ClosedLast28Days int32 `json:"closedLast28Days"`
+	Done             int32 `json:"done"`
+
+	// ForecastDate Estimated completion date in YYYY-MM-DD format. Absent when done or when pace is zero.
+	ForecastDate *string `json:"forecastDate,omitempty"`
+
+	// OnStaging Items in staging_review or ready_to_promote today.
+	OnStaging int32 `json:"onStaging"`
+
+	// RemainingToBuild Items in scope not yet in staging_review, ready_to_promote, or done.
+	RemainingToBuild int32 `json:"remainingToBuild"`
+
+	// RemainingToProd Items in scope not yet done.
+	RemainingToProd int32 `json:"remainingToProd"`
+	Scope           int32 `json:"scope"`
+	StagingPlus     int32 `json:"stagingPlus"`
+
+	// WeeklyPace Completion rate in items per week over the last 28 UTC days.
+	WeeklyPace float64 `json:"weeklyPace"`
+}
+
+// TrackerChartCfdPoint defines model for TrackerChartCfdPoint.
+type TrackerChartCfdPoint struct {
+	Backlog int32 `json:"backlog"`
+
+	// Date The UTC calendar date in YYYY-MM-DD format.
+	Date string `json:"date"`
+
+	// Done Total items in done on this UTC day.
+	Done int32 `json:"done"`
+
+	// DoneInRange Done items above the range start count on this UTC day.
+	DoneInRange    int32 `json:"doneInRange"`
+	InProgress     int32 `json:"inProgress"`
+	Ready          int32 `json:"ready"`
+	ReadyToPromote int32 `json:"readyToPromote"`
+	Refinement     int32 `json:"refinement"`
+	StagingReview  int32 `json:"stagingReview"`
+}
+
+// TrackerChartColumnAging defines model for TrackerChartColumnAging.
+type TrackerChartColumnAging struct {
+	// Column One of the seven columns of the board.
+	Column      TrackerBoardColumn      `json:"column"`
+	Count       int32                   `json:"count"`
+	MedianDays  int32                   `json:"medianDays"`
+	OldestDays  int32                   `json:"oldestDays"`
+	OldestItems []TrackerChartAgingItem `json:"oldestItems"`
+}
+
+// TrackerChartRange The UTC day window for burnup and cumulative flow.
+type TrackerChartRange string
+
+// TrackerChartScope The priority scope for launch burnup.
+type TrackerChartScope string
+
+// TrackerChartsResponse defines model for TrackerChartsResponse.
+type TrackerChartsResponse struct {
+	// AsOfDate The current UTC calendar date in YYYY-MM-DD format.
+	AsOfDate              string                 `json:"asOfDate"`
+	Burnup                TrackerChartBurnup     `json:"burnup"`
+	ColumnAging           TrackerChartAging      `json:"columnAging"`
+	CumulativeFlow        []TrackerChartCfdPoint `json:"cumulativeFlow"`
+	GeneratedAt           time.Time              `json:"generatedAt"`
+	KeepEffectivePriority bool                   `json:"keepEffectivePriority"`
+
+	// Range The UTC day window for burnup and cumulative flow.
+	Range TrackerChartRange `json:"range"`
+
+	// Scope The priority scope for launch burnup.
+	Scope TrackerChartScope `json:"scope"`
+}
+
 // TrackerCommentInput defines model for TrackerCommentInput.
 type TrackerCommentInput struct {
 	// Body The text of the comment, at most 20000 characters.
@@ -8189,6 +8404,32 @@ type UploadSonarSurveyMultipartBody struct {
 type SearchTownsParams struct {
 	Q string `form:"q" json:"q"`
 }
+
+// GetTrackerChartsParams defines parameters for GetTrackerCharts.
+type GetTrackerChartsParams struct {
+	Kind *TrackerKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Status A status, or open or closed. Absent includes every status.
+	Status   *GetTrackerChartsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Priority *TrackerPriority              `form:"priority,omitempty" json:"priority,omitempty"`
+	Area     *TrackerArea                  `form:"area,omitempty" json:"area,omitempty"`
+	Source   *TrackerSourceFilter          `form:"source,omitempty" json:"source,omitempty"`
+
+	// Q Matches the tracker number, the GitHub issue number, the title and the text.
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Range Date window for burnup and cumulative flow. Default is 90d.
+	Range *TrackerChartRange `form:"range,omitempty" json:"range,omitempty"`
+
+	// Scope Burnup scope when priority filter is unset. Default is P1.
+	Scope *TrackerChartScope `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// KeepEffectivePriority Keep the last priority held before Staging review. Default is true.
+	KeepEffectivePriority *bool `form:"keepEffectivePriority,omitempty" json:"keepEffectivePriority,omitempty"`
+}
+
+// GetTrackerChartsParamsStatus defines parameters for GetTrackerCharts.
+type GetTrackerChartsParamsStatus string
 
 // ExportTrackerItemsParams defines parameters for ExportTrackerItems.
 type ExportTrackerItemsParams struct {
@@ -9318,6 +9559,9 @@ type ServerInterface interface {
 	// RevokeTrackerApiKey Revoke an API key; it stops at once (super-admin only)
 	// (POST /admin/tracker/api-keys/{id}/revoke)
 	RevokeTrackerApiKey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetTrackerCharts Launch burnup, column aging, and cumulative flow charts for the tracker (super-admin only)
+	// (GET /admin/tracker/charts)
+	GetTrackerCharts(w http.ResponseWriter, r *http.Request, params GetTrackerChartsParams)
 	// GetTrackerEmailSettings Whether you get the tracker emails (new items and new comments) (super-admin only)
 	// (GET /admin/tracker/email-settings)
 	GetTrackerEmailSettings(w http.ResponseWriter, r *http.Request)
@@ -10719,6 +10963,12 @@ func (_ Unimplemented) CreateTrackerApiKey(w http.ResponseWriter, r *http.Reques
 // RevokeTrackerApiKey Revoke an API key; it stops at once (super-admin only)
 // (POST /admin/tracker/api-keys/{id}/revoke)
 func (_ Unimplemented) RevokeTrackerApiKey(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	w.WriteHeader(http.StatusNotImplemented)
+}
+
+// GetTrackerCharts Launch burnup, column aging, and cumulative flow charts for the tracker (super-admin only)
+// (GET /admin/tracker/charts)
+func (_ Unimplemented) GetTrackerCharts(w http.ResponseWriter, r *http.Request, params GetTrackerChartsParams) {
 	w.WriteHeader(http.StatusNotImplemented)
 }
 
@@ -15351,6 +15601,143 @@ func (siw *ServerInterfaceWrapper) RevokeTrackerApiKey(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// GetTrackerCharts operation middleware
+func (siw *ServerInterfaceWrapper) GetTrackerCharts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTrackerChartsParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "priority" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "priority", r.URL.Query(), &params.Priority, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "priority"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "priority", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "area" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "area", r.URL.Query(), &params.Area, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "area"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "area", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "source" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "source", r.URL.Query(), &params.Source, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "source"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "source", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "range" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "range", r.URL.Query(), &params.Range, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "range"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "range", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "keepEffectivePriority" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "keepEffectivePriority", r.URL.Query(), &params.KeepEffectivePriority, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "keepEffectivePriority"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keepEffectivePriority", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTrackerCharts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTrackerEmailSettings operation middleware
 func (siw *ServerInterfaceWrapper) GetTrackerEmailSettings(w http.ResponseWriter, r *http.Request) {
 
@@ -19612,6 +19999,9 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/admin/tracker/github/pull-requests", wrapper.ListTrackerGithubPullRequests)
+	})
+	r.Group(func(r chi.Router) {
+		r.Get(options.BaseURL+"/admin/tracker/charts", wrapper.GetTrackerCharts)
 	})
 	r.Group(func(r chi.Router) {
 		r.Get(options.BaseURL+"/tracker/items", wrapper.AgentListTrackerItems)
@@ -28042,6 +28432,58 @@ func (response RevokeTrackerApiKey404Response) VisitRevokeTrackerApiKeyResponse(
 	return nil
 }
 
+type GetTrackerChartsRequestObject struct {
+	Params GetTrackerChartsParams
+}
+
+type GetTrackerChartsResponseObject interface {
+	VisitGetTrackerChartsResponse(w http.ResponseWriter) error
+}
+
+type GetTrackerCharts200JSONResponse TrackerChartsResponse
+
+func (response GetTrackerCharts200JSONResponse) VisitGetTrackerChartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackerCharts400JSONResponse ErrorResponse
+
+func (response GetTrackerCharts400JSONResponse) VisitGetTrackerChartsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTrackerCharts401Response struct {
+}
+
+func (response GetTrackerCharts401Response) VisitGetTrackerChartsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(401)
+	return nil
+}
+
+type GetTrackerCharts403Response struct {
+}
+
+func (response GetTrackerCharts403Response) VisitGetTrackerChartsResponse(w http.ResponseWriter) error {
+	w.WriteHeader(403)
+	return nil
+}
+
 type GetTrackerEmailSettingsRequestObject struct {
 }
 
@@ -35319,6 +35761,9 @@ type StrictServerInterface interface {
 	// RevokeTrackerApiKey Revoke an API key; it stops at once (super-admin only)
 	// (POST /admin/tracker/api-keys/{id}/revoke)
 	RevokeTrackerApiKey(ctx context.Context, request RevokeTrackerApiKeyRequestObject) (RevokeTrackerApiKeyResponseObject, error)
+	// GetTrackerCharts Launch burnup, column aging, and cumulative flow charts for the tracker (super-admin only)
+	// (GET /admin/tracker/charts)
+	GetTrackerCharts(ctx context.Context, request GetTrackerChartsRequestObject) (GetTrackerChartsResponseObject, error)
 	// GetTrackerEmailSettings Whether you get the tracker emails (new items and new comments) (super-admin only)
 	// (GET /admin/tracker/email-settings)
 	GetTrackerEmailSettings(ctx context.Context, request GetTrackerEmailSettingsRequestObject) (GetTrackerEmailSettingsResponseObject, error)
@@ -40444,6 +40889,32 @@ func (sh *strictHandler) RevokeTrackerApiKey(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RevokeTrackerApiKeyResponseObject); ok {
 		if err := validResponse.VisitRevokeTrackerApiKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTrackerCharts operation middleware
+func (sh *strictHandler) GetTrackerCharts(w http.ResponseWriter, r *http.Request, params GetTrackerChartsParams) {
+	var request GetTrackerChartsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTrackerCharts(ctx, request.(GetTrackerChartsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTrackerCharts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTrackerChartsResponseObject); ok {
+		if err := validResponse.VisitGetTrackerChartsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -141,52 +141,9 @@ func NewService(store *db.Store) *Service { return &Service{store: store} }
 
 // List gives the items that match the filter, last changed first.
 func (s *Service) List(ctx context.Context, f Filter) ([]ListItem, error) {
-	p := gen.ListTrackerItemsParams{}
-	if v := trimmed(f.Kind); v != nil {
-		if !slices.Contains(Kinds, *v) {
-			return nil, bad("kind", "Choose bug or feature.")
-		}
-		p.Kind = v
-	}
-	if v := trimmed(f.Status); v != nil {
-		switch {
-		case *v == "open" || *v == "closed":
-			open := *v == "open"
-			p.Open = &open
-		case slices.Contains(Statuses, *v):
-			p.Status = v
-		default:
-			return nil, bad("status", "Choose a status, open or closed.")
-		}
-	}
-	if v := trimmed(f.Priority); v != nil {
-		if !slices.Contains(Priorities, *v) {
-			return nil, bad("priority", "Choose P1, P2 or P3.")
-		}
-		p.Priority = v
-	}
-	if v := trimmed(f.Area); v != nil {
-		if !slices.Contains(Areas, *v) {
-			return nil, bad("area", "Choose one of the areas.")
-		}
-		p.Area = v
-	}
-	if v := trimmed(f.Source); v != nil {
-		switch *v {
-		case "all":
-		case "github", "other":
-			p.SourceGroup = v
-		default:
-			return nil, bad("source", "Choose all, github or other.")
-		}
-	}
-	if v := trimmed(f.Q); v != nil {
-		q := strings.TrimPrefix(*v, "#")
-		if len(q) > MaxTitle {
-			return nil, bad("q", fmt.Sprintf("Search with at most %d characters.", MaxTitle))
-		}
-		q = likeEscaper.Replace(q)
-		p.Q = &q
+	p, err := parseFilter(f)
+	if err != nil {
+		return nil, err
 	}
 	rows, err := s.store.Queries().ListTrackerItems(ctx, p)
 	if err != nil {
@@ -222,6 +179,57 @@ func (s *Service) List(ctx context.Context, f Filter) ([]ListItem, error) {
 		out = append(out, ListItem{ListTrackerItemsRow: r, PullRequests: prs})
 	}
 	return out, nil
+}
+
+func parseFilter(f Filter) (gen.ListTrackerItemsParams, error) {
+	p := gen.ListTrackerItemsParams{}
+	if v := trimmed(f.Kind); v != nil {
+		if !slices.Contains(Kinds, *v) {
+			return p, bad("kind", "Choose bug or feature.")
+		}
+		p.Kind = v
+	}
+	if v := trimmed(f.Status); v != nil {
+		switch {
+		case *v == "open" || *v == "closed":
+			open := *v == "open"
+			p.Open = &open
+		case slices.Contains(Statuses, *v):
+			p.Status = v
+		default:
+			return p, bad("status", "Choose a status, open or closed.")
+		}
+	}
+	if v := trimmed(f.Priority); v != nil {
+		if !slices.Contains(Priorities, *v) {
+			return p, bad("priority", "Choose P1, P2 or P3.")
+		}
+		p.Priority = v
+	}
+	if v := trimmed(f.Area); v != nil {
+		if !slices.Contains(Areas, *v) {
+			return p, bad("area", "Choose one of the areas.")
+		}
+		p.Area = v
+	}
+	if v := trimmed(f.Source); v != nil {
+		switch *v {
+		case "all":
+		case "github", "other":
+			p.SourceGroup = v
+		default:
+			return p, bad("source", "Choose all, github or other.")
+		}
+	}
+	if v := trimmed(f.Q); v != nil {
+		q := strings.TrimPrefix(*v, "#")
+		if len(q) > MaxTitle {
+			return p, bad("q", fmt.Sprintf("Search with at most %d characters.", MaxTitle))
+		}
+		q = likeEscaper.Replace(q)
+		p.Q = &q
+	}
+	return p, nil
 }
 
 // likeEscaper makes % and _ match themselves in an ILIKE (the query uses ESCAPE '\').

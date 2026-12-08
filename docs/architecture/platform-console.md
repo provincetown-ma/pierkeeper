@@ -417,3 +417,9 @@ creation (`internal/platform`).
     After "Create GitHub issue" succeeds, the page opens the new GitHub mirror item at
     `/console/tracker/{trackerNumber}` (#435).
     `Timeline.tsx` renders `github_issue_created`, `github_issue_linked`, and `github_issue_unlinked`.
+- **Charts API (#489):** `GET /admin/tracker/charts` (`RequireSuperAdmin` and `s.trackerActor`) returns daily UTC series and live column ages from `tracker_item_transitions`.
+  - Query parameters: all `GET /admin/tracker/items` filters (`kind`, `status`, `priority`, `area`, `source`, `q`), `range` (`30d`, `90d`, `6m`, `all`, default `90d`), `scope` (`P1`, `P1+P2`, `all`, default `P1`), and `keepEffectivePriority` (default `true`).
+  - **Effective priority:** when `keepEffectivePriority` is `true`, each item keeps its last priority held before `staging_review` (`tracker/charts.go`). The server applies the `priority` filter against this effective priority.
+  - **Launch burnup:** returns daily UTC `scope`, `stagingPlus`, and `done` counts, plus a summary with `onStaging`, `remainingToBuild`, `remainingToProd`, `closedLast28Days`, `weeklyPace`, and `forecastDate`. Items closed as `will_not_do` or `duplicate` leave `scope` on their close day.
+  - **Column aging:** returns `count`, `medianDays`, `oldestDays`, and up to `50` `oldestItems` for each of the seven board columns and for `done14d` (items that entered `done` in the last 14 UTC days).
+  - **Cumulative flow:** returns daily UTC counts for the seven board columns and `doneInRange` (`done` above the first day of the window).

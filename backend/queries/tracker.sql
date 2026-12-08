@@ -404,3 +404,35 @@ LIMIT 1;
 UPDATE tracker_item_transitions
 SET origin_key = sqlc.arg('origin_key')::text, at = sqlc.arg('at')::timestamptz
 WHERE id = $1 AND origin_key IS NULL;
+
+-- ---------- charts (#489) ----------
+
+-- name: ListTrackerItemsForCharts :many
+-- Load the filtered items for the charts engine. Go applies the priority filter after it builds effective priority.
+SELECT i.id, i.number, i.kind, i.title, i.status, i.priority, i.areas, i.source,
+  i.created_at, i.updated_at, i.closed_at, i.github_issue_number, i.github_state, i.github_url
+FROM tracker_items i
+WHERE (sqlc.narg('kind')::text IS NULL OR i.kind = sqlc.narg('kind')::text)
+  AND (sqlc.narg('status')::text IS NULL OR i.status = sqlc.narg('status')::text)
+  AND (sqlc.narg('open')::boolean IS NULL OR (i.closed_at IS NULL) = sqlc.narg('open')::boolean)
+  AND (sqlc.narg('area')::text IS NULL OR sqlc.narg('area')::text = ANY (i.areas))
+  AND (sqlc.narg('source_group')::text IS NULL
+       OR (sqlc.narg('source_group')::text = 'github' AND i.source = 'github')
+       OR (sqlc.narg('source_group')::text = 'other' AND i.source <> 'github'))
+  AND (sqlc.narg('q')::text IS NULL
+       OR i.number::text = sqlc.narg('q')::text
+       OR i.github_issue_number::text = sqlc.narg('q')::text
+       OR EXISTS (
+            SELECT 1 FROM tracker_item_github_issues l
+            WHERE l.item_id = i.id AND l.github_issue_number::text = sqlc.narg('q')::text
+          )
+       OR i.title ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\'
+       OR concat_ws(' ', i.what_it_does, i.how_it_does_it, i.what_happened, i.what_should_have_happened,
+            i.steps_to_recreate, i.github_body) ILIKE '%' || sqlc.narg('q')::text || '%' ESCAPE '\')
+ORDER BY i.number ASC;
+
+-- name: ListTrackerItemTransitionsForItems :many
+-- Load chronological transitions for the chart items.
+SELECT * FROM tracker_item_transitions
+WHERE item_id = ANY(sqlc.arg('item_ids')::uuid[])
+ORDER BY item_id ASC, at ASC, seq ASC, id ASC;
