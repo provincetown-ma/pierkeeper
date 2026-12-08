@@ -38,6 +38,10 @@ menus in `web/src/nav/navLinks.ts`.
 
 ## 3. The nouns
 
+**Role words (decided Dec 7, 2026).** User-facing text uses four role words: **Superuser**
+(PierKeeper staff member), **Admin** (control over an Authority), **Customer** (person with an
+account who interacts with Authorities), and **Visitor** (non-logged-in user who views data).
+
 ### Things
 
 **Person** — anyone who can hold a permit, own a vessel, pay or be contacted: an individual or

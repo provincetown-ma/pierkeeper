@@ -151,8 +151,9 @@ creation (`internal/platform`).
   always sent.
 - **Tracker (`/admin/tracker`, #301).** The bugs and the feature requests about PierKeeper itself,
   its own section in the left bar below Compliance (`TRACKER_GROUP`, marker `section:tracker`;
-  `validAdminNavigation` accepts the sixth heading). It replaces GitHub Issues and the board as
-  the place where work is filed. The later parts: comments, history and emails (#303),
+  `validAdminNavigation` accepts the sixth heading). Issues live in GitHub, and the tracker
+  mirrors them (#353) while also holding console ideas and feedback. The later parts: comments,
+  history and emails (#303),
   attachments (#304), the import from GitHub and the agent API key (#305), and the feedback
   button (#25). `internal/tracker`, migration 0118. Platform data, no RLS, no `tenant_id`:
   the service uses `store.Queries()` and `store.WithTx`. Rules:
