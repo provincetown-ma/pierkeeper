@@ -4,6 +4,7 @@ import { api } from "../auth/csrf";
 import { useFlash } from "../flash/FlashProvider";
 import { apiCall, serverField, serverMessage } from "../lib/apiCall";
 import { useFormErrors } from "../lib/formErrors";
+import { useFrameTowns } from "../map/MapFrame";
 import { Button } from "../ui/Button";
 import { SaveButton } from "../ui/SaveButton";
 import { TextField } from "../ui/TextField";
@@ -26,6 +27,7 @@ export function townLabel(t: Pick<Town, "name" | "state">): string {
 export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detail) => void }) {
   const flash = useFlash();
   const fe = useFormErrors();
+  const { refreshTowns } = useFrameTowns();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Town[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -64,6 +66,7 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
           success,
           onSuccess: (d) => {
             if (d) onSaved(d);
+            refreshTowns();
           },
           onError: (status, err) => {
             if (status === 409) taken = true;
@@ -139,7 +142,10 @@ export function MunicipalityTown({ m, onSaved }: { m: Detail; onSaved: (d: Detai
             <ul className="divide-y border rounded-lg">
               {results.map((t) => (
                 <li key={t.geoid} className="flex items-center justify-between px-3 py-2">
-                  <span className="text-slate-800">{townLabel(t)}</span>
+                  <span className="text-slate-800">
+                    {townLabel(t)}
+                    {t.hidden ? <span className="text-xs text-slate-400"> (hidden)</span> : null}
+                  </span>
                   {m.town?.geoid === t.geoid ? (
                     <span className="text-xs text-slate-400">Linked</span>
                   ) : t.municipalitySlug ? (

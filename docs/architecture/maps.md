@@ -542,8 +542,9 @@ turns features on with props and never adds a source, a layer, a marker or a con
   `tenant_id`, no row-level security. Columns: `geoid` (10 digits, primary key), `name`,
   `state`, `geom` (the polygon, water included: the files are not clipped at the shore),
   `display_geom` (`ST_SimplifyPreserveTopology(geom, 0.001)`, for the region map), `website`
-  (set in the console). Migration 0109 limits `harbor_app`: it can read the towns and update
-  only `website` and `updated_at`.
+  (set in the console), `hidden` (boolean, default `false`, migration 0125). Migrations 0109
+  and 0125 limit `harbor_app`: it reads the towns and updates only `website`, `hidden`, and
+  `updated_at`.
 - **The file.** `scripts/towns/build.sh` downloads the six states, drops the rows with
   `COUSUBFP = 00000`, simplifies to about 10 m with mapshaper (`pnpm dlx mapshaper@0.7.96`, not
   a project dependency) and writes `backend/internal/towns/new-england.geojson.gz` (1.7 MB; it
@@ -558,14 +559,22 @@ turns features on with props and never adds a source, a layer, a marker or a con
   town. The console sets it (`docs/architecture/platform-console.md`). The demo seed links
   `provincetown` (2500155500) and `gloucester` (2500926150) when the towns are there.
 - **`GET /api/v1/towns`** (public; the root and any town): a GeoJSON FeatureCollection of
-  `display_geom`. Properties: `geoid`, `name`, `state`, `website` when set, and for a linked
+  `display_geom`. Hidden unlinked towns stay out of this response (`WHERE NOT t.hidden OR m.id IS NOT NULL`).
+  Properties: `geoid`, `name`, `state`, `website` when set, and for a linked
   town `slug`, `municipality` and `color`. Hand-mounted (`api/towns_handlers.go`). Each process
   keeps the body (about 1 MB) and a gzip copy for up to one minute. Each replica has its own
   copy. The server sends gzip when the client accepts it (`gzip;q=0` is a refusal), adds
   `Vary: Accept-Encoding`, and sends `Cache-Control: private, max-age=300`. The value is
-  `private` because a session cookie can come with the response. The console clears the copy on
-  its own process when it links a town, sets a website, or changes the name or color of a
-  municipality. Another replica shows the change within one minute, a browser within five.
+  `private` because a session cookie can come with the response. The console clears both town caches on
+  its own process when it creates or updates a municipality, links a town, sets a website, or hides
+  or shows a town. Another replica shows the change within one minute, a browser within five.
+- **Super-user town curation on the map.** Super users see **Show hidden towns** on `Region`.
+  When active, the map loads `GET /api/v1/admin/towns/geojson` (`RequireSuperAdmin`,
+  `Cache-Control: private, no-store`), which includes hidden towns with `hidden: true`.
+  In `TownSheet` for an unlinked town, super users see **Add this to Pierkeeper** (opens
+  `AddTownDialog` to call `POST /api/v1/admin/tenants` with `townGeoid` and initial `location`)
+  and **Hide from Pierkeeper** or **Show in Pierkeeper** (`PUT /api/v1/admin/towns/{geoid}/hidden`).
+  Linking a hidden town unhides it automatically.
 - **The map of the towns at the root** (issue #263). A signed-in person at `/` sees
   `web/src/pages/Region.tsx`: the one map (`useFrameMap`, `layers: "none"`), a start view on New
   England (center `[-70.9, 43.2]`, zoom 6) and `towns` from `GET /api/v1/towns`, loaded once by the frame (`useFrameTowns`).
@@ -581,7 +590,7 @@ turns features on with props and never adds a source, a layer, a marker or a con
   10 and fades to 0.06 at zoom 12, where its harbor draws, so the tint does not hide the
   approved waters (a zoom `interpolate` with a `case` in each stop). Every other town
   has a thin slate line and a fill at 0.01, so that it still takes clicks. The look is
-  `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town.
+  `TOWN_STYLES` in `map/featureStyles.ts`. The pointer shows over a linked town. When `showTownMarks` is true on the public chart, `useTownLayers` draws quiet town boundary outlines (`TIDELINE_TOWN_OUTLINES`), a subtle hover glow (`towns-hover-fill`, `towns-hover-glow`, `towns-hover-line`), and a magenta selection highlight (`towns-selected-fill`, `towns-selected-glow`, `towns-selected-line`).
 - **The click on a town.** `clickTarget` gives a linked town ("The gentle click", below) the click
   after the pop-ups, and a town without PierKeeper after that, and never while placing or on a
   drawing page. A town without PierKeeper opens a card (`townPopupHTML`): the name and state,
@@ -711,3 +720,4 @@ turns features on with props and never adds a source, a layer, a marker or a con
 - **Object storage.** When `CHART_TILES_BASE_URL` is empty, the server reads `chart-tiles/{file}`
   from `storage.RangeStore` (`storage/store.go`). The server supports `HEAD`, full `GET`, and
   single HTTP `Range` requests (`206 Partial Content` or `416 Range Not Satisfiable`).
+- **Fallback base map.** When the `HEAD /tiles/protomaps-new-england.pmtiles` probe fails or returns a non-OK status, `addBaseMapSelector` enables the Satellite (Esri) layer while keeping the Nautical chart choice active.

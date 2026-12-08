@@ -77,14 +77,15 @@ describe("Region (the map of the towns at the root)", () => {
     expect(await screen.findByRole("heading", { name: "Towns of New England" })).toBeInTheDocument();
     expect(screen.getByText("Municipal harbors and moorings across New England")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "List of municipalities" })).toHaveAttribute("href", "/towns");
-    expect(screen.getByRole("region", { name: "Chart legend" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     const map = mapMock.last();
     expect(map.options.center).toEqual([-70.9, 43.2]);
     expect(map.options.zoom).toBe(6);
     expect(map.getLayer("chart-background")).toBeTruthy();
-    expect(map.getLayer("towns-dots")).toBeTruthy();
-    expect(map.getLayer("towns-selected-halo")).toBeTruthy();
+    expect(map.getLayer("towns-dots")).toBeUndefined();
+    expect(map.getLayer("towns-hover-glow")).toBeTruthy();
+    expect(map.getLayer("towns-selected-glow")).toBeTruthy();
     expect(document.title).toMatch(/^Map/);
   });
 
@@ -115,14 +116,14 @@ describe("Region (the map of the towns at the root)", () => {
     const { user } = renderWithProviders(<Region />, { apex: true });
     await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
     const map = mapMock.last();
-    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-dots" }, properties: towns.features[0].properties }]) as never;
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[0].properties }]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.2, lat: 42.05 } }));
 
     const sheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
     await waitFor(() => expect(within(sheet).getByText("2")).toBeInTheDocument());
     expect(within(sheet).getByText("1")).toBeInTheDocument();
     expect(within(sheet).getByText("0")).toBeInTheDocument();
-    expect(JSON.stringify(map.filters.get("towns-selected-halo"))).toContain("2500155500");
+    expect(JSON.stringify(map.filters.get("towns-selected-glow"))).toContain("2500155500");
 
     await user.click(within(sheet).getByRole("button", { name: "Show the moorings" }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith("/provincetown/"));
@@ -296,5 +297,140 @@ describe("Region (the map of the towns at the root)", () => {
     expect(website).toHaveAttribute("href", "https://www.truro-ma.gov/");
     expect(website).toHaveAttribute("target", "_blank");
     expect(website).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.queryByRole("button", { name: "Show hidden towns" })).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Add this to Pierkeeper" })).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole("button", { name: "Hide from Pierkeeper" })).not.toBeInTheDocument();
+  });
+
+  it("lets a super user hide a town, toggle hidden towns on the map, and unhide it", async () => {
+    const superMe = { ...defaultMe, isPlatformAdmin: true, realm: "platform" };
+    const truroHidden = {
+      ...towns.features[1],
+      properties: { ...towns.features[1].properties, hidden: true },
+    };
+    let hiddenState = false;
+    const hidePayloads: unknown[] = [];
+
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+      http.get("*/api/v1/towns", () =>
+        HttpResponse.json({
+          type: "FeatureCollection",
+          features: hiddenState ? [towns.features[0]] : towns.features,
+        }),
+      ),
+      http.get("*/api/v1/admin/towns/geojson", () =>
+        HttpResponse.json({
+          type: "FeatureCollection",
+          features: [towns.features[0], hiddenState ? truroHidden : towns.features[1]],
+        }),
+      ),
+      http.put("*/api/v1/admin/towns/2500170605/hidden", async ({ request }) => {
+        const body = (await request.json()) as { hidden: boolean };
+        hidePayloads.push(body);
+        hiddenState = body.hidden;
+        return HttpResponse.json({
+          geoid: "2500170605",
+          name: "Truro",
+          state: "MA",
+          hidden: hiddenState,
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Region />, { apex: true });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+    const toggle = await screen.findByRole("button", { name: "Show hidden towns" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[1].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    const sheet = await screen.findByRole("region", { name: "Truro" });
+
+    await user.click(within(sheet).getByRole("button", { name: "Hide from Pierkeeper" }));
+    expect(hidePayloads).toEqual([{ hidden: true }]);
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Truro" })).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect((map.getSource("towns")?.data as GeoJSON.FeatureCollection).features).toHaveLength(1),
+    );
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() =>
+      expect((map.getSource("towns")?.data as GeoJSON.FeatureCollection).features).toHaveLength(2),
+    );
+
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: truroHidden.properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    const hiddenSheet = await screen.findByRole("region", { name: "Truro" });
+    expect(within(hiddenSheet).getByText("Hidden from Pierkeeper")).toBeInTheDocument();
+
+    await user.click(within(hiddenSheet).getByRole("button", { name: "Show in Pierkeeper" }));
+    expect(hidePayloads).toEqual([{ hidden: true }, { hidden: false }]);
+    await waitFor(() => expect(within(hiddenSheet).getByText("Listed harbor")).toBeInTheDocument());
+  });
+
+  it("lets a super user add an unlinked town to Pierkeeper from the map and handles slug conflicts inline", async () => {
+    const superMe = { ...defaultMe, isPlatformAdmin: true, realm: "platform" };
+    const createdBodies: unknown[] = [];
+
+    server.use(
+      http.get("*/api/v1/auth/me", () => HttpResponse.json(superMe)),
+      http.get("*/api/v1/towns", () => HttpResponse.json(towns)),
+      http.post("*/api/v1/admin/tenants", async ({ request }) => {
+        const body = (await request.json()) as { slug: string; townGeoid?: string };
+        createdBodies.push(body);
+        if (body.slug === "truro") {
+          return HttpResponse.json({ message: "That slug is already in use.", field: "slug" }, { status: 409 });
+        }
+        return HttpResponse.json({
+          id: "00000000-0000-0000-0000-000000000099",
+          slug: body.slug,
+          name: "Truro",
+          primaryColor: "#0369a1",
+          admins: [],
+          createdAt: "2026-12-07T00:00:00Z",
+        });
+      }),
+    );
+
+    const { user } = renderWithProviders(<Region />, {
+      apex: true,
+      routes: [
+        { path: "/", element: <Region /> },
+        { path: "/admin/municipalities/:slug", element: <h1>Municipality Detail</h1> },
+      ],
+    });
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(towns));
+
+    const map = mapMock.last();
+    map.queryRenderedFeatures = (() => [{ layer: { id: "towns-fill" }, properties: towns.features[1].properties }]) as never;
+    act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.05, lat: 41.99 } }));
+    const sheet = await screen.findByRole("region", { name: "Truro" });
+
+    await user.click(within(sheet).getByRole("button", { name: "Add this to Pierkeeper" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add Truro, MA to Pierkeeper" });
+    expect(document.querySelectorAll("form form")).toHaveLength(0);
+
+    const nameInput = within(dialog).getByLabelText(/Name/) as HTMLInputElement;
+    const slugInput = within(dialog).getByLabelText(/Slug/) as HTMLInputElement;
+    expect(nameInput.value).toBe("Truro");
+    expect(slugInput.value).toBe("truro");
+
+    await user.click(within(dialog).getByRole("button", { name: "Add to Pierkeeper" }));
+    expect(await within(dialog).findByText(/That slug is already in use\. Try truro-ma\./)).toBeInTheDocument();
+
+    await user.clear(slugInput);
+    await user.type(slugInput, "truro-ma");
+    await user.click(within(dialog).getByRole("button", { name: "Add to Pierkeeper" }));
+
+    expect(await screen.findByRole("heading", { name: "Municipality Detail" })).toBeInTheDocument();
+    expect(createdBodies.at(-1)).toMatchObject({
+      name: "Truro",
+      slug: "truro-ma",
+      townGeoid: "2500170605",
+      location: { centerLng: -70.05, centerLat: 41.99, zoom: 12 },
+    });
   });
 });

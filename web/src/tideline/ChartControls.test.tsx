@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { ChartControls, NEW_ENGLAND_REGIONS, type ChartControlsProps } from "./ChartControls";
-import { TIDELINE_COLORS } from "./tokens";
 
 const TOWNS: GeoJSON.FeatureCollection = {
   type: "FeatureCollection",
@@ -160,19 +159,9 @@ describe("ChartControls", () => {
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
   });
 
-  it("renders legend marks for active PierKeeper towns, listed harbors, and optional selected town", () => {
+  it("omits the floating chart legend and hides the intro panel when a town is selected", () => {
     const { rerender } = renderControls();
-    const legend = screen.getByRole("region", { name: "Chart legend" });
-
-    expect(within(legend).getByText("Runs on PierKeeper")).toBeInTheDocument();
-    expect(within(legend).getByText("Listed harbor")).toBeInTheDocument();
-    expect(within(legend).queryByText("Selected")).not.toBeInTheDocument();
-
-    const activeMark = within(legend).getByText("Runs on PierKeeper").previousElementSibling as HTMLElement;
-    const listedMark = within(legend).getByText("Listed harbor").previousElementSibling as HTMLElement;
-    expect(activeMark.style.backgroundColor).toBe("rgb(13, 27, 30)");
-    expect(listedMark.style.backgroundColor).toBe("rgb(251, 252, 251)");
-    expect(listedMark.style.borderColor).toBe("rgb(63, 81, 87)");
+    expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
 
     rerender(
       <MemoryRouter>
@@ -184,22 +173,36 @@ describe("ChartControls", () => {
         />
       </MemoryRouter>,
     );
-    const updatedLegend = screen.getByRole("region", { name: "Chart legend" });
-    expect(within(updatedLegend).getByText("Selected")).toBeInTheDocument();
-    const selectedMark = within(updatedLegend).getByText("Selected").previousElementSibling as HTMLElement;
-    expect(selectedMark.style.backgroundColor).toBe("rgb(200, 25, 124)");
-    expect(TIDELINE_COLORS.magenta).toBe("#C8197C");
+    expect(screen.queryByRole("region", { name: "Chart legend" })).not.toBeInTheDocument();
     // Intro panel hides automatically when a town is selected.
     expect(screen.queryByRole("heading", { name: "Towns of New England" })).not.toBeInTheDocument();
   });
 
-  it("renders bottomLeftSlot inside the same bottom-left container as Chart legend", () => {
+  it("renders bottomLeftSlot in the bottom-left container", () => {
     renderControls({
       bottomLeftSlot: <a href="/">About PierKeeper</a>,
     });
-    const legend = screen.getByRole("region", { name: "Chart legend" });
     const link = screen.getByRole("link", { name: "About PierKeeper" });
-    expect(link.parentElement).toBe(legend.parentElement);
-    expect(legend.parentElement).toHaveClass("bottom-6", "left-4");
+    expect(link.parentElement).toHaveClass("bottom-6", "left-4");
+  });
+
+  it("labels hidden towns in the search dropdown", () => {
+    renderControls({
+      towns: {
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            id: "2500170605",
+            geometry: { type: "Point", coordinates: [-70.05, 41.99] },
+            properties: { geoid: "2500170605", name: "Truro", state: "MA", hidden: true },
+          },
+        ],
+      },
+    });
+    const input = screen.getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    fireEvent.change(input, { target: { value: "Truro" } });
+    const option = screen.getByRole("option", { name: /Truro/i });
+    expect(option).toHaveTextContent("Hidden");
   });
 });

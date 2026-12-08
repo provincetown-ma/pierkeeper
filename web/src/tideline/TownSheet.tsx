@@ -1,4 +1,5 @@
-import { Link } from "react-router";
+import { ContextLink } from "../tenant/ContextLink";
+import { contextHref } from "../tenant/context";
 import type { MapData } from "../map/useMapData";
 import { StateGlyph } from "./StateGlyph";
 
@@ -13,6 +14,7 @@ export interface TownSheetTown {
   municipality?: string;
   color?: string;
   website?: string;
+  hidden?: boolean;
   vhfChannel?: string;
   season?: string;
   description?: string;
@@ -36,6 +38,10 @@ export interface TownSheetProps {
   loadingHarbor?: boolean;
   onClose: () => void;
   onShowMoorings?: (slug: string) => void;
+  superAdmin?: boolean;
+  curationBusy?: boolean;
+  onAddToPierKeeper?: (town: TownSheetTown) => void;
+  onSetHidden?: (town: TownSheetTown, hidden: boolean) => void;
   className?: string;
 }
 
@@ -108,6 +114,10 @@ export function TownSheet({
   loadingHarbor = false,
   onClose,
   onShowMoorings,
+  superAdmin = false,
+  curationBusy = false,
+  onAddToPierKeeper,
+  onSetHidden,
   className,
 }: TownSheetProps) {
   const displayTitle = town.municipality?.trim() || town.name;
@@ -224,9 +234,9 @@ export function TownSheet({
           )}
 
           <div className="mt-4 flex flex-col gap-2">
-            <Link to={`/${slug}/apply`} className={PRIMARY_CTA_CLASS}>
+            <ContextLink href={contextHref(slug, "/apply")} className={PRIMARY_CTA_CLASS}>
               Request a mooring
-            </Link>
+            </ContextLink>
             {onShowMoorings ? (
               <button
                 type="button"
@@ -236,16 +246,20 @@ export function TownSheet({
                 Show the moorings
               </button>
             ) : (
-              <Link to={`/${slug}`} className={SECONDARY_CTA_CLASS}>
+              <ContextLink href={contextHref(slug, "/")} className={SECONDARY_CTA_CLASS}>
                 Show the moorings
-              </Link>
+              </ContextLink>
             )}
           </div>
         </>
       ) : (
         <>
           <div className="mt-3">
-            <StateGlyph state="open" size="sm" label="Listed harbor" />
+            <StateGlyph
+              state="open"
+              size="sm"
+              label={town.hidden ? "Hidden from Pierkeeper" : "Listed harbor"}
+            />
           </div>
 
           {description && (
@@ -255,8 +269,9 @@ export function TownSheet({
           )}
 
           <p className="mt-3 text-[13.5px] leading-[1.45] text-tideline-slate">
-            This harbor is listed on the chart and does not run on PierKeeper
-            yet.
+            {town.hidden
+              ? "This town is hidden from the public map."
+              : "This harbor is listed on the chart and does not run on PierKeeper yet."}
           </p>
 
           {websiteUrl && (
@@ -268,6 +283,27 @@ export function TownSheet({
             >
               Visit town website
             </a>
+          )}
+
+          {superAdmin && (
+            <div className="mt-4 flex flex-col gap-2 border-t border-tideline-line/80 pt-4">
+              <button
+                type="button"
+                disabled={curationBusy}
+                onClick={() => onAddToPierKeeper?.(town)}
+                className={`${PRIMARY_CTA_CLASS} disabled:opacity-50`}
+              >
+                Add this to Pierkeeper
+              </button>
+              <button
+                type="button"
+                disabled={curationBusy || !town.geoid}
+                onClick={() => onSetHidden?.(town, !town.hidden)}
+                className={`${SECONDARY_CTA_CLASS} disabled:opacity-50`}
+              >
+                {town.hidden ? "Show in Pierkeeper" : "Hide from Pierkeeper"}
+              </button>
+            </div>
           )}
         </>
       )}

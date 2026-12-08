@@ -2,6 +2,13 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
+
+vi.mock("../tenant/context", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../tenant/context")>()),
+  switchContext: vi.fn(),
+}));
+
+import { switchContext } from "../tenant/context";
 import { TownSheet, type TownSheetHarborData, type TownSheetTown } from "./TownSheet";
 
 function renderTownSheet(
@@ -86,6 +93,10 @@ describe("TownSheet", () => {
     const applyLink = screen.getByRole("link", { name: "Request a mooring" });
     expect(applyLink).toHaveAttribute("href", "/provincetown/apply");
     expect(applyLink).toHaveClass("bg-tideline-magenta", "hover:bg-tideline-magenta-hover", "text-white");
+    vi.mocked(switchContext).mockClear();
+    await user.click(applyLink);
+    expect(switchContext).toHaveBeenCalledTimes(1);
+    expect(switchContext).toHaveBeenCalledWith("/provincetown/apply");
 
     const showMooringsBtn = screen.getByRole("button", { name: "Show the moorings" });
     await user.click(showMooringsBtn);
@@ -97,7 +108,8 @@ describe("TownSheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("renders Show the moorings as a town link when onShowMoorings is omitted", () => {
+  it("renders Show the moorings as a cross-context link when onShowMoorings is omitted", async () => {
+    const user = userEvent.setup();
     renderTownSheet({
       town: {
         name: "Chatham",
@@ -113,7 +125,11 @@ describe("TownSheet", () => {
     expect(screen.queryByText(/VHF Ch/)).not.toBeInTheDocument();
 
     const showLink = screen.getByRole("link", { name: "Show the moorings" });
-    expect(showLink).toHaveAttribute("href", "/chatham");
+    expect(showLink).toHaveAttribute("href", "/chatham/");
+    vi.mocked(switchContext).mockClear();
+    await user.click(showLink);
+    expect(switchContext).toHaveBeenCalledTimes(1);
+    expect(switchContext).toHaveBeenCalledWith("/chatham/");
 
     const dashes = screen.queryAllByText("—");
     expect(dashes).toHaveLength(0);
@@ -207,5 +223,68 @@ describe("TownSheet", () => {
     const region = screen.getByRole("region", { name: "Provincetown Harbor" });
     expect(region).toHaveClass("absolute", "pointer-events-auto");
     expect(region).not.toHaveClass("fixed");
+  });
+
+  it("shows super-user curation buttons on unlinked listed and hidden towns, and hides them otherwise", async () => {
+    const user = userEvent.setup();
+    const onAddToPierKeeper = vi.fn();
+    const onSetHidden = vi.fn();
+
+    const { rerender } = renderTownSheet({
+      town: { geoid: "2500170605", name: "Truro", state: "MA" },
+      superAdmin: false,
+      onAddToPierKeeper,
+      onSetHidden,
+      onClose: vi.fn(),
+    });
+    expect(screen.queryByRole("button", { name: "Add this to Pierkeeper" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide from Pierkeeper" })).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ geoid: "2500170605", name: "Truro", state: "MA" }}
+          superAdmin
+          onAddToPierKeeper={onAddToPierKeeper}
+          onSetHidden={onSetHidden}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    await user.click(screen.getByRole("button", { name: "Add this to Pierkeeper" }));
+    expect(onAddToPierKeeper).toHaveBeenCalledWith(expect.objectContaining({ geoid: "2500170605" }));
+    await user.click(screen.getByRole("button", { name: "Hide from Pierkeeper" }));
+    expect(onSetHidden).toHaveBeenCalledWith(expect.objectContaining({ geoid: "2500170605" }), true);
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={{ geoid: "2500170605", name: "Truro", state: "MA", hidden: true }}
+          superAdmin
+          onAddToPierKeeper={onAddToPierKeeper}
+          onSetHidden={onSetHidden}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Hidden from Pierkeeper")).toBeVisible();
+    expect(screen.getByText("This town is hidden from the public map.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Show in Pierkeeper" }));
+    expect(onSetHidden).toHaveBeenCalledWith(expect.objectContaining({ geoid: "2500170605" }), false);
+
+    rerender(
+      <MemoryRouter>
+        <TownSheet
+          town={ACTIVE_TOWN}
+          harborData={SAMPLE_HARBOR_DATA}
+          superAdmin
+          onAddToPierKeeper={onAddToPierKeeper}
+          onSetHidden={onSetHidden}
+          onClose={vi.fn()}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("button", { name: "Add this to Pierkeeper" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hide from Pierkeeper" })).not.toBeInTheDocument();
   });
 });

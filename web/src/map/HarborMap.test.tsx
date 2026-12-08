@@ -16,7 +16,7 @@ import { layerId } from "./harborLayers";
 import { mooringStatusFilter } from "./layerToggles";
 import { DepthReadout } from "./DepthOverlays";
 import { mapMock, FakeAttributionControl, FakeNavigationControl } from "../test/maplibreMock";
-import { OTHER_TOWN_FADE, TIDELINE_TOWN_MARKS } from "./featureStyles";
+import { OTHER_TOWN_FADE, TIDELINE_TOWN_OUTLINES } from "./featureStyles";
 
 // The DOM elements of the controls the last map added (the layer panel is one of them).
 const controlEls = () => mapMock.last().controls.map((c) => c.element).filter((e): e is HTMLElement => e != null);
@@ -966,14 +966,17 @@ describe("DepthReadout", () => {
   });
 });
 
-describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
+describe("HarborMap Tideline town outlines, onSelectTown, and flyTo", () => {
   const start = { center: [-70.9, 43.2] as [number, number], zoom: 6 };
   const townsWithPolygons: GeoJSON.FeatureCollection = {
     type: "FeatureCollection",
     features: [
       {
         type: "Feature",
-        geometry: { type: "Point", coordinates: [-70.18, 42.05] },
+        geometry: {
+          type: "Polygon",
+          coordinates: [[[-70.22, 42.02], [-70.14, 42.02], [-70.14, 42.08], [-70.22, 42.08], [-70.22, 42.02]]],
+        },
         properties: { geoid: "2500155500", name: "Provincetown", state: "MA", slug: "provincetown", color: "#0369a1" },
       },
       {
@@ -987,7 +990,7 @@ describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
     ],
   };
 
-  it("draws town-points, towns-selected-halo, and towns-dots with transparent towns-fill when showTownMarks is true", () => {
+  it("draws quiet town boundary outlines, hover glow, and selection highlight without centroid dots", () => {
     const { rerender } = render(
       <HarborMap
         size="full"
@@ -1002,25 +1005,52 @@ describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
     );
     const map = mapMock.last();
 
+    expect(map.getSource("town-points")).toBeUndefined();
+    expect(map.getLayer("towns-dots")).toBeUndefined();
+    expect(map.getLayer("towns-selected-halo")).toBeUndefined();
+
     const fill = map.getLayer("towns-fill") as { paint: Record<string, unknown> };
-    expect(fill.paint["fill-opacity"]).toBe(0.01);
+    expect(JSON.stringify(fill.paint["fill-opacity"])).toContain(String(TIDELINE_TOWN_OUTLINES.hiddenFillOpacity));
+    expect(JSON.stringify(fill.paint["fill-opacity"])).toContain("0.01");
 
-    const pointsSrc = map.getSource("town-points")?.data as GeoJSON.FeatureCollection;
-    expect(pointsSrc.features).toHaveLength(2);
-    expect(pointsSrc.features[0].geometry).toEqual({ type: "Point", coordinates: [-70.18, 42.05] });
-    const truroPt = pointsSrc.features[1].geometry as GeoJSON.Point;
-    expect(truroPt.type).toBe("Point");
-    expect(truroPt.coordinates[0]).toBeCloseTo(-70.05, 5);
-    expect(truroPt.coordinates[1]).toBeCloseTo(41.99, 5);
+    const line = map.getLayer("towns-line") as { type: string; paint: Record<string, unknown> };
+    expect(line.type).toBe("line");
+    expect(JSON.stringify(line.paint["line-width"])).toContain(String(TIDELINE_TOWN_OUTLINES.activeLineWidth));
+    expect(JSON.stringify(line.paint["line-width"])).toContain(String(TIDELINE_TOWN_OUTLINES.hiddenLineWidth));
+    expect(JSON.stringify(line.paint["line-width"])).toContain(String(TIDELINE_TOWN_OUTLINES.listedLineWidth));
+    expect(JSON.stringify(line.paint["line-opacity"])).toContain(String(TIDELINE_TOWN_OUTLINES.activeLineOpacity));
+    expect(JSON.stringify(line.paint["line-opacity"])).toContain(String(TIDELINE_TOWN_OUTLINES.hiddenLineOpacity));
+    expect(JSON.stringify(line.paint["line-opacity"])).toContain(String(TIDELINE_TOWN_OUTLINES.listedLineOpacity));
 
-    const halo = map.getLayer("towns-selected-halo") as { type: string; paint: Record<string, unknown> };
-    const dots = map.getLayer("towns-dots") as { type: string; paint: Record<string, unknown> };
-    expect(halo.type).toBe("circle");
-    expect(halo.paint["circle-color"]).toBe(TIDELINE_TOWN_MARKS.selectedHalo);
-    expect(dots.type).toBe("circle");
-    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.activeFill);
-    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.listedFill);
-    expect(JSON.stringify(dots.paint["circle-color"])).toContain(TIDELINE_TOWN_MARKS.selectedFill);
+    const hoverFill = map.getLayer("towns-hover-fill") as { type: string; paint: Record<string, unknown> };
+    const hoverGlow = map.getLayer("towns-hover-glow") as { type: string; paint: Record<string, unknown> };
+    const hoverLine = map.getLayer("towns-hover-line") as { type: string; paint: Record<string, unknown> };
+    expect(hoverFill.type).toBe("fill");
+    expect(hoverGlow.type).toBe("line");
+    expect(hoverGlow.paint["line-blur"]).toBe(TIDELINE_TOWN_OUTLINES.hoverGlowBlur);
+    expect(hoverLine.paint["line-width"]).toBe(TIDELINE_TOWN_OUTLINES.hoverLineWidth);
+
+    const selectedFill = map.getLayer("towns-selected-fill") as { type: string; paint: Record<string, unknown> };
+    const selectedGlow = map.getLayer("towns-selected-glow") as { type: string; paint: Record<string, unknown> };
+    const selectedLine = map.getLayer("towns-selected-line") as { type: string; paint: Record<string, unknown> };
+    expect(selectedFill.type).toBe("fill");
+    expect(selectedFill.paint["fill-color"]).toBe(TIDELINE_TOWN_OUTLINES.selectedFill);
+    expect(selectedGlow.type).toBe("line");
+    expect(selectedGlow.paint["line-color"]).toBe(TIDELINE_TOWN_OUTLINES.selectedGlow);
+    expect(selectedGlow.paint["line-blur"]).toBe(TIDELINE_TOWN_OUTLINES.selectedGlowBlur);
+    expect(selectedLine.paint["line-color"]).toBe(TIDELINE_TOWN_OUTLINES.selectedLine);
+
+    // Hovering a town boundary turns on the hover glow and pointer cursor; leaving resets them.
+    for (const h of map.handlers.filter((x) => x.event === "mousemove" && x.layer === "towns-fill")) {
+      act(() => h.fn({ point: { x: 1, y: 1 }, features: [{ properties: townsWithPolygons.features[1].properties }] }));
+    }
+    expect(JSON.stringify(map.filters.get("towns-hover-glow"))).toContain("2500170605");
+    expect(JSON.stringify(map.filters.get("towns-hover-line"))).toContain("2500170605");
+    expect(JSON.stringify(map.filters.get("towns-hover-fill"))).toContain("2500170605");
+    for (const h of map.handlers.filter((x) => x.event === "mouseleave" && x.layer === "towns-fill")) {
+      act(() => h.fn({}));
+    }
+    expect(JSON.stringify(map.filters.get("towns-hover-glow"))).toContain("__none__");
 
     rerender(
       <HarborMap
@@ -1034,12 +1064,27 @@ describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
         selectedTown="provincetown"
       />,
     );
-    expect(JSON.stringify(map.filters.get("towns-selected-halo"))).toContain("provincetown");
-    const lastColor = map.paintSets.filter((x) => x.id === "towns-dots" && x.prop === "circle-color").at(-1)?.value;
-    expect(JSON.stringify(lastColor)).toContain("provincetown");
+    expect(JSON.stringify(map.filters.get("towns-selected-fill"))).toContain("provincetown");
+    expect(JSON.stringify(map.filters.get("towns-selected-glow"))).toContain("provincetown");
+    expect(JSON.stringify(map.filters.get("towns-selected-line"))).toContain("provincetown");
+
+    rerender(
+      <HarborMap
+        size="full"
+        layers="none"
+        baseStyle="chart"
+        brand="#0f172a"
+        start={start}
+        towns={townsWithPolygons}
+        showTownMarks={false}
+        selectedTown={null}
+      />,
+    );
+    expect(map.layout.get("towns-hover-glow")?.visibility).toBe("none");
+    expect(map.layout.get("towns-selected-glow")?.visibility).toBe("none");
   });
 
-  it("calls onSelectTown instead of onTownClick or popup when clicking towns-dots or towns-fill", () => {
+  it("calls onSelectTown instead of onTownClick or popup when clicking towns-fill", () => {
     const selected: GeoJSON.Feature[] = [];
     const opened: unknown[] = [];
     render(
@@ -1057,7 +1102,7 @@ describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
     const map = mapMock.last();
 
     map.queryRenderedFeatures = (() => [
-      { layer: { id: "towns-dots" }, properties: townsWithPolygons.features[0].properties },
+      { layer: { id: "towns-fill" }, properties: townsWithPolygons.features[0].properties },
     ]) as never;
     act(() => map.fire("click", { point: { x: 0, y: 0 }, lngLat: { lng: -70.18, lat: 42.05 } }));
 
@@ -1070,11 +1115,15 @@ describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
     expect(opened).toEqual([]);
     expect(mapMock.popups).toHaveLength(0);
 
-    // Pointer cursor shows over listed town dots too when onSelectTown is provided.
-    for (const h of map.handlers.filter((x) => x.event === "mousemove" && x.layer === "towns-dots")) {
-      act(() => h.fn({ features: [{ properties: townsWithPolygons.features[1].properties }] }));
+    // Pointer cursor shows over listed town boundaries too when onSelectTown is provided.
+    for (const h of map.handlers.filter((x) => x.event === "mousemove" && x.layer === "towns-fill")) {
+      act(() => h.fn({ point: { x: 1, y: 1 }, features: [{ properties: townsWithPolygons.features[1].properties }] }));
     }
     expect(map.getCanvas().style.cursor).toBe("pointer");
+    for (const h of map.handlers.filter((x) => x.event === "mouseleave" && x.layer === "towns-fill")) {
+      act(() => h.fn({}));
+    }
+    expect(map.getCanvas().style.cursor).toBe("");
   });
 
   it("calls map.easeTo once per flyTo seq change", () => {
@@ -1117,14 +1166,22 @@ describe("HarborMap Tideline town marks, onSelectTown, and flyTo", () => {
     expect(map.eases[1]).toMatchObject({ center: [-69.15, 43.95], zoom: 8.5 });
   });
 
-  it("falls back to osm visibility when chart PMTiles return 404, and stays on chart when 200", async () => {
+  it("falls back to satellite visibility when chart PMTiles return 404 or error, and stays on chart when 200", async () => {
     render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
     const okMap = mapMock.last();
-    await waitFor(() => expect(okMap.layout.get("osm")?.visibility).toBe("none"));
+    await waitFor(() => expect(okMap.layout.get("satellite")?.visibility).toBe("none"));
+    expect(okMap.layout.get("osm")?.visibility).toBe("none");
 
     server.use(http.head("*/tiles/protomaps-new-england.pmtiles", () => new HttpResponse(null, { status: 404 })));
     render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
     const fallbackMap = mapMock.last();
-    await waitFor(() => expect(fallbackMap.layout.get("osm")?.visibility).toBe("visible"));
+    await waitFor(() => expect(fallbackMap.layout.get("satellite")?.visibility).toBe("visible"));
+    expect(fallbackMap.layout.get("osm")?.visibility).toBe("none");
+
+    server.use(http.head("*/tiles/protomaps-new-england.pmtiles", () => HttpResponse.error()));
+    render(<HarborMap size="full" layers="none" baseStyle="chart" brand="#0f172a" start={start} />);
+    const errorMap = mapMock.last();
+    await waitFor(() => expect(errorMap.layout.get("satellite")?.visibility).toBe("visible"));
+    expect(errorMap.layout.get("osm")?.visibility).toBe("none");
   });
 });

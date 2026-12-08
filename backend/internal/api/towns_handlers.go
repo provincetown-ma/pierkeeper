@@ -5,13 +5,11 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/arelenglish/harbor_master/backend/internal/platform"
 )
@@ -99,13 +97,15 @@ func zeroQuality(params string) bool {
 	return false
 }
 
-// handleTowns serves GET /towns. Public, at the root and in any town: the body does not
-// depend on the town. Hand-mounted, because the generated strict server cannot send the
-// cached bytes and their gzip copy.
-func (s *Server) handleTowns(w http.ResponseWriter, r *http.Request) {
-	body, gz, err := s.townsCache.get(r.Context(), s.store.Queries().TownsFeatureCollection)
+func (s *Server) clearTownsCaches() {
+	s.townsCache.clear()
+	s.adminTownsCache.clear()
+}
+
+func (s *Server) serveTownsGeoJSON(w http.ResponseWriter, r *http.Request, cache *townsCache, build func(context.Context) (string, error), cacheControl string) {
+	body, gz, err := cache.get(r.Context(), build)
 	if err != nil {
-		log.Printf("api: req=%s towns: %v", middleware.GetReqID(r.Context()), err)
+		slog.ErrorContext(r.Context(), "api: towns geojson", "err", err)
 		writeAPIError(w, http.StatusInternalServerError,
 			"Something went wrong on our end. The harbormaster's team has been notified.")
 		return
@@ -113,7 +113,7 @@ func (s *Server) handleTowns(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	// private: a session cookie can come with the response, so a shared cache must not keep it.
-	h.Set("Cache-Control", "private, max-age=300")
+	h.Set("Cache-Control", cacheControl)
 	h.Add("Vary", "Accept-Encoding")
 	out := body
 	if acceptsGzip(r) {
@@ -124,8 +124,24 @@ func (s *Server) handleTowns(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(out)
 }
 
-func townRef(geoid, name, state string, website, municipalitySlug *string) TownRef {
-	return TownRef{Geoid: geoid, Name: name, State: state, Website: website, MunicipalitySlug: municipalitySlug}
+// handleTowns serves GET /towns. Public, at the root and in any town: the body does not
+// depend on the town. Hand-mounted, because the generated strict server cannot send the
+// cached bytes and their gzip copy.
+func (s *Server) handleTowns(w http.ResponseWriter, r *http.Request) {
+	s.serveTownsGeoJSON(w, r, s.townsCache, s.store.Queries().TownsFeatureCollection, "private, max-age=300")
+}
+
+// handleAdminTowns serves GET /admin/towns/geojson (super-admin only). Includes hidden towns.
+func (s *Server) handleAdminTowns(w http.ResponseWriter, r *http.Request) {
+	if _, ok := platformActor(r.Context()); !ok {
+		writeAPIError(w, http.StatusUnauthorized, "Authentication required.")
+		return
+	}
+	s.serveTownsGeoJSON(w, r, s.adminTownsCache, s.store.Queries().AdminTownsFeatureCollection, "private, no-store")
+}
+
+func townRef(geoid, name, state string, website *string, hidden bool, municipalitySlug *string) TownRef {
+	return TownRef{Geoid: geoid, Name: name, State: state, Website: website, Hidden: &hidden, MunicipalitySlug: municipalitySlug}
 }
 
 // SearchTowns finds towns for the console's town field (super admin).
@@ -142,9 +158,36 @@ func (s *Server) SearchTowns(ctx context.Context, req SearchTownsRequestObject) 
 	}
 	out := make([]TownRef, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, townRef(r.Geoid, r.Name, r.State, r.Website, r.MunicipalitySlug))
+		out = append(out, townRef(r.Geoid, r.Name, r.State, r.Website, r.Hidden, r.MunicipalitySlug))
 	}
 	return SearchTowns200JSONResponse(out), nil
+}
+
+// SetTownHidden hides or shows an unlinked town on the public map (super admin).
+func (s *Server) SetTownHidden(ctx context.Context, req SetTownHiddenRequestObject) (SetTownHiddenResponseObject, error) {
+	actor, ok := platformActor(ctx)
+	if !ok {
+		return SetTownHidden401Response{}, nil
+	}
+	if req.Body == nil {
+		return SetTownHidden400JSONResponse{Message: "The request has no body."}, nil
+	}
+	row, err := s.platform.SetTownHidden(ctx, actor, req.Geoid, req.Body.Hidden)
+	switch {
+	case errors.Is(err, platform.ErrInvalidGeoid):
+		return SetTownHidden400JSONResponse{Message: "Invalid town id.", Field: fieldPtr("geoid")}, nil
+	case errors.Is(err, platform.ErrTownNotFound):
+		return SetTownHidden404JSONResponse{Message: "No town has that id.", Field: fieldPtr("geoid")}, nil
+	case errors.Is(err, platform.ErrTownLinked):
+		return SetTownHidden409JSONResponse{
+			Message: "Remove the municipality link before hiding this town.",
+			Field:   fieldPtr("hidden"),
+		}, nil
+	case err != nil:
+		return nil, err
+	}
+	s.clearTownsCaches()
+	return SetTownHidden200JSONResponse(townRef(row.Geoid, row.Name, row.State, row.Website, row.Hidden, row.MunicipalitySlug)), nil
 }
 
 // SetTenantTown links a municipality to its town on the map, or removes the link, and sets
@@ -178,7 +221,7 @@ func (s *Server) SetTenantTown(ctx context.Context, req SetTenantTownRequestObje
 	}
 	// This process shows the change at the next read. Another replica shows it within one
 	// minute, and a browser within the max-age.
-	s.townsCache.clear()
+	s.clearTownsCaches()
 	detail, err := s.buildDetail(ctx, t)
 	if err != nil {
 		return nil, err

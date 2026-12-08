@@ -39,14 +39,36 @@ export const TOWN_STYLES = {
   otherLineWidth: 0.75,
 } as const;
 
-// Tideline circle marks for towns on the nautical chart (docs/design-system/brief.md, section 4).
-export const TIDELINE_TOWN_MARKS = {
-  activeFill: "#0D1B1E",
-  listedFill: "#FBFCFB",
-  listedStroke: "#3F5157",
+// Tideline quiet town boundary outlines, hover glow, and selection highlight (useTownLayers).
+export const TIDELINE_TOWN_OUTLINES = {
+  activeLineWidth: 1.5,
+  activeLineOpacity: 0.75,
+  listedLineColor: "#94a3b8",
+  listedLineWidth: 0.75,
+  listedLineOpacity: 0.45,
+  hiddenFill: "#64748b",
+  hiddenFillOpacity: 0.14,
+  hiddenLineColor: "#94a3b8",
+  hiddenLineWidth: 0.5,
+  hiddenLineOpacity: 0.25,
+  hoverFill: "#38bdf8",
+  hoverFillOpacity: 0.08,
+  hoverGlow: "#38bdf8",
+  hoverGlowWidth: 8,
+  hoverGlowBlur: 5,
+  hoverGlowOpacity: 0.35,
+  hoverLine: "#38bdf8",
+  hoverLineWidth: 1.5,
+  hoverLineOpacity: 0.85,
   selectedFill: "#C8197C",
-  selectedHalo: "rgba(200, 25, 124, 0.24)",
-  selectedStroke: "#FFFFFF",
+  selectedFillOpacity: 0.08,
+  selectedGlow: "#C8197C",
+  selectedGlowWidth: 8,
+  selectedGlowBlur: 5,
+  selectedGlowOpacity: 0.4,
+  selectedLine: "#C8197C",
+  selectedLineWidth: 2,
+  selectedLineOpacity: 0.95,
 } as const;
 
 // The factor of the opacity of another town's harbor on a town's own map. Every fill, line,

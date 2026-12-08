@@ -71,7 +71,9 @@ type Server struct {
 	// ingest/delete. See depth_tiles_handler.go.
 	tileCache *tileCache
 	// townsCache keeps the body of GET /towns for one minute (towns_handlers.go).
-	townsCache *townsCache
+	// adminTownsCache keeps the super-user GeoJSON body (GET /admin/towns/geojson).
+	townsCache      *townsCache
+	adminTownsCache *townsCache
 	// postmarkWebhookSecret guards POST /api/v1/webhooks/postmark (basic-auth password). Empty ⇒
 	// the endpoint rejects everything (tracking ingest disabled). See email_webhook_handler.go.
 	postmarkWebhookSecret string
@@ -102,7 +104,7 @@ func NewServer(store *db.Store, authsvc *auth.Service, sessions *scs.SessionMana
 	if len(stripeV2WebhookSecrets) > 0 {
 		stripeV2WebhookSecret = stripeV2WebhookSecrets[0]
 	}
-	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
+	return &Server{store: store, auth: authsvc, sessions: sessions, spatial: spatialsvc, apps: appsvc, platform: platformsvc, permits: permitsvc, billing: billingsvc, vessels: vesselsvc, profile: profilesvc, ingest: ingestsvc, documents: documentsvc, finance: financesvc, inventory: inventory.NewService(store), sales: sales.NewService(store), feed: feed.NewService(store), inbox: inbox.NewService(store), tileCache: newTileCache(128 << 20), townsCache: newTownsCache(time.Minute), adminTownsCache: newTownsCache(time.Minute), postmarkWebhookSecret: postmarkWebhookSecret, stripeWebhookSecret: stripeWebhookSecret, stripeV2WebhookSecret: stripeV2WebhookSecret, clientErrLimit: ratelimit.New(30, time.Minute)}
 }
 
 // Lookup adapts the store into tenancy.SlugLookup (non-tenant-scoped read).

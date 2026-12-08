@@ -33,6 +33,7 @@ ON CONFLICT (geoid) DO UPDATE SET
 -- name: TownsFeatureCollection :one
 -- The body of GET /towns, built in one statement. json_strip_nulls drops website, slug,
 -- municipality and color when they are empty. 5 decimals is about 1 m.
+-- Hidden unlinked towns stay off the public map; linked municipalities always stay visible.
 SELECT json_build_object(
   'type', 'FeatureCollection',
   'features', COALESCE(json_agg(json_build_object(
@@ -45,11 +46,29 @@ SELECT json_build_object(
   ) ORDER BY t.geoid), '[]'::json)
 )::text AS body
 FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE NOT t.hidden OR m.id IS NOT NULL;
+
+-- name: AdminTownsFeatureCollection :one
+-- The body of GET /admin/towns/geojson for super users: includes hidden towns with hidden=true.
+SELECT json_build_object(
+  'type', 'FeatureCollection',
+  'features', COALESCE(json_agg(json_build_object(
+    'type', 'Feature',
+    'id', t.geoid,
+    'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
+    'properties', json_strip_nulls(json_build_object(
+      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'website', t.website,
+      'hidden', CASE WHEN t.hidden THEN true END,
+      'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
+  ) ORDER BY t.geoid), '[]'::json)
+)::text AS body
+FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid;
 
 -- name: SearchTowns :many
 -- The console's town search. pattern is the query with LIKE's \ % _ escaped.
-SELECT t.geoid, t.name, t.state, t.website, m.slug AS municipality_slug
+SELECT t.geoid, t.name, t.state, t.website, t.hidden, m.slug AS municipality_slug
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE (t.name || ' ' || t.state) ILIKE '%' || sqlc.arg(pattern)::text || '%'
@@ -57,7 +76,7 @@ ORDER BY t.name, t.state
 LIMIT 20;
 
 -- name: GetTown :one
-SELECT t.geoid, t.name, t.state, t.website, m.slug AS municipality_slug
+SELECT t.geoid, t.name, t.state, t.website, t.hidden, m.slug AS municipality_slug
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE t.geoid = $1;
@@ -66,5 +85,8 @@ WHERE t.geoid = $1;
 UPDATE tenants SET town_geoid = sqlc.narg(town_geoid) WHERE id = $1;
 
 -- name: SetTownWebsite :exec
--- harbor_app may update only website and updated_at on towns (migration 0109).
+-- harbor_app may update only website, hidden, and updated_at on towns (migrations 0109, 0125).
 UPDATE towns SET website = sqlc.narg(website), updated_at = now() WHERE geoid = $1;
+
+-- name: SetTownHidden :exec
+UPDATE towns SET hidden = $2, updated_at = now() WHERE geoid = $1;

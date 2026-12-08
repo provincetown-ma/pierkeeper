@@ -19,7 +19,7 @@ creation (`internal/platform`).
   **never** `WithTenantTx`. A municipality's *admins* live in the RLS'd `users` table, so
   the detail view reads them via the auth service (`WithTenantTx`). Cross-tenant counts on
   RLS'd tables would return 0 as `harbor_app`, so the list intentionally avoids them.
-- **Endpoints:** `GET/POST /admin/tenants`, `GET/PATCH /admin/tenants/{id}` (slug is
+- **Endpoints:** `GET/POST /admin/tenants` (`POST` accepts optional `townGeoid` to link and unhide a town in the same transaction; 409 on `slug` or `townGeoid`), `GET/PATCH /admin/tenants/{id}` (slug is
   **immutable**), `PUT /admin/tenants/{id}/location` (sets the harbor
   map start view — center+zoom — in that tenant's `harbor_settings` via `WithTenantTx`,
   preserving radius/visibility). First-admin invite **reuses** `POST /admin/users`
@@ -30,11 +30,14 @@ creation (`internal/platform`).
   `tenancy.Reserved` with a 400 on the `slug` field ("This slug is reserved or invalid.");
   duplicate slug → 409 (unique-violation), unknown id/slug → 404.
   `GET /admin/towns?q=` searches the New England towns by name and state (at least 2
-  characters, at most 20 rows, each with the slug of the municipality that uses it).
+  characters, at most 20 rows, each with `hidden` and the slug of the municipality that uses it).
+  `GET /admin/towns/geojson` returns every New England town as GeoJSON including hidden towns.
+  `PUT /admin/towns/{geoid}/hidden` (`{ hidden }`) hides or shows an unlinked town on the public
+  map (linked town → 409 on `hidden`). Audited: `town.hide`, `town.unhide`.
   `PUT /admin/tenants/{id}/town` (`{ townGeoid, website }`) links the municipality to one town
   (null removes the link; another municipality's town → 409 on `townGeoid`; an unknown town →
   400 on `townGeoid`) and sets the town's website (absent or null keeps it, `""` clears it, else
-  an http or https address → 400 on `website`). Audited: `tenant.town`, `tenant.town.remove`.
+  an http or https address → 400 on `website`). Linking a hidden town unhides it. Audited: `tenant.town`, `tenant.town.remove`.
   The detail records `previousTownGeoid` when the change removes or replaces a link.
   `MunicipalityDetail.town` carries the linked town. See "Towns of New England" in `maps.md`.
   The console has no domains
@@ -173,7 +176,7 @@ creation (`internal/platform`).
     fragment or a tab such as `/files`, and keeps one copy of each address.
   - Endpoints (`RequireSuperAdmin`, and `trackerActor` again): `GET/POST /admin/tracker/items`
     (filters `kind`, `status` (a status, `open` or `closed`), `priority`, `area`, `q` (the
-    number, the title or the text; `%` and `_` match only themselves); last changed first, at
+    tracker number, the GitHub issue number, the title or the text; `%` and `_` match only themselves); last changed first, at
     most 1000), `GET/PUT /admin/tracker/items/{number}`, `POST /admin/tracker/items/{number}/links`,
     `DELETE /admin/tracker/items/{number}/links/{linkId}`. A refusal is a 400 with the field.
   - Audit: `tracker.item.create`, `tracker.item.update` (`detail.changes` names each changed
@@ -182,7 +185,10 @@ creation (`internal/platform`).
     Logbook belongs to a municipality, and the tracker belongs to none.
   - Web: `tracker/TrackerList.tsx` (the filters live in the address; open items by default),
     `tracker/TrackerNew.tsx` (opens the new item after the save), `tracker/TrackerItemPage.tsx`
-    (one form saved in place with `SaveButton`, then a separate form for the links).
+    (one form saved in place with `SaveButton`, then separate forms for GitHub issues and links),
+    and `tracker/TrackerApiKeys.tsx` all use full-width responsive layouts (`max-w-none`).
+    `TrackerItemPage.tsx` arranges sections in two columns from `lg`, and three columns for
+    local items from `1800px`.
   - **Comments, history and emails (#303, migration 0119).** `tracker_comments`: the text (at
     most 20000 characters), the author (account and a name snapshot), `edited_at`. Only the
     author edits a comment (a 403 for anyone else), and nobody deletes one.
@@ -300,12 +306,17 @@ creation (`internal/platform`).
     through `done`). For a GitHub item, the server updates the `status: <column>` label on GitHub
     first and leaves Postgres unchanged if GitHub fails. Full-form `PUT /admin/tracker/items/{number}`
     refuses body edits on GitHub items.
+  - The sync indicator shows one glyph and a short word: a filled dot "Synced 3m ago", a
+    magenta ring "Not synced" (or a stale mirror: no webhook and more than 24 hours since the
+    last sync), and a dashed ring "GitHub off". A click opens the repository, the counts, the
+    webhook state and the "Sync GitHub" button. `PageShell` takes `actions` for this slot.
   - `GET /admin/tracker/items` and `GET /api/v1/tracker/items` accept `source=all|github|other`.
     `GET /admin/tracker/github/status` returns sync status, and
     `GET /admin/tracker/github/pull-requests` lists pull requests grouped by target branch (`staging`
     first, then `master`).
   - Web: `TrackerList.tsx` adds the `Source` filter, the `List` / `Board` switch, `GitHubPanel.tsx`
-    (sync button + open pull requests by target branch), and per-item column moves; `TrackerItemPage.tsx`
+    (`GitHubSyncStatus`, a small indicator at the top right of the page header, and
+    `OpenPullRequests`, the open pull requests by target branch), and per-item column moves; `TrackerItemPage.tsx`
     shows the GitHub link, open/closed state, assignees, pull requests, and board column form for
     GitHub items.
 - **Create and link GitHub issues from an idea (#354, migration 0124):** `tracker_item_github_issues`

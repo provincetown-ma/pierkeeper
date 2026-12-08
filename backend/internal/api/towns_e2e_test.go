@@ -128,6 +128,7 @@ type townRef struct {
 	Name             string  `json:"name"`
 	State            string  `json:"state"`
 	Website          *string `json:"website"`
+	Hidden           *bool   `json:"hidden"`
 	MunicipalitySlug *string `json:"municipalitySlug"`
 }
 
@@ -265,5 +266,161 @@ func TestConsoleLinksATown(t *testing.T) {
 	decodeStatus(t, sa.put(ptown, obj("townGeoid", "2500170605")), 200, &d)
 	if action, previous := lastAudit(); action != "tenant.town" || previous == nil || *previous != "2500155500" {
 		t.Fatalf("replacement audit: action %q, previousTownGeoid %v", action, previous)
+	}
+}
+
+// TestSuperUserTownCuration verifies hiding/unhiding towns on the map, the super-user GeoJSON
+// feed, auth boundaries, and creating a municipality directly linked to a town.
+func TestSuperUserTownCuration(t *testing.T) {
+	ctx := context.Background()
+	e := setupAPI(t)
+	pool := importTowns(t, e)
+	sa := e.superAdmin(t)
+
+	// 1. Auth checks: anonymous -> 401, town admin -> 403.
+	anon := e.client(t, "")
+	anon.ensureCSRF()
+	if r := anon.get("/api/v1/admin/towns/geojson"); r.StatusCode != 401 {
+		t.Fatalf("anon geojson: %d", r.StatusCode)
+	}
+	if r := anon.put("/api/v1/admin/towns/2500170605/hidden", obj("hidden", true)); r.StatusCode != 401 {
+		t.Fatalf("anon hide: %d", r.StatusCode)
+	}
+	if r := sa.post("/api/v1/admin/users", obj("email", "admin@ptown.test", "tenantSlug", "ptown")); r.StatusCode != 200 {
+		t.Fatalf("seed tenant admin: %d", r.StatusCode)
+	}
+	ct := e.client(t, "ptown")
+	ct.ensureCSRF()
+	ct.post("/api/v1/auth/request-password-reset", obj("email", "admin@ptown.test"))
+	ct.post("/api/v1/auth/set-password", obj("token", e.mailer.token(), "password", "tenantadminpw12"))
+	ct.post("/api/v1/auth/login", obj("email", "admin@ptown.test", "password", "tenantadminpw12"))
+	if r := ct.get("/api/v1/admin/towns/geojson"); r.StatusCode != 403 {
+		t.Fatalf("town admin geojson: %d", r.StatusCode)
+	}
+	if r := ct.put("/api/v1/admin/towns/2500170605/hidden", obj("hidden", true)); r.StatusCode != 403 {
+		t.Fatalf("town admin hide: %d", r.StatusCode)
+	}
+
+	// 2. Hide Truro (2500170605) -> 200, audit town.hide, absent from GET /towns, present in admin geojson.
+	var ref townRef
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2500170605/hidden", obj("hidden", true)), 200, &ref)
+	if ref.Hidden == nil || !*ref.Hidden {
+		t.Fatalf("expected hidden=true, got %+v", ref)
+	}
+	var action string
+	if err := pool.QueryRow(ctx, `SELECT action FROM platform_audit_log ORDER BY created_at DESC LIMIT 1`).Scan(&action); err != nil || action != "town.hide" {
+		t.Fatalf("audit action = %q (%v), want town.hide", action, err)
+	}
+
+	var pub townsBody
+	decodeStatus(t, anon.get("/api/v1/towns"), 200, &pub)
+	if len(pub.Features) != 2 {
+		t.Fatalf("public towns after hide: %d features, want 2", len(pub.Features))
+	}
+	for _, f := range pub.Features {
+		if f.ID == "2500170605" {
+			t.Fatal("hidden Truro should not appear in GET /towns")
+		}
+	}
+
+	// Admin GeoJSON includes Truro with hidden=true, Cache-Control: private, no-store, and gzip works.
+	ar := sa.get("/api/v1/admin/towns/geojson")
+	if ar.StatusCode != 200 {
+		t.Fatalf("admin geojson: %d", ar.StatusCode)
+	}
+	if got := ar.Header.Get("Cache-Control"); got != "private, no-store" {
+		t.Fatalf("admin geojson Cache-Control = %q", got)
+	}
+	if !ar.Uncompressed {
+		t.Fatalf("admin geojson expected gzip response")
+	}
+	var adminGeo townsBody
+	decode(t, ar, &adminGeo)
+	if len(adminGeo.Features) != 3 {
+		t.Fatalf("admin geojson features = %d, want 3", len(adminGeo.Features))
+	}
+	if p := adminGeo.props(t, "2500170605"); p["hidden"] != true {
+		t.Fatalf("admin geojson Truro props: %v, want hidden=true", p)
+	}
+
+	// 3. Unhide Truro -> 200, audit town.unhide, returns to GET /towns.
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2500170605/hidden", obj("hidden", false)), 200, &ref)
+	if ref.Hidden == nil || *ref.Hidden {
+		t.Fatalf("expected hidden=false, got %+v", ref)
+	}
+	if err := pool.QueryRow(ctx, `SELECT action FROM platform_audit_log ORDER BY created_at DESC LIMIT 1`).Scan(&action); err != nil || action != "town.unhide" {
+		t.Fatalf("audit action = %q (%v), want town.unhide", action, err)
+	}
+	decodeStatus(t, anon.get("/api/v1/towns"), 200, &pub)
+	if len(pub.Features) != 3 {
+		t.Fatalf("public towns after unhide: %d features, want 3", len(pub.Features))
+	}
+
+	// 4. Error paths on SetTownHidden: bad geoid -> 400, unknown geoid -> 404.
+	var refusal refusalBody
+	decodeStatus(t, sa.put("/api/v1/admin/towns/not-a-geoid/hidden", obj("hidden", true)), 400, &refusal)
+	if refusal.Field != "geoid" {
+		t.Fatalf("bad geoid: %+v", refusal)
+	}
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2599999999/hidden", obj("hidden", true)), 404, &refusal)
+	if refusal.Field != "geoid" {
+		t.Fatalf("unknown geoid: %+v", refusal)
+	}
+
+	// 5. Link Provincetown via PUT /town after hiding it -> unhides automatically, and hiding a linked town -> 409.
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2500155500/hidden", obj("hidden", true)), 200, &ref)
+	if r := sa.put("/api/v1/admin/tenants/"+e.tenantA.String()+"/town", obj("townGeoid", "2500155500")); r.StatusCode != 200 {
+		t.Fatalf("link hidden Provincetown: %d", r.StatusCode)
+	}
+	var linkedHidden bool
+	if err := pool.QueryRow(ctx, `SELECT hidden FROM towns WHERE geoid = '2500155500'`).Scan(&linkedHidden); err != nil || linkedHidden {
+		t.Fatalf("linking hidden town must unhide it: hidden=%v err=%v", linkedHidden, err)
+	}
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2500155500/hidden", obj("hidden", true)), 409, &refusal)
+	if refusal.Field != "hidden" {
+		t.Fatalf("hide linked town: %+v", refusal)
+	}
+
+	// 6. Hide Truro, then POST /admin/tenants with townGeoid -> creates, links, unhides, updates GET /towns, audits detail.
+	decodeStatus(t, sa.put("/api/v1/admin/towns/2500170605/hidden", obj("hidden", true)), 200, &ref)
+	var created struct {
+		Slug string   `json:"slug"`
+		Town *townRef `json:"town"`
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/tenants", obj(
+		"name", "Truro",
+		"slug", "truro",
+		"primaryColor", "#0369a1",
+		"townGeoid", "2500170605",
+		"location", obj("centerLat", 42.0, "centerLng", -70.05, "zoom", 12),
+	)), 200, &created)
+	if created.Slug != "truro" || created.Town == nil || created.Town.Geoid != "2500170605" || created.Town.Hidden == nil || *created.Town.Hidden {
+		t.Fatalf("created tenant with town: %+v", created)
+	}
+	var auditTownGeoid string
+	if err := pool.QueryRow(ctx, `SELECT detail->>'townGeoid' FROM platform_audit_log WHERE action = 'tenant.create' ORDER BY created_at DESC LIMIT 1`).Scan(&auditTownGeoid); err != nil || auditTownGeoid != "2500170605" {
+		t.Fatalf("tenant.create audit townGeoid = %q (%v)", auditTownGeoid, err)
+	}
+	decodeStatus(t, anon.get("/api/v1/towns"), 200, &pub)
+	if p := pub.props(t, "2500170605"); p["slug"] != "truro" || p["municipality"] != "Truro" {
+		t.Fatalf("Truro on public map after create: %v", p)
+	}
+
+	// 7. CreateTenant refusals: empty name -> 400, duplicate slug -> 409 (slug), taken town -> 409 (townGeoid), unknown town -> 400 (townGeoid).
+	decodeStatus(t, sa.post("/api/v1/admin/tenants", obj("name", "  ", "slug", "wellfleet")), 400, &refusal)
+	if refusal.Field != "name" {
+		t.Fatalf("empty name: %+v", refusal)
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/tenants", obj("name", "Truro Dup", "slug", "truro", "townGeoid", "2500174385")), 409, &refusal)
+	if refusal.Field != "slug" {
+		t.Fatalf("dup slug: %+v", refusal)
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/tenants", obj("name", "Truro Again", "slug", "truro-2", "townGeoid", "2500170605")), 409, &refusal)
+	if refusal.Field != "townGeoid" {
+		t.Fatalf("taken townGeoid: %+v", refusal)
+	}
+	decodeStatus(t, sa.post("/api/v1/admin/tenants", obj("name", "Nowhere", "slug", "nowhere", "townGeoid", "2599999999")), 400, &refusal)
+	if refusal.Field != "townGeoid" {
+		t.Fatalf("unknown townGeoid: %+v", refusal)
 	}
 }

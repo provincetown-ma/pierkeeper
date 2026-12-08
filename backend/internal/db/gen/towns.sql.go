@@ -11,8 +11,33 @@ import (
 	"github.com/google/uuid"
 )
 
+const adminTownsFeatureCollection = `-- name: AdminTownsFeatureCollection :one
+SELECT json_build_object(
+  'type', 'FeatureCollection',
+  'features', COALESCE(json_agg(json_build_object(
+    'type', 'Feature',
+    'id', t.geoid,
+    'geometry', ST_AsGeoJSON(t.display_geom, 5)::json,
+    'properties', json_strip_nulls(json_build_object(
+      'geoid', t.geoid, 'name', t.name, 'state', t.state, 'website', t.website,
+      'hidden', CASE WHEN t.hidden THEN true END,
+      'slug', m.slug, 'municipality', m.name, 'color', m.primary_color))
+  ) ORDER BY t.geoid), '[]'::json)
+)::text AS body
+FROM towns t
+LEFT JOIN tenants m ON m.town_geoid = t.geoid
+`
+
+// The body of GET /admin/towns/geojson for super users: includes hidden towns with hidden=true.
+func (q *Queries) AdminTownsFeatureCollection(ctx context.Context) (string, error) {
+	row := q.db.QueryRow(ctx, adminTownsFeatureCollection)
+	var body string
+	err := row.Scan(&body)
+	return body, err
+}
+
 const getTown = `-- name: GetTown :one
-SELECT t.geoid, t.name, t.state, t.website, m.slug AS municipality_slug
+SELECT t.geoid, t.name, t.state, t.website, t.hidden, m.slug AS municipality_slug
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE t.geoid = $1
@@ -23,6 +48,7 @@ type GetTownRow struct {
 	Name             string  `json:"name"`
 	State            string  `json:"state"`
 	Website          *string `json:"website"`
+	Hidden           bool    `json:"hidden"`
 	MunicipalitySlug *string `json:"municipality_slug"`
 }
 
@@ -34,6 +60,7 @@ func (q *Queries) GetTown(ctx context.Context, geoid string) (GetTownRow, error)
 		&i.Name,
 		&i.State,
 		&i.Website,
+		&i.Hidden,
 		&i.MunicipalitySlug,
 	)
 	return i, err
@@ -55,7 +82,7 @@ func (q *Queries) GetTownsImportHash(ctx context.Context) (string, error) {
 }
 
 const searchTowns = `-- name: SearchTowns :many
-SELECT t.geoid, t.name, t.state, t.website, m.slug AS municipality_slug
+SELECT t.geoid, t.name, t.state, t.website, t.hidden, m.slug AS municipality_slug
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
 WHERE (t.name || ' ' || t.state) ILIKE '%' || $1::text || '%'
@@ -68,6 +95,7 @@ type SearchTownsRow struct {
 	Name             string  `json:"name"`
 	State            string  `json:"state"`
 	Website          *string `json:"website"`
+	Hidden           bool    `json:"hidden"`
 	MunicipalitySlug *string `json:"municipality_slug"`
 }
 
@@ -86,6 +114,7 @@ func (q *Queries) SearchTowns(ctx context.Context, pattern string) ([]SearchTown
 			&i.Name,
 			&i.State,
 			&i.Website,
+			&i.Hidden,
 			&i.MunicipalitySlug,
 		); err != nil {
 			return nil, err
@@ -112,6 +141,20 @@ func (q *Queries) SetTenantTown(ctx context.Context, arg SetTenantTownParams) er
 	return err
 }
 
+const setTownHidden = `-- name: SetTownHidden :exec
+UPDATE towns SET hidden = $2, updated_at = now() WHERE geoid = $1
+`
+
+type SetTownHiddenParams struct {
+	Geoid  string `json:"geoid"`
+	Hidden bool   `json:"hidden"`
+}
+
+func (q *Queries) SetTownHidden(ctx context.Context, arg SetTownHiddenParams) error {
+	_, err := q.db.Exec(ctx, setTownHidden, arg.Geoid, arg.Hidden)
+	return err
+}
+
 const setTownWebsite = `-- name: SetTownWebsite :exec
 UPDATE towns SET website = $2, updated_at = now() WHERE geoid = $1
 `
@@ -121,7 +164,7 @@ type SetTownWebsiteParams struct {
 	Website *string `json:"website"`
 }
 
-// harbor_app may update only website and updated_at on towns (migration 0109).
+// harbor_app may update only website, hidden, and updated_at on towns (migrations 0109, 0125).
 func (q *Queries) SetTownWebsite(ctx context.Context, arg SetTownWebsiteParams) error {
 	_, err := q.db.Exec(ctx, setTownWebsite, arg.Geoid, arg.Website)
 	return err
@@ -158,10 +201,12 @@ SELECT json_build_object(
 )::text AS body
 FROM towns t
 LEFT JOIN tenants m ON m.town_geoid = t.geoid
+WHERE NOT t.hidden OR m.id IS NOT NULL
 `
 
 // The body of GET /towns, built in one statement. json_strip_nulls drops website, slug,
 // municipality and color when they are empty. 5 decimals is about 1 m.
+// Hidden unlinked towns stay off the public map; linked municipalities always stay visible.
 func (q *Queries) TownsFeatureCollection(ctx context.Context) (string, error) {
 	row := q.db.QueryRow(ctx, townsFeatureCollection)
 	var body string

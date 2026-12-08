@@ -23,6 +23,8 @@ var (
 	ErrTownTaken      = errors.New("another municipality is linked to that town")
 	ErrInvalidWebsite = errors.New("the website is not an http or https address")
 	ErrShortQuery     = errors.New("the search needs at least 2 characters")
+	ErrInvalidGeoid   = errors.New("invalid town geoid")
+	ErrTownLinked     = errors.New("a municipality is linked to that town")
 )
 
 var geoidRe = regexp.MustCompile(`^[0-9]{10}$`)
@@ -116,6 +118,11 @@ func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p Town
 		if err := q.SetTenantTown(ctx, gen.SetTenantTownParams{ID: id, TownGeoid: geoid}); err != nil {
 			return err
 		}
+		if geoid != nil {
+			if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: *geoid, Hidden: false}); err != nil {
+				return err
+			}
+		}
 		if setWebsite {
 			if err := q.SetTownWebsite(ctx, gen.SetTownWebsiteParams{Geoid: *geoid, Website: website}); err != nil {
 				return err
@@ -132,6 +139,50 @@ func (s *Service) SetTown(ctx context.Context, actor Actor, id uuid.UUID, p Town
 	}
 	if err != nil {
 		return gen.Tenant{}, err
+	}
+	return out, nil
+}
+
+// SetTownHidden hides or shows an unlinked town on the public New England map.
+// Audited as town.hide or town.unhide when the state changes.
+func (s *Service) SetTownHidden(ctx context.Context, actor Actor, geoid string, hidden bool) (gen.GetTownRow, error) {
+	g := strings.TrimSpace(geoid)
+	if !geoidRe.MatchString(g) {
+		return gen.GetTownRow{}, ErrInvalidGeoid
+	}
+	var out gen.GetTownRow
+	err := s.store.WithTx(ctx, func(q *gen.Queries) error {
+		town, err := q.GetTown(ctx, g)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrTownNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if hidden && town.MunicipalitySlug != nil {
+			return ErrTownLinked
+		}
+		if town.Hidden != hidden {
+			if err := q.SetTownHidden(ctx, gen.SetTownHiddenParams{Geoid: g, Hidden: hidden}); err != nil {
+				return err
+			}
+			action := "town.unhide"
+			if hidden {
+				action = "town.hide"
+			}
+			if err := audit(ctx, q, actor, action, nil, map[string]any{
+				"townGeoid": g,
+				"town":      town.Name + ", " + town.State,
+				"hidden":    hidden,
+			}); err != nil {
+				return err
+			}
+		}
+		out, err = q.GetTown(ctx, g)
+		return err
+	})
+	if err != nil {
+		return gen.GetTownRow{}, err
 	}
 	return out, nil
 }
