@@ -528,4 +528,138 @@ describe("Region (the map of the towns at the root)", () => {
     expect(await screen.findByText("This town already has an active Authority.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Activate Truro, MA" })).not.toBeInTheDocument());
   });
+
+  it("shows Your towns and Active on PierKeeper in empty chart search for a customer and opens TownSheet on pick", async () => {
+    const regionTowns = {
+      type: "FeatureCollection",
+      features: [
+        ...towns.features,
+        {
+          type: "Feature",
+          id: "2500926150",
+          geometry: { type: "Point", coordinates: [-70.66, 42.61] },
+          properties: { geoid: "2500926150", name: "Gloucester", state: "MA", slug: "gloucester", municipality: "Gloucester Harbor", color: "#b91c1c" },
+        },
+        {
+          type: "Feature",
+          id: "2301309830",
+          geometry: { type: "Point", coordinates: [-69.06, 44.21] },
+          properties: { geoid: "2301309830", name: "Camden", state: "ME", slug: "camden", municipality: "Camden Harbor", color: "#0369a1" },
+        },
+      ],
+    };
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(regionTowns)),
+      http.get("*/gloucester/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.66, centerLat: 42.61, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+      http.get("*/gloucester/api/v1/inventory/available", () => HttpResponse.json([])),
+      memberships({ provincetown: true, gloucester: false }),
+    );
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Region />} />
+        </Route>
+      </Routes>,
+      { apex: true },
+    );
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(regionTowns));
+    await framedFrom(["provincetown", "gloucester"]);
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.click(search);
+
+    const yourGroup = within(bar).getByRole("group", { name: "Your towns" });
+    const yourOptions = within(yourGroup).getAllByRole("option");
+    expect(yourOptions).toHaveLength(1);
+    expect(yourOptions[0]).toHaveTextContent("Provincetown");
+    expect(yourOptions[0]).not.toHaveTextContent("Admin");
+
+    const activeGroup = within(bar).getByRole("group", { name: "Active on PierKeeper" });
+    const activeOptions = within(activeGroup).getAllByRole("option");
+    expect(activeOptions).toHaveLength(2);
+    expect(activeOptions[0]).toHaveTextContent("Camden");
+    expect(activeOptions[1]).toHaveTextContent("Gloucester");
+    expect(within(activeGroup).queryByRole("option", { name: /Provincetown/i })).not.toBeInTheDocument();
+
+    await user.click(activeOptions[1]);
+    expect(await screen.findByRole("region", { name: "Gloucester Harbor" })).toBeInTheDocument();
+    expect(mapMock.last().eases.at(-1)).toMatchObject({ center: [-70.66, 42.61], zoom: 12 });
+  });
+
+  it("labels Admin towns in empty chart search for a multi-Authority admin and opens TownSheet with Manage link", async () => {
+    const regionTowns = {
+      type: "FeatureCollection",
+      features: [
+        ...towns.features,
+        {
+          type: "Feature",
+          id: "2500926150",
+          geometry: { type: "Point", coordinates: [-70.66, 42.61] },
+          properties: { geoid: "2500926150", name: "Gloucester", state: "MA", slug: "gloucester", municipality: "Gloucester Harbor", color: "#b91c1c" },
+        },
+        {
+          type: "Feature",
+          id: "2301309830",
+          geometry: { type: "Point", coordinates: [-69.06, 44.21] },
+          properties: { geoid: "2301309830", name: "Camden", state: "ME", slug: "camden", municipality: "Camden Harbor", color: "#0369a1" },
+        },
+      ],
+    };
+    server.use(
+      http.get("*/api/v1/towns", () => HttpResponse.json(regionTowns)),
+      http.get("*/provincetown/api/v1/map", () =>
+        HttpResponse.json({
+          settings: { centerLng: -70.2, centerLat: 42.05, defaultZoom: 13 },
+          restrictedAreas: null,
+          mooringFields: null,
+          moorings: { type: "FeatureCollection", features: [] },
+        }),
+      ),
+      http.get("*/provincetown/api/v1/inventory/available", () => HttpResponse.json([])),
+      memberships({ provincetown: false, gloucester: true }, { provincetown: "admin", gloucester: "user" }),
+    );
+    const { user } = renderWithProviders(
+      <Routes>
+        <Route element={<AppLayout />}>
+          <Route path="/" element={<Region />} />
+        </Route>
+      </Routes>,
+      { apex: true },
+    );
+    await waitFor(() => expect(mapMock.last().getSource("towns")?.data).toEqual(regionTowns));
+    await framedFrom(["provincetown", "gloucester"]);
+
+    const bar = screen.getByRole("navigation", { name: "Main" });
+    const search = within(bar).getByRole("combobox", { name: "Search harbors, towns, or moorings" });
+    await user.click(search);
+
+    const yourGroup = within(bar).getByRole("group", { name: "Your towns" });
+    const yourOptions = within(yourGroup).getAllByRole("option");
+    expect(yourOptions).toHaveLength(2);
+    expect(yourOptions[0]).toHaveTextContent("Gloucester");
+    expect(yourOptions[0]).not.toHaveTextContent("Admin");
+    expect(yourOptions[1]).toHaveTextContent("Provincetown");
+    expect(yourOptions[1]).toHaveTextContent("Admin");
+
+    const activeGroup = within(bar).getByRole("group", { name: "Active on PierKeeper" });
+    expect(within(activeGroup).getAllByRole("option").map((el) => el.textContent)).toEqual([
+      expect.stringContaining("Camden"),
+    ]);
+
+    await user.click(yourOptions[1]);
+    const sheet = await screen.findByRole("region", { name: "Provincetown Harbor" });
+    expect(await within(sheet).findByRole("link", { name: "Manage Provincetown Harbor" })).toHaveAttribute(
+      "href",
+      "/provincetown/console/permits?tab=queue",
+    );
+    expect(mapMock.last().eases.at(-1)).toMatchObject({ center: [-70.2, 42.05], zoom: 12 });
+  });
 });

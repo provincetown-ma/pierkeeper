@@ -14,7 +14,7 @@ import { balanceButton } from "../payments/balanceText";
 import { authPageHref } from "../auth/safeNext";
 import { ContextLink } from "../tenant/ContextLink";
 import { contextHref, currentBasePath } from "../tenant/context";
-import { useChartSearch, useFrameTowns } from "../map/MapFrame";
+import { useChartSearch, useFrameTowns, useViewerMemberships } from "../map/MapFrame";
 import { ChartSearch } from "../tideline/ChartSearch";
 import { PierKeeperMark } from "../tideline/PierKeeperMark";
 
@@ -28,6 +28,7 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
   const { pathname, search } = useLocation();
   const { towns } = useFrameTowns();
   const { selectTown } = useChartSearch();
+  const memberships = useViewerMemberships(floating);
   // The sign-in pages stay at the root. The links keep ?next= set to this page without a page load.
   const here = currentBasePath() + pathname + search;
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -94,7 +95,14 @@ export function ResidentBar({ floating = false }: { floating?: boolean }) {
           ))}
         </div>
 
-        {floating && <ChartSearch towns={towns} onSelectTown={selectTown} className="min-w-0 flex-1 lg:max-w-md" />}
+        {floating && (
+          <ChartSearch
+            towns={towns}
+            onSelectTown={selectTown}
+            memberships={me ? memberships?.municipalities : undefined}
+            className="min-w-0 flex-1 lg:max-w-md"
+          />
+        )}
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {/* Show unpaid balance across all viewport widths with a direct link to Payments. */}
