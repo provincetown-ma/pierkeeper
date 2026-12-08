@@ -353,6 +353,10 @@ creation (`internal/platform`).
   - `PUT /admin/tracker/items/{number}/column` moves an item across the seven board columns (`backlog`,
     `refinement`, `ready`, `in_progress`, `staging_review`, `ready_to_promote`, `done`). For a GitHub item, the server replaces the `status: <column>` label on
     GitHub in one `PUT .../labels` call first, and leaves Postgres unchanged if GitHub fails.
+    A move to `done` then closes the GitHub issue as completed, and a move out of `done` opens a
+    closed issue again (`SetIssueClosed`, since December 8, 2026). An issue that was closed in
+    another column stays closed. If GitHub cannot close or open the issue, the server answers 502
+    and the column does not change.
     Full-form `PUT /admin/tracker/items/{number}` refuses body edits on GitHub items.
   - The sync indicator shows one glyph and a short word: a filled dot "Synced 3m ago", a
     magenta ring "Not synced" (or a stale mirror: no webhook and more than 24 hours since the

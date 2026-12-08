@@ -54,6 +54,7 @@ type GitHubClient interface {
 	ListIssues(ctx context.Context) ([]GitHubIssue, error)
 	ListPullRequests(ctx context.Context) ([]GitHubPullRequest, error)
 	ReplaceStatusLabel(ctx context.Context, issueNumber int32, oldLabel, newLabel string) error
+	SetIssueClosed(ctx context.Context, issueNumber int32, closed bool) error
 	CreateIssue(ctx context.Context, title, body string, labels []string) (GitHubIssue, error)
 	GetIssue(ctx context.Context, issueNumber int32) (GitHubIssue, bool, error)
 }
@@ -339,6 +340,17 @@ func labelsEqual(a, b []string) bool {
 	slices.Sort(ac)
 	slices.Sort(bc)
 	return slices.Equal(ac, bc)
+}
+
+// SetIssueClosed closes an issue as completed, or opens it again.
+func (c *GitHubAppClient) SetIssueClosed(ctx context.Context, issueNumber int32, closed bool) error {
+	endpoint := fmt.Sprintf("%s/repos/%s/issues/%d", c.apiBase, c.repo, issueNumber)
+	payload := map[string]string{"state": "open"}
+	if closed {
+		payload = map[string]string{"state": "closed", "state_reason": "completed"}
+	}
+	_, _, err := c.doJSON(ctx, http.MethodPatch, endpoint, payload, nil)
+	return err
 }
 
 // CreateIssue creates a new issue in the repository with title, body and labels.

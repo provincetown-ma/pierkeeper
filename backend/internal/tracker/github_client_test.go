@@ -62,6 +62,7 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 	var tokenCalls atomic.Int32
 	var sawLabelPut, sawUnexpectedLabelMethod atomic.Bool
 	var gotPutLabels []string
+	var gotStates []map[string]string
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -148,6 +149,12 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 			sawLabelPut.Store(true)
 			_ = json.NewEncoder(w).Encode([]map[string]string{{"name": "P1"}, {"name": "platform"}, {"name": "status: in progress"}})
 
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/arelplane/harbormaster/issues/10":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotStates = append(gotStates, body)
+			_ = json.NewEncoder(w).Encode(map[string]any{"number": 10, "state": body["state"]})
+
 		case r.Method == http.MethodPost && r.URL.Path == "/repos/arelplane/harbormaster/issues":
 			var body struct {
 				Title  string   `json:"title"`
@@ -219,6 +226,18 @@ func TestGitHubAppClientKeysJWTAndPagination(t *testing.T) {
 	}
 	if got := tokenCalls.Load(); got != 1 {
 		t.Fatalf("installation token endpoint called %d times, want 1 (cached)", got)
+	}
+
+	// A move to done closes the issue as completed; a move out of done opens it again.
+	if err := client.SetIssueClosed(ctx, 10, true); err != nil {
+		t.Fatalf("SetIssueClosed(true): %v", err)
+	}
+	if err := client.SetIssueClosed(ctx, 10, false); err != nil {
+		t.Fatalf("SetIssueClosed(false): %v", err)
+	}
+	if len(gotStates) != 2 || gotStates[0]["state"] != "closed" || gotStates[0]["state_reason"] != "completed" ||
+		gotStates[1]["state"] != "open" || len(gotStates[1]) != 1 {
+		t.Fatalf("SetIssueClosed PATCH bodies = %v", gotStates)
 	}
 
 	created, err := client.CreateIssue(ctx, "Created from idea", "## What it does\n\nTracks ideas.", []string{"status: backlog", "enhancement"})

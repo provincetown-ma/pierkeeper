@@ -196,6 +196,10 @@ func (s *Service) MoveColumn(ctx context.Context, a Actor, number int32, column 
 	} else if err != nil {
 		return Item{}, err
 	}
+	// newGitHubState is "closed" or "open" when the move closes or opens the GitHub issue.
+	// A move to done closes the issue as completed. A move out of done opens it again. An
+	// issue that was closed in another column (not planned, for example) stays closed.
+	newGitHubState := ""
 	if cur.Source == "github" && cur.GithubIssueNumber != nil && cur.Status != column {
 		if s.gh == nil {
 			return Item{}, &Refusal{Status: http.StatusServiceUnavailable, Message: "GitHub is not configured on this server."}
@@ -203,6 +207,24 @@ func (s *Service) MoveColumn(ctx context.Context, a Actor, number int32, column 
 		if err := s.gh.ReplaceStatusLabel(ctx, *cur.GithubIssueNumber, StatusToGitHubLabel(cur.Status), StatusToGitHubLabel(column)); err != nil {
 			slog.ErrorContext(ctx, "tracker: github replace status label", "issue", *cur.GithubIssueNumber, "err", err)
 			return Item{}, &Refusal{Status: http.StatusBadGateway, Message: "GitHub could not update the status label. Please try again."}
+		}
+		closed := cur.GithubState != nil && *cur.GithubState == "closed"
+		switch {
+		case column == "done" && !closed:
+			newGitHubState = "closed"
+		case cur.Status == "done" && closed:
+			newGitHubState = "open"
+		}
+		if newGitHubState != "" {
+			if err := s.gh.SetIssueClosed(ctx, *cur.GithubIssueNumber, newGitHubState == "closed"); err != nil {
+				slog.ErrorContext(ctx, "tracker: github set issue state", "issue", *cur.GithubIssueNumber, "state", newGitHubState, "err", err)
+				verb := "open"
+				if newGitHubState == "closed" {
+					verb = "close"
+				}
+				return Item{}, &Refusal{Status: http.StatusBadGateway,
+					Message: "GitHub changed the status label, but could not " + verb + " the issue. Please try again."}
+			}
 		}
 	}
 
@@ -218,9 +240,16 @@ func (s *Service) MoveColumn(ctx context.Context, a Actor, number int32, column 
 			if _, err := q.UpdateTrackerItemColumn(ctx, gen.UpdateTrackerItemColumnParams{ID: locked.ID, Status: column}); err != nil {
 				return err
 			}
+			changes := map[string]any{"status": map[string]any{"from": locked.Status, "to": column}}
+			if newGitHubState != "" {
+				if err := q.SetTrackerItemGitHubState(ctx, gen.SetTrackerItemGitHubStateParams{ID: locked.ID, GithubState: newGitHubState}); err != nil {
+					return err
+				}
+				changes["githubState"] = newGitHubState
+			}
 			if err := audit(ctx, q, a, "tracker.item.update", map[string]any{
 				"item": locked.ID, "number": locked.Number,
-				"changes": map[string]any{"status": map[string]any{"from": locked.Status, "to": column}},
+				"changes": changes,
 			}); err != nil {
 				return err
 			}

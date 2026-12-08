@@ -32,6 +32,8 @@ type fakeGitHubClient struct {
 	createdLabels [][]string
 	labelErr      error
 	labelOps      []string
+	stateOps      []string
+	stateErr      error
 	onCreate      func(tracker.GitHubIssue)
 	onReplace     func(issueNumber int32, oldLabel, newLabel string)
 }
@@ -58,6 +60,10 @@ func (f *fakeGitHubClient) ReplaceStatusLabel(_ context.Context, issueNumber int
 		f.onReplace(issueNumber, oldLabel, newLabel)
 	}
 	return nil
+}
+func (f *fakeGitHubClient) SetIssueClosed(_ context.Context, issueNumber int32, closed bool) error {
+	f.stateOps = append(f.stateOps, fmt.Sprintf("%d:closed=%v", issueNumber, closed))
+	return f.stateErr
 }
 func (f *fakeGitHubClient) CreateIssue(_ context.Context, title, body string, labels []string) (tracker.GitHubIssue, error) {
 	if f.createErr != nil {
@@ -320,6 +326,39 @@ func TestTrackerGitHubMirrorE2E(t *testing.T) {
 	}
 	if fakeGH.labelOps[len(fakeGH.labelOps)-1] != "353:status: in progress->status: ready to promote" {
 		t.Fatalf("labelOps after ready_to_promote = %v", fakeGH.labelOps)
+	}
+
+	// A move to done closes the GitHub issue as completed. A move out of done opens it again.
+	// A move between other columns does not touch the state of the issue.
+	if len(fakeGH.stateOps) != 0 {
+		t.Fatalf("stateOps before done = %v, want none", fakeGH.stateOps)
+	}
+	var ghItem struct {
+		Status      string `json:"status"`
+		GithubState string `json:"githubState"`
+	}
+	fakeGH.stateErr = errors.New("github unavailable")
+	if r := ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", ghTrackerNum), obj("status", "done")); r.StatusCode != 502 {
+		t.Fatalf("move to done when GitHub cannot close: %d, want 502", r.StatusCode)
+	}
+	decodeStatus(t, ops.get(fmt.Sprintf("/api/v1/admin/tracker/items/%d", ghTrackerNum)), 200, &ghItem)
+	if ghItem.Status != "ready_to_promote" || ghItem.GithubState != "open" {
+		t.Fatalf("item after a failed close = %+v, want ready_to_promote and open", ghItem)
+	}
+	fakeGH.stateErr = nil
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", ghTrackerNum), obj("status", "done")), 200, &ghItem)
+	if ghItem.Status != "done" || ghItem.GithubState != "closed" {
+		t.Fatalf("item after move to done = %+v, want done and closed", ghItem)
+	}
+	if got := fakeGH.stateOps[len(fakeGH.stateOps)-1]; got != "353:closed=true" {
+		t.Fatalf("stateOps after done = %v", fakeGH.stateOps)
+	}
+	decodeStatus(t, ops.put(fmt.Sprintf("/api/v1/admin/tracker/items/%d/column", ghTrackerNum), obj("status", "ready_to_promote")), 200, &ghItem)
+	if ghItem.Status != "ready_to_promote" || ghItem.GithubState != "open" {
+		t.Fatalf("item after move out of done = %+v, want ready_to_promote and open", ghItem)
+	}
+	if got := fakeGH.stateOps[len(fakeGH.stateOps)-1]; got != "353:closed=false" || len(fakeGH.stateOps) != 3 {
+		t.Fatalf("stateOps after move out of done = %v", fakeGH.stateOps)
 	}
 
 	// Body edits are refused on GitHub items.
