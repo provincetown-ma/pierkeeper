@@ -7,7 +7,7 @@ That copy is the build copy. The issue names its folder.
 
 A new design follows the design brief, `docs/design-system/brief.md`.
 
-Commit a design to `staging` like any other change. A change that touches only `docs/`
+Add a design through a pull request into `staging`, like any other change. A change that touches only `docs/`
 runs only the secrets scan in CI, and it does not deploy.
 
 ## The folder
@@ -95,7 +95,7 @@ Then these sections:
 
 ## After the build
 
-- When the issue moves to **staging review**, **ready to promote**, or **done**, add a status line at the top of the README:
+- When the issue moves to **staging review** or **done**, add a status line at the top of the README:
   "On staging since Oct 30, 2026 (#123)" or "In production since Nov 4, 2026 (#123)".
 - After that, the code is the source of truth for the page. A later change to the page
   starts a new design from the page on staging.
