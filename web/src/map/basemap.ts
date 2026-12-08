@@ -164,8 +164,6 @@ export const chartStyle: StyleSpecification = {
   ],
 };
 
-const MASSGIS_TILES = "https://tiles.arcgis.com/tiles/hGdibHYSPO59RG1h/arcgis/rest/services";
-const MASSGIS_CREDIT = 'Imagery: <a href="https://www.mass.gov/orgs/massgis-bureau-of-geographic-information" target="_blank" rel="noopener">MassGIS (Bureau of Geographic Information), Commonwealth of Massachusetts EOTSS</a>';
 const BASEMAP_PREF = "harbor-basemap";
 const CHART_BASEMAP_PREF = "harbor-basemap-chart";
 // A folded map: the icon of the base map button.
@@ -184,28 +182,6 @@ const imagery: { id: string; label: string; source: RasterSourceSpecification }[
       type: "raster", tileSize: 256, maxzoom: 19,
       tiles: ["https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"],
       attribution: "Imagery © Esri",
-    },
-  },
-  ...[
-    { id: "massgis-2025", year: 2025, service: "Massachusetts_Aerial_Imagery_2025" },
-    { id: "massgis-2023", year: 2023, service: "orthos2023" },
-  ].map(({ id, year, service }) => ({
-    id, label: `MassGIS ${year}`,
-    source: {
-      type: "raster" as const, tileSize: 256, minzoom: 7, maxzoom: 20,
-      bounds: [-73.53, 41.22, -69.91, 42.91] as [number, number, number, number],
-      tiles: [`${MASSGIS_TILES}/${service}/MapServer/tile/{z}/{y}/{x}`],
-      attribution: `${MASSGIS_CREDIT} · ${year}`,
-    },
-  })),
-  {
-    id: "us-naip", label: "US NAIP",
-    source: {
-      type: "raster", tileSize: 256, maxzoom: 18,
-      bounds: [-125, 24, -66, 50],
-      // NAIP is an image service, not a cached XYZ service. MapLibre substitutes each tile's bounding box.
-      tiles: ["https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPImagery/ImageServer/exportImage?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=png&f=image"],
-      attribution: 'Imagery: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS, USDA, The National Map</a> · NAIP (dates vary)',
     },
   },
 ];

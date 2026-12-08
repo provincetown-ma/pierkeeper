@@ -162,7 +162,7 @@ See `docs/designs/vessel-details/README.md` for action flows and the remaining w
   (28 px high, 8 px corners, slate-100 on hover). The chosen row is slate-900, weight 600, with a
   check mark in the brand color. A choice, Escape, a second click or a click outside closes the
   menu. The arrow keys move in the menu.
-  Choices are Streets (OpenStreetMap), Satellite (Esri), MassGIS 2025, MassGIS 2023 and US NAIP.
+  Choices are Nautical chart (on chart pages), Streets (OpenStreetMap), and Satellite (Esri).
   The browser saves the choice for the next map.
   The map's control corner sits at z-index 11, just above the side box
   and the legends (z-10), so an open menu or panel is never behind the side box. On a phone the side box
